@@ -2,6 +2,9 @@ package com.tangzhuo.zcode.ui.panel
 
 import android.content.Context
 import androidx.annotation.MainThread
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
@@ -29,7 +32,23 @@ class BrowserSession(
     private val scope: CoroutineScope,
     private val reveal: () -> Unit,
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
+    /** 浏览器能看的本地文件范围（见 [browserLocalAccess]）。 */
+    private val localAccess: () -> Pair<List<String>, Boolean>,
 ) {
+    /** 别的地方要在浏览器面板里打开的地址；面板看到它就加载，然后清掉。 */
+    var pendingUrl by mutableStateOf<String?>(null)
+        private set
+
+    /** 在浏览器面板里打开一个地址（面板没开就展开），比如预览面板的「用内置浏览器打开」。 */
+    fun load(url: String) {
+        pendingUrl = url
+        reveal()
+    }
+
+    fun consumePendingUrl() {
+        pendingUrl = null
+    }
+
     private val bridge = BrowserBridgeClient(scope)
 
     /** 现在的 WebView；面板第一次打开时才建，之后面板关了也留着（所以只能在主线程上碰）。 */
@@ -49,7 +68,7 @@ class BrowserSession(
     /** 面板一组合就调：没有 WebView 就建一个。 */
     @MainThread
     fun ensureController(context: Context): BrowserController =
-        current.value ?: BrowserController(context) { shown.value = it }.also { current.value = it }
+        current.value ?: BrowserController(context, localAccess) { shown.value = it }.also { current.value = it }
 
     /** 界面没了（Activity 销毁）：WebView 一起放掉，下次打开面板再建。 */
     @MainThread

@@ -2,6 +2,7 @@ package com.tangzhuo.zcode.ui.panel
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Environment
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
@@ -58,10 +59,35 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
+import java.io.File
+import com.tangzhuo.zcode.engine.EnginePrefs
+import com.tangzhuo.zcode.engine.FileAccessScope
 import kotlin.coroutines.resume
 
 /** 内置浏览器没法完成某个操作时带的原因码（和上游的九个错误码对齐）。 */
 class BrowserFailure(val code: String, message: String) : IOException(message)
+
+/** 浏览器能看的本地文件：范围不设限（「整个存储」档），或者在其中一个根目录之下。路径按真实路径比，解析掉 `..` 和符号链接。 */
+internal fun allowsLocalPath(path: String, anyLocal: Boolean, roots: List<String>): Boolean {
+    if (anyLocal) return true
+    if (path.isEmpty()) return false
+    val real = runCatching { File(path).canonicalPath }.getOrDefault("")
+    return roots.any { root -> real == root || real.startsWith(root.trimEnd('/') + "/") }
+}
+
+/**
+ * 浏览器能看的本地文件范围，和引擎里护栏的范围一致（`docs/01` 第 41 条）：App 自己的目录总是可以；
+ * 「仅 Download 文件夹」档、而且用户开了「所有文件访问」时加上 Download；「整个存储」档不设限。
+ * 第一项是根目录，第二项是「不设限」。
+ */
+internal fun browserLocalAccess(context: Context): Pair<List<String>, Boolean> {
+    val dataDir = runCatching { File(context.applicationInfo.dataDir).canonicalPath }.getOrDefault("")
+    if (EnginePrefs.fileAccessScope(context) == FileAccessScope.Storage) return emptyList<String>() to true
+    val downloads = if (Environment.isExternalStorageManager()) {
+        runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).canonicalPath }.getOrDefault("")
+    } else ""
+    return listOf(dataDir, downloads).filter(String::isNotEmpty) to false
+}
 
 /**
  * 内置浏览器的面板（主内容区下半部分；用户 2026-12-04 定「从简」，`docs/01` 第 42 条）。
@@ -76,6 +102,11 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
     val controller = remember { model.browser.ensureController(context) }
     val pageUrl = controller.url
     val progress = controller.progress
+    // 别的地方（预览面板的「用内置浏览器打开」）要在这里打开的地址。
+    val pendingUrl = model.browser.pendingUrl
+    LaunchedEffect(pendingUrl) {
+        pendingUrl?.let { controller.load(it); model.browser.consumePendingUrl() }
+    }
     val panelColor = ZCodeTheme.colors.panel
     // 还没加载页面的时候跟面板一个颜色（系统 WebView 默认是白的）。
     SideEffect { controller.setBackground(panelColor.toArgb()) }
@@ -114,10 +145,11 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
 
 /**
  * 持有 WebView，在主线程上执行打开、读、点、输、滚（命令的分发在 [BrowserSession]）。
+ * @param localAccess 浏览器能看的本地文件范围（见 [browserLocalAccess]），每次现问：用户随时会在系统设置里改权限。
  * @param onShownChanged WebView 被放进窗口 / 从窗口里拿出来了。
  */
 @SuppressLint("SetJavaScriptEnabled")
-class BrowserController(context: Context, onShownChanged: (Boolean) -> Unit) {
+class BrowserController(context: Context, private val localAccess: () -> Pair<List<String>, Boolean>, onShownChanged: (Boolean) -> Unit) {
     var url by mutableStateOf<String?>(null)
         private set
     var progress by mutableIntStateOf(100)
@@ -131,8 +163,9 @@ class BrowserController(context: Context, onShownChanged: (Boolean) -> Unit) {
         addOnLayoutChangeListener { view, _, _, right, bottom, _, _, _, _ -> view.clipBounds = Rect(0, 0, right, bottom) }
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        // 本地文件和 content 提供方一律不碰：这个浏览器只看网页。
-        settings.allowFileAccess = false
+        // 本地文件只在允许的范围内可以看（工作区里的 HTML 要能预览，用户 2026-12-05 定）；每条地址都过 isLoadable 的范围检查。
+        // content 提供方一律不碰。
+        settings.allowFileAccess = true
         settings.allowContentAccess = false
         settings.setSupportMultipleWindows(false)
         settings.setGeolocationEnabled(false)
@@ -196,23 +229,47 @@ class BrowserController(context: Context, onShownChanged: (Boolean) -> Unit) {
         webView.setBackgroundColor(color)
     }
 
-    /** 用户在地址栏里输入的：没写协议就当 https；不像网址的（有空格）不处理。 */
+    /** 用户在地址栏里输入的：带协议的原样用；以 / 开头的当本地文件；没写协议的当 https；不像网址的（有空格）不处理。 */
     fun navigate(input: String) {
         val text = input.trim()
         if (text.isEmpty() || text.contains(" ")) return
-        val target = if (text.contains("://")) text else "https://$text"
+        load(
+            when {
+                text.contains("://") -> text
+                text.startsWith("/") -> Uri.fromFile(File(text)).toString()
+                else -> "https://$text"
+            },
+        )
+    }
+
+    /** 加载一个地址（来自地址栏、模型或别的面板）；不在允许范围里的本地文件不加载。 */
+    fun load(target: String) {
         if (runCatching { isLoadable(Uri.parse(target)) }.getOrDefault(false)) webView.loadUrl(target)
     }
 
-    /** 能加载的地址：网页和空白页。别的不认（`intent://`、`market://`、`file://`）。 */
-    private fun isLoadable(uri: Uri): Boolean = uri.scheme?.lowercase() in setOf("http", "https", "about")
+    /**
+     * 能加载的地址：网页、空白页，和允许范围内的本地文件（工作区里的 HTML 这类）。
+     * 别的不认（`intent://`、`market://`，和范围外的 `file://`——范围和引擎里护栏的一样，见 [allowsLocalPath]）。
+     */
+    private fun isLoadable(uri: Uri): Boolean = when (uri.scheme?.lowercase()) {
+        "http", "https", "about" -> true
+        "file" -> {
+            val (roots, anyLocal) = localAccess()
+            allowsLocalPath(uri.path.orEmpty(), anyLocal, roots)
+        }
+        else -> false
+    }
 
     internal suspend fun open(target: String): JsonObject {
-        val uri = runCatching { Uri.parse(target) }.getOrNull()
-        if (uri == null || !isLoadable(uri)) throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "only http, https and about:blank pages can be opened: $target")
+        // 模型给的也可能是本地文件的绝对路径（工作区里的 HTML）。
+        val address = if (target.startsWith("/")) Uri.fromFile(File(target)).toString() else target
+        val uri = runCatching { Uri.parse(address) }.getOrNull()
+        if (uri == null || !isLoadable(uri)) {
+            throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "only http, https and about:blank pages, and local files inside the allowed folders, can be opened: $target")
+        }
         val done = CompletableDeferred<Unit>()
         loaded = done
-        webView.loadUrl(target)
+        webView.loadUrl(address)
         // 页面 15 秒还没加载完就按现状返回（很多页面一直有请求在飞）；主框架直接出错才报错。
         val failure = runCatching { withTimeoutOrNull(15_000) { done.await() } }.exceptionOrNull()
         if (failure is BrowserFailure) throw failure

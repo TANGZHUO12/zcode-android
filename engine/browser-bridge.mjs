@@ -98,7 +98,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 
 | 工具 | 做什么 | 参数 |
 |---|---|---|
-| \`browser_open\` | 打开一个网址，等页面加载完 | \`url\`（只支持 https） |
+| \`browser_open\` | 打开一个网址，等页面加载完 | \`url\`（https；或者本地 HTML 文件的绝对路径——只能在用户允许浏览器看的范围里：App 自己的目录、Download 文件夹） |
 | \`browser_read\` | 读页面的文字和能点的元素；每个元素带一个 \`ref\` | \`maxChars\`（可选，默认 8000） |
 | \`browser_click\` | 点一个元素 | \`ref\` 或 CSS \`selector\` |
 | \`browser_type\` | 往输入框里填字，可以顺手回车 | \`ref\` 或 \`selector\`、\`text\`、\`submit\` |

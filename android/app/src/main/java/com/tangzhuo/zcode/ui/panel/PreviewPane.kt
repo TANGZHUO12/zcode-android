@@ -1,6 +1,9 @@
 package com.tangzhuo.zcode.ui.panel
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.File
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
@@ -112,6 +115,10 @@ fun PreviewPane(model: AppModel) {
             // 返回到文件面板（挑别的文件）。
             ZIconButton(ZIcons.ArrowLeft, onClick = { model.openPanel(AppModel.Panel.Files) }, size = 28.dp, iconSize = 16.dp, tint = material.onSurface, contentDescription = Zh.COMMON_BACK)
             Text(current.substringAfterLast('/'), style = ZCodeType.uiBaseMedium, color = material.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            // HTML 文件：交给内置浏览器去看（它只接受允许范围内的本地文件，和护栏同一个范围）。
+            if (current.substringAfterLast('.', "").lowercase() in setOf("html", "htm")) {
+                ZIconButton(ZIcons.Globe, onClick = { model.openInBrowser(Uri.fromFile(File(current)).toString()) }, size = 28.dp, iconSize = 16.dp, tint = material.onSurface, contentDescription = Zh.WORKSPACE_FILE_TREE_OPEN_IN_BROWSER)
+            }
             ZIconButton(ZIcons.Copy, onClick = { clipboard.setText(AnnotatedString(current)) }, size = 28.dp, iconSize = 16.dp, tint = material.onSurface, contentDescription = Zh.APP_HEADER_COPY_PATH)
         }
         val content = text?.str("content")

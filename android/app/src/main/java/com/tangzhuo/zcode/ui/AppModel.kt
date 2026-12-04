@@ -40,6 +40,7 @@ import com.tangzhuo.zcode.ui.composer.MentionItem
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.tangzhuo.zcode.ui.panel.BrowserSession
+import com.tangzhuo.zcode.ui.panel.browserLocalAccess
 import com.tangzhuo.zcode.ui.panel.WhiteboardStore
 import com.tangzhuo.zcode.ui.settings.AgentBehaviorSettings
 import com.tangzhuo.zcode.ui.settings.SettingsSection
@@ -225,7 +226,7 @@ class AppModel(private val application: Application) : ViewModel() {
      * 内置浏览器的常驻部分（WebView、和引擎里那条桥的连接、模型发来的命令）。模型打开新页面而面板没开时
      * 自动把浏览器面板展开（照上游打开网址时展开右侧面板），用户可以再关上。
      */
-    val browser = BrowserSession(viewModelScope, reveal = { _panel.value = Panel.Browser })
+    val browser = BrowserSession(viewModelScope, reveal = { _panel.value = Panel.Browser }, localAccess = { browserLocalAccess(application) })
 
     /** 上一次给会话补发 setFollowupMode 的时刻。 */
     private var followupSyncSentAt = 0L
@@ -393,6 +394,9 @@ class AppModel(private val application: Application) : ViewModel() {
 
     /** 使用统计页进来时问一次：是不是要直接落在「个人套餐」；问过就清掉。 */
     fun consumeUsageCodingPlanIntent(): Boolean = usageCodingPlanIntent.value.also { usageCodingPlanIntent.value = false }
+
+    /** 在内置浏览器里打开一个地址（预览面板的「用内置浏览器打开」用）。 */
+    fun openInBrowser(url: String) = browser.load(url)
 
     /** 在预览面板里看一个文件（文件面板里点文件、或树图里选中之后用）。 */
     fun openPreview(path: String) {

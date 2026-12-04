@@ -15,11 +15,11 @@ android {
         minSdk = 29
         targetSdk = 36
         // 内部版本号：系统靠它判断是不是降级（降级不让覆盖安装）。发正式包时 tools/build-release.sh 每次传一个更大的进来
-        // （形如 2026120401）；平时编调试包不传，就是 1。显示给用户看的版本号是下面的 versionName，一直是 1.0。
+        // （形如 2026120501）；平时编调试包不传，就是 1。显示给用户看的版本号是下面的 versionName。
         versionCode = (findProperty("zcode.versionCode") as String?)?.toIntOrNull() ?: 1
-        // 版本号定为 1.0：从用户定下（2026-12-04）到最后确认完成、发布到 GitHub 都不改（docs/01 第 48 条）。
+        // 显示给用户的版本号（1.0 → 1.1，2026-12-05；docs/01 第 48、57 条）：设置 → 常规的最底下显示的就是它，别在别处再写一份。
         // 设置 → 常规的最底下显示的就是它（GeneralSection.kt 从这里读，别在别处再写一份）。
-        versionName = "1.0"
+        versionName = "1.1"
         ndk { abiFilters += "arm64-v8a" }
     }
 

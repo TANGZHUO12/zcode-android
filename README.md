@@ -13,7 +13,7 @@
   - [`docs/05-真机验证.md`](docs/05-真机验证.md)：真机上的验证记录（验证阶段再建）
   - [`docs/协议/`](docs/协议/)：ZCode 客户端协议规范、真实数据样本
   - [`docs/design/`](docs/design/)：ZCode 桌面版界面清单、官方主题样式
-- 版本 1.0（显示在「设置 → 常规」的最底下）。仓库里只有本项目自己的东西：上游 ZCode 的源码、开发用的工具链和构建产物都不在里面，怎么拿见下面「从源码构建」。
+- 版本 1.1（显示在「设置 → 常规」的最底下）。仓库里只有本项目自己的东西：上游 ZCode 的源码、开发用的工具链和构建产物都不在里面，怎么拿见下面「从源码构建」。
 
 
 ## 一句话原理
@@ -52,6 +52,7 @@ zcode-P26/
 | 部分 | 来源 | 许可 |
 |---|---|---|
 | Node 24 安卓原生库（`libnode.so` 等）、JNI 启动库、node 启动器、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物 | Node.js 许可 / Apache-2.0 |
+| 内置的 BusyBox（ls、grep、cp、sed、awk、find、tar 等 310 个命令） | Alpine Linux 官方仓库的 `busybox-static` 1.38.0（aarch64） | GPL-2.0-only（见 `docs/licenses/第三方程序.md`） |
 | 引擎进程管理的做法与部分代码 | DSH-Android（Apache-2.0）及本项目作者此前对它的定制 | Apache-2.0 |
 | 智能体、服务端；界面照它的桌面版用 Kotlin 重写 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 界面文案、界面图标 | ZCode 的中文语言包；图标库 lucide（经 `tools/gen-icons.mjs` 生成） | Apache-2.0；ISC |
