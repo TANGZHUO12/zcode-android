@@ -142,13 +142,23 @@ object PluginSandbox {
         val allow = iframeAllow(permissions)
         return """<!doctype html>
 <html><head><meta charset="utf-8"><title>ZCode</title>
-<style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style>
+<style>html,body{margin:0;padding:0;width:100%;background:transparent;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style>
 </head><body>
 <iframe id="app" sandbox="$IFRAME_SANDBOX"${if (allow.isEmpty()) "" else " allow=\"$allow\""} referrerpolicy="no-referrer" title="plugin"></iframe>
 <script>
 (function () {
   'use strict';
   var frame = document.getElementById('app');
+  // 高度不能靠百分比（height:100%）也不能靠视口单位（100vh）：有些安卓的系统 WebView 把它们解析成 0
+  //（P26 上的 WebView 120 就是这样，2026-12-05 实测），iframe 会被压成 0 高，插件网页里的画布跟着是 0 高、起不来。
+  // 窗口自己的高度（innerHeight）是对的，所以直接把它写成像素值，窗口大小一变就重写。
+  function fit() {
+    var h = window.innerHeight || document.documentElement.clientHeight || 0;
+    document.documentElement.style.height = h + 'px';
+    document.body.style.height = h + 'px';
+  }
+  fit();
+  window.addEventListener('resize', fit);
   var pluginOrigin = ${jsonString(pluginOrigin(appIdentity))};
   window.addEventListener('message', function (event) {
     if (event.source !== frame.contentWindow) {
@@ -172,6 +182,56 @@ object PluginSandbox {
         if (tag.value.contains("data-theme")) return html
         return html.replaceRange(tag.range, tag.value.dropLast(1) + " data-theme=\"${if (dark) "dark" else "light"}\">")
     }
+
+    /**
+     * 在每个插件网页的最前面（紧跟在 `<head>` 之后）加一段脚本，把 WebGL2 报出来的几项「贴图上限」抬到图形库默认会要的数
+     * （只在这台设备的实际数更低时才改；显卡本来就够的设备上什么都不动）。所有带界面的插件都经过这里，不是只给某一个插件用的
+     * （用户 2026-12-05 定：类似的插件一起修）。
+     *
+     * 为什么要这样：用 Rust 的 wgpu 图形库写的应用（DeckCraft 是，别的同类应用多半也是）启动时按它的默认上限向显卡要设备：
+     * 一维 / 二维贴图最大 8192、三维 2048、数组层数 256。手机显卡的二维上限多半只有 4096（P26 的 Mali-G57 就是），
+     * 要的比给的多，wgpu 直接拒绝启动，报「Limit 'max_texture_dimension_2d' value 8192 is better than allowed 4096」。
+     * wgpu 的 WebGL2 后端是读 WebGL 的 MAX_TEXTURE_SIZE 这几个参数来定这些数的，所以让它读到默认值，启动检查就能过
+     * （2026-12-05 在 P26 上实测：不加这一段，DeckCraft 到这一步必失败）。
+     *
+     * 代价要说清楚：这只骗过了「检查」，显卡的真实上限没变——真要画超过真实上限的贴图仍然画不出来（本来也画不出来）。
+     * 插件界面用到的贴图只有画布那么大，离 4096 差得远。别的门槛（要 WebGPU、要多线程的）这段脚本管不了。
+     * 插件网页的内容安全策略允许内联脚本（script-src 里有 'unsafe-inline'）。
+     */
+    fun withGraphicsLimitsShim(html: String): String {
+        val head = Regex("<head\\b[^>]*>").find(html) ?: Regex("<html\\b[^>]*>").find(html) ?: return html
+        return html.replaceRange(head.range.last + 1, head.range.last + 1, "<script>$GRAPHICS_LIMITS_SHIM</script>")
+    }
+
+    /** [WebGL 参数名 constant] to 图形库默认要的数；设备报的比它低就报这个数。 */
+    private val GRAPHICS_LIMITS = mapOf(
+        // 一维、二维贴图的上限（wgpu 的 max_texture_dimension_1d / 2d，默认 8192）。
+        0x0D33 to 8192, // MAX_TEXTURE_SIZE
+        // 渲染缓冲的上限（默认也是 8192）。
+        0x84E8 to 8192, // MAX_RENDERBUFFER_SIZE
+        // 三维贴图的上限（wgpu 的 max_texture_dimension_3d，默认 2048）。
+        0x8073 to 2048, // MAX_3D_TEXTURE_SIZE
+        // 贴图数组的层数（wgpu 的 max_texture_array_layers，默认 256）。
+        0x88FF to 256, // MAX_ARRAY_TEXTURE_LAYERS
+    )
+
+    /** 上面那张表的 JS 写法（`{0x0D33: 8192, …}`），垫进脚本里。 */
+    private val GRAPHICS_LIMITS_JSON = GRAPHICS_LIMITS.entries.joinToString(prefix = "{", postfix = "}") { "0x%04X: %d".format(it.key, it.value) }
+
+    private val GRAPHICS_LIMITS_SHIM = """(function () {
+  'use strict';
+  var floors = ${GRAPHICS_LIMITS_JSON};
+  var realGetParameter = WebGL2RenderingContext.prototype.getParameter;
+  // 这一段自己出任何错都不能连累插件网页，所以整段兜住。
+  try {
+    WebGL2RenderingContext.prototype.getParameter = function (parameter) {
+      var value = realGetParameter.call(this, parameter);
+      var floor = floors[parameter];
+      if (floor !== undefined && typeof value === 'number' && value > 0 && value < floor) return floor;
+      return value;
+    };
+  } catch (e) {}
+})();"""
 
     private fun jsonString(value: String): JsonPrimitive = JsonPrimitive(value)
 }

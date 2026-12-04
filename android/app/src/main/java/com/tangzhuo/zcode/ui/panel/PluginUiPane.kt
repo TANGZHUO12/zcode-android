@@ -132,7 +132,7 @@ class PluginUiController(
     private val pluginPath = "/instance/$sandboxId/index.html"
     private val meta = PluginSandbox.resourceMeta(document.meta)
     private val shellHtml = PluginSandbox.shellHtml(appIdentity, sandboxId, meta?.permissions.orEmpty()).toByteArray(Charsets.UTF_8)
-    private val pluginHtml = PluginSandbox.withTheme(document.html, dark).toByteArray(Charsets.UTF_8)
+    private val pluginHtml = PluginSandbox.withGraphicsLimitsShim(PluginSandbox.withTheme(document.html, dark)).toByteArray(Charsets.UTF_8)
     private val shellHeaders = mapOf(
         "Content-Security-Policy" to PluginSandbox.buildShellCsp(PluginSandbox.pluginOrigin(appIdentity)),
         "Cache-Control" to "no-store",
