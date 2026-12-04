@@ -21,6 +21,7 @@ import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.settings.SettingsSegmentedTabs
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.scaled
 
 /** 固定的四个面板的名字（都是上游词条）。插件界面的标签用插件自己的名字，见 [PanelTab]。 */
 fun AppModel.Panel.title(): String = when (this) {
@@ -55,7 +56,7 @@ fun PanelBar(model: AppModel, panel: AppModel.Panel) {
     } else {
         tabs.firstOrNull { it.panel == panel }
     } ?: tabs.first()
-    Row(Modifier.fillMaxWidth().height(36.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().height(36.dp.scaled()).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSegmentedTabs(
             items = tabs,
             selected = current,

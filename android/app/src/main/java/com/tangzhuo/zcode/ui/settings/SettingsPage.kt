@@ -63,6 +63,7 @@ import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.theme.markerHighlight
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
+import com.tangzhuo.zcode.ui.theme.scaled
 
 /** 面包屑里的一级。[onClick] 为空表示就是当前位置，点不动。 */
 class SettingsBreadcrumbItem(val label: String, val onClick: (() -> Unit)?)
@@ -105,7 +106,7 @@ fun SettingsPage(model: AppModel) {
             Column {
                 if (items.isNotEmpty()) {
                     Row(
-                        Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 16.dp),
+                        Modifier.fillMaxWidth().height(36.dp.scaled()).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -187,13 +188,13 @@ private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier
             val shape = rememberSketchShape(12.dp, seed = 50 + item.ordinal, wobble = 0.6.dp)
             Column(
                 Modifier
-                    .width(60.dp)
+                    .width(60.dp.scaled())
                     .then(if (active) Modifier.markerHighlight(DoodleTheme.colors.highlight, seed = 50 + item.ordinal) else Modifier)
                     .zClickable(shape = shape) { onSelect(item) }
                     .padding(top = 3.dp, bottom = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                DoodleImage(item.doodle, size = 24.dp)
+                DoodleImage(item.doodle, size = 24.dp.scaled())
                 Text(item.title, style = ZCodeType.uiXs.copy(fontFamily = DoodleDisplay), color = if (active) material.onSurface else colors.foregroundSubtle, maxLines = 1)
             }
         }

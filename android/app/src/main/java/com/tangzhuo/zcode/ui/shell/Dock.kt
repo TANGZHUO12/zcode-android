@@ -44,14 +44,13 @@ import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.theme.DoodleColors
 import com.tangzhuo.zcode.ui.theme.DoodleDisplay
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.scaled
 import com.tangzhuo.zcode.ui.theme.rememberSketchCircle
 import com.tangzhuo.zcode.ui.theme.sketchBorder
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
 
-/** dock 的宽度。 */
-val DOCK_WIDTH = 58.dp
 
 /** dock 上的一项：进哪个页面、用哪个图标、叫什么。顺序就是从上到下的顺序（用户 2026-12-05 定）。 */
 private class DockEntry(val page: AppModel.Page, val icon: DoodleIcon, val label: String)
@@ -65,9 +64,8 @@ private val DOCK = listOf(
     DockEntry(AppModel.Page.Account, DoodleIcon.DockAccount, Texts.ACCOUNT_CENTER),
 )
 
-/** 带小字的时候一项的高；整屏不到六项这么高（输入法弹起来了）就只留图标。 */
+/** 带小字的时候一项的基准高度（Q25 那一档）；整屏不到六项这么高（输入法弹起来了）就只留图标。 */
 private val ITEM_HEIGHT = 60.dp
-private val COMPACT_HEIGHT = ITEM_HEIGHT * DOCK.size
 
 /**
  * 左侧的 dock（用户 2026-12-05 定，像 Ubuntu 的那种）：只有图标和一行小字，六项从上到上是
@@ -81,8 +79,11 @@ fun Dock(model: AppModel, modifier: Modifier = Modifier) {
     val tasks by model.store.tasks.collectAsStateWithLifecycle()
     val activity by model.store.activity.collectAsStateWithLifecycle()
     val doodle = DoodleTheme.colors
-    BoxWithConstraints(modifier.width(DOCK_WIDTH).fillMaxHeight()) {
-        val showLabel = maxHeight >= COMPACT_HEIGHT
+    // 宽度和图标大小按两档尺寸走（P26 那一档放大一成），见 UiScale.kt。
+    val dockWidth = 58.dp.scaled()
+    val itemHeight = ITEM_HEIGHT.scaled()
+    BoxWithConstraints(modifier.width(dockWidth).fillMaxHeight()) {
+        val showLabel = maxHeight >= itemHeight * DOCK.size
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -120,7 +121,7 @@ private fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabel
     val doodle = DoodleTheme.colors
     val circle = rememberSketchCircle(seed = entry.page.ordinal + 1, wobble = 0.8.dp)
     val pressedShape = RoundedCornerShape(14.dp)
-    val iconSize = if (showLabel) 32.dp else 28.dp
+    val iconSize = (if (showLabel) 32.dp else 28.dp).scaled()
     Column(
         Modifier
             .fillMaxWidth()
@@ -148,7 +149,7 @@ private fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabel
         if (showLabel) {
             Text(
                 entry.label,
-                style = TextStyle(fontFamily = DoodleDisplay, fontSize = 11.sp, lineHeight = 14.sp),
+                style = TextStyle(fontFamily = DoodleDisplay, fontSize = 11.sp.scaled(), lineHeight = 14.sp.scaled()),
                 color = if (active) doodle.ink else doodle.inkFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

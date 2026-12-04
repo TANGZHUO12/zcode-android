@@ -49,6 +49,7 @@ import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.scaled
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 
@@ -150,8 +151,8 @@ fun PickerTrigger(
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier
-            .height(32.dp)
-            .widthIn(min = 48.dp)
+            .height(32.dp.scaled())
+            .widthIn(min = 48.dp.scaled())
             .semantics { if (contentDescription != null) this.contentDescription = contentDescription }
             .zClickable(shape = shape, onClick = onClick)
             .padding(start = 8.dp, end = 6.dp),

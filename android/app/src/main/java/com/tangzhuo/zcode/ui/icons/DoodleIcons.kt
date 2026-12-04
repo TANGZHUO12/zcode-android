@@ -9,7 +9,7 @@ import com.tangzhuo.zcode.R
 /**
  * 涂鸦风的图标：LibTV（Seedream 5.5）按文字生成、处理成贴纸的透明底图（见 `素材/`）。
  * 用在左侧 dock、项目列表页的三个标签页、设置的分区顶条上。界面里其它小图标还是线画的 ZIcons。
- * 每一项的名字就是图标 id 的驼峰写法，资源名是 doodle_<id>。
+ * 每一项的名字就是图标 id 的驼峰写法，资源名是 doodle_<id>（三个密度档里各有一张同名的）。
  */
 enum class DoodleIcon(@DrawableRes val res: Int) {
     DockNewTask(R.drawable.doodle_dock_new_task),

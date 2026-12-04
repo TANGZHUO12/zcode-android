@@ -53,6 +53,7 @@ import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.panel.PanelBar
 import com.tangzhuo.zcode.ui.panel.PanelContent
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.scaled
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.theme.markerHighlight
@@ -116,7 +117,7 @@ fun ProjectsPage(model: AppModel) {
         else -> "conversation-list"
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(40.dp.scaled()).padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ProjectPicker(model, project, projectId, Modifier.weight(0.42f))
             Spacer(Modifier.width(4.dp))
             TaskPicker(model, projectId, currentTask, showingTask, Modifier.weight(1f))
@@ -147,14 +148,14 @@ private fun ProjectTabs(model: AppModel, selected: AppModel.ProjectTab, modifier
             Row(
                 Modifier
                     .weight(1f)
-                    .height(32.dp)
+                    .height(32.dp.scaled())
                     .then(if (active) Modifier.markerHighlight(doodle.highlight, seed = 30 + entry.tab.ordinal) else Modifier)
                     .zClickable(shape = shape) { model.selectProjectTab(entry.tab) }
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                DoodleImage(entry.icon, size = 20.dp)
+                DoodleImage(entry.icon, size = 20.dp.scaled())
                 Text(
                     entry.label,
                     style = ZCodeType.uiBaseMedium,
@@ -277,7 +278,7 @@ private fun TaskMenuRow(task: JsonObject, activity: Map<String, JsonObject>, sel
     Row(
         Modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(34.dp.scaled())
             .zClickable(shape = RoundedCornerShape(6.dp), selected = selected, onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -365,7 +366,7 @@ private fun TaskList(model: AppModel, groups: TaskGroups, activity: Map<String, 
         if (groups.archived.isNotEmpty()) {
             item(key = "archived-header") {
                 Row(
-                    Modifier.fillMaxWidth().height(32.dp).zClickable(onClick = onToggleArchived).padding(horizontal = 8.dp),
+                    Modifier.fillMaxWidth().height(32.dp.scaled()).zClickable(onClick = onToggleArchived).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(ZIcons.Archive, contentDescription = null, tint = doodle.inkFaint, modifier = Modifier.size(16.dp))
@@ -397,7 +398,7 @@ private fun ListTaskRow(model: AppModel, task: JsonObject, activity: Map<String,
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 46.dp)
+                .heightIn(min = 46.dp.scaled())
                 .zClickable(
                     selected = taskId == (view as? AppStore.View.Task)?.sessionId,
                     onLongClick = { menuOpen = true },

@@ -2,17 +2,22 @@ package com.tangzhuo.zcode.ui.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.account.AccountPage
+import com.tangzhuo.zcode.ui.theme.LocalUiScale
+import com.tangzhuo.zcode.ui.theme.uiScaleFor
 import com.tangzhuo.zcode.ui.conversation.ConversationPane
 import com.tangzhuo.zcode.ui.settings.PluginStorePage
 import com.tangzhuo.zcode.ui.settings.SettingsPage
@@ -39,18 +44,24 @@ import com.tangzhuo.zcode.ui.settings.WorkflowsPage
 fun AppShell(model: AppModel) {
     val page by model.page.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
-    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Dock(model)
-        SquiggleDivider()
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            holder.SaveableStateProvider(page.name) {
-                when (page) {
-                    AppModel.Page.NewTask -> ConversationPane(model)
-                    AppModel.Page.Projects -> ProjectsPage(model)
-                    AppModel.Page.Workflows -> WorkflowsPage(model)
-                    AppModel.Page.Plugins -> PluginStorePage(model)
-                    AppModel.Page.Settings -> SettingsPage(model)
-                    AppModel.Page.Account -> AccountPage(model)
+    // 两档尺寸（Q25 一档、P26 一档）按窗口的实际短边定，见 UiScale.kt。
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val scale = remember(maxWidth, maxHeight) { uiScaleFor(minOf(maxWidth, maxHeight).value) }
+        CompositionLocalProvider(LocalUiScale provides scale) {
+            Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Dock(model)
+                SquiggleDivider()
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    holder.SaveableStateProvider(page.name) {
+                        when (page) {
+                            AppModel.Page.NewTask -> ConversationPane(model)
+                            AppModel.Page.Projects -> ProjectsPage(model)
+                            AppModel.Page.Workflows -> WorkflowsPage(model)
+                            AppModel.Page.Plugins -> PluginStorePage(model)
+                            AppModel.Page.Settings -> SettingsPage(model)
+                            AppModel.Page.Account -> AccountPage(model)
+                        }
+                    }
                 }
             }
         }
