@@ -18,6 +18,7 @@ import com.tangzhuo.zcode.data.ProjectTreeStore
 import com.tangzhuo.zcode.data.ProviderStore
 import com.tangzhuo.zcode.data.SettingsScope
 import com.tangzhuo.zcode.data.SettingsStore
+import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.ThemeMode
 import com.tangzhuo.zcode.data.ConversationSession
 import com.tangzhuo.zcode.data.SkillStore
@@ -75,21 +76,32 @@ import kotlinx.coroutines.launch
  * 放在 ViewModel 里，这样旋转屏幕等配置变化重建界面时它们都还在。
  */
 class AppModel(private val application: Application) : ViewModel() {
-    /** 主界面之外的全屏页面。登录页不在这里：它是盖在整屏上的（见 [loginPageOpen]）。 */
-    enum class Page { Main, Settings, Workflows, Plugins }
+    /**
+     * 左侧 dock 上的六个页面（用户 2026-12-05 定）。登录页不在这里：它是盖在整屏上的（见 [loginPageOpen]）。
+     * 新建任务和项目列表是主界面的两页：前者的内容是 `AppStore.view` 的新建任务页，后者是一个打开的任务或任务列表。
+     */
+    enum class Page { NewTask, Projects, Workflows, Plugins, Settings, Account }
 
     /**
-     * 在主内容区下半部分打开的面板（桌面版是右侧栏上的一排标签）。顺序就是面板栏里标签的顺序。
+     * 项目列表页的三个标签页（用户 2026-12-05 定）：第一个是任务进行中的主界面（对话，加任务的信息流），
+     * 第二个是原来从旁边弹出来的浏览器和预览，第三个是文件和树图。
+     * 三者不同屏、只能切换；切换只换显示的内容，引擎、会话的订阅、浏览器里打开的页面都不受影响，
+     * 关掉其中一个也不停别的。
+     */
+    enum class ProjectTab { Conversation, Preview, Files }
+
+    /**
+     * 项目列表页第二、三个标签页里的面板（桌面版是右侧栏上的一排标签）。[tab] 是它在哪个标签页下面。
      * 右侧终端栏和模型调用轨迹不做了（`docs/01` 第 50 条），变更对比也不做了（第 51 条）。
      */
-    enum class Panel {
-        Browser,
-        Preview,
-        Files,
-        Treemapping,
+    enum class Panel(val tab: ProjectTab) {
+        Browser(ProjectTab.Preview),
+        Preview(ProjectTab.Preview),
+        Files(ProjectTab.Files),
+        Treemapping(ProjectTab.Files),
 
-        /** 插件自己的界面（带界面的插件，比如 DeckCraft 的演示文稿编辑器）。当前会话里开着的每一面是面板栏上的一个标签。 */
-        PluginUi,
+        /** 插件自己的界面（带界面的插件，比如 DeckCraft 的演示文稿编辑器）。当前会话里开着的每一面是「预览」标签页里的一个面板。 */
+        PluginUi(ProjectTab.Preview),
     }
 
     val engine = EngineController(application)
@@ -111,13 +123,36 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 账号：登录态和登录流程。登录地址用系统浏览器打开；账号变了之后重读模型目录。 */
     val account = AccountStore(
         viewModelScope,
-        openUrl = { url ->
-            runCatching { application.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                .onFailure { android.util.Log.w("AppModel", "cannot open browser", it) }
-        },
+        openUrl = ::openInSystemBrowser,
+        openAuthorize = { _oauthPage.value = it },
         onProvidersChanged = { store.refreshModelView() },
         settingsStore = settings,
     )
+
+    /** 用系统浏览器打开一个链接（和下面内置浏览器那个 [openInBrowser] 不是一回事）。打不开返回 false。 */
+    private fun openInSystemBrowser(url: String): Boolean =
+        runCatching { application.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { android.util.Log.w("AppModel", "cannot open browser", it) }
+            .isSuccess
+
+    /** App 内的授权页（`ui/account/OAuthPage.kt`）正在打开的地址；没开的时候是 null。 */
+    private val _oauthPage = MutableStateFlow<String?>(null)
+    val oauthPage: StateFlow<String?> = _oauthPage.asStateFlow()
+
+    /** 关掉授权页就是放弃这次登录。 */
+    fun closeOauthPage() {
+        _oauthPage.value = null
+        account.cancelLogin()
+    }
+
+    /**
+     * 授权页上点了「在浏览器中打开」：剩下的交给系统浏览器（那边存着密码，或者网页在 App 里打不开）。
+     * 登录流程不停，回到 App 后由深链或轮询收尾，和原来一样。
+     */
+    fun openOauthInBrowser(url: String) {
+        _oauthPage.value = null
+        openInSystemBrowser(url)
+    }
 
     /** 模型与服务商设置，外加当前套餐的权益快照（输入框的用量面板、侧栏的套餐徽标都用它）。配置变了之后重读模型目录。 */
     val providers = ProviderStore(viewModelScope) { store.refreshModelView() }
@@ -208,9 +243,6 @@ class AppModel(private val application: Application) : ViewModel() {
      */
     fun anchorWorkspacePath(): String? = store.session.value?.workspacePath ?: store.newTaskTarget.value.workspacePath
 
-    private val _sidebarVisible = MutableStateFlow(true)
-    val sidebarVisible: StateFlow<Boolean> = _sidebarVisible.asStateFlow()
-
     /** 现在有没有任务在跑。 */
     private val _taskRunning = MutableStateFlow(false)
     val taskRunning: StateFlow<Boolean> = _taskRunning.asStateFlow()
@@ -219,11 +251,32 @@ class AppModel(private val application: Application) : ViewModel() {
     private val _fileAccessScope = MutableStateFlow(EnginePrefs.fileAccessScope(application))
     val fileAccessScope: StateFlow<FileAccessScope> = _fileAccessScope.asStateFlow()
 
-    private val _page = MutableStateFlow(Page.Main)
+    private val _page = MutableStateFlow(Page.NewTask)
     val page: StateFlow<Page> = _page.asStateFlow()
+
+    /** 从别的页面回来时回到哪一页：离开前在新建任务页还是项目列表页。 */
+    private var returnPage: Page = Page.NewTask
+
+    /** 项目列表页现在停在哪个标签页上。 */
+    private val _projectTab = MutableStateFlow(ProjectTab.Conversation)
+    val projectTab: StateFlow<ProjectTab> = _projectTab.asStateFlow()
 
     private val _panel = MutableStateFlow<Panel?>(null)
     val panel: StateFlow<Panel?> = _panel.asStateFlow()
+
+    /**
+     * 项目列表页左边的下拉选中的项目（工作区）。打开的任务在哪个项目里，它就跟着是哪个；
+     * 和新建任务页输入框上方的项目选择是同一个选择（两处互相跟着走，用户 2026-12-05 定）。
+     */
+    private val _listProjectId = MutableStateFlow<String?>(null)
+    val listProjectId: StateFlow<String?> = _listProjectId.asStateFlow()
+
+    /**
+     * 项目列表页的「对话」标签页上现在是任务列表（true）还是打开的那个任务（false）。
+     * 没有打开的任务时一律是任务列表。
+     */
+    private val _projectListShowing = MutableStateFlow(true)
+    val projectListShowing: StateFlow<Boolean> = _projectListShowing.asStateFlow()
 
     /** 画板弹窗是否开着。画板不占下面的面板位，是一个盖在整屏约 70% 区域上的弹窗（用户 2026-12-04 定）。 */
     private val _whiteboardOpen = MutableStateFlow(false)
@@ -240,7 +293,7 @@ class AppModel(private val application: Application) : ViewModel() {
      * 内置浏览器的常驻部分（WebView、和引擎里那条桥的连接、模型发来的命令）。模型打开新页面而面板没开时
      * 自动把浏览器面板展开（照上游打开网址时展开右侧面板），用户可以再关上。
      */
-    val browser = BrowserSession(viewModelScope, reveal = { _panel.value = Panel.Browser }, localAccess = { browserLocalAccess(application) })
+    val browser = BrowserSession(viewModelScope, reveal = { openPanel(Panel.Browser) }, localAccess = { browserLocalAccess(application) })
 
     /**
      * 插件界面（「带界面的插件」的宿主，见 [PluginUiHost]）：模型调了插件的带界面工具（DeckCraft 的 open_editor 这种）之后，
@@ -261,7 +314,7 @@ class AppModel(private val application: Application) : ViewModel() {
         },
         isDark = { isDarkTheme() },
         titleOf = { target -> pluginUiTitle(target) },
-        reveal = { _panel.value = Panel.PluginUi },
+        reveal = { openPanel(Panel.PluginUi) },
     )
 
     /** 上一次给会话补发 setFollowupMode 的时刻。 */
@@ -315,13 +368,25 @@ class AppModel(private val application: Application) : ViewModel() {
                 }
             }
         }
+        // 在新建任务页上发出了第一条消息：草稿会话成了任务，而任务的主界面在项目列表页的「对话」标签页上，
+        // 所以跟着转过去（打开的任务在哪个项目里，左边的下拉就是哪个）。
+        viewModelScope.launch {
+            store.view.collect { current ->
+                if (current is AppStore.View.Task && _page.value == Page.NewTask) {
+                    showTask(store.session.value?.projectId)
+                    returnPage = Page.Projects
+                    _page.value = Page.Projects
+                }
+            }
+        }
         syncFollowupModeToSession()
         watchPluginUiRows()
         // 换会话：别的会话的插件页面收掉；面板正停在插件界面上而没有可显示的了，就收起。
         viewModelScope.launch {
             store.session.collect { current ->
                 pluginUi.onSessionChanged(current?.sessionId)
-                if (pluginUi.current() == null && _panel.value == Panel.PluginUi) closePanel()
+                // 面板正停在插件界面上而没有可显示的了：「预览」标签页回到上一次看过的浏览器或者预览。
+                if (pluginUi.current() == null && _panel.value == Panel.PluginUi) _panel.value = lastPreviewPanel
             }
         }
         // 服务端断开过（引擎重启、登出）：之前签发的实例都作废了，插件页面重来。
@@ -378,9 +443,12 @@ class AppModel(private val application: Application) : ViewModel() {
         _inForeground.value = value
     }
 
-    /** 点了任务通知：回到主界面并打开那个任务。 */
+    /** 点了任务通知：回到项目列表页，三个标签页停在那个任务的对话上。 */
     fun openTaskFromNotification(taskId: String) {
-        _page.value = Page.Main
+        val task = store.tasks.value.firstOrNull { it.str("taskId") == taskId }
+        _page.value = Page.Projects
+        returnPage = Page.Projects
+        showTask(task?.str("projectId"))
         store.openTaskById(taskId)
     }
 
@@ -416,21 +484,108 @@ class AppModel(private val application: Application) : ViewModel() {
 
     fun setThemeMode(mode: ThemeMode) = uiPrefs.setTheme(mode)
 
-    fun toggleSidebar() {
-        _sidebarVisible.value = !_sidebarVisible.value
-    }
-
+    /** 点了 dock 上的一项。 */
     fun open(page: Page) {
-        _page.value = page
+        when (page) {
+            Page.NewTask -> openNewTask()
+            Page.Projects -> openProjects()
+            Page.Workflows, Page.Plugins, Page.Settings, Page.Account -> _page.value = page
+        }
     }
 
+    /**
+     * 去新建任务页。已经在这一页上、项目也没换过，就什么都不动（输入框里的草稿和预热好的会话都留着）。
+     * 在项目列表的下拉里另选过别的项目的话，新任务建在那个项目里；否则照旧继承当前任务所在的项目。
+     */
+    fun openNewTask() {
+        goToNewTask()
+        _page.value = Page.NewTask
+        returnPage = Page.NewTask
+    }
+
+    private fun currentTaskProjectId(): String? {
+        val current = (store.view.value as? AppStore.View.Task)?.sessionId
+        return store.tasks.value.firstOrNull { it.str("taskId") == current }?.str("projectId")
+    }
+
+    /** 把内容换成新建任务的草稿页（项目按下面的规矩定），停在哪个页面上由调用方决定。 */
+    private fun goToNewTask() {
+        val chosen = _listProjectId.value
+        val target = store.newTaskTarget.value.projectId
+        when {
+            // 已经是新建任务的草稿页，项目也对得上：预热好的草稿会话留着不动。
+            store.view.value is AppStore.View.NewTask && chosen == target -> Unit
+            // 在项目列表的下拉里另选过项目：新任务建在那个项目里。
+            chosen != null && chosen != currentTaskProjectId() && store.projects.value.any { it.str("id") == chosen } -> store.newTaskIn(chosen)
+            // 否则照旧：继承当前任务所在的项目，不在任务里就沿用上次选的。
+            else -> store.newTask()
+        }
+        _listProjectId.value = store.newTaskTarget.value.projectId
+    }
+
+    /** 在项目列表页上从任务回到任务列表（返回键，或者在这一页上再点一次 dock）。 */
+    fun showProjectList() {
+        _projectListShowing.value = true
+        _projectTab.value = ProjectTab.Conversation
+    }
+
+    /**
+     * 去项目列表页。打开着的任务所在的项目就是左边下拉里选中的项目，并且直接停在任务上；
+     * 已经在这一页上再点一下 dock，回到任务列表。
+     */
+    fun openProjects() {
+        if (_page.value == Page.Projects) {
+            showProjectList()
+            return
+        }
+        _page.value = Page.Projects
+        returnPage = Page.Projects
+    }
+
+    /**
+     * 系统返回键（各页面里的二级页都没接住的时候）：之前在项目列表页上看着一个任务就回到它，否则去新建任务页。
+     * 已经该回到的那一页上（比如停在任务列表上），就去新建任务页，不让返回键按不动。
+     */
     fun back() {
-        _page.value = Page.Main
+        val target = if (returnPage == Page.Projects && store.view.value is AppStore.View.Task) Page.Projects else Page.NewTask
+        if (_page.value == target) goToNewTask() else _page.value = target
     }
 
-    /** 上一次打开过的面板：开关键点开时回到它。 */
-    var lastPanel: Panel = Panel.Browser
-        private set
+    /** 在项目列表页上打开一个任务：「对话」标签页停在它上面，左边的下拉跟着换到它所在的项目。 */
+    fun openTask(taskId: String, workspacePath: String, projectId: String?) {
+        showTask(projectId)
+        store.openTask(taskId, workspacePath, projectId)
+    }
+
+    /** 内容现在是一个打开的任务：项目列表页的「对话」标签页停在它上面。 */
+    private fun showTask(projectId: String?) {
+        _projectListShowing.value = false
+        _projectTab.value = ProjectTab.Conversation
+        projectId?.let { _listProjectId.value = it }
+    }
+
+    /**
+     * 项目列表页左边的下拉选了一个项目：任务列表换成这个项目的，新任务也建在这个项目里
+     * （和新建任务页输入框上方的项目选择对齐：那边选了这边也跟着换）。
+     */
+    fun selectListProject(projectId: String) {
+        _listProjectId.value = projectId
+        _projectListShowing.value = true
+        store.selectNewTaskProject(projectId)
+    }
+
+    /** 新建任务页上换了项目（输入框上方那个）：项目列表页左边的下拉跟着换。 */
+    fun onDraftProjectSelected(projectId: String) {
+        _listProjectId.value = projectId
+    }
+
+    /** 新建工作区建好了（两个下拉里都有这一项）：新任务建在它里面，并回到新建任务页。 */
+    fun onWorkspaceCreated(projectId: String) {
+        _listProjectId.value = projectId
+        _projectListShowing.value = true
+        _page.value = Page.NewTask
+        returnPage = Page.NewTask
+    }
 
     private val _previewPath = MutableStateFlow<String?>(null)
     /** 预览面板正在看的文件的绝对路径；还没看过任何文件时是 null。 */
@@ -461,21 +616,57 @@ class AppModel(private val application: Application) : ViewModel() {
         openPanel(Panel.Preview)
     }
 
+    /** 「预览」「文件」两个标签页各自上一次看过的面板。 */
+    private var lastPreviewPanel: Panel = Panel.Browser
+    private var lastFilesPanel: Panel = Panel.Files
+
+    /**
+     * 某个标签页下现在该显示哪个面板：这个标签页下最近打开的那个，没有就是它默认的那个（浏览器 / 文件）。
+     * 「预览」下正停着一面还开着的插件界面时还是它。
+     */
+    fun panelFor(tab: ProjectTab): Panel? = when (tab) {
+        ProjectTab.Conversation -> null
+        ProjectTab.Preview -> when {
+            _panel.value == Panel.PluginUi && pluginUi.current() != null -> Panel.PluginUi
+            else -> _panel.value?.takeIf { it.tab == tab && it != Panel.PluginUi } ?: lastPreviewPanel
+        }
+        ProjectTab.Files -> _panel.value?.takeIf { it.tab == tab } ?: lastFilesPanel
+    }
+
+    /**
+     * 打开一个面板，并记住它是那个标签页下最近看过的。在项目列表页上就切到它所在的标签页；
+     * 在别的页面上不换页（回到项目列表页再看得到）。只是换显示的内容：不动任务，也不动会话。
+     *
+     * 插件界面例外：它是模型正要干活的时候打开的（DeckCraft 其余的工具都要面板开着才动），所以直接把用户带到
+     * 项目列表页的「预览」标签页上（P26 版也是这样，上游对这类全屏展示的工具也是自动展开）。它也不算「上一次看过的预览面板」。
+     */
     fun openPanel(panel: Panel) {
         // 插件界面那一页要有开着的插件页面才切得过去。
         if (panel == Panel.PluginUi && pluginUi.current() == null) return
-        _page.value = Page.Main
         _panel.value = panel
-        lastPanel = panel
+        when (panel.tab) {
+            ProjectTab.Preview -> if (panel != Panel.PluginUi) lastPreviewPanel = panel
+            ProjectTab.Files -> lastFilesPanel = panel
+            ProjectTab.Conversation -> Unit
+        }
+        if (panel == Panel.PluginUi) {
+            _projectListShowing.value = false
+            _page.value = Page.Projects
+            returnPage = Page.Projects
+        }
+        if (_page.value == Page.Projects) _projectTab.value = panel.tab
     }
 
-    /** 开关键：没开就打开上次的那个面板，开着就收起。上一次是插件界面而现在没有开着的插件页面时，退回浏览器。 */
-    fun togglePanel() {
-        if (_panel.value == null) openPanel(if (lastPanel == Panel.PluginUi && pluginUi.current() == null) Panel.Browser else lastPanel) else closePanel()
+    /** 点了项目列表页的一个标签页。 */
+    fun selectProjectTab(tab: ProjectTab) {
+        _projectTab.value = tab
+        panelFor(tab)?.let { openPanel(it) }
     }
 
+    /** 面板的关闭键：回到「对话」标签页。只是不看了，浏览器里打开的页面和任务都照常。 */
     fun closePanel() {
         _panel.value = null
+        _projectTab.value = ProjectTab.Conversation
     }
 
     /** 打开设置页。[section] 不为空时先切到这个分区（比如没有可用模型时的「配置」按钮直奔模型设置）。 */
@@ -505,16 +696,19 @@ class AppModel(private val application: Application) : ViewModel() {
      * 输入框的草稿是各项目共用的，所以先把原来的内容换掉。
      */
     fun newTaskWithPrefill(projectId: String, text: String) {
-        _page.value = Page.Main
-        closePanel()
+        _listProjectId.value = projectId
         store.newTaskIn(projectId)
+        closePanel()
+        _page.value = Page.NewTask
+        returnPage = Page.NewTask
         composers.scope(ComposerStore.DRAFT).draft.onValueChange(TextFieldValue(text, TextRange(text.length)))
     }
 
     /** 工作流在新会话里启动成功了：回到主界面并切到那个会话（启动卡在会话顶部，切过去它才活起来）。 */
     fun openWorkflowSession(sessionId: String, workspacePath: String, projectId: String?) {
-        _page.value = Page.Main
-        closePanel()
+        showTask(projectId)
+        _page.value = Page.Projects
+        returnPage = Page.Projects
         store.openTask(sessionId, workspacePath, projectId)
         store.refreshTasks()
     }
@@ -530,8 +724,10 @@ class AppModel(private val application: Application) : ViewModel() {
 
     /** 新建一个任务，把一个技能作为提及放进输入框——技能页的「新建技能」用（上游是新建会话并带上 initialPrompt）。 */
     fun newTaskWithMention(item: MentionItem) {
-        _page.value = Page.Main
+        _page.value = Page.NewTask
+        returnPage = Page.NewTask
         store.newTask()
+        _listProjectId.value = store.newTaskTarget.value.projectId
         val draft = composers.scope(ComposerStore.DRAFT).draft
         draft.anchor()
         draft.insertMention(item)
@@ -542,8 +738,10 @@ class AppModel(private val application: Application) : ViewModel() {
      * 只是预填，不自动发送（上游是新建会话并带上 initialPrompt 和 initialPromptMention）。
      */
     fun newTaskWithPluginTry(item: MentionItem, prompt: String) {
-        _page.value = Page.Main
+        _page.value = Page.NewTask
+        returnPage = Page.NewTask
         store.newTask()
+        _listProjectId.value = store.newTaskTarget.value.projectId
         val draft = composers.scope(ComposerStore.DRAFT).draft
         draft.anchor()
         draft.insertMention(item)
@@ -590,10 +788,6 @@ class AppModel(private val application: Application) : ViewModel() {
         ThemeMode.Dark -> true
         ThemeMode.Light -> false
     }
-
-    /** 用系统浏览器打开一个网页地址。 */
-    private fun openInSystemBrowser(url: String): Boolean =
-        runCatching { application.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
     /**
      * 一面插件界面的标题：清单里这一面的名字（按语言取），没有就取插件的名字。读不到返回空，面板栏先用插件 id。

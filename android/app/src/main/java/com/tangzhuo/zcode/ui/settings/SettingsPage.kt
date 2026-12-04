@@ -39,8 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -54,12 +52,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.DoodleImage
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.DoodleDisplay
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.markerHighlight
+import com.tangzhuo.zcode.ui.theme.rememberSketchShape
 
 /** 面包屑里的一级。[onClick] 为空表示就是当前位置，点不动。 */
 class SettingsBreadcrumbItem(val label: String, val onClick: (() -> Unit)?)
@@ -71,16 +74,13 @@ class SettingsBreadcrumbItem(val label: String, val onClick: (() -> Unit)?)
 val LocalSettingsBreadcrumb = compositionLocalOf<MutableState<List<SettingsBreadcrumbItem>>?> { null }
 
 /**
- * 设置页，照上游 `SettingsPage.tsx`。手机屏不到 640dp，用上游给手机 Web 的布局
- * （`docs/settings-narrow-layout.md`）：
+ * 设置页，照上游 `SettingsPage.tsx`。内容照 Mac 版做（项不增不减），外壳按 Q25 改（用户 2026-12-05 定）：
+ * 左边常驻的 dock 负责页面之间的进退，所以这里不要返回键，顶条上是各分区的入口——
  *
  * ```
- * [←] [搜索]  常规  外观  模型设置 │ 个性化 … │ 使用统计 …   ← 横向滚动，分组之间有竖线
- * ┌──────────────────────────────────────────────┐
- * │ 分区名 › 当前子页                              │ ← 面包屑条，高 48
- * │                                              │
- * │ 当前分区的内容                                │
- * └──────────────────────────────────────────────┘
+ * [搜索]  [常规] [外观] [模型设置] [浏览器控制] [权限] │ [个性化] … │ [使用统计] …   ← 横向滚动，每格是涂鸦图标加分区名
+ * 分区名 › 当前子页                              ← 面包屑条，只在分区的二级页里出现，高 48
+ * 当前分区的内容
  * ```
  *
  * 分区的先后和分组见 [SettingsSection]。落在上次看的分区上（上游记在 localStorage）。
@@ -92,64 +92,59 @@ fun SettingsPage(model: AppModel) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val material = MaterialTheme.colorScheme
     val colors = ZCodeTheme.colors
-    val rounded = RoundedCornerShape(12.dp)
     // 换分区时清掉上一个分区留下的面包屑。
     LaunchedEffect(section) { breadcrumb.value = emptyList() }
     Column(Modifier.fillMaxSize().background(material.background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            NavSquare(ZIcons.ArrowLeft, Zh.WORKSPACE_BACK_TO_WORKSPACE, background = colors.surface) { model.back() }
-            Spacer(Modifier.width(4.dp))
-            NavSquare(ZIcons.Search, Zh.SETTINGS_SEARCH_TITLE, background = Color.Transparent) { searchOpen = true }
-            SettingsNav(section, Modifier.weight(1f).padding(start = 4.dp)) { model.selectSettingsSection(it) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ZIconButton(ZIcons.Search, onClick = { searchOpen = true }, modifier = Modifier.padding(start = 4.dp), contentDescription = Zh.SETTINGS_SEARCH_TITLE)
+            SettingsNav(section, Modifier.weight(1f)) { model.selectSettingsSection(it) }
         }
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(rounded)
-                .background(material.background)
-                .border(1.dp, material.outline, rounded),
-        ) {
-            val items = breadcrumb.value
-            Row(
-                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+        val items = breadcrumb.value
+        // 面包屑条占着顶上的位置；没有它（在分区的首页）时给内容留同样的上边距，标题不贴着顶条。
+        Box(Modifier.weight(1f).fillMaxWidth().padding(top = if (items.isEmpty()) 12.dp else 0.dp)) {
+            Column {
                 if (items.isNotEmpty()) {
-                    Text(section.title, style = ZCodeType.uiBase, color = material.onSurface, maxLines = 1, modifier = Modifier.zClickable { items.first().onClick?.invoke() })
-                    items.forEach { item ->
-                        Icon(ZIcons.ChevronRight, contentDescription = null, tint = colors.foregroundSubtlest, modifier = Modifier.size(14.dp))
-                        Text(
-                            item.label,
-                            style = ZCodeType.uiBase,
-                            color = material.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = if (item.onClick != null) Modifier.zClickable { item.onClick.invoke() } else Modifier,
-                        )
+                    Row(
+                        Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(section.title, style = ZCodeType.uiBaseMedium, color = material.onSurface, maxLines = 1, modifier = Modifier.zClickable { items.first().onClick?.invoke() })
+                        items.forEach { item ->
+                            Icon(ZIcons.ChevronRight, contentDescription = null, tint = colors.foregroundSubtlest, modifier = Modifier.size(14.dp))
+                            Text(
+                                item.label,
+                                style = ZCodeType.uiBase,
+                                color = material.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = if (item.onClick != null) Modifier.zClickable { item.onClick.invoke() } else Modifier,
+                            )
+                        }
                     }
                 }
-            }
-            CompositionLocalProvider(LocalSettingsBreadcrumb provides breadcrumb) {
-                when (section) {
-                    SettingsSection.ModelProvider -> ModelProviderSection(model)
-                    SettingsSection.Appearance -> AppearanceSection(model)
-                    SettingsSection.General -> GeneralSection(model)
-                    SettingsSection.Permissions -> PermissionsSection(model)
-                    SettingsSection.Browser -> BrowserSettingsSection(model)
-                    SettingsSection.Projects -> ProjectManagementSection(model)
-                    SettingsSection.Archives -> ArchiveManagementSection(model)
-                    SettingsSection.Usage -> UsageStatsSection(model)
-                    SettingsSection.Personalization -> PersonalizationSection(model)
-                    SettingsSection.AgentBehavior -> AgentBehaviorSection(model)
-                    SettingsSection.Memory -> MemorySection(model)
-                    SettingsSection.Skill -> SkillsSection(model)
-                    SettingsSection.Commands -> CommandSection(model)
-                    SettingsSection.Hooks -> HooksSection(model)
-                    SettingsSection.Subagents -> SubagentsSection(model)
-                    SettingsSection.Mcp -> McpSection(model)
-                    SettingsSection.Plugin -> PluginSection(model)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    CompositionLocalProvider(LocalSettingsBreadcrumb provides breadcrumb) {
+                        when (section) {
+                            SettingsSection.ModelProvider -> ModelProviderSection(model)
+                            SettingsSection.Appearance -> AppearanceSection(model)
+                            SettingsSection.General -> GeneralSection(model)
+                            SettingsSection.Permissions -> PermissionsSection(model)
+                            SettingsSection.Browser -> BrowserSettingsSection(model)
+                            SettingsSection.Projects -> ProjectManagementSection(model)
+                            SettingsSection.Archives -> ArchiveManagementSection(model)
+                            SettingsSection.Usage -> UsageStatsSection(model)
+                            SettingsSection.Personalization -> PersonalizationSection(model)
+                            SettingsSection.AgentBehavior -> AgentBehaviorSection(model)
+                            SettingsSection.Memory -> MemorySection(model)
+                            SettingsSection.Skill -> SkillsSection(model)
+                            SettingsSection.Commands -> CommandSection(model)
+                            SettingsSection.Hooks -> HooksSection(model)
+                            SettingsSection.Subagents -> SubagentsSection(model)
+                            SettingsSection.Mcp -> McpSection(model)
+                            SettingsSection.Plugin -> PluginSection(model)
+                        }
+                    }
                 }
             }
         }
@@ -162,29 +157,9 @@ fun SettingsPage(model: AppModel) {
     }
 }
 
-/** 导航条左边的方形按钮：40×40、圆角 12。没有底色时画一圈边框（上游返回键是 ghost、搜索键是 outline）。 */
-@Composable
-private fun NavSquare(icon: ImageVector, label: String, background: Color, onClick: () -> Unit) {
-    val material = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        Modifier
-            .size(48.dp)
-            .padding(4.dp)
-            .size(40.dp)
-            .then(if (background == Color.Transparent) Modifier.border(1.dp, material.outline, shape) else Modifier)
-            .clip(shape)
-            .background(background)
-            .zClickable(shape = shape, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = label, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(16.dp))
-    }
-}
-
 /**
- * 横向滚动的分区按钮：图标 16 加文字 14，高 32、圆角 12；分组之间一条竖线。
- * 选中项是浅底色。切到某个分区后把它滚进可见区域（上游的做法）。
+ * 顶条上各分区的入口：一格 60 宽，上面是涂鸦图标 24，下面是分区名；横向滚动，分组之间一道竖线。
+ * 现在所在的分区背后划了一道马克笔。切到某个分区后往回滚两格，让它左右都有看得见的邻居（靠前的贴左）。
  */
 @Composable
 private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier, onSelect: (SettingsSection) -> Unit) {
@@ -195,33 +170,31 @@ private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier
     val state = rememberLazyListState()
     LaunchedEffect(selected) {
         val index = sections.indexOf(selected)
-        if (index >= 0) state.animateScrollToItem(index)
+        if (index >= 0) state.animateScrollToItem((index - 2).coerceAtLeast(0))
     }
     LazyRow(
         modifier,
         state = state,
-        contentPadding = PaddingValues(vertical = 6.dp),
+        contentPadding = PaddingValues(start = 2.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(sections, key = { _, item -> item.key }) { index, item ->
             val firstOfGroup = index == 0 || sections[index - 1].group != item.group
             if (index > 0 && firstOfGroup) {
-                Box(Modifier.padding(start = 8.dp).width(1.dp).height(16.dp).background(material.outline))
+                Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(30.dp).background(DoodleTheme.colors.inkSoft))
             }
             val active = item == selected
-            Row(
+            val shape = rememberSketchShape(12.dp, seed = 50 + item.ordinal, wobble = 0.6.dp)
+            Column(
                 Modifier
-                    .padding(start = if (firstOfGroup && index > 0) 8.dp else 0.dp, end = 4.dp)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (active) colors.surfaceHover else Color.Transparent)
-                    .zClickable(shape = RoundedCornerShape(12.dp)) { onSelect(item) }
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .width(60.dp)
+                    .then(if (active) Modifier.markerHighlight(DoodleTheme.colors.highlight, seed = 50 + item.ordinal) else Modifier)
+                    .zClickable(shape = shape) { onSelect(item) }
+                    .padding(top = 3.dp, bottom = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(item.icon, contentDescription = null, tint = material.onSurface, modifier = Modifier.size(16.dp))
-                Text(item.title, style = ZCodeType.uiBase, color = if (active) material.onSurface else colors.foregroundSubtle, maxLines = 1)
+                DoodleImage(item.doodle, size = 24.dp)
+                Text(item.title, style = ZCodeType.uiXs.copy(fontFamily = DoodleDisplay), color = if (active) material.onSurface else colors.foregroundSubtle, maxLines = 1)
             }
         }
     }

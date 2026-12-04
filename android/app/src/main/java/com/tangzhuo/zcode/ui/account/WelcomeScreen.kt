@@ -52,6 +52,7 @@ import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -169,7 +170,8 @@ fun WelcomeScreen(model: AppModel, onClose: () -> Unit) {
                     else -> {
                         if (state is AccountState.ReauthRequired) WarningNotice(Zh.LOGIN_EXPIRED_DESCRIPTION)
                         if (!providerAvailable) WarningNotice(Zh.LOGIN_OAUTH_NO_PROVIDERS)
-                        PrimaryButton(Zh.LOGIN_SINGLE_LOGIN_BROWSER_BUTTON, enabled = providerAvailable) { account.startLogin(loginProvider) }
+                        // Q25 版：授权网页在 App 内的页面里打开，不经过系统浏览器，所以按钮不再叫「浏览器授权登录」。
+                        PrimaryButton(Texts.OAUTH_LOGIN, enabled = providerAvailable) { account.startLogin(loginProvider) }
                         SecondaryButton(Zh.LOGIN_USE_API_KEY, Modifier.padding(top = 10.dp)) { showApiKey = true }
                         // 上游是 28 高的一行、鼠标悬停才出下划线；触屏上常显下划线，方便点到。
                         Text(

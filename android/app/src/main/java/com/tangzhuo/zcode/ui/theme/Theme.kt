@@ -13,8 +13,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.tangzhuo.zcode.R
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 
@@ -268,18 +270,25 @@ private val DarkZCode = LightZCode.copy(
 
 val LocalZCodeColors = staticCompositionLocalOf { LightZCode }
 
-/** ZCode 的 `text-ui-*` 字号刻度（基准 14px）。 */
+/**
+ * 涂鸦体的标题字（Q25 版）：站酷庆科黄油体，马克笔手写的味道，开源许可（OFL，见 `docs/licenses`）。
+ * 裁过一个子集（`素材/scripts/subset_font.py`）：常用汉字和界面文案里出现过的字；不在里面的字系统会退回默认黑体。
+ * 只用在「用笔写」的那类文字上——标题、标签、按钮、选项卡；要长时间读的正文、说明、代码还是黑体。
+ */
+val DoodleDisplay = FontFamily(Font(R.font.zcode_doodle))
+
+/** ZCode 的 `text-ui-*` 字号刻度（基准 14px）。带字重的那几档是界面上的标题和标签，用涂鸦体。 */
 object ZCodeType {
-    val uiXl = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 26.sp)
-    val uiLg = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp)
+    val uiXl = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 18.sp, lineHeight = 26.sp)
+    val uiLg = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp)
     val uiBase = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 22.sp)
-    val uiBaseMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 22.sp)
-    val uiBaseSemiBold = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 22.sp)
+    val uiBaseMedium = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp)
+    val uiBaseSemiBold = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp)
     val uiCaption = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp, lineHeight = 19.sp)
     val uiSm = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 18.sp)
     val uiXs = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 10.sp, lineHeight = 14.sp)
-    val settingsTitle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 32.sp)
-    val settingsTitleLg = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 36.sp)
+    val settingsTitle = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp)
+    val settingsTitleLg = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 36.sp)
 
     /** 正文（对话里的 Markdown）比 UI 基准大一号，和桌面版一致。 */
     val body = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 15.sp, lineHeight = 25.sp)
@@ -324,6 +333,7 @@ fun ZCodeTheme(darkTheme: Boolean = isSystemInDarkTheme(), uiFontScale: Float = 
         LocalDensity provides Density(density.density, density.fontScale * uiFontScale),
         LocalUiFontScale provides uiFontScale,
         LocalZCodeColors provides zcode,
+        LocalDoodleColors provides if (darkTheme) DarkDoodle else LightDoodle,
     ) {
         MaterialTheme(colorScheme = material(darkTheme), typography = ZCodeTypography, content = content)
     }

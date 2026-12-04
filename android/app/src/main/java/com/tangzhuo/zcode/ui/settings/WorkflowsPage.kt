@@ -58,6 +58,7 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -241,7 +242,7 @@ private fun WorkflowListPage(
     val anyLoading = groups.values.any { it.loading }
 
     Column(Modifier.fillMaxSize()) {
-        PageBar(Zh.AUTOMATIONS_PAGE_TAB_WORKFLOW, onBack = model::back)
+        PageBar(Zh.AUTOMATIONS_PAGE_TAB_WORKFLOW, onBack = null)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 12.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(Zh.WORKFLOWS_HUB_DESCRIPTION, style = ZCodeType.uiBase, color = colors.foregroundSubtlest)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -346,14 +347,17 @@ private fun workflowModeLabel(mode: String): String = when (mode) {
     else -> Zh.SETTINGS_DYNAMIC_WORKFLOW_OPTION_ON_DEMAND
 }
 
-/** 页头：返回键加标题。 */
+/**
+ * 页头。Q25 版的页面之间靠左边常驻的 dock 进出，所以这一页的最外层不要返回键（[onBack] 传 null），
+ * 只在二级页上给一个回到上一层的箭头。
+ */
 @Composable
-internal fun PageBar(title: String, onBack: () -> Unit, subtitle: String? = null) {
+internal fun PageBar(title: String, onBack: (() -> Unit)?, subtitle: String? = null) {
     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ZIconButton(ZIcons.ArrowLeft, onClick = onBack)
-                Text(title, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+                if (onBack != null) ZIconButton(ZIcons.ArrowLeft, onClick = onBack)
+                Text(title, style = ZCodeType.uiBaseMedium, color = DoodleTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
             }
             subtitle?.let { Text(it, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtlest, modifier = Modifier.padding(horizontal = 16.dp)) }
         }

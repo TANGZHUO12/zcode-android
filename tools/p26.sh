@@ -1,4 +1,4 @@
 #!/bin/bash
-# 对 P26 真机执行 adb 命令：tools/p26.sh <adb 参数…>
-# 例：tools/p26.sh shell dumpsys activity top ；tools/p26.sh logcat -d
-exec "$HOME/Library/Android/sdk/platform-tools/adb" -s <P26序列号> "$@"
+# 对 P26 真机执行 adb：tools/p26.sh <adb 参数…>（就是 ZCODE_DEVICE=p26 的 device.sh）
+ZCODE_DEVICE=p26
+exec "$(dirname "$0")/device.sh" "$@"

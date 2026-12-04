@@ -88,7 +88,9 @@ fun NewWorkspaceDialog(model: AppModel, onDismiss: () -> Unit) {
                 val project = model.store.createProject(dir.path, WorkspaceCreator.projectName(name))
                 if (project == null) throw IOException(Texts.NEW_WORKSPACE_CREATE_FAILED)
                 created = null
-                model.store.newTaskIn(project.str("id").orEmpty())
+                val createdId = project.str("id").orEmpty()
+                model.store.newTaskIn(createdId)
+                model.onWorkspaceCreated(createdId)
                 onDismiss()
             } catch (cancelled: CancellationException) {
                 created?.deleteRecursively()

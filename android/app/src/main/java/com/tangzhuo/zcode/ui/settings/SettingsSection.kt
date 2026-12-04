@@ -1,9 +1,8 @@
 package com.tangzhuo.zcode.ui.settings
 
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
-import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.icons.DoodleIcon
 
 /** 设置的分组（上游 `settings/settingsPageConfig.ts` 的 `SETTINGS_SECTION_GROUPS`）。 */
 enum class SettingsGroup(val title: String) {
@@ -20,26 +19,26 @@ enum class SettingsGroup(val title: String) {
  * （`docs/01` 第 9、38 条）。
  * 其余每一页都照 Mac 版做，只做手机版的布局适配；每一项都要后端真有、连得通才做（`docs/01` 第 36 条）。
  */
-enum class SettingsSection(val key: String, val group: SettingsGroup, val title: String, val icon: ImageVector) {
-    General("general", SettingsGroup.Basics, Zh.SETTINGS_SYSTEM_TITLE, ZIcons.Settings2),
-    Appearance("appearance", SettingsGroup.Basics, Zh.SETTINGS_APPEARANCE_TITLE, ZIcons.Palette),
-    ModelProvider("modelProvider", SettingsGroup.Basics, Zh.SETTINGS_MODEL_PROVIDER_TITLE, ZIcons.Package),
-    Browser("browser", SettingsGroup.Basics, Zh.SETTINGS_BROWSER_TITLE, ZIcons.Globe),
-    Permissions("permissions", SettingsGroup.Basics, Texts.PERMISSIONS, ZIcons.KeyRound),
+enum class SettingsSection(val key: String, val group: SettingsGroup, val title: String, val doodle: DoodleIcon) {
+    General("general", SettingsGroup.Basics, Zh.SETTINGS_SYSTEM_TITLE, DoodleIcon.SetGeneral),
+    Appearance("appearance", SettingsGroup.Basics, Zh.SETTINGS_APPEARANCE_TITLE, DoodleIcon.SetAppearance),
+    ModelProvider("modelProvider", SettingsGroup.Basics, Zh.SETTINGS_MODEL_PROVIDER_TITLE, DoodleIcon.SetModel),
+    Browser("browser", SettingsGroup.Basics, Zh.SETTINGS_BROWSER_TITLE, DoodleIcon.SetBrowser),
+    Permissions("permissions", SettingsGroup.Basics, Texts.PERMISSIONS, DoodleIcon.SetPermissions),
 
-    Personalization("personalization", SettingsGroup.AgentCapabilities, Zh.SETTINGS_PERSONALIZATION_TITLE, ZIcons.User),
-    AgentBehavior("agentBehavior", SettingsGroup.AgentCapabilities, Zh.SETTINGS_AGENT_BEHAVIOR_TITLE, ZIcons.SlidersHorizontal),
-    Memory("memory", SettingsGroup.AgentCapabilities, Zh.SETTINGS_MEMORY, ZIcons.Brain),
-    Subagents("subagents", SettingsGroup.AgentCapabilities, Zh.SETTINGS_SUBAGENTS_TITLE, ZIcons.Bot),
-    Plugin("plugin", SettingsGroup.AgentCapabilities, Zh.SETTINGS_PLUGINS_TITLE, ZIcons.Blocks),
-    Mcp("mcp", SettingsGroup.AgentCapabilities, Zh.SETTINGS_MCP_TITLE, ZIcons.Cable),
-    Skill("skill", SettingsGroup.AgentCapabilities, Zh.SETTINGS_SKILLS_TITLE, ZIcons.WandSparkles),
-    Commands("commands", SettingsGroup.AgentCapabilities, Zh.SETTINGS_COMMANDS_TITLE, ZIcons.Terminal),
-    Hooks("hooks", SettingsGroup.AgentCapabilities, Zh.SETTINGS_HOOKS_TITLE, ZIcons.Anchor),
+    Personalization("personalization", SettingsGroup.AgentCapabilities, Zh.SETTINGS_PERSONALIZATION_TITLE, DoodleIcon.SetPersonalization),
+    AgentBehavior("agentBehavior", SettingsGroup.AgentCapabilities, Zh.SETTINGS_AGENT_BEHAVIOR_TITLE, DoodleIcon.SetBehavior),
+    Memory("memory", SettingsGroup.AgentCapabilities, Zh.SETTINGS_MEMORY, DoodleIcon.SetMemory),
+    Subagents("subagents", SettingsGroup.AgentCapabilities, Zh.SETTINGS_SUBAGENTS_TITLE, DoodleIcon.SetSubagents),
+    Plugin("plugin", SettingsGroup.AgentCapabilities, Zh.SETTINGS_PLUGINS_TITLE, DoodleIcon.SetPlugin),
+    Mcp("mcp", SettingsGroup.AgentCapabilities, Zh.SETTINGS_MCP_TITLE, DoodleIcon.SetMcp),
+    Skill("skill", SettingsGroup.AgentCapabilities, Zh.SETTINGS_SKILLS_TITLE, DoodleIcon.SetSkill),
+    Commands("commands", SettingsGroup.AgentCapabilities, Zh.SETTINGS_COMMANDS_TITLE, DoodleIcon.SetCommands),
+    Hooks("hooks", SettingsGroup.AgentCapabilities, Zh.SETTINGS_HOOKS_TITLE, DoodleIcon.SetHooks),
 
-    Usage("usage", SettingsGroup.DataAndStats, Zh.SETTINGS_USAGE_TITLE, ZIcons.ChartColumn),
-    Projects("projects", SettingsGroup.DataAndStats, Zh.PROJECT_MANAGEMENT_NAV, ZIcons.Folders),
-    Archives("archives", SettingsGroup.DataAndStats, Zh.ARCHIVES_NAV, ZIcons.Archive);
+    Usage("usage", SettingsGroup.DataAndStats, Zh.SETTINGS_USAGE_TITLE, DoodleIcon.SetUsage),
+    Projects("projects", SettingsGroup.DataAndStats, Zh.PROJECT_MANAGEMENT_NAV, DoodleIcon.SetProjects),
+    Archives("archives", SettingsGroup.DataAndStats, Zh.ARCHIVES_NAV, DoodleIcon.SetArchives);
 
     companion object {
         /** 上游打开设置页落在上次看的分区，没有记录就是「常规」。认不出的值也回到「常规」。 */

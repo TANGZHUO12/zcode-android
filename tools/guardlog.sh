@@ -3,4 +3,4 @@
 # 用法：tools/guardlog.sh [行数，默认 60]；记录为空说明装完这一版之后护栏一次都没拦过。
 cd "$(dirname "$0")/.." || exit 1
 source tools/env.sh >/dev/null 2>&1
-tools/p26.sh shell "run-as com.tangzhuo.zcode tail -n ${1:-60} files/logs/file-guard.log 2>&1"
+tools/device.sh shell "run-as com.tangzhuo.zcode tail -n ${1:-60} files/logs/file-guard.log 2>&1"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 构建正式签名的 APK，输出到 dist/zcode-P26-v<版本>.apk。
+# 构建正式签名的 APK，输出到 dist/tuya-zcode-v<版本>.apk。
 #   tools/build-release.sh             重新构建 ZCode、打包引擎、编正式包
 #   tools/build-release.sh --no-engine 跳过 ZCode 构建与引擎打包
 # 签名密钥在 ~/.zcode-p26/（不放进项目目录）。固定用这把钥匙，之后的升级安装才能保留数据：
@@ -9,7 +9,7 @@
 #   3. 正式包没有正式签名就构建失败（在 app/build.gradle.kts 里）。
 set -eu
 source "$(dirname "$0")/env.sh"
-cd "$ZCODE_P26_ROOT"
+cd "$ZCODE_ROOT"
 SIGN="$HOME/.zcode-p26/signing.env"
 if [ ! -f "$SIGN" ]; then echo "缺少签名配置：$SIGN"; exit 1; fi
 set -a
@@ -34,7 +34,7 @@ cd android
   -Pzcode.signing.keyPassword="$ZCODE_SIGNING_KEY_PASSWORD"
 version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -1)
 mkdir -p ../dist
-out="../dist/zcode-P26-v${version}.apk"
+out="../dist/tuya-zcode-v${version}.apk"
 cp app/build/outputs/apk/release/app-release.apk "$out"
 echo "$code" > "$state"
 

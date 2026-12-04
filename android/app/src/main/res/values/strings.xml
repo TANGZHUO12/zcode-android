@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ZCode</string>
+    <string name="app_name">涂鸦zcode</string>
 
-    <string name="engine_notification_title">ZCode 引擎运行中</string>
-    <string name="engine_notification_text">点按打开 ZCode</string>
+    <string name="engine_notification_title">涂鸦zcode 引擎运行中</string>
+    <string name="engine_notification_text">点按打开涂鸦zcode</string>
     <string name="engine_notification_stop">停止引擎</string>
-    <string name="engine_notification_channel">ZCode 引擎</string>
+    <string name="engine_notification_channel">涂鸦zcode 引擎</string>
 
     <string name="engine_state_starting">正在启动 ZCode…</string>
     <string name="engine_state_stopped">引擎已停止</string>

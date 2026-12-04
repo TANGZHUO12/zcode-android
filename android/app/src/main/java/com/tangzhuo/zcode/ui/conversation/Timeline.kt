@@ -337,7 +337,7 @@ private fun AssistantActions(app: AppModel, session: ConversationSession, copyTe
                     val outcome = session.forkAssistant(row)
                     val newId = (outcome as? CommandOutcome.Accepted)?.ack?.sub("result")?.str("sessionId")
                     if (outcome is CommandOutcome.Accepted && newId != null) {
-                        app.store.openTask(newId, session.workspacePath, session.projectId)
+                        app.openTask(newId, session.workspacePath, session.projectId)
                     } else {
                         app.store.notify(Notice.Message(Zh.CHAT_MESSAGE_FORK_FAILED))
                     }
