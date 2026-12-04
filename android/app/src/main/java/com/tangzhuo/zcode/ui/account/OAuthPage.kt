@@ -8,8 +8,10 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.util.Log
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -120,7 +122,10 @@ fun OAuthPage(model: AppModel, url: String) {
                     onProgress = { progress = it },
                     onUrl = { currentUrl = it; failed = null },
                     onFailed = { loading = false; failed = it },
-                ).also { view -> view.loadUrl(url) }
+                    onRendererGone = { model.openOauthInBrowser(currentUrl) },
+                    onBroken = { model.openOauthInBrowser(currentUrl) },
+                    startUrl = url,
+                )
             },
             update = { view -> webView = view },
             onRelease = { view -> view.destroy() },
@@ -143,6 +148,9 @@ private fun makeWebView(
     onProgress: (Int) -> Unit,
     onUrl: (String) -> Unit,
     onFailed: (String?) -> Unit,
+    onRendererGone: () -> Unit,
+    onBroken: () -> Unit,
+    startUrl: String,
 ): WebView = WebView(context).apply {
     with(settings) {
         javaScriptEnabled = true
@@ -153,8 +161,22 @@ private fun makeWebView(
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
     setBackgroundColor(android.graphics.Color.TRANSPARENT)
-    // 只在布局给它的范围里画（见上面）。
-    addOnLayoutChangeListener { view: View, _, _, right, bottom, _, _, _, _ -> view.clipBounds = Rect(0, 0, right, bottom) }
+    // 网页用软件绘制，不走 GPU：2026-12-05 在 P26 上实测，走硬件加速时这个页面的渲染进程加载完约 7 秒就崩
+    // （App 进程里同时一串「MALI DEBUG BAD ALLOC」的显卡报错）。登录页没有动画和大图，软件绘制完全够用。
+    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+    // 只在布局给它的范围里画（见上面）。另外要等到第一次量出真实的宽高之后才开始加载：
+    // 安卓的 WebView 在网页提交那一刻定下 vh / dvh 这类「视口高度单位」的基准，之后视图再变大也不更新。
+    // 一创建就加载的话，这个基准是 0 高，用 dvh 定高度的页面（Z.ai 的登录页就是这样）整个被压成 0 高、看着是一片空白。
+    // 2026-12-05 在 P26 上实测到的。
+    var started = false
+    var handedOff = false
+    addOnLayoutChangeListener { view: View, _, _, right, bottom, _, _, _, _ ->
+        view.clipBounds = Rect(0, 0, right, bottom)
+        if (!started && right > 0 && bottom > 0) {
+            started = true
+            loadUrl(startUrl)
+        }
+    }
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             onProgress(newProgress)
@@ -199,10 +221,37 @@ private fun makeWebView(
 
         override fun onPageFinished(view: WebView, url: String) {
             onLoading(false)
+            // 这台手机上的 WebView 120 有一个毛病：CSS 的视口高度单位（vh / dvh）算出来是 0，
+            // 用 dvh 定高度的页面（Z.ai 的登录页就是这样）整个被压扁，看着是一片空白。
+            // 页面出来后量一下：文档高度被压成个位数、而窗口其实有高度，就说明画不出来，交给系统浏览器接着登录。
+            if (started && !handedOff && url.startsWith("http")) {
+                view.postDelayed({
+                    if (handedOff || view !== this@apply) return@postDelayed
+                    view.evaluateJavascript(
+                        "(function(){var b=document.body;return [b?Math.round(b.getBoundingClientRect().height):0,window.innerHeight||0].join('|');})()",
+                    ) { raw ->
+                        val parts = raw?.trim('"')?.split('|')
+                        val doc = parts?.getOrNull(0)?.toIntOrNull() ?: return@evaluateJavascript
+                        val window = parts.getOrNull(1)?.toIntOrNull() ?: return@evaluateJavascript
+                        if (window > 200 && doc < 40) {
+                            handedOff = true
+                            Log.w("OAuthPage", "页面被压扁（文档高 ${doc}px、窗口 ${window}px），这台 WebView 算不出视口高度，转到系统浏览器")
+                            onBroken()
+                        }
+                    }
+                }, 1500)
+            }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) onFailed(error.description?.toString()?.takeIf { it.isNotBlank() })
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // 渲染进程没了，这个 WebView 就不能再用了。交给系统浏览器接着登录（登录流程不停），这一页随后销毁。
+            Log.w("OAuthPage", "webview renderer gone (crashed=${detail.didCrash()})，转到系统浏览器")
+            post { onRendererGone() }
+            return true
         }
     }
 }

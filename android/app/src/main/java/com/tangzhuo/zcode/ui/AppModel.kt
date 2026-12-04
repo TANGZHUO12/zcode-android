@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tangzhuo.zcode.data.AccountStore
+import com.tangzhuo.zcode.data.LoginFlow
 import com.tangzhuo.zcode.data.AppStore
 import com.tangzhuo.zcode.data.CommandStore
 import com.tangzhuo.zcode.data.DynamicWorkflowStore
@@ -32,6 +33,7 @@ import com.tangzhuo.zcode.engine.EnginePrefs
 import com.tangzhuo.zcode.engine.FileAccessScope
 import com.tangzhuo.zcode.engine.EnginePaths
 import com.tangzhuo.zcode.engine.EngineState
+import com.tangzhuo.zcode.notify.LoginNotifier
 import com.tangzhuo.zcode.notify.TaskNotifier
 import com.tangzhuo.zcode.notify.isRunning
 import com.tangzhuo.zcode.rpc.ZCodeConnection
@@ -381,6 +383,24 @@ class AppModel(private val application: Application) : ViewModel() {
         }
         syncFollowupModeToSession()
         watchPluginUiRows()
+        // 登录可能是在后台完成的（授权网页在系统浏览器里，登录靠每秒问一次服务端收尾）：完成了而用户还在别处，
+        // 就发一条通知，点一下回到 App，不用去最近任务里翻。
+        viewModelScope.launch {
+            var wasWaiting = false
+            account.login.collect { flow ->
+                if (flow is LoginFlow.Waiting) {
+                    wasWaiting = true
+                } else if (flow is LoginFlow.Idle && wasWaiting) {
+                    wasWaiting = false
+                    if (account.signedIn && !_inForeground.value) {
+                        LoginNotifier.notifySignedIn(
+                            application,
+                            Intent(application, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        )
+                    }
+                }
+            }
+        }
         // 换会话：别的会话的插件页面收掉；面板正停在插件界面上而没有可显示的了，就收起。
         viewModelScope.launch {
             store.session.collect { current ->
