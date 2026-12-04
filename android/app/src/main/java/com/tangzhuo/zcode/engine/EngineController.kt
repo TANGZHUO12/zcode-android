@@ -1,0 +1,254 @@
+package com.tangzhuo.zcode.engine
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.SystemClock
+import android.system.Os
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+
+sealed interface EngineState {
+    /** 已请求启动，等待服务端开始监听。 */
+    data object Starting : EngineState
+
+    /** 服务端已就绪：回环地址、端口和访问令牌，界面用它连接。 */
+    data class Ready(
+        val host: String,
+        val port: Int,
+        val token: String,
+        val version: String,
+        /** 内置浏览器的桥（engine/browser-bridge.mjs）的端口和令牌；没有就是 0 和空串。 */
+        val browserPort: Int = 0,
+        val browserToken: String = "",
+    ) : EngineState {
+        val httpUrl: String get() = "http://$host:$port"
+    }
+
+    /** 引擎没在运行。[reason] 给用户看；[autoRestart] 为 true 表示控制器会按退避自动重启。 */
+    data class Down(val reason: String?, val autoRestart: Boolean) : EngineState
+}
+
+/**
+ * 界面进程里的引擎管理器：拉起 :engine 进程、等待服务端就绪、异常退出后按退避重启。
+ *
+ * 两个进程只通过文件交接：引擎入口在服务端开始监听后写 `run/engine-status.json`（地址、端口、令牌），
+ * 进程结束时写 `logs/last-exit.txt`。对 :engine 只绑定不带 BIND_AUTO_CREATE —— 引擎崩溃后系统
+ * 不会自己把服务重建起来（重建出来的进程里没有 Node），重启完全由这里掌握。
+ */
+class EngineController(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _state = MutableStateFlow<EngineState>(EngineState.Down(null, autoRestart = false))
+    val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    private var bound = false
+    private var wantRunning = false
+    private var startedAt = 0L
+    private var pollJob: Job? = null
+    private var restartJob: Job? = null
+    private var failures = 0
+    private var firstFailureAt = 0L
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+
+        /** 只在 :engine 进程意外消失时被调用（正常 unbind 不会）。 */
+        override fun onServiceDisconnected(name: ComponentName?) = onEngineLost()
+    }
+
+    /** 确保引擎在运行：已经在跑就直接报告就绪，否则拉起并等待。 */
+    fun start() {
+        wantRunning = true
+        restartJob?.cancel()
+        if (_state.value is EngineState.Ready) return
+        liveStatus()?.let { status ->
+            Log.i(TAG, "engine already running on port ${status.port}")
+            _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken)
+            bind()
+            return
+        }
+        _state.value = EngineState.Starting
+        startedAt = SystemClock.elapsedRealtime()
+        pollJob?.cancel()
+        val intent = Intent(context, EngineService::class.java)
+        runCatching { context.startForegroundService(intent) }
+            .onFailure {
+                Log.e(TAG, "startForegroundService failed", it)
+                _state.value = EngineState.Down(it.message, autoRestart = false)
+                return
+            }
+        watchStartup()
+    }
+
+    /** 用户主动停止：之后不再自动重启。 */
+    fun stop() {
+        wantRunning = false
+        pollJob?.cancel()
+        restartJob?.cancel()
+        unbind()
+        context.stopService(Intent(context, EngineService::class.java))
+        _state.value = EngineState.Down(null, autoRestart = false)
+    }
+
+    /**
+     * 重启引擎（登出之后用；上游这时是重启整个 App）。先停掉，等旧进程退干净再拉起：
+     * 停服务是异步的，马上启动的话会接上还没退的旧进程。
+     */
+    fun restart() {
+        stop()
+        _state.value = EngineState.Starting
+        restartJob = scope.launch {
+            val deadline = SystemClock.elapsedRealtime() + RESTART_WAIT_MS
+            while (liveStatus() != null && SystemClock.elapsedRealtime() < deadline) delay(100)
+            restartJob = null
+            start()
+        }
+    }
+
+    fun close() {
+        wantRunning = false
+        pollJob?.cancel()
+        restartJob?.cancel()
+        unbind()
+        scope.cancel()
+    }
+
+    /**
+     * 告诉引擎进程现在有没有任务在跑：有的话它拿着唤醒锁，设备不会睡着；都结束了就放开。
+     * 引擎进程自己不知道任务状态（状态在界面进程这边），所以由这里转告。
+     */
+    fun setTaskRunning(running: Boolean) {
+        if (_state.value !is EngineState.Ready) return
+        runCatching {
+            context.startService(
+                Intent(context, EngineService::class.java)
+                    .setAction(EngineService.ACTION_KEEP_AWAKE)
+                    .putExtra(EngineService.EXTRA_RUNNING, running),
+            )
+        }.onFailure { Log.w(TAG, "cannot tell the engine whether tasks are running", it) }
+    }
+
+    private fun watchStartup() {
+        pollJob = scope.launch {
+            val deadline = SystemClock.elapsedRealtime() + START_TIMEOUT_MS
+            while (isActive) {
+                liveStatus()?.let { status ->
+                    Log.i(TAG, "engine ready on port ${status.port} after ${SystemClock.elapsedRealtime() - startedAt} ms")
+                    _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken)
+                    bind()
+                    return@launch
+                }
+                exitRecordSince(startedAt)?.let { exit ->
+                    Log.w(TAG, "engine exited during startup: $exit")
+                    lost("引擎启动时退出（代码 ${exit.code}）")
+                    return@launch
+                }
+                if (SystemClock.elapsedRealtime() > deadline) {
+                    Log.w(TAG, "engine did not become ready in ${START_TIMEOUT_MS} ms")
+                    unbind()
+                    context.stopService(Intent(context, EngineService::class.java))
+                    lost("引擎启动超时")
+                    return@launch
+                }
+                delay(POLL_MS)
+            }
+        }
+    }
+
+    private fun onEngineLost() {
+        unbind()
+        if (!wantRunning) return
+        val exit = exitRecordSince(startedAt)
+        lost(if (exit != null) "引擎已退出（代码 ${exit.code}）" else "引擎进程已结束")
+    }
+
+    /** 记一次失败并按退避安排重启；短时间内失败太多次就停下，等用户手动操作。 */
+    private fun lost(reason: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - firstFailureAt > BREAKER_WINDOW_MS) {
+            failures = 0
+            firstFailureAt = now
+        }
+        failures++
+        if (failures > BREAKER_COUNT) {
+            Log.w(TAG, "engine failed $failures times; not restarting automatically")
+            _state.value = EngineState.Down(reason, autoRestart = false)
+            return
+        }
+        _state.value = EngineState.Down(reason, autoRestart = true)
+        restartJob?.cancel()
+        restartJob = scope.launch {
+            delay(1_000L shl (failures - 1))
+            if (wantRunning) start()
+        }
+    }
+
+    private fun bind() {
+        if (bound) return
+        // BIND_IMPORTANT：引擎崩溃时界面进程立刻得到通知，同时提高引擎进程的优先级。
+        bound = context.bindService(Intent(context, EngineService::class.java), connection, Context.BIND_IMPORTANT)
+    }
+
+    private fun unbind() {
+        if (!bound) return
+        runCatching { context.unbindService(connection) }
+        bound = false
+    }
+
+    private data class Status(val host: String, val port: Int, val token: String, val version: String, val browserPort: Int = 0, val browserToken: String = "")
+
+    /** 读引擎写下的状态文件，并确认那个进程还活着（防止读到上一次运行的残留）。 */
+    private fun liveStatus(): Status? {
+        val file = EnginePaths.statusFile(context)
+        if (!file.isFile) return null
+        return runCatching {
+            val json = JSONObject(file.readText())
+            val pid = json.optInt("pid", -1)
+            val port = json.optInt("port", -1)
+            if (pid <= 0 || port <= 0) return null
+            Os.kill(pid, 0)
+            val bridge = json.optJSONObject("browserBridge")
+            Status(
+                json.optString("host").ifBlank { "127.0.0.1" }, port, json.optString("token"), json.optString("version"),
+                bridge?.optInt("port", 0) ?: 0, bridge?.optString("token").orEmpty(),
+            )
+        }.getOrNull()
+    }
+
+    private data class ExitRecord(val time: Long, val code: Int)
+
+    private fun exitRecordSince(sinceElapsed: Long): ExitRecord? {
+        val file = File(EnginePaths.logsDir(context), "last-exit.txt")
+        if (!file.isFile) return null
+        return runCatching {
+            val fields = file.readLines().mapNotNull { l -> l.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+            val time = fields["time"]?.toLongOrNull() ?: return null
+            // startedAt 是 elapsedRealtime 时钟，记录里是墙钟；用文件修改时间近似比较。
+            if (file.lastModified() < System.currentTimeMillis() - (SystemClock.elapsedRealtime() - sinceElapsed) - 2_000) return null
+            ExitRecord(time, fields["code"]?.toIntOrNull() ?: -1)
+        }.getOrNull()
+    }
+
+    companion object {
+        private const val TAG = "EngineController"
+        private const val POLL_MS = 200L
+        private const val START_TIMEOUT_MS = 90_000L
+        private const val RESTART_WAIT_MS = 10_000L
+        private const val BREAKER_COUNT = 3
+        private const val BREAKER_WINDOW_MS = 10 * 60_000L
+    }
+}

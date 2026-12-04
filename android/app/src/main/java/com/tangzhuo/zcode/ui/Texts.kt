@@ -1,0 +1,208 @@
+package com.tangzhuo.zcode.ui
+
+/**
+ * 界面文案。取自 ZCode 的中文语言包（`packages/ui/src/i18n/locales/zh-CN.ts`），
+ * 每个常量后面注明词条 id，方便对照和以后做多语言。
+ */
+object Texts {
+    const val NEW_TASK = "新建任务" // taskList.untitled / workspaceSidebar.newConversation
+    const val TASK_LIST = "任务列表" // taskList.title
+    // 设置 → 常规最底下的版本号（用户 2026-12-04 要求加的；Mac 版这一页没有）。
+    const val APP_VERSION = "版本 {version}"
+    // 工作流详情里的脚本（安卓版自己的：Mac 版是一个限高的只读代码块，这里长的先只显示前面几十行）。
+    const val SHOW_ALL_LINES = "展开全部"
+    const val SHOW_FEWER_LINES = "只显示前面几行"
+    const val PLUGIN_MARKET = "插件市场" // workspace.openPluginsSettings
+    const val RENAME_TASK = "重命名任务" // taskList.rename
+    const val PIN_TASK = "置顶任务" // taskList.pin
+    const val UNPIN_TASK = "取消置顶任务" // taskList.unpin
+    const val ARCHIVE_TASK = "归档任务" // taskList.archive
+    const val UNARCHIVE_TASK = "取消归档任务" // taskList.unarchive
+    const val MARK_UNREAD = "标记为未读" // taskList.markAsUnread
+    const val ARCHIVED_TASKS = "已归档任务" // 侧栏里的归档分组标题
+
+    const val DELETE = "删除" // common.delete
+    const val SAVE = "保存" // common.save
+    const val CANCEL = "取消" // common.cancel
+    const val CONFIRM = "确认" // common.confirm
+    const val CLOSE = "关闭" // common.close
+    const val COPY = "复制" // chat.message.copy
+    const val SETTINGS = "设置" // settings.title
+    const val MORE = "更多" // common.more
+
+    const val SEND = "发送" // chat.send
+    const val STOP = "停止生成" // chat.stop
+    const val THINKING = "正在思考" // chat.reasoning.thinking
+    const val NEED_PERMISSION = "需要权限" // chat.permission.title
+    const val AWAITING_APPROVAL = "等待确认" // chat.permission.awaitingApproval
+    const val ALLOW = "允许" // chat.permission.approve
+    const val ALLOW_ALWAYS = "始终允许" // chat.permission.approveAlways
+    const val DENY = "拒绝" // chat.permission.deny
+    const val SELECT_MODEL = "选择模型" // chat.toolbar.model.label
+    const val THOUGHT_LEVEL = "推理强度" // chat.toolbar.thoughtLevel.label
+    const val SWITCH_MODE = "切换模式" // chat.toolbar.mode.label
+    const val ATTACHMENT = "附件" // chat.composer.attachment
+    const val ADD = "添加" // chat.composer.addSection
+    const val ENQUEUE = "加入队列" // chat.queue.enqueue
+    const val QUEUE_TITLE = "待发送消息" // chat.queue.title
+
+    // 输入框的占位文字（lib/chatPlaceholder.ts 按状态挑一条）
+    const val PLACEHOLDER_NEW_TASK = "向 ZCode 提问，使用 @ 添加上下文，使用 / 选择命令或能力" // chat.placeholder.newTask
+    const val PLACEHOLDER_FOLLOW_UP = "提出后续修改要求" // chat.placeholder.followUpAsk
+    const val PLACEHOLDER_QUEUE = "继续输入以排队后续修改" // chat.placeholder.followUpQueue
+
+    // 「+」号菜单
+    const val ACTION_MENU = "添加上下文" // chat.composer.actionMenu
+    const val GOAL = "目标" // chat.goalBanner.label
+    const val ADD_WORKFLOW = "工作流" // chat.composer.addWorkflow
+    const val SHORTCUT_CONTEXT = "添加上下文" // chat.composer.contextShortcut
+    const val SHORTCUT_CAPABILITY = "选择能力" // chat.composer.capabilityShortcut
+    const val SHORTCUT_SKILL = "选择技能" // chat.composer.skillShortcut
+    const val CONTEXT_SEARCH_HINT = "输入内容以搜索插件、文件和对话" // chat.composer.contextSearchHint
+
+    // 提及面板
+    const val MENTION_TITLE = "提及" // chat.mention.title
+    const val MENTION_SEARCH_HINT = "输入内容以搜索插件、文件或对话" // chat.mention.searchHint
+    const val SESSIONS_SEARCH_HINT = "输入内容以搜索近期会话" // chat.mention.sessions.searchHint
+    const val SKILLS_SEARCH_HINT = "输入内容以搜索技能" // chat.mention.skills.searchHint
+    const val MENTION_EMPTY_RESULTS = "没有匹配的提及结果" // chat.mention.emptyResults
+    const val CATEGORY_LOADING = "搜索中..." // chat.mention.category.loading
+    const val GROUP_FILES = "文件" // chat.mention.files.title
+    const val GROUP_FILES_EMPTY = "没有匹配的文件" // chat.mention.files.empty
+    const val GROUP_SKILLS = "技能" // chat.mention.skills.title
+    const val GROUP_SKILLS_EMPTY = "没有匹配的技能" // chat.mention.skills.empty
+    const val GROUP_SUBAGENTS = "子智能体" // chat.mention.subagents.title
+    const val GROUP_SUBAGENTS_EMPTY = "没有匹配的子智能体" // chat.mention.subagents.empty
+    const val GROUP_SESSIONS = "会话" // chat.mention.sessions.title
+    const val GROUP_SESSIONS_EMPTY = "没有匹配的近期会话" // chat.mention.sessions.empty
+    const val GROUP_PLUGINS = "插件" // chat.mention.plugins.title
+    const val GROUP_PLUGINS_EMPTY = "没有可引用的插件" // chat.mention.plugins.empty
+    const val PLUGIN_CONFLICT = "同名插件冲突，暂不可引用" // chat.mention.plugins.conflict
+    const val UNGROUPED_TASKS = "未分组任务" // project.tasks
+    const val SLASH_TITLE = "命令与能力" // chat.slash.title
+    const val SLASH_SEARCH_HINT = "输入内容以搜索命令、技能或子智能体" // chat.slash.searchHint
+    const val GROUP_COMMANDS = "命令" // chat.slash.commands.title
+    const val SLASH_EMPTY_UNAVAILABLE = "没有匹配的命令" // chat.slash.emptyUnavailable
+    const val SLASH_EMPTY_RESULTS = "没有匹配的 slash command" // chat.slash.emptyResults
+    const val STROKE_COUNT = "{count} 条笔画" // chat.mention.whiteboards.strokeCount
+
+    // 附件
+    const val ATTACHMENTS_MAX = "最多只能添加 {count} 个附件" // chat.attachments.maxFiles
+    const val ATTACHMENT_TOO_LARGE = "附件不能超过 {sizeMb} MB" // chat.attachments.maxFileSize
+    const val ATTACHMENT_READ_FAILED = "读取附件失败：{message}" // chat.attachments.readFailed
+    const val REMOVE_ATTACHMENT = "移除附件" // chat.attachments.remove
+    const val UPLOAD_WAITING_SESSION = "正在等待会话" // chat.attachments.upload.waitingSession
+    const val UPLOAD_QUEUED = "等待上传" // chat.attachments.upload.queued
+    const val UPLOAD_UPLOADING = "正在上传 {progress}%" // chat.attachments.upload.uploading
+    const val UPLOAD_COMMITTING = "正在完成上传" // chat.attachments.upload.committing
+    const val UPLOAD_READY = "上传完成" // chat.attachments.upload.ready
+    const val UPLOAD_FAILED = "上传失败：{message}" // chat.attachments.upload.failed
+    const val UPLOAD_RETRY = "重试上传" // chat.attachments.upload.retry
+
+    // 协作模式菜单和计划标记（mode.label.* / mode.description.*）
+    const val MODE_BUILD = "变更前确认" // mode.label.glm.build
+    const val MODE_BUILD_DESCRIPTION = "改文件前先问我。" // mode.description.glm.build
+    const val MODE_GUARDED = "自主模式" // mode.label.glm.guarded
+    const val MODE_GUARDED_DESCRIPTION = "在有风险时询问" // mode.description.glm.guarded
+    const val MODE_YOLO = "完全访问" // mode.label.glm.yolo
+    const val MODE_YOLO_DESCRIPTION = "减少确认次数。" // mode.description.glm.yolo
+    const val MODE_EDIT = "自动编辑" // mode.label.glm.edit
+    const val MODE_PLAN = "计划模式" // mode.label.glm.plan
+    const val MODE_PLAN_DESCRIPTION = "编辑前先出计划。" // mode.description.glm.plan
+    const val PLAN_MARKER = "计划" // mode.plan
+    const val REMOVE_PLAN_MARKER = "取消下一次提交的计划模式" // chat.plan.removeMarker
+
+    // 队列停着消息时的确认框
+    const val QUEUE_CONFIRM_TITLE = "发送消息？" // chat.queue.sendConfirm.title
+    const val QUEUE_CONFIRM_CLEAR = "清空队列" // chat.queue.sendConfirm.clear
+    const val QUEUE_CONFIRM_KEEP = "发送消息" // chat.queue.sendConfirm.keep
+    const val QUEUE_CONFIRM_DESCRIPTION = "你即将发送一条消息。要清除之前已排队的 {count} 条消息吗？" // chat.queue.sendConfirm.description
+
+    // 队列面板
+    const val QUEUE_RUN_NOW = "立即" // chat.queue.runNow
+    const val QUEUE_EDIT = "编辑" // chat.queue.edit
+    const val QUEUE_REMOVE = "移除待发送消息" // chat.queue.remove
+    const val QUEUE_RESUME = "继续" // chat.queue.resume
+
+    // 提示
+    const val NOTICE_SWITCH_FAILED = "切换连接失败，请重新选择后重试。" // chat.toolbar.connection.switchFailed
+    const val NOTICE_NO_MODEL = "当前没有可用模型。请开通编程套餐或配置自定义模型。" // chat.error.noAvailableModel
+    const val NOTICE_CONFIGURE = "配置" // chat.error.setModels
+    const val NOTICE_GOAL_IN_PLAN = "Goal 无法在 Plan 模式下使用，请切换模式。" // chat.goal.planModeBlocked
+    const val NOTICE_SESSION_NOT_READY = "会话还没有准备好，请稍后重试" // 自拟：上游遇到这种情况只记日志
+
+    const val LOGIN = "连接使用" // app.login
+    const val LOGIN_TITLE = "欢迎来到 ZCode" // login.title
+    const val LOGIN_DESCRIPTION = "登录 Z.AI，开始使用 ZCode" // login.description
+    const val BROWSER_LOGIN = "浏览器授权登录" // login.singleLogin.browserButton
+    const val NOT_SIGNED_IN = "未登录"
+
+    const val FILES_CHANGED = "个文件已更改" // chat.changeSummary.filesChanged
+    const val TASK_FAILED = "任务出错"
+    const val NOT_AVAILABLE_YET = "这部分还在开发中"
+
+    // 设置里的「权限」分区：ZCode 桌面版没有这一页，是安卓平台自己的，照涂鸦版 DSH 的「设置 → 权限设置」
+    // （`涂鸦DSH-P26/DSH-Android/app/src/main/java/io/github/jackwener/dsh/feature/settings/PermissionsSection.kt`）。
+    const val PERMISSIONS = "权限"
+    const val PERMISSION_GROUP_BASICS = "基础能力"
+    const val PERMISSION_GROUP_FILES = "文件"
+    const val PERMISSION_GROUP_BACKGROUND = "后台运行"
+    const val PERMISSION_NETWORK = "网络访问"
+    const val PERMISSION_NETWORK_DESC = "模型 API · 插件下载 · MCP"
+    const val PERMISSION_REQUIRED = "必需"
+    const val PERMISSION_BACKGROUND_SERVICE = "后台常驻"
+    const val PERMISSION_BACKGROUND_SERVICE_DESC = "引擎前台服务 · 任务进行时自动开启"
+    const val PERMISSION_ALWAYS_ON = "常开"
+    const val PERMISSION_NOTIFICATIONS_DESC = "任务完成、出错或需要确认时提醒你"
+    const val PERMISSION_BATTERY = "电池优化豁免"
+    const val PERMISSION_BATTERY_DESC = "锁屏和后台时也能执行任务、调用模型"
+    const val PERMISSION_FILES = "所有文件访问"
+    const val PERMISSION_FILES_DESC = "让 ZCode 能碰 App 之外的文件（能碰多少见下面一行）"
+    // 文件访问范围（用户 2026-12-04 定，docs/01 第 41 条）。这里的话如实写明每一档挡得住什么、挡不住什么。
+    const val FILE_ACCESS_SCOPE = "文件访问范围"
+    const val FILE_ACCESS_SCOPE_DOWNLOADS = "仅 Download 文件夹"
+    const val FILE_ACCESS_SCOPE_STORAGE = "整个存储"
+    const val FILE_ACCESS_SCOPE_DOWNLOADS_DESC = "ZCode 只能读写工作区和 Download 文件夹。读、写、编辑工具会被硬性拦截；Bash 命令访问别处会被拒绝，但刻意绕过的写法挡不住。"
+    const val FILE_ACCESS_SCOPE_STORAGE_DESC = "ZCode 可以读写手机上的所有文件，不做限制。"
+    // 说明下面单独一行的提醒（和浏览器控制的开关一样，用户 2026-12-04 要求写明会重启引擎）。
+    const val FILE_ACCESS_SCOPE_RESTART_HINT = "更换范围会重启引擎，正在运行的任务会中断。"
+    const val FILE_ACCESS_SCOPE_NEEDS_ALL_FILES = "先打开上面的「所有文件访问」，才能选择范围"
+    const val FILE_ACCESS_SCOPE_RESTARTING = "正在重启引擎，让新的范围生效…"
+    const val FILE_ACCESS_SCOPE_RESTART_TITLE = "有任务正在运行"
+    const val FILE_ACCESS_SCOPE_RESTART_DESC = "更换文件访问范围要重启引擎，正在运行的任务会中断。现在更换吗？"
+    const val PERMISSION_RECENTS_LOCK = "在最近任务里把 ZCode 的卡片锁住，一键清理时不会被结束"
+    const val PERMISSION_OPEN_SETTINGS = "去设置"
+
+    // 新建工作区（用户 2026-12-04 定，docs/01 第 42 条）。名称、选择文件夹、创建、取消这些上游有词条，用 Zh 里的。
+    const val NEW_WORKSPACE_LOCATION = "工作区建在 App 自己的目录下。"
+    const val NEW_WORKSPACE_IMPORT = "从文件夹导入"
+    const val NEW_WORKSPACE_IMPORT_DESC = "把这个文件夹里的内容复制进新工作区。"
+    const val NEW_WORKSPACE_IMPORT_LIMITED = "文件访问范围是「仅 Download 文件夹」，只能从 Download 里选。"
+    const val NEW_WORKSPACE_IMPORT_PICKED = "已选：{path}"
+    const val NEW_WORKSPACE_IMPORT_REPICK = "换一个文件夹"
+    const val NEW_WORKSPACE_IMPORT_NONE = "打开「所有文件访问」后，可以把外部文件夹的内容导进来。"
+    const val NEW_WORKSPACE_CREATING = "正在创建…"
+    const val NEW_WORKSPACE_IMPORTING = "正在导入，已复制 {count} 个文件…"
+    const val NEW_WORKSPACE_CREATE_FAILED = "项目没能建起来"
+    const val NEW_WORKSPACE_FAILED = "创建失败：{reason}"
+    const val NEW_WORKSPACE_UP = "上一级"
+    const val NEW_WORKSPACE_CHOOSE = "选这个文件夹"
+    const val NEW_WORKSPACE_NO_FOLDERS = "这里没有能打开的子文件夹"
+
+    // 下半部分面板的开关键和内置浏览器（docs/01 第 42 条）。浏览器面板自己的文案（标题、后退、前进、刷新、地址栏）上游有词条，用 Zh 里的。
+    const val PANEL_TOGGLE = "打开或收起下方的面板"
+    const val BROWSER_CONTROL_DESC = "让新会话可以用内置浏览器打开和操作网页。模型打开网页时会自动展开下方的浏览器面板，可以用任务标题栏的面板开关收起。"
+    // 开关下面单独一行的提醒（用户 2026-12-04 要求）。
+    const val BROWSER_CONTROL_RESTART_HINT = "修改这个开关会重启引擎，正在运行的任务会中断。"
+    const val BROWSER_CONTROL_RESTART_DESC = "开关内置浏览器控制要重启引擎，正在运行的任务会中断。现在切换吗？"
+
+    // 项目管理里「最近活动」的相对时间：分钟和小时用上游的词条（common.minutesAgo / hoursAgo），周和月上游是用运行库现拼的，没进语言包。
+    const val TIME_DAYS_AGO = "{count} 天前"
+    const val TIME_WEEKS_AGO = "{count} 周前"
+    const val TIME_MONTHS_AGO = "{count} 个月前"
+
+    // MCP 表单的 JSON 模式解析失败时的三句话：上游是写在代码里的中文（`settings/mcpSettingsShared.ts` 的 jsonDraftToForm），没进语言包。
+    const val MCP_JSON_ONE_SERVER = "JSON 模式暂时只支持一次编辑一个 MCP server"
+    const val MCP_JSON_NOT_SERVER = "JSON 内容不是有效的 MCP server 配置对象"
+    const val MCP_JSON_NEED_NAME = "JSON 模式需要提供 server 名称"
+}

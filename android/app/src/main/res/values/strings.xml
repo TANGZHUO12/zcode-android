@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZCode</string>
+
+    <string name="engine_notification_title">ZCode 引擎运行中</string>
+    <string name="engine_notification_text">点按打开 ZCode</string>
+    <string name="engine_notification_stop">停止引擎</string>
+    <string name="engine_notification_channel">ZCode 引擎</string>
+
+    <string name="engine_state_starting">正在启动 ZCode…</string>
+    <string name="engine_state_stopped">引擎已停止</string>
+    <string name="engine_state_failed">引擎启动失败</string>
+    <string name="engine_action_start">启动引擎</string>
+    <string name="engine_hint_log">详情见引擎日志：%1$s</string>
+
+    <string name="storage_title">允许访问文件</string>
+    <string name="storage_message">ZCode 需要「所有文件访问」权限才能读写手机存储里的项目。不开启时只能访问应用自己的工作目录。</string>
+    <string name="storage_grant">去开启</string>
+    <string name="storage_later">暂不</string>
+</resources>

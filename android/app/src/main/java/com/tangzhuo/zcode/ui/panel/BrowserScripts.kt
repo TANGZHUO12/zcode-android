@@ -1,0 +1,128 @@
+package com.tangzhuo.zcode.ui.panel
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+
+/** 内置浏览器的六个工具（名字和 engine/browser-mcp.mjs 里登记的一致）。 */
+object BrowserTools {
+    const val OPEN = "browser_open"
+    const val READ = "browser_read"
+    const val CLICK = "browser_click"
+    const val TYPE = "browser_type"
+    const val SCROLL = "browser_scroll"
+    const val STATE = "browser_state"
+
+    /** 桥上的错误码（和上游的九个对齐，这里只会用到这几个）。 */
+    const val RENDERER_UNREACHABLE = "renderer_unreachable"
+    const val NAVIGATION_BLOCKED = "navigation_blocked"
+    const val REF_NOT_FOUND = "ref_not_found"
+    const val EXECUTION_ERROR = "execution_error"
+}
+
+/** 工具的参数、页面脚本的返回值里的数字。 */
+internal fun JsonElement?.asNumber(): Double? = (this as? JsonPrimitive)?.content?.toDoubleOrNull()
+
+/**
+ * 在网页里跑的脚本（`evaluateJavascript`，只在主框架里）。每个都返回一段 JSON 文字。
+ * 约定：读页面时给每个能操作的元素打上 `data-zcode-ref` 属性，之后点击和输入靠它找回；页面一重绘属性就没了，
+ * 所以技能里要求模型「页面变了就重新读」。
+ */
+object BrowserScripts {
+    private val json = Json
+
+    /** 查询串：ref 优先（按 `data-zcode-ref` 属性找），否则是调用方给的 CSS 选择器；都没有就是 null。 */
+    fun query(ref: String?, selector: String?): String? =
+        ref?.takeIf { it.isNotBlank() }?.let { "[data-zcode-ref=" + quote(it) + "]" } ?: selector?.takeIf { it.isNotBlank() }
+
+    /** 读页面：文字（截到 maxChars 个字）和能操作的元素（最多 200 个；不在布局里的、密码框的值不算）。 */
+    fun read(maxChars: Int): String = """
+(function (maxChars) {
+  var nodes = document.querySelectorAll('a[href],button,input,textarea,select,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[contenteditable=""],[contenteditable="true"]');
+  var elements = [];
+  var limit = Math.min(nodes.length, 200);
+  for (var i = 0; i < limit; i++) {
+    var el = nodes[i];
+    var rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) continue;
+    var tag = el.tagName.toLowerCase();
+    var kind = el.type ? tag + ':' + el.type : tag;
+    var name = (el.innerText || el.placeholder || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    var ref = 'e' + i;
+    el.setAttribute('data-zcode-ref', ref);
+    var item = { ref: ref, kind: kind, name: name };
+    if ((tag === 'input' && el.type !== 'password') || tag === 'textarea') item.value = (el.value || '').slice(0, 200);
+    if (tag === 'select') item.options = Array.prototype.slice.call(el.options, 0, 20).map(function (o) { return o.value; });
+    elements.push(item);
+  }
+  var text = ((document.body && document.body.innerText) || '').replace(/\n{3,}/g, '\n\n').trim();
+  return JSON.stringify({ text: text.slice(0, maxChars), truncated: text.length > maxChars, elements: elements });
+})(${maxChars.coerceIn(200, 200000)})
+""".trimIndent()
+
+    /** 找一个元素，滚到视口中间，报告它的中心点（真事件的点击要用这个坐标）。 */
+    fun resolve(query: String?): String = """
+(function (query) {
+  var el = query ? document.querySelector(query) : null;
+  if (!el) return JSON.stringify({ ok: false, reason: 'not_found' });
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  var rect = el.getBoundingClientRect();
+  return JSON.stringify({ ok: true, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, tag: el.tagName.toLowerCase(), type: el.type || null });
+})(${literal(query)})
+""".trimIndent()
+
+    /** 页面里自己点击（不是「真」事件，有些站点不认；真事件走 WebView 的触摸事件）。 */
+    fun clickInPage(query: String?): String = """
+(function (query) {
+  var el = query ? document.querySelector(query) : null;
+  if (!el) return JSON.stringify({ ok: false, reason: 'not_found' });
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  el.click();
+  return JSON.stringify({ ok: true });
+})(${literal(query)})
+""".trimIndent()
+
+    /** 往输入框里填字：用原生的 setter 写值，再派发 input / change，受控组件也收得到。下拉框按选项的值或文字选。 */
+    fun type(query: String?, text: String): String = """
+(function (query, text) {
+  var el = query ? document.querySelector(query) : null;
+  if (!el) return JSON.stringify({ ok: false, reason: 'not_found' });
+  var tag = el.tagName.toLowerCase();
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  el.focus();
+  if (tag === 'select') {
+    var options = Array.prototype.slice.call(el.options);
+    var wanted = options.filter(function (o) { return o.value === text || o.text === text; })[0];
+    if (!wanted) return JSON.stringify({ ok: false, reason: 'no_such_option', options: options.slice(0, 20).map(function (o) { return o.value; }) });
+    el.value = wanted.value;
+  } else if (tag === 'input' || tag === 'textarea') {
+    var proto = tag === 'input' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
+  } else if (el.isContentEditable) {
+    el.textContent = text;
+  } else {
+    return JSON.stringify({ ok: false, reason: 'not_editable' });
+  }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return JSON.stringify({ ok: true });
+})(${literal(query)}, ${literal(text)})
+""".trimIndent()
+
+    /** 滚到最顶（[toTop]）或最底。 */
+    fun scrollToEdge(toTop: Boolean): String = """
+(function () {
+  window.scrollTo(0, ${if (toTop) 0 else "document.documentElement.scrollHeight"});
+  return JSON.stringify({ ok: true, scrollY: window.scrollY });
+})()
+""".trimIndent()
+
+    /** 页面现在的样子：地址、标题、滚动位置。 */
+    fun state(): String = "(function () { return JSON.stringify({ url: location.href, title: document.title, scrollX: window.scrollX, scrollY: window.scrollY }); })()"
+
+    /** CSS 属性选择器里用的带引号的值。 */
+    private fun quote(value: String): String = literal(value)
+
+    /** 一段 JS 字面量：字符串就加引号并转义，null 就是 null。 */
+    private fun literal(value: String?): String = json.encodeToString(JsonElement.serializer(), value?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
+}

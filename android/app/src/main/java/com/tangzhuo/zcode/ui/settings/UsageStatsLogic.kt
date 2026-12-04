@@ -1,0 +1,414 @@
+package com.tangzhuo.zcode.ui.settings
+
+import com.tangzhuo.zcode.data.long
+import com.tangzhuo.zcode.data.objects
+import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.data.strings
+import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.Zh
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+
+/**
+ * 「使用统计」的纯逻辑（上游 `settings/usage-stats/` 下各图表的 view model、`usageStatsUiParts.tsx` 的格式、
+ * `UsageHeatmap.tsx` 的周序列重建、`codingPlanQuotaPresentation.ts`）。数字、时长、百分比的说法，热力图 / 折线 / 环形 / 明细的数据准备。
+ */
+
+// ── 数字和时长的说法 ───────────────────────────────────────────────────────────
+
+/** 一位小数去掉结尾的 .0。 */
+private fun oneDecimal(value: Double): String {
+    val rounded = (value * 10).toLong() / 10.0
+    return if (rounded == rounded.toLong().toDouble()) rounded.toLong().toString() else String.format(Locale.ROOT, "%.1f", rounded)
+}
+
+/**
+ * 紧凑数字（上游是 Intl 的紧凑记法，中文只有「万」「亿」两档，最多一位小数）：一万以下原样，一亿以下用万，以上用亿。
+ * 小数点前保留整数；负数不出现。
+ */
+fun compactNumber(value: Double?): String {
+    val number = max(0.0, value ?: 0.0)
+    return when {
+        number < 10_000 -> oneDecimal(number)
+        number < 100_000_000 -> oneDecimal(number / 10_000) + "万"
+        else -> oneDecimal(number / 100_000_000) + "亿"
+    }
+}
+
+/** 摘要卡里的 Token 数：数字和「万 / 亿」之间补一个空格（上游只对中文这么做）。 */
+fun compactTokens(value: Double?): String = compactNumber(value).replace("万", " 万").replace("亿", " 亿")
+
+/**
+ * 百分比的数字（不带 % 号），照上游 `formatPercent`：[ratio] 是 0–1 的比例；不小于 10% 时不带小数，否则最多一位小数
+ * （5% 写「5」，不写「5.0」）。
+ */
+fun percentLabel(ratio: Double): String {
+    val scaled = ratio * 100
+    if (ratio >= 0.1) return Math.round(scaled).toString()
+    val text = String.format(Locale.ROOT, "%.1f", scaled)
+    return if (text.endsWith(".0")) text.dropLast(2) else text
+}
+
+/** 额度卡上的「剩余」：接口给的百分比是「已用」，反过来；夹在 0–100，不小于 10 取整，否则一位小数。 */
+fun remainingPercent(limit: JsonObject?): String? {
+    val used = limit?.get("percentage").primitiveOrNull()?.content?.toDoubleOrNull() ?: return null
+    val remaining = (100 - used).coerceIn(0.0, 100.0)
+    return (if (remaining >= 10) Math.round(remaining).toString() else String.format(Locale.ROOT, "%.1f", remaining)) + "%"
+}
+
+/** 时长：天 / 小时 / 分钟拼起来，为 0 的单位不显示；分钟总是保留（0 分钟也显示「0 分钟」）。 */
+fun durationLabel(ms: Long?): String {
+    val minutes = (ms ?: 0L).coerceAtLeast(0L) / 60_000
+    val days = (minutes / 60 / 24).toInt()
+    val hours = (minutes / 60 % 24).toInt()
+    return listOf(
+        if (days > 0) "$days ${Zh.SETTINGS_USAGE_DURATION_DAY}" else null,
+        if (hours > 0) "$hours ${Zh.SETTINGS_USAGE_DURATION_HOUR}" else null,
+        "${minutes % 60} ${Zh.SETTINGS_USAGE_DURATION_MINUTE}",
+    ).filterNotNull().joinToString(" ")
+}
+
+/** 「N 天」。 */
+fun daysLabel(days: Long?): String = "${days ?: 0L} ${Zh.SETTINGS_USAGE_DURATION_DAY}"
+
+/** 日期 `YYYY-MM-DD` 按日历解析（不走时区）；解析不了返回 null。 */
+fun parseDay(date: String?): LocalDate? = runCatching { LocalDate.parse(date.orEmpty().take(10)) }.getOrNull()
+
+/** 图表 X 轴的日期标签：`M月d日`。 */
+fun dayLabel(date: String): String {
+    val day = parseDay(date) ?: return date
+    return "${day.monthValue}月${day.dayOfMonth}日"
+}
+
+/** 热力图提示里的完整日期：`2026年12月4日`。 */
+fun fullDayLabel(date: String): String {
+    val day = parseDay(date) ?: return date
+    return "${day.year}年${day.monthValue}月${day.dayOfMonth}日"
+}
+
+// ── 应用用量 ─────────────────────────────────────────────────────────────────
+
+/** 折线图里的一个点：某一天各条线的值，和当天所有模型的总量。 */
+class TrendPoint(val date: String, val values: List<Double>, val total: Double)
+
+/** 折线图的数据：前 6 个模型各一条线。Y 轴上限取单条线的峰值（不是总量），免得多条线被总量压扁。 */
+class UsageTrend(val labels: List<String>, val points: List<TrendPoint>, val maxTokens: Double)
+
+fun buildTrend(snapshot: JsonObject?): UsageTrend? {
+    val models = snapshot?.objects("models") ?: return null
+    val top = models.take(6)
+    if (top.isEmpty()) return null
+    val labelOf = { model: JsonObject -> model.str("modelId")?.trim()?.takeIf { it.isNotEmpty() } ?: Zh.SETTINGS_USAGE_UNKNOWN_MODEL }
+    // 同一个模型 ID 可能出现多次（null 的那些都算一个「未知模型」）：按出现顺序对上序号。
+    val slots = mutableMapOf<String, MutableList<Int>>()
+    top.forEachIndexed { index, model -> slots.getOrPut(model.str("modelId") ?: "__unknown__") { mutableListOf() }.add(index) }
+    val points = LinkedHashMap<String, TrendPoint>()
+    for (row in snapshot.objects("dailyModelUsage")) {
+        val date = row.str("date") ?: continue
+        val values = MutableList(top.size) { 0.0 }
+        var total = 0.0
+        for (usage in row.objects("models")) {
+            val tokens = usage.double("totalTokens")
+            total += tokens
+            val slot = slots[usage.str("modelId") ?: "__unknown__"]?.firstOrNull() ?: continue
+            values[slot] += tokens
+        }
+        points[date] = TrendPoint(date, values, total)
+    }
+    val ordered = points.values.sortedBy { parseDay(it.date)?.toEpochDay() ?: Long.MAX_VALUE }
+    val maxTokens = ordered.maxOfOrNull { point -> point.values.maxOrNull() ?: 0.0 } ?: 0.0
+    return UsageTrend(top.map(labelOf), ordered, maxTokens)
+}
+
+/** 环形图的一块。分母是所有模型的总量（含被并进「其他模型」的），所以各块占比加起来是 100%。 */
+class PieSlice(val label: String, val tokens: Double, val share: Double)
+
+/** 模型用量：超过 6 个有用量的模型时，前 5 个各自一块，其余并成「其他模型」。 */
+fun buildPie(snapshot: JsonObject?): List<PieSlice> {
+    val positive = (snapshot?.objects("models") ?: emptyList()).filter { it.double("totalTokens") > 0 }
+    val total = positive.sumOf { it.double("totalTokens") }
+    if (positive.isEmpty() || total <= 0) return emptyList()
+    val labelOf = { model: JsonObject -> model.str("modelId")?.trim()?.takeIf { it.isNotEmpty() } ?: Zh.SETTINGS_USAGE_UNKNOWN_MODEL }
+    val slices = positive.take(if (positive.size > 6) 5 else 6).map { PieSlice(labelOf(it), it.double("totalTokens"), it.double("totalTokens") / total) }
+    if (positive.size <= 6) return slices
+    val rest = positive.drop(5).sumOf { it.double("totalTokens") }
+    return slices + PieSlice(Zh.SETTINGS_USAGE_MODEL_CHART_OTHER, rest, rest / total)
+}
+
+// ── 热力图（52 周 × 7 天，周日到周六） ────────────────────────────────────────
+
+enum class HeatmapMode { Daily, Weekly, Cumulative }
+
+/** 一格：有日期就有数据；颜色分五档（0 是没有）。 */
+class HeatCell(val date: String?, val tokens: Double, val turns: Int, val tools: Int, val level: Int)
+
+/** 热力图的数据：52 列，每列 7 格（下标 0 是周日）；月份标签给的是「第几列起是这个月」。 */
+class UsageHeatmap(val weeks: List<List<HeatCell>>, val monthLabels: List<Pair<Int, String>>) {
+    /** 第 [column] 列的日期范围文字，和那一周每天的数值（手机上点一列时显示，代替悬浮提示）。 */
+    fun column(column: Int): Pair<String, List<HeatCell>>? = weeks.getOrNull(column)?.let { cells ->
+        val first = cells.firstOrNull { it.date != null }?.date
+        val last = cells.lastOrNull { it.date != null }?.date
+        (listOfNotNull(first, last).distinct().joinToString(" – ")) to cells
+    }
+}
+
+private const val HEAT_WEEKS = 52
+
+/**
+ * 把服务端给的周序列重排成按周日对齐的 52 周（服务端是按范围的起点切 7 天一块的，直接画会错位）。
+ * 每日模式：每格的颜色档直接用服务端的；每周 / 累计模式：按这一周的总量（累计是到这周为止的总量）定颜色，
+ * 并从最下面一行往上填满相应的行数——每一周看起来是一根自下而上的竖条。没有数据的格子补 0。
+ */
+fun buildHeatmap(weeks: List<JsonObject>, mode: HeatmapMode): UsageHeatmap? {
+    val byDate = LinkedHashMap<LocalDate, HeatCell>()
+    for (week in weeks) for (cell in week.objects("days")) {
+        val date = parseDay(cell.str("date")) ?: continue
+        byDate[date] = HeatCell(cell.str("date"), cell.double("totalTokens"), cell.long("turnCount")?.toInt() ?: 0, cell.long("toolCallCount")?.toInt() ?: 0, cell.long("level")?.toInt() ?: 0)
+    }
+    if (byDate.isEmpty()) return null
+    val lastDay = byDate.keys.max()
+    val endWeekStart = lastDay.minusDays((lastDay.dayOfWeek.value % 7).toLong())
+    val start = endWeekStart.minusDays(((HEAT_WEEKS - 1) * 7).toLong())
+    // 每周的总量和累计。
+    val weekly = DoubleArray(HEAT_WEEKS)
+    val cells = Array(HEAT_WEEKS) { column ->
+        Array(7) { row ->
+            val date = start.plusDays((column * 7 + row).toLong())
+            val cell = byDate[date]
+            if (cell != null) weekly[column] += cell.tokens
+            HeatCell(cell?.date, cell?.tokens ?: 0.0, cell?.turns ?: 0, cell?.tools ?: 0, cell?.level ?: 0)
+        }
+    }
+    val maxWeekly = weekly.max()
+    var cumulative = 0.0
+    val result = cells.mapIndexed { column, days ->
+        val value = if (mode == HeatmapMode.Cumulative) { cumulative += weekly[column]; cumulative } else weekly[column]
+        val level = if (mode == HeatmapMode.Daily) 0 else if (value <= 0 || maxWeekly <= 0) 0 else ceil(value / maxWeekly * 4).toInt().coerceIn(1, 4)
+        val filledRows = if (mode == HeatmapMode.Daily) 0 else if (value <= 0 || maxWeekly <= 0) 0 else ceil(value / maxWeekly * 7).toInt().coerceIn(1, 7)
+        days.mapIndexed { row, cell ->
+            when (mode) {
+                HeatmapMode.Daily -> cell
+                else -> HeatCell(cell.date, value, cell.turns, cell.tools, if (row >= 7 - filledRows) level else 0)
+            }
+        }
+    }
+    // 月份标签：每周取它里面第一个 1 号所在的月份，没有就是周日所在的月份；连续同一个月只标一次。
+    val labels = mutableListOf<Pair<Int, String>>()
+    var previousMonth = -1
+    for (column in 0 until HEAT_WEEKS) {
+        val weekStart = start.plusDays((column * 7).toLong())
+        val firstOfMonth = (0 until 7).map { weekStart.plusDays(it.toLong()) }.firstOrNull { it.dayOfMonth == 1 } ?: weekStart
+        if (firstOfMonth.monthValue != previousMonth) {
+            labels += column to "${firstOfMonth.monthValue}月"
+            previousMonth = firstOfMonth.monthValue
+        }
+    }
+    // 跨了 13 个月时把最早的那个标签空出来，免得和最后一个挤在一起（上游如此）。
+    return UsageHeatmap(result, if (labels.size > 12) labels.drop(1) else labels)
+}
+
+// ── 个人套餐 ─────────────────────────────────────────────────────────────────
+
+/** 额度卡的四项，顺序固定。 */
+enum class QuotaKind { FiveHour, Weekly, ToolCalls, ZCodeMcp }
+
+/** [remaining] 是卡片上的大字（比如「37%」）；[remainingRatio] 是同一个数的 0–1 写法，画进度条用。 */
+class QuotaCard(val kind: QuotaKind, val label: String, val remaining: String, val remainingRatio: Float?, val usedText: String, val resetAt: Long?)
+
+/**
+ * 从权益快照和用量快照里挑出四张额度卡的数据。5 小时和每周的额度优先用权益快照里的，其次用量快照里的；
+ * MCP 额度只在权益快照的 `mcpQuota.aggregate` 里；工具调用是按月的时限。哪一项没有就不出那张卡。
+ */
+fun buildQuotaCards(entitlement: JsonObject?, usage: JsonObject?): List<QuotaCard> {
+    val limits = entitlement?.sub("quota")?.objects("limits")?.takeIf { it.isNotEmpty() } ?: usage?.sub("quota")?.objects("limits") ?: emptyList()
+    fun limitWhere(predicate: (JsonObject) -> Boolean) = limits.firstOrNull(predicate)
+    val fiveHour = limitWhere { it.str("type") in setOf("TOKENS_LIMIT", "CREDIT_LIMIT") && it.long("unit") == 3L && it.long("number") == 5L }
+    val weekly = limitWhere { it.str("type") in setOf("TOKENS_LIMIT", "CREDIT_LIMIT") && it.long("unit") == 6L }
+    val toolCalls = limitWhere { it.str("type") == "TIME_LIMIT" && it.long("unit") == 5L && it.long("number") == 1L }
+    val mcp = entitlement?.sub("mcpQuota")?.sub("aggregate")
+    fun card(kind: QuotaKind, label: String, limit: JsonObject?) = limit?.let {
+        val used = it.num("percentage")
+        QuotaCard(kind, label, remainingPercent(it) ?: "", used?.let { ((100 - it) / 100).toFloat().coerceIn(0f, 1f) }, usedText(it), it.long("nextResetTime"))
+    }
+    return listOfNotNull(
+        card(QuotaKind.FiveHour, Zh.SETTINGS_USAGE_ENTITLEMENT_FIVE_HOUR_USAGE, fiveHour),
+        card(QuotaKind.Weekly, Zh.SETTINGS_USAGE_ENTITLEMENT_WEEKLY_USAGE, weekly),
+        card(QuotaKind.ToolCalls, Zh.SETTINGS_USAGE_ENTITLEMENT_MONTHLY_MCP_USAGE, toolCalls),
+        card(QuotaKind.ZCodeMcp, Zh.SETTINGS_USAGE_ENTITLEMENT_SERVER_MCP_USAGE, mcp),
+    )
+}
+
+/** 「已用 N / 共 M」：接口给的 usage 和 usage + remaining。 */
+private fun usedText(limit: JsonObject): String {
+    val used = limit.double("usage")
+    val total = used + limit.double("remaining")
+    return if (total > 0) "${compactNumber(used)} / ${compactNumber(total)}" else compactNumber(used)
+}
+
+/** 明细用哪种数：有积分数据时才有「积分消耗」可选。 */
+enum class UsageMetric { Credits, Tokens }
+
+enum class UsageSubject { Model, Tool }
+
+/** 明细图里的一条序列（一个模型或一个工具）。[breakdown] 是输入 / 缓存输入 / 输出三段的拆分（工具没有）。 */
+class UsageSeries(val name: String, val values: List<Double>, val cached: List<Double>, val uncached: List<Double>, val output: List<Double>, val total: Double)
+
+/** 明细图的数据：X 轴的时间点和最多 8 条序列（面板默认选前 3）。 */
+class UsageDetail(val xTimes: List<String>, val series: List<UsageSeries>, val hasCredits: Boolean)
+
+/**
+ * 明细图的数据。模型维度带三段拆分；完全没有积分数据时退回 Token 数和调用次数（这时没有「积分消耗」这个选项）。
+ */
+fun buildDetail(usage: JsonObject?, subject: UsageSubject, metric: UsageMetric): UsageDetail? {
+    usage ?: return null
+    val hasCredits = hasCreditData(usage)
+    val effective = if (hasCredits) metric else UsageMetric.Tokens
+    return when (subject) {
+        UsageSubject.Model -> {
+            val block = usage.sub("modelUsage") ?: return null
+            UsageDetail(
+                block.strings("xTime"),
+                block.objects("modelDataList").map { m ->
+                    UsageSeries(
+                        m.str("modelName").orEmpty(),
+                        m.numbers(if (effective == UsageMetric.Credits) "creditsUsage" else "tokensUsage"),
+                        m.numbers(if (effective == UsageMetric.Credits) "cachedInputCreditsUsage" else "cachedInputTokensUsage"),
+                        m.numbers(if (effective == UsageMetric.Credits) "uncachedInputCreditsUsage" else "uncachedInputTokensUsage"),
+                        m.numbers(if (effective == UsageMetric.Credits) "outputCreditsUsage" else "outputTokensUsage"),
+                        m.double(if (effective == UsageMetric.Credits) "totalCredits" else "totalTokens"),
+                    )
+                },
+                hasCredits,
+            )
+        }
+        UsageSubject.Tool -> {
+            val block = usage.sub("toolUsage") ?: return null
+            UsageDetail(
+                block.strings("xTime"),
+                block.objects("toolDataList").map { t ->
+                    val values = t.numbers(if (effective == UsageMetric.Credits) "creditsUsage" else "usageCount")
+                    UsageSeries(t.str("toolName").orEmpty(), values, emptyList(), emptyList(), emptyList(), values.sum())
+                },
+                hasCredits,
+            )
+        }
+    }
+}
+
+/** 有没有积分数据：模型和工具两个列表都要看（上游如此，所以可能出现能选「积分消耗」但当前这一维的积分曲线是空的）。 */
+fun hasCreditData(usage: JsonObject): Boolean {
+    fun positive(list: List<JsonObject>, totalKey: String, seriesKeys: List<String>) =
+        list.any { it.double(totalKey) > 0 || seriesKeys.any { key -> it.numbers(key).any { v -> v > 0 } } }
+    val model = usage.sub("modelUsage")?.objects("modelDataList") ?: emptyList()
+    val tool = usage.sub("toolUsage")?.objects("toolDataList") ?: emptyList()
+    return positive(model, "totalCredits", listOf("creditsUsage")) || positive(tool, "totalCredits", listOf("creditsUsage"))
+}
+
+/** 明细摘要的三张卡（只有当前这一维有积分数据才显示）：标签、数值、趋势（正绿负红）。 */
+class DetailSummary(val label: String, val value: String, val trend: Double?)
+
+fun buildDetailSummary(usage: JsonObject?, subject: UsageSubject): List<DetailSummary> {
+    val block = usage?.sub("detail")?.sub(if (subject == UsageSubject.Model) "model" else "tool") ?: return emptyList()
+    val hasCredits = block.double("totalCredits") > 0 || block.double("averageDailyCredits") > 0
+    if (!hasCredits) return emptyList()
+    fun trend(key: String): Double? = block[key].primitiveOrNull()?.content?.toDoubleOrNull()
+    val hitRate = block.double("cacheHitRate").let { if (it > 1) it / 100 else it }
+    return listOf(
+        DetailSummary(Zh.SETTINGS_USAGE_CACHE_HIT_RATE, if (hitRate > 0) percentLabel(hitRate) + "%" else "--", trend("cacheHitRateTrend")),
+        DetailSummary(Zh.SETTINGS_USAGE_CREDITS_TOTAL, compactNumber(block.double("totalCredits")), trend("totalCreditsTrend")),
+        DetailSummary(Zh.SETTINGS_USAGE_AVERAGE_DAILY_CREDITS, compactNumber(block.double("averageDailyCredits")), trend("averageDailyCreditsTrend")),
+    )
+}
+
+/** 趋势的文字：+12% / -12%。 */
+fun trendLabel(trend: Double?): String? = trend?.let { (if (it >= 0) "+" else "-") + percentLabel(abs(it)) + "%" }
+
+/** 系统健康度的两条线。 */
+class HealthLine(val label: String, val values: List<Double>)
+
+fun buildHealth(usage: JsonObject?): Pair<List<String>, List<HealthLine>>? {
+    val health = usage?.sub("health") ?: return null
+    val xTimes = health.strings("xTime")
+    if (xTimes.isEmpty()) return null
+    return xTimes to listOf(
+        HealthLine(Zh.SETTINGS_USAGE_HEALTH_PRO_MAX_DECODE, health.numbers("proMaxDecodeSpeed")),
+        HealthLine(Zh.SETTINGS_USAGE_HEALTH_LITE_DECODE, health.numbers("liteDecodeSpeed")),
+    )
+}
+
+// ── 取值的小工具 ─────────────────────────────────────────────────────────────
+
+private fun JsonObject.double(key: String): Double = this[key].primitiveOrNull()?.content?.toDoubleOrNull() ?: 0.0
+
+private fun JsonObject.numbers(key: String): List<Double> = (this[key] as? JsonArray)?.map { it.primitiveOrNull()?.content?.toDoubleOrNull() ?: 0.0 } ?: emptyList()
+
+private fun JsonElement?.primitiveOrNull(): JsonPrimitive? = this as? JsonPrimitive
+
+// ── 页面用的几个小东西（手机上没有悬浮提示，改成点一下、在旁边显示）──────────
+
+/** JSON 里的一个数；没有或者不是数就是 null。 */
+internal fun JsonObject.num(key: String): Double? = this[key].primitiveOrNull()?.content?.toDoubleOrNull()
+
+/** 摘要卡上的 Token 数：没有数据时是 `--`。 */
+fun tokensOrDash(value: Double?): String = value?.let { compactTokens(it) } ?: "--"
+
+/** 「最近刷新时间：H:mm」，本地时区。 */
+fun refreshTimeLabel(epochMs: Long): String =
+    Zh.SETTINGS_USAGE_LAST_REFRESH_TIME.replace("{time}", Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("H:mm")))
+
+/**
+ * 热力图点了一列要显示的行。每日模式一行一格（只列有数据的）；每周 / 累计一列只有一行，
+ * 日期取这一周最后有数据的一天，次数是这一周的总和。
+ */
+fun heatColumnText(heatmap: UsageHeatmap, column: Int, mode: HeatmapMode, byTools: Boolean): List<String> {
+    val cells = heatmap.weeks.getOrNull(column)?.filter { it.date != null } ?: return emptyList()
+    // 补出来的空列（52 周里还没有数据的那部分）没有任何一行。
+    if (cells.isEmpty()) return emptyList()
+    if (mode == HeatmapMode.Daily) {
+        return cells.map { cell -> heatLine(cell.date.orEmpty(), cell.tokens, cell.turns, cell.tools, weekly = false, cumulative = false, byTools = byTools) }
+    }
+    // 每周 / 累计的网格里，一列中每一格的值都是这一周的量（[buildHeatmap] 已经算好）。
+    return listOf(
+        heatLine(
+            cells.last().date.orEmpty(), cells.maxOf { it.tokens }, cells.sumOf { it.turns }, cells.sumOf { it.tools },
+            weekly = true, cumulative = mode == HeatmapMode.Cumulative, byTools = byTools,
+        ),
+    )
+}
+
+private fun heatLine(date: String, tokens: Double, turns: Int, tools: Int, weekly: Boolean, cumulative: Boolean, byTools: Boolean): String {
+    val template = when {
+        byTools && cumulative -> Zh.SETTINGS_USAGE_HEATMAP_CUMULATIVE_TOOL_CELL
+        byTools && weekly -> Zh.SETTINGS_USAGE_HEATMAP_WEEKLY_TOOL_CELL
+        byTools -> Zh.SETTINGS_USAGE_HEATMAP_TOOL_CELL
+        cumulative -> Zh.SETTINGS_USAGE_HEATMAP_CUMULATIVE_CELL
+        weekly -> Zh.SETTINGS_USAGE_HEATMAP_WEEKLY_CELL
+        else -> Zh.SETTINGS_USAGE_HEATMAP_CELL
+    }
+    return template.replace("{date}", fullDayLabel(date)).replace("{tokens}", compactTokens(tokens))
+        .replace("{turns}", turns.toString()).replace("{tools}", tools.toString())
+}
+/** 额度卡的「重置 M月d日 H:mm」。 */
+fun resetTimeLabel(epochMs: Long?): String? = epochMs?.takeIf { it > 0 }?.let {
+    Zh.SETTINGS_USAGE_ENTITLEMENT_RESET_AT.replace("{time}", Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime().format(DateTimeFormatter.ofPattern("M月d日 H:mm")))
+}
+
+/**
+ * 明细图的图例里点了一条序列（上游的规矩）：选中的最多 3 条、最少留 1 条；已经选了 3 条再点新的，就挤掉最早选中的那条。
+ * @param picked 现在选中的序列的下标，按选中的先后排。
+ */
+fun toggleSeries(picked: List<Int>, index: Int): List<Int> = when {
+    index in picked -> if (picked.size > 1) picked - index else picked
+    picked.size >= 3 -> picked.drop(1) + index
+    else -> picked + index
+}

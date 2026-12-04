@@ -1,0 +1,141 @@
+package com.tangzhuo.zcode.ui.settings
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.Notice
+import com.tangzhuo.zcode.data.jsonObj
+import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.ZButton
+import com.tangzhuo.zcode.ui.components.ZTextField
+import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.ZCodeType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/**
+ * 设置里的「常规」（上游 `settingsPageHelpers.tsx` 的 GeneralSectionContent）。
+ *
+ * Mac 版这一页有 19 项。这里只放后端真的会用、而且在安卓上有对应概念的（用户 2026-12-04 定的做法，`docs/01` 第 36 条）：
+ * 目前是网络代理三项——服务端读它决定模型请求和智能体子进程的网络出口（`packages/services/src/node.ts`）。
+ * Mac 版这一页里的「任务通知」「通知声音」是带系统权限的开关，按 `docs/01` 第 38 条放在「权限」分区（`PermissionsSection.kt`）。
+ * 其余的去处见 `docs/02`「设置页」一节：桌面专属的不做；依赖还没做的功能的（终端字体、引导）等功能做的时候一起接。
+ */
+@Composable
+fun GeneralSection(model: AppModel) {
+    val context = LocalContext.current
+    SettingsSectionFrame(model, Zh.SETTINGS_SYSTEM_TITLE) {
+        SettingsCard {
+            ProxyRow(
+                title = Zh.SETTINGS_HTTP_PROXY,
+                description = Zh.SETTINGS_HTTP_PROXY_DESCRIPTION,
+                placeholder = Zh.SETTINGS_HTTP_PROXY_PLACEHOLDER,
+                key = "httpProxy",
+                model = model,
+            )
+            ProxyRow(
+                title = Zh.SETTINGS_HTTP_PROXY_NO_PROXY,
+                description = Zh.SETTINGS_HTTP_PROXY_NO_PROXY_DESCRIPTION,
+                placeholder = Zh.SETTINGS_HTTP_PROXY_NO_PROXY_PLACEHOLDER,
+                key = "httpProxyNoProxy",
+                model = model,
+                // 多条规则用英文逗号隔开；保存时去掉多余的空格和空项。
+                normalize = { value -> value.split(',').map(String::trim).filter(String::isNotEmpty).joinToString(",") },
+            )
+            ProxyRow(
+                title = Zh.SETTINGS_HTTP_PROXY_CA_CERT_PATH,
+                description = Zh.SETTINGS_HTTP_PROXY_CA_CERT_PATH_DESCRIPTION,
+                placeholder = Zh.SETTINGS_HTTP_PROXY_CA_CERT_PATH_PLACEHOLDER,
+                key = "httpProxyCaCertPath",
+                model = model,
+            )
+        }
+        // 最底下是版本号（用户 2026-12-04 要求加的；Mac 版这一页没有这一项）。
+        Text(
+            Texts.APP_VERSION.replace("{version}", appVersionName(context)),
+            style = ZCodeType.uiSm,
+            color = ZCodeTheme.colors.foregroundSubtlest,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+    }
+}
+
+/** 装在手机上的这一版的版本名（来自构建配置里的 versionName）。 */
+@Suppress("DEPRECATION")
+private fun appVersionName(context: Context): String =
+    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("")
+
+/**
+ * 网络代理的一行（上游 `settingsPageHelpers.tsx` 的代理三行）：标题、说明，下面是等宽的输入框和「保存」。
+ * 输入只改草稿，点「保存」（或按键盘上的完成键）才写进服务端的设置；没改动时「保存」是灰的。
+ * 清空输入再保存表示删掉这一项。服务端收下后提示要重启才生效。
+ */
+@Composable
+private fun ProxyRow(title: String, description: String, placeholder: String, key: String, model: AppModel, normalize: (String) -> String = { it.trim() }) {
+    val settings by model.settings.settings.collectAsStateWithLifecycle()
+    val saved = settings?.str(key).orEmpty()
+    var draft by remember(saved) { mutableStateOf(saved) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalFocusManager.current
+
+    fun save() {
+        if (draft == saved || saving) return
+        keyboard.clearFocus()
+        saving = true
+        scope.launch {
+            try {
+                model.settings.update(jsonObj(key to normalize(draft)))
+                model.store.notify(Notice.Message(Zh.SETTINGS_HTTP_PROXY_SAVED_HINT))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                model.store.notify(Notice.Message(error.message ?: error.toString()))
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().background(ZCodeTheme.colors.card).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            Text(title, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(description, style = ZCodeType.uiBase.copy(lineHeight = 24.sp), color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.padding(top = 4.dp))
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.weight(1f),
+                placeholder = placeholder,
+                mono = true,
+                enabled = !saving,
+                onSearch = { save() },
+            )
+            ZButton(Zh.SETTINGS_DATA_BASE_DIR_SAVE, primary = true, enabled = draft != saved && !saving, loading = saving, onClick = ::save)
+        }
+    }
+}

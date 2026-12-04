@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+// 组装 zcode-P26 的引擎包（engine.zip）。
+//
+//   node engine/build-engine.mjs            构建 ZCode 并打包
+//   node engine/build-engine.mjs --skip-build 只打包，复用已有的构建产物
+//
+// 产物在 engine/out/：engine.zip、engine.sha256、engine-version.txt。安卓工程把它们当作 assets 打进 APK，
+// App 启动时解压到 files/engine/<版本>/。
+//
+// 引擎包的内容（都来自 upstream/ZCode 的构建产物，外加本目录的两个脚本）：
+//   server/         ZCode 服务端（packages/server 的 tsup 产物），提供界面要用的全部后端服务
+//   node_modules/   服务端运行需要的外部依赖（与官方命令行发行包同一份清单）
+//   agent/          ZCode 智能体（zcode.cjs，桌面版同款的压缩构建）及其内置服务商配置
+//   main.mjs        引擎入口：配置并启动服务端
+//   android-env.cjs 预载脚本：修正安卓进程里被 Node 忽略的环境变量；把下面的护栏装进智能体进程
+//   file-guard.cjs  文件访问护栏：装在每个智能体进程里，「仅 Download 文件夹」那一档生效
+//   browser-bridge.mjs  内置浏览器的桥：回环 socket + 把工具登记进 ZCode 配置（最简可用的一档）
+//   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，六个工具
+//
+// 不含网页界面（界面是原生的）和终端界面运行库（只支持桌面系统）。
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmod, cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const engineDir = resolve(import.meta.dirname);
+const projectRoot = resolve(engineDir, "..");
+const upstream = join(projectRoot, "upstream", "ZCode");
+const outDir = join(engineDir, "out");
+// 暂存目录不能放在 out/ 里：out/ 整个目录会作为安卓 assets 打进 APK。
+const stageDir = join(engineDir, ".build", "stage");
+const logsDir = join(engineDir, "logs");
+
+const skipBuild = process.argv.includes("--skip-build");
+
+function log(message) {
+  console.log(`[zcode-p26:engine] ${message}`);
+}
+
+function run(command, args, options = {}) {
+  log(`${command} ${args.join(" ")}`);
+  const result = spawnSync(command, args, { cwd: upstream, stdio: "inherit", ...options });
+  if (result.error) throw new Error(`${command} failed: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}`);
+}
+
+async function buildZCode() {
+  if (skipBuild) {
+    log("skipping the ZCode build; reusing existing outputs");
+    return;
+  }
+  // 智能体：先把它依赖的各个包编译出来，再用桌面版模式打一个压缩的单文件（保留函数名）。
+  run("pnpm", ["--filter", "@zcode/cli...", "build"]);
+  run("pnpm", ["--filter", "@zcode/cli", "build:desktop-agent"]);
+  // 服务端。包里的 build 脚本还会额外构建远程部署用的单文件，这里不需要。
+  await rm(join(upstream, "packages", "server", "dist"), { force: true, recursive: true });
+  run("pnpm", ["--filter", "@zcode/server", "exec", "tsup"]);
+}
+
+async function exists(path) {
+  return await stat(path).then(() => true, () => false);
+}
+
+async function assertFile(file, label) {
+  if (!(await exists(file))) throw new Error(`缺少 ${label}：${file}`);
+}
+
+/** 确定性的 zip：固定时间戳与顺序，同样的内容每次得到同样的包。 */
+function zipStage() {
+  const script = `
+import os, sys, zipfile
+stage, out = sys.argv[1], sys.argv[2]
+names = []
+for root, dirs, files in os.walk(stage):
+    dirs.sort()
+    for name in sorted(files):
+        path = os.path.join(root, name)
+        names.append((path, os.path.relpath(path, stage)))
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    for path, rel in names:
+        mode = 0o755 if os.access(path, os.X_OK) else 0o644
+        info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+        info.external_attr = (mode & 0xFFFF) << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        with open(path, "rb") as f:
+            z.writestr(info, f.read())
+`;
+  const out = join(outDir, "engine.zip");
+  const result = spawnSync("python3", ["-I", "-c", script, stageDir, out], { stdio: "inherit" });
+  if (result.status !== 0) throw new Error("zip failed");
+  return out;
+}
+
+async function walkSizes(dir) {
+  const sizes = {};
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) Object.assign(sizes, await walkSizes(path));
+    else if (entry.isFile()) {
+      const top = relative(stageDir, path).split("/")[0];
+      sizes[top] = (sizes[top] || 0) + (await stat(path)).size;
+    }
+  }
+  return sizes;
+}
+
+async function main() {
+  await mkdir(outDir, { recursive: true });
+  await mkdir(logsDir, { recursive: true });
+  await buildZCode();
+
+  const serverDist = join(upstream, "packages", "server", "dist");
+  const cliDist = join(upstream, "apps", "zcode-cli", "packages", "cli", "dist");
+  await assertFile(join(serverDist, "entry-http.js"), "服务端入口");
+  await assertFile(join(cliDist, "zcode.cjs"), "智能体");
+  await assertFile(join(cliDist, "provider", "zcode-builtin.json"), "智能体内置服务商配置");
+
+  await rm(stageDir, { force: true, recursive: true });
+  await mkdir(join(stageDir, "licenses"), { recursive: true });
+
+  // 服务端。许可声明放在 licenses/ 下，不混在代码目录里。
+  await cp(serverDist, join(stageDir, "server"), {
+    recursive: true,
+    filter: (source) => !source.endsWith("THIRD-PARTY-NOTICES.md"),
+  });
+  await cp(join(serverDist, "THIRD-PARTY-NOTICES.md"), join(stageDir, "licenses", "ZCode-server-THIRD-PARTY-NOTICES.md"));
+
+  // 智能体。
+  await mkdir(join(stageDir, "agent"), { recursive: true });
+  await cp(join(cliDist, "zcode.cjs"), join(stageDir, "agent", "zcode.cjs"));
+  await chmod(join(stageDir, "agent", "zcode.cjs"), 0o755);
+  await cp(join(cliDist, "provider"), join(stageDir, "agent", "provider"), { recursive: true });
+  await cp(join(cliDist, "THIRD-PARTY-NOTICES.md"), join(stageDir, "licenses", "ZCode-agent-THIRD-PARTY-NOTICES.md"));
+
+  // 服务端运行需要的外部依赖：直接用官方发行脚本里的函数，清单与官方命令行发行包一致。
+  const { copyRuntimeNodeModules } = await import(
+    pathToFileURL(join(upstream, "scripts", "zcode-distribution", "assets.mjs")).href
+  );
+  await copyRuntimeNodeModules(stageDir);
+  // 官方清单还给智能体带了一份 playwright-core，只用于桌面版 Chrome 自动化，安卓上用不到。
+  await rm(join(stageDir, "agent", "node_modules"), { force: true, recursive: true });
+
+  // 本项目的五个脚本。
+  await cp(join(engineDir, "main.mjs"), join(stageDir, "main.mjs"));
+  await cp(join(engineDir, "android-env.cjs"), join(stageDir, "android-env.cjs"));
+  await cp(join(engineDir, "file-guard.cjs"), join(stageDir, "file-guard.cjs"));
+  await cp(join(engineDir, "browser-bridge.mjs"), join(stageDir, "browser-bridge.mjs"));
+  await cp(join(engineDir, "browser-mcp.mjs"), join(stageDir, "browser-mcp.mjs"));
+
+  const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));
+  const commit = spawnSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: upstream, encoding: "utf8" }).stdout.trim();
+  const upstreamDirty = spawnSync("git", ["status", "--porcelain"], { cwd: upstream, encoding: "utf8" }).stdout.trim() !== "";
+  const builtAt = new Date().toISOString();
+  await writeFile(
+    join(stageDir, "engine-version.txt"),
+    [
+      `zcode ${rootPackage.version}`,
+      `upstream zai-org/ZCode@${commit}${upstreamDirty ? " (with local changes)" : ""}`,
+      `engine built ${builtAt}`,
+      "",
+    ].join("\n"),
+  );
+
+  // 不能有符号链接：引擎包会被解压到 App 的私有目录，符号链接指向的 pnpm 存储在那里不存在。
+  const scan = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isSymbolicLink()) throw new Error(`引擎包里有符号链接：${relative(stageDir, path)}`);
+      if (entry.isDirectory()) await scan(path);
+    }
+  };
+  await scan(stageDir);
+
+  const zip = zipStage();
+  const sha256 = createHash("sha256").update(await readFile(zip)).digest("hex");
+  await writeFile(join(outDir, "engine.sha256"), `${sha256}\n`);
+  await writeFile(
+    join(outDir, "engine-version.txt"),
+    `${sha256.slice(0, 16)}  zcode ${rootPackage.version}  ${commit}  ${builtAt}\n`,
+  );
+
+  const sizes = await walkSizes(stageDir);
+  const total = Object.values(sizes).reduce((a, b) => a + b, 0);
+  log(`engine.zip: ${((await stat(zip)).size / 1e6).toFixed(1)} MB (解压后 ${(total / 1e6).toFixed(1)} MB)`);
+  for (const [name, size] of Object.entries(sizes).sort((a, b) => b[1] - a[1])) {
+    if (size > 200_000) log(`  ${(size / 1e6).toFixed(1).padStart(7)} MB  ${name}`);
+  }
+  log(`sha256 ${sha256}`);
+}
+
+main().catch((error) => {
+  console.error(`[zcode-p26:engine] ${error && error.stack ? error.stack : error}`);
+  process.exit(1);
+});

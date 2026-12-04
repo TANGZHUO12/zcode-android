@@ -1,0 +1,66 @@
+package com.tangzhuo.zcode.engine
+
+import android.content.Context
+import android.system.Os
+import android.util.Log
+import java.io.File
+import java.util.zip.ZipInputStream
+
+/**
+ * 把 assets 里的 engine.zip 解压到 files/engine/<版本>，每个引擎版本只做一次。在 :engine 进程里执行。
+ * 做法与 DSH-Android 的 EngineInstaller 相同。
+ */
+object EngineInstaller {
+    private const val TAG = "EngineInstaller"
+
+    /** assets/engine.sha256 的前 16 位十六进制作为版本目录名。 */
+    fun version(context: Context): String =
+        context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
+
+    fun install(context: Context): File {
+        val version = version(context)
+        val root = EnginePaths.engineRoot(context)
+        val dir = File(root, version)
+        val marker = File(dir, ".installed")
+        if (!marker.exists()) {
+            Log.i(TAG, "installing engine $version")
+            root.listFiles()?.filter { it.name != version }?.forEach { it.deleteRecursively() }
+            dir.deleteRecursively()
+            dir.mkdirs()
+            ZipInputStream(context.assets.open("engine.zip").buffered()).use { zip ->
+                generateSequence { zip.nextEntry }.forEach { e ->
+                    val out = File(dir, e.name).canonicalFile
+                    require(out.path.startsWith(dir.canonicalPath)) { "bad entry ${e.name}" }
+                    if (e.isDirectory) out.mkdirs() else {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { zip.copyTo(it) }
+                    }
+                }
+            }
+            marker.writeText(version)
+            Log.i(TAG, "engine $version installed")
+        }
+        linkTools(context)
+        return dir
+    }
+
+    /**
+     * targetSdk ≥ 29 时 App 只允许执行 nativeLibraryDir 里的文件，所以可执行文件都以 lib*.so 的名字
+     * 放在那里；这里在 files/bin 下建符号链接，让它们能按普通名字（node、rg）被 PATH 找到。
+     */
+    private fun linkTools(context: Context) {
+        val bin = EnginePaths.binDir(context).apply { mkdirs() }
+        val nativeDir = context.applicationInfo.nativeLibraryDir
+        mapOf("rg" to "librg.so", "node" to "libdshnode.so", "bash" to "libbash.so").forEach { (name, lib) ->
+            val link = File(bin, name)
+            val target = File(nativeDir, lib)
+            if (!target.exists()) {
+                Log.w(TAG, "$lib missing in nativeLibraryDir")
+                return@forEach
+            }
+            runCatching { if (Os.readlink(link.path) == target.path) return@forEach }
+            link.delete()
+            Os.symlink(target.path, link.path)
+        }
+    }
+}

@@ -1,0 +1,32 @@
+#!/bin/bash
+# 开发循环（只在开发时用，产出的是调试包）：
+#   重新打包引擎（不重新构建 ZCode）→ 编调试 APK → 装到 P26 → 启动 → 等引擎就绪并打印结果
+# 用法：tools/dev-cycle.sh            全流程
+#       tools/dev-cycle.sh --no-engine 跳过引擎打包（只改了安卓代码时）
+#       tools/dev-cycle.sh --no-install 只编译，不装机
+set -u
+source "$(dirname "$0")/env.sh"
+cd "$ZCODE_P26_ROOT"
+if [ "${1:-}" != "--no-engine" ] && [ "${1:-}" != "--no-install" ]; then
+  node engine/build-engine.mjs --skip-build > engine/logs/build-engine.log 2>&1 || { tail -20 engine/logs/build-engine.log; exit 1; }
+fi
+cd android
+./gradlew :app:assembleDebug --console=plain > /tmp/zcode-p26-gradle.log 2>&1 || {
+  grep -E '^e: |What went wrong|error:' -A3 /tmp/zcode-p26-gradle.log | head -40; exit 1; }
+ls -la app/build/outputs/apk/debug/app-debug.apk | awk '{print "APK:", $5, "bytes"}'
+[ "${1:-}" = "--no-install" ] && exit 0
+P=../tools/p26.sh
+$P install -r app/build/outputs/apk/debug/app-debug.apk 2>&1 | tail -1
+$P shell am force-stop com.tangzhuo.zcode
+$P logcat -c
+$P shell am start -n com.tangzhuo.zcode/.ui.MainActivity > /dev/null
+for i in $(seq 1 40); do
+  if $P shell run-as com.tangzhuo.zcode cat files/run/engine-status.json 2>/dev/null | grep -q '"port"'; then
+    echo "引擎就绪，用时约 $((i*2)) 秒"; break
+  fi
+  if $P logcat -d 2>/dev/null | grep -qE 'node exited with'; then echo "引擎已退出"; break; fi
+  sleep 2
+done
+$P logcat -d -v brief 2>/dev/null | grep -E 'EngineService|EngineController|zcode-p26:engine|FATAL|AndroidRuntime' | tail -12
+echo "--- engine.log 末尾 ---"
+$P shell run-as com.tangzhuo.zcode tail -n 15 files/logs/engine.log 2>&1

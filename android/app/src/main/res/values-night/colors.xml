@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#1B1B1F</color>
+    <color name="on_surface">#BBBBBB</color>
+    <color name="icon_bg">#000000</color>
+    <color name="icon_fg">#6EA8FE</color>
+</resources>

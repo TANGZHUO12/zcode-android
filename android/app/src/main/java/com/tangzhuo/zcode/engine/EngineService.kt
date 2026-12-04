@@ -1,0 +1,207 @@
+package com.tangzhuo.zcode.engine
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Binder
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.SystemClock
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.tangzhuo.zcode.R
+import com.tangzhuo.zcode.ui.MainActivity
+import io.github.jackwener.dsh.engine.NodeRuntime
+import java.io.File
+
+/**
+ * 在独立的 `:engine` 进程里运行 Node + ZCode 服务端。Node 每个进程只能初始化一次，所以 Node 退出时
+ * 整个进程随之结束，由界面进程（EngineController）按需重新拉起。做法沿用 DSH-Android 的 EngineService。
+ */
+class EngineService : Service() {
+    private val binder = Binder()
+
+    /** 有任务在跑时持有的唤醒锁；空闲时为 null。 */
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    @Volatile
+    private var started = false
+
+    override fun onCreate() {
+        super.onCreate()
+        val channel = NotificationChannel(CHANNEL_ID, getString(R.string.engine_notification_channel), NotificationManager.IMPORTANCE_LOW)
+            .apply { setShowBadge(false) }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        // 从后台启动前台服务可能被系统拒绝；这里不让进程崩溃，交给界面进程显示错误。
+        runCatching { ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+            .onFailure { Log.w(TAG, "startForeground refused", it) }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            Log.i(TAG, "stop requested")
+            shutdown()
+            return START_NOT_STICKY
+        }
+        // 界面进程发来的「现在有没有任务在跑」：只管唤醒锁，不碰 Node。
+        if (intent?.action == ACTION_KEEP_AWAKE) {
+            synchronized(this) { if (started) setKeepAwake(intent.getBooleanExtra(EXTRA_RUNNING, false)) }
+            return START_NOT_STICKY
+        }
+        // null intent：系统重建了服务，但这个进程里还没有 Node，而 Node 必须由一次明确的启动请求来拉起。
+        if (intent == null) {
+            shutdown()
+            return START_NOT_STICKY
+        }
+        synchronized(this) {
+            if (!started) {
+                started = true
+                startNode()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    /**
+     * 有任务在跑的时候不让设备睡着（安卓一休眠，服务端和智能体就停住了，直到用户再点亮屏幕）。
+     * 只占 CPU、不亮屏；任务都结束了就放开，空闲时不耗电。上游的「保持电脑运行」是个默认关的开关，
+     * 这里不做开关——手机上不休眠才是任务能跑完的前提。
+     */
+    private fun setKeepAwake(running: Boolean) {
+        if (running) {
+            if (wakeLock?.isHeld == true) return
+            val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zcode-P26:tasks")
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            wakeLock = lock
+            Log.i(TAG, "tasks running: holding a wake lock")
+        } else {
+            val lock = wakeLock ?: return
+            wakeLock = null
+            if (lock.isHeld) lock.release()
+            Log.i(TAG, "no task running: wake lock released")
+        }
+    }
+
+    private fun startNode() {
+        val began = SystemClock.elapsedRealtime()
+        runCatching {
+            val engineDir = EngineInstaller.install(this)
+            EnginePaths.statusFile(this).delete()
+            val jitless = EnginePrefs.jitless(this)
+            val proxyApplied = EngineEnv.apply(this, engineDir, jitless)
+            val log = rotateLogs()
+            val logFd = ParcelFileDescriptor.open(
+                log,
+                ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_APPEND,
+            ).detachFd()
+            val args = EngineEnv.nodeArgv(engineDir, jitless, proxyApplied).toTypedArray()
+            Log.i(TAG, "starting node (jitless=$jitless, engine=${engineDir.name})")
+            // V8 需要较大的原生栈。
+            Thread(null, {
+                val code = runCatching { NodeRuntime.nativeStart(args, -1, logFd, logFd) }
+                    .onFailure { Log.e(TAG, "node crashed", it) }
+                    .getOrDefault(-1)
+                val ranMs = SystemClock.elapsedRealtime() - began
+                Log.i(TAG, "node exited with $code after $ranMs ms")
+                writeExitRecord(code, ranMs)
+                if (code != 0 && ranMs < STABLE_RUN_MS) {
+                    if (EnginePrefs.recordAbnormalExit(this)) Log.w(TAG, "repeated abnormal engine exits: turning on jitless mode")
+                } else if (ranMs > STABLE_RUN_MS) {
+                    EnginePrefs.clearAbnormalExits(this)
+                }
+                shutdown()
+            }, "node-main", 16L * 1024 * 1024).start()
+        }.onFailure {
+            Log.e(TAG, "engine failed to start", it)
+            writeExitRecord(-1, SystemClock.elapsedRealtime() - began)
+            shutdown()
+        }
+    }
+
+    /** 界面进程靠这个文件区分「引擎正常停止」和「异常退出」。 */
+    private fun writeExitRecord(code: Int, ranMs: Long) {
+        runCatching {
+            File(EnginePaths.logsDir(this), "last-exit.txt")
+                .writeText("time=${System.currentTimeMillis()}\ncode=$code\nranMs=$ranMs\njitless=${EnginePrefs.jitless(this)}\n")
+        }
+    }
+
+    /** engine.log → .1 → .2 → .3，保留崩溃那一次的日志。 */
+    private fun rotateLogs(): File {
+        val dir = EnginePaths.logsDir(this)
+        val current = EnginePaths.currentLog(this)
+        File(dir, "engine.log.$KEEP_LOGS").delete()
+        for (i in KEEP_LOGS - 1 downTo 1) {
+            File(dir, "engine.log.$i").takeIf { it.exists() }?.renameTo(File(dir, "engine.log.${i + 1}"))
+        }
+        current.takeIf { it.exists() }?.renameTo(File(dir, "engine.log.1"))
+        return current
+    }
+
+    /** Node 跑在独立线程里，没法优雅中断，停止引擎就是结束本进程。 */
+    private fun shutdown() {
+        stopSelf()
+        Process.killProcess(Process.myPid())
+    }
+
+    private fun notification(): Notification {
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            flags,
+        )
+        val stop = PendingIntent.getService(this, 1, Intent(this, EngineService::class.java).setAction(ACTION_STOP), flags)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_zcode)
+            .setContentTitle(getString(R.string.engine_notification_title))
+            .setContentText(getString(R.string.engine_notification_text))
+            .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setContentIntent(open)
+            .addAction(0, getString(R.string.engine_notification_stop), stop)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    /**
+     * 用户从最近任务里划掉 App 时触发（系统因内存回收主进程时不触发）。视为「我关掉了」：
+     * 停止引擎；系统回收主进程则不影响引擎，任务不中断。
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(TAG, "task removed by user; stopping the engine")
+        shutdown()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
+        if (started) Process.killProcess(Process.myPid())
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "EngineService"
+        const val CHANNEL_ID = "engine"
+        const val NOTIFICATION_ID = 1001
+        const val ACTION_STOP = "com.tangzhuo.zcode.engine.STOP"
+        /** 界面进程用它告诉引擎「现在有没有任务在跑」（见 [EXTRA_RUNNING]），引擎据此拿放唤醒锁。 */
+        const val ACTION_KEEP_AWAKE = "com.tangzhuo.zcode.engine.KEEP_AWAKE"
+        const val EXTRA_RUNNING = "running"
+        private const val KEEP_LOGS = 3
+        /** 稳定运行超过这个时长就清零「连续异常退出」计数。 */
+        private const val STABLE_RUN_MS = 60_000L
+    }
+}

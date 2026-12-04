@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// zcode-P26 引擎入口。App 在 :engine 进程里用
+//   node --require <引擎目录>/android-env.cjs <引擎目录>/main.mjs
+// 启动它。它做的事和官方 `zcode --web` 的启动器一样，只是服务端跑在当前进程里：
+//
+//   1. 选定回环端口和访问令牌。两者都固定：界面按「地址 + 端口」隔离本地存储，
+//      每次启动都变的话界面设置会丢。
+//   2. 用环境变量配置 ZCode 服务端（server/entry-http.js）：端口、默认工作区、访问令牌，
+//      以及拉起智能体子进程用的命令 —— node 启动器 + agent/zcode.cjs app-server --stdio。
+//   3. 起内置浏览器的桥（browser-bridge.mjs）：回环端口 + 令牌，连接信息一起写进状态文件。
+//   4. 加载服务端。服务端开始监听后写状态文件，App 读到它再去连接。
+//
+// 环境变量由 App 的 EngineEnv 设置（在 main.mjs 之前已经生效）：
+//   ZCODE_ENGINE_DIR   引擎目录（本文件所在目录）
+//   ZCODE_STATUS_FILE  就绪后写入的状态文件路径
+//   ZCODE_NODE_BIN     node 启动器（nativeLibraryDir/libdshnode.so）
+//   HOME                工作目录与 ZCode 数据目录（~/.zcode）所在
+
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { createConnection, createServer } from "node:net";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { startBrowserBridge } from "./browser-bridge.mjs";
+
+const LOG = "[zcode-p26:engine]";
+const log = (...args) => console.error(LOG, ...args);
+
+const engineDir = process.env.ZCODE_ENGINE_DIR;
+const statusFile = process.env.ZCODE_STATUS_FILE;
+const nodeBin = process.env.ZCODE_NODE_BIN;
+const home = process.env.HOME;
+if (!engineDir || !statusFile || !nodeBin || !home) {
+  log("missing environment:", { engineDir, statusFile, nodeBin, home });
+  process.exit(2);
+}
+
+const serverEntry = join(engineDir, "server", "entry-http.js");
+const agentEntry = join(engineDir, "agent", "zcode.cjs");
+const preload = join(engineDir, "android-env.cjs");
+for (const file of [serverEntry, agentEntry, preload, nodeBin]) {
+  if (!existsSync(file)) {
+    log(`missing ${file}`);
+    process.exit(2);
+  }
+}
+
+/** 界面连接服务端用的固定端口；被占用时退回随机端口。 */
+const PREFERRED_PORT = Number(process.env.ZCODE_P26_PORT || 42626);
+const HOST = "127.0.0.1";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function canConnect(port) {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: HOST, port });
+    const finish = (ok) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+    socket.setTimeout(1000, () => finish(false));
+  });
+}
+
+async function pickPort() {
+  const probe = createServer();
+  const free = await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, HOST, () => {
+      const { port } = probe.address();
+      probe.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+  return free;
+}
+
+/** 访问令牌：同一个数据目录下保持不变，存在 App 私有目录里（其它 App 读不到）。 */
+function readOrCreateToken() {
+  mkdirSync(dirname(statusFile), { recursive: true });
+  const file = join(dirname(statusFile), "access-token");
+  try {
+    const existing = readFileSync(file, "utf8").trim();
+    if (existing.length >= 32) return existing;
+  } catch (error) {
+    if (error.code !== "ENOENT") log("cannot read the access token:", error.message);
+  }
+  const token = randomBytes(24).toString("base64url");
+  writeFileSync(file, token, { mode: 0o600 });
+  return token;
+}
+
+function writeStatus(status) {
+  mkdirSync(dirname(statusFile), { recursive: true });
+  const tmp = `${statusFile}.tmp`;
+  writeFileSync(tmp, JSON.stringify(status, null, 2));
+  renameSync(tmp, statusFile);
+}
+
+/**
+ * 凭据加密密钥。ZCode 把 API Key、登录令牌等加密后存在 ~/.zcode/v2/credentials.json，密钥优先用操作系统的
+ * 钥匙串；安卓没有它对应的模块（加载即失败），这时 ZCode 要求同目录下有一个仅本人可读（0600）、32 字节以上的
+ * `credential-secret` 文件。首次启动时在这里创建；之后必须保持不变，否则已加密的数据解不开。
+ */
+function ensureCredentialSecret() {
+  const dir = join(home, ".zcode", "v2");
+  const file = join(dir, "credential-secret");
+  try {
+    if (statSync(file).size >= 32) return;
+  } catch (error) {
+    if (error.code !== "ENOENT") log("cannot read the credential secret:", error.message);
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, randomBytes(32).toString("base64"), { mode: 0o600 });
+  log("created the credential secret");
+}
+
+async function main() {
+  process.chdir(home);
+  ensureCredentialSecret();
+  let port = PREFERRED_PORT;
+  if (await canConnect(port)) {
+    log(`port ${port} is already in use; picking another one`);
+    port = await pickPort();
+  }
+  const token = readOrCreateToken();
+  const preloadArg = ["--require", preload];
+
+  // 与官方启动器（scripts/zcode-distribution/runner.mjs）给服务端的环境变量一致，
+  // 只是不设网页静态目录（界面是原生的），并把智能体子进程的命令换成 node 启动器。
+  Object.assign(process.env, {
+    PORT: String(port),
+    ZCODE_SERVER_HOST: HOST,
+    ZCODE_SERVER_WORKSPACE: home,
+    ZCODE_SERVER_AUTH_TOKEN: token,
+    ZCODE_AGENT_SERVER_COMMAND: nodeBin,
+    ZCODE_AGENT_SERVER_ARGS_JSON: JSON.stringify([...preloadArg, agentEntry, "app-server", "--stdio"]),
+  });
+
+  // 内置浏览器的桥要在加载服务端之前起来：它先把工具登记进 ZCode 的配置，智能体启动时才看得到。
+  // 开关（「设置 → 浏览器控制」）在引擎启动时由环境变量给出，所以换开关要重启引擎。
+  const browserBridge = await startBrowserBridge({
+    home,
+    nodeBin,
+    engineDir,
+    enabled: process.env.ZCODE_P26_BROWSER_ENABLED === "1",
+    log,
+  });
+
+  log(`starting ZCode server (engine ${process.env.ZCODE_P26_ENGINE_VERSION || "dev"}, pid ${process.pid})`);
+  await import(pathToFileURL(serverEntry).href);
+
+  // 服务端开始监听后才告诉 App。最多等 60 秒；服务端启动失败时会设置退出码但不主动退出，这里替它结束进程。
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    if (await canConnect(port)) break;
+    if (process.exitCode) {
+      log(`the server failed to start (exit code ${process.exitCode})`);
+      process.exit(process.exitCode);
+    }
+    if (Date.now() > deadline) {
+      log("the server did not start listening within 60 s");
+      process.exit(1);
+    }
+    await sleep(150);
+  }
+
+  writeStatus({
+    pid: process.pid,
+    host: HOST,
+    port,
+    token,
+    url: `http://${HOST}:${port}`,
+    wsUrl: `ws://${HOST}:${port}/ws/host`,
+    startedAt: new Date().toISOString(),
+    version: (process.env.ZCODE_P26_ZCODE_VERSION || process.env.ZCODE_P26_ENGINE_VERSION || "dev").replace(/^zcode\s+/, ""),
+    // 内置浏览器的桥（说明见 browser-bridge.mjs）：界面进程拿它去连。
+    browserBridge: { port: browserBridge.port, token: browserBridge.token },
+  });
+  log(`ready: http://${HOST}:${port}`);
+}
+
+main().catch((error) => {
+  log("startup failed:", error && error.stack ? error.stack : error);
+  process.exit(1);
+});

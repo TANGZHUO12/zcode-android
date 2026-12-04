@@ -1,0 +1,37 @@
+# 上游 ZCode 的源码：另一个开源仓库，仓库里不带。构建前自己 clone 到这里。
+/upstream/
+
+# 依赖和构建缓存
+node_modules/
+__pycache__/
+*.pyc
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/engine/.build/
+/engine/.cache/
+
+# 构建产物：安装包用 GitHub Releases 分发，引擎包由 tools/build-release.sh 重新生成
+/dist/
+/engine/out/
+*.apk
+*.aab
+
+# 开发机上的工具链（Node 等）
+/tools/node-*/
+
+# 凭据和系统文件
+*.key
+*.pem
+*.jks
+*.keystore
+.env
+.env.*
+**/credentials.json
+.DS_Store
+.idea/
+*.iml
+
+# 构建时留下的日志
+/engine/logs/

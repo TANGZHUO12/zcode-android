@@ -1,0 +1,136 @@
+package com.tangzhuo.zcode.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.CODE_THEMES
+import com.tangzhuo.zcode.data.MAX_FONT_SIZE_PX
+import com.tangzhuo.zcode.data.MIN_FONT_SIZE_PX
+import com.tangzhuo.zcode.data.ThemeMode
+import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.CodePreviewCard
+import com.tangzhuo.zcode.ui.components.ZSelect
+import com.tangzhuo.zcode.ui.components.ZTextField
+import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.ZCodeType
+
+/**
+ * 设置里的「外观」（上游 `settingsCodePreview.tsx` 的 AppearanceSectionContent）：界面设置、代码设置、代码预览。
+ * 这几项都是只属于这台设备的偏好（`UiPrefs`），改完即存、立刻生效，没有保存按钮。
+ *
+ * 和 Mac 版的差别：「字体平滑」只有 macOS 有，不做；「显示行号」只对文件预览和差异视图生效，那两个面板做了再加。
+ * 手机上放不下的下拉框换到文字下面占满一行（上游给手机 Web 的规则），数字输入框和开关留在标题右边。
+ */
+@Composable
+fun AppearanceSection(model: AppModel) {
+    val prefs = model.uiPrefs
+    val theme by prefs.theme.collectAsStateWithLifecycle()
+    val uiFontSizePx by prefs.uiFontSizePx.collectAsStateWithLifecycle()
+    val lightCodeTheme by prefs.lightCodeTheme.collectAsStateWithLifecycle()
+    val darkCodeTheme by prefs.darkCodeTheme.collectAsStateWithLifecycle()
+    val wrapCodeLines by prefs.wrapCodeLines.collectAsStateWithLifecycle()
+    val codeFontSizePx by prefs.codeFontSizePx.collectAsStateWithLifecycle()
+
+    SettingsSectionFrame(model, Zh.SETTINGS_APPEARANCE_TITLE) {
+        SectionTitle(Zh.SETTINGS_APPEARANCE_INTERFACE_TITLE, Zh.SETTINGS_APPEARANCE_INTERFACE_DESCRIPTION)
+        SettingsCard {
+            SettingsRow(Zh.SETTINGS_THEME_MODE, description = Zh.SETTINGS_THEME_MODE_DESCRIPTION, wide = true) {
+                ZSelect(
+                    value = theme.key,
+                    options = listOf(
+                        ThemeMode.System.key to Zh.SETTINGS_THEME_MODE_SYSTEM,
+                        ThemeMode.Dark.key to Zh.SETTINGS_THEME_MODE_ZAI_DARK,
+                        ThemeMode.Light.key to Zh.SETTINGS_THEME_MODE_ZAI_LIGHT,
+                    ),
+                    onSelect = { key -> prefs.setTheme(ThemeMode.fromKey(key)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = { key -> if (key == ThemeMode.System.key) ZIcons.Monitor else if (key == ThemeMode.Dark.key) ZIcons.Moon else ZIcons.Sun },
+                )
+            }
+            SettingsRow(Zh.SETTINGS_UI_FONT_SIZE, description = Zh.SETTINGS_UI_FONT_SIZE_DESCRIPTION) {
+                FontSizeInput(uiFontSizePx) { prefs.setUiFontSizePx(it) }
+            }
+        }
+
+        SectionTitle(Zh.SETTINGS_APPEARANCE_CODE_TITLE, Zh.SETTINGS_APPEARANCE_CODE_DESCRIPTION)
+        SettingsCard {
+            SettingsRow(Zh.SETTINGS_LIGHT_THEME, description = Zh.SETTINGS_LIGHT_THEME_DESCRIPTION, wide = true) {
+                ZSelect(lightCodeTheme, CODE_THEMES, onSelect = prefs::setLightCodeTheme, modifier = Modifier.fillMaxWidth())
+            }
+            SettingsRow(Zh.SETTINGS_DARK_THEME, description = Zh.SETTINGS_DARK_THEME_DESCRIPTION, wide = true) {
+                ZSelect(darkCodeTheme, CODE_THEMES, onSelect = prefs::setDarkCodeTheme, modifier = Modifier.fillMaxWidth())
+            }
+            SettingsRow(Zh.SETTINGS_WRAP_LONG_LINES, description = Zh.SETTINGS_WRAP_LONG_LINES_DESCRIPTION) {
+                ZSwitch(checked = wrapCodeLines, onCheckedChange = prefs::setWrapCodeLines)
+            }
+            SettingsRow(Zh.SETTINGS_FONT_SIZE, description = Zh.SETTINGS_FONT_SIZE_DESCRIPTION) {
+                FontSizeInput(codeFontSizePx) { prefs.setCodeFontSizePx(it) }
+            }
+        }
+
+        // 这一块的标题比上面两块小一号（上游如此）。两张卡在窄屏上上下排。
+        SectionTitle(Zh.SETTINGS_PREVIEW_SECTION_TITLE, Zh.SETTINGS_PREVIEW_DESCRIPTION, small = true)
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            CodePreviewCard(dark = false, title = Zh.SETTINGS_PREVIEW_LIGHT, themeId = lightCodeTheme, active = theme != ThemeMode.Dark)
+            CodePreviewCard(dark = true, title = Zh.SETTINGS_PREVIEW_DARK, themeId = darkCodeTheme, active = theme == ThemeMode.Dark)
+        }
+    }
+}
+
+/** 区块的标题和一句说明（上游：标题 16 号半粗，说明 14 号浅色、行高 24）。 */
+@Composable
+private fun SectionTitle(title: String, description: String, small: Boolean = false) {
+    val colors = ZCodeTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = if (small) ZCodeType.uiBaseSemiBold else ZCodeType.uiLg, color = MaterialTheme.colorScheme.onSurface)
+        Text(description, style = ZCodeType.uiBase.copy(lineHeight = 24.sp), color = colors.foregroundSubtle)
+    }
+}
+
+/**
+ * 字号输入框（上游 FontSizeInput）：112 宽、数字靠右、后面跟一个「px」。输入时只改草稿，失去焦点（或按键盘上的完成键）
+ * 才生效；不是数字就退回原来的值，超出范围的夹到范围内。
+ */
+@Composable
+private fun FontSizeInput(value: Int, onCommit: (Int) -> Unit) {
+    var draft by remember(value) { mutableStateOf(value.toString()) }
+    val keyboard = LocalFocusManager.current
+    fun commit() {
+        val next = draft.trim().toIntOrNull()?.coerceIn(MIN_FONT_SIZE_PX, MAX_FONT_SIZE_PX) ?: value
+        draft = next.toString()
+        if (next != value) onCommit(next)
+    }
+    // 照上游：数字靠右，右边留 32 给「px」，「px」贴着右缘往里 8。
+    Box(Modifier.width(112.dp)) {
+        ZTextField(
+            value = draft,
+            onValueChange = { text -> if (text.length <= 2 && text.all(Char::isDigit)) draft = text },
+            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
+            numeric = true,
+            align = TextAlign.End,
+            endPadding = 32.dp,
+            onSearch = { keyboard.clearFocus() },
+        )
+        Text("px", style = ZCodeType.uiLg, color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+    }
+}

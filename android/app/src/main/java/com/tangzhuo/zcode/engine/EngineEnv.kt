@@ -1,0 +1,149 @@
+package com.tangzhuo.zcode.engine
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.system.Os
+import android.util.Base64
+import android.util.Log
+import java.io.File
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.cert.X509Certificate
+
+/**
+ * `node::Start` 之前，在这里组装 :engine 进程的环境变量和 argv。做法沿用 DSH-Android 的 EngineRuntimeEnv：
+ *
+ * 从 zygote 派生的 App 进程带 AT_SECURE=1，Node 会因此忽略 NODE_OPTIONS、TMPDIR、NODE_COMPILE_CACHE、
+ * NODE_EXTRA_CA_CERTS（process.env 里仍然看得到）。所以：NODE_OPTIONS 里的开关同时放进 argv；
+ * 其余几项由预载脚本 android-env.cjs 从 process.env 恢复。
+ */
+object EngineEnv {
+    private const val TAG = "EngineEnv"
+
+    /** V8 不做即时编译：绕开 Android 16 上 JIT 引起的 SIGSEGV。更慢，WebAssembly 不可用。 */
+    const val JITLESS = "--jitless"
+
+    /** 引擎主进程（服务端）的 V8 堆上限。P26 有 12 GB 内存；子进程（智能体）不继承这个上限。 */
+    private const val HEAP_MB = 1536
+
+    /**
+     * Happy-eyeballs 每个地址的尝试超时。Node 默认 250ms，在到境外 CDN 的高延迟链路上会把前几个地址
+     * 都判成失败，然后全部超时压在最后一个地址上；1.5 秒足够完成一次慢往返（来自 DSH-Android）。
+     */
+    private val RUNTIME_NODE_OPTIONS = listOf("--network-family-autoselection-attempt-timeout=1500")
+
+    /** 完整的 Node argv（不含 argv[0]，libdshengine 会补上 "node"）。 */
+    fun nodeArgv(engineDir: File, jitless: Boolean, proxyApplied: Boolean): List<String> {
+        val options = RUNTIME_NODE_OPTIONS + "--max-old-space-size=$HEAP_MB" + if (jitless) listOf(JITLESS) else emptyList()
+        val proxyFlag = if (proxyApplied) listOf("--use-env-proxy") else emptyList()
+        val preload = File(engineDir, "android-env.cjs").path
+        return options + proxyFlag + listOf("--require", preload, File(engineDir, "main.mjs").path)
+    }
+
+    /** 设置环境变量；返回是否给引擎配置了系统代理（调用方据此决定 argv 里要不要加 `--use-env-proxy`）。 */
+    fun apply(context: Context, engineDir: File, jitless: Boolean): Boolean {
+        val vars = LinkedHashMap<String, String>()
+        val home = EnginePaths.homeDir(context).apply { mkdirs() }
+        val tmp = EnginePaths.tmpDir(context).apply { mkdirs() }
+        EnginePaths.statusFile(context).parentFile?.mkdirs()
+
+        vars["HOME"] = home.path
+        vars["TMPDIR"] = tmp.path
+        // files/bin 里有 node、rg 的符号链接；/system/bin 里有 sh、toybox 的常用命令。
+        vars["PATH"] = "${EnginePaths.binDir(context).path}:/system/bin:/system/xbin"
+        // 登录 shell 用自带的原生 bash（见 prebuilts/bash）：ZCode 找得到 bash 时走和桌面版一样的完整 bash 模式，
+        // 找不到时会退回写死的 /bin/sh —— 安卓上不存在，智能体就无法执行命令。
+        vars["SHELL"] = File(EnginePaths.binDir(context), "bash").path
+        val nativeDir = context.applicationInfo.nativeLibraryDir
+        // node 启动器：引擎的子进程（智能体、插件宿主、MCP）用它执行 Node。
+        vars["ZCODE_NODE_BIN"] = File(nativeDir, "libdshnode.so").path
+        vars["ZCODE_NATIVE_DIR"] = nativeDir
+        vars["ZCODE_ENGINE_DIR"] = engineDir.path
+        vars["ZCODE_STATUS_FILE"] = EnginePaths.statusFile(context).path
+        // 文件访问范围：预载脚本据此把护栏（engine/file-guard.cjs）装进每个智能体进程。范围在引擎启动时定下，
+        // 所以换范围要重启引擎。
+        vars["ZCODE_P26_FILE_SCOPE"] = EnginePrefs.fileAccessScope(context).key
+        vars["ZCODE_P26_APP_DIR"] = context.applicationInfo.dataDir
+        // 内置浏览器控制的开关：引擎启动时据此把浏览器工具登记成启用或停用（engine/browser-bridge.mjs）。
+        vars["ZCODE_P26_BROWSER_ENABLED"] = if (EnginePrefs.browserControlEnabled(context)) "1" else "0"
+        // 引擎版本（engine-version.txt 由打包脚本生成），只用于日志和关于页。
+        runCatching { context.assets.open("engine-version.txt").bufferedReader().readLine() }
+            .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                vars["ZCODE_P26_ENGINE_VERSION"] = it
+                vars["ZCODE_P26_ZCODE_VERSION"] = it.removePrefix("zcode ").trim()
+            }
+        CaBundle.export(context)?.let { vars["NODE_EXTRA_CA_CERTS"] = it.path }
+        vars["NODE_COMPILE_CACHE"] = File(context.cacheDir, "node-compile-cache").apply { mkdirs() }.path
+
+        val proxy = systemProxy(context)
+        Log.i(TAG, proxy?.let { "engine proxy ${it.first}:${it.second}" } ?: "no engine proxy")
+        var proxyApplied = false
+        if (proxy != null) {
+            val (host, port) = proxy
+            val address = "http://$host:$port"
+            // 回环地址永远直连。
+            val noProxy = "127.0.0.1,localhost"
+            vars["HTTP_PROXY"] = address
+            vars["HTTPS_PROXY"] = address
+            vars["http_proxy"] = address
+            vars["https_proxy"] = address
+            vars["NO_PROXY"] = noProxy
+            vars["no_proxy"] = noProxy
+            vars["NODE_USE_ENV_PROXY"] = "1"
+            proxyApplied = true
+        } else {
+            listOf("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY")
+                .forEach { runCatching { Os.unsetenv(it) } }
+        }
+
+        val options = RUNTIME_NODE_OPTIONS + "--max-old-space-size=$HEAP_MB" + if (jitless) listOf(JITLESS) else emptyList()
+        vars["NODE_OPTIONS"] = options.joinToString(" ")
+
+        vars.forEach { (k, v) -> Os.setenv(k, v, true) }
+        return proxyApplied
+    }
+
+    /** Android 为当前网络设置的代理（Wi-Fi 代理、全局代理、VPN 的代理模式）；PAC 没法处理，当作没有。 */
+    private fun systemProxy(context: Context): Pair<String, Int>? = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val info = cm?.defaultProxy
+        if (info != null && info.pacFileUrl != null && info.pacFileUrl != Uri.EMPTY) return null
+        if (info != null && !info.host.isNullOrBlank() && info.port > 0) return info.host to info.port
+        val host = System.getProperty("https.proxyHost")?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("http.proxyHost")?.takeIf { it.isNotBlank() } ?: return null
+        val port = (System.getProperty("https.proxyPort") ?: System.getProperty("http.proxyPort"))?.toIntOrNull() ?: 80
+        host to port
+    }.onFailure { Log.w(TAG, "reading the system proxy failed; the engine connects directly", it) }.getOrNull()
+
+    /**
+     * 把系统证书库 `AndroidCAStore`（系统 CA 减去用户停用的，加上用户自己装的）导出成 PEM，
+     * 供 NODE_EXTRA_CA_CERTS 使用。证书摘要没变就不重写。做法与 DSH-Android 相同。
+     */
+    private object CaBundle {
+        fun export(context: Context): File? = runCatching {
+            val ks = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+            val certs = ks.aliases().toList().sorted().mapNotNull { a -> (ks.getCertificate(a) as? X509Certificate)?.let { a to it } }
+            if (certs.isEmpty()) return null
+            val md = MessageDigest.getInstance("SHA-256")
+            certs.forEach { (alias, c) -> md.update(alias.toByteArray()); md.update(c.encoded) }
+            val digest = md.digest().joinToString("") { "%02x".format(it) }
+            val dir = EnginePaths.certsDir(context).apply { mkdirs() }
+            val pem = File(dir, "android-ca.pem")
+            val stamp = File(dir, "android-ca.sha256")
+            if (pem.exists() && stamp.takeIf { it.exists() }?.readText()?.trim() == digest) return pem
+            val tmp = File(dir, "android-ca.pem.tmp")
+            tmp.bufferedWriter().use { w ->
+                certs.forEach { (alias, c) ->
+                    w.write("# $alias\n-----BEGIN CERTIFICATE-----\n")
+                    w.write(Base64.encodeToString(c.encoded, Base64.NO_WRAP).chunked(64).joinToString("\n"))
+                    w.write("\n-----END CERTIFICATE-----\n")
+                }
+            }
+            check(tmp.renameTo(pem)) { "rename failed" }
+            stamp.writeText(digest)
+            Log.i(TAG, "exported ${certs.size} CA certificates")
+            pem
+        }.onFailure { Log.w(TAG, "CA export failed; Node uses its bundled roots only", it) }.getOrNull()
+    }
+}
