@@ -19,7 +19,7 @@ android {
         versionCode = (findProperty("zcode.versionCode") as String?)?.toIntOrNull() ?: 1
         // 显示给用户的版本号（1.0 → 1.1，2026-12-05；docs/01 第 48、57 条）：设置 → 常规的最底下显示的就是它，别在别处再写一份。
         // 设置 → 常规的最底下显示的就是它（GeneralSection.kt 从这里读，别在别处再写一份）。
-        versionName = "1.1"
+        versionName = "1.2"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -48,6 +48,9 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
+            // 诊断包：正式签名、可覆盖安装在正式包上（数据不动），但打开了调试开关（run-as、WebView 远程调试）。
+            // 只在排查问题时用 -Pzcode.diagnostic 手动打，不发出去。
+            isDebuggable = providers.gradleProperty("zcode.diagnostic").isPresent
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }

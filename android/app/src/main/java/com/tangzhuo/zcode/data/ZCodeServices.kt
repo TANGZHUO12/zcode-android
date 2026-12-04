@@ -64,7 +64,7 @@ object V4Commands {
  * ZCode 服务端各个服务的调用封装。每个函数对应一个官方界面也在用的服务方法，
  * 参数和返回值保持 ZCode 的 JSON 形状。按功能逐步补充。
  */
-class ZCodeServices(val rpc: RpcClient, private val appVersion: String) {
+class ZCodeServices(val rpc: RpcClient, private val appVersion: String) : PluginUiApi {
     /** 标识这一端发出的命令；同一次连接内不变。一条连接上只能握手一次，重复握手（或者换个身份再握）会被服务端以 `fault.connection.clientChanged` 拒掉。 */
     val clientId: String = "zcode-p26-" + UUID.randomUUID()
 
@@ -376,6 +376,84 @@ class ZCodeServices(val rpc: RpcClient, private val appVersion: String) {
     private suspend fun catalog(method: String, workspacePath: String, sessionId: String?, key: String): List<JsonObject> =
         (rpc.call(Channels.ZCodeAgent, method, jsonObj("workspacePath" to workspacePath, "sessionId" to sessionId)) as? JsonObject)
             ?.objects(key) ?: emptyList()
+
+    // ── 插件界面（MCP Apps 的宿主这一侧，上游 zcodeAgentService 的 mcp/ui* 方法）─────────────
+    // 这一组都打到持有这个会话的智能体进程：实例凭证、网页、页面发起的工具调用都由它校验归属再转给插件的 MCP 服务。
+
+    /**
+     * 给一个插件面板签发实例凭证：`{ runtimeId, generation, appIdentity, token }`。之后读网页、页面调工具都要带上它。
+     * 智能体会先等这个会话和它的 MCP 连接就绪（最长约 30 秒），连不上时拒绝。
+     * [scopeId] 是沙箱作用域：面板是 `surface:<id>`，工具卡片是 `tool:<调用 id>`。
+     */
+    override suspend fun openPluginUiInstance(workspacePath: String, sessionId: String, pluginId: String, serverName: String, scopeId: String, resourceUri: String): JsonObject =
+        pluginUi(
+            "openMcpUiInstance",
+            jsonObj("sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName, "scopeId" to scopeId, "resourceUri" to resourceUri, "ownerWebContentsId" to 1),
+            workspacePath,
+        )
+
+    /** 收回一个实例。[onlyIfIdle] 为 true 时智能体那边还有进行中的调用就不收（返回 `{ closed: false }`）。 */
+    override suspend fun closePluginUiInstance(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, onlyIfIdle: Boolean): JsonObject? =
+        (rpc.call(
+            Channels.ZCodeAgent,
+            "closeMcpUiInstance",
+            jsonObj(
+                "workspacePath" to workspacePath, "instance" to instance, "sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName,
+                "onlyIfIdle" to if (onlyIfIdle) true else null,
+            ),
+        ) as? JsonObject)
+
+    /** 取面板的网页（`ui://` 资源）：`{ contents: [{ uri, mimeType, text | blob, _meta? }] }`。只有宿主自己取网页用它；页面读资源走 [readPluginUiResource]。 */
+    override suspend fun readPluginUiDocument(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, uri: String): JsonObject =
+        pluginUi("readMcpResource", jsonObj("instance" to instance, "sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName, "uri" to uri), workspacePath)
+
+    /** 页面发起的工具调用（`tools/call`）。和模型调用工具走同一套审批，不产生对话记录。[callId] 由宿主生成，取消时用它。 */
+    override suspend fun callPluginUiTool(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, toolName: String, arguments: JsonElement?, callId: String): JsonObject =
+        pluginUi(
+            "callMcpToolForUi",
+            jsonObj(
+                "instance" to instance, "sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName, "toolName" to toolName,
+                "arguments" to arguments, "callId" to callId,
+            ),
+            workspacePath,
+        )
+
+    override suspend fun cancelPluginUiToolCall(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, callId: String): JsonObject? =
+        (rpc.call(
+            Channels.ZCodeAgent,
+            "cancelMcpToolCallForUi",
+            jsonObj("workspacePath" to workspacePath, "instance" to instance, "sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName, "callId" to callId),
+        ) as? JsonObject)
+
+    /** 页面读自己这个服务的资源（`resources/read`）：只能读同一个插件的，单次总量不超过 8 MiB、类型要在白名单里（智能体那边查）。 */
+    override suspend fun readPluginUiResource(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, uri: String): JsonObject =
+        pluginUi("readMcpResourceForUi", jsonObj("instance" to instance, "sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName, "uri" to uri), workspacePath)
+
+    override suspend fun listPluginUiResources(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, cursor: String?): JsonObject =
+        pluginUi("listMcpResourcesForUi", jsonObj("instance" to instance, "sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName, "cursor" to cursor), workspacePath)
+
+    override suspend fun listPluginUiResourceTemplates(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, cursor: String?): JsonObject =
+        pluginUi("listMcpResourceTemplatesForUi", jsonObj("instance" to instance, "sessionId" to sessionId, "pluginId" to pluginId, "serverName" to serverName, "cursor" to cursor), workspacePath)
+
+    /** 订阅 / 退订插件服务的资源变更通知（ZCode 的扩展；服务不支持时智能体那边会拒绝）。 */
+    override suspend fun subscribePluginUiResource(workspacePath: String, instance: JsonObject, sessionId: String, pluginId: String, serverName: String, scopeId: String, uri: String, subscribe: Boolean): JsonObject? =
+        (rpc.call(
+            Channels.ZCodeAgent,
+            if (subscribe) "subscribeMcpResourceForUi" else "unsubscribeMcpResourceForUi",
+            jsonObj(
+                "workspacePath" to workspacePath,
+                "instance" to instance,
+                "sessionId" to sessionId,
+                "pluginId" to pluginId,
+                "serverName" to serverName,
+                "scopeId" to scopeId,
+                "generation" to instance.long("generation"),
+                "uri" to uri,
+            ),
+        ) as? JsonObject)
+
+    private suspend fun pluginUi(method: String, params: JsonObject, workspacePath: String): JsonObject =
+        (rpc.call(Channels.ZCodeAgent, method, JsonObject(params + ("workspacePath" to JsonPrimitive(workspacePath)))) as? JsonObject) ?: jsonObj()
 
     suspend fun listSubagents(workspacePath: String): List<JsonObject> =
         (rpc.call(Channels.Subagents, "list", jsonObj("workspacePath" to workspacePath)) as? JsonObject)?.objects("agents") ?: emptyList()

@@ -57,6 +57,8 @@ import com.tangzhuo.zcode.data.CommandOutcome
 import com.tangzhuo.zcode.data.ConversationModel
 import com.tangzhuo.zcode.data.ConversationSession
 import com.tangzhuo.zcode.data.Notice
+import com.tangzhuo.zcode.data.PluginUiRows
+import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZIconButton
@@ -288,7 +290,7 @@ private fun TurnGroup(
                 }
                 // 耗时按紧跟在后面的那一行算（不管它显不显示）。
                 "reasoning" -> ReasoningBlock(row, rows.getOrNull(rows.indexOfFirst { it === row } + 1)?.createdAt)
-                "toolCall" -> ToolCallRow(row)
+                "toolCall" -> ToolCallRow(app, row, session)
                 "subagent" -> SubagentRow(row)
                 "artifact" -> SimpleRow(ZIcons.File, row.json.str("displayName") ?: row.kind)
                 "hookInvocation" -> SimpleRow(ZIcons.Zap, row.json.str("hookEventName") ?: "Hook")
@@ -581,12 +583,17 @@ private fun StreamingSummary(text: String, modifier: Modifier = Modifier) {
 
 /** 工具调用行：图标、工具名和一行摘要；点开看输入和输出。 */
 @Composable
-private fun ToolCallRow(row: ConversationRow) {
+private fun ToolCallRow(app: AppModel, row: ConversationRow, session: ConversationSession?) {
     var expanded by rememberSaveable(row.rowId) { mutableStateOf(false) }
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     val status = row.status
     val summary = remember(row.inputText) { firstLine(row.inputText) }
+    // 这个工具带界面（插件的 open_editor 这种）而且有了成功的结果：行尾给一个「打开」，把插件界面开到下屏面板里。
+    // 自动打开只在结果刚出来那一下；换过会话再回来，或者自己关掉了，从这里再开。
+    val pluginUi = remember(row.json) {
+        session?.takeIf { row.status == "success" }?.let { PluginUiRows.presentation(row)?.takeIf { it.ui.bool("isError") != true }?.let { shown -> shown to PluginUiRows.target(it.sessionId, it.workspacePath, shown, row.toolCallId) } }
+    }
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
         Row(
             Modifier.clip(RoundedCornerShape(6.dp)).zClickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 6.dp),
@@ -602,7 +609,16 @@ private fun ToolCallRow(row: ConversationRow) {
             }
             Text(row.toolName ?: "", style = ZCodeType.uiBaseMedium, color = material.onSurface)
             if (summary.isNotBlank()) {
-                Text(summary, style = ZCodeType.uiSm.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(summary, style = ZCodeType.uiSm.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+            if (pluginUi != null) {
+                Text(
+                    Zh.PLUGIN_UI_OPEN,
+                    style = ZCodeType.uiBaseMedium,
+                    color = colors.brand,
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).zClickable { app.pluginUi.open(pluginUi.second) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                )
             }
         }
         if (expanded) ToolCallBody(row)

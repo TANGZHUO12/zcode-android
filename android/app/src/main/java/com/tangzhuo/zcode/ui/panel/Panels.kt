@@ -2,15 +2,16 @@ package com.tangzhuo.zcode.ui.panel
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZDivider
@@ -19,26 +20,42 @@ import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.settings.SettingsSegmentedTabs
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 
-/** 面板的名字（都是上游词条）。 */
+/** 固定的四个面板的名字（都是上游词条）。插件界面的标签用插件自己的名字，见 [PanelTab]。 */
 fun AppModel.Panel.title(): String = when (this) {
     AppModel.Panel.Browser -> Zh.BROWSER_TITLE
     AppModel.Panel.Preview -> Zh.CHAT_PREVIEW_CARDS_PREVIEW_IN_SIDE_PANE
     AppModel.Panel.Files -> Zh.FILE_MANAGER_TITLE
     AppModel.Panel.Treemapping -> Zh.TREEMAPPING_TITLE
+    AppModel.Panel.PluginUi -> ""
 }
+
+/** 面板栏上的一个标签：固定的四个面板之一，或者当前会话里开着的一面插件界面（[pluginKey] 是它的 [com.tangzhuo.zcode.data.PluginUiTarget.key]）。 */
+data class PanelTab(val panel: AppModel.Panel, val pluginKey: String? = null, val title: String)
 
 /**
  * 面板上面的一细条：左边在几个面板之间切换（桌面版是右侧栏上的一排标签），右边是关闭。
- * 每个面板都套这一条；浏览器自己的地址栏在它下面。
+ * 每个面板都套这一条；浏览器自己的地址栏在它下面。带界面的插件开着的每一面各占一个标签。
  */
 @Composable
 fun PanelBar(model: AppModel, panel: AppModel.Panel) {
-    Row(Modifier.fillMaxWidth().height(36.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val targets by model.pluginUi.targets.collectAsStateWithLifecycle()
+    val titles by model.pluginUi.titles.collectAsStateWithLifecycle()
+    val selectedKey by model.pluginUi.selected.collectAsStateWithLifecycle()
+    val tabs = remember(targets, titles) {
+        AppModel.Panel.entries.filter { it != AppModel.Panel.PluginUi }.map { PanelTab(it, title = it.title()) } +
+            targets.map { PanelTab(AppModel.Panel.PluginUi, pluginKey = it.key, title = titles[it.key] ?: it.pluginId) }
+    }
+    val current = if (panel == AppModel.Panel.PluginUi) {
+        tabs.firstOrNull { it.pluginKey != null && it.pluginKey == selectedKey } ?: tabs.lastOrNull { it.pluginKey != null }
+    } else {
+        tabs.firstOrNull { it.panel == panel }
+    } ?: tabs.first()
+    Row(Modifier.fillMaxWidth().height(36.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSegmentedTabs(
-            items = AppModel.Panel.entries,
-            selected = panel,
-            label = { it.title() },
-            onSelect = model::openPanel,
+            items = tabs,
+            selected = current,
+            label = { it.title },
+            onSelect = { tab -> if (tab.pluginKey != null) model.pluginUi.select(tab.pluginKey) else model.openPanel(tab.panel) },
             modifier = Modifier.weight(1f),
         )
         ZIconButton(ZIcons.X, onClick = model::closePanel)
@@ -54,5 +71,7 @@ fun PanelContent(model: AppModel, panel: AppModel.Panel) {
         AppModel.Panel.Preview -> PreviewPane(model)
         AppModel.Panel.Files -> FilesPane(model)
         AppModel.Panel.Treemapping -> TreemappingPane(model)
+        // 当前显示的那一面；一面都没开时这里是空的（AppModel 不会在没有页面时切到这个面板）。
+        AppModel.Panel.PluginUi -> model.pluginUi.current()?.let { PluginUiPane(model, it) }
     }
 }

@@ -40,6 +40,17 @@ import com.tangzhuo.zcode.ui.composer.MentionItem
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.tangzhuo.zcode.ui.panel.BrowserSession
+import com.tangzhuo.zcode.ui.panel.PluginUiHost
+import com.tangzhuo.zcode.ui.panel.pluginUiHostContext
+import com.tangzhuo.zcode.data.PluginUiSession
+import com.tangzhuo.zcode.data.PluginUiTarget
+import com.tangzhuo.zcode.data.objects
+import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.composer.MentionSources
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import com.tangzhuo.zcode.ui.panel.browserLocalAccess
 import com.tangzhuo.zcode.ui.panel.WhiteboardStore
 import com.tangzhuo.zcode.ui.settings.AgentBehaviorSettings
@@ -76,6 +87,9 @@ class AppModel(private val application: Application) : ViewModel() {
         Preview,
         Files,
         Treemapping,
+
+        /** 插件自己的界面（带界面的插件，比如 DeckCraft 的演示文稿编辑器）。当前会话里开着的每一面是面板栏上的一个标签。 */
+        PluginUi,
     }
 
     val engine = EngineController(application)
@@ -228,6 +242,28 @@ class AppModel(private val application: Application) : ViewModel() {
      */
     val browser = BrowserSession(viewModelScope, reveal = { _panel.value = Panel.Browser }, localAccess = { browserLocalAccess(application) })
 
+    /**
+     * 插件界面（「带界面的插件」的宿主，见 [PluginUiHost]）：模型调了插件的带界面工具（DeckCraft 的 open_editor 这种）之后，
+     * 插件自己的网页开在下屏面板里。面板收起也不关页面：插件其余的工具要面板开着才干活。
+     */
+    val pluginUi: PluginUiHost = PluginUiHost(
+        scope = viewModelScope,
+        api = { store.activeServices },
+        hostContext = { target ->
+            // 尺寸取这一面 WebView 现在的视口；WebView 还没建出来时先给 0。
+            val viewport = pluginUi.viewport(target)
+            pluginUiHostContext(isDarkTheme(), viewport.first, viewport.second)
+        },
+        callbacks = object : PluginUiSession.Callbacks {
+            override fun openLink(url: String): Boolean = openInSystemBrowser(url)
+
+            override suspend fun saveFile(name: String, mimeType: String, base64: String): Boolean = pluginUi.saveFile(name, mimeType, base64)
+        },
+        isDark = { isDarkTheme() },
+        titleOf = { target -> pluginUiTitle(target) },
+        reveal = { _panel.value = Panel.PluginUi },
+    )
+
     /** 上一次给会话补发 setFollowupMode 的时刻。 */
     private var followupSyncSentAt = 0L
 
@@ -280,6 +316,16 @@ class AppModel(private val application: Application) : ViewModel() {
             }
         }
         syncFollowupModeToSession()
+        watchPluginUiRows()
+        // 换会话：别的会话的插件页面收掉；面板正停在插件界面上而没有可显示的了，就收起。
+        viewModelScope.launch {
+            store.session.collect { current ->
+                pluginUi.onSessionChanged(current?.sessionId)
+                if (pluginUi.current() == null && _panel.value == Panel.PluginUi) closePanel()
+            }
+        }
+        // 服务端断开过（引擎重启、登出）：之前签发的实例都作废了，插件页面重来。
+        viewModelScope.launch { store.ready.collect { ready -> if (!ready) pluginUi.reset() } }
         // 有任务在跑就让引擎进程保持设备唤醒：安卓一休眠，跑着的任务就被挂起了。这是安卓上必须处理的事，不是设置项。
         // 权限页换「文件访问范围」时要重启引擎，也看这个状态决定要不要先问一句。
         viewModelScope.launch {
@@ -290,6 +336,16 @@ class AppModel(private val application: Application) : ViewModel() {
                     if (store.ready.value) engine.setTaskRunning(running)
                 }
         }
+    }
+
+    /**
+     * 插件界面：看着当前会话的行（上游 usePluginUiSidePaneModel 的 feed 和工具卡片的自动打开）。
+     * 带界面的工具调用出了成功的结果就自动开面板；开着的页面按最新的行更新要喂给它的内容。
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun watchPluginUiRows() = viewModelScope.launch {
+        store.session.flatMapLatest { current -> current?.model?.map { model -> if (model == null) null else Triple(current.sessionId, current.workspacePath, model.rows) } ?: flowOf(null) }
+            .collect { update -> update?.let { (sessionId, workspacePath, rows) -> pluginUi.onRows(sessionId, workspacePath, rows) } }
     }
 
     /**
@@ -406,14 +462,16 @@ class AppModel(private val application: Application) : ViewModel() {
     }
 
     fun openPanel(panel: Panel) {
+        // 插件界面那一页要有开着的插件页面才切得过去。
+        if (panel == Panel.PluginUi && pluginUi.current() == null) return
         _page.value = Page.Main
         _panel.value = panel
         lastPanel = panel
     }
 
-    /** 开关键：没开就打开上次的那个面板，开着就收起。 */
+    /** 开关键：没开就打开上次的那个面板，开着就收起。上一次是插件界面而现在没有开着的插件页面时，退回浏览器。 */
     fun togglePanel() {
-        if (_panel.value == null) openPanel(lastPanel) else closePanel()
+        if (_panel.value == null) openPanel(if (lastPanel == Panel.PluginUi && pluginUi.current() == null) Panel.Browser else lastPanel) else closePanel()
     }
 
     fun closePanel() {
@@ -522,6 +580,33 @@ class AppModel(private val application: Application) : ViewModel() {
         connection.client?.close()
         engine.close()
         browser.destroy()
+        pluginUi.destroy()
+    }
+
+    /** 界面现在是不是深色：设置里选的「跟随系统」看系统的夜间模式。 */
+    private fun isDarkTheme(): Boolean = when (uiPrefs.theme.value) {
+        ThemeMode.System ->
+            (application.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        ThemeMode.Dark -> true
+        ThemeMode.Light -> false
+    }
+
+    /** 用系统浏览器打开一个网页地址。 */
+    private fun openInSystemBrowser(url: String): Boolean =
+        runCatching { application.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+
+    /**
+     * 一面插件界面的标题：清单里这一面的名字（按语言取），没有就取插件的名字。读不到返回空，面板栏先用插件 id。
+     * 上游 resolvePluginUiSurfaceTitle / resolvePluginDisplayName。
+     */
+    private suspend fun pluginUiTitle(target: PluginUiTarget): String? {
+        val services = store.activeServices ?: return null
+        val plugins = runCatching { services.listPlugins(target.workspacePath).objects("plugins") }.getOrNull() ?: return null
+        val plugin = plugins.firstOrNull { it.str("id") == target.pluginId } ?: return null
+        val surface = target.surfaceId?.let { id -> plugin.objects("uiSurfaces").firstOrNull { it.str("id") == id }?.get("title") }
+        if (surface is JsonObject) return MentionSources.localizedText(null, surface)
+        if (surface is JsonPrimitive) surface.contentOrNull?.let { return it }
+        return MentionSources.localizedText(plugin.str("displayName"), plugin.sub("displayNameI18n")) ?: plugin.str("name") ?: target.pluginId
     }
 
     companion object {

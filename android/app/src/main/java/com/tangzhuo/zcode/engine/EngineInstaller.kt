@@ -104,10 +104,15 @@ object EngineInstaller {
      * 让 [link] 指向 [target]；已经指对了就不动。返回是不是新建了。
      * 已经有别的东西叫这个名字时不覆盖——BusyBox 的工具列表里也有 bash、sh，不能把 App 自带的真 bash 换成它的精简版；
      * 只有那个叫 busybox 的入口是必须指对的。
+     *
+     * 「别的东西」不包括我们自己建的旧链接：安卓每次覆盖安装都会换一个库目录（nativeLibraryDir），旧目录随即被系统删掉，
+     * 上次建的三百多个链接就全成了死链，表现是 ls、awk 这些「全都没有」。所以指向 BusyBox 的链接一律按当前目录重建。
      */
     private fun linkTo(link: File, target: File, mustBeOurs: Boolean = false): Boolean {
         runCatching { if (Os.readlink(link.path) == target.path) return false }
-        if (!mustBeOurs && runCatching { Os.lstat(link.path); true }.getOrDefault(false)) return false
+        val existing = runCatching { Os.readlink(link.path) }.getOrNull()
+        val taken = if (existing != null) File(existing).name != target.name else runCatching { Os.lstat(link.path); true }.getOrDefault(false)
+        if (!mustBeOurs && taken) return false
         link.delete()
         Os.symlink(target.path, link.path)
         return true

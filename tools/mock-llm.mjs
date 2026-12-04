@@ -3,6 +3,7 @@
 // 不需要任何真实的 Key，按用户消息里的标记决定剧本，用来在真机上把对话流程完整测通：
 //   没有标记        → 先输出一段思考，再回复「收到」
 //   消息含 [tool]   → 调用一次 Bash 工具（echo + pwd），拿到结果后回复「命令执行完成」
+//   消息含 CALLTOOL:后缀,后缀… → 按顺序各调一次名字以该后缀结尾的工具（比如 CALLTOOL:__open_editor），入参 {}
 //   消息含 [long]   → 分很多段流式输出一段长文字（看打字机效果）
 //   消息含 [huge]   → 同上，但输出十几秒（看长时间的流式滚动、停止、排队）
 //   消息含 [error]  → 返回 HTTP 500
@@ -18,6 +19,11 @@ let requestCount = 0;
 function pickScenario(messages) {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const text = typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
+  //   消息含 [call:名字后缀,名字后缀…] → 按顺序各调一次 MCP 工具（名字以该后缀结尾的那个），入参是 {}；
+  //   都返回后在对话里回一条每个工具的结果（测插件的界面：[call:__open_editor]）。
+  // 不用方括号：方括号在 adb 的 input text 里不好打，真机上测的时候麻烦。
+  const call = /CALLTOOL:([A-Za-z0-9_:.-]+)((?:,[A-Za-z0-9_:.-]+)*)/.exec(text);
+  if (call) return "call:" + [call[1], ...call[2].split(",").filter(Boolean)].join(",");
   if (text.includes("[error]")) return "error";
   if (text.includes("[code]")) return "code";
   if (text.includes("[tool]")) return "tool";
@@ -59,7 +65,8 @@ const server = http.createServer(async (req, res) => {
   const request = JSON.parse(body || "{}");
   requestCount += 1;
   const scenario = pickScenario(request.messages ?? []);
-  const toolResultSeen = (request.messages ?? []).some((m) => m.role === "tool");
+  const toolResults = (request.messages ?? []).filter((m) => m.role === "tool");
+  const toolResultSeen = toolResults.length > 0;
   console.log(`[mock-llm] #${requestCount} model=${request.model ?? "?"} stream=${Boolean(request.stream)} tools=${(request.tools ?? []).length} scenario=${scenario} toolResultSeen=${toolResultSeen}`);
   if (scenario === "error") {
     res.writeHead(500, { "Content-Type": "application/json" });
@@ -84,6 +91,30 @@ const server = http.createServer(async (req, res) => {
       chunk({}, "tool_calls"),
       { ...chunk({}), choices: [], usage },
     ]);
+    return;
+  }
+
+  if (scenario.startsWith("call:")) {
+    const names = scenario.slice("call:".length).split(",");
+    const index = toolResults.length;
+    if (index < names.length) {
+      const suffix = names[index];
+      const tool = (request.tools ?? []).find((t) => (t.function?.name ?? "").endsWith(suffix));
+      if (!tool) {
+        await stream(res, [first, chunk({ content: `（模拟服务）请求里没有名字以 ${suffix} 结尾的工具。可用的：${(request.tools ?? []).map((t) => t.function?.name).join(", ")}` }), chunk({}, "stop")]);
+        return;
+      }
+      await stream(res, [
+        first,
+        300,
+        chunk({ tool_calls: [{ index: 0, id: `call_mock_${index}`, type: "function", function: { name: tool.function.name, arguments: JSON.stringify({}) } }] }),
+        chunk({}, "tool_calls"),
+        { ...chunk({}), choices: [], usage },
+      ]);
+      return;
+    }
+    const summary = toolResults.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)).slice(0, 1500)).join("\n\n---\n\n");
+    await stream(res, [first, 300, chunk({ content: `调用完成，结果：\n\n${summary}` }), chunk({}, "stop")]);
     return;
   }
 
