@@ -7,6 +7,21 @@ package com.tangzhuo.zcode.ui
 object Texts {
     const val NEW_TASK = "新建任务" // taskList.untitled / workspaceSidebar.newConversation
     const val TASK_LIST = "任务列表" // taskList.title
+    // ---- Q25 版的外壳（左侧 dock、项目列表页、个人中心）自己的文案，Mac 版没有对应的词条 ----
+    const val PROJECT_LIST = "项目列表"
+    const val ACCOUNT_CENTER = "个人中心"
+    /** 项目列表页右边下拉的占位：还没打开这个项目里的哪个任务。 */
+    const val PICK_TASK = "选择任务"
+    const val PROJECT_EMPTY_TASKS = "这个项目里还没有任务"
+    const val TASK_COUNT = "{count} 个任务"
+    /** 项目列表页的第一个标签页。另外两个（预览、文件）用的是面板的名字。 */
+    const val TAB_CONVERSATION = "对话"
+    /** 登录：授权网页在 App 内的页面里打开（不再是「浏览器授权登录」），这两个是那一页上的文案。 */
+    const val OAUTH_LOGIN = "授权登录"
+    const val OAUTH_BACK = "返回"
+    /** 选项目的菜单里那一项（原来在侧栏「任务列表」标题右边是一个加号）。 */
+    const val NEW_WORKSPACE = "新建工作区"
+    const val PROJECT_PICK_PROMPT = "选择项目"
     // 设置 → 常规最底下的版本号（用户 2026-12-04 要求加的；Mac 版这一页没有）。
     const val APP_VERSION = "版本 {version}"
     // 工作流详情里的脚本（安卓版自己的：Mac 版是一个限高的只读代码块，这里长的先只显示前面几十行）。

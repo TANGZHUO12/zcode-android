@@ -18,5 +18,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "zcode-P26"
+rootProject.name = "zcode-Q25"
 include(":app")

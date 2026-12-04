@@ -71,7 +71,10 @@ import com.tangzhuo.zcode.ui.composer.mentionColor
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeColors
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.rememberSketchShape
+import com.tangzhuo.zcode.ui.theme.sketchBorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.launch
@@ -381,16 +384,18 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
             }
         }
 
-        val shape = RoundedCornerShape(ZSizes.radius2xl)
+        // 涂鸦皮肤：输入框是一张手画了边的卡片（主笔加补笔）。
+        val shape = rememberSketchShape(ZSizes.radius2xl, seed = 4, wobble = 1.dp)
+        val doodle = DoodleTheme.colors
         Column(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .background(ZCodeTheme.colors.card)
-                .border(1.dp, MaterialTheme.colorScheme.outline, shape),
+                .sketchBorder(shape, doodle.ink, width = 1.4.dp, echo = doodle.inkEcho, seed = 4),
         ) {
             // 新建任务的页面上，卡片顶上多一行项目选择（上游草稿态的 contextHeader，四周内边距 6）。
-            if (!isTask) DraftProjectMenu(store, projects, projectId, Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp))
+            if (!isTask) DraftProjectMenu(model, projectId, Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp))
             Column(Modifier.padding(8.dp)) {
                 composer.editing?.let { target ->
                     EditBar(

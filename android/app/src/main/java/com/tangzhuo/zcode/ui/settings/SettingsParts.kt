@@ -44,8 +44,12 @@ import com.tangzhuo.zcode.ui.components.ZRadiusMd
 import com.tangzhuo.zcode.ui.components.ZRadiusXl
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.markerHighlight
+import com.tangzhuo.zcode.ui.theme.rememberSketchShape
+import com.tangzhuo.zcode.ui.theme.sketchBorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -64,8 +68,10 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val outline = MaterialTheme.colorScheme.outline
+    // 涂鸦皮肤：卡片的一圈边是一道墨线（圆角略不规整）。
+    val shape = rememberSketchShape(12.dp, seed = 10, wobble = 0.8.dp)
     Column(
-        modifier.fillMaxWidth().clip(ZRadiusXl).background(outline).border(1.dp, outline, ZRadiusXl),
+        modifier.fillMaxWidth().clip(shape).background(outline).sketchBorder(shape, DoodleTheme.colors.inkSoft, width = 1.1.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),
         content = content,
     )
@@ -175,14 +181,13 @@ fun SettingsSectionFrame(
  */
 @Composable
 fun SettingsErrorCard(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
-    val rounded = RoundedCornerShape(12.dp)
-    val outline = MaterialTheme.colorScheme.outline
+    val rounded = rememberSketchShape(12.dp, seed = 10, wobble = 0.8.dp)
     Row(
         modifier
             .fillMaxWidth()
             .clip(rounded)
             .background(ZCodeTheme.colors.surface)
-            .border(1.dp, outline, rounded)
+            .sketchBorder(rounded, DoodleTheme.colors.inkSoft, width = 1.1.dp)
             .padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -214,7 +219,7 @@ fun SettingsRefreshButton(refreshing: Boolean, label: String, enabled: Boolean =
         Modifier
             .size(28.dp)
             .clip(ZRadius)
-            .border(1.dp, MaterialTheme.colorScheme.outline, ZRadius)
+            .sketchBorder(ZRadius, DoodleTheme.colors.ink, width = 1.1.dp)
             .zClickable(enabled = enabled && !refreshing, shape = ZRadius, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -246,16 +251,21 @@ fun ZSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modi
     val trackHeight = if (small) 16.dp else 18.dp
     val thumb = if (small) 14.dp else 16.dp
     val offset by animateDpAsState(if (checked) trackWidth - thumb - 2.dp else 0.dp, label = "thumb")
+    val doodle = DoodleTheme.colors
+    // 涂鸦皮肤：轨道是手画的一道，开着时是雾霭蓝的一笔，关着时是一道淡墨；滑块是一小团纸色。
+    val trackShape = rememberSketchShape(9.dp, seed = 11, wobble = 0.4.dp)
     Box(
         modifier
             .zClickable(enabled = enabled, role = Role.Switch, shape = CircleShape) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Box(
-            Modifier.size(trackWidth, trackHeight).clip(CircleShape).background(if (checked) material.primary else material.primary.copy(alpha = 0.30f)).padding(1.dp),
+            Modifier.size(trackWidth, trackHeight).clip(trackShape)
+                .background(if (checked) doodle.blue else doodle.inkFaint.copy(alpha = doodle.inkFaint.alpha * 0.45f))
+                .padding(1.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.size(thumb).offset(x = offset).clip(CircleShape).background(material.onPrimary))
+            Box(Modifier.size(thumb).offset(x = offset).clip(CircleShape).background(doodle.paper))
         }
     }
 }
@@ -264,7 +274,10 @@ fun ZSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modi
 @Composable
 fun <T> SettingsSegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val material = MaterialTheme.colorScheme
-    Row(modifier.clip(CircleShape).background(ZCodeTheme.colors.surface).padding(2.dp)) {
+    // 涂鸦皮肤：外框是手画的一道，选中的那一段背后划了一道马克笔。
+    val frame = rememberSketchShape(16.dp, seed = 12, wobble = 0.5.dp)
+    val segment = rememberSketchShape(14.dp, seed = 13, wobble = 0.5.dp)
+    Row(modifier.clip(frame).background(ZCodeTheme.colors.surface).sketchBorder(frame, DoodleTheme.colors.inkSoft, width = 1.dp).padding(2.dp)) {
         items.forEach { item ->
             val active = item == selected
             Text(
@@ -274,9 +287,9 @@ fun <T> SettingsSegmentedTabs(items: List<T>, selected: T, label: (T) -> String,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (active) material.background else androidx.compose.ui.graphics.Color.Transparent)
-                    .zClickable(shape = CircleShape) { onSelect(item) }
+                    .clip(segment)
+                    .then(if (active) Modifier.markerHighlight(DoodleTheme.colors.highlight) else Modifier)
+                    .zClickable(shape = segment) { onSelect(item) }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }

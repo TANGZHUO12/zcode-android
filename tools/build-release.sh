@@ -1,5 +1,5 @@
 #!/bin/bash
-# 构建正式签名的 APK，输出到 dist/zcode-P26-v<版本>.apk。
+# 构建正式签名的 APK，输出到 dist/zcode-Q25-v<版本>.apk。
 #   tools/build-release.sh             重新构建 ZCode、打包引擎、编正式包
 #   tools/build-release.sh --no-engine 跳过 ZCode 构建与引擎打包
 # 签名密钥在 ~/.zcode-p26/（不放进项目目录）。固定用这把钥匙，之后的升级安装才能保留数据：
@@ -9,8 +9,8 @@
 #   3. 正式包没有正式签名就构建失败（在 app/build.gradle.kts 里）。
 set -eu
 source "$(dirname "$0")/env.sh"
-cd "$ZCODE_P26_ROOT"
-SIGN="$HOME/.zcode-p26/signing.env"
+cd "$ZCODE_Q25_ROOT"
+SIGN="$HOME/.zcode-q25/signing.env"
 if [ ! -f "$SIGN" ]; then echo "缺少签名配置：$SIGN"; exit 1; fi
 set -a
 # shellcheck disable=SC1090
@@ -20,7 +20,7 @@ if [ "${1:-}" != "--no-engine" ]; then
   node engine/build-engine.mjs
 fi
 # 内部版本号：今天的日期加两位序号（2026120401），同一天再出一次就加一。只在构建成功之后才记下来。
-state="$HOME/.zcode-p26/last-version-code"
+state="$HOME/.zcode-q25/last-version-code"
 today=$(date +%Y%m%d)
 last=$(cat "$state" 2>/dev/null || echo 0)
 if [ "${last:0:8}" = "$today" ]; then code=$((last + 1)); else code="${today}01"; fi
@@ -34,7 +34,7 @@ cd android
   -Pzcode.signing.keyPassword="$ZCODE_SIGNING_KEY_PASSWORD"
 version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -1)
 mkdir -p ../dist
-out="../dist/zcode-P26-v${version}.apk"
+out="../dist/zcode-Q25-v${version}.apk"
 cp app/build/outputs/apk/release/app-release.apk "$out"
 echo "$code" > "$state"
 
@@ -43,7 +43,7 @@ sdk=$(sed -nE 's/^sdk.dir=(.*)/\1/p' local.properties | tr -d '\r')
 apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
 if [ -z "$apksigner" ]; then echo "找不到 apksigner（$sdk/build-tools），没法核对签名；这个包先不要发出去。"; exit 1; fi
 fingerprint=$("$apksigner" verify --print-certs "$out" | grep -m1 -i 'certificate SHA-256 digest' | sed -E 's/.*digest: *//')
-pinned="$HOME/.zcode-p26/release-cert.sha256"
+pinned="$HOME/.zcode-q25/release-cert.sha256"
 if [ ! -f "$pinned" ]; then
   echo "$fingerprint" > "$pinned"
   echo "第一次出正式包：已把这把钥匙的签名指纹记在 $pinned"

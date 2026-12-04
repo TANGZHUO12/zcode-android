@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,21 +48,10 @@ import com.tangzhuo.zcode.engine.EnginePaths
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.rpc.ZCodeConnection
 import com.tangzhuo.zcode.ui.components.ZButton
-import com.tangzhuo.zcode.ui.components.ZDivider
+import com.tangzhuo.zcode.ui.account.OAuthPage
 import com.tangzhuo.zcode.ui.account.WelcomeScreen
-import com.tangzhuo.zcode.ui.components.ZIconButton
-import com.tangzhuo.zcode.ui.conversation.ConversationPane
-import com.tangzhuo.zcode.ui.icons.ZIcons
-import com.tangzhuo.zcode.ui.panel.PanelBar
+import com.tangzhuo.zcode.ui.shell.AppShell
 import com.tangzhuo.zcode.ui.panel.WhiteboardDialog
-import com.tangzhuo.zcode.ui.panel.PanelContent
-import com.tangzhuo.zcode.ui.settings.PluginStorePage
-import com.tangzhuo.zcode.ui.settings.SettingsPage
-import com.tangzhuo.zcode.ui.settings.WorkflowsPage
-import com.tangzhuo.zcode.ui.shell.Sidebar
-import com.tangzhuo.zcode.ui.shell.WorkspaceHeader
-import com.tangzhuo.zcode.ui.shell.WorkspaceShell
-import com.tangzhuo.zcode.ui.shell.rememberShellLayoutState
 import com.tangzhuo.zcode.ui.theme.CodeStyle
 import com.tangzhuo.zcode.ui.theme.LocalCodeStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -108,9 +95,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // 在其它页面按返回键回到主界面；在主界面按返回键回到桌面（引擎继续在后台运行）。
+        // 系统的返回键：页面里的二级页先自己接；都没接住时，不在新建任务页就回上一页，在新建任务页就回桌面（引擎继续在后台运行）。
         onBackPressedDispatcher.addCallback(this) {
-            if (model.page.value != AppModel.Page.Main) model.back() else goHome()
+            if (model.page.value != AppModel.Page.NewTask) model.back() else goHome()
         }
         if (savedInstanceState == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -167,7 +154,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * 根界面：引擎没起来时显示启动屏；起来之后进入工作区或其它全屏页面；需要登录时整屏换成登录页。
+ * 根界面：引擎没起来时显示启动屏；起来之后进入带 dock 的外壳；需要登录时整屏换成登录页。
  * 提示消息浮在最上面。
  */
 @Composable
@@ -176,8 +163,8 @@ private fun ZCodeApp(model: AppModel) {
     val connection by model.connection.state.collectAsStateWithLifecycle()
     val ready by model.store.ready.collectAsStateWithLifecycle()
     val initError by model.store.initError.collectAsStateWithLifecycle()
-    val page by model.page.collectAsStateWithLifecycle()
     val whiteboardOpen by model.whiteboardOpen.collectAsStateWithLifecycle()
+    val oauthPage by model.oauthPage.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val accountRestored by model.account.restored.collectAsStateWithLifecycle()
     val accountSettings by model.account.settings.collectAsStateWithLifecycle()
@@ -196,43 +183,16 @@ private fun ZCodeApp(model: AppModel) {
         when {
             showWelcome -> WelcomeScreen(model, onClose = model::closeLoginPage)
 
-            engine is EngineState.Ready && ready -> when (page) {
-                AppModel.Page.Main -> Workspace(model)
-                AppModel.Page.Settings -> SettingsPage(model)
-                AppModel.Page.Plugins -> PluginStorePage(model)
-                AppModel.Page.Workflows -> WorkflowsPage(model)
-            }
+            engine is EngineState.Ready && ready -> AppShell(model)
 
             else -> StartupScreen(engine, connection, initError, onStart = model.engine::start)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        // 登录的授权页盖在登录页上面（Q25 版：授权网页在 App 内打开）。
+        oauthPage?.let { OAuthPage(model, it) }
     }
-    // 画板是应用内的弹窗，盖在整屏约 70% 的区域上（侧栏也在它下面）。
+    // 画板是应用内的弹窗，盖在整屏约 70% 的区域上（dock 和页面都在它下面）。
     if (whiteboardOpen) WhiteboardDialog(model)
-}
-
-/** 工作区：左侧栏、顶栏、对话区；面板在主内容区的下半部分展开（终端例外，在右侧栏）。 */
-@Composable
-private fun Workspace(model: AppModel) {
-    val sidebarVisible by model.sidebarVisible.collectAsStateWithLifecycle()
-    val panel by model.panel.collectAsStateWithLifecycle()
-    val layout = rememberShellLayoutState()
-    val currentPanel = panel
-    WorkspaceShell(
-        sidebarVisible = sidebarVisible,
-        sidebar = {
-            Sidebar(
-                model,
-                onOpenSettings = { model.openSettings() },
-            )
-        },
-        header = { WorkspaceHeader(model) },
-        conversation = { ConversationPane(model) },
-        layout = layout,
-        panel = if (currentPanel != null) ({ PanelContent(model, currentPanel) }) else null,
-        // 每个面板上面都有那一条「切换 + 关闭」（浏览器的地址栏在它下面）。
-        panelBar = if (currentPanel != null) ({ PanelBar(model, currentPanel) }) else ({}),
-    )
 }
 
 /**

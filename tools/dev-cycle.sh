@@ -6,16 +6,16 @@
 #       tools/dev-cycle.sh --no-install 只编译，不装机
 set -u
 source "$(dirname "$0")/env.sh"
-cd "$ZCODE_P26_ROOT"
+cd "$ZCODE_Q25_ROOT"
 if [ "${1:-}" != "--no-engine" ] && [ "${1:-}" != "--no-install" ]; then
   node engine/build-engine.mjs --skip-build > engine/logs/build-engine.log 2>&1 || { tail -20 engine/logs/build-engine.log; exit 1; }
 fi
 cd android
-./gradlew :app:assembleDebug --console=plain > /tmp/zcode-p26-gradle.log 2>&1 || {
-  grep -E '^e: |What went wrong|error:' -A3 /tmp/zcode-p26-gradle.log | head -40; exit 1; }
+./gradlew :app:assembleDebug --console=plain > /tmp/zcode-q25-gradle.log 2>&1 || {
+  grep -E '^e: |What went wrong|error:' -A3 /tmp/zcode-q25-gradle.log | head -40; exit 1; }
 ls -la app/build/outputs/apk/debug/app-debug.apk | awk '{print "APK:", $5, "bytes"}'
 [ "${1:-}" = "--no-install" ] && exit 0
-P=../tools/p26.sh
+P=../tools/q25.sh
 $P install -r app/build/outputs/apk/debug/app-debug.apk 2>&1 | tail -1
 $P shell am force-stop com.tangzhuo.zcode
 $P logcat -c

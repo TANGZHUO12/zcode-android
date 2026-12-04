@@ -210,7 +210,8 @@ fun PluginStorePage(model: AppModel) {
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ZIconButton(ZIcons.ArrowLeft, onClick = ::backOneStep, contentDescription = Zh.PROJECT_BACK)
+            // 商店这一层的左边就是 dock，不用返回键；管理和详情这两层才有，回到商店。
+            if (view != PluginStoreView.Store) ZIconButton(ZIcons.ArrowLeft, onClick = ::backOneStep, contentDescription = Zh.PROJECT_BACK)
             Text(
                 if (view == PluginStoreView.Manage) Zh.SETTINGS_PLUGINS_STORE_MANAGE_INSTALLED else Zh.WORKSPACE_OPEN_PLUGINS_SETTINGS,
                 style = ZCodeType.uiLg.copy(fontWeight = FontWeight.SemiBold),

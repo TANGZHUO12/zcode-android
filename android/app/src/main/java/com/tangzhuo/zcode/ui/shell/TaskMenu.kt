@@ -36,60 +36,13 @@ import com.tangzhuo.zcode.ui.shell.TaskPresentation
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import com.tangzhuo.zcode.ui.components.ZTextField
-import com.tangzhuo.zcode.ui.icons.PanelBottomIcon
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 
 /**
- * 主内容区顶栏，照 ZCode 桌面版的 WorkspaceHeader（高 48）：左边是标题，右边是操作。
- * 打开了任务时带一条底边线，新任务的空白页不带（官方的 task / draft 两种形态）。
+ * 任务的「更多」菜单和它的各个部件。P26 版放在主内容区的顶栏上；Q25 版顶栏换成了项目列表页的两个下拉，
+ * 这个按钮跟在右边下拉的后面（`ProjectsPage`），任务列表的每一行也用同一个菜单。
  */
-@Composable
-fun WorkspaceHeader(model: AppModel, modifier: Modifier = Modifier) {
-    val view by model.store.view.collectAsStateWithLifecycle()
-    val session by model.store.session.collectAsStateWithLifecycle()
-    val conversation = session?.model?.collectAsStateWithLifecycle()?.value
-    val sidebarVisible by model.sidebarVisible.collectAsStateWithLifecycle()
-    val tasks by model.store.tasks.collectAsStateWithLifecycle()
-    val isDraft = view is AppStore.View.NewTask
-    val taskTitle = tasks.firstOrNull { it.str("taskId") == session?.sessionId }?.str("title").orEmpty()
-    val title = when {
-        isDraft -> Texts.NEW_TASK
-        else -> conversation?.title?.takeIf { it.isNotBlank() } ?: taskTitle.takeIf { it.isNotBlank() } ?: Texts.NEW_TASK
-    }
-    val outline = MaterialTheme.colorScheme.outline
-    Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!sidebarVisible) {
-                ZIconButton(ZIcons.PanelLeft, onClick = model::toggleSidebar, modifier = Modifier.padding(end = 4.dp))
-            }
-            Text(
-                title,
-                style = ZCodeType.uiBaseMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
-            )
-            // 下半部分面板的开关键（用户 2026-12-04 定，docs/01 第 42 条）：放在「…」的左边；现在只有内置浏览器一个面板，
-            // 点开就是它，再点一下收起。
-            val panel by model.panel.collectAsStateWithLifecycle()
-            ZIconButton(
-                PanelBottomIcon,
-                onClick = model::togglePanel,
-                selected = panel != null,
-                modifier = Modifier.padding(end = 4.dp),
-                contentDescription = Texts.PANEL_TOGGLE,
-            )
-            session?.let { TaskMenuButton(model, it.sessionId) }
-        }
-        if (!isDraft) Box(Modifier.fillMaxWidth().height(1.dp).background(outline.copy(alpha = outline.alpha * 0.5f)))
-    }
-}
-
 /** 顶栏上的「更多」按钮，点开是任务菜单。 */
 @Composable
 fun TaskMenuButton(model: AppModel, taskId: String) {

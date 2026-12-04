@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZDivider
 import com.tangzhuo.zcode.ui.components.ZIconButton
@@ -28,20 +30,22 @@ fun AppModel.Panel.title(): String = when (this) {
 }
 
 /**
- * 面板上面的一细条：左边在几个面板之间切换（桌面版是右侧栏上的一排标签），右边是关闭。
+ * 面板上面的一细条：左边在同一个标签页下的几个面板之间切换（「预览」下是浏览器和预览，「文件」下是文件和树图），
+ * 右边是关闭——关掉只是回到「对话」标签页，浏览器里打开的页面和任务都照常。
  * 每个面板都套这一条；浏览器自己的地址栏在它下面。
  */
 @Composable
 fun PanelBar(model: AppModel, panel: AppModel.Panel) {
+    val siblings = remember(panel.tab) { AppModel.Panel.entries.filter { it.tab == panel.tab } }
     Row(Modifier.fillMaxWidth().height(36.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSegmentedTabs(
-            items = AppModel.Panel.entries,
+            items = siblings,
             selected = panel,
             label = { it.title() },
             onSelect = model::openPanel,
             modifier = Modifier.weight(1f),
         )
-        ZIconButton(ZIcons.X, onClick = model::closePanel)
+        ZIconButton(ZIcons.X, onClick = model::closePanel, contentDescription = Texts.CLOSE)
     }
     ZDivider()
 }

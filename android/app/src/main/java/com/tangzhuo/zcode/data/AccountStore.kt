@@ -38,12 +38,19 @@ sealed interface LoginFlow {
  * 账号：登录态、登录流程、服务商区域设置。照上游的 `useRootOAuthEffects.ts`、`hooks/useOAuth.ts`、
  * `WelcomeScreen.tsx`、`lib/providerFamilyDomainSettings.ts` 和 `root/oauthProviderFamilySelectionRefresh.ts`。
  *
- * 登录流程：`startOAuthWithPolling` 拿到授权地址 → 用系统浏览器打开 → 每秒问一次 `pollPendingOAuth`，
+ * 登录流程：`startOAuthWithPolling` 拿到授权地址 → 交给 [openAuthorize] 打开 → 每秒问一次 `pollPendingOAuth`，
  * 直到返回 `kind: "session"` → 记下服务商区域和连接方式 → 重读服务商目录和模型目录。
+ *
+ * 授权地址在 App 自己的页面里打开（Q25 版，`ui/account/OAuthPage.kt`）：网页跳回 `zcode://oauth/callback` 时那一页当场接住，
+ * 调 [handleCallback]，登录立刻完成。轮询留作兜底（用户从那一页转去系统浏览器时靠它收尾）。
+ * 原来是直接交给系统浏览器：Q25 上的 Chrome 对自定义协议的跳转不会自动执行，用户输完密码回不到 App
+ * （2026-12-05 用户实测）。
  */
 class AccountStore(
     private val scope: CoroutineScope,
     private val openUrl: (String) -> Unit,
+    /** 打开登录的授权地址：在 App 自己的页面里打开（不是系统浏览器）。 */
+    private val openAuthorize: (String) -> Unit,
     /** 账号变了之后要做的事：重读模型目录。 */
     private val onProvidersChanged: () -> Unit,
     /** 服务端的设置。账号相关的几项（服务商区域、连接方式）也在这里读写。 */
@@ -148,7 +155,7 @@ class AccountStore(
     fun shouldShowWelcomeAtStartup(hasUsableModel: Boolean): Boolean =
         providerFamilyDomain == null || (!signedIn && !hasUsableModel)
 
-    /** 开始登录：拿到授权地址后用系统浏览器打开，然后每秒问一次结果。 */
+    /** 开始登录：拿到授权地址后打开它（App 内的授权页），然后每秒问一次结果。 */
     fun startLogin(providerId: String) {
         val s = services ?: return
         loginJob?.cancel()
@@ -158,7 +165,7 @@ class AccountStore(
                 val start = s.startOAuthWithPolling(providerId)
                 val url = start.str("authorizeUrl")?.takeIf { it.isNotBlank() } ?: error("服务端没有返回授权地址")
                 _login.value = LoginFlow.Waiting(providerId, url)
-                openUrl(url)
+                openAuthorize(url)
                 val deadline = System.currentTimeMillis() + LOGIN_TIMEOUT_MS
                 while (isActive && System.currentTimeMillis() < deadline) {
                     delay(POLL_INTERVAL_MS)
@@ -182,7 +189,8 @@ class AccountStore(
     fun openExternal(url: String) = openUrl(url)
 
     /**
-     * 浏览器把授权结果送回来了。轮询通常也会发现，这里只是让登录更快完成；
+     * 授权网页跳回了 `zcode://oauth/callback`（App 内授权页接住的，或者系统浏览器经深链送来的）。
+     * 轮询通常也会发现，这里只是让登录更快完成；
      * 结果不是「拿到会话」（只是归因、重复、或者对不上）就什么都不做，交给轮询去收尾。
      */
     fun handleCallback(url: String) {
