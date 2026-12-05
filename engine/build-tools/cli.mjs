@@ -102,12 +102,11 @@ export const realRunners = {
  * 返回 { args } 或者 { version: true }（问版本）。
  */
 export function javacToEcj(args, t) {
-  const out = [];
-  let boot = null;
-  let classpath = null;
-  let hasSource = false;
-  let hasTarget = false;
-  let hasEncoding = false;
+  const stub = join(t.jars, "lambda-stub.jar");
+  // 用户的参数保持原来的顺序（有些带值的选项是原样透传的，打乱顺序值就和选项对不上了）；默认的放在最前面，
+  // 用户给了同名选项时以用户的为准（ECJ 认最后一次出现的）。
+  const user = [];
+  let hasSource = false, hasTarget = false, hasEncoding = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const value = () => {
@@ -116,22 +115,24 @@ export function javacToEcj(args, t) {
     };
     if (a === "-version" || a === "--version") return { version: true };
     if (a === "-help" || a === "--help" || a === "-?") return { args: ["-help"] };
-    if (a === "-bootclasspath" || a === "--boot-class-path") boot = value();
-    else if (a === "-cp" || a === "-classpath" || a === "--class-path") classpath = value();
-    else if (a === "-source" || a === "--source") { out.push("-source", value()); hasSource = true; }
-    else if (a === "-target" || a === "--target") { out.push("-target", value()); hasTarget = true; }
-    else if (a === "-encoding" || a === "--encoding") { out.push("-encoding", value()); hasEncoding = true; }
+    if (a === "-bootclasspath" || a === "--boot-class-path") user.push("-bootclasspath", `${value()}:${stub}`);
+    else if (a === "-source" || a === "--source") { user.push("-source", value()); hasSource = true; }
+    else if (a === "-target" || a === "--target") { user.push("-target", value()); hasTarget = true; }
+    else if (a === "-encoding" || a === "--encoding") { user.push("-encoding", value()); hasEncoding = true; }
+    else if (a === "-cp" || a === "-classpath" || a === "--class-path") user.push("-cp", value());
     else if (a === "-release" || a === "--release") value(); // ECJ 3.18 没有 --release，按 -source/-target 来
-    else if (a === "-J" || a === "-h") value(); // 给 JVM 的参数、生成 JNI 头文件：都做不了，忽略
+    else if (a.startsWith("-J")) continue; // 给 JVM 的参数（-J-Xmx…）：这里没有 JVM，忽略
+    else if (a === "-h") value(); // 生成 JNI 头文件的目录：ECJ 做不了，忽略
     else if (a === "-Xlint" || a.startsWith("-Xlint:") || a === "-X" || a === "-Werror") continue; // 警告开关各不相同
-    else out.push(a);
+    else user.push(a);
   }
+  const out = [];
   if (!hasSource) out.push("-source", "1.8");
   if (!hasTarget) out.push("-target", "1.8");
   if (!hasEncoding) out.push("-encoding", "UTF-8");
-  out.push("-proc:none", "-bootclasspath", boot ? `${boot}:${join(t.jars, "lambda-stub.jar")}` : `${join(t.jars, "android.jar")}:${join(t.jars, "lambda-stub.jar")}`);
-  if (classpath) out.push("-cp", classpath);
-  return { args: out };
+  out.push("-proc:none");
+  if (!user.includes("-bootclasspath")) out.push("-bootclasspath", `${join(t.jars, "android.jar")}:${stub}`);
+  return { args: [...out, ...user] };
 }
 
 /** d8：没给 --lib 时让它对着 android.jar 做（它据此决定哪些调用要转写）。 */

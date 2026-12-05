@@ -148,22 +148,28 @@ export function pack({ out, base, drop = [], add = [], addDir = [] }) {
     const prefix = d.prefix ? d.prefix.replace(/^\//, "").replace(/\/$/, "") + "/" : "";
     adds.push(...walk(d.from, "", d.include ?? (() => true)).map((f) => ({ ...f, name: prefix + f.name })));
   }
-  const overridden = new Set(adds.map((a) => a.name));
+  // 同名时以先出现的为准；底包里同名的条目在原来的位置被换掉（清单、resources.arsc 还排在前面）。
+  const byName = new Map();
+  for (const a of adds) if (!byName.has(a.name)) byName.set(a.name, a);
+  const makeEntry = (a) => {
+    const raw = readFileSync(a.from);
+    const compress = a.compress ?? a.name !== "resources.arsc";
+    return plan({ name: a.name, method: compress ? 8 : 0, crc: crc32(raw), size: raw.length, data: compress ? deflateRawSync(raw, { level: 6 }) : raw, align: a.align });
+  };
   const list = [];
   if (base) {
     for (const entry of readZip(base)) {
-      if (overridden.has(entry.name) || drop.some((p) => matches(entry.name, p))) continue;
-      list.push(plan(entry));
+      if (drop.some((p) => matches(entry.name, p))) continue;
+      const override = byName.get(entry.name);
+      if (override) {
+        byName.delete(entry.name);
+        list.push(makeEntry(override));
+      } else {
+        list.push(plan(entry));
+      }
     }
   }
-  const seen = new Set();
-  for (const a of adds) {
-    if (seen.has(a.name)) continue; // addDir 和 add 里重名时以先出现的为准
-    seen.add(a.name);
-    const raw = readFileSync(a.from);
-    const compress = a.compress ?? a.name !== "resources.arsc";
-    list.push(plan({ name: a.name, method: compress ? 8 : 0, crc: crc32(raw), size: raw.length, data: compress ? deflateRawSync(raw, { level: 6 }) : raw, align: a.align }));
-  }
+  for (const a of byName.values()) list.push(makeEntry(a));
   const bytes = writeZip(out, list);
   return { entries: list.map((e) => e.name), bytes };
 }
