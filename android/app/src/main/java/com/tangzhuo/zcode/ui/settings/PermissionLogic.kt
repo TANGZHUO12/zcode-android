@@ -16,12 +16,18 @@ import com.tangzhuo.zcode.ui.Texts
 
 /**
  * 「权限」分区的纯逻辑：系统现在给了哪些权限、点一下开关该做什么、跳哪个系统页面。
- * 照涂鸦版 DSH 的 `feature/settings/PermissionCatalog.kt` 和 `KeepAliveLauncher.kt`，只留 ZCode 用得到的三项
- * （通知、电池优化豁免、所有文件访问）。
+ * 照涂鸦版 DSH 的 `feature/settings/PermissionCatalog.kt` 和 `KeepAliveLauncher.kt`，只留 ZCode 用得到的四项
+ * （通知、电池优化豁免、所有文件访问、安装自己编出来的 App）。
  */
 
 /** 系统现在给了哪些权限。 */
-data class SystemGrants(val notifications: Boolean, val batteryExempt: Boolean, val allFiles: Boolean)
+data class SystemGrants(
+    val notifications: Boolean,
+    val batteryExempt: Boolean,
+    val allFiles: Boolean,
+    /** 「安装未知应用」：装这台手机上自己编出来的 App 要用。 */
+    val installApps: Boolean = false,
+)
 
 /** 现读一遍系统状态（不能缓存：用户随时可能在系统设置里改）。 */
 fun readSystemGrants(context: Context): SystemGrants = SystemGrants(
@@ -34,6 +40,7 @@ fun readSystemGrants(context: Context): SystemGrants = SystemGrants(
         // Android 10 没有「所有文件访问」，用的是旧的读写存储权限。
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     },
+    installApps = context.packageManager.canRequestPackageInstalls(),
 )
 
 /** 在这台手机上，通知权限能不能用弹框申请（Android 13 起）。更早的系统只能去设置页开。 */
@@ -89,6 +96,10 @@ fun appBatteryUsageIntent(context: Context) =
 
 fun allFilesAccessIntent(context: Context) =
     Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, context.packageUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+/** 系统里这个 App 的「允许来自此来源的应用」页：装自己编出来的 App 要在这里打开。 */
+fun installAppsIntent(context: Context) =
+    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, context.packageUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
 /**
  * 按先后试着打开这些系统页面，第一个能打开的为止；都打不开就退到这个 App 的详情页。返回有没有打开成功。

@@ -7,6 +7,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tangzhuo.zcode.data.AccountStore
+import com.tangzhuo.zcode.build.ApkInstaller
+import com.tangzhuo.zcode.build.InstallFailure
 import com.tangzhuo.zcode.data.LoginFlow
 import com.tangzhuo.zcode.data.AppStore
 import com.tangzhuo.zcode.data.CommandStore
@@ -28,6 +30,7 @@ import com.tangzhuo.zcode.data.UiPrefs
 import com.tangzhuo.zcode.data.UserInstructionsStore
 import com.tangzhuo.zcode.data.SavedWorkflowStore
 import com.tangzhuo.zcode.data.UsageStatsStore
+import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.engine.EngineController
 import com.tangzhuo.zcode.engine.EnginePrefs
 import com.tangzhuo.zcode.engine.FileAccessScope
@@ -43,6 +46,8 @@ import com.tangzhuo.zcode.ui.composer.MentionItem
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.tangzhuo.zcode.ui.panel.BrowserSession
+import com.tangzhuo.zcode.ui.panel.BrowserFailure
+import com.tangzhuo.zcode.ui.panel.BrowserTools
 import com.tangzhuo.zcode.ui.panel.PluginUiHost
 import com.tangzhuo.zcode.ui.panel.pluginUiHostContext
 import com.tangzhuo.zcode.data.PluginUiSession
@@ -295,7 +300,29 @@ class AppModel(private val application: Application) : ViewModel() {
      * 内置浏览器的常驻部分（WebView、和引擎里那条桥的连接、模型发来的命令）。模型打开新页面而面板没开时
      * 自动把浏览器面板展开（照上游打开网址时展开右侧面板），用户可以再关上。
      */
-    val browser = BrowserSession(viewModelScope, reveal = { openPanel(Panel.Browser) }, localAccess = { browserLocalAccess(application) })
+    val browser = BrowserSession(
+        viewModelScope,
+        reveal = { openPanel(Panel.Browser) },
+        localAccess = { browserLocalAccess(application) },
+        installApk = { args -> installApk(args) },
+    )
+
+    /**
+     * 引擎里的 `zc install` 经桥请求安装一个 APK（这台手机上自己编出来的）。真的去开系统的安装会话，
+     * 系统随后弹确认框，由用户点「安装」（见 [com.tangzhuo.zcode.build.ApkInstaller]）。
+     * 没有权限时不算出错，原样告诉引擎那边（`zc install` 退出码 3，提示去哪里开）。
+     */
+    private suspend fun installApk(args: JsonObject): JsonObject {
+        val path = args.str("path") ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "install_apk: missing path")
+        val launch = args["launch"] == JsonPrimitive(true)
+        try {
+            ApkInstaller(application).request(path, launch)
+        } catch (failure: InstallFailure) {
+            if (failure.code == "permission_required") return jsonObj("status" to "permission_required", "message" to failure.message)
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "install_apk: ${failure.message}")
+        }
+        return jsonObj("status" to "awaiting_user_confirmation")
+    }
 
     /**
      * 插件界面（「带界面的插件」的宿主，见 [PluginUiHost]）：模型调了插件的带界面工具（DeckCraft 的 open_editor 这种）之后，

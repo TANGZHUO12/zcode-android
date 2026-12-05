@@ -162,6 +162,10 @@ object Texts {
     const val PERMISSION_GROUP_BASICS = "基础能力"
     const val PERMISSION_GROUP_FILES = "文件"
     const val PERMISSION_GROUP_BACKGROUND = "后台运行"
+    // 「开发」组：在手机上编安卓 App（用户 2026-12-05 定：放在权限页里，写明是干什么的，不做安卓开发就不需要开）。
+    const val PERMISSION_GROUP_DEVELOPMENT = "开发"
+    const val PERMISSION_INSTALL_APPS = "安装自己编出来的 App"
+    const val PERMISSION_INSTALL_APPS_DESC = "让 ZCode 能安装你在手机上编出来的安卓 App。只在要在这台手机上开发安卓 App 时需要开，不做安卓开发不用开。开了之后每次安装仍会弹出系统的确认框，由你点「安装」"
     const val PERMISSION_NETWORK = "网络访问"
     const val PERMISSION_NETWORK_DESC = "模型 API · 插件下载 · MCP"
     const val PERMISSION_REQUIRED = "必需"
