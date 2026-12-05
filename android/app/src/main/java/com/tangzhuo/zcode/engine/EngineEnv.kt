@@ -57,6 +57,14 @@ object EngineEnv {
         // 自带的 bash 必须是打过补丁的（tools/patch-bash.py）：原版按 PATH 找命令时会调 faccessat2，被系统直接杀掉。
         // 找得到 bash 时 ZCode 走和桌面版一样的完整 bash 模式；找不到时会退回写死的 /bin/sh —— 安卓上不存在，智能体就无法执行命令。
         vars["SHELL"] = File(EnginePaths.binDir(context), "bash").path
+        // 「在这台手机上编安卓 App」的工具。模型那边的 aapt2/javac/d8/apksigner/zc 函数最后都落到 cli.mjs：
+        // jar 在 files/build-tools/<版本>（只读）；系统 Java 运行时的缓存要放在 App 自己可写的目录里；
+        // 签名密钥由引擎启动时生成在 files/signing（护栏里的进程写不进去，见 engine/build-tools.mjs）。
+        vars["ZCODE_BUILD_TOOLS_DIR"] = BuildToolsInstaller.dir(context).path
+        vars["ZCODE_BUILD_TOOLS_CLI"] = File(engineDir, "build-tools/cli.mjs").path
+        vars["ZCODE_ART_CACHE_DIR"] = File(context.cacheDir, "build-tools-art").apply { mkdirs() }.path
+        vars["ZCODE_SIGNING_DIR"] = EnginePaths.signingDir(context).path
+        vars["ZCODE_INSTALL_STATUS_FILE"] = EnginePaths.installStatusFile(context).path
         val nativeDir = context.applicationInfo.nativeLibraryDir
         // node 启动器：引擎的子进程（智能体、插件宿主、MCP）用它执行 Node。
         vars["ZCODE_NODE_BIN"] = File(nativeDir, "libdshnode.so").path

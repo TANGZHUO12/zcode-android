@@ -42,8 +42,9 @@ import com.tangzhuo.zcode.ui.theme.ZCodeType
  *    （Mac 版常规页里的这两个开关在这里，和系统的通知权限合在一起：没权限先去要权限，有了权限再当开关用）。
  *  - 文件：所有文件访问；文件访问范围（开了所有文件访问之后选：仅 Download 文件夹 / 整个存储，`docs/01` 第 41 条）。
  *  - 后台运行：这台设备的名字和「在最近任务里锁住卡片」的提示；电池优化豁免。
+ *  - 开发：安装自己编出来的 App（在手机上编安卓 App 时安装用；不做安卓开发不需要开，用户 2026-12-05 定）。
  *
- * DSH 权限页里的其它项（DSH 自己的文件三档、麦克风、短信、位置、安装应用、定时任务）ZCode 用不到，不放。
+ * DSH 权限页里的其它项（DSH 自己的文件三档、麦克风、短信、位置、定时任务）ZCode 用不到，不放。
  */
 @Composable
 fun PermissionsSection(model: AppModel) {
@@ -157,6 +158,16 @@ fun PermissionsSection(model: AppModel) {
                             open(if (grants.batteryExempt) listOf(appBatteryUsageIntent(context)) else listOf(batteryExemptionRequestIntent(context), appBatteryUsageIntent(context)))
                         },
                     )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionCaption(Texts.PERMISSION_GROUP_DEVELOPMENT)
+            SettingsCard {
+                // 纯粹的系统权限：点开关就是打开系统那个页面，在那里开或者关。开了之后每次安装仍要用户在系统弹窗里点「安装」。
+                SettingsRow(Texts.PERMISSION_INSTALL_APPS, description = Texts.PERMISSION_INSTALL_APPS_DESC) {
+                    ZSwitch(checked = grants.installApps, onCheckedChange = { open(listOf(installAppsIntent(context))) })
                 }
             }
         }

@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+// 验证「在手机上编安卓 App」的工具里，在电脑上能测的部分（engine/build-tools/*.mjs、engine/build-tools.mjs）：
+// 打包对齐、自签名密钥、工程模板、javac → ECJ 的参数翻译、zc build 的流程、写进 ~/.bashrc 的 shell 函数。
+// 真正干活的程序（aapt2、系统自带的 Java 运行时）只能在手机上跑，这里用假的顶替，只核对「拿什么参数调了谁」。
+//
+//   node tools/test-build-tools.cjs
+//
+// 电脑上要有 bash 和 openssl（验证生成的密钥和证书）。
+'use strict'
+const assert = require('node:assert/strict')
+const { spawnSync } = require('node:child_process')
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+const engineDir = path.resolve(__dirname, '..', 'engine')
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-p26-build-')))
+let passed = 0
+
+async function test(name, body) {
+  try {
+    await body()
+    passed++
+  } catch (error) {
+    console.error(`失败：${name}`)
+    throw error
+  }
+}
+
+const mkdir = (...p) => fs.mkdirSync(path.join(...p), { recursive: true })
+const write = (file, content) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, content)
+}
+const read = (file) => fs.readFileSync(file, 'utf8')
+const exists = (file) => fs.existsSync(file)
+
+/** 一个环境变量的替身：各项都在临时目录里，和手机上的布局一样。 */
+function fakeEnv(dir) {
+  const tools = path.join(dir, 'build-tools', 'abc123')
+  mkdir(tools, 'jars')
+  for (const jar of ['android.jar', 'ecj.jar', 'd8.jar', 'apksigner.jar', 'lambda-stub.jar']) write(path.join(tools, 'jars', jar), 'jar')
+  return {
+    ZCODE_BUILD_TOOLS_DIR: tools,
+    ZCODE_NATIVE_DIR: path.join(dir, 'native'),
+    ZCODE_ART_CACHE_DIR: path.join(dir, 'cache', 'art'),
+    ZCODE_SIGNING_DIR: path.join(dir, 'signing'),
+    ZCODE_INSTALL_STATUS_FILE: path.join(dir, 'run', 'install-status.json'),
+  }
+}
+
+/** 假的 aapt2 和假的系统运行时：记下调用，并造出下一步要用的文件。 */
+function fakeRunners(hooks = {}) {
+  const calls = []
+  const runners = {
+    aapt2(t, args) {
+      calls.push(['aapt2', ...args])
+      if (args[0] === 'compile') write(args[2], 'zip')
+      return hooks.aapt2 ? (hooks.aapt2(args) ?? 0) : 0
+    },
+    art(t, jar, mainClass, args) {
+      calls.push(['art', jar, mainClass, ...args])
+      if (hooks.art) return hooks.art(jar, args) ?? 0
+      if (jar === 'ecj.jar') {
+        // ECJ：把参数文件里列的每个源文件编成一个（假的）class（问版本时没有源码清单）。
+        const list = args.find((a) => a.startsWith('@'))
+        const outDir = args[args.indexOf('-d') + 1]
+        for (const source of (list ? read(list.slice(1)).split('\n').filter(Boolean) : [])) {
+          write(path.join(outDir, path.basename(source).replace(/\.java$/, '.class')), 'class')
+        }
+      }
+      if (jar === 'd8.jar') write(path.join(args[args.indexOf('--output') + 1], 'classes.dex'), 'dex')
+      if (jar === 'apksigner.jar') fs.copyFileSync(args[args.indexOf('--out') + 2], args[args.indexOf('--out') + 1]) // sign --out <产物> <输入>
+      return 0
+    },
+  }
+  return { calls, runners }
+}
+
+async function main() {
+  const { pack, readZip, crc32, walk } = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'apkzip.mjs')).href)
+  const keys = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'signing-key.mjs')).href)
+  const { scaffold, isValidPackageId } = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'scaffold.mjs')).href)
+  const cli = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'cli.mjs')).href)
+  const shell = await import(pathToFileURL(path.join(engineDir, 'build-tools.mjs')).href)
+
+  await test('apkzip：打包、覆盖、对齐、校验和', () => {
+    const dir = path.join(root, 'zip')
+    const base = path.join(dir, 'base.apk')
+    const arsc = path.join(dir, 'arsc.bin')
+    write(arsc, Buffer.alloc(37, 7))
+    const manifest = path.join(dir, 'AndroidManifest.xml')
+    write(manifest, 'manifest')
+    mkdir(root, 'assets')
+    // 底包：aapt2 那样的——resources.arsc 不压缩。
+    pack({ out: base, add: [{ name: 'resources.arsc', from: arsc }, { name: 'AndroidManifest.xml', from: manifest }, { name: 'META-INF/CERT.SF', from: manifest }] })
+    const dex = path.join(dir, 'classes.dex')
+    write(dex, Buffer.alloc(5000, 3))
+    write(path.join(root, 'assets', 'a.txt'), 'hello')
+    write(path.join(root, 'assets', 'skip.png'), 'no')
+    const out = path.join(dir, 'app.apk')
+    const { entries, bytes } = pack({
+      out, base, drop: ['META-INF/*'],
+      add: [{ name: 'classes.dex', from: dex }, { name: 'AndroidManifest.xml', from: dex }],  // 清单被覆盖
+      addDir: [{ from: path.join(root, 'assets'), prefix: '/assets/', include: (n) => n.endsWith('.txt') }],
+    })
+    assert.deepEqual(entries, ['resources.arsc', 'AndroidManifest.xml', 'classes.dex', 'assets/a.txt'])
+    assert.equal(bytes, fs.statSync(out).size)
+    const entriesRead = readZip(out)
+    assert.deepEqual(entriesRead.map((e) => e.name), ['resources.arsc', 'AndroidManifest.xml', 'classes.dex', 'assets/a.txt'])
+    assert.equal(entriesRead[0].method, 0, 'resources.arsc 必须不压缩')
+    assert.equal(entriesRead[2].method, 8, 'classes.dex 默认压缩')
+    // 数据起点对齐：在文件里找本地文件头，算数据偏移。
+    const buf = fs.readFileSync(out)
+    for (const e of entriesRead) {
+      const at = buf.indexOf(Buffer.from(e.name))
+      const local = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), at)
+      const dataAt = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28)
+      if (e.method === 0) assert.equal(dataAt % 4, 0, `${e.name} 没有对齐`)
+      assert.ok(dataAt + e.data.length <= buf.length)
+    }
+    assert.equal(crc32(Buffer.from('hello')), 0x3610a686)
+    // python 的 zipfile 也认这个包，内容读得出来。
+    const script = 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip(),len(z.namelist()),z.read("assets/a.txt").decode())'
+    const result = spawnSync('python3', ['-I', '-c', script, out], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), 'None 4 hello')
+  })
+
+  await test('apkzip：walk 按相对路径列出、过滤、排序', () => {
+    const dir = path.join(root, 'walk')
+    write(path.join(dir, 'b', 'y.java'), '')
+    write(path.join(dir, 'a', 'x.java'), '')
+    write(path.join(dir, 'a', 'x.txt'), '')
+    assert.deepEqual(walk(dir, '', (n) => n.endsWith('.java')).map((f) => f.name), ['a/x.java', 'b/y.java'])
+    assert.deepEqual(walk(path.join(root, 'no-such-dir')), [])
+  })
+
+  await test('signing-key：生成的密钥和证书 openssl 认、公私钥配对、第二次不重建', () => {
+    const dir = path.join(root, 'signing')
+    const key = keys.ensureSigningKey(dir)
+    assert.equal(key.created, true)
+    const certText = spawnSync('openssl', ['x509', '-inform', 'DER', '-in', key.cert, '-noout', '-subject', '-enddate', '-text'], { encoding: 'utf8' })
+    assert.equal(certText.status, 0, certText.stderr)
+    assert.match(certText.stdout, /CN ?= ?ZCode on-device build/)
+    assert.match(certText.stdout, /Public-Key: \(2048 bit\)/)
+    // 自签名能验过、私钥能读出来并且和证书里的公钥是一对。
+    const pem = path.join(dir, 'cert.pem')
+    spawnSync('openssl', ['x509', '-inform', 'DER', '-in', key.cert, '-out', pem])
+    const verify = spawnSync('openssl', ['verify', '-CAfile', pem, pem], { encoding: 'utf8' })
+    assert.match(verify.stdout, /OK/)
+    const fromCert = spawnSync('openssl', ['x509', '-in', pem, '-noout', '-pubkey'], { encoding: 'utf8' }).stdout
+    const fromKey = spawnSync('openssl', ['pkey', '-inform', 'DER', '-in', key.key, '-pubout'], { encoding: 'utf8' }).stdout
+    assert.equal(fromCert, fromKey)
+    assert.equal(keys.ensureSigningKey(dir).created, false)
+    // 文件只读、指纹是冒号分隔的十六进制。
+    assert.equal(fs.statSync(key.key).mode & 0o222, 0)
+    assert.match(keys.certificateFingerprint(fs.readFileSync(key.cert)), /^([0-9a-f]{2}:){31}[0-9a-f]{2}$/)
+  })
+
+  await test('scaffold：生成最小工程，包名校验，不覆盖已有工程', () => {
+    const dir = path.join(root, 'proj', 'hello-app')
+    const made = scaffold(dir, {})
+    assert.equal(made.config.id, 'com.example.helloapp')
+    for (const file of made.files) assert.ok(exists(path.join(dir, file)), file)
+    const activity = read(path.join(dir, 'src', 'com', 'example', 'helloapp', 'MainActivity.java'))
+    assert.match(activity, /^package com\.example\.helloapp;/)
+    assert.match(activity, /R\.layout\.activity_main/)
+    assert.match(read(path.join(dir, 'AndroidManifest.xml')), /package="com\.example\.helloapp"/)
+    assert.match(read(path.join(dir, 'zc.json')), /"targetSdk": 34/)
+    assert.throws(() => scaffold(dir, {}), /已经有 AndroidManifest\.xml/)
+    assert.deepEqual(scaffold(dir, { force: true }).config.id, 'com.example.helloapp')
+    assert.throws(() => scaffold(path.join(root, 'proj', 'x'), { id: 'class' }), /包名不合法/)
+    assert.throws(() => scaffold(path.join(root, 'proj', 'x'), { id: 'one' }), /包名不合法/)
+    assert.equal(isValidPackageId('com.example.a1_b'), true)
+    assert.equal(isValidPackageId('com.2abc'), false)
+    assert.equal(isValidPackageId('com.example.int'), false)
+  })
+
+  await test('javac → ECJ：参数翻译', () => {
+    const t = { jars: path.join(root, 'jars') }
+    assert.deepEqual(cli.javacToEcj(['-version'], t), { version: true })
+    const mapped = cli.javacToEcj(['-d', 'classes', '-cp', 'libs/a.jar', '-encoding', 'GBK', '--release', '8', '-J-Xmx2g', '-h', 'headers', '-Xlint:all', 'A.java', 'B.java'], t)
+    assert.deepEqual(mapped.args.slice(-2), ['A.java', 'B.java'], '源文件在最后，顺序不变')
+    assert.deepEqual(mapped.args.slice(0, 2), ['-source', '1.8'], '默认选项在最前面')
+    for (const needed of ['-source', '-target', '-encoding', '-proc:none', '-bootclasspath', `${path.join(root, 'jars', 'android.jar')}:${path.join(root, 'jars', 'lambda-stub.jar')}`, '-d', 'classes', '-cp', 'libs/a.jar']) {
+      assert.ok(mapped.args.includes(needed), `缺 ${needed}`)
+    }
+    assert.equal(mapped.args[mapped.args.indexOf('-source') + 1], '1.8')
+    assert.equal(mapped.args[mapped.args.indexOf('-encoding') + 1], 'GBK', '用户给了编码就用用户的')
+    for (const dropped of ['--release', '8', '-J-Xmx2g', '-h', 'headers', '-Xlint:all']) assert.ok(!mapped.args.includes(dropped), `不该有 ${dropped}`)
+    const userLevel = cli.javacToEcj(['-source', '11', 'A.java'], t).args
+    assert.equal(userLevel[userLevel.indexOf('-source') + 1], '11')
+  })
+
+  await test('d8、apksigner：补默认值，不动用户给的', () => {
+    const env = fakeEnv(path.join(root, 'env1'))
+    const t = cli.locate(env)
+    const stderr = process.stderr.write
+    process.stderr.write = () => true // apksignerArgs 会往标准错误里写一句「用这台手机的密钥」
+    try {
+    assert.deepEqual(cli.d8Args(['--output', 'dex', 'classes.jar'], t), ['--output', 'dex', 'classes.jar', '--lib', path.join(t.jars, 'android.jar')])
+    assert.deepEqual(cli.d8Args(['--lib', 'x.jar', '--output', 'dex', 'classes.jar'], t), ['--lib', 'x.jar', '--output', 'dex', 'classes.jar'])
+    assert.deepEqual(cli.apksignerArgs(['verify', 'a.apk'], t), ['verify', 'a.apk'])
+    const explicit = cli.apksignerArgs(['sign', '--ks', 'k.jks', '--out', 'o.apk', 'i.apk'], t)
+    assert.ok(!explicit.some((a) => a === '--key'), '用户给了密钥库就不该再塞默认密钥')
+    const sign = cli.apksignerArgs(['sign', '--out', path.join(root, 'o.apk'), 'i.apk'], t)
+    assert.equal(sign[0], 'sign')
+    assert.ok(sign.indexOf(path.join(t.signingDir, keys.CERT_FILE)) < sign.indexOf('i.apk'), '补进去的选项必须在输入文件前面（之后的参数会被当成又一个输入文件）')
+    assert.ok(sign.includes(path.join(t.signingDir, keys.KEY_FILE)) && sign.includes(path.join(t.signingDir, keys.CERT_FILE)), '默认用这台手机的密钥')
+    assert.equal(sign[sign.indexOf('--min-sdk-version') + 1], '24')
+    assert.ok(exists(path.join(t.signingDir, keys.KEY_FILE)), '第一次用时生成了密钥')
+    } finally {
+      process.stderr.write = stderr
+    }
+  })
+
+  await test('命令分发：没有环境变量、不认识的命令、javac 落到 ECJ', async () => {
+    await assert.rejects(cli.run(['javac', '-version'], { env: {}, runners: fakeRunners().runners }), (error) => error.code === 127)
+    await assert.rejects(cli.run(['nope'], { env: fakeEnv(path.join(root, 'env2')), runners: fakeRunners().runners }), (error) => error.code === 2)
+    const { calls, runners } = fakeRunners()
+    const env = fakeEnv(path.join(root, 'env3'))
+    assert.equal(await cli.run(['javac', '-version'], { env, runners }), 0)
+    assert.deepEqual(calls[0].slice(0, 4), ['art', 'ecj.jar', 'org.eclipse.jdt.internal.compiler.batch.Main', '-v'])
+    assert.equal(await cli.run(['aapt2', 'version'], { env, runners }), 0)
+    assert.deepEqual(calls[1], ['aapt2', 'version'])
+    const stderr = process.stderr.write
+    process.stderr.write = () => true
+    try {
+      assert.equal(await cli.run(['zc', '--help'], { env, runners }), 0)
+    } finally {
+      process.stderr.write = stderr
+    }
+  })
+
+  await test('zc build：五步的顺序和参数；哪一步失败就停在哪一步', async () => {
+    const dir = path.join(root, 'proj', 'demo')
+    scaffold(dir, { name: 'Demo' })
+    write(path.join(dir, 'assets', 'note.txt'), 'note')
+    write(path.join(dir, 'libs', 'lib.jar'), 'jar')
+    mkdir(dir, 'native')
+    const env = fakeEnv(path.join(root, 'env4'))
+    // aapt2 link 的假产物：底包和一个生成的 R.java
+    const base = path.join(root, 'fake-base.apk')
+    write(path.join(root, 'm.xml'), 'm')
+    pack({ out: base, add: [{ name: 'AndroidManifest.xml', from: path.join(root, 'm.xml') }, { name: 'resources.arsc', from: path.join(root, 'm.xml') }] })
+    const { calls, runners } = fakeRunners({
+      aapt2: (args) => {
+        if (args[0] !== 'link') return 0
+        fs.copyFileSync(base, args[2])
+        write(path.join(args[args.indexOf('--java') + 1], 'com', 'example', 'R.java'), 'class R {}')
+        return 0
+      },
+    })
+    const t = cli.locate(env)
+    const stderr = process.stderr.write
+    process.stderr.write = () => true
+    const output = cli.build(dir, t, runners, { quiet: true })
+    process.stderr.write = stderr
+    assert.equal(output, path.join(dir, 'build', 'Demo.apk'))
+    assert.ok(exists(output), '编出了 APK')
+    const link = calls.find((c) => c[0] === 'aapt2' && c[1] === 'link')
+    for (const flag of ['--min-sdk-version', '--target-sdk-version', '--version-code', '--version-name']) assert.ok(link.includes(flag), flag)
+    assert.equal(link[link.indexOf('--target-sdk-version') + 1], '34')
+    const ecj = calls.find((c) => c[1] === 'ecj.jar')
+    const sources = read(ecj[ecj.findIndex((a) => a.startsWith('@'))].slice(1)).split('\n').filter(Boolean)
+    assert.ok(sources.some((s) => s.endsWith('MainActivity.java')) && sources.some((s) => s.endsWith('R.java')), '源码包括 src/ 和生成的 R.java')
+    assert.ok(ecj.includes(path.join(dir, 'libs', 'lib.jar')), 'libs/ 里的 jar 进了编译的类路径')
+    const d8 = calls.find((c) => c[1] === 'd8.jar')
+    assert.ok(d8.includes(path.join(dir, 'build', 'classes.jar')) && d8.includes(path.join(dir, 'libs', 'lib.jar')), 'libs/ 也一起转成 dex')
+    const sign = calls.find((c) => c[1] === 'apksigner.jar')
+    assert.equal(sign[sign.indexOf('--out') + 1], output)
+    const names = readZip(output).map((e) => e.name)
+    assert.deepEqual(names, ['AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/note.txt', 'assets/说明.txt'])
+    // ECJ 失败：停下，不出 APK。
+    const failing = fakeRunners({ art: (jar) => (jar === 'ecj.jar' ? 1 : 0) })
+    fs.rmSync(path.join(dir, 'build'), { recursive: true, force: true })
+    assert.throws(() => cli.build(dir, t, failing.runners, { quiet: true }), /编译 Java 失败/)
+    assert.ok(!failing.calls.some((c) => c[1] === 'd8.jar'), '编译失败后不该继续转 dex')
+    assert.ok(!exists(path.join(dir, 'build', 'Demo.apk')))
+  })
+
+  await test('zc：命令行入口', () => {
+    const env = { ...fakeEnv(path.join(root, 'env5')), ZCODE_BUILD_TOOLS_DIR: path.join(root, 'nope') }
+    const cliFile = path.join(engineDir, 'build-tools', 'cli.mjs')
+    const run = (args, env2) => spawnSync(process.execPath, [cliFile, ...args], { encoding: 'utf8', env: { ...process.env, ...(env2 ?? env) } })
+    assert.equal(run(['zc', '--help']).status, 0)
+    const missing = run(['javac', '-version'], {})
+    assert.equal(missing.status, 127)
+    assert.match(missing.stderr, /ZCODE_BUILD_TOOLS_DIR/)
+    const unknown = run(['nope'])
+    assert.equal(unknown.status, 2)
+  })
+
+  await test('引擎启动的准备：函数文件、.bashrc、技能、密钥；按上游的规则导出后函数还能用', () => {
+    const home = path.join(root, 'home')
+    mkdir(home)
+    const first = shell.prepareBuildTools({ home, signingDir: path.join(root, 'home-signing') })
+    assert.equal(first.functions.bashrcChanged, true)
+    assert.equal(first.key.created, true)
+    const skill = path.join(home, '.zcode', 'skills', 'android-build', 'SKILL.md')
+    assert.ok(exists(skill), '技能没有装到用户的技能目录')
+    assert.equal(read(skill), read(path.join(engineDir, 'skills', 'android-build', 'SKILL.md')), '装出来的技能要和项目里的文件一字不差')
+    assert.match(read(skill), /^---\nname: android-build\ndescription: /, '技能文件的开头要有给 ZCode 认的名字和描述')
+    // 用户自己写在 .bashrc 里的东西要保留；第二次不再改动。
+    write(path.join(home, '.bashrc'), `export MY_OWN_VAR=1\n\n${read(path.join(home, '.bashrc'))}`)
+    const second = shell.prepareBuildTools({ home, signingDir: path.join(root, 'home-signing') })
+    assert.equal(second.functions.bashrcChanged, false)
+    assert.match(read(path.join(home, '.bashrc')), /MY_OWN_VAR=1/)
+    assert.equal(read(path.join(home, '.bashrc')).match(/zcode-android-build-tools/g).length, 1, '只有一段')
+    assert.equal(second.key.created, false)
+    // 照上游生成快照的办法：登录 shell 里读 .bashrc，declare -F 列出、滤掉 _ 开头的、导出；再在一个新 shell 里 source 回来。
+    const fakeCli = path.join(root, 'fake-cli.mjs')
+    write(fakeCli, 'console.log(JSON.stringify(process.argv.slice(2)))')
+    const snapshot = path.join(root, 'snapshot.sh')
+    write(snapshot, '# Snapshot file\n')
+    const exportScript = `
+      source "$HOME/.bashrc"
+      declare -F | cut -d' ' -f3 | grep -vE '^_[^_]' | while read -r func; do
+        encoded=$(declare -f "$func" | base64)
+        echo "eval \\"\\$(echo '$encoded' | base64 -d)\\" > /dev/null 2>&1" >> "$SNAPSHOT"
+      done`
+    const bash = (script, extraEnv = {}) => spawnSync('bash', ['--norc', '--noprofile', '-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, SNAPSHOT: snapshot, ZCODE_BUILD_TOOLS_CLI: fakeCli, ...extraEnv } })
+    assert.equal(bash(exportScript).status, 0)
+    const names = bash(`source "$SNAPSHOT"; declare -F | cut -d' ' -f3 | sort | tr '\\n' ' '`).stdout.trim()
+    assert.equal(names, 'aapt2 apksigner d8 javac zc zcode_build_cli')
+    // 带选项的参数原样送到 cli.mjs（这正是不能把它们做成 PATH 里的程序的原因）。
+    const forwarded = bash(`source "$SNAPSHOT"; javac -d classes --release 8 A.java; zc build demo --id com.x`)
+    assert.equal(forwarded.status, 0)
+    assert.deepEqual(forwarded.stdout.trim().split('\n').map((l) => JSON.parse(l)), [['javac', '-d', 'classes', '--release', '8', 'A.java'], ['zc', 'build', 'demo', '--id', 'com.x']])
+    // 不在工具环境里（变量没设）：说清楚，返回 127。
+    const outsideErr = spawnSync('bash', ['--norc', '--noprofile', '-c', `source "${snapshot}"; javac -version`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
+    assert.equal(outsideErr.status, 127)
+    assert.match(outsideErr.stderr, /ZCODE_BUILD_TOOLS_CLI/)
+  })
+
+  console.log(`ok：${passed} 组检查全部通过`)
+}
+
+main()
+  .catch((error) => {
+    console.error(error && error.stack ? error.stack : error)
+    process.exitCode = 1
+  })
+  .finally(() => fs.rmSync(root, { recursive: true, force: true }))

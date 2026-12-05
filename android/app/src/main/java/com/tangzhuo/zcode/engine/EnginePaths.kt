@@ -25,4 +25,10 @@ object EnginePaths {
     fun tmpDir(context: Context) = File(context.cacheDir, "tmp")
 
     fun certsDir(context: Context) = File(context.filesDir, "certs")
+
+    /** 在这台手机上编安卓 App 用的签名密钥（引擎第一次启动时生成，相当于安卓开发里的 debug.keystore）。只许读（文件护栏）。 */
+    fun signingDir(context: Context) = File(context.filesDir, "signing")
+
+    /** 上一次安装自己编出来的 App 的结果，界面进程写、`zc install-status` 读。 */
+    fun installStatusFile(context: Context) = File(context.filesDir, "run/install-status.json")
 }

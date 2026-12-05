@@ -4,18 +4,21 @@
 > 在手机上**本地运行 ZCode**：ZCode 自己的服务端和智能体跑在 App 自己的进程里（Node 24），界面是**原生的安卓程序**（Kotlin / Jetpack Compose）。
 > 不 root，不用 Termux / proot，不拿 WebView 承载界面，模型直连各厂商 API。
 
-- 版本：**1.3.7**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
-- 状态：**1.3.7 已完成**。P26 真机上实测通过；Q25 上等用户上机确认。
+- 版本：**1.4.1**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
+- 状态：**1.4.1 已完成**。1.4「在手机上编安卓 App」在 Q25 真机上用户实测通过（从编译到安装）；1.3.6 修好的裸命令在 P26 和 Q25 上通过；1.3.7 修好的文件护栏在 P26 上通过。1.4.1 是两条开发线的合并加内置技能，按用户要求没有上真机。
 
-## 1.3.7 做了什么
+## 1.4.1 做了什么
 
-**修好了文件访问护栏的三处毛病**。它们都出自一次真实使用：在手机上让模型做一份 PDF，结果屡屡碰壁。
+**两条开发线合并成一个项目，技能改成随安装包内置。**
 
-- **写文件被误拒**：文件内容只要以 `/` 开头（JS 文件第一行的 `//` 注释、CSS 的 `/*` 注释），就被当成越界的路径拒掉。护栏检查文件句柄的方法时，把「要写的内容」当成了「路径」。
-- **命令被误伤**：脚本里的正则 `/url\(...\)/` 被当成要访问 `/url`；习惯性的 `cd /tmp 2>/dev/null || cd ~` 被当成越界（安卓上根本没有 `/tmp`）。现在命令里的 `/xxx` 只有在第一段是真实存在的顶级目录时才算路径，真正的越界照拦。
-- **拦截记录一直没写出来**：护栏把自己拦掉了。现在每次拦截都会记进 `files/logs/file-guard.log`。
+- 合并了「在手机上编安卓 App」那条分支（1.4）和主线（1.3.7 的护栏修复）。两边都动了文件护栏，但改的不是同一处，互不冲突。
+- 内置技能：装完就有，默认开启（用户自己手动关掉的除外）。
+  - `android-build`：怎么在手机上编安卓 App
+  - `android-cli`：这台手机的命令行环境有什么、没什么
+  - `zcode-browser`：怎么用内置浏览器
+  - `涂鸦zcode使用引导`：在这个 App 里工作的基本规矩——文件能写在哪、哪些程序能跑、踩过的坑
+- 「浏览器控制」开关的默认值从关改成开（浏览器技能要靠它才有效）；手动关过的不受影响。
 
-另外给模型看的说明里加了一条：临时文件放 `$TMPDIR`。
 
 ## 在这个项目里加工具前，先看三条铁律
 
@@ -29,6 +32,29 @@
 
 细节、对照实验的完整表格和自查办法见 [`docs/02-架构设计.md`](docs/02-架构设计.md) 开头的「三条铁律」。
 那一节还有一条用五个版本换来的教训：**验证必须在智能体真正走的链路上做**（上游会给每条命令套一层「快照」，不是随手起的 `bash -c`）。
+
+## 1.4 做了什么
+
+**在手机上直接编、装安卓 App，不用装 JDK。** 模型在这台手机上就能把一个纯 Java 的安卓工程从源码编成 APK、装上、打开。
+
+- 给模型用的命令：`zc init`（建工程）→ `zc build`（编出 APK）→ `zc install`（安装）；另有 `zc run`、`zc install-status`、`zc key`、`zc doctor`。
+  单步工具 `aapt2`、`javac`（背后是 ECJ）、`d8`、`apksigner` 用法和官方的一样。
+- 做法：借系统自带的 Java 运行时跑 ECJ、d8、apksigner，加原生的 aapt2，全部随安装包分发（约 40 MB；安装包从 92 MB 涨到 126 MB）。
+- 安装要多开一个权限：**设置 → 权限 → 开发 → 安装自己编出来的 App**。不做安卓开发不用开；开了之后每次安装系统仍会弹确认框，由你点「安装」。
+- 范围：纯 Java 8 + XML 资源的 App。Kotlin、Compose、Gradle 工程、AndroidX 这类带资源的第三方库不支持。
+- 2026-12-05：Q25 真机上用户实测从编译到安装全部通过；zcode-q25 模拟器上连模型的真链路也验过。
+
+细节见 [`docs/02-架构设计.md`](docs/02-架构设计.md) 的「在手机上编安卓 App」一节。
+
+## 1.3.7 做了什么
+
+**修好了文件访问护栏的三处毛病**。它们都出自一次真实使用：在手机上让模型做一份 PDF，结果屡屡碰壁。
+
+- **写文件被误拒**：文件内容只要以 `/` 开头（JS 文件第一行的 `//` 注释、CSS 的 `/*` 注释），就被当成越界的路径拒掉。护栏检查文件句柄的方法时，把「要写的内容」当成了「路径」。
+- **命令被误伤**：脚本里的正则 `/url\(...\)/` 被当成要访问 `/url`；习惯性的 `cd /tmp 2>/dev/null || cd ~` 被当成越界（安卓上根本没有 `/tmp`）。现在命令里的 `/xxx` 只有在第一段是真实存在的顶级目录时才算路径，真正的越界照拦。
+- **拦截记录一直没写出来**：护栏把自己拦掉了。现在每次拦截都会记进 `files/logs/file-guard.log`。
+
+另外给模型看的说明里加了一条：临时文件放 `$TMPDIR`。
 
 ## 1.3 做了什么
 
@@ -114,11 +140,15 @@
 source tools/env.sh
 cd android && ./gradlew :app:assembleDebug        # 调试包
 cd android && ./gradlew :app:testDebugUnitTest    # 单元测试（338 个，不需要手机）
+node tools/test-build-tools.cjs                    # 「在手机上编安卓 App」的工具在电脑上能测的部分
 tools/dev-cycle.sh --no-engine                    # 编调试包 → 装到连着的手机 → 启动 → 等引擎就绪
 tools/build-release.sh --no-engine                # 正式签名的包 → dist/tuya-zcode-v1.2.apk
 ```
 
-对设备执行 adb 都经过 `tools/device.sh`，用环境变量 `ZCODE_DEVICE` 选设备：`p26`、`q25`、`emu-p26`、`emu-q25`；不指定时两台真机里只连着哪台就用哪台。细节见 [`docs/03`](docs/03-构建与安装.md)。
+对设备执行 adb 都经过 `tools/device.sh`，用环境变量 `ZCODE_DEVICE` 选设备：`p26`、`q25`、`emu-p26`、`emu-q25`；不指定时两台真机里只连着哪台就用哪台——
+**两台都连着时一定写明是哪台**（`tools/p26.sh`、`tools/q25.sh`，或者直接 `adb -s <序列号>`）。细节见 [`docs/03`](docs/03-构建与安装.md)。
+
+整个文件夹可以拷到别处用（比如并行开工的 `zcode分支/`）：`tools/env.sh` 按它自己的位置取项目根目录。
 
 ## 目录结构
 
@@ -128,7 +158,7 @@ zcode-P26/
 ├── LICENSE                   ← MIT
 ├── docs/                     ← 项目文档
 ├── upstream/ZCode/           ← ZCode 源码（v4.0.0，commit a4b4445）。只读，不改
-├── engine/                   ← 引擎入口、预载脚本、打包脚本
+├── engine/                   ← 引擎入口、预载脚本、打包脚本；build-tools/ 是「在手机上编安卓 App」的命令行，skills/android-build/ 是给模型看的技能说明
 ├── android/                  ← 安卓工程（原生界面 + 引擎前台服务）
 ├── prebuilts/                ← 原生库和 bash 的原始可执行文件
 ├── 素材/                     ← 涂鸦图标和手写体：提示词、生成和处理脚本、字体原件
@@ -145,6 +175,8 @@ zcode-P26/
 | 引擎运行时（Node 24 安卓原生库等）、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物 | Node.js 许可 / Apache-2.0 |
 | bash 5.2.15 | Alpine 的 `bash-static`（经 DSH-Android 的预编译产物带入）；**本项目打了一处二进制补丁**（`tools/patch-bash.py`，见「三条铁律」第 2 条） | GPL-3.0-or-later |
 | 命令行工具 | 安卓系统自带的 toybox（两百来个命令）、系统里的 `awk` / `unzip`，加上自带的 `node` / `rg` / `bash` | 各自的许可证 |
+| aapt2 及其共享库（abseil、protobuf、fmt、libpng、expat、libc++） | Termux 软件源的预编译包（`tools/fetch-build-tools.py` 生成，版本和校验值锁在 `android/prebuilts/build-tools/termux.lock.json`）；**本项目改过它们**：依赖名原地改写，libc++ 改名 `libzcxx.so` | Apache-2.0（aapt2、abseil、libc++）；BSD-3-Clause（protobuf）；MIT（fmt、expat）；libpng 许可 |
+| ECJ（Eclipse 的 Java 编译器）、d8、apksigner、android.jar（「在手机上编安卓 App」用） | Termux 软件源的 `ecj` 包；安卓 SDK 的 build-tools 和 platforms | EPL-2.0（ECJ）；BSD-3-Clause（d8）；Apache-2.0（apksigner）；安卓 SDK 许可（android.jar） |
 | 智能体、服务端；界面照它的桌面版用 Kotlin 重写 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 界面文案、线画的小图标 | ZCode 的中文语言包；图标库 lucide | Apache-2.0；ISC |
 | 涂鸦图标的原图 | 本项目用 LibTV（Seedream 5.5）按文字生成 | 本项目素材 |

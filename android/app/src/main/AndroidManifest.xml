@@ -17,6 +17,18 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <!-- 请求「不受电池优化限制」（权限按 DSH；在设置的「权限」分区里由用户自己开） -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 安装这台手机上自己编出来的安卓 App（「设置 → 权限 → 安装自己编出来的 App」里由用户自己开；
+         不做安卓开发用不到。开了之后每次安装系统仍会弹确认框，由用户点「安装」） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- 装完一个 App 要能打开它：安卓 11 起别的应用默认对我们不可见，查不到它的启动入口。
+         这里声明「要查有哪些带启动图标的应用」，getLaunchIntentForPackage 才查得到自己刚装的那个。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -59,5 +71,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs the local ZCode engine (embedded Node.js) that serves the in-app UI and executes agent tasks" />
         </service>
+
+        <!-- 系统安装会话的回调（装自己编出来的 App）：跑在界面进程，只有本 App 自己发的 PendingIntent 能触发。 -->
+        <receiver
+            android:name=".build.InstallResultReceiver"
+            android:exported="false" />
     </application>
 </manifest>

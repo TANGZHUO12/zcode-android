@@ -60,9 +60,11 @@ function createGuard(options) {
   if (currentScope === 'downloads') rwRoots.push(downloads)
   if (currentScope === 'storage') rwRoots.push(canonical('/storage/emulated/0'))
   // App 目录里只许读的部分：引擎自己的代码和预载脚本（改了它们下次启动就没有护栏了）、自带的 bash 和 rg、
-  // 服务端写的运行状态、界面进程的偏好和数据库。
+  // 服务端写的运行状态、界面进程的偏好和数据库；在手机上编安卓 App 的工具包（改了 jar 就能冒充工具）和签名密钥
+  // （私钥不能让模型复制走；apksigner 自己读它签名不受影响）。
   const protectedRoots = [path.join(appDir, 'files', 'engine'), path.join(appDir, 'files', 'bin'), path.join(appDir, 'files', 'run'),
-    path.join(appDir, 'shared_prefs'), path.join(appDir, 'databases'), path.join(appDir, 'lib'), path.join(appDir, 'files', 'logs')]
+    path.join(appDir, 'shared_prefs'), path.join(appDir, 'databases'), path.join(appDir, 'lib'), path.join(appDir, 'files', 'logs'),
+    path.join(appDir, 'files', 'build-tools'), path.join(appDir, 'files', 'signing')]
 
   /** 这条真实路径是不是一个存在的目录。 */
   function isDirectory(candidate) {

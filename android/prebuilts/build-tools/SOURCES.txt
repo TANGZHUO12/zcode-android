@@ -1,0 +1,19 @@
+在手机上编安卓 App 的工具包里都有什么、从哪来（由 tools/fetch-build-tools.py 生成）：
+
+ecj.jar          Termux 的 ecj 包 1:4.12-5 里已经转成 dex 的 Eclipse 编译器（EPL-2.0）
+lambda-stub.jar   本项目自己写的占位类（tools/build-tools-src/LambdaMetafactory.java），只有签名
+d8.jar           安卓 SDK build-tools 36.0.0 里的 d8.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）
+apksigner.jar    安卓 SDK build-tools 36.0.0 里的 apksigner.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）
+android.jar       安卓 SDK platforms/android-35 的 android.jar（安卓 SDK 许可）
+
+Termux 软件源的包（版本和校验值见 termux.lock.json）：
+  aapt2 16.0.0.4-4
+  abseil-cpp 20260817.0
+  ecj 1:4.12-5
+  fmt 1:12.2.1
+  libc++ 30
+  libexpat 2.11.0
+  libpng 1.6.59
+  libprotobuf 2:36.2-1
+  libzopfli 1.0.3-5
+  zlib 1.4

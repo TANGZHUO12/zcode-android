@@ -12,6 +12,7 @@ import com.tangzhuo.zcode.engine.BrowserBridgeClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -34,6 +35,11 @@ class BrowserSession(
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
     /** 浏览器能看的本地文件范围（见 [browserLocalAccess]）。 */
     private val localAccess: () -> Pair<List<String>, Boolean>,
+    /**
+     * 这条桥顺带转的另一类命令：`install_apk`（引擎里的 `zc install` 请求安装自己编出来的 App）。
+     * 只有界面进程能开系统的安装会话，所以借这条现成的桥。没给就不支持，回了 installation_unsupported。
+     */
+    private val installApk: (suspend (JsonObject) -> JsonObject)? = null,
 ) {
     /** 别的地方要在浏览器面板里打开的地址；面板看到它就加载，然后清掉。 */
     var pendingUrl by mutableStateOf<String?>(null)
@@ -96,6 +102,11 @@ class BrowserSession(
     private suspend fun execute(command: JsonObject): JsonObject {
         val args = command.sub("args") ?: jsonObj()
         val tool = command.str("tool")
+        // 安装请求和网页无关，不用等 WebView：交给外面给的处理器（AppModel 里接的是 ApkInstaller）。
+        if (tool == INSTALL_TOOL) {
+            val install = installApk ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "this build cannot install apps")
+            return withContext(Dispatchers.IO) { install(args) }
+        }
         val controller = if (tool == BrowserTools.OPEN) {
             // 打开新页面：面板没开就展开，等面板把 WebView 放上来（界面在后台时放不上来，按「够不到」回报）。
             reveal()
@@ -118,5 +129,8 @@ class BrowserSession(
     private companion object {
         /** 等面板把 WebView 放上来的最长时间。 */
         const val SHOW_TIMEOUT_MS = 15_000L
+
+        /** 引擎那边 `zc install` 发来的命令名（engine/build-tools/cli.mjs）。 */
+        const val INSTALL_TOOL = "install_apk"
     }
 }
