@@ -15,6 +15,8 @@
 //   ZCODE_P26_FILE_SCOPE       downloads（默认，也是没写时的取值）或 storage。storage 不装护栏。
 //   ZCODE_P26_APP_DIR          App 自己的目录（/data/user/0/<包名>）；没写就从 HOME 往上三层推。
 //   ZCODE_P26_FILE_GUARD_DRY   设成 1 时只导出判定函数、不包装任何东西（给 tools/test-file-guard.cjs 用）。
+//   ZCODE_P26_FILE_GUARD_ROOTS  只给测试用：逗号分隔的顶级目录名，命令文本里以这些名字开头的 /xxx 一律当成真实路径去判
+//                               （开发机上没有 /sdcard、/data 这些目录，不列出来的话相应的用例测不到）。
 
 const guardEnv = process.env
 const scope = guardEnv.ZCODE_P26_FILE_SCOPE || 'downloads'
@@ -143,6 +145,31 @@ function createGuard(options) {
     }
   }
 
+  /**
+   * 命令文本里写着的 /xxx，第一段是不是这台机器上真实存在的顶级目录（文件也行）。
+   *
+   * 只用来判断命令文本里的「绝对路径」到底是不是路径。脚本里的正则（/url\(...\)/）、除法、注释，长得和绝对路径一模一样，
+   * 但它们的第一段在根目录下并不存在；而真要碰范围外的位置，路径的第一段一定真实存在——安卓的根目录是只读的，
+   * 模型造不出新的顶级目录。所以第一段不存在的写法不当成路径，不会漏掉真正的越界。
+   * （2026-12-05 用户在 P26 上做 PDF 时撞到：一段下载字体的 node -e 脚本里有正则 /url\(/，被当成要碰 /url，连拒了十几次；
+   * 还有习惯性的 `cd /tmp 2>/dev/null || cd ~`——安卓上没有 /tmp，命令自己会退回。）
+   *
+   * [knownRoots] 是测试用的：开发机上没有安卓那些顶级目录，把列出的名字当成存在。真实的判定以文件系统为准。
+   */
+  const knownRoots = new Set(config.knownRoots || [])
+  const rootEntries = new Map()
+  function underRealRoot(candidate) {
+    const name = candidate.slice(1).split('/')[0]
+    if (name === '') return true // 光一个 "/"：照旧当成路径去判
+    if (rootEntries.has(name)) return rootEntries.get(name)
+    let exists = knownRoots.has(name)
+    if (!exists) {
+      try { real.lstatSync('/' + name); exists = true } catch { exists = false }
+    }
+    rootEntries.set(name, exists)
+    return exists
+  }
+
   const scopeText = currentScope === 'downloads' ? 'the workspace and the Download folder' : 'everywhere'
 
   /** 每拦一次调一下（安装时接的是往 App 目录里写记录）；只做判定时不传。 */
@@ -215,6 +242,8 @@ function createGuard(options) {
       if (expanded.startsWith('/') || expanded.startsWith('~/') || expanded === '~') candidate = path.resolve(expanded)
       else if (expanded.startsWith('./') || expanded.startsWith('../') || expanded === '.' || expanded === '..') candidate = path.resolve(current, expanded)
       if (candidate === null) return null
+      // 以 / 开头的写法：第一段不是这台机器上真实存在的顶级目录，就不是路径（正则、除法、注释……），见 underRealRoot。
+      if (expanded.startsWith('/') && !underRealRoot(candidate)) return null
       if (kind === 'protected') return isProtected(realPath(candidate)) ? candidate : null
       return classify(realPath(candidate)) === 'none' ? candidate : null
     }
@@ -319,12 +348,25 @@ function install() {
   // 拒绝记录：files/logs/file-guard.log，每拦一次追加一行（超过 1 MB 从头写）。这里存下的是还没包装过的实现。
   const appDir = guardEnv.ZCODE_P26_APP_DIR || ''
   const guardLog = appDir ? path.join(appDir, 'files', 'logs', 'file-guard.log') : null
-  const appendLog = fs.appendFileSync
+  // 写记录只用最底层的 openSync / writeSync / closeSync（这里存下的都是包装之前的），自己拼追加写。
+  // 不能用 appendFileSync / writeFileSync：它们内部会去调 fs.openSync——那是包装过的，而记录文件在受保护的 files/logs 里，
+  // 于是护栏把自己拦掉、错误被吞掉：2026-12-05 在 P26 上查明，拦了几十次，记录文件却根本不存在。
+  const rawOpenSync = fs.openSync
+  const rawWriteSync = fs.writeSync
+  const rawCloseSync = fs.closeSync
+  const rawMkdirSync = fs.mkdirSync
+  const appendLog = (file, text) => {
+    const fd = rawOpenSync(file, 'a', 0o600)
+    try { rawWriteSync(fd, text) } finally { rawCloseSync(fd) }
+  }
   const sizeOfLog = fs.statSync
-  const resetLog = fs.writeFileSync
+  const resetLog = file => { rawCloseSync(rawOpenSync(file, 'w', 0o600)) }
+  if (guardLog) { try { rawMkdirSync(path.dirname(guardLog), { recursive: true }) } catch { /* 已经有啦 */ } }
   const rules = createGuard({
     scope,
     appDir,
+    // 只给测试用：开发机上没有安卓那些顶级目录，列出要当成「真实存在」的名字（ZCODE_P26_FILE_GUARD_ROOTS，逗号分隔）。
+    knownRoots: String(guardEnv.ZCODE_P26_FILE_GUARD_ROOTS || '').split(',').map(name => name.trim()).filter(Boolean),
     onDenied: guardLog
       ? entry => {
           try {
@@ -389,22 +431,11 @@ function install() {
   }
   if (nativeRealpathSync) fs.realpathSync.native = wrapSync(nativeRealpathSync, 'realpathSync', TABLE.realpath)
   if (nativeRealpath) fs.realpath.native = wrapSync(nativeRealpath, 'realpath', TABLE.realpath)
-  // fs.promises.open 拿到的句柄：它身上带路径参数的方法也要检查（open 本身上面已经按表包过了）。
-  const realOpen = fs.promises.open
-  const writing = new Set(['writeFile', 'appendFile', 'truncate', 'chmod', 'chown', 'utimes'])
-  const handleMethods = ['readFile', 'writeFile', 'appendFile', 'truncate', 'chmod', 'chown', 'utimes', 'stat', 'readlink', 'readdir', 'opendir']
-  fs.promises.open = async function (...args) {
-    const handle = await realOpen.apply(this, args)
-    for (const method of handleMethods) {
-      const original = handle[method]
-      if (typeof original !== 'function') continue
-      handle[method] = async function (...rest) {
-        if (typeof rest[0] === 'string' || Buffer.isBuffer(rest[0]) || rest[0] instanceof URL) rules.check(rest[0], writing.has(method) ? WRITE : READ, method, cwd())
-        return original.apply(this, rest)
-      }
-    }
-    return handle
-  }
+  // fs.promises.open 拿到的句柄**不用再包**。句柄上的方法（readFile、writeFile、appendFile、stat…）一个都不接收路径，
+  // 路径在 open 的时候已经按表检查过了。
+  // 这里原来给每个方法都检查「第一个参数」：writeFile / appendFile 的第一个参数是要写的内容，于是内容被当成了路径——
+  // 只要文件以 / 开头（JS 文件第一行的 // 注释、CSS 的 /* 注释），就被当成越界的绝对路径拒掉。
+  // 2026-12-05 用户在 P26 上做 PDF 时撞到：9 次 Write 失败，报错里的「路径」是文件正文。
   syncBuiltinESMExports()
 
   // ── Bash 命令：启动 shell 之前检查命令文本 ────────────────────────────────

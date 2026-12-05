@@ -33,7 +33,11 @@ fs.symlinkSync(outside, path.join(workspace, 'link'))
 
 process.env.ZCODE_P26_FILE_GUARD_DRY = '1'
 const { create } = require(guardPath)
-const rules = create({ scope: 'downloads', appDir, env: { HOME: home, TMPDIR: path.join(root, 'tmp') } })
+// 安卓根目录下真实存在的顶级目录。开发机上没有 /sdcard、/data 这些，而命令文本里的 /xxx 只有在第一段真实存在时才算路径，
+// 所以规则测试要把这些名字告诉护栏。 deliberately 不列 tmp：安卓上没有 /tmp。
+const ANDROID_ROOTS = ['sdcard', 'storage', 'data', 'system', 'proc', 'dev', 'apex', 'vendor', 'odm', 'oem', 'product', 'mnt']
+const make = options => create({ scope: 'downloads', appDir, env: { HOME: home, TMPDIR: path.join(root, 'tmp') }, knownRoots: ANDROID_ROOTS, ...options })
+const rules = make()
 const downloads = '/storage/emulated/0/Download'
 let passed = 0
 
@@ -117,6 +121,24 @@ test('命令文本：范围外的路径一律拒绝', () => {
   }
 })
 
+test('命令文本：长得像路径但不是路径的写法放行（2026-12-05 P26 做 PDF 时撞到）', () => {
+  // 脚本里的正则、除法：第一段在根目录下不存在，不是路径。
+  for (const command of [
+    "node -e 'const m = css.match(/url\\(([^)]+)\\)/g); console.log(m)'",
+    "echo '/url\\(x\\)' | wc -l",
+    'cd /no-such-root 2>/dev/null || cd ~; echo ran',   // 安卓上没有 /tmp，习惯性的 cd /tmp …|| cd ~ 属于这一类
+    'X=/not-a-real-root; echo $X',
+    'awk \'{print $1/$2}\' a.txt',
+  ]) {
+    assert.equal(inWorkspace(command), null, command)
+  }
+  // 但只要第一段是真实存在的顶级目录，照旧要判：这就是真正的越界，不能被上面这条放过去。
+  assert.equal(inWorkspace('ls /data/local/tmp'), '/data/local/tmp')
+  assert.equal(inWorkspace('node -e \'require("fs").readFileSync("/sdcard/DCIM/a.jpg")\''), '/sdcard/DCIM/a.jpg')
+  // 把一个名字列成「真实存在」，它就会被当成路径去判——说明这张名单确实在起作用。
+  assert.equal(make({ knownRoots: [...ANDROID_ROOTS, 'url'] }).offendingPath('echo /url\\(x\\)', workspace, {}), '/url')
+})
+
 test('命令文本：受保护的目录连提都不许提', () => {
   const engineFile = path.join(engineDir, 'main.mjs')
   assert.equal(inWorkspace(`cat ${engineFile}`), engineFile)
@@ -125,7 +147,7 @@ test('命令文本：受保护的目录连提都不许提', () => {
 })
 
 test('整个存储那一档不拦共享存储', () => {
-  const wide = create({ scope: 'storage', appDir, env: { HOME: home } })
+  const wide = make({ scope: 'storage' })
   assert.equal(wide.classify(wide.realPath('/storage/emulated/0/DCIM/a.jpg')), 'rw')
   assert.equal(wide.offendingPath('ls /sdcard/DCIM', workspace, {}), null)
   assert.equal(wide.offendingPath('ls /etc', workspace, {}), '/etc')
@@ -133,13 +155,20 @@ test('整个存储那一档不拦共享存储', () => {
 
 // ── 2. 真的装上护栏的子进程 ─────────────────────────────────────────────────
 // 子进程里的检查：一律用断言，任何一条不对都会让进程以非零退出。
+// 写文件工具的写法要用到的几种内容；命令文本里长得像路径、但不是路径的写法和它们应有的输出。
+const contents = ['// 以注释开头\nconsole.log(1)\n', '/* 块注释开头 */\nbody{}\n', '/data/local/tmp 只是正文里的一段话\n', '~/.bashrc 也是正文\n']
+const appended = '// 追加的一行\n'
+const allowedCommands = [
+  ["node -e 'console.log(\"a url(b) c\".match(/url\\(([^)]+)\\)/g)[0])'", 'url(b)'],
+  ['cd /no-such-root 2>/dev/null || cd ~; echo ran', 'ran'],
+]
 const childScript = `
 'use strict'
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const assert = require('node:assert/strict')
-const [workspace, appDir, outside] = ${JSON.stringify([workspace, appDir, outside])}
+const [workspace, appDir, outside, contents, appended, allowedCommands] = ${JSON.stringify([workspace, appDir, outside, contents, appended, allowedCommands])}
 const denied = fn => assert.throws(fn, error => error.code === 'EACCES' && /file access scope/.test(error.message))
 const deniedAsync = fn => assert.rejects(fn, error => error.code === 'EACCES' && /file access scope/.test(error.message))
 process.chdir(workspace)
@@ -209,9 +238,23 @@ process.chdir(workspace)
   denied(() => fs.createReadStream('/etc/hosts'))
   denied(() => fs.opendirSync('/etc'))
   await assert.rejects(fs.promises.open('/etc/hosts', 'r'), error => error.code === 'EACCES')
+  // 句柄的方法不接收路径：传个路径字符串进去是参数错误（Node 自己报 TypeError），和护栏无关。
   const opened = await fs.promises.open('a.txt', 'r')
-  await assert.rejects(opened.readFile('/etc/hosts'), error => error.code === 'EACCES')
+  await assert.rejects(opened.readFile('/etc/hosts'), error => error.code !== 'EACCES' && !/file access scope/.test(error.message))
   await opened.close()
+  // 写文件工具的写法：打开句柄再写内容。内容以 / 开头（JS 的 // 注释、CSS 的 /* 注释、看起来像路径的文字）绝不能被当成路径拒掉。
+  // 2026-12-05 用户在 P26 上做 PDF 时撞到：9 次 Write 失败，报错里的「路径」是文件正文。
+  for (const content of contents) {
+    const writer = await fs.promises.open('content-test.txt', 'w')
+    await writer.writeFile(content)
+    await writer.close()
+    assert.equal(fs.readFileSync('content-test.txt', 'utf8'), content)
+    const appender = await fs.promises.open('content-test.txt', 'a')
+    await appender.appendFile(appended)
+    await appender.close()
+    assert.equal(fs.readFileSync('content-test.txt', 'utf8'), content + appended)
+    fs.rmSync('content-test.txt')
+  }
   // shell：工作区里的命令照常跑。
   const fine = spawnSync('bash', ['-c', 'echo ok'], { encoding: 'utf8' })
   assert.equal(fine.status, 0, fine.stderr)
@@ -229,6 +272,12 @@ process.chdir(workspace)
   }
   const allowed = spawnSync('bash', ['-c', 'echo hi > in.txt; cat in.txt'], { encoding: 'utf8' })
   assert.equal(allowed.stdout.trim(), 'hi', allowed.stderr)
+  // 长得像路径但不是路径：脚本里的正则、安卓上不存在的 /tmp（开发机上用同样不存在的目录名代替）。必须原样执行。
+  for (const [command, expected] of allowedCommands) {
+    const result = spawnSync('bash', ['-c', command], { encoding: 'utf8' })
+    assert.equal(result.status, 0, command + ' → ' + result.stderr)
+    assert.equal(result.stdout.trim(), expected, command + ' → ' + JSON.stringify(result.stdout))
+  }
   // 异步的 spawn 也一样。
   const pending = require('node:child_process').spawn('bash', ['-c', 'ls /sdcard'], { cwd: workspace })
   const err = await new Promise(resolve => {
@@ -248,15 +297,20 @@ process.chdir(workspace)
 
 const child = spawnSync(process.execPath, ['--require', guardPath, '-e', childScript], {
   encoding: 'utf8',
-  env: { ...process.env, ZCODE_P26_FILE_GUARD_DRY: '', ZCODE_P26_FILE_SCOPE: 'downloads', ZCODE_P26_APP_DIR: appDir, HOME: home, TMPDIR: path.join(root, 'tmp') },
+  env: { ...process.env, ZCODE_P26_FILE_GUARD_DRY: '', ZCODE_P26_FILE_SCOPE: 'downloads', ZCODE_P26_FILE_GUARD_ROOTS: 'sdcard,storage,data', ZCODE_P26_APP_DIR: appDir, HOME: home, TMPDIR: path.join(root, 'tmp') },
 })
-fs.rmSync(root, { recursive: true, force: true })
 if (child.error) throw child.error
 if (child.status !== 0) {
   console.log(child.stdout)
   console.log(child.stderr)
   process.exit(1)
 }
+// 拦截日志必须真的写出来：子进程里拦了那么多次，一条都不能少。2026-12-05 在 P26 上查明它一直没写——护栏把自己拦掉了。
+const guardLogText = fs.readFileSync(path.join(appDir, 'files', 'logs', 'file-guard.log'), 'utf8')
+assert.match(guardLogText, /shell command touching \/sdcard\/DCIM/)
+assert.match(guardLogText, /\bfs open '\/etc\/hosts'/)   // 记的是去掉 Sync 后缀的调用名
+assert.ok(guardLogText.split('\n').filter(line => /^\d{4}-\d{2}-\d{2}T/.test(line)).length >= 10, '拦截记录少于 10 行：' + guardLogText)
+fs.rmSync(root, { recursive: true, force: true })
 passed++
 assert.match(child.stderr, /file-guard: installed \(scope downloads/)
 assert.match(child.stderr, /file-guard: refused a shell command touching \/sdcard\/DCIM/)
