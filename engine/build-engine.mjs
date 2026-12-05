@@ -19,7 +19,8 @@
 //   diag.mjs           沙箱自检（只在诊断包里跑：files/diag.flag 存在时）
 //   build-tools.mjs    「在这台手机上编安卓 App」的启动准备：shell 函数、技能说明、签名密钥
 //   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
-//   skills/android-build/SKILL.md   给模型看的技能说明（「在手机上编安卓 App」怎么用、什么做不了）
+//   builtin-skills.mjs             内置技能的安装：把 skills/ 下的每一份装到用户的技能目录
+//   skills/<名字>/SKILL.md         内置技能的正文：android-build、android-cli、zcode-browser、涂鸦zcode使用引导
 //
 // 另外还产出一份工具包 build-tools.zip（+ build-tools.sha256），同样作为 assets 打进 APK，App 启动时解压到
 // files/build-tools/<版本>/：ECJ、d8、apksigner（已转成 dex 的 jar）、android.jar、LambdaMetafactory 占位 jar。
@@ -177,10 +178,10 @@ async function main() {
   await cp(join(engineDir, "browser-bridge.mjs"), join(stageDir, "browser-bridge.mjs"));
   await cp(join(engineDir, "browser-mcp.mjs"), join(stageDir, "browser-mcp.mjs"));
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
-  await cp(join(engineDir, "device-tools.mjs"), join(stageDir, "device-tools.mjs"));
+  await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
   await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });
-  // 给模型看的 android-build 技能：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
+  // 内置技能（android-build、android-cli、zcode-browser、涂鸦zcode使用引导）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));

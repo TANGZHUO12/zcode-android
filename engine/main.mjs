@@ -148,6 +148,16 @@ async function main() {
     log,
   });
 
+  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。
+  // 现在有四份：android-build、android-cli、zcode-browser、涂鸦zcode使用引导（见 builtin-skills.mjs）。
+  // 要在服务端启动之前做——智能体一开始会话就读技能目录。
+  try {
+    const { installBuiltinSkills } = await import("./builtin-skills.mjs");
+    const installed = installBuiltinSkills({ home, engineDir, log: () => {} });
+    log(`builtin skills: ${installed.map(skill => `${skill.name}${skill.changed ? " (installed)" : ""}`).join(", ")}`);
+  } catch (error) {
+    log("builtin skills failed:", error && error.stack ? error.stack : error);
+  }
   // 在这台手机上编安卓 App 的准备：shell 函数、给模型的技能、签名密钥（见 build-tools.mjs）。
   // 要在服务端启动之前做——智能体第一次执行命令时就要能拿到这些函数，而生成密钥只能在还没有文件护栏的这个进程里做。
   try {
@@ -188,13 +198,6 @@ async function main() {
     browserBridge: { port: browserBridge.port, token: browserBridge.token },
   });
   log(`ready: http://${HOST}:${port}`);
-  // 告诉智能体这台机器上有哪些命令行工具（写成一份技能，见 device-tools.mjs）。
-  try {
-    const { writeDeviceToolsSkill } = await import("./device-tools.mjs");
-    writeDeviceToolsSkill(home);
-  } catch (error) {
-    log("device tools skill failed:", error && error.stack ? error.stack : error);
-  }
   // 诊断包的自检（files/diag.flag 存在时）：在 App 自己的进程里试一遍自带命令，结果写 files/logs/diag.log。
   try {
     const { runDiagnostics } = await import("./diag.mjs");

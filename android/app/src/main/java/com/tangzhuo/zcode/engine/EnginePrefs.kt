@@ -51,8 +51,12 @@ object EnginePrefs {
      */
     fun fileAccessScope(context: Context): FileAccessScope = FileAccessScope.fromKey(prefs(context).getString(KEY_FILE_SCOPE, null))
 
-    /** 「设置 → 浏览器控制 → 开启内置浏览器控制」（`docs/01` 第 41、42 条）。引擎启动时读它决定要不要把浏览器工具登记成启用；默认关。 */
-    fun browserControlEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_BROWSER_CONTROL, false)
+    /**
+     * 「设置 → 浏览器控制 → 开启内置浏览器控制」（`docs/01` 第 41、42 条）。引擎启动时读它决定要不要把浏览器工具登记成启用。
+     * 默认开（1.4.1 起，之前默认关）：内置的 zcode-browser 技能要靠这些工具才有效，用户要的是「内置技能默认都能用」。
+     * 没碰过这个开关的用户升级后自动打开；手动关过的，偏好里存着 false，不受影响。
+     */
+    fun browserControlEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_BROWSER_CONTROL, true)
 
     fun setBrowserControlEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_BROWSER_CONTROL, value).commit()

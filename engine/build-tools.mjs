@@ -12,8 +12,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { certificateFingerprint, ensureSigningKey } from "./build-tools/signing-key.mjs";
+import { installBuiltinSkills } from "./builtin-skills.mjs";
 
-/** 给模型看的技能说明（engine/skills/android-build/SKILL.md），引擎启动时装到用户的技能目录。 */
 const SKILL_FILE = join(import.meta.dirname, "skills", "android-build", "SKILL.md");
 
 /** 写进 ~/.zcode/build-tools.sh 的函数。名字不能以下划线开头：上游导出快照时会滤掉那种名字。 */
@@ -70,16 +70,11 @@ export function installShellFunctions(home) {
 
 /**
  * 把技能装到用户的技能目录（~/.zcode/skills/android-build/SKILL.md）。正文是项目里的正式文件
- * engine/skills/android-build/SKILL.md，随引擎包一起走；要改给模型看的说明就改那个文件。
- * 装着的和文件不一样才重写（免得每次启动都动它）。
+ * engine/skills/android-build/SKILL.md，随引擎包一起走；要改给模型看的说明就改那个文件。装法见 builtin-skills.mjs
+ * （main.mjs 启动时本来就会把所有内置技能都装一遍，这里再装一次是为了单独调用这个模块时也带上技能）。
  */
 function installSkill(home) {
-  const wanted = readFileSync(SKILL_FILE, "utf8");
-  const file = join(home, ".zcode", "skills", "android-build", "SKILL.md");
-  if (existsSync(file) && readFileSync(file, "utf8") === wanted) return file;
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, wanted);
-  return file;
+  return installBuiltinSkills({ home, names: ["android-build"] })[0].file;
 }
 
 /**
