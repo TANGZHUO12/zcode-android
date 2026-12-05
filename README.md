@@ -4,26 +4,33 @@
 > 在手机上**本地运行 ZCode**：ZCode 自己的服务端和智能体跑在 App 自己的进程里（Node 24），界面是**原生的安卓程序**（Kotlin / Jetpack Compose）。
 > 不 root，不用 Termux / proot，不拿 WebView 承载界面，模型直连各厂商 API。
 
-- 版本：**1.3**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
-- 状态：**1.3 已完成**。P26 真机上实测通过（1.3 修好了「自带命令全部失效」）；Q25 上等用户上机确认。
+- 版本：**1.3.6**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
+- 状态：**1.3.6 已完成**。P26 真机上实测通过（1.3.6 修好了「模型跑裸命令时整条命令静默中断」）；Q25 上等用户上机确认。
 
 ## 在这个项目里加工具前，先看三条铁律
 
 在这台手机上跑外部程序有三条实测出来的规矩，违反其中任何一条，表现都是「命令没有输出、会话突然结束」：
 
-1. **不能执行 App 数据目录里的程序**（会被系统杀掉）。要执行的程序必须以 `lib*.so` 打进 APK（落在 `nativeLibraryDir`），再在 `files/bin` 里建链接。只被读取的内容（jar、脚本、数据）放数据目录没问题。
-2. **系统 `/system/bin` 的程序可以执行，但只能走绝对路径**——这台手机的系统过滤会杀掉「在 PATH 里查找命令」这个操作，裸命令直接死。所以启动时用 `BASH_ENV` + `hash -p` 把命令路径预先登记（`EngineInstaller.writeBashEnv`）。
+1. **不能执行 App 数据目录里的程序**（`Permission denied`，退出码 126）。要执行的程序必须以 `lib*.so` 打进 APK（落在 `nativeLibraryDir`），再在 `files/bin` 里建链接。只被读取的内容（jar、脚本、数据）放数据目录没问题。
+2. **自带的 bash 必须是打过补丁的**（`tools/patch-bash.py`，出包时会自动核对）。它是 Alpine 的 bash-static（musl 静态链接），
+   判断「文件能不能执行」时会调 `faccessat2`，安卓对 App 的系统调用过滤直接把 bash 杀掉——这就是「裸命令静默中断」的真正原因。
+   换 bash、或者新增任何 musl 静态链接的程序，都要先在 App 自己的进程里按 `docs/02` 的对照实验测一遍。
 3. **不要再引入 BusyBox**：它在这个环境下跑不起来，还会连累整条命令会话。
 
-细节、实测记录和自查办法见 [`docs/02-架构设计.md`](docs/02-架构设计.md) 开头的「三条铁律」。
+细节、对照实验的完整表格和自查办法见 [`docs/02-架构设计.md`](docs/02-架构设计.md) 开头的「三条铁律」。
+那一节还有一条用五个版本换来的教训：**验证必须在智能体真正走的链路上做**（上游会给每条命令套一层「快照」，不是随手起的 `bash -c`）。
 
 ## 1.3 做了什么
 
-**修好了「App 自带的命令行工具全部失效」**——模型在手机上跑 `ls`、`awk`、`head` 这些命令时没有任何输出。
-根因有两个，都写在 `docs/02` 开头的「三条铁律」里：BusyBox 在这台手机的系统过滤下跑不起来，而且它会连累整条命令会话；
-另外这台手机的系统过滤连「在 PATH 里查找命令」都拦，必须走绝对路径（所以启动时用 `BASH_ENV` + `hash -p` 预设好）。
-现在裸命令都能用：`ls`、`cat`、`head`、`grep`、`sed`、`awk`、`find`、`cp`、`mv`、`rm`、`mkdir`、`tar`、`gzip`、`unzip`、`sh`、`node`、`rg`、`bash`…
-没有的仍然是 `git`、`python3`、`curl`、`zip`、`wget`、`java`。
+**修好了「模型跑裸命令时整条命令静默中断、只能写绝对路径」。**
+
+- 1.3 移除了跑不起来的 BusyBox，改用系统自带的 toybox（两百来个命令，外加 `awk`、`unzip`）。
+- 1.3.1–1.3.5 一直在给 bash「预先登记命令路径」，方向错了：真正的原因是自带的 bash 自己会被系统杀掉（铁律 2），
+  而且登记会被上游的快照冲掉。这五个版本都没有解决问题。
+- 1.3.6 给 bash 打了一处补丁（只改一条指令的 4 个字节），把那一套登记全部拆掉。
+
+现在裸命令直接写名字就行：`ls`、`cat`、`head`、`grep`、`sed`、`awk`、`find`、`cp`、`mv`、`rm`、`mkdir`、`tar`、`gzip`、`unzip`、`sh`、`node`、`rg`、`bash`…，
+`[[ -x 文件 ]]`、`[ -r 文件 ]`、`type`、`command -v` 也都正常。没有的仍然是 `git`、`python3`、`curl`、`zip`、`wget`、`java`。
 
 ## 1.2 做了什么
 
@@ -125,7 +132,8 @@ zcode-P26/
 
 | 部分 | 来源 | 许可证 |
 |---|---|---|
-| 引擎运行时（Node 24 安卓原生库等）、bash、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物 | Node.js 许可 / Apache-2.0 |
+| 引擎运行时（Node 24 安卓原生库等）、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物 | Node.js 许可 / Apache-2.0 |
+| bash 5.2.15 | Alpine 的 `bash-static`（经 DSH-Android 的预编译产物带入）；**本项目打了一处二进制补丁**（`tools/patch-bash.py`，见「三条铁律」第 2 条） | GPL-3.0-or-later |
 | 命令行工具 | 安卓系统自带的 toybox（两百来个命令）、系统里的 `awk` / `unzip`，加上自带的 `node` / `rg` / `bash` | 各自的许可证 |
 | 智能体、服务端；界面照它的桌面版用 Kotlin 重写 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 界面文案、线画的小图标 | ZCode 的中文语言包；图标库 lucide | Apache-2.0；ISC |

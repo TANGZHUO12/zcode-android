@@ -18,7 +18,6 @@ object EngineInstaller {
         context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
 
     fun install(context: Context): File {
-        contextRef = context
         val version = version(context)
         val root = EnginePaths.engineRoot(context)
         val dir = File(root, version)
@@ -84,117 +83,48 @@ object EngineInstaller {
             Os.symlink(target.path, link.path)
         }
         Log.i(TAG, "tools linked (removed $removed stale links)")
-        writeBashEnv(context)
+        cleanShellWorkarounds(context)
     }
 
     /**
-     * 生成一份 bash 启动文件（files/bin/bash-env.sh）：把系统命令的路径**预先登记**给 bash，让它不用去 PATH 里找。
+     * 清掉 1.3–1.3.5 留下的「命令路径预先登记」：`BASH_ENV` 指的 `~/.zcode/shell-env.sh`、`~/.bash_profile` 里带标记的那一段、
+     * 两个「已加载」标记文件，以及最早的 `files/bin/bash-env.sh`。
      *
-     * 为什么必须这样（2026-12-05 在 P26 上查明）：这台手机的系统调用过滤会拦掉 bash「在 PATH 里查找命令」时用的那个系统调用，
-     * 一查就 SIGSYS，而且进程直接死、连已经打印的输出都丢（模型看到的就是「所有命令都没有输出」）。
-     * 而用**绝对路径**执行同一个程序是正常的：`/system/bin/head` 能跑，裸的 `head` 就死。
-     * `hash -p <路径> <名字>` 让 bash 记住路径、不再查找，之后裸命令就等于走绝对路径 —— 实测 head、ls、cat、awk、sed、find、tar、node 全部恢复正常。
-     * 这份文件由 BASH_ENV 指给每条 bash 命令（见 EngineEnv）。里面的命令清单每次启动按系统实际有的重新生成。
+     * 那一套是为了绕开「bash 按 PATH 找命令时整个进程被杀」加的。当时把原因记成了「系统的调用过滤拦掉了 PATH 查找」，
+     * 其实是自带的 bash（musl 静态库）会调 439 号 `faccessat2`——1.3.6 起直接在 bash 里修掉了（见 `tools/patch-bash.py`），
+     * 不需要任何登记。留着它们只会误导：尤其 `.bash_profile` 那一段——智能体的命令根本不在登录 shell 里跑
+     * （上游先生成一份「快照」，每条命令是 `bash -c "source 快照; …"`，快照末尾的 `export PATH` 还会把登记冲掉）。
+     *
+     * 每次启动都跑一遍：只是读一个很小的文件，而且要照顾「从旧版本直接升上来」的用户。
      */
-    private fun writeBashEnv(context: Context) {
-        val bin = EnginePaths.binDir(context)
-        val lines = mutableListOf(
-            "# 由 EngineInstaller 生成：预先登记命令路径，绕开系统过滤拦掉的 PATH 查找。不要手改。",
-            // 被加载就留下一个标记文件：排查“到底哪一层没生效”时看它（在 HOME/.zcode 下，界面上能读）。
-            ": > \"${'$'}HOME/.zcode/shell-env.loaded\" 2>/dev/null",
-            "PATH=\"${bin.path}:/system/bin:/system/xbin\"",
-            "export PATH",
-        )
-        // toybox 的命令清单**内置在代码里**，不在运行时去问 /system/bin/toybox。
-        // 原因（2026-12-05 在 P26 上查明）：App 自己的进程里用 ProcessBuilder 起 /system/bin 的程序并不可靠，
-        // 拿回来的列表是空的，于是只有下面手写的那一小串被登记，ls/cat/head 全都不在，裸命令照样被杀。
-        // 这份清单是从设备上 /system/bin/toybox 的输出去重排好的（201 个）。
-        val applets = listOf(
-            "acpi", "base64", "basename", "blkdiscard", "blkid", "blockdev", "brctl", "cal",
-            "cat", "chattr", "chcon", "chgrp", "chmod", "chown", "chroot", "chrt",
-            "cksum", "clear", "cmp", "comm", "cp", "cpio", "cut", "date",
-            "dd", "devmem", "df", "diff", "dirname", "dmesg", "dos2unix", "du",
-            "echo", "egrep", "env", "expand", "expr", "fallocate", "false", "fgrep",
-            "file", "find", "flock", "fmt", "free", "freeramdisk", "fsfreeze", "fsync",
-            "getconf", "getenforce", "getfattr", "getopt", "grep", "groups", "gunzip", "gzip",
-            "head", "help", "hostname", "hwclock", "i2cdetect", "i2cdump", "i2cget", "i2cset",
-            "iconv", "id", "ifconfig", "inotifyd", "insmod", "install", "ionice", "iorenice",
-            "iotop", "kill", "killall", "ln", "load_policy", "log", "logger", "logname",
-            "losetup", "ls", "lsattr", "lsmod", "lsof", "lspci", "lsusb", "makedevs",
-            "md5sum", "microcom", "mkdir", "mkfifo", "mknod", "mkswap", "mktemp", "modinfo",
-            "modprobe", "more", "mount", "mountpoint", "mv", "nbd-client", "nc", "netcat",
-            "netstat", "nice", "nl", "nohup", "nproc", "nsenter", "od", "partprobe",
-            "paste", "patch", "pgrep", "pidof", "ping", "ping6", "pivot_root", "pkill",
-            "pmap", "printenv", "printf", "prlimit", "ps", "pwd", "pwdx", "readelf",
-            "readlink", "realpath", "renice", "restorecon", "rev", "rfkill", "rm", "rmdir",
-            "rmmod", "rtcwake", "runcon", "sed", "sendevent", "seq", "setenforce", "setfattr",
-            "setsid", "sha1sum", "sha224sum", "sha256sum", "sha384sum", "sha512sum", "sleep", "sort",
-            "split", "stat", "strings", "stty", "swapoff", "swapon", "sync", "sysctl",
-            "tac", "tail", "tar", "taskset", "tee", "test", "time", "timeout",
-            "top", "touch", "tr", "traceroute", "traceroute6", "true", "truncate", "tty",
-            "tunctl", "uclampset", "ulimit", "umount", "uname", "uniq", "unix2dos", "unlink",
-            "unshare", "uptime", "usleep", "uudecode", "uuencode", "uuidgen", "vconfig", "vi",
-            "vmstat", "watch", "wc", "which", "whoami", "xargs", "xxd", "yes",
-            "zcat",
-        )
-        // toybox 的工具列表之外，安卓系统里还有一批独立的命令（pm、settings、logcat 这些）。它们也要预先登记：
-        // 否则 bash 找不到时会去 /system/bin 里搜——一搜就被系统杀掉（159），把整条命令会话带走。
-        val extraSystem = listOf(
-            "awk", "unzip", "sh", "toybox", "pm", "am", "cmd", "dumpsys", "settings", "getprop", "setprop",
-            "logcat", "screencap", "screenrecord", "input", "app_process", "dalvikvm", "dexdump", "sqlite3",
-            "id", "whoami", "kill", "top", "ps", "mount", "umount", "getenforce", "setenforce", "ip", "ifconfig",
-            "ping", "netstat", "nslookup", "iw", "tcpdump", "su", "linker", "logwrapper",
-        )
-        val systemCommands = (applets + extraSystem).distinct()
-        for (name in systemCommands) {
-            lines += "hash -p /system/bin/$name $name 2>/dev/null"
-        }
-        for (name in listOf("node", "rg", "bash")) {
-            lines += "hash -p ${bin.path}/$name $name 2>/dev/null"
-        }
-        // 这份文件放在 HOME/.zcode/ 下，不放 files/bin：files/bin 是受保护目录，命令里提到它会被文件护栏直接拒绝，
-        // 而且 bash 去 source 也容易被权限层挡住（2026-12-05 实测：放在 files/bin 时 command -v ls 一直是空的）。
-        val home = EnginePaths.homeDir(contextRef ?: return)
-        val envDir = File(home, ".zcode").apply { mkdirs() }
-        val file = File(envDir, "shell-env.sh")
-        runCatching { file.writeText(lines.joinToString("\n") + "\n") }
-            .onSuccess { Log.i(TAG, "bash env written (${systemCommands.size} system commands)") }
-            .onFailure { Log.w(TAG, "bash env write failed", it) }
-        writeLoginShellProfile(file)
-    }
-
-    /**
-     * 让**登录 shell** 也加载上面那份文件。
-     *
-     * 为什么必须单独做（2026-12-05 在 P26 上查明）：智能体跑命令用的是 `bash --login -c …`（登录 shell），
-     * 而登录 shell 读的是 `~/.bash_profile` / `~/.profile`，**不读 `BASH_ENV`**（那只有非登录 shell 读）。
-     * 所以只有 BASH_ENV 时，模型执行的裸命令仍然会在「PATH 查找」那一步被系统杀掉（退出码 159 / SIGSYS），
-     * 而人工用 `bash -c`（非登录）试却是好的——两头对不上就是这么来的。
-     *
-     * 做法：在 HOME（App 私有目录的 files/home）的 `~/.bash_profile` 里加一段带标记的引用；
-     * 文件本来没有就新建，已经有一段（用户自己的）就追加在末尾，不覆盖用户内容。
-     */
-    private fun writeLoginShellProfile(bashEnv: File) {
-        val home = EnginePaths.homeDir(contextRef ?: return)
+    private fun cleanShellWorkarounds(context: Context) {
+        val home = EnginePaths.homeDir(context)
         runCatching {
             val profile = File(home, ".bash_profile")
+            if (!profile.exists()) return@runCatching
+            val lines = profile.readLines()
             val marker = "# zcode-android-shell-env"
-            val block = """
-                |$marker （由 App 生成：预先登记命令路径，绕开系统拦掉的 PATH 查找；删掉这一段就会退回系统默认行为）
-                |: > "${'$'}HOME/.zcode/profile.loaded" 2>/dev/null
-                |if [ -f "${bashEnv.path}" ]; then . "${bashEnv.path}"; fi
-                |""".trimMargin()
-            val existing = if (profile.exists()) profile.readText() else ""
-            val next = when {
-                existing.contains(marker) -> existing.substringBefore(marker).trimEnd() + "\n\n" + block + "\n"
-                existing.isBlank() -> block + "\n"
-                else -> existing.trimEnd() + "\n\n" + block + "\n"
+            val start = lines.indexOfFirst { it.startsWith(marker) }
+            if (start == -1) return@runCatching
+            // 我们写进去的最多三行：标记、留下标记文件的那行、引用 shell-env.sh 的那行。只摘这几行，别的内容原样保留。
+            var end = start
+            for (prefix in listOf(": > \"\$HOME/.zcode/profile.loaded\"", "if [ -f \"")) {
+                val next = end + 1
+                if (next < lines.size && lines[next].startsWith(prefix)) end = next
             }
-            profile.writeText(next)
-            Log.i(TAG, "login shell profile written")
-        }.onFailure { Log.w(TAG, "login shell profile write failed", it) }
+            val kept = (lines.take(start) + lines.drop(end + 1)).joinToString("\n").trimEnd()
+            if (kept.isEmpty()) profile.delete() else profile.writeText(kept + "\n")
+        }.onFailure { Log.w(TAG, "removing the old login shell block failed", it) }
+        val zcodeDir = File(home, ".zcode")
+        listOf(
+            File(zcodeDir, "shell-env.sh"),
+            File(zcodeDir, "shell-env.loaded"),
+            File(zcodeDir, "profile.loaded"),
+            File(EnginePaths.binDir(context), "bash-env.sh"),
+        ).forEach { file ->
+            runCatching { file.exists() && file.delete() }
+                .onFailure { Log.w(TAG, "removing ${file.name} failed", it) }
+                .onSuccess { if (it) Log.i(TAG, "removed ${file.name}") }
+        }
     }
-
-    /** 当前安装用的 Context（[install] 时记下来，给 [writeLoginShellProfile] 定位 HOME 用）。 */
-    private var contextRef: Context? = null
 }

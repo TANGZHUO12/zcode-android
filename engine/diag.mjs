@@ -81,8 +81,10 @@ export async function runDiagnostics({ engineDir, nodeBin }) {
 
   write(`==== 沙箱自检 ${new Date().toISOString()} ====`);
 
-  // files/diag.flag 里如果是 JSON 数组（每项是一行 shell 命令），就按顺序各跑一次 bash -c，只记结果。
-  // 这样改探针不用重编 APK：改这个文件、重启 App 就行。
+  // files/diag.flag 里如果是 JSON 数组，就按顺序各跑一次，只记结果。这样改探针不用重编 APK：改这个文件、重启 App 就行。
+  //   "一条 shell 命令"          → 用自带的 bash 跑一次 bash -c
+  //   { "node": "一段 JS" }      → 用 node 启动器跑它。要照智能体的方式起 shell 时用这个（见 docs/02「三条铁律」的教训：
+  //                                 智能体的命令是 `bash -c "source 快照; source 启动脚本; 命令"`，和随手起的 bash -c 不一样）。
   const custom = (() => {
     try {
       const text = readFileSync(join(filesDir, "diag.flag"), "utf8").trim();
@@ -94,8 +96,13 @@ export async function runDiagnostics({ engineDir, nodeBin }) {
     }
   })();
   if (custom) {
-    write(`PATH=${process.env.PATH}`);
+    write(`PATH=${process.env.PATH} BASH_ENV=${process.env.BASH_ENV ?? "(未设)"}`);
     for (const item of custom) {
+      if (item && typeof item === "object" && typeof item.node === "string") {
+        const result = await run(nodeBin || join(filesDir, "bin", "node"), ["-e", item.node]);
+        write(`$ node -e <${item.node.length} 字节>\n  ${JSON.stringify(result)}`);
+        continue;
+      }
       const command = typeof item === "string" ? item : String(item.command ?? "");
       const result = await run(join(filesDir, "bin", "bash"), ["-c", command]);
       write(`$ ${command}\n  ${JSON.stringify(result)}`);
