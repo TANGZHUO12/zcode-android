@@ -18,6 +18,7 @@ object EngineInstaller {
         context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
 
     fun install(context: Context): File {
+        contextRef = context
         val version = version(context)
         val root = EnginePaths.engineRoot(context)
         val dir = File(root, version)
@@ -120,5 +121,40 @@ object EngineInstaller {
         runCatching { file.writeText(lines.joinToString("\n") + "\n") }
             .onSuccess { Log.i(TAG, "bash env written (${systemCommands.size} system commands)") }
             .onFailure { Log.w(TAG, "bash env write failed", it) }
+        writeLoginShellProfile(file)
     }
+
+    /**
+     * 让**登录 shell** 也加载上面那份文件。
+     *
+     * 为什么必须单独做（2026-12-05 在 P26 上查明）：智能体跑命令用的是 `bash --login -c …`（登录 shell），
+     * 而登录 shell 读的是 `~/.bash_profile` / `~/.profile`，**不读 `BASH_ENV`**（那只有非登录 shell 读）。
+     * 所以只有 BASH_ENV 时，模型执行的裸命令仍然会在「PATH 查找」那一步被系统杀掉（退出码 159 / SIGSYS），
+     * 而人工用 `bash -c`（非登录）试却是好的——两头对不上就是这么来的。
+     *
+     * 做法：在 HOME（App 私有目录的 files/home）的 `~/.bash_profile` 里加一段带标记的引用；
+     * 文件本来没有就新建，已经有一段（用户自己的）就追加在末尾，不覆盖用户内容。
+     */
+    private fun writeLoginShellProfile(bashEnv: File) {
+        val home = EnginePaths.homeDir(contextRef ?: return)
+        runCatching {
+            val profile = File(home, ".bash_profile")
+            val marker = "# zcode-android-shell-env"
+            val block = """
+                |$marker （由 App 生成：预先登记命令路径，绕开系统拦掉的 PATH 查找；删掉这一段就会退回系统默认行为）
+                |if [ -f "${bashEnv.path}" ]; then . "${bashEnv.path}"; fi
+                |""".trimMargin()
+            val existing = if (profile.exists()) profile.readText() else ""
+            val next = when {
+                existing.contains(marker) -> existing.substringBefore(marker).trimEnd() + "\n\n" + block + "\n"
+                existing.isBlank() -> block + "\n"
+                else -> existing.trimEnd() + "\n\n" + block + "\n"
+            }
+            profile.writeText(next)
+            Log.i(TAG, "login shell profile written")
+        }.onFailure { Log.w(TAG, "login shell profile write failed", it) }
+    }
+
+    /** 当前安装用的 Context（[install] 时记下来，给 [writeLoginShellProfile] 定位 HOME 用）。 */
+    private var contextRef: Context? = null
 }
