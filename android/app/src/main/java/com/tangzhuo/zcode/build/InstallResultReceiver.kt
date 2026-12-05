@@ -37,8 +37,12 @@ class InstallResultReceiver : BroadcastReceiver() {
                 val label = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(packageName!!, 0)).toString() }.getOrNull()
                 toast(context, "已安装 ${label ?: packageName ?: "应用"}")
                 if (launch && packageName != null) {
-                    context.packageManager.getLaunchIntentForPackage(packageName)?.let {
-                        runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    val open = context.packageManager.getLaunchIntentForPackage(packageName)
+                    if (open == null) {
+                        Log.w(TAG, "cannot find how to open $packageName (is it visible to this app? see <queries>)")
+                    } else {
+                        runCatching { context.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { Log.w(TAG, "cannot open $packageName", it) }
                     }
                 }
             }

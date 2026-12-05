@@ -21,6 +21,15 @@
          不做安卓开发用不到。开了之后每次安装系统仍会弹确认框，由用户点「安装」） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- 装完一个 App 要能打开它：安卓 11 起别的应用默认对我们不可见，查不到它的启动入口。
+         这里声明「要查有哪些带启动图标的应用」，getLaunchIntentForPackage 才查得到自己刚装的那个。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:extractNativeLibs="true"

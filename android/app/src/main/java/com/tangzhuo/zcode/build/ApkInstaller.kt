@@ -70,15 +70,19 @@ class ApkInstaller(private val context: Context) {
                     session.fsync(output)
                 }
                 // 结果回给 InstallResultReceiver；请求号用会话号，免得先后两次安装串了结果。
+                // 这个 PendingIntent 必须是可变的（FLAG_MUTABLE）：安卓 14 起系统要往里填安装结果和确认框的 Intent，
+                // 给成不可变的会直接报错「The commit() status receiver should come from a mutable PendingIntent」。
+                // 指向的是我们自己不导出的接收器，系统之外没人能拿到它。
                 val intent = Intent(context, InstallResultReceiver::class.java)
                     .putExtra(InstallResultReceiver.EXTRA_LAUNCH, launch)
                     .putExtra(InstallResultReceiver.EXTRA_APK, file.path)
-                val pending = PendingIntent.getBroadcast(context, sessionId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val pending = PendingIntent.getBroadcast(context, sessionId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
                 session.commit(pending.intentSender)
             }
             Log.i(TAG, "install requested for $apkPath (session $sessionId)")
         } catch (failure: Exception) {
             runCatching { installer.abandonSession(sessionId) }
+            Log.w(TAG, "cannot request the install of $apkPath", failure)
             throw InstallFailure("session_failed", failure.message ?: failure.toString())
         }
     }
