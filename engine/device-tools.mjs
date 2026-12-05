@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const VERSION = 2;
+const VERSION = 3;
 
 const SKILL = `---
 name: android-cli
@@ -23,6 +23,7 @@ description: 在这台安卓手机的 App 里跑命令行时用。说明本机�
 ## 规则
 
 - 直接用命令名就行（\`ls\`、\`cat\`、\`head\`…），PATH 和命令路径都已经预设好，不需要写 \`/system/bin/\` 前缀。
+- 读写文件只能在工作区和 `Download` 里；`files/bin`、`files/engine` 这些是只读的受保护目录，命令里提到它们会被直接拒绝（退出码 126）。
 - **不要用 \`type -a\` / \`type -p\` 这类「列出命令所有位置」的写法**：它们会强制全盘查找，在这台手机上会被系统杀掉（退出码 159）。
   想知道命令在哪，用 \`command -v\`。
 - **不要用裸名 \`bash\`**（会触发上面同一类问题）：需要嵌套 shell 时用 \`$BASH\`，或者直接不需要嵌套。

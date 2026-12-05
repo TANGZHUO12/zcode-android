@@ -103,13 +103,38 @@ object EngineInstaller {
             "PATH=\"${bin.path}:/system/bin:/system/xbin\"",
             "export PATH",
         )
-        val applets = runCatching {
-            ProcessBuilder("/system/bin/toybox").start().inputStream.bufferedReader().use { reader -> reader.readText() }
-                .split(Regex("\\s+")).map { it.trim() }.filter { it.matches(Regex("[a-zA-Z0-9_.+-]+")) }.distinct()
-        }.getOrElse {
-            Log.w(TAG, "toybox list failed", it)
-            emptyList()
-        }
+        // toybox 的命令清单**内置在代码里**，不在运行时去问 /system/bin/toybox。
+        // 原因（2026-12-05 在 P26 上查明）：App 自己的进程里用 ProcessBuilder 起 /system/bin 的程序并不可靠，
+        // 拿回来的列表是空的，于是只有下面手写的那一小串被登记，ls/cat/head 全都不在，裸命令照样被杀。
+        // 这份清单是从设备上 /system/bin/toybox 的输出去重排好的（201 个）。
+        val applets = listOf(
+            "acpi", "base64", "basename", "blkdiscard", "blkid", "blockdev", "brctl", "cal",
+            "cat", "chattr", "chcon", "chgrp", "chmod", "chown", "chroot", "chrt",
+            "cksum", "clear", "cmp", "comm", "cp", "cpio", "cut", "date",
+            "dd", "devmem", "df", "diff", "dirname", "dmesg", "dos2unix", "du",
+            "echo", "egrep", "env", "expand", "expr", "fallocate", "false", "fgrep",
+            "file", "find", "flock", "fmt", "free", "freeramdisk", "fsfreeze", "fsync",
+            "getconf", "getenforce", "getfattr", "getopt", "grep", "groups", "gunzip", "gzip",
+            "head", "help", "hostname", "hwclock", "i2cdetect", "i2cdump", "i2cget", "i2cset",
+            "iconv", "id", "ifconfig", "inotifyd", "insmod", "install", "ionice", "iorenice",
+            "iotop", "kill", "killall", "ln", "load_policy", "log", "logger", "logname",
+            "losetup", "ls", "lsattr", "lsmod", "lsof", "lspci", "lsusb", "makedevs",
+            "md5sum", "microcom", "mkdir", "mkfifo", "mknod", "mkswap", "mktemp", "modinfo",
+            "modprobe", "more", "mount", "mountpoint", "mv", "nbd-client", "nc", "netcat",
+            "netstat", "nice", "nl", "nohup", "nproc", "nsenter", "od", "partprobe",
+            "paste", "patch", "pgrep", "pidof", "ping", "ping6", "pivot_root", "pkill",
+            "pmap", "printenv", "printf", "prlimit", "ps", "pwd", "pwdx", "readelf",
+            "readlink", "realpath", "renice", "restorecon", "rev", "rfkill", "rm", "rmdir",
+            "rmmod", "rtcwake", "runcon", "sed", "sendevent", "seq", "setenforce", "setfattr",
+            "setsid", "sha1sum", "sha224sum", "sha256sum", "sha384sum", "sha512sum", "sleep", "sort",
+            "split", "stat", "strings", "stty", "swapoff", "swapon", "sync", "sysctl",
+            "tac", "tail", "tar", "taskset", "tee", "test", "time", "timeout",
+            "top", "touch", "tr", "traceroute", "traceroute6", "true", "truncate", "tty",
+            "tunctl", "uclampset", "ulimit", "umount", "uname", "uniq", "unix2dos", "unlink",
+            "unshare", "uptime", "usleep", "uudecode", "uuencode", "uuidgen", "vconfig", "vi",
+            "vmstat", "watch", "wc", "which", "whoami", "xargs", "xxd", "yes",
+            "zcat",
+        )
         // toybox 的工具列表之外，安卓系统里还有一批独立的命令（pm、settings、logcat 这些）。它们也要预先登记：
         // 否则 bash 找不到时会去 /system/bin 里搜——一搜就被系统杀掉（159），把整条命令会话带走。
         val extraSystem = listOf(
