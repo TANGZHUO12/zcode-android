@@ -4,8 +4,8 @@
 > 在手机上**本地运行 ZCode**：ZCode 自己的服务端和智能体跑在 App 自己的进程里（Node 24），界面是**原生的安卓程序**（Kotlin / Jetpack Compose）。
 > 不 root，不用 Termux / proot，不拿 WebView 承载界面，模型直连各厂商 API。
 
-- 版本：**1.3.6**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
-- 状态：**1.3.6 已完成**。P26 真机上实测通过（1.3.6 修好了「模型跑裸命令时整条命令静默中断」）；Q25 上等用户上机确认。
+- 版本：**1.4**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
+- 状态：**1.4 已完成**。Q25 真机上用户实测通过（1.4 的「在手机上编安卓 App」从编译到安装；1.3.6 修好的裸命令在 P26 和 Q25 上都通过）。
 
 ## 在这个项目里加工具前，先看三条铁律
 
@@ -19,6 +19,19 @@
 
 细节、对照实验的完整表格和自查办法见 [`docs/02-架构设计.md`](docs/02-架构设计.md) 开头的「三条铁律」。
 那一节还有一条用五个版本换来的教训：**验证必须在智能体真正走的链路上做**（上游会给每条命令套一层「快照」，不是随手起的 `bash -c`）。
+
+## 1.4 做了什么
+
+**在手机上直接编、装安卓 App，不用装 JDK。** 模型在这台手机上就能把一个纯 Java 的安卓工程从源码编成 APK、装上、打开。
+
+- 给模型用的命令：`zc init`（建工程）→ `zc build`（编出 APK）→ `zc install`（安装）；另有 `zc run`、`zc install-status`、`zc key`、`zc doctor`。
+  单步工具 `aapt2`、`javac`（背后是 ECJ）、`d8`、`apksigner` 用法和官方的一样。
+- 做法：借系统自带的 Java 运行时跑 ECJ、d8、apksigner，加原生的 aapt2，全部随安装包分发（约 40 MB；安装包从 92 MB 涨到 126 MB）。
+- 安装要多开一个权限：**设置 → 权限 → 开发 → 安装自己编出来的 App**。不做安卓开发不用开；开了之后每次安装系统仍会弹确认框，由你点「安装」。
+- 范围：纯 Java 8 + XML 资源的 App。Kotlin、Compose、Gradle 工程、AndroidX 这类带资源的第三方库不支持。
+- 2026-12-05：Q25 真机上用户实测从编译到安装全部通过；zcode-q25 模拟器上连模型的真链路也验过。
+
+细节见 [`docs/02-架构设计.md`](docs/02-架构设计.md) 的「在手机上编安卓 App」一节。
 
 ## 1.3 做了什么
 
@@ -104,11 +117,15 @@
 source tools/env.sh
 cd android && ./gradlew :app:assembleDebug        # 调试包
 cd android && ./gradlew :app:testDebugUnitTest    # 单元测试（338 个，不需要手机）
+node tools/test-build-tools.cjs                    # 「在手机上编安卓 App」的工具在电脑上能测的部分
 tools/dev-cycle.sh --no-engine                    # 编调试包 → 装到连着的手机 → 启动 → 等引擎就绪
 tools/build-release.sh --no-engine                # 正式签名的包 → dist/tuya-zcode-v1.2.apk
 ```
 
-对设备执行 adb 都经过 `tools/device.sh`，用环境变量 `ZCODE_DEVICE` 选设备：`p26`、`q25`、`emu-p26`、`emu-q25`；不指定时两台真机里只连着哪台就用哪台。细节见 [`docs/03`](docs/03-构建与安装.md)。
+对设备执行 adb 都经过 `tools/device.sh`，用环境变量 `ZCODE_DEVICE` 选设备：`p26`、`q25`、`emu-p26`、`emu-q25`；不指定时两台真机里只连着哪台就用哪台——
+**两台都连着时一定写明是哪台**（`tools/p26.sh`、`tools/q25.sh`，或者直接 `adb -s <序列号>`）。细节见 [`docs/03`](docs/03-构建与安装.md)。
+
+整个文件夹可以拷到别处用（比如并行开工的 `zcode分支/`）：`tools/env.sh` 按它自己的位置取项目根目录。
 
 ## 目录结构
 
@@ -118,7 +135,7 @@ zcode-P26/
 ├── LICENSE                   ← MIT
 ├── docs/                     ← 项目文档
 ├── upstream/ZCode/           ← ZCode 源码（v4.0.0，commit a4b4445）。只读，不改
-├── engine/                   ← 引擎入口、预载脚本、打包脚本
+├── engine/                   ← 引擎入口、预载脚本、打包脚本；build-tools/ 是「在手机上编安卓 App」的命令行
 ├── android/                  ← 安卓工程（原生界面 + 引擎前台服务）
 ├── prebuilts/                ← 原生库和 bash 的原始可执行文件
 ├── 素材/                     ← 涂鸦图标和手写体：提示词、生成和处理脚本、字体原件
@@ -135,6 +152,8 @@ zcode-P26/
 | 引擎运行时（Node 24 安卓原生库等）、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物 | Node.js 许可 / Apache-2.0 |
 | bash 5.2.15 | Alpine 的 `bash-static`（经 DSH-Android 的预编译产物带入）；**本项目打了一处二进制补丁**（`tools/patch-bash.py`，见「三条铁律」第 2 条） | GPL-3.0-or-later |
 | 命令行工具 | 安卓系统自带的 toybox（两百来个命令）、系统里的 `awk` / `unzip`，加上自带的 `node` / `rg` / `bash` | 各自的许可证 |
+| aapt2 及其共享库（abseil、protobuf、fmt、libpng、expat、libc++） | Termux 软件源的预编译包（`tools/fetch-build-tools.py` 生成，版本和校验值锁在 `android/prebuilts/build-tools/termux.lock.json`）；**本项目改过它们**：依赖名原地改写，libc++ 改名 `libzcxx.so` | Apache-2.0（aapt2、abseil、libc++）；BSD-3-Clause（protobuf）；MIT（fmt、expat）；libpng 许可 |
+| ECJ（Eclipse 的 Java 编译器）、d8、apksigner、android.jar（「在手机上编安卓 App」用） | Termux 软件源的 `ecj` 包；安卓 SDK 的 build-tools 和 platforms | EPL-2.0（ECJ）；BSD-3-Clause（d8）；Apache-2.0（apksigner）；安卓 SDK 许可（android.jar） |
 | 智能体、服务端；界面照它的桌面版用 Kotlin 重写 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 界面文案、线画的小图标 | ZCode 的中文语言包；图标库 lucide | Apache-2.0；ISC |
 | 涂鸦图标的原图 | 本项目用 LibTV（Seedream 5.5）按文字生成 | 本项目素材 |
