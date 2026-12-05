@@ -66,8 +66,11 @@ function inherit(extraEnv) {
 
 function checked(result, what) {
   if (result.error) die(`${what} 没能启动：${result.error.message}`);
+  // 借系统运行时跑的那几个工具（ECJ、d8、apksigner）报错时走的是安卓的「未捕获异常」处理：错误信息打印完，进程就被
+  // 系统直接杀掉（SIGKILL），拿不到它本来要返回的退出码。所以被杀基本就是「出错了，原因看上面打印的信息」。
   if (result.signal) {
-    const number = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGBUS: 7, SIGFPE: 8, SIGKILL: 9, SIGSEGV: 11, SIGTERM: 15, SIGSYS: 31 }[result.signal] ?? 1;
+    if (result.signal === "SIGKILL") die(`${what} 报错退出了（系统运行时在程序出错时直接把它杀掉，看不到退出码）：原因见上面打印的信息`, 1);
+    const number = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGBUS: 7, SIGFPE: 8, SIGSEGV: 11, SIGTERM: 15, SIGSYS: 31 }[result.signal] ?? 1;
     die(`${what} 被信号 ${result.signal} 结束了`, 128 + number);
   }
   return result.status ?? 1;
@@ -142,22 +145,25 @@ export function d8Args(args, t) {
   return out;
 }
 
-/** apksigner sign：没指定密钥时用这台手机自己的签名密钥（第一次用时生成）。 */
+/**
+ * apksigner sign：没指定密钥时用这台手机自己的签名密钥（第一次用时生成）。
+ * 补进去的选项放在子命令后面、所有文件前面——apksigner 把第一个文件之后的参数都当成又一个输入文件。
+ */
 export function apksignerArgs(args, t) {
-  const out = [...args];
-  if (out[0] !== "sign") return out;
-  if (!["--ks", "--key", "--next-signer"].some((flag) => out.includes(flag))) {
+  if (args[0] !== "sign") return [...args];
+  const extra = [];
+  if (!["--ks", "--key", "--next-signer"].some((flag) => args.includes(flag))) {
     let key;
     try {
       key = ensureSigningKey(t.signingDir);
     } catch (error) {
       die(`签名密钥还没有生成，而且这里生成不了（${error.message}）。重启一次涂鸦zcode，引擎启动时会生成。`);
     }
-    out.push("--key", key.key, "--cert", key.cert);
+    extra.push("--key", key.key, "--cert", key.cert);
     note(`apksigner：用这台手机的签名密钥签名（${key.cert}）`);
   }
-  if (!out.includes("--min-sdk-version")) out.push("--min-sdk-version", "24");
-  return out;
+  if (!args.includes("--min-sdk-version")) extra.push("--min-sdk-version", "24");
+  return [args[0], ...extra, ...args.slice(1)];
 }
 
 // ── zc：把几步串起来的总命令 ─────────────────────────────────────────────────

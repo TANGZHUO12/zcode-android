@@ -207,6 +207,8 @@ async function main() {
     const explicit = cli.apksignerArgs(['sign', '--ks', 'k.jks', '--out', 'o.apk', 'i.apk'], t)
     assert.ok(!explicit.some((a) => a === '--key'), '用户给了密钥库就不该再塞默认密钥')
     const sign = cli.apksignerArgs(['sign', '--out', path.join(root, 'o.apk'), 'i.apk'], t)
+    assert.equal(sign[0], 'sign')
+    assert.ok(sign.indexOf(path.join(t.signingDir, keys.CERT_FILE)) < sign.indexOf('i.apk'), '补进去的选项必须在输入文件前面（之后的参数会被当成又一个输入文件）')
     assert.ok(sign.includes(path.join(t.signingDir, keys.KEY_FILE)) && sign.includes(path.join(t.signingDir, keys.CERT_FILE)), '默认用这台手机的密钥')
     assert.equal(sign[sign.indexOf('--min-sdk-version') + 1], '24')
     assert.ok(exists(path.join(t.signingDir, keys.KEY_FILE)), '第一次用时生成了密钥')
