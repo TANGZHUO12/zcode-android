@@ -150,7 +150,11 @@ object EngineInstaller {
         for (name in listOf("node", "rg", "bash")) {
             lines += "hash -p ${bin.path}/$name $name 2>/dev/null"
         }
-        val file = File(bin, "bash-env.sh")
+        // 这份文件放在 HOME/.zcode/ 下，不放 files/bin：files/bin 是受保护目录，命令里提到它会被文件护栏直接拒绝，
+        // 而且 bash 去 source 也容易被权限层挡住（2026-12-05 实测：放在 files/bin 时 command -v ls 一直是空的）。
+        val home = EnginePaths.homeDir(contextRef ?: return)
+        val envDir = File(home, ".zcode").apply { mkdirs() }
+        val file = File(envDir, "shell-env.sh")
         runCatching { file.writeText(lines.joinToString("\n") + "\n") }
             .onSuccess { Log.i(TAG, "bash env written (${systemCommands.size} system commands)") }
             .onFailure { Log.w(TAG, "bash env write failed", it) }
