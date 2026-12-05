@@ -148,7 +148,7 @@ tools/build-release.sh --no-engine                # 正式签名的包 → dist/
 对设备执行 adb 都经过 `tools/device.sh`，用环境变量 `ZCODE_DEVICE` 选设备：`p26`、`q25`、`emu-p26`、`emu-q25`；不指定时两台真机里只连着哪台就用哪台——
 **两台都连着时一定写明是哪台**（`tools/p26.sh`、`tools/q25.sh`，或者直接 `adb -s <序列号>`）。细节见 [`docs/03`](docs/03-构建与安装.md)。
 
-整个文件夹可以拷到别处用（比如并行开工的 `zcode分支/`）：`tools/env.sh` 按它自己的位置取项目根目录。
+整个文件夹可以拷到别处用（1.4 就是这样在一份拷贝里并行开发、做完并回来的）：`tools/env.sh` 按它自己的位置取项目根目录。
 
 ## 目录结构
 
