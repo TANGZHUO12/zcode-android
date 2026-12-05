@@ -155,7 +155,7 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
                 onClick = {
                     scope.launch {
                         val saved = runCatching { controller.saveScreenshot() }
-                        toast(saved.fold({ Texts.BROWSER_SCREENSHOT_SAVED.format(BrowserCapturePlan.displayPath(it.path)) }, { Texts.BROWSER_CAPTURE_FAILED.format(it.message ?: "") }))
+                        toast(saved.fold({ Texts.BROWSER_SCREENSHOT_SAVED.replace("{path}", BrowserCapturePlan.displayPath(it.path)) }, { Texts.BROWSER_CAPTURE_FAILED.replace("{reason}", it.message ?: "") }))
                     }
                 },
                 enabled = recordingSince == null,
@@ -175,8 +175,8 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
                         controller.startRecording { result ->
                             toast(
                                 result.fold(
-                                    { Texts.BROWSER_RECORD_SAVED.format(BrowserCapturePlan.displayPath(it.path)) },
-                                    { Texts.BROWSER_RECORD_FAILED.format(it.message ?: "") },
+                                    { Texts.BROWSER_RECORD_SAVED.replace("{path}", BrowserCapturePlan.displayPath(it.path)) },
+                                    { Texts.BROWSER_RECORD_FAILED.replace("{reason}", it.message ?: "") },
                                 ),
                             )
                         }
