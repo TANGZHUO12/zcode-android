@@ -100,6 +100,8 @@ object EngineInstaller {
         val bin = EnginePaths.binDir(context)
         val lines = mutableListOf(
             "# 由 EngineInstaller 生成：预先登记命令路径，绕开系统过滤拦掉的 PATH 查找。不要手改。",
+            // 被加载就留下一个标记文件：排查“到底哪一层没生效”时看它（在 HOME/.zcode 下，界面上能读）。
+            ": > \"${'$'}HOME/.zcode/shell-env.loaded\" 2>/dev/null",
             "PATH=\"${bin.path}:/system/bin:/system/xbin\"",
             "export PATH",
         )
@@ -179,6 +181,7 @@ object EngineInstaller {
             val marker = "# zcode-android-shell-env"
             val block = """
                 |$marker （由 App 生成：预先登记命令路径，绕开系统拦掉的 PATH 查找；删掉这一段就会退回系统默认行为）
+                |: > "${'$'}HOME/.zcode/profile.loaded" 2>/dev/null
                 |if [ -f "${bashEnv.path}" ]; then . "${bashEnv.path}"; fi
                 |""".trimMargin()
             val existing = if (profile.exists()) profile.readText() else ""
