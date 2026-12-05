@@ -4,6 +4,8 @@
 //   没有标记        → 先输出一段思考，再回复「收到」
 //   消息含 [tool]   → 调用一次 Bash 工具（echo + pwd），拿到结果后回复「命令执行完成」
 //   消息含 CALLTOOL:后缀,后缀… → 按顺序各调一次名字以该后缀结尾的工具（比如 CALLTOOL:__open_editor），入参 {}
+//   消息含 RUNCMD:<一段 base64> → 让模型调一次 Bash 工具跑这段 base64 解出来的命令；工具的输出回到这里时打印到本服务
+//                                   的控制台（[mock-llm] tool result）。用来在 App 自己的进程里（而不是 adb 的身份）试命令。
 //   消息含 [long]   → 分很多段流式输出一段长文字（看打字机效果）
 //   消息含 [huge]   → 同上，但输出十几秒（看长时间的流式滚动、停止、排队）
 //   消息含 [error]  → 返回 HTTP 500
@@ -24,6 +26,8 @@ function pickScenario(messages) {
   // 不用方括号：方括号在 adb 的 input text 里不好打，真机上测的时候麻烦。
   const call = /CALLTOOL:([A-Za-z0-9_:.-]+)((?:,[A-Za-z0-9_:.-]+)*)/.exec(text);
   if (call) return "call:" + [call[1], ...call[2].split(",").filter(Boolean)].join(",");
+  const run = /RUNCMD:([A-Za-z0-9+/=]+)/.exec(text);
+  if (run) return "run:" + run[1];
   if (text.includes("[error]")) return "error";
   if (text.includes("[code]")) return "code";
   if (text.includes("[tool]")) return "tool";
@@ -76,6 +80,31 @@ const server = http.createServer(async (req, res) => {
   const first = chunk({ role: "assistant", content: "" });
   const usage = { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 };
 
+  if (toolResultSeen) {
+    // 工具的输出打出来：RUNCMD 剧本就靠这个看结果。
+    for (const result of toolResults) {
+      const content = typeof result.content === "string" ? result.content : JSON.stringify(result.content);
+      console.log(`[mock-llm] tool result:\n${String(content).slice(0, 6000)}\n[mock-llm] end of tool result`);
+    }
+  }
+  if (scenario.startsWith("run:") && !toolResultSeen) {
+    const tool = (request.tools ?? []).find((t) => /bash/i.test(t.function?.name ?? ""));
+    if (!tool) {
+      await stream(res, [first, chunk({ content: "（模拟服务）请求里没有 Bash 工具可用。" }), chunk({}, "stop")]);
+      return;
+    }
+    const command = Buffer.from(scenario.slice("run:".length), "base64").toString("utf8");
+    console.log(`[mock-llm] run: ${command}`);
+    const args = JSON.stringify({ command });
+    await stream(res, [
+      first,
+      200,
+      chunk({ tool_calls: [{ index: 0, id: "call_mock_bash_1", type: "function", function: { name: tool.function.name, arguments: args } }] }),
+      chunk({}, "tool_calls"),
+      { ...chunk({}), choices: [], usage },
+    ]);
+    return;
+  }
   if (scenario === "tool" && !toolResultSeen) {
     const tool = (request.tools ?? []).find((t) => /bash/i.test(t.function?.name ?? ""));
     if (!tool) {

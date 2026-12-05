@@ -2,6 +2,7 @@
 # 构建正式签名的 APK，输出到 dist/tuya-zcode-v<版本>.apk。
 #   tools/build-release.sh             重新构建 ZCode、打包引擎、编正式包
 #   tools/build-release.sh --no-engine 跳过 ZCode 构建与引擎打包
+#   tools/build-release.sh --no-engine --diagnostic 诊断包（正式钥匙签、打开调试开关），只给自己排查用
 # 签名密钥在 ~/.zcode-p26/（不放进项目目录）。固定用这把钥匙，之后的升级安装才能保留数据：
 # 用户直接点新的 APK 就是覆盖更新，登录、设置、任务都还在。这个脚本为此做三件事（用户 2026-12-04 的要求，docs/01 第 49 条）：
 #   1. 内部版本号（系统看不到的那串数字）每次出包都变大，记在 ~/.zcode-p26/last-version-code；
@@ -9,6 +10,9 @@
 #   3. 正式包没有正式签名就构建失败（在 app/build.gradle.kts 里）。
 set -eu
 source "$(dirname "$0")/env.sh"
+# --diagnostic：出「诊断包」（正式钥匙签、打开调试开关），文件名带 -diagnostic，只给自己排查用，不发给用户。
+DIAG=()
+for arg in "$@"; do [ "$arg" = "--diagnostic" ] && DIAG=(-Pzcode.diagnostic=true); done
 cd "$ZCODE_ROOT"
 SIGN="$HOME/.zcode-p26/signing.env"
 if [ ! -f "$SIGN" ]; then echo "缺少签名配置：$SIGN"; exit 1; fi
@@ -31,10 +35,10 @@ cd android
   -Pzcode.signing.storeFile="$ZCODE_SIGNING_STORE_FILE" \
   -Pzcode.signing.storePassword="$ZCODE_SIGNING_STORE_PASSWORD" \
   -Pzcode.signing.keyAlias="$ZCODE_SIGNING_KEY_ALIAS" \
-  -Pzcode.signing.keyPassword="$ZCODE_SIGNING_KEY_PASSWORD"
+  -Pzcode.signing.keyPassword="$ZCODE_SIGNING_KEY_PASSWORD" ${DIAG[@]+"${DIAG[@]}"}
 version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -1)
 mkdir -p ../dist
-out="../dist/tuya-zcode-v${version}.apk"
+out="../dist/tuya-zcode-v${version}$([ ${#DIAG[@]} -gt 0 ] && echo -diagnostic || true).apk"
 cp app/build/outputs/apk/release/app-release.apk "$out"
 echo "$code" > "$state"
 

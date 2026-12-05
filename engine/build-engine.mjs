@@ -16,6 +16,7 @@
 //   file-guard.cjs  文件访问护栏：装在每个智能体进程里，「仅 Download 文件夹」那一档生效
 //   browser-bridge.mjs  内置浏览器的桥：回环 socket + 把工具登记进 ZCode 配置（最简可用的一档）
 //   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，六个工具
+//   diag.mjs           沙箱自检（只在诊断包里跑：files/diag.flag 存在时）
 //
 // 不含网页界面（界面是原生的）和终端界面运行库（只支持桌面系统）。
 
@@ -148,6 +149,8 @@ async function main() {
   await cp(join(engineDir, "file-guard.cjs"), join(stageDir, "file-guard.cjs"));
   await cp(join(engineDir, "browser-bridge.mjs"), join(stageDir, "browser-bridge.mjs"));
   await cp(join(engineDir, "browser-mcp.mjs"), join(stageDir, "browser-mcp.mjs"));
+  await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
+  await cp(join(engineDir, "device-tools.mjs"), join(stageDir, "device-tools.mjs"));
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));
   const commit = spawnSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: upstream, encoding: "utf8" }).stdout.trim();

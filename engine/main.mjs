@@ -179,6 +179,20 @@ async function main() {
     browserBridge: { port: browserBridge.port, token: browserBridge.token },
   });
   log(`ready: http://${HOST}:${port}`);
+  // 告诉智能体这台机器上有哪些命令行工具（写成一份技能，见 device-tools.mjs）。
+  try {
+    const { writeDeviceToolsSkill } = await import("./device-tools.mjs");
+    writeDeviceToolsSkill(home);
+  } catch (error) {
+    log("device tools skill failed:", error && error.stack ? error.stack : error);
+  }
+  // 诊断包的自检（files/diag.flag 存在时）：在 App 自己的进程里试一遍自带命令，结果写 files/logs/diag.log。
+  try {
+    const { runDiagnostics } = await import("./diag.mjs");
+    await runDiagnostics({ engineDir, nodeBin });
+  } catch (error) {
+    log("diagnostics failed:", error && error.stack ? error.stack : error);
+  }
 }
 
 main().catch((error) => {

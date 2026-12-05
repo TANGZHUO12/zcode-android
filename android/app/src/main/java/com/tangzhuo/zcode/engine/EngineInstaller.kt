@@ -45,12 +45,32 @@ object EngineInstaller {
     }
 
     /**
-     * targetSdk ≥ 29 时 App 只允许执行 nativeLibraryDir 里的文件，所以可执行文件都以 lib*.so 的名字
-     * 放在那里；这里在 files/bin 下建符号链接，让它们能按普通名字（node、rg）被 PATH 找到。
+     * 在 files/bin 下给自带的三个可执行文件建链接（node、rg、bash），让它们能按普通名字被 PATH 找到；
+     * 同时把之前版本留下的、已经不能用的链接清掉。
+     *
+     * 安卓每次覆盖安装都会换一个库目录（nativeLibraryDir），旧目录随即被系统删掉，上一次建的链接就全成了死链。
+     * 这里凡是「指向已经不存在的文件」的链接一律删掉。
+     *
+     * **BusyBox 不再用了**（2026-12-05 在 P26 上查明）：Alpine 那个 busybox-static 是「静态 PIE」，在这台手机的
+     * 系统调用过滤下，一执行具体的工具（`head`、`ls`、`busybox true`）就被 SIGSYS 杀掉，而且它一死会把整个命令会话
+     * 一起带走（模型看到的就是「所有命令都没有输出」）。只有 `busybox --help` 这种还没进到工具里的调用能活。
+     * 系统自带的 /system/bin 里的工具（toybox 的两百来个命令，加 awk、unzip 这些独立程序）在我们自己的进程里
+     * 是能执行的（同一轮探测：cat、head、grep、sed、find、cp、mv、rm、tar、gzip、awk、unzip 全部正常），
+     * 所以命令一律走 /system/bin。BusyBox 的链接要主动删掉——它们排在 PATH 前面，会把系统的好命令遮住。
      */
     private fun linkTools(context: Context) {
         val bin = EnginePaths.binDir(context).apply { mkdirs() }
         val nativeDir = context.applicationInfo.nativeLibraryDir
+        // 先清死链和旧的 BusyBox 链接。
+        var removed = 0
+        runCatching {
+            bin.listFiles()?.forEach { file ->
+                val target = runCatching { Os.readlink(file.path) }.getOrNull() ?: return@forEach
+                if (!File(target).exists() || File(target).name == "libbusybox.so") {
+                    if (file.delete()) removed++
+                }
+            }
+        }.onFailure { Log.w(TAG, "clean stale links failed", it) }
         mapOf("rg" to "librg.so", "node" to "libdshnode.so", "bash" to "libbash.so").forEach { (name, lib) ->
             val link = File(bin, name)
             val target = File(nativeDir, lib)
@@ -62,59 +82,43 @@ object EngineInstaller {
             link.delete()
             Os.symlink(target.path, link.path)
         }
-        linkBusyBox(File(nativeDir, "libbusybox.so"), bin)
+        Log.i(TAG, "tools linked (removed $removed stale links)")
+        writeBashEnv(context)
     }
 
     /**
-     * BusyBox（Alpine 官方仓库的 busybox-static，静态链接，v1.38.0 带三百多个小工具：ls、cp、grep、sed、awk、find、tar……）。
-     * targetSdk ≥ 29 的 App 不允许执行 /system/bin 里的程序，所以模型跑命令时这些全靠它。
-     * BusyBox 靠「被调用时的文件名」决定做哪件事：可执行文件叫 libbusybox.so 它不认识，
-     * 所以先建一个名叫 busybox 的链接，用它问出工具列表，再给每个工具建一个指向它的链接
-     * （files/bin 在 PATH 的最前面）。已经有的名字（bash、node、rg）不覆盖。
-     */
-    private fun linkBusyBox(busyBox: File, bin: File) {
-        if (!busyBox.exists()) {
-            Log.w(TAG, "libbusybox.so missing in nativeLibraryDir")
-            return
-        }
-        val launcher = File(bin, "busybox")
-        linkTo(launcher, busyBox, mustBeOurs = true)
-        val applets = runCatching {
-            ProcessBuilder(launcher.path, "--list").redirectErrorStream(true).start().inputStream.bufferedReader().useLines { lines ->
-                lines.map(String::trim).filter(String::isNotEmpty).toList()
-            }
-        }.getOrElse {
-            Log.w(TAG, "busybox --list failed", it)
-            return
-        }
-        // 列表的第一行不是工具名就是没成功（比如还是「applet not found」）：一个链接都不建。
-        if (applets.isEmpty() || !applets.contains("ls")) {
-            Log.w(TAG, "busybox --list gave no applets: ${applets.firstOrNull()}")
-            return
-        }
-        var linked = 0
-        for (applet in applets) {
-            if (applet == "busybox") continue
-            if (linkTo(File(bin, applet), busyBox)) linked++
-        }
-        Log.i(TAG, "busybox ${applets.size} applets, $linked links created")
-    }
-
-    /**
-     * 让 [link] 指向 [target]；已经指对了就不动。返回是不是新建了。
-     * 已经有别的东西叫这个名字时不覆盖——BusyBox 的工具列表里也有 bash、sh，不能把 App 自带的真 bash 换成它的精简版；
-     * 只有那个叫 busybox 的入口是必须指对的。
+     * 生成一份 bash 启动文件（files/bin/bash-env.sh）：把系统命令的路径**预先登记**给 bash，让它不用去 PATH 里找。
      *
-     * 「别的东西」不包括我们自己建的旧链接：安卓每次覆盖安装都会换一个库目录（nativeLibraryDir），旧目录随即被系统删掉，
-     * 上次建的三百多个链接就全成了死链，表现是 ls、awk 这些「全都没有」。所以指向 BusyBox 的链接一律按当前目录重建。
+     * 为什么必须这样（2026-12-05 在 P26 上查明）：这台手机的系统调用过滤会拦掉 bash「在 PATH 里查找命令」时用的那个系统调用，
+     * 一查就 SIGSYS，而且进程直接死、连已经打印的输出都丢（模型看到的就是「所有命令都没有输出」）。
+     * 而用**绝对路径**执行同一个程序是正常的：`/system/bin/head` 能跑，裸的 `head` 就死。
+     * `hash -p <路径> <名字>` 让 bash 记住路径、不再查找，之后裸命令就等于走绝对路径 —— 实测 head、ls、cat、awk、sed、find、tar、node 全部恢复正常。
+     * 这份文件由 BASH_ENV 指给每条 bash 命令（见 EngineEnv）。里面的命令清单每次启动按系统实际有的重新生成。
      */
-    private fun linkTo(link: File, target: File, mustBeOurs: Boolean = false): Boolean {
-        runCatching { if (Os.readlink(link.path) == target.path) return false }
-        val existing = runCatching { Os.readlink(link.path) }.getOrNull()
-        val taken = if (existing != null) File(existing).name != target.name else runCatching { Os.lstat(link.path); true }.getOrDefault(false)
-        if (!mustBeOurs && taken) return false
-        link.delete()
-        Os.symlink(target.path, link.path)
-        return true
+    private fun writeBashEnv(context: Context) {
+        val bin = EnginePaths.binDir(context)
+        val lines = mutableListOf(
+            "# 由 EngineInstaller 生成：预先登记命令路径，绕开系统过滤拦掉的 PATH 查找。不要手改。",
+            "PATH=\"${bin.path}:/system/bin:/system/xbin\"",
+            "export PATH",
+        )
+        val applets = runCatching {
+            ProcessBuilder("/system/bin/toybox").start().inputStream.bufferedReader().use { reader -> reader.readText() }
+                .split(Regex("\\s+")).map { it.trim() }.filter { it.matches(Regex("[a-zA-Z0-9_.+-]+")) }.distinct()
+        }.getOrElse {
+            Log.w(TAG, "toybox list failed", it)
+            emptyList()
+        }
+        val systemCommands = (applets + listOf("awk", "unzip", "sh", "busybox")).distinct()
+        for (name in systemCommands) {
+            lines += "hash -p /system/bin/$name $name 2>/dev/null"
+        }
+        for (name in listOf("node", "rg", "bash")) {
+            lines += "hash -p ${bin.path}/$name $name 2>/dev/null"
+        }
+        val file = File(bin, "bash-env.sh")
+        runCatching { file.writeText(lines.joinToString("\n") + "\n") }
+            .onSuccess { Log.i(TAG, "bash env written (${systemCommands.size} system commands)") }
+            .onFailure { Log.w(TAG, "bash env write failed", it) }
     }
 }

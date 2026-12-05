@@ -51,7 +51,12 @@ object EngineEnv {
         vars["HOME"] = home.path
         vars["TMPDIR"] = tmp.path
         // files/bin 里有 node、rg 的符号链接；/system/bin 里有 sh、toybox 的常用命令。
+        // 先 App 自己带的（node、rg、bash），再用系统自带的工具（/system/bin 里的 toybox 两百来个命令、awk、unzip）。
+        // 不要再把 BusyBox 的链接放进这里：它在系统调用过滤下跑不起来，还会把后面同名的好命令遮住。
         vars["PATH"] = "${EnginePaths.binDir(context).path}:/system/bin:/system/xbin"
+        // 每条 bash 命令先加载这份文件：里面把系统命令的路径预先 hash 好了。见 EngineInstaller.writeBashEnv 的说明
+        // （这台手机的系统过滤会拦掉「在 PATH 里查找命令」用的系统调用，一查就 SIGSYS）。
+        vars["BASH_ENV"] = java.io.File(EnginePaths.binDir(context), "bash-env.sh").path
         // 登录 shell 用自带的原生 bash（见 prebuilts/bash）：ZCode 找得到 bash 时走和桌面版一样的完整 bash 模式，
         // 找不到时会退回写死的 /bin/sh —— 安卓上不存在，智能体就无法执行命令。
         vars["SHELL"] = File(EnginePaths.binDir(context), "bash").path
