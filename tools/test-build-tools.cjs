@@ -300,7 +300,10 @@ async function main() {
     const first = shell.prepareBuildTools({ home, signingDir: path.join(root, 'home-signing') })
     assert.equal(first.functions.bashrcChanged, true)
     assert.equal(first.key.created, true)
-    assert.ok(exists(path.join(home, '.zcode', 'skills', 'android-build', 'SKILL.md')))
+    const skill = path.join(home, '.zcode', 'skills', 'android-build', 'SKILL.md')
+    assert.ok(exists(skill), '技能没有装到用户的技能目录')
+    assert.equal(read(skill), read(path.join(engineDir, 'skills', 'android-build', 'SKILL.md')), '装出来的技能要和项目里的文件一字不差')
+    assert.match(read(skill), /^---\nname: android-build\ndescription: /, '技能文件的开头要有给 ZCode 认的名字和描述')
     // 用户自己写在 .bashrc 里的东西要保留；第二次不再改动。
     write(path.join(home, '.bashrc'), `export MY_OWN_VAR=1\n\n${read(path.join(home, '.bashrc'))}`)
     const second = shell.prepareBuildTools({ home, signingDir: path.join(root, 'home-signing') })

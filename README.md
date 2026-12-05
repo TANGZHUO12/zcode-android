@@ -135,7 +135,7 @@ zcode-P26/
 ├── LICENSE                   ← MIT
 ├── docs/                     ← 项目文档
 ├── upstream/ZCode/           ← ZCode 源码（v4.0.0，commit a4b4445）。只读，不改
-├── engine/                   ← 引擎入口、预载脚本、打包脚本；build-tools/ 是「在手机上编安卓 App」的命令行
+├── engine/                   ← 引擎入口、预载脚本、打包脚本；build-tools/ 是「在手机上编安卓 App」的命令行，skills/android-build/ 是给模型看的技能说明
 ├── android/                  ← 安卓工程（原生界面 + 引擎前台服务）
 ├── prebuilts/                ← 原生库和 bash 的原始可执行文件
 ├── 素材/                     ← 涂鸦图标和手写体：提示词、生成和处理脚本、字体原件
