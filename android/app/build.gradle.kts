@@ -19,7 +19,7 @@ android {
         versionCode = (findProperty("zcode.versionCode") as String?)?.toIntOrNull() ?: 1
         // 显示给用户的版本号（1.0 → 1.1，2026-12-05；docs/01 第 48、57 条）：设置 → 常规的最底下显示的就是它，别在别处再写一份。
         // 设置 → 常规的最底下显示的就是它（GeneralSection.kt 从这里读，别在别处再写一份）。
-        versionName = "1.3.1"
+        versionName = "1.3.2"
         ndk { abiFilters += "arm64-v8a" }
     }
 

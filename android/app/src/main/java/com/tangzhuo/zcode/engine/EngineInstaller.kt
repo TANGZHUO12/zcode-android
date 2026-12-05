@@ -110,7 +110,15 @@ object EngineInstaller {
             Log.w(TAG, "toybox list failed", it)
             emptyList()
         }
-        val systemCommands = (applets + listOf("awk", "unzip", "sh", "busybox")).distinct()
+        // toybox 的工具列表之外，安卓系统里还有一批独立的命令（pm、settings、logcat 这些）。它们也要预先登记：
+        // 否则 bash 找不到时会去 /system/bin 里搜——一搜就被系统杀掉（159），把整条命令会话带走。
+        val extraSystem = listOf(
+            "awk", "unzip", "sh", "toybox", "pm", "am", "cmd", "dumpsys", "settings", "getprop", "setprop",
+            "logcat", "screencap", "screenrecord", "input", "app_process", "dalvikvm", "dexdump", "sqlite3",
+            "id", "whoami", "kill", "top", "ps", "mount", "umount", "getenforce", "setenforce", "ip", "ifconfig",
+            "ping", "netstat", "nslookup", "iw", "tcpdump", "su", "linker", "logwrapper",
+        )
+        val systemCommands = (applets + extraSystem).distinct()
         for (name in systemCommands) {
             lines += "hash -p /system/bin/$name $name 2>/dev/null"
         }
