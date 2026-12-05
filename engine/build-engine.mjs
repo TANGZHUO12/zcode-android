@@ -17,12 +17,20 @@
 //   browser-bridge.mjs  内置浏览器的桥：回环 socket + 把工具登记进 ZCode 配置（最简可用的一档）
 //   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，六个工具
 //   diag.mjs           沙箱自检（只在诊断包里跑：files/diag.flag 存在时）
+//   build-tools.mjs    「在这台手机上编安卓 App」的启动准备：shell 函数、技能说明、签名密钥
+//   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
+//
+// 另外还产出一份工具包 build-tools.zip（+ build-tools.sha256），同样作为 assets 打进 APK，App 启动时解压到
+// files/build-tools/<版本>/：ECJ、d8、apksigner（已转成 dex 的 jar）、android.jar、LambdaMetafactory 占位 jar。
+// 内容在 android/prebuilts/build-tools/ 里，由 tools/fetch-build-tools.py 生成。aapt2 不在其中——它是要执行的程序，
+// 以 libaapt2.so 的名字和它的共享库一起放在 android/prebuilts/jniLibs/。
 //
 // 不含网页界面（界面是原生的）和终端界面运行库（只支持桌面系统）。
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import assert from "node:assert";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -69,7 +77,7 @@ async function assertFile(file, label) {
 }
 
 /** 确定性的 zip：固定时间戳与顺序，同样的内容每次得到同样的包。 */
-function zipStage() {
+function zipDirectory(source, out) {
   const script = `
 import os, sys, zipfile
 stage, out = sys.argv[1], sys.argv[2]
@@ -88,10 +96,28 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         with open(path, "rb") as f:
             z.writestr(info, f.read())
 `;
-  const out = join(outDir, "engine.zip");
-  const result = spawnSync("python3", ["-I", "-c", script, stageDir, out], { stdio: "inherit" });
-  if (result.status !== 0) throw new Error("zip failed");
+  const result = spawnSync("python3", ["-I", "-c", script, source, out], { stdio: "inherit" });
+  if (result.status !== 0) throw new Error(`zip failed: ${source}`);
   return out;
+}
+
+/** 「在手机上编安卓 App」的工具包：android/prebuilts/build-tools/ → engine/out/build-tools.zip + .sha256。 */
+async function packBuildTools() {
+  const source = join(projectRoot, "android", "prebuilts", "build-tools");
+  await assertFile(join(source, "jars", "ecj.jar"), "在手机上编安卓 App 的工具包（先跑 tools/fetch-build-tools.py）");
+  const manifest = join(source, "MANIFEST.sha256");
+  await assertFile(manifest, "工具包的校验清单（先跑 tools/fetch-build-tools.py）");
+  // 先核对清单：工具包里的 jar 是会被系统直接加载的，不能有一份和记录对不上的。
+  for (const line of (await readFile(manifest, "utf8")).split("\n").filter(Boolean)) {
+    const [expected, ...rest] = line.split(/\s+/);
+    const rel = rest.join(" ");
+    const actual = createHash("sha256").update(await readFile(join(source, rel))).digest("hex");
+    assert.equal(actual, expected, `工具包里的 ${rel} 和 MANIFEST.sha256 对不上`);
+  }
+  const out = zipDirectory(source, join(outDir, "build-tools.zip"));
+  const sha256 = createHash("sha256").update(await readFile(out)).digest("hex");
+  await writeFile(join(outDir, "build-tools.sha256"), `${sha256}\n`);
+  log(`build-tools.zip: ${((await stat(out)).size / 1e6).toFixed(1)} MB  sha256 ${sha256.slice(0, 16)}`);
 }
 
 async function walkSizes(dir) {
@@ -151,6 +177,8 @@ async function main() {
   await cp(join(engineDir, "browser-mcp.mjs"), join(stageDir, "browser-mcp.mjs"));
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
   await cp(join(engineDir, "device-tools.mjs"), join(stageDir, "device-tools.mjs"));
+  await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
+  await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));
   const commit = spawnSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: upstream, encoding: "utf8" }).stdout.trim();
@@ -176,7 +204,8 @@ async function main() {
   };
   await scan(stageDir);
 
-  const zip = zipStage();
+  await packBuildTools();
+  const zip = zipDirectory(stageDir, join(outDir, "engine.zip"));
   const sha256 = createHash("sha256").update(await readFile(zip)).digest("hex");
   await writeFile(join(outDir, "engine.sha256"), `${sha256}\n`);
   await writeFile(

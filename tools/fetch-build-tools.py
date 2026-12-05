@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+# 生成「在这台手机上编安卓 App」的工具包（不装 JDK 的那套工具），放进 android/prebuilts/：
+#
+#   android/prebuilts/jniLibs/arm64-v8a/   aapt2（改名 libaapt2.so）和它依赖的共享库
+#   android/prebuilts/build-tools/jars/    ecj.jar、d8.jar、apksigner.jar（都是 dex 形式的 jar）、android.jar、lambda-stub.jar
+#   android/prebuilts/build-tools/MANIFEST.sha256   上面这些 jar 的校验值（engine/build-engine.mjs 打包前会核对）
+#   android/prebuilts/build-tools/SOURCES.txt       每个文件从哪来、什么版本
+#
+#   python3 -I tools/fetch-build-tools.py               按锁文件里记下的版本生成（日常用这个）
+#   python3 -I tools/fetch-build-tools.py --update-lock 先按软件源现在的版本重写锁文件，再生成
+#
+# 为什么要这么麻烦：
+#   - aapt2 是要执行的程序，安卓只让执行安装包库目录里的，而且名字必须像 libxxx.so；它依赖 Termux 编译的一串共享库，
+#     其中 libc++_shared.so 和我们自带的（node 用的）重名、ABI 还不一样（__ndk1 对 __1），所以改名成 libzcxx.so，
+#     再把所有依赖它的文件里的依赖名原地改掉（新名字不长于旧名字，补 \\0，文件大小不变）。libz.so.1、libexpat.so.1
+#     同理改成 libz.so（系统的）和 libexpat.so。
+#   - ECJ、d8、apksigner 是 Java 写的，借系统自带的运行时（app_process）跑，而它只认 dex：d8 和 apksigner 要先用
+#     d8 自己转一遍（这一步在电脑上做，需要 JDK 和安卓 SDK 的 build-tools）。Termux 的 ecj 包里已经是转好的。
+#   - 安卓的 android.jar 里没有 LambdaMetafactory，ECJ 编 lambda 时要能看到它：补一个只有签名、不参与运行的占位类。
+#   - 下载来的东西全部按锁文件里的校验值核对；生成出来的 jar 全部记进 MANIFEST.sha256。这些文件会被系统直接加载。
+#
+# 需要：python3、JDK（javac、java）、安卓 SDK（build-tools 里的 d8.jar、apksigner.jar；platforms 里的 android.jar）。
+# 下载的包缓存在 ~/.zcode-p26/build-tools-cache/，不放进仓库。
+import argparse
+import hashlib
+import io
+import json
+import os
+import struct
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PREBUILT = ROOT / "android" / "prebuilts"
+JNIBS = PREBUILT / "jniLibs" / "arm64-v8a"
+TOOLS = PREBUILT / "build-tools"
+LOCK = TOOLS / "termux.lock.json"
+MANIFEST = TOOLS / "MANIFEST.sha256"
+SOURCES = TOOLS / "SOURCES.txt"
+MIRROR = "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/"
+CACHE = Path.home() / ".zcode-p26" / "build-tools-cache"
+
+# 依赖名 →（打进包里的文件名，要不要带）。系统自带的库不带。
+RENAME = {
+    "libc++_shared.so": "libzcxx.so",
+    "libexpat.so.1": "libexpat.so",
+    "libz.so.1": "libz.so",
+}
+SYSTEM_LIBS = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libz.so"}
+# 原地改写依赖名：(旧, 新)。新名字必须不长于旧名字。
+PATCHES = [("libc++_shared.so", "libzcxx.so"), ("libz.so.1", "libz.so"), ("libexpat.so.1", "libexpat.so")]
+
+LAMBDA_STUB_SOURCE = ROOT / "tools" / "build-tools-src" / "LambdaMetafactory.java"
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+# ── Termux 软件源 ────────────────────────────────────────────────────────────
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=60) as response:
+        return response.read()
+
+
+def read_index():
+    """软件源的索引：包名 → { version, filename, sha256, depends }。"""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    cached = CACHE / "Packages.gz"
+    if not cached.exists() or LOCK.exists() and "--update-lock" in sys.argv:
+        cached.write_bytes(fetch(MIRROR + "dists/stable/main/binary-aarch64/Packages.gz"))
+    import gzip
+    text = gzip.decompress(cached.read_bytes()).decode("utf-8", "replace")
+    index = {}
+    for block in text.split("\n\n"):
+        if not block.startswith("Package: "):
+            continue
+        fields = {}
+        key = None
+        for line in block.split("\n"):
+            if line.startswith(" ") and key:
+                fields[key] += "\n" + line
+            elif ": " in line:
+                key, value = line.split(": ", 1)
+                fields[key] = value
+        if "Package" in fields:
+            index[fields["Package"]] = fields
+    return index
+
+
+def dependencies(entry):
+    out = []
+    for item in entry.get("Depends", "").split(","):
+        item = item.strip()
+        if item:
+            out.append(item.split("|")[0].strip().split(" ")[0])
+    return out
+
+
+def write_lock(index):
+    """记下 aapt2（连同它整条依赖链）和 ecj 的版本、下载地址、校验值。"""
+    lock, todo = {}, ["aapt2", "ecj"]
+    while todo:
+        name = todo.pop()
+        if name in lock or name in SYSTEM_LIBS:
+            continue
+        entry = index.get(name)
+        if entry is None:
+            sys.exit(f"软件源里没有 {name}")
+        lock[name] = {"version": entry["Version"], "filename": entry["Filename"], "sha256": entry.get("SHA256", "")}
+        todo.extend(dependencies(entry))
+    LOCK.write_text(json.dumps(dict(sorted(lock.items())), indent=2, ensure_ascii=False) + "\n")
+    print(f"锁文件已更新：{LOCK.relative_to(ROOT)}（{len(lock)} 个包）")
+    return lock
+
+
+def load_deb(name, info):
+    """下载（有缓存就不下）、核对校验值、解包，返回包里文件的映射：路径 → 字节。"""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / Path(info["filename"]).name
+    if not path.exists():
+        print(f"下载 {name} {info['version']}")
+        path.write_bytes(fetch(MIRROR + info["filename"]))
+    data = path.read_bytes()
+    if info["sha256"] and sha256(data) != info["sha256"]:
+        sys.exit(f"{path.name} 的校验值和锁文件对不上")
+    # .deb 是 ar 归档，里面有一个 data.tar.*
+    assert data[:8] == b"!<arch>\n", path
+    offset, files = 8, {}
+    while offset + 60 <= len(data):
+        header = data[offset:offset + 60]
+        size = int(header[48:58].strip())
+        body = data[offset + 60:offset + 60 + size]
+        name_in = header[:16].decode().strip().rstrip("/")
+        offset += 60 + size + (size % 2)
+        if name_in.startswith("data.tar"):
+            with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as tar:
+                members = tar.getmembers()
+                for member in members:
+                    if member.isfile():
+                        files["/" + member.name.split("/usr/", 1)[-1]] = tar.extractfile(member).read()
+                # 带版本号的库名通常是指向真实文件的符号链接（libexpat.so.1 → libexpat.so.1.14.0）：按链接把内容也记一份。
+                for member in members:
+                    if member.issym() or member.islnk():
+                        here = member.name.lstrip("./")
+                        target = member.linkname.lstrip("/") if member.linkname.startswith("/") else os.path.normpath(os.path.join(os.path.dirname(here), member.linkname))
+                        key, real = "/" + here.split("/usr/", 1)[-1], "/" + target.split("/usr/", 1)[-1]
+                        if "/usr/" in target and key not in files and real in files:
+                            files[key] = files[real]
+    return files
+
+
+# ── ELF：读依赖名、改依赖名 ──────────────────────────────────────────────────
+
+def needed_libraries(data):
+    """ELF64 小端程序或库的 DT_NEEDED 列表（按 .dynamic 段）。"""
+    if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        sys.exit("不是 64 位小端的 ELF")
+    shoff = struct.unpack_from("<Q", data, 0x28)[0]
+    shentsize, shnum = struct.unpack_from("<HH", data, 0x3A)
+    sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
+    dynamic = next(s for s in sections if s[1] == 6)  # SHT_DYNAMIC
+    strtab = sections[dynamic[6]]  # sh_link
+    strings = data[strtab[4]:strtab[4] + strtab[5]]
+    needed = []
+    for pos in range(dynamic[4], dynamic[4] + dynamic[5], 16):
+        tag, value = struct.unpack_from("<qQ", data, pos)
+        if tag == 0:
+            break
+        if tag == 1:  # DT_NEEDED
+            needed.append(strings[value:strings.index(b"\0", value)].decode())
+    return needed
+
+
+def patch_needed(data):
+    changed = []
+    for old, new in PATCHES:
+        needle, count = old.encode() + b"\0", 0
+        count = data.count(needle)
+        if count:
+            data = data.replace(needle, new.encode() + b"\0" * (len(old) - len(new) + 1))
+            changed.append(f"{old}→{new}×{count}")
+    return data, changed
+
+
+def build_aapt2(lock):
+    """aapt2 → libaapt2.so，加上它整条依赖链里 Termux 自带的那些库。
+
+    依赖按「库文件名」一级一级追（读 ELF 的 DT_NEEDED），每到一个库就去锁文件里的包找是谁带着它——
+    包名和库文件名不是一回事（提供 libc++_shared.so 的包叫 libc++），锁文件按包之间的 Depends 记，范围只会大不会小。
+    """
+    JNIBS.mkdir(parents=True, exist_ok=True)
+    packages = {name: load_deb(name, info) for name, info in lock.items()}
+
+    def provider(lib):
+        for name, files in packages.items():
+            if "/lib/" + lib in files:
+                return name, files["/lib/" + lib]
+        return None, None
+
+    aapt2 = packages["aapt2"]["/bin/aapt2"]
+    outputs, origin, pending = {"libaapt2.so": aapt2}, {"libaapt2.so": "aapt2"}, needed_libraries(aapt2)
+    while pending:
+        lib = pending.pop()
+        if lib in SYSTEM_LIBS:
+            continue
+        out_name = RENAME.get(lib, lib)
+        if out_name in outputs:
+            continue
+        package, data = provider(lib)
+        if data is None:
+            sys.exit(f"aapt2 依赖 {lib}，锁文件里的包都不带它（先 --update-lock）")
+        outputs[out_name], origin[out_name] = data, package
+        pending.extend(needed_libraries(data))
+
+    # 改名后和系统库同名的（libz.so）不能带：带上了就会顶替系统的那个，App 的所有进程都会受影响。
+    for out_name in [name for name in outputs if name in SYSTEM_LIBS]:
+        del outputs[out_name]
+    # 上一次生成留下的、这一次不再需要的文件清掉，免得库里越积越多。
+    for stale in list(JNIBS.glob("libabsl_*.so")) + [JNIBS / n for n in ("libaapt2.so", "libzcxx.so", "libexpat.so", "libfmt.so", "libpng16.so", "libprotobuf.so", "libutf8_validity.so", "libz.so")]:
+        if stale.exists():
+            stale.unlink()
+
+    total = 0
+    for out_name in sorted(outputs):
+        data, changed = patch_needed(outputs[out_name])
+        target = JNIBS / out_name
+        target.write_bytes(data)
+        os.chmod(target, 0o755)
+        total += len(data)
+        print(f"  {out_name:40s} {len(data) // 1024:6d} KB  来自 {origin[out_name]}  {' '.join(changed)}")
+    # 检查：剩下的依赖要么在同目录里，要么是系统自带的。
+    for out_name in outputs:
+        for lib in needed_libraries((JNIBS / out_name).read_bytes()):
+            if lib not in SYSTEM_LIBS and not (JNIBS / lib).exists():
+                sys.exit(f"{out_name} 依赖 {lib}，但包里没有它")
+    print(f"  共 {len(outputs)} 个文件，{total / 1e6:.1f} MB")
+    return origin
+
+
+# ── jar ─────────────────────────────────────────────────────────────────────
+
+def zip_deterministic(out, entries):
+    """entries: [(包内路径, 字节)]。固定时间戳、排序，同样的内容每次得到同样的 jar。"""
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for name, data in sorted(entries):
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.external_attr = 0o644 << 16
+            # 自己构造的条目默认是不压缩的，要显式写上（否则 dex 几乎原样存进 jar）。
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, data)
+
+
+def tool(name):
+    from_env = os.environ.get(f"ZCODE_{name.upper()}")
+    if from_env:
+        return from_env
+    found = subprocess.run(["which", name], capture_output=True, text=True).stdout.strip()
+    if not found:
+        sys.exit(f"找不到 {name}：这一步要在电脑上做（JDK 和安卓 SDK）")
+    return found
+
+
+def dex_with_d8(d8_jar, android_jar, source, work):
+    """用 build-tools 里的 d8.jar 把一个 jar 转成 dex，返回 [(classesN.dex, 字节)]。"""
+    out = work / source.stem
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [tool("java"), "-cp", str(d8_jar), "com.android.tools.r8.D8", "--min-api", "29", "--lib", str(android_jar), "--output", str(out), str(source)],
+        check=True,
+    )
+    return sorted((p.name, p.read_bytes()) for p in out.glob("classes*.dex"))
+
+
+def build_jars(lock, build_tools_dir, android_jar, work):
+    jars = TOOLS / "jars"
+    jars.mkdir(parents=True, exist_ok=True)
+    sources = []
+
+    ecj = load_deb("ecj", lock["ecj"])["/share/dex/ecj.jar"]
+    (jars / "ecj.jar").write_bytes(ecj)
+    sources.append(f"ecj.jar          Termux 的 ecj 包 {lock['ecj']['version']} 里已经转成 dex 的 Eclipse 编译器（EPL-2.0）")
+
+    # LambdaMetafactory 占位类：只有签名，不参与运行，只是 ECJ 编 lambda 时要能看到它。
+    stub_classes = work / "lambda-stub"
+    stub_classes.mkdir(parents=True, exist_ok=True)
+    subprocess.run([tool("javac"), "--release", "8", "-d", str(stub_classes), str(LAMBDA_STUB_SOURCE)], check=True)
+    stub = sorted((str(p.relative_to(stub_classes)), p.read_bytes()) for p in stub_classes.rglob("*.class"))
+    zip_deterministic(jars / "lambda-stub.jar", stub)
+    sources.append("lambda-stub.jar   本项目自己写的占位类（tools/build-tools-src/LambdaMetafactory.java），只有签名")
+
+    for name, main in (("d8", "d8.jar"), ("apksigner", "apksigner.jar")):
+        origin = build_tools_dir / "lib" / f"{name}.jar"
+        if not origin.exists():
+            sys.exit(f"找不到 {origin}")
+        zip_deterministic(jars / main, dex_with_d8(build_tools_dir / "lib" / "d8.jar", android_jar, origin, work))
+        sources.append(f"{main:16s} 安卓 SDK build-tools {build_tools_dir.name} 里的 {name}.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）")
+
+    (jars / "android.jar").write_bytes(android_jar.read_bytes())
+    sources.append(f"android.jar       安卓 SDK platforms/android-{android_jar.parent.name.replace('android-', '')} 的 android.jar（安卓 SDK 许可）")
+
+    lines = []
+    for jar in sorted(jars.glob("*.jar")):
+        lines.append(f"{sha256(jar.read_bytes())}  jars/{jar.name}")
+    MANIFEST.write_text("\n".join(lines) + "\n")
+    (TOOLS / "SOURCES.txt").write_text(
+        "在手机上编安卓 App 的工具包里都有什么、从哪来（由 tools/fetch-build-tools.py 生成）：\n\n"
+        + "\n".join(sources) + "\n\nTermux 软件源的包（版本和校验值见 termux.lock.json）：\n"
+        + "\n".join(f"  {name} {info['version']}" for name, info in lock.items()) + "\n"
+    )
+    for jar in sorted(jars.glob("*.jar")):
+        print(f"  jars/{jar.name:22s} {jar.stat().st_size // 1024:7d} KB")
+
+
+def refresh_jni_manifest():
+    lines = [f"{sha256(p.read_bytes())}  {p.name}" for p in sorted(JNIBS.glob("*.so"))]
+    (JNIBS.parent / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--update-lock", action="store_true", help="先按软件源现在的版本重写锁文件")
+    parser.add_argument("--sdk", default=os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or str(Path.home() / "Library/Android/sdk"))
+    parser.add_argument("--api", default="35", help="android.jar 用哪个 API 等级（默认 35）")
+    args = parser.parse_args()
+    TOOLS.mkdir(parents=True, exist_ok=True)
+    if args.update_lock:
+        lock = write_lock(read_index())
+    else:
+        if not LOCK.exists():
+            sys.exit(f"没有锁文件 {LOCK}：先跑一次 --update-lock")
+        lock = json.loads(LOCK.read_text())
+    print("aapt2 和它的共享库 → android/prebuilts/jniLibs/arm64-v8a/")
+    build_aapt2(lock)
+    refresh_jni_manifest()
+    print("jar → android/prebuilts/build-tools/jars/")
+    sdk = Path(args.sdk)
+    candidates = sorted(sdk.glob("build-tools/*/lib/d8.jar"), key=lambda p: tuple(int(x) if x.isdigit() else 0 for x in p.parts[-3].split(".")))
+    if not candidates:
+        sys.exit(f"{sdk} 里找不到 build-tools/*/lib/d8.jar")
+    build_tools = candidates[-1].parent.parent
+    build_jars(lock, build_tools, sdk / "platforms" / f"android-{args.api}" / "android.jar", CACHE / "work")
+    print("完成。")
+
+
+if __name__ == "__main__":
+    main()

@@ -18,16 +18,28 @@ object EngineInstaller {
         context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
 
     fun install(context: Context): File {
-        val version = version(context)
-        val root = EnginePaths.engineRoot(context)
+        val dir = installAssetZip(context, "engine", EnginePaths.engineRoot(context), "engine")
+        linkTools(context)
+        // 在手机上编安卓 App 的工具包（ECJ、d8、apksigner 的 jar 等），见 BuildToolsInstaller。
+        BuildToolsInstaller.install(context)
+        return dir
+    }
+
+    /**
+     * 把 assets 里的一对文件（`[name].zip`、`[name].sha256`）解压到 [root]/<指纹的前 16 位>，每个版本只解一次；
+     * 换了版本就把别的版本的目录删掉。解完留一个 `.installed` 标记。引擎包和「在手机上编安卓 App」的工具包都走这里。
+     */
+    internal fun installAssetZip(context: Context, name: String, root: File, label: String): File {
+        val version = context.assets.open("$name.sha256").bufferedReader().readText().trim().take(16)
         val dir = File(root, version)
         val marker = File(dir, ".installed")
         if (!marker.exists()) {
-            Log.i(TAG, "installing engine $version")
+            Log.i(TAG, "installing $label $version")
+            root.mkdirs()
             root.listFiles()?.filter { it.name != version }?.forEach { it.deleteRecursively() }
             dir.deleteRecursively()
             dir.mkdirs()
-            ZipInputStream(context.assets.open("engine.zip").buffered()).use { zip ->
+            ZipInputStream(context.assets.open("$name.zip").buffered()).use { zip ->
                 generateSequence { zip.nextEntry }.forEach { e ->
                     val out = File(dir, e.name).canonicalFile
                     require(out.path.startsWith(dir.canonicalPath)) { "bad entry ${e.name}" }
@@ -38,9 +50,8 @@ object EngineInstaller {
                 }
             }
             marker.writeText(version)
-            Log.i(TAG, "engine $version installed")
+            Log.i(TAG, "$label $version installed")
         }
-        linkTools(context)
         return dir
     }
 

@@ -1,0 +1,52 @@
+{
+  "aapt2": {
+    "version": "16.0.0.4-4",
+    "filename": "pool/main/a/aapt2/aapt2_16.0.0.4-4_aarch64.deb",
+    "sha256": "1b3e4d716670d78fed4a66e04a1ba92827a36fe3000e9bef98208392f3100050"
+  },
+  "abseil-cpp": {
+    "version": "20260817.0",
+    "filename": "pool/main/a/abseil-cpp/abseil-cpp_20260817.0_aarch64.deb",
+    "sha256": "b698963bb7096494ad928ce89cd869a53e6adf0b05f5f407b40fda9c85c6e2b0"
+  },
+  "ecj": {
+    "version": "1:4.12-5",
+    "filename": "pool/main/e/ecj/ecj_1:4.12-5_all.deb",
+    "sha256": "1b7e9579870f535103bbe490f7b084acf9e7b94c486f3fda08003b97793db61d"
+  },
+  "fmt": {
+    "version": "1:12.2.1",
+    "filename": "pool/main/f/fmt/fmt_1:12.2.1_aarch64.deb",
+    "sha256": "562111c110ef5b8ebdfd0688c8d63c890aa255e0091567d2fabbe86f49a0b537"
+  },
+  "libc++": {
+    "version": "30",
+    "filename": "pool/main/libc/libc++/libc++_30_aarch64.deb",
+    "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
+  },
+  "libexpat": {
+    "version": "2.11.0",
+    "filename": "pool/main/libe/libexpat/libexpat_2.11.0_aarch64.deb",
+    "sha256": "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1"
+  },
+  "libpng": {
+    "version": "1.6.59",
+    "filename": "pool/main/libp/libpng/libpng_1.6.59_aarch64.deb",
+    "sha256": "32d61f0b1a60cf7283aa3a80e288737493df2c6b84c8c749606b77c94a10f2b2"
+  },
+  "libprotobuf": {
+    "version": "2:36.2-1",
+    "filename": "pool/main/libp/libprotobuf/libprotobuf_2:36.2-1_aarch64.deb",
+    "sha256": "daa3b9169e094644ba95c35d40a5cc283473144decc7dae8396c49cc51440815"
+  },
+  "libzopfli": {
+    "version": "1.0.3-5",
+    "filename": "pool/main/libz/libzopfli/libzopfli_1.0.3-5_aarch64.deb",
+    "sha256": "95cd7cb2209fbafb25825f5fcd4f86f021512175608e038b1c3d8d3fa0a4fe40"
+  },
+  "zlib": {
+    "version": "1.4",
+    "filename": "pool/main/z/zlib/zlib_1.4_aarch64.deb",
+    "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e"
+  }
+}
