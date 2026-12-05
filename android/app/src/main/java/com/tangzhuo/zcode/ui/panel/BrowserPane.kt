@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -26,12 +27,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,11 +51,17 @@ import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.DoodleIconButton
 import com.tangzhuo.zcode.ui.components.ZIconButton
+import com.tangzhuo.zcode.ui.icons.DoodleIcon
+import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -94,12 +104,17 @@ internal fun browserLocalAccess(context: Context): Pair<List<String>, Boolean> {
  * 一个系统 WebView 加一行地址栏。WebView 归 [BrowserSession]（AppModel 持有，面板关了也留着），这里只负责把它显示出来。
  * 说明见 `docs/02` 的「内置浏览器」。
  *
- * 有意不做的：截图（系统 WebView 只能抓前台可见的那一块）、跨域 iframe 里的内容、下载、上传、忽略证书校验、多个标签页。
+ * 工具条上另有「截图」「录屏」两个按钮（1.4.2，只给用户用，实现在 [BrowserCapture]）：截的、录的只有下面的网页，
+ * 不含浏览器外面的任何东西；截图按一下就存，录屏按一下开始、再按一下结束。
+ * 有意不做的：跨域 iframe 里的内容、下载、上传、忽略证书校验、多个标签页。
  */
 @Composable
 fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val controller = remember { model.browser.ensureController(context) }
+    val recordingSince = controller.recordingSince
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     val pageUrl = controller.url
     val progress = controller.progress
     // 别的地方（预览面板的「用内置浏览器打开」）要在这里打开的地址。
@@ -134,6 +149,44 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
                 onSearch = { controller.navigate(address) },
             )
             ZIconButton(ZIcons.CornerDownLeft, onClick = { controller.navigate(address) }, size = 28.dp, iconSize = 16.dp, tint = MaterialTheme.colorScheme.onSurface, contentDescription = Zh.BROWSER_ADDRESS_PLACEHOLDER)
+            // 截图：按一下就把网页当前的画面存成一张图（只有网页，不含浏览器外面）。只有网页显示着才截得到。
+            DoodleIconButton(
+                DoodleIcon.BrowserScreenshot,
+                onClick = {
+                    scope.launch {
+                        val saved = runCatching { controller.saveScreenshot() }
+                        toast(saved.fold({ Texts.BROWSER_SCREENSHOT_SAVED.format(BrowserCapturePlan.displayPath(it.path)) }, { Texts.BROWSER_CAPTURE_FAILED.format(it.message ?: "") }))
+                    }
+                },
+                enabled = recordingSince == null,
+                size = 28.dp,
+                iconSize = 20.dp,
+                contentDescription = Texts.BROWSER_SCREENSHOT,
+            )
+            // 录屏：按一下开始、再按一下结束；录的时候显示已经录了多久。面板收起、App 切到后台时自动结束并保存。
+            if (recordingSince != null) RecordingClock(recordingSince)
+            DoodleIconButton(
+                DoodleIcon.BrowserRecord,
+                onClick = {
+                    if (recordingSince != null) {
+                        controller.stopRecording()
+                    } else {
+                        toast(Texts.BROWSER_RECORD_STARTED)
+                        controller.startRecording { result ->
+                            toast(
+                                result.fold(
+                                    { Texts.BROWSER_RECORD_SAVED.format(BrowserCapturePlan.displayPath(it.path)) },
+                                    { Texts.BROWSER_RECORD_FAILED.format(it.message ?: "") },
+                                ),
+                            )
+                        }
+                    }
+                },
+                size = 28.dp,
+                iconSize = 20.dp,
+                selected = recordingSince != null,
+                contentDescription = if (recordingSince != null) Texts.BROWSER_RECORD_STOP else Texts.BROWSER_RECORD,
+            )
         }
         if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp))
         // 界面这边也裁到 WebView 自己的范围里（WebView 自己那边也设了，两头都做）：
@@ -143,13 +196,38 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** 录屏进行中显示在工具条上的计时：一个红点加「分:秒」。 */
+@Composable
+private fun RecordingClock(since: Long) {
+    var elapsed by remember(since) { mutableLongStateOf(0L) }
+    LaunchedEffect(since) {
+        while (true) {
+            elapsed = (SystemClock.uptimeMillis() - since) / 1000
+            delay(500)
+        }
+    }
+    Text(
+        text = "● ${elapsed / 60}:${(elapsed % 60).toString().padStart(2, '0')}",
+        color = MaterialTheme.colorScheme.error,
+        style = ZCodeType.uiSm,
+        maxLines = 1,
+    )
+}
+
 /**
- * 持有 WebView，在主线程上执行打开、读、点、输、滚（命令的分发在 [BrowserSession]）。
+ * 持有 WebView，在主线程上执行打开、读、点、输、滚、转 PDF（命令的分发在 [BrowserSession]），
+ * 以及用户按「截图」「录屏」时做的事（见 [BrowserCapture]）。
  * @param localAccess 浏览器能看的本地文件范围（见 [browserLocalAccess]），每次现问：用户随时会在系统设置里改权限。
  * @param onShownChanged WebView 被放进窗口 / 从窗口里拿出来了。
  */
 @SuppressLint("SetJavaScriptEnabled")
-class BrowserController(context: Context, private val localAccess: () -> Pair<List<String>, Boolean>, onShownChanged: (Boolean) -> Unit) {
+class BrowserController(
+    context: Context,
+    private val localAccess: () -> Pair<List<String>, Boolean>,
+    /** 录屏的循环跑在它上面（由 [BrowserSession] 给，比面板活得久）。 */
+    private val scope: CoroutineScope,
+    onShownChanged: (Boolean) -> Unit,
+) {
     var url by mutableStateOf<String?>(null)
         private set
     var progress by mutableIntStateOf(100)
@@ -219,6 +297,7 @@ class BrowserController(context: Context, private val localAccess: () -> Pair<Li
 
     /** 界面没了的时候放掉 WebView（面板关掉不放，模型还能接着用）。 */
     fun destroy() {
+        recordingHandle?.stop()
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.destroy()
@@ -314,6 +393,38 @@ class BrowserController(context: Context, private val localAccess: () -> Pair<Li
         val page = evaluate(BrowserScripts.state())
         return jsonObj("ok" to true, "scrollY" to page?.get("scrollY"), "url" to webView.url)
     }
+
+    // 截图、录屏、转 PDF 的实现在 BrowserCapture；第一次用到才建。
+    private val capture: BrowserCapture by lazy { BrowserCapture(webView.context, webView, scope) { script -> evaluate(script) } }
+
+    /** 正在录屏时是开始的时间；没录是 null。界面拿它显示计时和按钮状态。 */
+    var recordingSince by mutableStateOf<Long?>(null)
+        private set
+    private var recordingHandle: BrowserCapture.RecordingHandle? = null
+
+    /** 用户按「截图」：把浏览器里当前看得见的画面存成一张 PNG，返回文件。 */
+    suspend fun saveScreenshot(): File = capture.saveScreenshot()
+
+    /**
+     * 用户按「录屏」：开始录浏览器里的画面。再按一下调 [stopRecording]；面板收起、App 切到后台时会自动结束。
+     * 结束时（不管成没成）回调一次 [onFinished]。
+     */
+    fun startRecording(onFinished: (Result<File>) -> Unit) {
+        if (recordingHandle != null) return
+        recordingSince = SystemClock.uptimeMillis()
+        recordingHandle = capture.startRecording { result ->
+            recordingHandle = null
+            recordingSince = null
+            onFinished(result)
+        }
+    }
+
+    fun stopRecording() {
+        recordingHandle?.stop()
+    }
+
+    internal suspend fun pdf(format: String, landscape: Boolean, scale: Double?, pages: String?, margins: Boolean): JsonObject =
+        capture.pdf(format, landscape, scale, pages, margins)
 
     internal fun state(): JsonObject = jsonObj(
         "url" to webView.url,

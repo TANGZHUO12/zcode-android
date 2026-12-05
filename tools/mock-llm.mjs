@@ -24,6 +24,8 @@ function pickScenario(messages) {
   //   消息含 [call:名字后缀,名字后缀…] → 按顺序各调一次 MCP 工具（名字以该后缀结尾的那个），入参是 {}；
   //   都返回后在对话里回一条每个工具的结果（测插件的界面：[call:__open_editor]）。
   // 不用方括号：方括号在 adb 的 input text 里不好打，真机上测的时候麻烦。
+  const callWithArgs = /CALLTOOL:([A-Za-z0-9_:.-]+)=([A-Za-z0-9+/=]+)/.exec(text);
+  if (callWithArgs) return "calljson:" + callWithArgs[1] + ":" + callWithArgs[2];
   const call = /CALLTOOL:([A-Za-z0-9_:.-]+)((?:,[A-Za-z0-9_:.-]+)*)/.exec(text);
   if (call) return "call:" + [call[1], ...call[2].split(",").filter(Boolean)].join(",");
   const run = /RUNCMD:([A-Za-z0-9+/=]+)/.exec(text);
@@ -123,6 +125,30 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (scenario.startsWith("calljson:")) {
+    // 带参数地调一个工具（1.4.2 起有：browser_open / browser_pdf 这种要参数的工具）。
+    const [, suffix, encoded] = scenario.split(":");
+    const args = JSON.parse(Buffer.from(encoded, "base64").toString("utf8"));
+    console.log(`[mock-llm] calljson args: ${JSON.stringify(args)}`);
+    if (!toolResultSeen) {
+      const tool = (request.tools ?? []).find((t) => (t.function?.name ?? "").endsWith(suffix));
+      if (!tool) {
+        await stream(res, [first, chunk({ content: `（模拟服务）请求里没有名字以 ${suffix} 结尾的工具。` }), chunk({}, "stop")]);
+        return;
+      }
+      await stream(res, [
+        first,
+        200,
+        chunk({ tool_calls: [{ index: 0, id: "call_mock_args_1", type: "function", function: { name: tool.function.name, arguments: JSON.stringify(args) } }] }),
+        chunk({}, "tool_calls"),
+        { ...chunk({}), choices: [], usage },
+      ]);
+      return;
+    }
+    const summary = toolResults.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)).slice(0, 4000)).join("\n\n---\n\n");
+    await stream(res, [first, 300, chunk({ content: `调用完成，结果：\n\n${summary}` }), chunk({}, "stop")]);
+    return;
+  }
   if (scenario.startsWith("call:")) {
     const names = scenario.slice("call:".length).split(",");
     const index = toolResults.length;

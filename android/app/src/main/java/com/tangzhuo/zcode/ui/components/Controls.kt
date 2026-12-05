@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -150,6 +151,33 @@ fun ZIconButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint.copy(alpha = if (enabled) tint.alpha else tint.alpha * 0.4f))
+    }
+}
+
+/**
+ * 放涂鸦风图标（LibTV 生成的贴纸，见 DoodleIcons.kt）的小按钮：尺寸体系和 [ZIconButton] 一样，
+ * 区别是图标是彩色的图、不跟着主题着色。[selected] 时底色高亮（比如录屏进行中）。
+ * 现在用在浏览器面板工具条的「截图」「录屏」两个按钮上。
+ */
+@Composable
+fun DoodleIconButton(
+    icon: DoodleIcon,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = ZSizes.control,
+    iconSize: Dp = ZSizes.iconMd,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    contentDescription: String? = null,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .zClickable(enabled = enabled, selected = selected, onClick = onClick)
+            .padding((size - iconSize) / 2),
+        contentAlignment = Alignment.Center,
+    ) {
+        DoodleImage(icon, size = iconSize, modifier = Modifier.alpha(if (enabled) 1f else 0.4f), contentDescription = contentDescription)
     }
 }
 

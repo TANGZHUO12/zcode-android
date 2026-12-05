@@ -4,7 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 内置浏览器的六个工具（名字和 engine/browser-mcp.mjs 里登记的一致）。 */
+/** 内置浏览器的七个工具（名字和 engine/browser-mcp.mjs 里登记的一致）。 */
 object BrowserTools {
     const val OPEN = "browser_open"
     const val READ = "browser_read"
@@ -12,6 +12,8 @@ object BrowserTools {
     const val TYPE = "browser_type"
     const val SCROLL = "browser_scroll"
     const val STATE = "browser_state"
+    /** 1.4.2 加的：转 PDF（实现在 BrowserCapture）。截图、录屏不做成工具，是浏览器面板工具条上的两个按钮，给用户用。 */
+    const val PDF = "browser_pdf"
 
     /** 桥上的错误码（和上游的九个对齐，这里只会用到这几个）。 */
     const val RENDERER_UNREACHABLE = "renderer_unreachable"
@@ -22,6 +24,9 @@ object BrowserTools {
 
 /** 工具的参数、页面脚本的返回值里的数字。 */
 internal fun JsonElement?.asNumber(): Double? = (this as? JsonPrimitive)?.content?.toDoubleOrNull()
+
+/** 模型给的布尔值：JSON 的 true 才算 true（`"true"` 这种字符串不算，免得把 "false" 当真）。 */
+internal fun JsonElement?.isJsonTrue(): Boolean = (this as? JsonPrimitive)?.let { !it.isString && it.content == "true" } == true
 
 /**
  * 在网页里跑的脚本（`evaluateJavascript`，只在主框架里）。每个都返回一段 JSON 文字。
@@ -119,6 +124,50 @@ object BrowserScripts {
 
     /** 页面现在的样子：地址、标题、滚动位置。 */
     fun state(): String = "(function () { return JSON.stringify({ url: location.href, title: document.title, scrollX: window.scrollX, scrollY: window.scrollY }); })()"
+
+    /** 立刻滚到页面的某个位置（页面 CSS 像素；没给的就保持不变）。写明 instant：页面自己设了平滑滚动也不等它。 */
+    fun scrollTo(top: Double?): String = "(function () { window.scrollTo({ left: window.scrollX, top: ${top ?: "window.scrollY"}, behavior: 'instant' }); return JSON.stringify({ ok: true, scrollY: window.scrollY }); })()"
+
+    /**
+     * 整页截图（滚一屏截一张再拼）前后要做的事。
+     * 开始前（[pin] = true）：把固定定位、吸顶的元素记下来藏起来——不然每一屏里都会重复一遍导航栏、悬浮按钮；
+     * 同时报告页面有多高、视口有多高、现在滚到了哪。藏的时候只藏小的：铺满大半个屏幕的固定元素（整屏的弹窗、
+     * 本身就是固定布局的应用）不动，否则有的页面会把正文一起藏掉。
+     * 结束后（[pin] = false）：把记下的元素恢复。
+     */
+    fun pinFixed(pin: Boolean): String = """
+(function (pin) {
+  var STYLE = 'zcode-capture-style';
+  var MARK = 'data-zcode-pinned';
+  if (!pin) {
+    var style = document.getElementById(STYLE);
+    if (style) style.remove();
+    var pinned = document.querySelectorAll('[' + MARK + ']');
+    for (var j = 0; j < pinned.length; j++) pinned[j].removeAttribute(MARK);
+    return JSON.stringify({ ok: true });
+  }
+  if (!document.getElementById(STYLE)) {
+    var sheet = document.createElement('style');
+    sheet.id = STYLE;
+    sheet.textContent = '[' + MARK + ']{visibility:hidden !important}';
+    (document.head || document.documentElement).appendChild(sheet);
+  }
+  var nodes = document.body ? document.body.querySelectorAll('*') : [];
+  var limit = Math.min(nodes.length, 8000);
+  var viewport = window.innerWidth * window.innerHeight;
+  var pinned = 0;
+  for (var i = 0; i < limit; i++) {
+    var el = nodes[i];
+    var position = window.getComputedStyle(el).position;
+    if (position !== 'fixed' && position !== 'sticky') continue;
+    var rect = el.getBoundingClientRect();
+    if (rect.width * rect.height > viewport * 0.6) continue;
+    el.setAttribute(MARK, '1');
+    pinned++;
+  }
+  return JSON.stringify({ ok: true, pinned: pinned, scrollHeight: document.documentElement.scrollHeight, innerHeight: window.innerHeight, scrollY: window.scrollY });
+})(${pin})
+""".trimIndent()
 
     /** CSS 属性选择器里用的带引号的值。 */
     private fun quote(value: String): String = literal(value)

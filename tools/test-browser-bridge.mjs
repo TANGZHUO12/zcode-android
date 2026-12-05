@@ -13,7 +13,7 @@ import { createConnection } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { startBrowserBridge, browserToolNames } from "../engine/browser-bridge.mjs";
+import { startBrowserBridge, browserToolNames, MCP_SERVER_TIMEOUT_MS } from "../engine/browser-bridge.mjs";
 
 const engineDir = resolve(import.meta.dirname, "..", "engine");
 const home = mkdtempSync(join(tmpdir(), "zcode-p26-bridge-"));
@@ -62,7 +62,14 @@ try {
   assert.equal(server.env.ZCODE_BROWSER_BRIDGE_PORT, String(bridge.port));
   assert.equal(server.env.ZCODE_BROWSER_BRIDGE_TOKEN, bridge.token);
   assert.deepEqual(config.allowedTools.sort(), browserToolNames().sort());
-  assert.equal(browserToolNames().length, 6);
+  assert.deepEqual(browserToolNames(), [
+    "mcp__zcode_browser__browser_open", "mcp__zcode_browser__browser_read", "mcp__zcode_browser__browser_click",
+    "mcp__zcode_browser__browser_type", "mcp__zcode_browser__browser_scroll", "mcp__zcode_browser__browser_state",
+    "mcp__zcode_browser__browser_pdf",
+  ]);
+  // ZCode 调 MCP 工具默认 30 秒就放弃；录屏、整页转 PDF 赶不上，所以服务器级超时要放宽。
+  assert.equal(server.timeoutMs, MCP_SERVER_TIMEOUT_MS);
+  assert.ok(MCP_SERVER_TIMEOUT_MS >= 60_000, "服务器超时要放得下最慢的工具");
   assert.match(readFileSync(join(home, ".zcode", "skills", "zcode-browser", "SKILL.md"), "utf8"), /browser_open/);
 
   // 2. 令牌不对的连接被拒。
@@ -100,9 +107,23 @@ try {
   });
   const init = await request({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
   assert.equal(init.result.protocolVersion, "2025-06-18");
-  assert.deepEqual(init.result.serverInfo, { name: "zcode-browser", version: "1.0.0" });
+  assert.deepEqual(init.result.serverInfo, { name: "zcode-browser", version: "1.1.0" });
   const listed = await request({ id: 2, method: "tools/list" });
+  const tools = Object.fromEntries(listed.result.tools.map((tool) => [tool.name, tool]));
   assert.deepEqual(listed.result.tools.map((tool) => tool.name), browserToolNames().map((name) => name.replace("mcp__zcode_browser__", "")));
+  // 1.4.2 加的 browser_pdf：参数照 Chrome 打印框（format / landscape / scale / pages / margins），每个参数都要在 schema 里登记，模型才看得见。
+  // 截图、录屏不做成工具（它们是浏览器面板上的两个按钮，只给用户用）：工具清单里不能有它们。
+  const properties = (name) => tools[name].inputSchema.properties;
+  assert.deepEqual(Object.keys(properties("browser_pdf")).sort(), ["format", "landscape", "margins", "pages", "scale"]);
+  assert.deepEqual(properties("browser_pdf").format.enum, ["a4", "a5", "a3", "letter", "legal"]);
+  assert.ok(!("browser_screenshot" in tools), "截图是用户用的按钮，不该是模型的工具");
+  assert.ok(!("browser_record" in tools), "录屏是用户用的按钮，不该是模型的工具");
+  for (const tool of listed.result.tools) {
+    assert.equal(tool.inputSchema.type, "object", `${tool.name} 的参数要是对象`);
+    assert.ok(typeof tool.description === "string" && tool.description.trim().length > 0, `${tool.name} 要有给模型看的说明`);
+  }
+  assert.ok(tools.browser_pdf.description.length > 40, "browser_pdf 的说明太短，模型没法判断什么时候该用");
+  assert.match(tools.browser_pdf.description, /不能选中/);
   const unknown = await request({ id: 3, method: "no/such" });
   assert.equal(unknown.error.code, -32601);
   const offline = await request({ id: 4, method: "tools/call", params: { name: "browser_state", arguments: {} } });
@@ -127,6 +148,20 @@ try {
   const clicked = await callClick;
   assert.equal(clicked.result.isError, true);
   assert.match(clicked.result.content[0].text, /ref_not_found/);
+  passed++;
+
+  // 4b. 转 PDF：只有一段文字。界面那边报的错（比如页码范围写错）原样回去。
+  const callPdf = request({ id: 22, method: "tools/call", params: { name: "browser_pdf", arguments: { format: "a4", pages: "1-2" } } });
+  const pdf = await ui.next();
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: pdf.id, ok: true, result: { path: "/x/页面.pdf", pages: 2, totalPages: 5, kind: "image" } })}\n`);
+  const pdfReply = (await callPdf).result;
+  assert.deepEqual(pdfReply.content, [{ type: "text", text: '{"path":"/x/页面.pdf","pages":2,"totalPages":5,"kind":"image"}' }]);
+  const callBadPdf = request({ id: 23, method: "tools/call", params: { name: "browser_pdf", arguments: { pages: "99" } } });
+  const badPdf = await ui.next();
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: badPdf.id, ok: false, error: { code: "execution_error", message: "pages: `99` is outside 1..5" } })}\n`);
+  const badPdfReply = (await callBadPdf).result;
+  assert.equal(badPdfReply.isError, true);
+  assert.match(badPdfReply.content[0].text, /outside 1\.\.5/);
   passed++;
 
   // 5. 界面断开：在途的命令和之后的命令都回 renderer_unreachable。

@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-// zcode-P26 内置浏览器的工具服务（最简可用的一档）：一个 stdio 的 MCP 服务器，六个工具。
+// zcode-P26 内置浏览器的工具服务：一个 stdio 的 MCP 服务器，七个工具。
+//   browser_open / browser_read / browser_click / browser_type / browser_scroll / browser_state：从 1.0 起就有
+//   browser_pdf：1.4.2 加的，把当前页面转成 PDF 文件。参数照 Chrome 的打印框（format / landscape / scale / pages / margins）。
+//
+// 截图、录屏不在这里：它们是浏览器面板工具条上的两个按钮，只给用户用（用户 2026-12-06 定的）。
+// 安卓的网页控件只有 App 在前台、面板显示着时才出画面，模型没法保证这一点；技能说明里告诉模型可以请用户按按钮，
+// 再去读存下来的文件。
+//
 // 智能体按 ~/.zcode/cli/config.json 里登记的命令把它起来；它把每个工具调用经引擎里的桥（browser-bridge.mjs）
 // 交给 App 的界面进程，那里才是真的 WebView。说明见 browser-bridge.mjs 的文件头。
 //
@@ -13,7 +20,9 @@ import { createConnection } from "node:net";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 
-const TOOL_TIMEOUT_MS = 40_000;
+/** 每个工具最多等多久：桥那边有自己的超时（比这里短），这里再留出回传的余量。转 PDF 要先把整页滚一遍截下来，单独放宽。 */
+const TOOL_TIMEOUT_MS = { browser_pdf: 90_000 };
+const DEFAULT_TOOL_TIMEOUT_MS = 40_000;
 
 const TOOLS = [
   {
@@ -49,6 +58,22 @@ const TOOLS = [
     name: "browser_state",
     description: "当前页面的地址、标题，能不能后退 / 前进。",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "browser_pdf",
+    description:
+      "把当前页面转成 PDF 文件存下来（整页，按纸张分页），回文件路径和页数。网页太长、要保存或分享、要打印时用。" +
+      "PDF 的每一页是一张画面：版面和屏幕上一样，但文字不能选中。涂鸦zcode 要在前台（浏览器面板关着时会自动展开）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        format: { type: "string", enum: ["a4", "a5", "a3", "letter", "legal"], description: "纸张，默认 a4" },
+        landscape: { type: "boolean", description: "横版，默认竖版" },
+        scale: { type: "number", description: "缩放，默认 1（0.5–2）：小于 1 一页装更多内容，大于 1 放大、页数变多" },
+        pages: { type: "string", description: "只要哪几页，写法和 Chrome 一样：「1-3」「2」「1,3,5-7」；不给是全部" },
+        margins: { type: "boolean", description: "留 0.4 英寸的页边距（要拿去打印就开），默认不留" },
+      },
+    },
   },
 ];
 
@@ -126,11 +151,12 @@ function connect() {
 async function call(tool, args) {
   if (!socket || socket.destroyed) await connect();
   const id = randomUUID();
+  const timeoutMs = TOOL_TIMEOUT_MS[tool] ?? DEFAULT_TOOL_TIMEOUT_MS;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       waiting.delete(id);
-      resolve({ ok: false, error: { code: "timeout", message: `${tool} did not finish within ${TOOL_TIMEOUT_MS / 1000} s`, sideEffect: "uncertain" } });
-    }, TOOL_TIMEOUT_MS);
+      resolve({ ok: false, error: { code: "timeout", message: `${tool} did not finish within ${timeoutMs / 1000} s`, sideEffect: "uncertain" } });
+    }, timeoutMs);
     waiting.set(id, { resolve, timer });
     send({ kind: "cmd", id, tool, args });
   });
@@ -151,7 +177,7 @@ async function onMessage(message) {
     reply(id, {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {} },
-      serverInfo: { name: "zcode-browser", version: "1.0.0" },
+      serverInfo: { name: "zcode-browser", version: "1.1.0" },
     });
     return;
   }

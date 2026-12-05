@@ -1,0 +1,162 @@
+package com.tangzhuo.zcode.ui.panel
+
+/**
+ * 内置浏览器的截图、录屏、转 PDF 里不碰安卓类的那些计算。可以在开发机上测
+ * （`android/app/src/test/.../BrowserCapturePlanTest.kt`）。
+ *
+ * 截图和录屏是给用户用的（浏览器面板工具条上的两个按钮，实现在 [BrowserCapture]），转 PDF 是给模型用的工具。
+ */
+internal object BrowserCapturePlan {
+    /** 整页画面（转 PDF 用）最多拼多少屏，以及拼出来的长图最多多少像素高。再长的页面只取前面这一段，结果里标 truncated。 */
+    const val FULL_PAGE_MAX_TILES = 30
+    const val FULL_PAGE_MAX_HEIGHT = 8192
+
+    /**
+     * 用户按「录屏」：每秒拍几帧，一次最长录多久（到了自动结束并保存）。
+     * 8 帧看得出滚动和点击的过程，对手机也不吃力；3 分钟够录一段完整的操作。
+     */
+    const val RECORD_FPS = 8
+    const val RECORD_MAX_DURATION_MS = 180_000
+    /** 视频的最长边。录屏看的是过程，不用全分辨率。 */
+    const val VIDEO_MAX_EDGE = 720
+
+    const val PDF_MIN_SCALE = 0.5
+    const val PDF_MAX_SCALE = 2.0
+    val PDF_FORMATS = listOf("a4", "a5", "a3", "letter", "legal")
+
+    /** 把 (width, height) 等比缩到最长边不超过 [maxEdge]（本来就不超的不放大）。 */
+    fun fitWithin(width: Int, height: Int, maxEdge: Int): Pair<Int, Int> {
+        require(width > 0 && height > 0) { "size must be positive: ${width}x$height" }
+        val longest = maxOf(width, height)
+        if (longest <= maxEdge) return width to height
+        val ratio = maxEdge.toDouble() / longest
+        return maxOf(1, (width * ratio).toInt()) to maxOf(1, (height * ratio).toInt())
+    }
+
+    /** 视频尺寸：最长边不超过 [maxEdge]，并且宽高都是 16 的倍数（编码器要求对齐）。 */
+    fun videoSize(width: Int, height: Int, maxEdge: Int = VIDEO_MAX_EDGE): Pair<Int, Int> {
+        val (w, h) = fitWithin(width, height, maxEdge)
+        return align16(w) to align16(h)
+    }
+
+    fun align16(value: Int): Int = maxOf(16, value / 16 * 16)
+
+    /** H.264 的码率：按「每个像素每帧 0.12 位」估，下限 800 kbps（文字画面低了会糊），上限 6 Mbps。 */
+    fun videoBitrate(width: Int, height: Int, fps: Int): Int = (width.toLong() * height * fps * 0.12).toInt().coerceIn(800_000, 6_000_000)
+
+    /** PDF 的缩放（和 Chrome 打印框里的「缩放」是一个意思）。NaN、无穷大、不是数的都当 1。 */
+    fun pdfScale(scale: Double?): Double = scale?.takeIf { it.isFinite() }?.coerceIn(PDF_MIN_SCALE, PDF_MAX_SCALE) ?: 1.0
+
+    /** PDF 的纸张名：不认识的一律当 a4。 */
+    fun pdfFormat(format: String?): String = PDF_FORMATS.firstOrNull { it == format?.trim()?.lowercase() } ?: "a4"
+
+    /** 纸张竖着的时候有多大（单位是磅，1/72 英寸）。 */
+    fun paperPoints(format: String): Pair<Int, Int> = when (pdfFormat(format)) {
+        "a3" -> 842 to 1191
+        "a5" -> 420 to 595
+        "letter" -> 612 to 792
+        "legal" -> 612 to 1008
+        else -> 595 to 842
+    }
+
+    /** Chrome 打印框里的「默认」页边距是 0.4 英寸。 */
+    const val PDF_DEFAULT_MARGIN_PT = 29
+
+    /** PDF 的一页：从整页画面上裁哪一块（[x]、[y]、[width]、[height]，像素），画在纸上的哪里（[left]、[top]、[drawWidth]、[drawHeight]，磅）。 */
+    data class PdfSlice(val x: Int, val y: Int, val width: Int, val height: Int, val left: Float, val top: Float, val drawWidth: Float, val drawHeight: Float)
+
+    data class PdfLayout(val pageWidthPt: Int, val pageHeightPt: Int, val slices: List<PdfSlice>)
+
+    /**
+     * 把一张整页画面分到 PDF 的各页上，规则照 Chrome 的打印：
+     *  - 缩放是 1 时，画面宽度正好铺满一页的宽度，往下每页装一页高，装不完就再来一页；
+     *  - 缩放小于 1（缩小）：一页能装更多内容，页数变少，画面在纸上只占缩放比例那么宽；
+     *  - 缩放大于 1（放大）：画面比一页宽，先往右分栏、再往下分页（和打印「先横后纵」的顺序一样），页数变多。
+     * 返回的每一块按页码排好。
+     */
+    fun pdfLayout(imageWidth: Int, imageHeight: Int, format: String, landscape: Boolean, scale: Double, margins: Boolean): PdfLayout {
+        val (portraitWidth, portraitHeight) = paperPoints(format)
+        val pageWidth = if (landscape) portraitHeight else portraitWidth
+        val pageHeight = if (landscape) portraitWidth else portraitHeight
+        val margin = if (margins) PDF_DEFAULT_MARGIN_PT else 0
+        val contentWidth = pageWidth - 2 * margin
+        val contentHeight = pageHeight - 2 * margin
+        val zoom = pdfScale(scale)
+        // 一页能装下的画面范围（像素）：宽是「画面宽度 ÷ 缩放」，高按内容区的长宽比。
+        val windowWidth = imageWidth / zoom
+        val windowHeight = windowWidth * contentHeight / contentWidth
+        val columns = Math.ceil(imageWidth / windowWidth).toInt().coerceAtLeast(1)
+        val rows = Math.ceil(imageHeight / windowHeight).toInt().coerceAtLeast(1)
+        val pointsPerPixel = (contentWidth / windowWidth).toFloat()
+        val slices = ArrayList<PdfSlice>()
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                val x = (column * windowWidth).toInt().coerceAtMost(imageWidth)
+                val y = (row * windowHeight).toInt().coerceAtMost(imageHeight)
+                val width = minOf(imageWidth - x, Math.ceil(windowWidth).toInt())
+                val height = minOf(imageHeight - y, Math.ceil(windowHeight).toInt())
+                if (width <= 0 || height <= 0) continue
+                slices += PdfSlice(
+                    x, y, width, height,
+                    left = margin.toFloat(),
+                    top = margin.toFloat(),
+                    drawWidth = width * pointsPerPixel,
+                    drawHeight = height * pointsPerPixel,
+                )
+            }
+        }
+        return PdfLayout(pageWidth, pageHeight, slices)
+    }
+
+    /**
+     * PDF 的页码范围，写法和 Chrome / Playwright 一样：`"1-3"`、`"2"`、`"1,3,5-7"`。
+     * - 没给（null、空白）：返回 null，当全部。
+     * - 写得不对（`"abc"`、`"3-1"`）：返回 null，调用方报「读不懂」。
+     * - 写得对但没有一页落在 1..[totalPages] 里（`"99"`、`"0"`）：返回空表，调用方报「超出页数」。
+     * 「1-99999」这种一端超过总页数的：照 Chrome 的办法夹到最后一页，不算错。返回升序、去重的页码。
+     */
+    fun pdfPages(spec: String?, totalPages: Int): List<Int>? {
+        val text = spec?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        val pages = sortedSetOf<Int>()
+        for (part in text.split(',')) {
+            val piece = part.trim()
+            if (piece.isEmpty()) continue
+            val match = Regex("^(\\d+)(?:\\s*-\\s*(\\d+))?$").find(piece) ?: return null
+            val from = match.groupValues[1].toInt()
+            val to = match.groupValues[2].takeIf { it.isNotEmpty() }?.toInt() ?: from
+            if (to < from) return null
+            for (page in from..minOf(to, totalPages)) if (page >= 1) pages += page
+        }
+        return pages.toList()
+    }
+
+    /** 文件名里能用的标题：只留字母数字（中文也算）、空格和少数符号，限制长度；清完是空的就用「页面」。 */
+    fun safeName(title: String?): String {
+        val cleaned = title.orEmpty()
+            .map { ch -> if (ch.isLetterOrDigit() || ch == ' ' || ch == '-' || ch == '_' || ch == '.') ch else '_' }
+            .joinToString("")
+            .trim('_', ' ', '.')
+            .take(40)
+            .trim('_', ' ', '.')
+        return cleaned.ifEmpty { "页面" }
+    }
+
+    /** 给文件名用的时间戳：20261206-101500。 */
+    fun timeStamp(nowMillis: Long = System.currentTimeMillis()): String {
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+        return String.format(
+            java.util.Locale.ROOT,
+            "%04d%02d%02d-%02d%02d%02d",
+            calendar.get(java.util.Calendar.YEAR),
+            calendar.get(java.util.Calendar.MONTH) + 1,
+            calendar.get(java.util.Calendar.DAY_OF_MONTH),
+            calendar.get(java.util.Calendar.HOUR_OF_DAY),
+            calendar.get(java.util.Calendar.MINUTE),
+            calendar.get(java.util.Calendar.SECOND),
+        )
+    }
+
+    /** 给人看的路径：公共存储里的文件写成 Download/…，别照搬一长串 /storage/emulated/0。 */
+    fun displayPath(path: String): String = path.removePrefix("/storage/emulated/0/")
+}

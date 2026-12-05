@@ -1,5 +1,5 @@
 # 图标的提示词表。被 gen.sh 和批量脚本 source。
-# 一套图标共用同一段风格描述（STYLE），保证 26 个图标像一家人；每个图标只写画什么。
+# 一套图标共用同一段风格描述（STYLE），保证所有图标像一家人；每个图标只写画什么。
 # 颜色只用这几种低饱和的：雾霭蓝、陶土红、芥末黄、灰绿、米白；勾线统一是深藏青墨色。
 
 STYLE="风格：手绘涂鸦贴纸插画，马克笔加墨水笔的手绘质感；深藏青色的墨线勾边，描边较粗、线条干净利落、略带手绘的抖动感；平涂的低饱和色块，只有淡淡的马克笔笔触肌理；颜色只用雾霭蓝、陶土红、芥末黄、灰绿、米白这几种；造型简洁、轮廓饱满、一眼能认出；不要渐变，不要投影，不要高光，不要3D渲染，不要文字，不要边框，不要底板；单个物体居于画面正中，占画面约七成，四周留白；纯透明背景。"
@@ -11,6 +11,7 @@ tab-chat tab-preview tab-files
 set-general set-appearance set-model set-browser set-permissions
 set-personalization set-behavior set-memory set-subagents set-plugin set-mcp set-skill set-commands set-hooks
 set-usage set-projects set-archives
+browser-screenshot browser-record
 "
 
 # prompt_of <id> [序号]：序号 2 是自己决定的那次重生成，可以换一个更明确的说法（见 retry_subject_of）。
@@ -62,6 +63,9 @@ subject_of() {
     set-skill) echo "一根手绘魔法棒（芥末黄，斜着），棒尖迸出三颗四角星星（雾霭蓝和米白）" ;;
     set-commands) echo "一个手绘的小终端窗口：圆角方框（雾霭蓝），顶上一条深色标题栏和三个小圆点，框里一个米白的大于号和一条下划线" ;;
     set-hooks) echo "一枚手绘船锚：顶上一个小圆环，中间一根竖杆，底下两臂弯成弧形、两端各有一个小尖爪（灰绿）" ;;
+    # ---- 浏览器面板工具条上的两个按钮（1.4.2）：截图、录屏 ----
+    browser-screenshot) echo "一台手绘的拍立得相机（雾霭蓝的机身，正面一个大大的圆镜头，镜头里一圈米白），相机顶上冒出一张小小的照片（米白），照片上涂着一抹陶土红和一抹芥末黄" ;;
+    browser-record) echo "一台手绘的小摄像机（灰绿的机身，右侧一个大大的圆镜头，镜头是雾霭蓝的圆圈，里面一圈米白），机身左上角一个陶土红的小圆点（录制灯），机身右边一小块芥末黄的侧把手" ;;
     # ---- 设置的分区：数据与统计 ----
     set-usage) echo "一张手绘柱状图：三根高低不一的柱子（雾霭蓝、灰绿、芥末黄），底下一条横线，顶上一条上扬的小箭头（陶土红）" ;;
     set-projects) echo "一个三层的小抽屉柜（米白，圆角），每个抽屉正中有一个圆形的小拉手（陶土红）" ;;

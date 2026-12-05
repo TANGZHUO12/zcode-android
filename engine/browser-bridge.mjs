@@ -9,7 +9,7 @@
 //        → App 的界面进程（Kotlin 这边真的拿着一个系统 WebView）
 //
 // 这个模块在引擎进程里（由 main.mjs 启动）做三件事：监听并转发、把连接信息写进状态文件给界面进程、
-// 把 MCP 服务器登记进 ZCode 的配置并放一份短技能。它自己不碰任何网页。
+// 把 MCP 服务器登记进 ZCode 的配置并装一份技能说明。它自己不碰任何网页。
 //
 // 消息是一行一个 JSON：
 //   界面进程连上后：  {"kind":"hello","role":"ui","token":"…"}        → {"kind":"welcome"}
@@ -18,7 +18,7 @@
 //   界面 → MCP：      {"kind":"result","id":"c1","ok":true,"result":{…}} 或 {"kind":"result","id":"c1","ok":false,"error":{"code":"…","message":"…"}}
 //
 // 鉴权：连接时带 token（放在 App 私有目录的状态文件里，和访问令牌同样的保护）。界面进程只保留一个连接，
-// 后连的顶掉先连的。命令 30 秒没有回音就按超时回给 MCP，不让模型那边干等。
+// 后连的顶掉先连的。命令一般 30 秒没有回音就按超时回给 MCP（转 PDF 比较慢，单独放宽），不让模型那边干等。
 
 import { createServer } from "node:net";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
@@ -27,11 +27,24 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const HOST = "127.0.0.1";
-const COMMAND_TIMEOUT_MS = 30_000;
+const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
+/** 比较慢的工具等多久：整页转 PDF 要先把整页滚一遍截下来。要比 browser-mcp.mjs 那边的超时短一点。 */
+const COMMAND_TIMEOUT_MS = { browser_pdf: 85_000 };
 export const MCP_SERVER_NAME = "zcode_browser";
-export const BROWSER_TOOLS = ["browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_state"];
+export const BROWSER_TOOLS = [
+  "browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_state",
+  // 1.4.2：转 PDF（实现在 App 界面进程的 BrowserCapture.kt）。截图、录屏是浏览器面板上的按钮，只给用户用。
+  "browser_pdf",
+];
+/** ZCode 调这个 MCP 服务器的工具时最多等多久：要大于上面最慢的那个，否则 ZCode 那边先放弃，白等一场。 */
+export const MCP_SERVER_TIMEOUT_MS = 90_000;
 
-/** 六个工具在 ZCode 里的全名（权限规则里要写全名）。 */
+/** 每个工具在 ZCode 里的超时。 */
+function commandTimeoutMs(tool) {
+  return COMMAND_TIMEOUT_MS[tool] ?? DEFAULT_COMMAND_TIMEOUT_MS;
+}
+
+/** 七个工具在 ZCode 里的全名（权限规则里要写全名）。 */
 export function browserToolNames(prefix = "mcp__zcode_browser__") {
   return BROWSER_TOOLS.map((tool) => `${prefix}${tool}`);
 }
@@ -60,7 +73,8 @@ function writeJson(file, value) {
 /**
  * 把 MCP 服务器登记进 ZCode 的配置（`~/.zcode/cli/config.json` 的 `mcp.servers`），开关关着就写成停用。
  * node 启动器的路径每次重装 App 都会变，所以每次启动都重写这一条；配置里的其它内容原样保留。
- * 六个工具加进 `allowedTools`：通用的 MCP 工具默认每次调用都要用户批准，浏览一个页面要点好几次，没法用。
+ * 七个工具加进 `allowedTools`：通用的 MCP 工具默认每次调用都要用户批准，浏览一个页面要点好几次，没法用。
+ * 再把服务器级的超时放宽：ZCode 调 MCP 工具默认 30 秒就放弃，整页转 PDF 赶不上。
  */
 function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log }) {
   const file = join(home, ".zcode", "cli", "config.json");
@@ -76,6 +90,7 @@ function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log
     args: [join(engineDir, "browser-mcp.mjs")],
     env: { ZCODE_BROWSER_BRIDGE_PORT: String(port), ZCODE_BROWSER_BRIDGE_TOKEN: token },
     enabled,
+    timeoutMs: MCP_SERVER_TIMEOUT_MS,
   };
   const allowed = new Set(Array.isArray(config.allowedTools) ? config.allowedTools.filter((item) => typeof item === "string") : []);
   for (const name of browserToolNames()) allowed.add(name);
@@ -169,13 +184,14 @@ export function startBrowserBridge({ home, nodeBin, engineDir, enabled, log }) {
             return;
           }
           if (pending.has(message.id)) continue;
-          // 30 秒没有回音就按超时回给 MCP，不让模型那边干等；界面上那次操作如果后来完成了，结果丢弃。
+          // 到点没有回音就按超时回给 MCP，不让模型那边干等；界面上那次操作如果后来完成了，结果丢弃。
+          const timeoutMs = commandTimeoutMs(message.tool);
           pending.set(message.id, {
             socket,
             timer: setTimeout(() => {
               pending.delete(message.id);
-              send(socket, { kind: "result", id: message.id, ok: false, error: { code: "timeout", message: `${message.tool} did not finish within ${COMMAND_TIMEOUT_MS / 1000} s`, sideEffect: "uncertain" } });
-            }, COMMAND_TIMEOUT_MS),
+              send(socket, { kind: "result", id: message.id, ok: false, error: { code: "timeout", message: `${message.tool} did not finish within ${timeoutMs / 1000} s`, sideEffect: "uncertain" } });
+            }, timeoutMs),
           });
           send(ui, { kind: "cmd", id: message.id, tool: message.tool, args: message.args ?? {} });
           return;

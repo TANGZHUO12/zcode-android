@@ -74,7 +74,7 @@ class BrowserSession(
     /** 面板一组合就调：没有 WebView 就建一个。 */
     @MainThread
     fun ensureController(context: Context): BrowserController =
-        current.value ?: BrowserController(context, localAccess) { shown.value = it }.also { current.value = it }
+        current.value ?: BrowserController(context, localAccess, scope) { shown.value = it }.also { current.value = it }
 
     /** 界面没了（Activity 销毁）：WebView 一起放掉，下次打开面板再建。 */
     @MainThread
@@ -107,7 +107,8 @@ class BrowserSession(
             val install = installApk ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "this build cannot install apps")
             return withContext(Dispatchers.IO) { install(args) }
         }
-        val controller = if (tool == BrowserTools.OPEN) {
+        // 转 PDF 要先把整页滚一遍截下来：和打开网页一样等面板把 WebView 放上来（WebView 不在窗口里就截不到画面）。
+        val controller = if (tool == BrowserTools.OPEN || tool == BrowserTools.PDF) {
             // 打开新页面：面板没开就展开，等面板把 WebView 放上来（界面在后台时放不上来，按「够不到」回报）。
             reveal()
             withTimeoutOrNull(SHOW_TIMEOUT_MS) { shown.first { it } }
@@ -122,6 +123,13 @@ class BrowserSession(
             BrowserTools.TYPE -> controller.type(args.str("ref"), args.str("selector"), args.str("text").orEmpty(), args["submit"] == JsonPrimitive(true))
             BrowserTools.SCROLL -> controller.scroll(args["deltaY"].asNumber(), args.str("to"))
             BrowserTools.STATE -> controller.state()
+            BrowserTools.PDF -> controller.pdf(
+                format = args.str("format") ?: "a4",
+                landscape = args["landscape"].isJsonTrue(),
+                scale = args["scale"].asNumber(),
+                pages = args.str("pages"),
+                margins = args["margins"].isJsonTrue(),
+            )
             else -> throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "unknown tool $tool")
         }
     }
