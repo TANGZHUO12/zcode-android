@@ -20,6 +20,7 @@
 //   build-tools.mjs    「在这台手机上编安卓 App」的启动准备：shell 函数、技能说明、签名密钥
 //   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
 //   builtin-skills.mjs             内置技能的安装：把 skills/ 下的每一份装到用户的技能目录
+//   documents/                     文档读取（MCP 服务 read_document）：docx/xlsx/pptx/pdf/rtf/odt/epub + GBK 文本
 //   skills/<名字>/SKILL.md         内置技能的正文：android-build、android-cli、zcode-browser、涂鸦zcode使用引导
 //
 // 另外还产出一份工具包 build-tools.zip（+ build-tools.sha256），同样作为 assets 打进 APK，App 启动时解压到
@@ -28,6 +29,8 @@
 // 以 libaapt2.so 的名字和它的共享库一起放在 android/prebuilts/jniLibs/。
 //
 // 不含网页界面（界面是原生的）和终端界面运行库（只支持桌面系统）。
+//
+// upstream/ 不进仓库；我们对上游源码的少量改动放在 engine/patches/ 里，构建前自动打上（幂等：已打过就跳过）。
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -55,6 +58,32 @@ function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: upstream, stdio: "inherit", ...options });
   if (result.error) throw new Error(`${command} failed: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}`);
+}
+
+/**
+ * 打上 engine/patches/*.patch（对上上游源码的少量改动：工具清单稳定化等）。
+ * 幂等：已经打过的补丁用 `git apply --reverse --check` 认出来、跳过；两边都对不上就报错，不带着半套改动去构建。
+ */
+async function applyUpstreamPatches() {
+  const dir = join(engineDir, "patches");
+  if (!(await exists(dir))) return;
+  const patches = (await readdir(dir)).filter((name) => name.endsWith(".patch")).sort();
+  for (const name of patches) {
+    const file = join(dir, name);
+    const check = spawnSync("git", ["apply", "--check", file], { cwd: upstream, encoding: "utf8" });
+    if (check.status === 0) {
+      const applied = spawnSync("git", ["apply", file], { cwd: upstream, stdio: "inherit" });
+      if (applied.status !== 0) throw new Error(`补丁 ${name} 打不上`);
+      log(`applied upstream patch ${name}`);
+      continue;
+    }
+    const reverse = spawnSync("git", ["apply", "--reverse", "--check", file], { cwd: upstream, encoding: "utf8" });
+    if (reverse.status === 0) {
+      log(`upstream patch ${name} already applied`);
+      continue;
+    }
+    throw new Error(`补丁 ${name} 既打不上、也不像是已经打过——上游代码可能变了，先看 ${file}\n${check.stderr || ""}`);
+  }
 }
 
 async function buildZCode() {
@@ -136,6 +165,7 @@ async function walkSizes(dir) {
 }
 
 async function main() {
+  await applyUpstreamPatches();
   await mkdir(outDir, { recursive: true });
   await mkdir(logsDir, { recursive: true });
   await buildZCode();
@@ -181,6 +211,8 @@ async function main() {
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
   await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });
+  // 文档读取服务：server + 各格式解析 + 随包带的 pdfjs 最小集（vendor/pdfjs，约 4 MB）。
+  await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
   // 内置技能（android-build、android-cli、zcode-browser、涂鸦zcode使用引导）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 

@@ -1,0 +1,309 @@
+#!/usr/bin/env node
+// 验证文档读取：engine/documents 下的各个格式解析 + MCP 服务（一个工具 read_document）。
+//
+//   node tools/test-documents.mjs
+//
+// 全部在开发机上跑：现场造样例文件（docx/xlsx/pptx/odt/epub 用最小 zip 写出来，PDF 手写），
+// 不需要手机、不需要网络、不碰真实用户数据。
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { readDocument } from "../engine/documents/index.mjs";
+import { decodeGbkTable } from "../engine/documents/zip.mjs";
+import { registerDocumentsServer } from "../engine/documents/register.mjs";
+import { readFileSync } from "node:fs";
+
+const engineDir = resolve(import.meta.dirname, "..", "engine");
+const root = mkdtempSync(join(tmpdir(), "zcode-documents-"));
+let passed = 0;
+const test = (name, body) => {
+  body();
+  passed += 1;
+};
+
+// ── 最小的 zip 写入器（只 store，不压缩）─────────────────────────────────────
+const CRC_TABLE = new Uint32Array(256).map((_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+function crc32(buffer) {
+  let value = 0xffffffff;
+  for (const byte of buffer) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8);
+  return (value ^ 0xffffffff) >>> 0;
+}
+function zip(files) {
+  const locals = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.isBuffer(content) ? content : Buffer.from(String(content), "utf8");
+    const nameBuffer = Buffer.from(name, "utf8");
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuffer.length, 26);
+    locals.push(local, nameBuffer, data);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(0x031e, 4);
+    entry.writeUInt16LE(20, 6);
+    entry.writeUInt16LE(0x0800, 8);
+    entry.writeUInt32LE(crc, 16);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt32LE(data.length, 24);
+    entry.writeUInt16LE(nameBuffer.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    central.push(entry, nameBuffer);
+    offset += 30 + nameBuffer.length + data.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 8);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+/** 手写一个只有一行英文的最小 PDF。 */
+function pdf(text) {
+  const stream = `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let out = Buffer.from("%PDF-1.4\n");
+  const offsets = [];
+  objects.forEach((body, index) => {
+    offsets.push(out.length);
+    out = Buffer.concat([out, Buffer.from(`${index + 1} 0 obj\n${body}\nendobj\n`)]);
+  });
+  const xref = out.length;
+  let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const at of offsets) tail += `${String(at).padStart(10, "0")} 00000 n \n`;
+  tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.concat([out, Buffer.from(tail)]);
+}
+
+// ── 样例文件 ────────────────────────────────────────────────────────────────
+const files = {};
+test("造样例文件", () => {
+  files.docx = join(root, "report.docx");
+  writeFileSync(
+    files.docx,
+    zip({
+      "[Content_Types].xml": "<Types/>",
+      "docProps/core.xml": "<cp><dc:title>季度报告</dc:title></cp>",
+      "word/document.xml": `<w:document xmlns:w="w"><w:body>
+        <w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>季度报告</w:t></w:r></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>概述</w:t></w:r></w:p>
+        <w:p><w:r><w:t>正文</w:t></w:r></w:p>
+        <w:tbl><w:tr><w:tc><w:p><w:r><w:t>项目</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>金额</w:t></w:r></w:p></w:tc></w:tr>
+        <w:tr><w:tc><w:p><w:r><w:t>收入</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>100</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        </w:body></w:document>`,
+    }),
+  );
+  files.xlsx = join(root, "sales.xlsx");
+  writeFileSync(
+    files.xlsx,
+    zip({
+      "[Content_Types].xml": "<Types/>",
+      "xl/workbook.xml": `<workbook><sheets><sheet name="销售" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+      "xl/sharedStrings.xml": `<sst><si><t>月份</t></si><si><t>金额</t></si><si><t>一月</t></si></sst>`,
+      "xl/styles.xml": `<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>`,
+      "xl/worksheets/sheet1.xml": `<worksheet><sheetData>
+        <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>
+        <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>100</v></c><c r="C2" s="1"><v>45658</v></c></row>
+        </sheetData></worksheet>`,
+    }),
+  );
+  files.pptx = join(root, "deck.pptx");
+  writeFileSync(
+    files.pptx,
+    zip({
+      "[Content_Types].xml": "<Types/>",
+      "ppt/presentation.xml": `<p:presentation xmlns:p="p"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+      "ppt/_rels/presentation.xml.rels": `<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/></Relationships>`,
+      "ppt/slides/slide1.xml": `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+        <p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>第一页</a:t></a:r></a:p></p:txBody></p:sp>
+        <p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>要点</a:t></a:r></a:p></p:txBody></p:sp>
+        </p:spTree></p:cSld></p:sld>`,
+    }),
+  );
+  files.odt = join(root, "doc.odt");
+  writeFileSync(files.odt, zip({ "content.xml": `<office><text><text:h text:outline-level="1">标题</text:h><text:p>正文</text:p></text></office>` }));
+  files.epub = join(root, "book.epub");
+  writeFileSync(
+    files.epub,
+    zip({
+      "META-INF/container.xml": `<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+      "OEBPS/content.opf": `<package><manifest><item id="c1" href="ch1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>`,
+      "OEBPS/ch1.xhtml": `<html><body><h1>第一章</h1><p>内容。</p></body></html>`,
+    }),
+  );
+  files.rtf = join(root, "note.rtf");
+  writeFileSync(files.rtf, String.raw`{\rtf1\ansi{\fonttbl{\f0 SimSun;}}\u31532?\u19968?\par \u31532?\u20108?\par}`);
+  files.pdf = join(root, "hello.pdf");
+  writeFileSync(files.pdf, pdf("Hello PDF 123"));
+  // GB18030 的「第一行」（第 B5DA、一 D2BB、行 D0D0）
+  files.gbk = join(root, "gbk.txt");
+  writeFileSync(files.gbk, Buffer.concat([Buffer.from([0xb5, 0xda, 0xd2, 0xbb, 0xd0, 0xd0]), Buffer.from("\nsecond\n")]));
+  files.legacy = join(root, "old.doc");
+  writeFileSync(files.legacy, "not really a doc");
+});
+
+// ── 各格式 ──────────────────────────────────────────────────────────────────
+const cases = [
+  ["docx 的标题、段落和表格", async () => {
+    const { text } = await readDocument(files.docx, {});
+    assert.match(text, /^\[docx\] 共 \d+ 段、1 个表格；标题：季度报告/);
+    assert.match(text, /^# 季度报告$/m);
+    assert.match(text, /^## 概述$/m);
+    assert.match(text, /\| 项目 \| 金额 \|/);
+    assert.match(text, /\| 收入 \| 100 \|/);
+  }],
+  ["xlsx 的表名、单元格和日期", async () => {
+    const { text } = await readDocument(files.xlsx, {});
+    assert.match(text, /^\[xlsx\] 1 张工作表/);
+    assert.match(text, /## 销售/);
+    assert.match(text, /\| 月份 \| 金额 \|/);
+    assert.match(text, /\| 一月 \| 100 \| 2025-01-01 \|/);
+    await assert.rejects(() => readDocument(files.xlsx, { sheet: "没有这张表" }), /没有叫「没有这张表」的工作表/);
+  }],
+  ["pptx 的标题和要点", async () => {
+    const { text } = await readDocument(files.pptx, {});
+    assert.match(text, /^\[pptx\] 共 1 页/);
+    assert.match(text, /## 第 1 页：第一页/);
+    assert.match(text, /- 要点/);
+  }],
+  ["odt", async () => {
+    const { text } = await readDocument(files.odt, {});
+    assert.match(text, /^# 标题$/m);
+    assert.match(text, /正文/);
+  }],
+  ["epub", async () => {
+    const { text } = await readDocument(files.epub, {});
+    assert.match(text, /共 1 章/);
+    assert.match(text, /第一章/);
+    assert.match(text, /内容。/);
+  }],
+  ["rtf（中文靠 \\uN 转义）", async () => {
+    const { text } = await readDocument(files.rtf, {});
+    assert.match(text, /第一/);
+    assert.match(text, /第二/);
+  }],
+  ["pdf 文本", async () => {
+    const { text } = await readDocument(files.pdf, {});
+    assert.match(text, /^\[pdf\] 共 1 页/);
+    assert.match(text, /Hello PDF 123/);
+  }],
+  ["GBK 表解码（安卓没有 ICU 时走的那条路）", async () => {
+    // 「第一行」的 GBK 字节，直接用随包的表解（不经过 TextDecoder），模拟安卓 small ICU 的情况。
+    assert.equal(decodeGbkTable(Buffer.from([0xb5, 0xda, 0xd2, 0xbb, 0xd0, 0xd0])), "第一行");
+    assert.equal(decodeGbkTable(Buffer.from("ascii\ntext")), "ascii\ntext");
+  }],
+  ["GB18030 文本", async () => {
+    const { text } = await readDocument(files.gbk, {});
+    assert.match(text, /gb18030/);
+    assert.match(text, /第一行/);
+  }],
+  ["旧格式给明确提示", async () => {
+    await assert.rejects(() => readDocument(files.legacy, {}), /旧版 Office 格式/);
+  }],
+  ["不认识的后缀给明确提示", async () => {
+    const unknown = join(root, "x.bin");
+    writeFileSync(unknown, "x");
+    await assert.rejects(() => readDocument(unknown, {}), /不认识的文件类型/);
+  }],
+  ["mode=info 只看信息", async () => {
+    const { text } = await readDocument(files.docx, { mode: "info" });
+    assert.match(text, /^\[docx\] report\.docx/);
+  }],
+];
+for (const [name, body] of cases) {
+  try {
+    await body();
+    passed += 1;
+  } catch (error) {
+    console.error(`失败：${name}\n${error && error.stack ? error.stack : error}`);
+    process.exit(1);
+  }
+}
+
+test("登记进 ZCode 配置：一个服务器、一个工具在 allowedTools 里", () => {
+  const home = join(root, "home");
+  mkdirSync(home, { recursive: true });
+  registerDocumentsServer({ home, nodeBin: process.execPath, engineDir, log: () => {} });
+  const config = JSON.parse(readFileSync(join(home, ".zcode", "cli", "config.json"), "utf8"));
+  const server = config.mcp.servers.zcode_documents;
+  assert.equal(server.enabled, true);
+  assert.equal(server.command, process.execPath);
+  assert.deepEqual(server.args, [join(engineDir, "documents", "server.mjs")]);
+  assert.ok(server.timeoutMs >= 60000);
+  assert.ok(config.allowedTools.includes("mcp__zcode_documents__read_document"));
+});
+
+// ── MCP 服务 ────────────────────────────────────────────────────────────────
+await new Promise((resolveDone, reject) => {
+  const child = spawn(process.execPath, [join(engineDir, "documents", "server.mjs")], { stdio: ["pipe", "pipe", "pipe"] });
+  const replies = [];
+  let buffer = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let newline;
+    while ((newline = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line) replies.push(JSON.parse(line));
+    }
+  });
+  child.stderr.on("data", () => {});
+  const request = (message) => new Promise((resolveReply, rejectReply) => {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    const deadline = setTimeout(() => rejectReply(new Error(`没有回复：${message.method}`)), 15000);
+    const tick = () => {
+      const index = replies.findIndex((reply) => reply.id === message.id);
+      if (index === -1) return setTimeout(tick, 20);
+      clearTimeout(deadline);
+      resolveReply(replies.splice(index, 1)[0]);
+    };
+    tick();
+  });
+  (async () => {
+    const init = await request({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+    assert.equal(init.result.serverInfo.name, "zcode-documents");
+    const listed = await request({ id: 2, method: "tools/list" });
+    assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["read_document"]);
+    const called = await request({ id: 3, method: "tools/call", params: { name: "read_document", arguments: { path: files.docx } } });
+    assert.equal(called.result.isError, false);
+    assert.match(called.result.content[0].text, /季度报告/);
+    const failed = await request({ id: 4, method: "tools/call", params: { name: "read_document", arguments: { path: files.legacy } } });
+    assert.equal(failed.result.isError, true);
+    assert.match(failed.result.content[0].text, /旧版 Office 格式/);
+  })().then(() => {
+    child.kill();
+    passed += 1;
+    resolveDone();
+  }, (error) => {
+    child.kill();
+    reject(error);
+  });
+});
+
+rmSync(root, { recursive: true, force: true });
+console.log(`ok：${passed} 组检查全部通过`);

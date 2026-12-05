@@ -167,6 +167,15 @@ async function main() {
     log("build tools preparation failed:", error && error.stack ? error.stack : error);
   }
 
+  // 文档读取（docx/xlsx/pptx/pdf/rtf/odt/epub，以及 GBK 文本）：登记成一个 MCP 服务，只暴露一个工具。
+  // 要在服务端启动之前登记，智能体起来时才看得到。
+  try {
+    const { registerDocumentsServer } = await import("./documents/register.mjs");
+    registerDocumentsServer({ home, nodeBin, engineDir, log });
+  } catch (error) {
+    log("documents registration failed:", error && error.stack ? error.stack : error);
+  }
+
   log(`starting ZCode server (engine ${process.env.ZCODE_P26_ENGINE_VERSION || "dev"}, pid ${process.pid})`);
   await import(pathToFileURL(serverEntry).href);
 

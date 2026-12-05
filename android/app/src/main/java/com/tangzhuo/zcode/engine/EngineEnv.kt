@@ -71,6 +71,9 @@ object EngineEnv {
         vars["ZCODE_NATIVE_DIR"] = nativeDir
         vars["ZCODE_ENGINE_DIR"] = engineDir.path
         vars["ZCODE_STATUS_FILE"] = EnginePaths.statusFile(context).path
+        // 缓存探针：files/home/.zcode/cache-debug.flag 存在时打开（排「为什么缓存命中率掉了」用，正式包也能开）。
+        // 打开后智能体每轮把工具集指纹记进日志，变了才记一行；不开不产生任何日志。
+        if (File(home, ".zcode/cache-debug.flag").exists()) vars["ZCODE_CACHE_DEBUG"] = "1"
         // 文件访问范围：预载脚本据此把护栏（engine/file-guard.cjs）装进每个智能体进程。范围在引擎启动时定下，
         // 所以换范围要重启引擎。
         vars["ZCODE_P26_FILE_SCOPE"] = EnginePrefs.fileAccessScope(context).key

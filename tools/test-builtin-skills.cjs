@@ -17,7 +17,7 @@ const path = require('node:path')
 const engineDir = path.resolve(__dirname, '..', 'engine')
 const { builtinSkills, installBuiltinSkills } = require(path.join(engineDir, 'builtin-skills.mjs'))
 
-const EXPECTED = ['android-build', 'android-cli', 'zcode-browser', '涂鸦zcode使用引导']
+const EXPECTED = ['android-build', 'android-cli', 'documents', 'zcode-browser', '涂鸦zcode使用引导']
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-p26-skills-')))
 let passed = 0
 const test = (name, body) => { body(); passed++ }

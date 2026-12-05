@@ -1,0 +1,249 @@
+diff --git a/apps/zcode-cli/packages/adapters/src/skills/index.ts b/apps/zcode-cli/packages/adapters/src/skills/index.ts
+index cd48dad9..9ff360ba 100644
+--- a/apps/zcode-cli/packages/adapters/src/skills/index.ts
++++ b/apps/zcode-cli/packages/adapters/src/skills/index.ts
+@@ -82,7 +82,8 @@ export class NodeSkillAdapter implements SkillPort {
+     }
+ 
+     return {
+-      skills: Array.from(selected.values()).toSorted((a, b) => a.name.localeCompare(b.name)),
++      // 按字节序排（和工具清单一致）：locale 排序受进程语言/ICU 影响，技能清单变了同样会让请求前缀失效。
++      skills: Array.from(selected.values()).toSorted((a, b) => Buffer.compare(Buffer.from(a.name, "utf8"), Buffer.from(b.name, "utf8"))),
+       diagnostics,
+       totalDiscovered,
+     };
+diff --git a/apps/zcode-cli/packages/core/src/runtime/methods/config.ts b/apps/zcode-cli/packages/core/src/runtime/methods/config.ts
+index 3665be4f..26efcadb 100644
+--- a/apps/zcode-cli/packages/core/src/runtime/methods/config.ts
++++ b/apps/zcode-cli/packages/core/src/runtime/methods/config.ts
+@@ -32,6 +32,7 @@ import { applyRuntimeExecutionState } from "../execution-state.js";
+ 
+ import { mirrorSubagentInteractionEvent } from "../../subagent/tool-event-mirror.js";
+ import { orderProviderVisibleToolContracts } from "../../tool/provider-visible-order.js";
++import { applyToolFreeze, cacheDebugEnabled, observeToolset, toolFreezeEnabled } from "../../tool/tool-order.js";
+ import { projectToolModelContract } from "../../tool/model-contract.js";
+ import { rebuildContextPrefix } from "./context-refresh.js";
+ import { supersedeContextComposition } from "../context-composition/state.js";
+@@ -134,8 +135,15 @@ export function getActiveTurnInfo(this: AgentRuntimeInternal): ActiveTurnInfo |
+ }
+ 
+ export function getTools(this: AgentRuntimeInternal, model?: Model): ModelToolContract[] {
+-  this.cachedTools ??= filterRuntimeVisibleTools.call(this, this.registry.toContracts());
+-  return this.cachedTools
++  let cached = this.cachedTools;
++  if (cached === null) {
++    // 冻结（ZCODE_TOOL_FREEZE=1，默认关）：会话里第一次见到的工具集合定下来，中途新连上的工具不加入本次会话，
++    // 避免「聊到一半工具集变了」把请求前缀整段打掉。默认关的原因见 tool-order.ts 文件头。
++    const contracts = applyToolFreeze(this, this.registry.toContracts(), toolFreezeEnabled());
++    cached = filterRuntimeVisibleTools.call(this, contracts);
++    this.cachedTools = cached;
++  }
++  const tools = cached
+     .filter(
+       (tool) =>
+         (tool.name !== "ToolSearch" && tool.name !== "DeferredToolCall") ||
+@@ -147,6 +155,9 @@ export function getTools(this: AgentRuntimeInternal, model?: Model): ModelToolCo
+       (tool) => tool.name !== WAIT_FOR_MCP_SERVERS_TOOL_NAME || isMcpServerWaitOffered(this, model),
+     )
+     .map((tool) => projectToolModelContract(tool, this.registry.get(tool.name), { model }));
++  // 探针（ZCODE_CACHE_DEBUG=1）：工具集指纹变了才记一行，带新增/移除，便于事后对照命中率。
++  if (cacheDebugEnabled()) observeToolset(this, tools);
++  return tools;
+ }
+ 
+ export function invalidateToolCache(this: AgentRuntimeInternal): void {
+diff --git a/apps/zcode-cli/packages/core/src/tool/provider-visible-order.ts b/apps/zcode-cli/packages/core/src/tool/provider-visible-order.ts
+index ce77923d..6bce2bbe 100644
+--- a/apps/zcode-cli/packages/core/src/tool/provider-visible-order.ts
++++ b/apps/zcode-cli/packages/core/src/tool/provider-visible-order.ts
+@@ -37,8 +37,9 @@ const SORTED_PROVIDER_TOOL_NAMES = new Set([
+   "Write",
+ ]);
+ 
+-// 名单内的工具按名字排序，名单外的工具按注册顺序在其后；
+-// MCP 工具按名字排序放在最后，顺序与 server 连接顺序无关。
++// 名单内的工具按名字排序；名单外的本地工具（插件带来的）也按名字排序——它们原来的注册顺序
++// 会随插件加载先后变化，工具前缀跟着变，缓存就失效；MCP 工具按名字排序放在最后，与 server 连接顺序无关。
++// 排序一律用字节序（Buffer.compare），不看进程语言 / ICU 设置。
+ export function orderProviderVisibleToolContracts<T extends { name: string }>(
+   tools: readonly T[],
+ ): T[] {
+@@ -55,13 +56,11 @@ export function orderProviderVisibleToolContracts<T extends { name: string }>(
+     }
+   }
+ 
+-  return [...referenceTools.sort(byName), ...localTools, ...mcpTools.sort(byName)];
++  return [...referenceTools.sort(byName), ...localTools.sort(byName), ...mcpTools.sort(byName)];
+ }
+ 
+-// 修复原因：不带 locale 的 localeCompare 跟随进程语言设置（如 da-DK 把 "aa" 排在 "z" 之后），
+-// 同一会话换语言设置恢复时 tools 段字节变化、缓存失效。固定 en-US，与原来常见环境下的顺序相同。
+-const TOOL_NAME_SORT_LOCALE = "en-US";
+-
++// 用字节序而不是 localeCompare：locale 排序受进程语言和 ICU 版本影响（历史上 da-DK 会把 "aa" 排到 "z" 之后），
++// 同一份工具集在不同环境里排出来可能不一样，tools 段字节一变缓存就失效。字节序和语言无关，永远一致。
+ function byName(left: { name: string }, right: { name: string }): number {
+-  return left.name.localeCompare(right.name, TOOL_NAME_SORT_LOCALE);
++  return Buffer.compare(Buffer.from(left.name, "utf8"), Buffer.from(right.name, "utf8"));
+ }
+diff --git a/apps/zcode-cli/packages/core/src/tool/tool-order.ts b/apps/zcode-cli/packages/core/src/tool/tool-order.ts
+new file mode 100644
+index 00000000..92043b17
+--- /dev/null
++++ b/apps/zcode-cli/packages/core/src/tool/tool-order.ts
+@@ -0,0 +1,155 @@
++// 工具清单的稳定化与观测（1.5.0 的缓存优化）。
++//
++// 为什么要做：模型请求里工具定义排在最前面，缓存按前缀逐字节比对。注册表是 Map（插入序），
++// MCP 服务器又是异步连的——谁先连完谁的工具就排前面，顺序一变，整个前缀失效，命中率掉。
++//
++// 这里做三件事：
++//   1. 稳定排序：内置工具按固定的人工序；其余（MCP/插件）按名字的字节序。不看 locale，不受环境语言影响。
++//   2. 冻结（可选，ZCODE_TOOL_FREEZE=1）：会话里第一次见到的工具集合固定下来，中途新连上的工具不加入本次会话，
++//      只记一条日志，避免「聊到一半工具集变了」把前缀整段打掉。默认关闭：首轮 MCP 可能还没连完，贸然冻结会把浏览器、
++//      文档这些工具冻没；等探针数据确认「MCP 在首轮就已就绪」再考虑默认开。
++//   3. 探针（ZCODE_CACHE_DEBUG=1）：每轮算出工具集的 sha256，变了就记一行，带上新增/移除/条数。
++//      不猜、不凭感觉改——和 `docs/04` 里那份缓存方案的「先探针」一致。
++import { createHash } from "node:crypto";
++import { appendFileSync } from "node:fs";
++import { join } from "node:path";
++
++/** 内置工具的固定顺序（人工序，按常用的往前排）。不在表里的排到最后。 */
++const BUILTIN_ORDER = [
++  "Read", "Write", "Edit", "Glob", "Grep", "Bash",
++  "TodoWrite", "AskUser", "Skill", "WebSearch", "WebFetch",
++  "ToolSearch", "DeferredToolCall",
++];
++
++const PRIORITY = new Map(BUILTIN_ORDER.map((name, index) => [name, index]));
++
++/** 冻结与探针的状态：每个 runtime 一份（同一个 agent 进程里可能有父子 runtime）。 */
++interface ToolOrderState {
++  frozenNames?: Set<string>;
++  lastHash?: string;
++  deferred?: Set<string>;
++  previousNames?: string[];
++}
++const states = new WeakMap<object, ToolOrderState>();
++
++function stateOf(owner: object): ToolOrderState {
++  let state = states.get(owner);
++  if (!state) {
++    state = {};
++    states.set(owner, state);
++  }
++  return state;
++}
++
++/** 稳定排序：内置按人工序，其余按名字字节序（Buffer.compare，不受 locale 影响）。 */
++export function orderToolsForModel<T extends { name: string }>(tools: readonly T[]): T[] {
++  return [...tools].sort((left, right) => {
++    const a = PRIORITY.get(left.name);
++    const b = PRIORITY.get(right.name);
++    if (a !== undefined || b !== undefined) {
++      if (a === undefined) return 1;
++      if (b === undefined) return -1;
++      if (a !== b) return a - b;
++    }
++    return Buffer.compare(Buffer.from(left.name, "utf8"), Buffer.from(right.name, "utf8"));
++  });
++}
++
++/**
++ * 冻结：第一次调用时记住工具名；之后只保留这些名字（新工具被挡在本次会话之外）。
++ * 只挡新增，不移除——已经发出去的工具中途消失，模型调用会失败，比多一个工具更糟。
++ * 返回过滤后的列表；被挡下的名字记在 state.deferred 里，由 [observeToolset] 报一次。
++ */
++export function applyToolFreeze<T extends { name: string }>(owner: object, tools: readonly T[], enabled: boolean): T[] {
++  const state = stateOf(owner);
++  if (!enabled) return [...tools];
++  if (!state.frozenNames) {
++    state.frozenNames = new Set(tools.map((tool) => tool.name));
++    return [...tools];
++  }
++  const kept: T[] = [];
++  for (const tool of tools) {
++    if (state.frozenNames.has(tool.name)) {
++      kept.push(tool);
++    } else if (!state.deferred?.has(tool.name)) {
++      (state.deferred ??= new Set()).add(tool.name);
++      log(`[cache] toolset.deferred ${tool.name}（本次会话已冻结工具集，新工具下个对话生效）`);
++    }
++  }
++  return kept;
++}
++
++/** 工具集的指纹：名字 + 描述 + 参数 schema 的规范 JSON，sha256 前 16 位。 */
++export function toolsetHash(tools: readonly { name: string; description?: string; inputSchema?: unknown }[]): string {
++  const canonical = tools.map((tool) => canonicalValue({
++    name: tool.name,
++    description: tool.description ?? "",
++    inputSchema: tool.inputSchema ?? null,
++  }));
++  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
++}
++
++/** 每轮调用一次：指纹变了才记一行（同一个 runtime 内）。 */
++export function observeToolset(owner: object, tools: readonly { name: string; description?: string; inputSchema?: unknown }[]): void {
++  const state = stateOf(owner);
++  const hash = toolsetHash(tools);
++  if (state.lastHash === hash) return;
++  const before = state.lastHash;
++  state.lastHash = hash;
++  const names = tools.map((tool) => tool.name);
++  log(
++    `[cache] toolset ${hash} count=${names.length} changed=${before === undefined ? "first" : "yes"}` +
++      (before === undefined ? "" : ` ${describeDiff(state.previousNames ?? [], names)}`),
++  );
++  state.previousNames = names;
++}
++
++
++function describeDiff(before: readonly string[], after: readonly string[]): string {
++  const oldSet = new Set(before);
++  const newSet = new Set(after);
++  const added = after.filter((name) => !oldSet.has(name));
++  const removed = before.filter((name) => !newSet.has(name));
++  const parts = [];
++  if (added.length > 0) parts.push(`+${added.slice(0, 8).join(",")}`);
++  if (removed.length > 0) parts.push(`-${removed.slice(0, 8).join(",")}`);
++  return parts.join(" ");
++}
++
++/** 键按字节序排列的 JSON 值（对象键顺序不影响指纹）。 */
++function canonicalValue(value: unknown): unknown {
++  if (Array.isArray(value)) return value.map(canonicalValue);
++  if (value && typeof value === "object") {
++    const source = value as Record<string, unknown>;
++    const out: Record<string, unknown> = {};
++    for (const key of Object.keys(source).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))) {
++      out[key] = canonicalValue(source[key]);
++    }
++    return out;
++  }
++  return value;
++}
++
++/**
++ * 探针的输出：标准错误 + `$HOME/.zcode/toolset.log`。
++ * 智能体的标准错误在 App 里收不到（engine.log 只有服务端的），所以同时追加到 HOME 下的文件——
++ * 那里护栏允许写，装个调试包就能 `run-as cat` 出来看。
++ */
++function log(line: string): void {
++  process.stderr.write(`${line}\n`);
++  try {
++    appendFileSync(join(process.env.HOME || ".", ".zcode", "toolset.log"), `${new Date().toISOString()} ${line}\n`);
++  } catch {
++    // 写不了就算了，探针不能影响正常请求。
++  }
++}
++
++/** 探针开关（调试包或临时排查时打开）。 */
++export function cacheDebugEnabled(): boolean {
++  return process.env.ZCODE_CACHE_DEBUG === "1";
++}
++
++/** 冻结开关（默认关，见文件头）。 */
++export function toolFreezeEnabled(): boolean {
++  return process.env.ZCODE_TOOL_FREEZE === "1";
++}
