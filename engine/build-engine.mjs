@@ -23,6 +23,8 @@
 //   documents/                     文档读取（MCP 服务 read_document）：docx/xlsx/pptx/pdf/rtf/odt/epub + GBK 文本
 //   git/                           git 工具（MCP 服务，九个 git_* 工具；实现在 index.mjs，基于 isomorphic-git）
 //   npm/ + npm-tools.mjs           pnpm 的薄封装、原生包闸门，和模型命令里的 pnpm 函数
+//   python-bridge.mjs             内置 Python 的桥：MCP 工具 python_run ↔ :python 进程（Python 本身在 APK 里）
+//   python-mcp.mjs                python_run 的 MCP 工具服务
 //   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、isomorphic-git（vendor/isomorphic-git）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
 //   skills/<名字>/SKILL.md         内置技能的正文：android-build、android-cli、zcode-browser、涂鸦zcode使用引导
@@ -215,6 +217,9 @@ async function main() {
   await cp(join(engineDir, "file-guard.cjs"), join(stageDir, "file-guard.cjs"));
   await cp(join(engineDir, "browser-bridge.mjs"), join(stageDir, "browser-bridge.mjs"));
   await cp(join(engineDir, "browser-mcp.mjs"), join(stageDir, "browser-mcp.mjs"));
+  // 内置 Python 的桥和工具服务（Python 本身在 APK 里，由 Chaquopy 加载；引擎这边只有这条通道）。
+  await cp(join(engineDir, "python-bridge.mjs"), join(stageDir, "python-bridge.mjs"));
+  await cp(join(engineDir, "python-mcp.mjs"), join(stageDir, "python-mcp.mjs"));
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));

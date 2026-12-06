@@ -35,6 +35,9 @@ sealed interface EngineState {
         /** 内置浏览器的桥（engine/browser-bridge.mjs）的端口和令牌；没有就是 0 和空串。 */
         val browserPort: Int = 0,
         val browserToken: String = "",
+        /** 内置 Python 的桥（engine/python-bridge.mjs）的端口和令牌；没有就是 0 和空串。 */
+        val pythonPort: Int = 0,
+        val pythonToken: String = "",
     ) : EngineState {
         val httpUrl: String get() = "http://$host:$port"
     }
@@ -77,7 +80,7 @@ class EngineController(private val context: Context) {
         if (_state.value is EngineState.Ready) return
         liveStatus()?.let { status ->
             Log.i(TAG, "engine already running on port ${status.port}")
-            _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken)
+            _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken, status.pythonPort, status.pythonToken)
             bind()
             return
         }
@@ -148,7 +151,7 @@ class EngineController(private val context: Context) {
             while (isActive) {
                 liveStatus()?.let { status ->
                     Log.i(TAG, "engine ready on port ${status.port} after ${SystemClock.elapsedRealtime() - startedAt} ms")
-                    _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken)
+                    _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken, status.pythonPort, status.pythonToken)
                     bind()
                     return@launch
                 }
@@ -209,7 +212,16 @@ class EngineController(private val context: Context) {
         bound = false
     }
 
-    private data class Status(val host: String, val port: Int, val token: String, val version: String, val browserPort: Int = 0, val browserToken: String = "")
+    private data class Status(
+        val host: String,
+        val port: Int,
+        val token: String,
+        val version: String,
+        val browserPort: Int = 0,
+        val browserToken: String = "",
+        val pythonPort: Int = 0,
+        val pythonToken: String = "",
+    )
 
     /** 读引擎写下的状态文件，并确认那个进程还活着（防止读到上一次运行的残留）。 */
     private fun liveStatus(): Status? {
@@ -222,9 +234,11 @@ class EngineController(private val context: Context) {
             if (pid <= 0 || port <= 0) return null
             Os.kill(pid, 0)
             val bridge = json.optJSONObject("browserBridge")
+            val python = json.optJSONObject("pythonBridge")
             Status(
                 json.optString("host").ifBlank { "127.0.0.1" }, port, json.optString("token"), json.optString("version"),
                 bridge?.optInt("port", 0) ?: 0, bridge?.optString("token").orEmpty(),
+                python?.optInt("port", 0) ?: 0, python?.optString("token").orEmpty(),
             )
         }.getOrNull()
     }

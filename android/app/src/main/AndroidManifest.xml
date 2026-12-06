@@ -72,6 +72,13 @@
                 android:value="Runs the local ZCode engine (embedded Node.js) that serves the in-app UI and executes agent tasks" />
         </service>
 
+        <!-- 内置 Python：跑在独立的 :python 进程里（卡死能杀、崩溃不连累界面），由界面进程绑着启动。
+             Chaquopy 初始化 Python 时用的也是这个进程。 -->
+        <service
+            android:name=".engine.PythonService"
+            android:exported="false"
+            android:process=":python" />
+
         <!-- 系统安装会话的回调（装自己编出来的 App）：跑在界面进程，只有本 App 自己发的 PendingIntent 能触发。 -->
         <receiver
             android:name=".build.InstallResultReceiver"

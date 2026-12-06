@@ -54,6 +54,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 - 用内置浏览器打开网页、读内容、点击、输入 → `zcode-browser`
 - 读 docx / xlsx / pptx / pdf 这些文档 → `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，原生包不行）→ `npm-packages`
+- 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、black 这些）→ `python-run`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（`git_` 开头的工具；推送要先存凭据，而且每次要用户确认）→ `git`
 
 ## 出问题时怎么判断

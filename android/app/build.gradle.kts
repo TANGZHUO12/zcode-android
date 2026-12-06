@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // 内置 Python：Chaquopy（MIT）把 CPython 3.12 和标准库打进 APK，Python 跑在独立的 :python 进程里。
+    id("com.chaquo.python")
 }
 
 android {
@@ -89,6 +91,40 @@ android {
 }
 
 kotlin { jvmToolchain(21) }
+
+// 内置 Python（用户 2026-12-06 要求）：模型在手机上真跑脚本，不只是格式化。
+// 用的是 Chaquopy（MIT）：CPython 3.12 + 标准库打进 APK，跑在独立的 :python 进程里（卡死能杀、崩溃不连累界面）。
+// 构建机要装同大版本的 Python 3.12——source tools/env.sh 之后 ZCODE_BUILD_PYTHON 指着 ZCode 自带的那个（3.12.16），
+// 不往电脑上另装东西。不带原生扩展的包都能装；pip 只收纯 Python 的 wheel（手机上没有编译器）。
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        buildPython(System.getenv("ZCODE_BUILD_PYTHON") ?: "python3.12")
+        pip {
+            // 国内 PyPI 镜像（选项写在这里，和 install 分开）。
+            options("-i", "https://mirrors.aliyun.com/pypi/simple/")
+            install("requests==2.34.2")
+            install("tzdata")
+            // PyYAML 在 PyPI 上没有纯 Python 的 wheel：用 tools/build-pyyaml-wheel.py 从源码包做的那一个。
+            install("wheels/PyYAML-6.0.4-py3-none-any.whl")
+            install("openpyxl==3.1.5")
+            install("python-dateutil==4.0.0")
+            install("black==26.10.1")
+            install("isort==9.0.2")
+            // flake8 本身用不了：它 import multiprocessing，而 Chaquopy 没有 _multiprocessing。
+            // 装它的三个底层库（flake8 只是把它们串起来）：pyflakes 查错误、pycodestyle 查风格、mccabe 查复杂度。
+            install("pyflakes==4.1.0")
+            install("pycodestyle==2.15.0")
+            install("mccabe==0.7.0")
+        }
+    }
+    // 手工做的 wheel 放在 app/wheels/ 里（相对项目目录，install 里写相对路径）。
+    sourceSets {
+        getByName("main") {
+            srcDir("src/main/python")
+        }
+    }
+}
 
 dependencies {
     implementation(libs.androidx.core.ktx)

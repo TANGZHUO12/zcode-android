@@ -22,6 +22,7 @@ import { createConnection, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { startBrowserBridge } from "./browser-bridge.mjs";
+import { startPythonBridge } from "./python-bridge.mjs";
 
 const LOG = "[zcode-p26:engine]";
 const log = (...args) => console.error(LOG, ...args);
@@ -148,6 +149,15 @@ async function main() {
     log,
   });
 
+  // 内置 Python 的桥：和浏览器那条一样，先起来、先把 python_run 登记进 ZCode 的配置。
+  // 真正的 Python 进程由界面进程绑着（:python），它连上这条桥来收命令。起不来就跳过（不影响 ZCode 本身启动）。
+  let pythonBridge = { port: 0, token: "" };
+  try {
+    pythonBridge = await startPythonBridge({ home, nodeBin, engineDir, log });
+  } catch (error) {
+    log("python bridge failed:", error && error.stack ? error.stack : error);
+  }
+
   // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。
   // 现在有四份：android-build、android-cli、zcode-browser、涂鸦zcode使用引导（见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
@@ -220,6 +230,8 @@ async function main() {
     version: (process.env.ZCODE_P26_ZCODE_VERSION || process.env.ZCODE_P26_ENGINE_VERSION || "dev").replace(/^zcode\s+/, ""),
     // 内置浏览器的桥（说明见 browser-bridge.mjs）：界面进程拿它去连。
     browserBridge: { port: browserBridge.port, token: browserBridge.token },
+    // 内置 Python 的桥（说明见 python-bridge.mjs）：界面进程拿它去绑 :python 服务。
+    pythonBridge: { port: pythonBridge.port, token: pythonBridge.token },
   });
   log(`ready: http://${HOST}:${port}`);
   // 诊断包的自检（files/diag.flag 存在时）：在 App 自己的进程里试一遍自带命令，结果写 files/logs/diag.log。

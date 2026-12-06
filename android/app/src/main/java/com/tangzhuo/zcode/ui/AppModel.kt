@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.ui
 
 import android.app.Application
+import android.util.Log
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -129,6 +130,31 @@ class AppModel(private val application: Application) : ViewModel() {
 
     /** 检查更新（设置 → 通用最底下）：读 COS 上的清单、下载、交给系统安装器。和引擎无关，纯界面这一侧的事。 */
     val updates = com.tangzhuo.zcode.data.UpdateStore(application)
+
+    /** 内置 Python 的服务（:python 进程）：引擎就绪后绑上，桥的地址随 Intent 带过去。 */
+    private var pythonBound = false
+    private val pythonConnection = object : android.content.ServiceConnection {
+        override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) = Unit
+        override fun onServiceDisconnected(name: android.content.ComponentName?) {
+            // :python 进程被杀（超时、内存超限）之后系统会重新拉起来；这里只管记一笔。
+            pythonBound = false
+        }
+    }
+
+    /** 绑上 :python 服务（BIND_AUTO_CREATE：进程没起来就拉起来）。引擎重启后桥的端口变了，用新地址再绑一次。 */
+    private fun bindPythonService(port: Int, token: String) {
+        if (port <= 0) return
+        runCatching {
+            val intent = android.content.Intent(application, com.tangzhuo.zcode.engine.PythonService::class.java)
+                .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_PORT, port)
+                .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_TOKEN, token)
+            // 已经绑着就重新传一次地址（服务那边的 start() 发现端口变了会重连桥）。
+            application.startService(intent)
+            if (!pythonBound) {
+                pythonBound = application.bindService(intent, pythonConnection, Application.BIND_AUTO_CREATE)
+            }
+        }.onFailure { Log.w("AppModel", "cannot start the python service", it) }
+    }
 
     /** 账号：登录态和登录流程。登录地址用系统浏览器打开；账号变了之后重读模型目录。 */
     val account = AccountStore(
@@ -359,7 +385,10 @@ class AppModel(private val application: Application) : ViewModel() {
         // 引擎就绪了就去连内置浏览器的那条桥；面板关着也连着（见 BrowserSession）。
         viewModelScope.launch {
             engine.state.collect { state ->
-                (state as? EngineState.Ready)?.takeIf { it.browserPort > 0 }?.let { browser.connect(it.browserPort, it.browserToken) }
+                (state as? EngineState.Ready)?.let { ready ->
+                    if (ready.browserPort > 0) browser.connect(ready.browserPort, ready.browserToken)
+                    if (ready.pythonPort > 0) bindPythonService(ready.pythonPort, ready.pythonToken)
+                }
             }
         }
         // 连上服务端就读设置、恢复登录态、读服务商设置，断了就作废。

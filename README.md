@@ -4,8 +4,58 @@
 > 在手机上**本地运行 ZCode**：ZCode 自己的服务端和智能体跑在 App 自己的进程里（Node 24），界面是**原生的安卓程序**（Kotlin / Jetpack Compose）。
 > 不 root，不用 Termux / proot，不拿 WebView 承载界面，模型直连各厂商 API。
 
-- 版本：**1.5.0**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
-- 状态：**1.5.0 已完成**。1.4「在手机上编安卓 App」在 Q25 真机上用户实测通过（从编译到安装）；1.3.6 修好的裸命令在 P26 和 Q25 上通过；1.3.7 修好的文件护栏在 P26 上通过。1.4.1 是两条开发线的合并加内置技能，按用户要求没有上真机。
+- 版本：**1.5.1**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
+- 状态：**1.5.1 已完成**。1.4「在手机上编安卓 App」在 Q25 真机上用户实测通过（从编译到安装）；1.3.6 修好的裸命令在 P26 和 Q25 上通过；1.3.7 修好的文件护栏在 P26 上通过。1.4.1 是两条开发线的合并加内置技能，按用户要求没有上真机。
+
+## 1.5.1 做了什么
+
+**五件事合成一个版本**：手机上能跑 Python、能装 npm 包、能做 git、读文档补齐了 outline、设置里能检查更新。
+
+### 一、内置 Python（给模型的工具：`python_run`）
+
+真的 CPython 3.12（Chaquopy，MIT），跑在独立的 `:python` 进程里：卡死、吃光内存都能直接杀，下次调用自动重启。
+- 能用的第三方库：requests（联网）、PyYAML、openpyxl（Excel）、python-dateutil、black（格式化）、isort（整理 import）、
+  pyflakes / pycodestyle / mccabe（检查；**flake8 本身没有**——它要 multiprocessing，Chaquopy 没带）。
+- 不能：asyncio、numpy/pandas 这类带原生扩展的包、起子进程、ctypes、multiprocessing、Java 互调。
+- 文件只能在 App 自己的目录和 Download 里读写，和别的工具同一套护栏（Python 侧用审计钩子实现，见 `docs/02`）。
+- 默认 60 秒、最多 300 秒；内存超过 512 MB 结束进程。输出各截 100 KB。
+- 包体：APK 增加约 8 MB（Python 运行时 + 标准库 + 上面的包）。
+
+### 二、内置 pnpm（模型在命令里直接 `pnpm add`）
+
+- pnpm 11.28.9 随引擎包走（裁掉 node-gyp、别的平台的二进制之后 18 MB），模型直接写 `pnpm add lodash`。
+- 安装前把必须的设置并进工作区的 `pnpm-workspace.yaml`：扁平布局、拷贝安装、关安装脚本、商店在 `~/.zcode/pnpm`、原生包闸门。
+- **原生包装不了**：在解析阶段就拒（不下载任何文件），并给一句中文说明和纯 JS 的替代品（node:sqlite、jimp、fflate……）。
+- 没有 npm / npx / yarn：写这几个会给一句「用 pnpm 怎么写」的指引。
+
+### 三、内置 git（9 个 `git_` 开头的工具）
+
+isomorphic-git 1.45.2（纯 JS 的 git 子集，单文件 569 KB）：`git_init` / `status` / `diff` / `log` / `commit` /
+`branch`（含合并）/ `clone` / `pull` / `push`。
+- **`git_push` 每次都要用户确认**；其余八个免确认。
+- 凭据在 `~/.zcode/git-credentials.json`（按主机），署名在 `~/.zcode/gitconfig.json`。
+- 有冲突时列出冲突文件、留下冲突标记，解决后 `git_commit` 自动生成合并提交；也可以放弃合并。
+- 没有 rebase、submodule、hooks、SSH；远端只走 HTTP(S)。
+- 给上游打了第二个补丁：工作区一旦是 git 仓库，模型环境信息里的分支/状态/最近提交用 isomorphic-git 来答
+  （以前没有 git 程序时给的是假快照）。
+
+### 四、读文档：`mode="outline"` 真的实现了
+
+1.5.0 的说明里写了「大文档先 outline 看结构」，但代码里只实现了 info，传 outline 会返回全文。
+现在每种格式只返回结构：docx/odt 给段落数、表格数和标题目录；xlsx 列全部工作表和行列数；pptx 每页标题；
+pdf 页数；epub 章数和章标题；Markdown 标题目录；CSV 表头。
+
+### 五、设置里能检查更新
+
+设置 → 通用 最底下，版本号旁边：**检查更新 → 下载更新 → 安装更新**。
+- 清单在腾讯云 COS 上（`apps/tuya-zcode/version.json`），比的是内部版本号。
+- 下载时边下边算 SHA-256，校验通过才留下；安装交给系统安装器，用户点「安装」才装（覆盖安装不丢数据）。
+- 签名必须一致：出包脚本每次都核对签名指纹（桌面「涂鸦zcode-签名备份」里有说明和备份）。
+
+### 顺带的
+
+- 修掉打包脚本末尾体积报告的一个老毛病（统计子目录时互相覆盖，pdfjs 一直没被算进去）。
+- `build.gradle.kts` 里重复的 `isDebuggable` 赋值去掉了。
 
 ## 1.5.0 做了什么
 

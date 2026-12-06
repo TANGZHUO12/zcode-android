@@ -1,0 +1,218 @@
+#!/usr/bin/env node
+// 内置 Python 的工具服务：一个 stdio 的 MCP 服务器，只有一个工具 python_run。
+//
+//   智能体 → 这里 → 引擎里的桥（python-bridge.mjs）→ App 的 :python 进程（PythonHost）→ zcode_runner.run
+//
+// 环境变量（登记配置时由 python-bridge.mjs 写进去）：
+//   ZCODE_PYTHON_BRIDGE_PORT    桥监听的回环端口
+//   ZCODE_PYTHON_BRIDGE_TOKEN   连接桥用的令牌
+//
+// 协议是 MCP 的 stdio 传输：一行一个 JSON-RPC 2.0 消息。只实现智能体会用到的四个方法。
+import { createConnection } from "node:net";
+import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
+
+/** 一次调用最多等多久：python_run 的 timeoutMs（上限 300 秒）再加 30 秒余量。 */
+const DEFAULT_TIMEOUT_MS = 60_000;
+const MAX_TIMEOUT_MS = 300_000;
+const MARGIN_MS = 30_000;
+
+const TOOL = {
+  name: "python_run",
+  description:
+    "在手机上真的跑一段 Python 3.12 脚本，回标准输出、标准错误和退出码。" +
+    "能用的第三方库：requests（联网）、PyYAML、openpyxl（Excel）、python-dateutil、black（格式化）、isort（整理 import）、pyflakes / pycodestyle（检查）。" +
+    "没有 numpy / pandas 这类带原生扩展的包。脚本不能起子进程、不能用 ctypes/multiprocessing、不能 import java；" +
+    "文件只能在 App 自己的目录和 Download 里读写（和别的工具一样）。" +
+    "默认 60 秒超时（最多 300 秒），超时或内存超过 512 MB 会结束 Python 进程、下次调用自动重启。" +
+    "asyncio 不可用（没有 _contextvars）。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      code: { type: "string", description: "要跑的代码（和 path 二选一）" },
+      path: { type: "string", description: "或者：一个 .py 文件的绝对路径" },
+      args: { type: "array", items: { type: "string" }, description: "传给脚本的命令行参数（sys.argv[1:]）" },
+      cwd: { type: "string", description: "工作目录（默认是 App 的主目录）" },
+      stdin: { type: "string", description: "标准输入的内容" },
+      timeoutMs: { type: "number", description: "最多跑多久，默认 60000，上限 300000" },
+    },
+  },
+};
+
+const port = Number(process.env.ZCODE_PYTHON_BRIDGE_PORT || 0);
+const token = process.env.ZCODE_PYTHON_BRIDGE_TOKEN || "";
+if (!port || !token) {
+  process.stderr.write("python-mcp: the bridge is not configured\n");
+  process.exit(2);
+}
+
+let socket;
+let announceWelcome = null;
+const waiting = new Map();
+
+function send(message) {
+  if (socket && !socket.destroyed) socket.write(`${JSON.stringify(message)}\n`);
+}
+
+function failWaiting(reason) {
+  for (const [id, entry] of waiting) {
+    clearTimeout(entry.timer);
+    waiting.delete(id);
+    entry.resolve({ ok: false, error: { code: "python_unreachable", message: reason } });
+  }
+}
+
+function connect() {
+  socket = createConnection({ host: "127.0.0.1", port });
+  socket.setEncoding("utf8");
+  socket.setNoDelay(true);
+  const ready = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("the bridge did not answer")), 10_000);
+    announceWelcome = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    socket.once("connect", () => send({ kind: "hello", role: "mcp", token }));
+    socket.once("close", () => reject(new Error("the bridge closed the connection")));
+    socket.once("error", (error) => reject(error));
+  });
+  let buffer = "";
+  socket.on("data", (chunk) => {
+    buffer += chunk;
+    let newline;
+    while ((newline = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line === "") continue;
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (message.kind === "welcome" && announceWelcome) {
+        const announce = announceWelcome;
+        announceWelcome = null;
+        announce();
+      } else if (message.kind === "result" && waiting.has(message.id)) {
+        const entry = waiting.get(message.id);
+        clearTimeout(entry.timer);
+        waiting.delete(message.id);
+        entry.resolve({ ok: message.ok === true, ...(message.ok === true ? { result: message.result ?? {} } : { error: message.error ?? { code: "execution_error", message: "unknown error" } }) });
+      }
+    }
+  });
+  socket.on("error", () => failWaiting("the bridge is unreachable"));
+  socket.on("close", () => failWaiting("the bridge is unreachable"));
+  return ready;
+}
+
+/** 把一次工具调用交给桥，等 :python 进程的结果。 */
+async function call(args) {
+  if (!socket || socket.destroyed) await connect();
+  const id = randomUUID();
+  const wanted = Number(args && args.timeoutMs);
+  const base = Number.isFinite(wanted) && wanted > 0 ? Math.min(wanted, MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+  const timeoutMs = base + MARGIN_MS;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      resolve({ ok: false, error: { code: "timeout", message: `python_run 超过 ${Math.round(timeoutMs / 1000)} 秒没有结果`, sideEffect: "uncertain" } });
+    }, timeoutMs);
+    waiting.set(id, { resolve, timer });
+    send({ kind: "cmd", id, tool: "python_run", args });
+  });
+}
+
+function reply(id, result) {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+}
+
+function replyError(id, code, message) {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } })}\n`);
+}
+
+/** 把结果 JSON 写成给模型看的一段文字（和 git、documents 的风格一致）。 */
+function describe(result) {
+  const lines = [];
+  if (result.timedOut) {
+    lines.push(`超时：脚本跑了 ${Math.round((result.durationMs || 0) / 1000)} 秒还没结束，Python 进程已经被结束，下次调用会自动重启。`);
+    lines.push("要跑更久：把 timeoutMs 调大（最多 300000），或者把任务拆成几段。");
+    return lines.join("\n");
+  }
+  if (result.memoryLimit) {
+    return `内存超限：脚本占用了 ${Math.round((result.rssKb || 0) / 1024)} MB（上限 512 MB），Python 进程已经被结束，下次调用会自动重启。分批处理，或者别一次把大数据读进内存。`;
+  }
+  if (result.stdout) lines.push(`--- 标准输出 ---\n${result.stdout.replace(/\n$/, "")}`);
+  if (result.stderr) lines.push(`--- 标准错误 ---\n${result.stderr.replace(/\n$/, "")}`);
+  if (result.truncated) lines.push(`（输出太长，截到 ${Math.round((result.stdout || "").length)} 字符；完整内容请写进文件再看）`);
+  lines.push(`退出码 ${result.exitCode}，用时 ${result.durationMs} ms`);
+  return lines.join("\n");
+}
+
+async function onMessage(message) {
+  if (message.id === undefined || message.id === null) return; // 通知：不用回
+  const { id, method, params } = message;
+  if (method === "initialize") {
+    reply(id, {
+      protocolVersion: (params && params.protocolVersion) || "2024-11-05",
+      capabilities: { tools: {} },
+      serverInfo: { name: "zcode-python", version: "1.0.0" },
+    });
+    return;
+  }
+  if (method === "ping") {
+    reply(id, {});
+    return;
+  }
+  if (method === "tools/list") {
+    reply(id, { tools: [TOOL] });
+    return;
+  }
+  if (method === "tools/call") {
+    const name = params && params.name;
+    if (name !== TOOL.name) {
+      replyError(id, -32602, `unknown tool: ${name}（只有 ${TOOL.name}）`);
+      return;
+    }
+    let outcome;
+    try {
+      outcome = await call((params && params.arguments) || {});
+    } catch (error) {
+      outcome = { ok: false, error: { code: "python_unreachable", message: (error && error.message) || String(error) } };
+    }
+    if (!outcome.ok) {
+      reply(id, { content: [{ type: "text", text: `Python 没能执行：${outcome.error.code} —— ${outcome.error.message}` }], isError: true });
+      return;
+    }
+    reply(id, { content: [{ type: "text", text: describe(outcome.result) }], isError: false });
+    return;
+  }
+  replyError(id, -32601, `method not found: ${method}`);
+}
+
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+lines.on("line", (line) => {
+  const text = line.trim();
+  if (text === "") return;
+  let message;
+  try {
+    message = JSON.parse(text);
+  } catch {
+    return;
+  }
+  onMessage(message).catch((error) => {
+    process.stderr.write(`python-mcp: ${error && error.stack ? error.stack : error}\n`);
+  });
+});
+lines.on("close", () => {
+  if (waiting.size === 0) process.exit(0);
+  setTimeout(() => process.exit(0), 5000).unref();
+  const done = setInterval(() => {
+    if (waiting.size === 0) {
+      clearInterval(done);
+      process.exit(0);
+    }
+  }, 50);
+});
+process.stderr.write("python-mcp: ready\n");
