@@ -9,6 +9,8 @@ source "$(dirname "$0")/env.sh"
 cd "$ZCODE_ROOT"
 # 打进 APK 的 bash 必须是补丁版（见 tools/patch-bash.py），没打过就先打。
 python3 -I tools/patch-bash.py || exit 1
+# 自带的 esbuild 程序：对不上就不出包（见 tools/fetch-esbuild.mjs）。
+node tools/fetch-esbuild.mjs --check || exit 1
 if [ "${1:-}" != "--no-engine" ] && [ "${1:-}" != "--no-install" ]; then
   node engine/build-engine.mjs --skip-build > engine/logs/build-engine.log 2>&1 || { tail -20 engine/logs/build-engine.log; exit 1; }
 fi

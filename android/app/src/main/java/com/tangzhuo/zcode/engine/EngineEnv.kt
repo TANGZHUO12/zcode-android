@@ -69,6 +69,11 @@ object EngineEnv {
         // node 启动器：引擎的子进程（智能体、插件宿主、MCP）用它执行 Node。
         vars["ZCODE_NODE_BIN"] = File(nativeDir, "libdshnode.so").path
         vars["ZCODE_NATIVE_DIR"] = nativeDir
+        // esbuild：Vite、vitest 这些前端工具要用它。JS 层由模型用 pnpm 装（闸门把版本钉在 0.28.2，见 engine/npm/pnpmfile.cjs），
+        // 程序由 App 自带（tools/fetch-esbuild.mjs 取的，以 libesbuild.so 打进原生库目录，和自带的 bash 同一个办法——
+        // App 不能运行数据目录里的程序）。esbuild 的 JS 包启动时先看这个变量，有就直接用。放在环境变量里、不放进 pnpm 的封装里：
+        // vite build、开发服务器是模型直接用 node 起的，不经过封装；放进环境变量，所有子进程都继承得到。
+        vars["ESBUILD_BINARY_PATH"] = File(nativeDir, "libesbuild.so").path
         vars["ZCODE_ENGINE_DIR"] = engineDir.path
         vars["ZCODE_STATUS_FILE"] = EnginePaths.statusFile(context).path
         // git 快照的退路：智能体每次会话会把分支、状态、最近提交写进模型的环境信息，手机上没有 git 程序，

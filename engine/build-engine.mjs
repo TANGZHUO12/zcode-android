@@ -46,6 +46,7 @@ import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { verifyPnpmVendor } from "../tools/fetch-pnpm.mjs";
 import { verifyIsogitBundle } from "../tools/build-isogit-bundle.mjs";
+import { verifyEsbuildBinary } from "../tools/fetch-esbuild.mjs";
 
 const engineDir = resolve(import.meta.dirname);
 const projectRoot = resolve(engineDir, "..");
@@ -176,6 +177,10 @@ async function walkSizes(dir) {
 
 async function main() {
   await applyUpstreamPatches();
+  // 自带的 esbuild 程序（打进 APK 的原生库目录，不在这个引擎包里；Vite、vitest 要用）：先核对一遍，
+  // 省得构建到最后才发现对不上。tools/build-release.sh --no-engine 时不走这里，那个脚本里另有一步同样的核对。
+  const esbuildProblem = await verifyEsbuildBinary();
+  if (esbuildProblem) throw new Error(esbuildProblem);
   await mkdir(outDir, { recursive: true });
   await mkdir(logsDir, { recursive: true });
   await buildZCode();

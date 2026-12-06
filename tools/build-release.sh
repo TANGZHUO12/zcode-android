@@ -26,6 +26,8 @@ fi
 # 打进 APK 的 bash 必须是补丁版（否则裸命令会让整个 bash 被系统杀掉，见 tools/patch-bash.py）：
 # 没打过就先打；是别的二进制就直接失败，不出包。
 python3 -I tools/patch-bash.py
+# 自带的 esbuild 程序（Vite、vitest 要用）：文件、钉死的版本和校验值对不上就不出包（见 tools/fetch-esbuild.mjs）。
+node tools/fetch-esbuild.mjs --check
 # 内部版本号：今天的日期加两位序号（2026120401），同一天再出一次就加一。只在构建成功之后才记下来。
 state="$HOME/.zcode-p26/last-version-code"
 today=$(date +%Y%m%d)
