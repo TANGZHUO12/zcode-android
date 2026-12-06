@@ -231,7 +231,7 @@ try {
     assert.match(shell.stdout, /pnpm is a function/);
     assert.match(shell.stderr, /没有 npm，用的是 pnpm：装包写 pnpm add/);
     assert.match(shell.stdout + shell.stderr, /rc=127/);
-    assert.match(shell.stderr, /没有 npx，用 pnpm dlx/);
+    assert.match(shell.stderr, /没有 npx；pnpm dlx 和 pnpm exec 在这里也跑不了/);
     assert.match(shell.stderr, /没有 yarn/);
   });
 

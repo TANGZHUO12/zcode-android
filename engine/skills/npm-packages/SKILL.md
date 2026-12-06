@@ -27,7 +27,7 @@ pnpm install            # 按 package.json 和锁文件重装
 ## 装完怎么用
 
 - 装出来的包是扁平的，直接用：`require('lodash')` 或 `import lodash from 'lodash'`。
-- **`node_modules/.bin/` 里的命令直接运行不了**（它们开头的 `#!/usr/bin/env node` 在这台手机上找不到解释器）。要运行包自带的命令行工具，写成 `node node_modules/<包名>/bin/xxx.js 参数`。
+- **`node_modules/.bin/` 里的命令直接运行不了**：系统不让运行 App 数据目录里的可执行文件（会报 `bad interpreter: Permission denied`，退出码 126）。`pnpm exec`、`pnpm dlx` 也一样跑不了，原因相同。要运行包自带的命令行工具，写成 `node node_modules/<包名>/bin/xxx.js 参数`。
 - `package.json` 里自己写的脚本（`"test": "node test.js"`）用 `pnpm run test` 能跑；脚本里如果调用了 `.bin/` 里的命令，同样会失败。
 - **esbuild、rollup、TypeScript 会自动换成这台手机上能用的版本**：不管哪个包依赖它们，装出来的都是 esbuild 0.28.2（和 App 自带的程序同一个版本）、rollup 的 wasm 版、TypeScript 6.x。pnpm 可能打一行 `[WARN] Ignoring "typescript@latest": …`，是它如实报告这件事，**不是错误**，不用处理。
 
@@ -82,6 +82,7 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 
 - 不支持从 git 地址安装（`git+https://`、GitHub 地址）：pnpm 要靠 git 命令，这台手机上没有。
 - 不支持需要安装时编译的包，和带 `.node` 动态库的包。
+- `pnpm exec`、`pnpm dlx` 用不了（见上面「`.bin/` 里的命令直接运行不了」）。要临时用一个包：`pnpm add -D <包名>` 装进项目，再用 `node node_modules/<包名>/bin/xxx.js` 运行，用完 `pnpm remove <包名>`。
 - 调用系统 Python、调用桌面包管理器的包自然也不行。
 
 ## 脚本文件里

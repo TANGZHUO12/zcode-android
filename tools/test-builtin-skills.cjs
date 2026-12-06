@@ -44,7 +44,7 @@ try {
 
   test('npm-packages：前端工具链的说法是最新的（2026-12-07）', () => {
     const npm = byName['npm-packages'].content
-    for (const needed of ['vite@7', 'vitest@3', 'pnpm add -D typescript', 'wasm', 'lightningcss', '6.x', 'http://127.0.0.1']) {
+    for (const needed of ['vite@7', 'vitest@3', 'pnpm add -D typescript', 'wasm', 'lightningcss', '6.x', 'http://127.0.0.1', 'pnpm dlx', 'pnpm exec']) {
       assert.ok(npm.includes(needed), `npm-packages 里缺少「${needed}」`)
     }
     // esbuild 已经由 App 自带，不许再把它列进「装不了」的那一串里。

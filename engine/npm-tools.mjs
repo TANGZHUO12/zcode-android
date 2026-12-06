@@ -28,12 +28,14 @@ pnpm() {
   "\${ZCODE_NODE_BIN:-node}" "$ZCODE_ENGINE_DIR/npm/launch.mjs" "$@"
 }
 # 这台手机上没有 npm / npx / yarn。模型最习惯写这几个，所以给一句指引，而不是 command not found。
+# 指引里只说在这台手机上真能做的（2026-12-07 在 Q25 上逐个试过）：pnpm dlx、pnpm exec、脚本里直接写 .bin 的命令都跑不了——
+# 系统不让运行 App 数据目录里的可执行文件，而这几样都要直接运行 node_modules/.bin 里的那个文件。
 npm() {
-  echo "这台手机上没有 npm，用的是 pnpm：装包写 pnpm add <包名>，初始化写 pnpm init，跑脚本写 pnpm run <名字>，临时运行写 pnpm dlx <包名>。" >&2
+  echo "这台手机上没有 npm，用的是 pnpm：装包写 pnpm add <包名>，初始化写 pnpm init，跑脚本写 pnpm run <名字>（脚本里的命令要用 node 把路径写全，比如 node node_modules/vite/bin/vite.js build；不能只写 vite build，那是 .bin 里的命令，在这台手机上运行不了）。" >&2
   return 127
 }
 npx() {
-  echo "这台手机上没有 npx，用 pnpm dlx <包名> 临时运行一个包（带原生可执行文件的包在手机上跑不了）。" >&2
+  echo "这台手机上没有 npx；pnpm dlx 和 pnpm exec 在这里也跑不了（它们要直接运行 .bin 里的命令，系统不让）。要临时用一个包：pnpm add -D <包名> 装进项目，再用 node node_modules/<包名>/bin/xxx.js 运行，用完 pnpm remove <包名>。" >&2
   return 127
 }
 yarn() {
