@@ -51,6 +51,11 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 - **three.js** 这类纯 JS 的库直接装。它要在浏览器里跑，做法同上（起本地服务，再用内置浏览器打开）；直接用 `file://` 打开带 `import` 的页面会被浏览器拦掉。这台手机的 GPU 是入门级，小场景可以，大型 3D 不行。
 - uni-app、Taro 的 Vite 版没有在这个 App 上逐个试过；装的时候被拒或有报错，按下面「出错怎么办」处理。
 
+起项目时两个常踩的坑（2026-12-07 真机上踩过）：
+
+- **vitest 默认在 node 环境里跑**，没有 `document`、`window`。别在模块顶层直接操作 DOM；要么把逻辑和 DOM 分开（测试只测逻辑），要么在动 DOM 之前判断 `typeof document !== "undefined"`。
+- **`tsconfig.json` 里加上 `"skipLibCheck": true`**（Vite 官方模板就是这么配的）。不装 `@types/node` 的话，`tsc --noEmit` 会在 vite、vitest、rollup 自己的类型声明里报几十条错（缺 `Buffer`、`NodeJS`、`Disposable` 这些），`src/` 下面反而是干净的。`lib` 写 `"ESNext", "DOM"`，不要只写 `ES2020`。
+
 ## 什么包装不了
 
 带原生模块的包——依赖 `.node` 动态库的。这个 App 的启动器加载 Node 引擎的方式没有把接口开放给外部模块，所以 `.node` 在手机上加载不了。常见的：better-sqlite3、sqlite3、canvas、@swc/core、lightningcss、sharp、puppeteer、playwright、onnxruntime-node、tree-sitter、node-pty。

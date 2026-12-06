@@ -451,7 +451,8 @@ class AppModel(private val application: Application) : ViewModel() {
                     wasWaiting = true
                 } else if (flow is LoginFlow.Idle && wasWaiting) {
                     wasWaiting = false
-                    if (account.signedIn && !_inForeground.value) {
+                    // 和任务通知同一个开关（权限页的「任务通知」）：关了就不发。原来只看了系统的通知总开关，关了这个还会弹。
+                    if (account.signedIn && !_inForeground.value && uiPrefs.taskNotifications.value) {
                         LoginNotifier.notifySignedIn(
                             application,
                             Intent(application, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),

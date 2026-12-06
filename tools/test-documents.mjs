@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readDocument } from "../engine/documents/index.mjs";
 import { decodeGbkTable } from "../engine/documents/zip.mjs";
+import { readErrorText } from "../engine/documents/errors.mjs";
 import { registerDocumentsServer } from "../engine/documents/register.mjs";
 import { readFileSync } from "node:fs";
 
@@ -244,6 +245,16 @@ const cases = [
   }],
   ["旧格式给明确提示", async () => {
     await assert.rejects(() => readDocument(files.legacy, {}), /旧版 Office 格式/);
+  }],
+  ["给模型看的报错：越界时护栏的英文说明换成中文，别的原样（2026-12-07）", async () => {
+    const out = readErrorText(Object.assign(new Error("EACCES: denied by the file access scope, stat '/linkerconfig/ld.config.txt' (allowed: the workspace and the Download folder; change it in Settings > Permissions > File access scope)"), { code: "EACCES" }));
+    assert.match(out, /不在允许访问的范围内/);
+    assert.match(out, /设置 → 权限 → 文件访问范围/);
+    assert.doesNotMatch(out, /file access scope/);
+    // 范围里没有的文件：照旧报「不存在」，不说成越界。
+    assert.equal(readErrorText(Object.assign(new Error("ENOENT: no such file or directory, stat 'x.docx'"), { code: "ENOENT" })), "ENOENT: no such file or directory, stat 'x.docx'");
+    // 别的 EACCES（不是护栏说的）也原样。
+    assert.equal(readErrorText(Object.assign(new Error("EACCES: permission denied, open 'x'"), { code: "EACCES" })), "EACCES: permission denied, open 'x'");
   }],
   ["不认识的后缀给明确提示", async () => {
     const unknown = join(root, "x.bin");

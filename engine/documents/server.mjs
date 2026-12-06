@@ -9,6 +9,7 @@
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { readDocument, SUPPORTED } from "./index.mjs";
+import { readErrorText } from "./errors.mjs";
 
 const TOOL = {
   name: "read_document",
@@ -84,8 +85,7 @@ async function onMessage(message) {
       const text = await call(params?.arguments ?? {});
       reply(id, { content: [{ type: "text", text }], isError: false });
     } catch (error) {
-      const message = error && error.message ? error.message : String(error);
-      reply(id, { content: [{ type: "text", text: `读不了这个文档：${message}` }], isError: true });
+      reply(id, { content: [{ type: "text", text: `读不了这个文档：${readErrorText(error)}` }], isError: true });
     }
     return;
   }

@@ -13,9 +13,10 @@
 //   agent/          ZCode 智能体（zcode.cjs，桌面版同款的压缩构建）及其内置服务商配置
 //   main.mjs        引擎入口：配置并启动服务端
 //   android-env.cjs 预载脚本：修正安卓进程里被 Node 忽略的环境变量；把下面的护栏装进智能体进程
-//   file-guard.cjs  文件访问护栏：装在每个智能体进程里，「仅 Download 文件夹」那一档生效
+//   file-guard.cjs  文件访问护栏：装在每个智能体进程里，「仅 Download 文件夹」那一档生效；启动 shell 之前先过一遍命令底线
+//   hardline.cjs     命令底线：少数几类灾难性的命令永远不跑（两种范围档位下都装）
 //   browser-bridge.mjs  内置浏览器的桥：回环 socket + 把工具登记进 ZCode 配置（最简可用的一档）
-//   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，六个工具
+//   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，七个工具
 //   diag.mjs           沙箱自检（只在诊断包里跑：files/diag.flag 存在时）
 //   build-tools.mjs    「在这台手机上编安卓 App」的启动准备：shell 函数、技能说明、签名密钥
 //   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
@@ -27,7 +28,7 @@
 //   python-mcp.mjs                python_run 的 MCP 工具服务
 //   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、isomorphic-git（vendor/isomorphic-git）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
-//   skills/<名字>/SKILL.md         内置技能的正文：android-build、android-cli、zcode-browser、涂鸦zcode使用引导
+//   skills/<名字>/SKILL.md         内置技能的正文，八份（见 builtin-skills.mjs）
 //
 // 另外还产出一份工具包 build-tools.zip（+ build-tools.sha256），同样作为 assets 打进 APK，App 启动时解压到
 // files/build-tools/<版本>/：ECJ、d8、apksigner（已转成 dex 的 jar）、android.jar、LambdaMetafactory 占位 jar。
@@ -245,7 +246,7 @@ async function main() {
   await cp(join(engineDir, "git"), join(stageDir, "git"), { recursive: true });
   // 文档读取服务：server + 各格式解析 + 随包带的 pdfjs 最小集（vendor/pdfjs，约 4 MB）。
   await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
-  // 内置技能（android-build、android-cli、zcode-browser、涂鸦zcode使用引导）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
+  // 内置技能（八份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));

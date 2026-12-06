@@ -159,7 +159,7 @@ async function main() {
   }
 
   // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。
-  // 现在有四份：android-build、android-cli、zcode-browser、涂鸦zcode使用引导（见 builtin-skills.mjs）。
+  // 现在有八份（名单见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");

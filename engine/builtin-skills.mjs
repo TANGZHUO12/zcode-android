@@ -5,11 +5,15 @@
 // 装着的和项目里的文件不一样就重写。这些技能由 App 自己维护：用户改了，下次启动会被还原；要改给模型看的说明，
 // 改 engine/skills/ 下对应的文件（改完跑 node tools/test-builtin-skills.cjs）。
 //
-// 现在有四份：
+// 现在有八份（名单以 tools/test-builtin-skills.cjs 为准）：
 //   android-build        怎么在手机上编安卓 App（zc init / zc build / zc install）
 //   android-cli          这台手机的命令行环境有什么、没什么，几条硬限制
+//   documents            怎么读 docx / xlsx / pptx / pdf 这些文档
+//   git                  九个 git_ 工具
+//   npm-packages         用 pnpm 装包，前端工具链怎么用
+//   python-run           用 python_run 跑 Python
 //   zcode-browser        怎么用内置浏览器
-//   涂鸦zcode使用引导     在这个 App 里工作的基本规矩和踩过的坑（入口性质，另外三份管各自的那一块）
+//   涂鸦zcode使用引导     在这个 App 里工作的基本规矩和踩过的坑（入口性质，另外几份管各自的那一块）
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
