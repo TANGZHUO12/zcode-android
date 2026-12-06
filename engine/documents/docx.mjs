@@ -1,11 +1,12 @@
 // docx：把 word/document.xml 读成 markdown。保留标题层级、段落、列表、表格和图片占位符；
 // 修订里的删除内容（w:del）跳过；域代码（w:instrText）跳过，只留显示文字。
 import { attr, decodeEntities, localName, tokens } from "./xml.mjs";
+import { LIMITS, outlineTail } from "./limits.mjs";
 
 const HEADING = /(?:heading|标题)\s*([1-6])/i;
 
-/** 读 docx。返回 { title, author, markdown, counts }。 */
-export function readDocx(zip) {
+/** 读 docx。options：{ mode: "outline" } 时只给结构（段落数、表格数、标题目录）。返回 { title, author, markdown, counts }。 */
+export function readDocx(zip, options = {}) {
   const xml = zip.readText("word/document.xml");
   if (xml === null) throw new Error("这个 docx 里没有 word/document.xml，可能不是 Word 文档或已损坏");
   const core = zip.readText("docProps/core.xml") ?? "";
@@ -14,6 +15,14 @@ export function readDocx(zip) {
   const paragraphs = blocks.length - tables;
   const title = field(core, "dc:title");
   const where = title ? `；标题：${title}` : "";
+  if (options.mode === "outline") {
+    const headings = blocks.filter((block) => /^#{1,6} /.test(block));
+    return {
+      outline: true,
+      summary: `[docx] 共 ${paragraphs} 段、${tables} 个表格${where}`,
+      markdown: headings.slice(0, LIMITS.outlineItems).join("\n") + outlineTail(headings.length),
+    };
+  }
   return {
     title,
     author: field(core, "dc:creator"),

@@ -16,7 +16,14 @@ export const LIMITS = {
   defaultLines: 400,
   /** 解析一个文件最多花多久（毫秒）。 */
   parseTimeoutMs: 30_000,
+  /** mode=outline 时最多列多少条结构（标题、工作表、页）。 */
+  outlineItems: 300,
 };
+
+/** outline 列不下时的那句说明；列得下返回空串。 */
+export function outlineTail(total) {
+  return total > LIMITS.outlineItems ? `\n…（还有 ${total - LIMITS.outlineItems} 项没列）` : "";
+}
 
 /** 把文字截到上限，并给一句「怎么继续读」。 */
 export function clip(text, maxChars = LIMITS.maxChars) {

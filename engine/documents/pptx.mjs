@@ -1,7 +1,7 @@
 // pptx：按页读出标题和正文要点。幻灯片顺序以 presentation.xml 的 sldIdLst 为准（不是文件名顺序）。
 import { attr, decodeEntities, localName, tokens } from "./xml.mjs";
 import { parseRange } from "./xml.mjs";
-import { LIMITS } from "./limits.mjs";
+import { LIMITS, outlineTail } from "./limits.mjs";
 
 /** 读 pptx。options：{ slide（"1-10"）, maxSlides } */
 export function readPptx(zip, options = {}) {
@@ -11,20 +11,31 @@ export function readPptx(zip, options = {}) {
   const slides = listSlides(presentation, rels, zip);
   if (slides.length === 0) throw new Error("这个 pptx 里没有幻灯片");
 
-  const wanted = pickSlides(slides.length, options);
+  // 只看结构（mode=outline）：每页只给标题，而且看全部页，不受 slide 参数限制。
+  const outline = options.mode === "outline";
+  const wanted = outline
+    ? Array.from({ length: Math.min(slides.length, LIMITS.outlineItems) }, (_, index) => index + 1)
+    : pickSlides(slides.length, options);
   const chunks = [];
   for (const index of wanted) {
     const slide = slides[index - 1];
     const xml = zip.readText(slide.path);
     if (xml === null) {
-      chunks.push(`## 第 ${index} 页\n（读不到这一页：${slide.path} 不在包里）`);
+      chunks.push(outline ? `第 ${index} 页（读不到这一页）` : `## 第 ${index} 页\n（读不到这一页：${slide.path} 不在包里）`);
       continue;
     }
     const page = parseSlide(xml);
     const title = page.title.trim();
+    if (outline) {
+      chunks.push(`第 ${index} 页：${title || "（没有标题）"}`);
+      continue;
+    }
     const body = page.body.filter((line) => line.trim() !== "");
     const head = `## 第 ${index} 页${title ? `：${title}` : ""}`;
     chunks.push(body.length > 0 ? `${head}\n\n${body.map((line) => `- ${line}`).join("\n")}` : `${head}\n\n（没有文字内容）`);
+  }
+  if (outline) {
+    return { outline: true, summary: `[pptx] 共 ${slides.length} 页`, markdown: chunks.join("\n") + outlineTail(slides.length) };
   }
   const more = wanted.at(-1) < slides.length ? `；还有 ${slides.length - wanted.at(-1)} 页，用 slide="${wanted.at(-1) + 1}-${Math.min(slides.length, wanted.at(-1) + LIMITS.defaultPages)}" 继续` : "";
   return {

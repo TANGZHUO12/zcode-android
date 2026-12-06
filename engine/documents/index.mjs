@@ -10,7 +10,7 @@ import { readPdf } from "./pdf.mjs";
 import { readRtf } from "./rtf.mjs";
 import { readOdt } from "./odt.mjs";
 import { readEpub } from "./epub.mjs";
-import { clip, LIMITS, withTimeout } from "./limits.mjs";
+import { clip, LIMITS, outlineTail, withTimeout } from "./limits.mjs";
 
 /** 能读的格式（给工具描述和报错提示用）。 */
 export const SUPPORTED = ["docx", "xlsx", "pptx", "pdf", "rtf", "odt", "epub", "txt", "md", "csv", "tsv", "json", "log", "xml", "html", "htm", "yaml", "yml"];
@@ -71,6 +71,8 @@ export async function readDocument(file, options = {}) {
 
   const header = `${result.summary ?? summaryLine(ext, name, info.size)}`;
   const body = result.markdown ?? result.text ?? "";
+  // 只看结构（mode=outline）：第一行的元信息就是结果，有目录再接在后面；没有结构可列时不接别的提示。
+  if (result.outline) return { text: String(body).trim() === "" ? header : `${header}\n\n${body}` };
   if (String(body).trim() === "") {
     const hint = result.emptyHint ?? "没读到文字。如果是扫描件或纯图片，需要 OCR，这里做不到。";
     return { text: `${header}\n\n${hint}` };
@@ -83,14 +85,32 @@ export async function readDocument(file, options = {}) {
 function readPlain(file, ext, options) {
   const { text, encoding } = decodeText(readFileSync(file));
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const note = encoding === "utf-8" ? "" : `；按 ${encoding} 解码`;
+  if (options.mode === "outline") {
+    return { outline: true, summary: `[${ext}] 共 ${lines.length} 行${note}`, markdown: plainOutline(ext, lines) };
+  }
   const wanted = parseLineRange(options.range, lines.length, LIMITS.defaultLines);
   const picked = lines.slice(wanted.from - 1, wanted.to);
-  const note = encoding === "utf-8" ? "" : `；按 ${encoding} 解码`;
   const more = wanted.to < lines.length ? `；还有 ${lines.length - wanted.to} 行，用 range="${wanted.to + 1}-${Math.min(lines.length, wanted.to + LIMITS.defaultLines)}" 继续` : "";
   return {
     summary: `[${ext}] ${lines.length} 行${note}；本次 ${wanted.from}-${wanted.to} 行${more}`,
     markdown: picked.join("\n"),
   };
+}
+
+/** 纯文本的结构：Markdown 列标题目录，CSV/TSV 给表头，别的只有行数（行数在元信息里）。 */
+function plainOutline(ext, lines) {
+  if (ext === "md" || ext === "markdown") {
+    const headings = lines.filter((line) => /^#{1,6} /.test(line));
+    return headings.slice(0, LIMITS.outlineItems).join("\n") + outlineTail(headings.length);
+  }
+  if (ext === "csv" || ext === "tsv") {
+    const header = lines.find((line) => line.trim() !== "");
+    if (header === undefined) return "";
+    const columns = header.split(ext === "tsv" ? "\t" : ",").length;
+    return `表头（${columns} 列）：${header}`;
+  }
+  return "";
 }
 
 /** "100-200" / "50" / 不写（从头取默认行数）。 */

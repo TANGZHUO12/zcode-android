@@ -17,7 +17,9 @@ export function readXlsx(zip, options = {}) {
   const shared = sharedStrings(zip.readText("xl/sharedStrings.xml") ?? "");
   const dateStyleIds = dateStyleSet(zip.readText("xl/styles.xml") ?? "");
 
-  const wanted = pickSheets(sheets, options.sheet);
+  // 只看结构（mode=outline）：每张表只给名字和行列数，不给单元格；而且看全部工作表，不受 sheet 参数限制。
+  const outline = options.mode === "outline";
+  const wanted = outline ? sheets : pickSheets(sheets, options.sheet);
   const maxRows = Number.isFinite(options.maxRows) && options.maxRows > 0 ? options.maxRows : LIMITS.defaultRows;
   const chunks = [];
   let rowsRead = 0;
@@ -25,10 +27,15 @@ export function readXlsx(zip, options = {}) {
   for (const sheet of wanted) {
     const xml = zip.readText(sheet.path);
     if (xml === null) {
-      chunks.push(`## ${sheet.name}\n（读不到工作表内容：${sheet.path} 不在包里）`);
+      chunks.push(outline ? `## ${sheet.name}（读不到工作表内容）` : `## ${sheet.name}\n（读不到工作表内容：${sheet.path} 不在包里）`);
       continue;
     }
     const parsed = parseSheet(xml, shared, dateStyleIds);
+    if (outline) {
+      const merges = parsed.merges.length > 0 ? `；合并单元格 ${parsed.merges.length} 处` : "";
+      chunks.push(`## ${sheet.name}（${parsed.rows.length} 行 × ${parsed.width} 列${merges}）`);
+      continue;
+    }
     const range = options.range ? parseCellRange(options.range) : null;
     const rows = range ? sliceRange(parsed.rows, range, maxRows) : parsed.rows.slice(0, maxRows);
     rowsRead += rows.length;
@@ -37,6 +44,13 @@ export function readXlsx(zip, options = {}) {
     chunks.push(`## ${sheet.name}（${parsed.rows.length} 行 × ${parsed.width} 列${merges}${more}）\n\n${toMarkdown(rows, parsed.width)}`);
   }
 
+  if (outline) {
+    return {
+      outline: true,
+      summary: `[xlsx] ${sheets.length} 张工作表：${sheets.map((sheet) => sheet.name).join("、")}`,
+      markdown: chunks.join("\n"),
+    };
+  }
   const only = wanted.length === 1 ? wanted[0].name : `${wanted.length} 张表`;
   const list = sheets.length > wanted.length ? `；全部工作表：${sheets.map((sheet) => sheet.name).join("、")}（用 sheet 参数读别的）` : "";
   return {

@@ -1,5 +1,6 @@
 // odt：读 content.xml。标题按 outline-level 出 #，段落按空行分开，表格单元格用 " | " 隔开。
 import { attr, decodeEntities, localName, tokens } from "./xml.mjs";
+import { LIMITS, outlineTail } from "./limits.mjs";
 
 /** 读 odt。返回 { summary, markdown }。 */
 export function readOdt(zip, options = {}) {
@@ -56,8 +57,14 @@ export function readOdt(zip, options = {}) {
     }
   }
   const tables = blocks.filter((block) => block.includes(" | ")).length;
+  const count = `共 ${blocks.length} 段${tables > 0 ? `、${tables} 段表格内容` : ""}`;
+  // 只看结构（mode=outline）：只给标题目录。
+  if (options.mode === "outline") {
+    const headings = blocks.filter((block) => /^#{1,6} /.test(block));
+    return { outline: true, summary: `[odt] ${count}`, markdown: headings.slice(0, LIMITS.outlineItems).join("\n") + outlineTail(headings.length) };
+  }
   return {
-    summary: `[odt] 共 ${blocks.length} 段${tables > 0 ? `、${tables} 段表格内容` : ""}${inTable ? "" : ""}`,
+    summary: `[odt] ${count}`,
     markdown: blocks.join("\n\n"),
   };
 }

@@ -15,9 +15,13 @@ export function readRtf(file, options = {}) {
   const { text, encoding } = decodeText(readFileSync(file));
   const plain = strip(text);
   const lines = plain.split("\n");
+  const note = encoding === "utf-8" ? "" : `；按 ${encoding} 解码`;
+  // 只看结构（mode=outline）：rtf 里没有可靠的标题信息，只报行数。
+  if (options.mode === "outline") {
+    return { outline: true, summary: `[rtf] 共 ${lines.length} 行${note}（rtf 没有结构信息，用 range 参数分段读）`, markdown: "" };
+  }
   const from = Math.max(1, Number(String(options.range ?? "").split("-")[0]) || 1);
   const to = Math.min(lines.length, Math.max(from, lines.length));
-  const note = encoding === "utf-8" ? "" : `；按 ${encoding} 解码`;
   return {
     summary: `[rtf] ${lines.length} 行${note}`,
     markdown: lines.slice(from - 1, to).join("\n"),

@@ -50,6 +50,8 @@ export async function readPdf(file, options = {}) {
   }
   try {
     const total = doc.numPages;
+    // 只看结构（mode=outline）：只报页数，不抽文字。
+    if (options.mode === "outline") return { outline: true, summary: `[pdf] 共 ${total} 页`, markdown: "" };
     const { from, to } = pageRange(options.pages, total, options.maxPages);
     const parts = [];
     let emptyPages = 0;

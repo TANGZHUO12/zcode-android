@@ -233,6 +233,43 @@ const cases = [
     const { text } = await readDocument(files.docx, { mode: "info" });
     assert.match(text, /^\[docx\] report\.docx/);
   }],
+  ["mode=outline 只给结构：docx 的段落/表格数和标题目录", async () => {
+    const { text } = await readDocument(files.docx, { mode: "outline" });
+    assert.equal(text, "[docx] 共 3 段、1 个表格；标题：季度报告\n\n# 季度报告\n## 概述");
+  }],
+  ["mode=outline：xlsx 列出全部工作表和行列数", async () => {
+    const { text } = await readDocument(files.xlsx, { mode: "outline" });
+    assert.equal(text, "[xlsx] 1 张工作表：销售\n\n## 销售（2 行 × 3 列）");
+  }],
+  ["mode=outline：pptx 每页的标题", async () => {
+    const { text } = await readDocument(files.pptx, { mode: "outline" });
+    assert.equal(text, "[pptx] 共 1 页\n\n第 1 页：第一页");
+  }],
+  ["mode=outline：pdf 只报页数", async () => {
+    const { text } = await readDocument(files.pdf, { mode: "outline" });
+    assert.equal(text, "[pdf] 共 1 页");
+  }],
+  ["mode=outline：odt 的标题目录", async () => {
+    const { text } = await readDocument(files.odt, { mode: "outline" });
+    assert.equal(text, "[odt] 共 2 段\n\n# 标题");
+  }],
+  ["mode=outline：epub 的章数和每章标题", async () => {
+    const { text } = await readDocument(files.epub, { mode: "outline" });
+    assert.equal(text, "[epub] 共 1 章\n\n第 1 章：第一章");
+  }],
+  ["mode=outline：rtf 没有结构，只报行数", async () => {
+    const { text } = await readDocument(files.rtf, { mode: "outline" });
+    assert.match(text, /^\[rtf\] 共 \d+ 行（rtf 没有结构信息，用 range 参数分段读）$/);
+  }],
+  ["mode=outline：纯文本的行数、Markdown 的标题目录、CSV 的表头", async () => {
+    assert.equal((await readDocument(files.gbk, { mode: "outline" })).text, "[txt] 共 3 行；按 gb18030 解码");
+    const md = join(root, "notes.md");
+    writeFileSync(md, "# 标题一\n\n正文\n\n## 小节\n");
+    assert.equal((await readDocument(md, { mode: "outline" })).text, "[md] 共 6 行\n\n# 标题一\n## 小节");
+    const csv = join(root, "data.csv");
+    writeFileSync(csv, "name,amount\na,1\n");
+    assert.equal((await readDocument(csv, { mode: "outline" })).text, "[csv] 共 3 行\n\n表头（2 列）：name,amount");
+  }],
 ];
 for (const [name, body] of cases) {
   try {
