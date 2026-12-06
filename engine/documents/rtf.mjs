@@ -2,7 +2,7 @@
 // 字体表、颜色表、样式表、图片、页眉页脚这些「不是正文」的组整个跳过。
 import { readFileSync } from "node:fs";
 import { decodeText } from "./zip.mjs";
-import { LIMITS } from "./limits.mjs";
+import { LIMITS, parseLineRange } from "./limits.mjs";
 
 const SKIP_DESTINATIONS = new Set([
   "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr",
@@ -20,11 +20,12 @@ export function readRtf(file, options = {}) {
   if (options.mode === "outline") {
     return { outline: true, summary: `[rtf] 共 ${lines.length} 行${note}（rtf 没有结构信息，用 range 参数分段读）`, markdown: "" };
   }
-  const from = Math.max(1, Number(String(options.range ?? "").split("-")[0]) || 1);
-  const to = Math.min(lines.length, Math.max(from, lines.length));
+  // 行范围和纯文本是同一套写法（"100-200" / "50" / 不写）。原来结束行不生效：to 永远算到文件末尾（2026-12-07 修）。
+  const wanted = parseLineRange(options.range, lines.length, LIMITS.defaultLines);
+  const more = wanted.to < lines.length ? `；还有 ${lines.length - wanted.to} 行，用 range="${wanted.to + 1}-${Math.min(lines.length, wanted.to + LIMITS.defaultLines)}" 继续` : "";
   return {
-    summary: `[rtf] ${lines.length} 行${note}`,
-    markdown: lines.slice(from - 1, to).join("\n"),
+    summary: `[rtf] ${lines.length} 行${note}；本次 ${wanted.from}-${wanted.to} 行${more}`,
+    markdown: lines.slice(wanted.from - 1, wanted.to).join("\n"),
   };
 }
 

@@ -13,7 +13,7 @@ import { readDocument, SUPPORTED } from "./index.mjs";
 const TOOL = {
   name: "read_document",
   description:
-    "读文档正文并转成文字：docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK/GB18030 编码的 txt、csv。" +
+    "读文档正文并转成文字：docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK/GB18030 编码的 txt、csv 等纯文本（md、json、jsonl、ini、srt、vtt 也行）。" +
     "读普通文本用 Read；要读这些格式、或 Read 读出来是乱码时用这个。" +
     "大文档先 mode=outline 看结构，再用 pages / sheet / slide / range 分页读。",
   inputSchema: {
@@ -23,8 +23,8 @@ const TOOL = {
       pages: { type: "string", description: "PDF 页码范围，如 \"1-10\"；默认前 10 页" },
       sheet: { type: "string", description: "xlsx：工作表名或序号（从 1 起）。不给就读第一张，并列出所有表名" },
       slide: { type: "string", description: "pptx：幻灯片范围，如 \"1-10\"；默认前 10 页" },
-      range: { type: "string", description: "txt/csv 行范围（\"100-200\"）；xlsx 单元格范围（\"A1:H50\"）" },
-      maxChars: { type: "number", description: "最多返回多少字，默认 200000" },
+      range: { type: "string", description: "txt/csv/rtf 行范围（\"100-200\"）；xlsx 单元格范围（\"A1:H50\"）" },
+      maxChars: { type: "number", description: "最多返回多少字，默认 204800" },
       mode: { type: "string", enum: ["auto", "info", "outline"], description: "auto 读正文；info 只看文件信息；outline 只给结构/页数/表名" },
     },
     required: ["path"],

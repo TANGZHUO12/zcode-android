@@ -34,7 +34,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 
 - 能跑的只有：系统自带的命令（`/system/bin` 里 toybox 的两百来个，加 `awk`、`unzip`）和 App 自带的 `bash`、`node`、`rg`。
 - 下载来的二进制、自己编译出来的可执行文件，放进 App 的目录也**不能运行**（`Permission denied`，126）——这是安卓的规定。脚本不受影响。
-- 没有 `python`、`git`、`curl`、`wget`、`zip`、`java`。下载用 `node -e "fetch(url)…"`；压缩用 `tar -czf` / `tar -xzf`；脚本用 node 或 bash。
+- 没有 `python`、`git`、`curl`、`wget`、`zip`、`java` 这些**命令**。Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩用 `tar -czf` / `tar -xzf`；JS 脚本用 node，shell 脚本用 bash。
 
 ## 命令底线：有几类命令永远不会运行
 

@@ -10,10 +10,11 @@ import { readPdf } from "./pdf.mjs";
 import { readRtf } from "./rtf.mjs";
 import { readOdt } from "./odt.mjs";
 import { readEpub } from "./epub.mjs";
-import { clip, LIMITS, outlineTail, withTimeout } from "./limits.mjs";
+import { clip, LIMITS, outlineTail, parseLineRange, withTimeout } from "./limits.mjs";
 
 /** 能读的格式（给工具描述和报错提示用）。 */
-export const SUPPORTED = ["docx", "xlsx", "pptx", "pdf", "rtf", "odt", "epub", "txt", "md", "csv", "tsv", "json", "log", "xml", "html", "htm", "yaml", "yml"];
+// 后面那几个纯文本的扩展名以前只在下面 TEXTUAL 里有、这里漏了，结果「不认识的文件类型」直接拒掉（2026-12-07 补）。
+export const SUPPORTED = ["docx", "xlsx", "pptx", "pdf", "rtf", "odt", "epub", "txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "log", "xml", "html", "htm", "yaml", "yml", "ini", "conf", "srt", "vtt"];
 export const LEGACY = ["doc", "xls", "ppt"];
 
 const TEXTUAL = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "log", "xml", "html", "htm", "yaml", "yml", "ini", "conf", "srt", "vtt"]);
@@ -113,17 +114,8 @@ function plainOutline(ext, lines) {
   return "";
 }
 
-/** "100-200" / "50" / 不写（从头取默认行数）。 */
-export function parseLineRange(spec, total, defaultCount) {
-  const text = String(spec ?? "").trim();
-  if (text === "") return { from: 1, to: Math.min(total, defaultCount) };
-  const match = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(text);
-  if (!match) throw new Error(`range 写得不对：${text}（要像 "100-200" 或 "50"）`);
-  const from = Math.max(1, Number(match[1]));
-  const to = match[2] ? Math.min(total, Number(match[2])) : Math.min(total, from + defaultCount - 1);
-  if (to < from) throw new Error(`range 写得不对：${text}（结束行比开始行小）`);
-  return { from, to };
-}
+// 行范围的解析在 limits.mjs 里（rtf 也用它）；这里转出来，原来的引用方式不变。
+export { parseLineRange } from "./limits.mjs";
 
 function summaryLine(ext, name, bytes) {
   return `[${ext}] ${name}，${(bytes / 1024).toFixed(0)} KB`;

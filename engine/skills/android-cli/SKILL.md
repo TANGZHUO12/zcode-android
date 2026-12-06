@@ -25,7 +25,7 @@ description: 在这台安卓手机的 App 里跑命令行时用。说明本机�
 - **能运行的程序只有系统自带的和 App 自带的 node、rg、bash。** 放进 App 数据目录的可执行文件（下载的二进制、自己编译出来的）系统一律不让运行（`Permission denied`，退出码 126）。脚本不受影响：`node 脚本.mjs`、`bash 脚本.sh` 都能跑。
 - 不要用 `busybox`：这个 App 以前带过 BusyBox，在本机上它的命令一执行就会被系统杀掉，还会连带把整条命令的输出丢掉。现在没有 busybox。
 - 搜索文件内容优先用 `rg`（快、支持正则），不要用 `grep -r`。
-- 需要脚本时用 `node`（`node -e '…'` 或写成 .mjs 再跑），没有 python。
+- 需要 JS 脚本时用 `node`（`node -e '…'` 或写成 .mjs 再跑）。没有 `python` 命令；要跑 Python 用 `python_run` 工具（见 python-run 技能，有 requests、openpyxl、Pillow 这些）。
 - 下载用 `node -e "fetch(url).then(r=>r.text()).then(t=>require('fs').writeFileSync('x',t))"`，没有 curl / wget。
 - 打包压缩用 `tar` + `gzip`（`tar -czf`、`tar -xzf`）；要 .zip 只能找 node 的库，系统没有 zip 命令。
 - 读 `/proc/version` 这类内核文件会被系统拒绝（Permission denied），这是正常的，不是命令坏了。

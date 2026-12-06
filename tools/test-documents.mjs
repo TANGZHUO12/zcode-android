@@ -206,6 +206,27 @@ const cases = [
     assert.match(text, /第一/);
     assert.match(text, /第二/);
   }],
+  ["rtf 的行范围：结束行生效（原来一直读到文件末尾，2026-12-07 修）", async () => {
+    const many = join(root, "many.rtf");
+    // 一、二、三、四、五 各一段。
+    writeFileSync(many, [1, 2, 3, 4, 5].map((n) => `\\u${0x4e00 + n}?`).join("\\par"));
+    const { text } = await readDocument(many, { range: "2-3" });
+    assert.match(text, /^\[rtf\] 5 行；本次 2-3 行；还有 2 行，用 range="4-5" 继续\n\n/);
+    const body = text.split("\n\n").slice(1).join("\n\n");
+    assert.ok(body.includes("\u4e02") && body.includes("\u4e03"), body);
+    assert.ok(!body.includes("\u4e01") && !body.includes("\u4e04") && !body.includes("\u4e05"), body);
+    await assert.rejects(() => readDocument(many, { range: "4-2" }), /结束行比开始行小/);
+  }],
+  ["纯文本的其它后缀读得了：markdown、jsonl、ini、srt（以前被白名单挡在外面，2026-12-07 补）", async () => {
+    for (const [name, content] of [["notes.markdown", "# 标题\n正文\n"], ["events.jsonl", '{"a":1}\n{"a":2}\n'], ["app.ini", "[main]\nx=1\n"], ["film.srt", "1\n00:00:01,000 --> 00:00:02,000\n你好\n"]]) {
+      const file = join(root, name);
+      writeFileSync(file, content);
+      const { text } = await readDocument(file, {});
+      assert.match(text, new RegExp(`^\\[${name.split(".").pop()}\\] `), name);
+    }
+    const { text } = await readDocument(join(root, "notes.markdown"), { mode: "outline" });
+    assert.match(text, /# 标题/);
+  }],
   ["pdf 文本", async () => {
     const { text } = await readDocument(files.pdf, {});
     assert.match(text, /^\[pdf\] 共 1 页/);

@@ -179,7 +179,7 @@ function run(args, cwd, env) {
 
 const nativeAlternatives = [
   "SQLite 数据库用 node:sqlite（Node 24 自带）或 sql.js",
-  "处理图片用 jimp（纯 JS）",
+  "处理图片用 jimp（纯 JS），或者用 python_run 的 Pillow",
   "读写 zip 用 fflate 或 yauzl / yazl",
   "压缩、加密、哈希用 Node 自带的 zlib 和 crypto",
 ];

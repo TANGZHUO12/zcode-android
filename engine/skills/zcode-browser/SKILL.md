@@ -9,7 +9,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 
 | 工具 | 做什么 | 参数 |
 |---|---|---|
-| `browser_open` | 打开一个网址，等页面加载完 | `url`（https；或者本地 HTML 文件的绝对路径——只能在用户允许浏览器看的范围里：App 自己的目录、Download 文件夹） |
+| `browser_open` | 打开一个网址，等页面加载完 | `url`（https 的网址；或者本地开发服务器 `http://127.0.0.1:<端口>`、`http://localhost:<端口>`；或者本地 HTML 文件的绝对路径——只能在用户允许浏览器看的范围里：App 自己的目录、Download 文件夹） |
 | `browser_read` | 读页面的文字和能点的元素；每个元素带一个 `ref` | `maxChars`（可选，默认 8000） |
 | `browser_click` | 点一个元素 | `ref` 或 CSS `selector` |
 | `browser_type` | 往输入框里填字，可以顺手回车 | `ref` 或 `selector`、`text`、`submit` |
@@ -24,6 +24,14 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 3. 不要猜 `ref`：它每次读页面都会重新编号。
 4. `browser_open` 会自动把界面里的浏览器面板打开，用户可以再关上；关上之后已打开的页面还在，可以接着操作。
 5. 还没打开过任何页面时，别的工具会回 `renderer_unreachable`：先 `browser_open`。ZCode 的界面没在运行时所有工具都回 `renderer_unreachable`：告诉用户打开 ZCode 再试。
+
+## 看本地开发服务器（做网页、Vite 项目时）
+
+- 先在命令里把开发服务器起在回环地址上（`node node_modules/vite/bin/vite.js --host 127.0.0.1`），再 `browser_open` 打开
+  `http://127.0.0.1:<端口>`。**http 只对 `127.0.0.1` 和 `localhost` 放行**，别的地址必须是 https。
+- 开发服务器是前台进程：用 `nohup … > 日志 2>&1 &` 放到后台，从日志里读出端口。
+- 直接用 `file://` 打开带 `import` 的本地 HTML 会被浏览器按跨域拦掉，所以要走开发服务器。
+- 改了代码页面会自动刷新；要确认效果就 `browser_read`，要看画面请用户按「截图」按钮。
 
 ## 你不能自己截图、录屏——需要看画面时请用户按按钮
 

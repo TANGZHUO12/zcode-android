@@ -28,7 +28,7 @@ const TOOLS = [
   {
     name: "browser_open",
     description: "在 App 的内置浏览器里打开一个网址，等页面加载完。",
-    inputSchema: { type: "object", properties: { url: { type: "string", description: "要打开的网址（https），或者工作区里 HTML 文件的绝对路径" } }, required: ["url"] },
+    inputSchema: { type: "object", properties: { url: { type: "string", description: "要打开的网址（https）；或者本地开发服务器的地址（http://127.0.0.1:<端口>、http://localhost）；或者工作区里 HTML 文件的绝对路径" } }, required: ["url"] },
   },
   {
     name: "browser_read",

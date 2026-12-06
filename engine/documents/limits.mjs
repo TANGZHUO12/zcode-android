@@ -42,3 +42,15 @@ export function withTimeout(promise, ms, what) {
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
+
+/** 行范围 "100-200" / "50" / 不写（从头取默认行数）。txt 这类纯文本和 rtf 都用它。 */
+export function parseLineRange(spec, total, defaultCount) {
+  const text = String(spec ?? "").trim();
+  if (text === "") return { from: 1, to: Math.min(total, defaultCount) };
+  const match = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(text);
+  if (!match) throw new Error(`range 写得不对：${text}（要像 "100-200" 或 "50"）`);
+  const from = Math.max(1, Number(match[1]));
+  const to = match[2] ? Math.min(total, Number(match[2])) : Math.min(total, from + defaultCount - 1);
+  if (to < from) throw new Error(`range 写得不对：${text}（结束行比开始行小）`);
+  return { from, to };
+}

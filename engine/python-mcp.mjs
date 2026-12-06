@@ -21,8 +21,8 @@ const TOOL = {
   name: "python_run",
   description:
     "在手机上真的跑一段 Python 3.12 脚本，回标准输出、标准错误和退出码。" +
-    "能用的第三方库：requests（联网）、PyYAML、openpyxl（Excel）、python-dateutil、black（格式化）、isort（整理 import）、pyflakes / pycodestyle（检查）。" +
-    "没有 numpy / pandas 这类带原生扩展的包。脚本不能起子进程、不能用 ctypes/multiprocessing、不能 import java；" +
+    "能用的第三方库：requests（联网）、PyYAML、openpyxl（Excel）、python-dateutil、Pillow（处理图片；不支持 WebP）、black（格式化）、isort（整理 import）、pyflakes / pycodestyle（检查）。" +
+    "没有 numpy / pandas / lxml。脚本不能起子进程、不能用 ctypes/multiprocessing、不能 import java；" +
     "文件只能在 App 自己的目录和 Download 里读写（和别的工具一样）。" +
     "默认 60 秒超时（最多 300 秒），超时或内存超过 512 MB 会结束 Python 进程、下次调用自动重启。" +
     "asyncio 不可用（没有 _contextvars）。",
