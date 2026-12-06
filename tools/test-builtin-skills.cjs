@@ -35,9 +35,26 @@ try {
 
   test('涂鸦zcode使用引导：该讲到的都要讲到', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'android-cli', 'android-build', 'zcode-browser', 'fetch', 'busybox', '文件访问范围']) {
+    for (const needed of ['$TMPDIR', 'Download', 'android-cli', 'android-build', 'zcode-browser', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
     }
+    // 命令底线那一段必须把「不许绕」说死（2026-12-07）：模型换个写法去试，比不拦还糟。
+    assert.ok(guide.includes('不要换个写法、换个命令或换个工具去绕'), '使用引导里的命令底线要写明不要绕')
+  })
+
+  test('npm-packages：前端工具链的说法是最新的（2026-12-07）', () => {
+    const npm = byName['npm-packages'].content
+    for (const needed of ['vite@7', 'vitest@3', 'pnpm add -D typescript', 'wasm', 'lightningcss', '6.x', 'http://127.0.0.1']) {
+      assert.ok(npm.includes(needed), `npm-packages 里缺少「${needed}」`)
+    }
+    // esbuild 已经由 App 自带，不许再把它列进「装不了」的那一串里。
+    assert.ok(!/常见的：[^。]*\besbuild\b/.test(npm), 'npm-packages 里还把 esbuild 列成装不了的包')
+  })
+
+  test('python-run：Pillow 的说法是对的（2026-12-07）', () => {
+    const py = byName['python-run'].content
+    for (const needed of ['Pillow', 'WebP', 'chaquopy-ext']) assert.ok(py.includes(needed), `python-run 里缺少「${needed}」`)
+    assert.ok(!/没有 numpy \/ pandas \/ Pillow/.test(py), 'python-run 里还在说没有 Pillow')
   })
 
   test('没有把过时的说法当成规矩', () => {

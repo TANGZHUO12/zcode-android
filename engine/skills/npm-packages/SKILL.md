@@ -1,6 +1,6 @@
 ---
 name: npm-packages
-description: 在这台手机上给项目装 npm 包（第三方 JS 库）时用。这里没有 npm / npx / yarn，用的是随 App 自带的 pnpm；只支持纯 JS 的包，原生包装不了，说明里有替代品和出错时的做法。
+description: 在这台手机上给项目装 npm 包（第三方 JS 库）时用。这里没有 npm / npx / yarn，用的是随 App 自带的 pnpm。前端工具链（Vite 7、vitest 3、TypeScript、esbuild）能用了；带原生模块的包（.node 动态库）还是装不了，说明里有替代品和出错时的做法。
 ---
 
 # 装 npm 包
@@ -29,17 +29,40 @@ pnpm install            # 按 package.json 和锁文件重装
 - 装出来的包是扁平的，直接用：`require('lodash')` 或 `import lodash from 'lodash'`。
 - **`node_modules/.bin/` 里的命令直接运行不了**（它们开头的 `#!/usr/bin/env node` 在这台手机上找不到解释器）。要运行包自带的命令行工具，写成 `node node_modules/<包名>/bin/xxx.js 参数`。
 - `package.json` 里自己写的脚本（`"test": "node test.js"`）用 `pnpm run test` 能跑；脚本里如果调用了 `.bin/` 里的命令，同样会失败。
+- **esbuild、rollup、TypeScript 会自动换成这台手机上能用的版本**：不管哪个包依赖它们，装出来的都是 esbuild 0.28.2（和 App 自带的程序同一个版本）、rollup 的 wasm 版、TypeScript 6.x。pnpm 可能打一行 `[WARN] Ignoring "typescript@latest": …`，是它如实报告这件事，**不是错误**，不用处理。
+
+## 前端工具链
+
+esbuild 的程序由 App 自带，rollup 换成了纯 wasm 的版本，TypeScript 用纯 JS 的 6.x——所以 Vite、vitest、tsc 都能跑了。
+
+```bash
+pnpm add vite@7 vitest@3 esbuild     # 版本要写：最新的 Vite 8、vitest 5 还起不来（见下面「什么包装不了」）
+pnpm add -D typescript               # 自动装成 6.x（最新的 7.x 是原生程序，手机上跑不起来）
+
+node node_modules/vite/bin/vite.js build                # 生产构建
+node node_modules/vite/bin/vite.js --host 127.0.0.1    # 开发服务器
+node node_modules/vitest/vitest.mjs run                # 跑测试
+node node_modules/typescript/bin/tsc --noEmit          # 类型检查
+```
+
+这几条也可以写进 `package.json` 的 `scripts`，用 `pnpm run build` 这样跑。
+
+- **要看页面效果**：起开发服务器，再用内置浏览器打开 `http://127.0.0.1:<端口>`（这个地址是允许打开的）；需要截图时请用户按浏览器的「截图」按钮，再读存下来的文件。
+- **three.js** 这类纯 JS 的库直接装。它要在浏览器里跑，做法同上（起本地服务，再用内置浏览器打开）；直接用 `file://` 打开带 `import` 的页面会被浏览器拦掉。这台手机的 GPU 是入门级，小场景可以，大型 3D 不行。
+- uni-app、Taro 的 Vite 版没有在这个 App 上逐个试过；装的时候被拒或有报错，按下面「出错怎么办」处理。
 
 ## 什么包装不了
 
-原生包——要编译的、或者带着电脑上用的二进制程序的。常见的：better-sqlite3、sqlite3、canvas、esbuild、@swc/core、sharp、puppeteer、playwright、onnxruntime-node、tree-sitter、node-pty。
+带原生模块的包——依赖 `.node` 动态库的。这个 App 的启动器加载 Node 引擎的方式没有把接口开放给外部模块，所以 `.node` 在手机上加载不了。常见的：better-sqlite3、sqlite3、canvas、@swc/core、lightningcss、sharp、puppeteer、playwright、onnxruntime-node、tree-sitter、node-pty。
+
+**Vite 8 和最新的 vitest 也在这里**（它们依赖 lightningcss / rolldown）：`pnpm add vite` 不写版本，装的是最新的 8.x，会被拒。写 `vite@7`、`vitest@3`。
 
 被拒了，命令的输出里会有一句「涂鸦zcode 说明」，告诉你卡在哪个包。这时**没有下载任何文件**，换版本、重试都没用，要换纯 JS 的实现：
 
 | 想做的事 | 用这个 |
 |---|---|
 | SQLite 数据库 | `node:sqlite`（Node 自带，不用装）或 sql.js |
-| 处理图片 | jimp |
+| 处理图片 | jimp（纯 JS）；或者用 `python_run` 的 Pillow |
 | 读写 zip | fflate、yauzl、yazl |
 | 压缩、加密、哈希 | Node 自带的 zlib、crypto |
 
@@ -51,13 +74,14 @@ pnpm install            # 按 package.json 和锁文件重装
 |---|---|
 | 连不上下载源、校验没过 | 检查网络；或者在命令后面加 `--registry https://registry.npmjs.org/` 换官方源 |
 | 下载源上没有这个包 | 检查包名；刚发布的版本镜像可能还没同步，过一会儿再试或换官方源 |
+| `ZCODE_NATIVE vite@8…` 这类被拒 | 它依赖装不了的包，换低一个大版本（Vite 用 7、vitest 用 3） |
 | 这个项目的 node_modules 不是 pnpm 装的 | 先把 node_modules 删掉，再 `pnpm install` |
 | `是项目自己的脚本运行时出错了` | pnpm 只是转发了脚本的退出码，看上面的输出；脚本里只能用 node 和系统自带的命令 |
 
 ## 不支持的
 
 - 不支持从 git 地址安装（`git+https://`、GitHub 地址）：pnpm 要靠 git 命令，这台手机上没有。
-- 不支持需要安装时编译、或带原生可执行文件的包。
+- 不支持需要安装时编译的包，和带 `.node` 动态库的包。
 - 调用系统 Python、调用桌面包管理器的包自然也不行。
 
 ## 脚本文件里

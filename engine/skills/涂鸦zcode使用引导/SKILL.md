@@ -12,15 +12,17 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的只有 `bash`、`node`、`rg`
 和系统自带的命令；没有 `git`、`curl`、`wget`、`zip`、`java`。下载用 node 的 `fetch`，写脚本用 node 或 bash，
-压缩用 `tar` + `gzip`。装第三方的 JS 库用 `pnpm add`（纯 JS 的包可以）。做版本管理、推到 GitHub / Gitee 用 `git_` 开头的工具
-（没有 `git` 命令）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。能运行的程序只有系统命令和
-`node`、`rg`、`bash`——下载来的、自己编出来的二进制不能运行，脚本可以。不要用 busybox。
+压缩用 `tar` + `gzip`。装第三方的 JS 库用 `pnpm add`（纯 JS 的包可以，Vite 7、vitest 这些前端工具也能用了）。做版本管理、
+推到 GitHub / Gitee 用 `git_` 开头的工具（没有 `git` 命令）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
+能运行的程序只有系统命令和 `node`、`rg`、`bash`——下载来的、自己编出来的二进制不能运行，脚本可以。不要用 busybox。
+还有一条底线：有几类灾难性的命令永远不会运行（比如递归删掉整个 `Download` 文件夹、删光工作区），见下面「命令底线」。
 
 ## 文件：能碰哪里
 
 - **能读写**：App 自己的目录（所有工作区都在里面，`~` 也算）和手机的 `Download` 文件夹。
-- **只读**：引擎代码、自带的程序、安卓构建工具包、签名密钥、运行状态、日志——也就是 `files/engine`、`files/bin`、
-  `files/build-tools`、`files/signing`、`files/run`、`files/logs` 这几处。往里写会被拒；**命令里只要提到这些路径**，整条命令也不执行。
+- **只读**：引擎代码、自带的程序、安卓构建工具包、签名密钥、运行状态、日志、内置 Python 的运行时和随包带的包——
+  也就是 `files/engine`、`files/bin`、`files/build-tools`、`files/signing`、`files/run`、`files/logs`、`files/chaquopy`、
+  `files/chaquopy-ext` 这几处。往里写会被拒；**命令里只要提到这些路径**，整条命令也不执行。
 - **别的地方都不行**：别的 App 的目录、`/sdcard` 下除 Download 以外的文件夹、`/data/local/tmp`、系统目录……
 - **被拒时长什么样**：`[文件访问范围] 这条命令没有执行：它要碰允许范围之外的位置 …`（命令，退出码 126），或者
   `EACCES: denied by the file access scope`（读写文件的工具）。这表示**真的越界了**。不要想办法绕：告诉用户你想碰哪个路径、
@@ -33,6 +35,24 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 - 能跑的只有：系统自带的命令（`/system/bin` 里 toybox 的两百来个，加 `awk`、`unzip`）和 App 自带的 `bash`、`node`、`rg`。
 - 下载来的二进制、自己编译出来的可执行文件，放进 App 的目录也**不能运行**（`Permission denied`，126）——这是安卓的规定。脚本不受影响。
 - 没有 `python`、`git`、`curl`、`wget`、`zip`、`java`。下载用 `node -e "fetch(url)…"`；压缩用 `tar -czf` / `tar -xzf`；脚本用 node 或 bash。
+
+## 命令底线：有几类命令永远不会运行
+
+和文件访问范围是两回事：范围说的是「文件能碰哪里」，底线说的是「什么动作永远不做」。下面这几类，不管用户同不同意、
+权限是哪一档，都不执行：
+
+- **递归删掉一整个重要的目录，或者删光它的内容**：`rm -rf ~`、`rm -rf ~/.zcode`、`rm -rf /sdcard/Download`、
+  `rm -rf /sdcard/Download/*`、在主目录或下载文件夹里 `rm -rf *`……
+- **删上面「只读」的那几处**：引擎代码、自带的程序、签名密钥、凭据目录、内置 Python 的运行时。
+- **往块设备写、格式化、分区；重启、关机、恢复出厂；fork 炸弹。**
+- **把从网上下载的内容、或者解码出来的内容直接交给 shell 执行**：`curl … | sh`、`node -e "fetch(…)" | sh` 这种。
+
+被拦时输出是 `[命令底线] 这条命令没有执行（规则：…）：它会…`，退出码 126。看到它：
+
+1. **不要换个写法、换个命令或换个工具去绕**——绕不过去，也不该绕；
+2. 如实告诉用户这条命令被拦下了；
+3. 用户要的如果其实是更小范围的操作，就提出那个做法。比如要清理项目，写清楚删哪个文件或哪个子目录
+   （`rm -rf ./node_modules`、`rm -rf dist/`），这些是可以的。
 
 ## 这些「老毛病」已经修好了，不用再绕
 
@@ -53,8 +73,8 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 - 在手机上编安卓 App（`zc init` / `zc build` / `zc install`）→ `android-build`
 - 用内置浏览器打开网页、读内容、点击、输入 → `zcode-browser`
 - 读 docx / xlsx / pptx / pdf 这些文档 → `documents`
-- 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，原生包不行）→ `npm-packages`
-- 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、black 这些）→ `python-run`
+- 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7、vitest、TypeScript 这些前端工具也能用；带原生模块的包不行）→ `npm-packages`
+- 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、Pillow、black 这些）→ `python-run`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（`git_` 开头的工具；推送要先存凭据，而且每次要用户确认）→ `git`
 
 ## 出问题时怎么判断
@@ -64,6 +84,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 | 整条命令一个输出都没有，后面的也没了 | 以前是 bash 被系统杀掉（已修）。现在还遇到就是新问题 | 把命令拆开一条条跑，告诉用户从哪一条开始 |
 | `command not found` | 真的没有这个程序 | 对照上面「能跑什么」 |
 | `Permission denied`，退出码 126 | 执行了不能执行的文件，或者护栏拒绝 | 看 stderr 里有没有「文件访问范围」 |
+| 输出里有「命令底线」，退出码 126 | 这类命令永远不会运行 | 不要绕；告诉用户，提出更小范围的做法（见上面「命令底线」） |
 | 写了 `git …`、`npm …` 提示找不到 | 这台手机上没有这些命令 | 用 `git_` 开头的工具；装包用 `pnpm` |
 | 有输出但结果不对 | toybox 的参数比 GNU 的少 | 看 stderr 和退出码，换一种写法 |
 | 读 `/proc/version` 这类内核文件被拒 | 正常，系统不让读 | 不是命令坏了 |

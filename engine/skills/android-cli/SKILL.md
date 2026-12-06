@@ -19,7 +19,8 @@ description: 在这台安卓手机的 App 里跑命令行时用。说明本机�
 
 - 命令直接写名字就行（`ls`、`cat`、`head`…），不需要 `/system/bin/` 前缀。`[[ -x 文件 ]]`、`[ -r 文件 ]`、`type`、`command -v`、`which` 都能用。
 - **要在手机上编安卓 App**：用 `zc init` / `zc build` / `zc install`（还有 `aapt2`、`javac`、`d8`、`apksigner`），做法和限制见 android-build 技能。只能编纯 Java 8 的 App。
-- 读写文件只能在 App 自己的目录（所有工作区都在里面，`~` 也算）和 `Download` 里；`files/bin`、`files/engine`、`files/build-tools`、`files/signing` 这些是只读的受保护目录，命令里提到它们会被直接拒绝（退出码 126）。
+- 读写文件只能在 App 自己的目录（所有工作区都在里面，`~` 也算）和 `Download` 里；`files/bin`、`files/engine`、`files/build-tools`、`files/signing`、`files/chaquopy`、`files/chaquopy-ext`（内置 Python 的运行时和包）这些是只读的受保护目录，命令里提到它们会被直接拒绝（退出码 126）。
+- **有一道命令底线**：递归删掉整个 `Download` 文件夹、删光工作区或主目录、往块设备写、重启、恢复出厂、fork 炸弹、把下载的内容直接交给 shell 执行——这几类永远不会运行（用户同意也不行），退出码 126，输出里有「命令底线」。不要换写法去绕，如实告诉用户，提出更小范围的做法（删具体的文件或子目录是可以的）。
 - 临时文件放 `$TMPDIR`（已经指到 App 自己的临时目录）。安卓上没有 `/tmp`、`/var/tmp`，别往那里写。
 - **能运行的程序只有系统自带的和 App 自带的 node、rg、bash。** 放进 App 数据目录的可执行文件（下载的二进制、自己编译出来的）系统一律不让运行（`Permission denied`，退出码 126）。脚本不受影响：`node 脚本.mjs`、`bash 脚本.sh` 都能跑。
 - 不要用 `busybox`：这个 App 以前带过 BusyBox，在本机上它的命令一执行就会被系统杀掉，还会连带把整条命令的输出丢掉。现在没有 busybox。
