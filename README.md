@@ -4,8 +4,49 @@
 > 在手机上**本地运行 ZCode**：ZCode 自己的服务端和智能体跑在 App 自己的进程里（Node 24），界面是**原生的安卓程序**（Kotlin / Jetpack Compose）。
 > 不 root，不用 Termux / proot，不拿 WebView 承载界面，模型直连各厂商 API。
 
-- 版本：**1.5.1**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
-- 状态：**1.5.1 已完成**。1.4「在手机上编安卓 App」在 Q25 真机上用户实测通过（从编译到安装）；1.3.6 修好的裸命令在 P26 和 Q25 上通过；1.3.7 修好的文件护栏在 P26 上通过。1.4.1 是两条开发线的合并加内置技能，按用户要求没有上真机。
+- 版本：**1.5.2**（设置 → 常规的最底下）。应用名：**涂鸦zcode**。许可证：**MIT**（见 [LICENSE](LICENSE)）。
+- 状态：**1.5.2 已完成**（Q25 真机上验证过，用户又让模型在真实链路上跑了一遍）。更早的：1.4「在手机上编安卓 App」在 Q25 真机上用户实测通过（从编译到安装）；1.3.6 修好的裸命令在 P26 和 Q25 上通过；1.3.7 修好的文件护栏在 P26 上通过。1.4.1 是两条开发线的合并加内置技能，按用户要求没有上真机。
+
+## 1.5.2 做了什么
+
+**前端工具链能用了、多了一道命令底线、图片能处理了，还有两处界面的修正。**
+
+### 一、前端工具链：Vite 7、vitest 3、TypeScript 能用了
+
+- **内置 esbuild**：它是独立的程序，App 不能运行数据目录里的程序，所以以 `libesbuild.so` 自带（`tools/fetch-esbuild.mjs`，版本和校验值钉死，出包前核对）。
+- **原生包闸门改写**：不管哪个包依赖，esbuild 都钉在自带的 0.28.2，rollup 换成纯 wasm 的 `@rollup/wasm-node`，TypeScript 够得到 7 的写法改成纯 JS 的 6.0.3。
+  `dependencies`、`devDependencies` 都改（`pnpm add -D typescript` 是常规写法，不能漏）。
+- **护栏修了一处误伤（不放松护栏）**：vite、vitest、eslint 这些工具会一路往上层找配置文件，问范围外的文件在不在，原来一律拒绝，工具当场就崩。
+  现在只在**模型用命令起的子进程**里，`stat` / `lstat` / `access` 对范围外的文件一律回答「不存在」（在不在都是同一个回答，探不出任何东西）；
+  智能体自己的进程和四个 MCP 服务器一个字不改，照旧拒绝并说明原因。
+- Q25 真机实测：`pnpm add vite@7 vitest@3 typescript esbuild` 约 4 秒装完；`vite build` 1.2 秒；vitest、tsc 都正常；开发服务器 + 内置浏览器能看页面。
+- **还是不行的**：Vite 8、最新的 vitest（依赖 lightningcss / rolldown）；所有 `.node` 动态库（这个 App 的启动器没有把 Node 的接口开放给外部模块，要改启动器才行）。
+  `node_modules/.bin/` 里的命令、`pnpm exec`、`pnpm dlx` 在手机上跑不了——要用 `node node_modules/<包名>/bin/xxx.js`，技能说明里写清楚了。
+
+### 二、命令底线：有几类命令永远不会运行
+
+范围护栏管「文件能碰哪里」，管不了 `rm -rf ~` 这种范围内的灾难命令。新增 `engine/hardline.cjs`（改编自 DSH-Android，MIT）：
+递归删整个存储 / 工作区 / Download、删引擎 / 密钥 / 凭据目录、往块设备写、格式化、重启、恢复出厂、fork 炸弹、把下载或解码的内容直接交给 shell 执行……
+**用户同意也不跑，任何权限档位下都不跑**。模型看到的是「[命令底线] 这条命令没有执行……不要换个写法去绕」。删项目里的东西不受影响。
+上游的命令快照是用 base64 + eval 定义函数的，所以底线是**把字面量解出来查内容**，不是一见编码就拦（真机上才知道的，否则每条命令都被拦）。
+
+### 三、Python 能处理图片了：随包带 Pillow
+
+以前以为装不了，其实是 pip 的配置造成的（传了 `-i` 就不再加 Chaquopy 自己的仓库）。Pillow 11.0.0：建图、缩放、旋转、裁剪、按质量存 JPEG / PNG。
+这个编译没带 WebP；numpy 还是不能装。
+
+### 四、界面
+
+- **对话里的表格**：库自带的表格每格只显示一行，长的内容全变成「…」。换成自己的组件：列宽按内容算，放不下先换行，怎么压都放不下才横向滚动。
+- **输入框打不出中文**：输入框每次变化都把输入法的「组合区」丢了，正在拼的拼音被当成英文提交掉。现在保留组合区。
+  代码层面的原因确定了、单测钉住了；模拟器上没能复现，要在你自己的手机上用输入法试。
+
+### 五、顺手修的
+
+- `read_document`：rtf 的行范围结束行原来不生效；`.markdown` / `.jsonl` / `.ini` / `.srt` 这些纯文本后缀原来读不了；越界时的提示换成中文。
+- Node 这一侧的护栏把内置 Python 的运行时目录（`files/chaquopy`、`files/chaquopy-ext`）也设成只读，和 Python 那一侧对齐。
+- 「登录完成」的通知跟着「任务通知」的开关（原来关了还会弹）。
+- `npm` / `npx` 的指引、八份技能说明都按这次的变化更新了（命令底线、前端工具链、Pillow、本地开发服务器用内置浏览器打开）。
 
 ## 1.5.1 做了什么
 
@@ -16,7 +57,7 @@
 真的 CPython 3.12（Chaquopy，MIT），跑在独立的 `:python` 进程里：卡死、吃光内存都能直接杀，下次调用自动重启。
 - 能用的第三方库：requests（联网）、PyYAML、openpyxl（Excel）、python-dateutil、black（格式化）、isort（整理 import）、
   pyflakes / pycodestyle / mccabe（检查；**flake8 本身没有**——它要 multiprocessing，Chaquopy 没带）。
-- 不能：asyncio、numpy/pandas 这类带原生扩展的包、起子进程、ctypes、multiprocessing、Java 互调。
+- 不能：asyncio、numpy/pandas 这类带原生扩展的包（1.5.2 起带了 Pillow）、起子进程、ctypes、multiprocessing、Java 互调。
 - 文件只能在 App 自己的目录和 Download 里读写，和别的工具同一套护栏（Python 侧用审计钩子实现，见 `docs/02`）。
 - 默认 60 秒、最多 300 秒；内存超过 512 MB 结束进程。输出各截 100 KB。
 - 包体：APK 增加约 8 MB（Python 运行时 + 标准库 + 上面的包）。
