@@ -144,35 +144,20 @@ try {
   });
 
   await test("出错时的说明：原生包被拒、404、网络、没有 package.json", () => {
-    const said = [];
-    const realWrite = process.stderr.write;
-    process.stderr.write = (line) => {
-      said.push(String(line));
-      return true;
-    };
-    try {
-      assert.deepEqual(explain({ code: 0, tail: "Done in 1s" }, "add"), []);
-      explain({ code: 1, tail: "ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  ZCODE_NATIVE better-sqlite3@13.2.0 native-addon known native module\n    at applyReadPackageHook" }, "add");
-      assert.match(said.at(-2), /「better-sqlite3@13\.2\.0」装不了.*没有下载任何文件/);
-      assert.match(said.at(-1), /node:sqlite/);
-      said.length = 0;
-      explain({ code: 1, tail: "ERR_PNPM_404 GET 404 Not Found" }, "add");
-      assert.match(said[0], /--registry https:\/\/registry\.npmjs\.org\//);
-      said.length = 0;
-      explain({ code: 1, tail: "ERR_PNPM_FETCH_404" }, "add");
-      assert.match(said[0], /下载源上没有这个包/);
-      said.length = 0;
-      explain({ code: 1, tail: "ERR_PNPM_FETCH_503 ETIMEDOUT" }, "add");
-      assert.match(said[0], /连不上下载源/);
-      said.length = 0;
-      explain({ code: 1, tail: "ERR_PNPM_NO_PKG_MANIFEST No package.json" }, "add");
-      assert.match(said[0], /pnpm init/);
-      said.length = 0;
-      explain({ code: 1, tail: "ERR_PNPM_UNEXPECTED_STORE" }, "install");
-      assert.match(said[0], /node_modules 删掉/);
-    } finally {
-      process.stderr.write = realWrite;
-    }
+    const said = (code, tail) => explain({ code, tail }, "add");
+    assert.deepEqual(said(0, "Done in 1s"), []);
+    const native = said(1, "ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  ZCODE_NATIVE better-sqlite3@13.2.0 native-addon known native module\n    at applyReadPackageHook");
+    assert.match(native[0], /^涂鸦zcode 说明：「better-sqlite3@13\.2\.0」装不了.*没有下载任何文件/);
+    assert.match(native[1], /node:sqlite/);
+    assert.deepEqual(said(1, "ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  ZCODE_NATIVE puppeteer@24.1.0 needs-desktop-browser drives a desktop browser").slice(0, 1), ["涂鸦zcode 说明：「puppeteer@24.1.0」装不了：它要操控电脑上的浏览器，手机上没有。没有下载任何文件，别换版本重试。"]);
+    assert.match(said(1, "ERR_PNPM_404 GET 404 Not Found")[0], /--registry https:\/\/registry\.npmjs\.org\//);
+    assert.match(said(1, "ERR_PNPM_FETCH_404")[0], /下载源上没有这个包或这个版本/);
+    assert.match(said(1, "ERR_PNPM_FETCH_503 ETIMEDOUT")[0], /连不上下载源/);
+    assert.match(said(1, "ERR_PNPM_NO_PKG_MANIFEST No package.json")[0], /pnpm init/);
+    assert.match(said(1, "ERR_PNPM_UNEXPECTED_STORE")[0], /node_modules 删掉/);
+    assert.match(said(1, "ELIFECYCLE Command failed with exit code 1.")[0], /项目自己的脚本运行时出错/);
+    assert.match(said(1, "something\npnpm 没能启动：spawn failed")[0], /没有运行起来/);
+    assert.deepEqual(said(1, "Some other error"), [], "认不出的错不乱加说明");
   });
 
   await test("模型命令里的函数：函数文件、~/.bashrc 里那一段，和「编安卓 App」那一段并存", () => {
@@ -236,6 +221,9 @@ try {
       assert.match(yaml, /ignoreScripts: true\n/);
       assert.match(yaml, /pnpmfile: /);
       assert.match(yaml, new RegExp(`storeDir: "${join(home, ".zcode", "pnpm", "store").replaceAll(".", "\\.")}"`));
+      // 没自己配过下载源：默认国内镜像，写在 pnpm-workspace.yaml 里（环境变量在 pnpm 11 上不起作用）。
+      assert.match(yaml, /registry: "https:\/\/registry\.npmmirror\.com\/"\n/);
+      assert.doesNotMatch(readFileSync(join(project, "package.json"), "utf8"), /npmmirror/);
       assert.equal(existsSync(join(home, ".zcode", "pnpm", "store")), true, "商店应该在 ~/.zcode/pnpm 下");
       const used = spawnSync(process.execPath, ["-e", "console.log(require('is-odd')(3))"], { cwd: project, encoding: "utf8" });
       assert.equal(used.stdout.trim(), "true", used.stderr);

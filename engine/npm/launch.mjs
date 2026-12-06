@@ -78,6 +78,9 @@ export function workspaceKeys({ storeDir = join(PNPM_HOME, "store"), gate = GATE
     ignoreScripts: "true",
     // 原生包闸门（pnpmfile.cjs）。
     pnpmfile: JSON.stringify(gate),
+    // 不要「有新版本」的提示：在这台手机上升级 pnpm 只能靠升级 App。
+    // 环境变量 npm_config_update_notifier 在 pnpm 11 上不起作用（2026-12-06 实测），只有这个配置项管用。
+    updateNotifier: "false",
     // 下载源挂了要在几秒内放弃，而不是等 pnpm 默认的几分钟退避。
     fetchRetries: "1",
     fetchRetryMintimeout: "2000",
@@ -122,28 +125,55 @@ export function environment(root) {
   env.XDG_STATE_HOME = join(PNPM_HOME, "state");
   env.XDG_CONFIG_HOME = join(PNPM_HOME, "config");
   env.PNPM_HOME = join(PNPM_HOME, "home");
-  // 不要「有新版本」的提示：在这台手机上升级 pnpm 只能靠升级 App。
-  env.npm_config_update_notifier = "false";
-  if (!registryConfigured(root)) env.npm_config_registry = DEFAULT_REGISTRY;
   return env;
 }
 
-/** 跑 pnpm：输出照常往外写（模型和用户实时看得到），同时把最后一段留下来，出错时好补说明。 */
+/**
+ * 往标准错误上写一行，等它真的写出去才返回。
+ * 这个进程最后是 process.exit 结束的：不等写完就退出，接在管道上的输出（模型看到的命令输出）可能被截掉。
+ */
+export function say(text, stream = process.stderr) {
+  return new Promise((done) => stream.write(`${text}\n`, () => done()));
+}
+
+/**
+ * 跑 pnpm：输出照常往外写（模型和用户实时看得到），同时把最后一段留下来，出错时好补说明。
+ * 等子进程结束、而且我们转出去的每一块都写完了才返回。
+ */
 function run(args, cwd, env) {
   return new Promise((done) => {
     const child = spawn(process.execPath, ["--max-old-space-size=1024", CLI, ...args], { cwd, env, stdio: ["inherit", "pipe", "pipe"] });
     let tail = "";
+    let pending = 0;
+    let closed = false;
+    let code = 0;
+    let finished = false;
+    const settle = () => {
+      if (finished || !closed || pending > 0) return;
+      finished = true;
+      done({ code, tail });
+    };
     const tee = (chunk, target) => {
       tail = (tail + chunk.toString("utf8")).slice(-64 * 1024);
-      target.write(chunk);
+      pending += 1;
+      target.write(chunk, () => {
+        pending -= 1;
+        settle();
+      });
     };
     child.stdout.on("data", (chunk) => tee(chunk, process.stdout));
     child.stderr.on("data", (chunk) => tee(chunk, process.stderr));
     child.on("error", (error) => {
-      process.stderr.write(`pnpm 没能启动：${error.message}\n`);
-      done({ code: 1, tail });
+      tail += `\npnpm 没能启动：${error.message}\n`;
+      code = 1;
+      closed = true;
+      settle();
     });
-    child.on("close", (code, signal) => done({ code: code ?? (signal ? 1 : 0), tail }));
+    child.on("close", (exitCode, signal) => {
+      code = exitCode ?? (signal ? 1 : 0);
+      closed = true;
+      settle();
+    });
   });
 }
 
@@ -154,7 +184,7 @@ const nativeAlternatives = [
   "压缩、加密、哈希用 Node 自带的 zlib 和 crypto",
 ];
 
-/** 在 pnpm 的报错后面补一句人话。返回打印出来的说明行。 */
+/** 在 pnpm 的报错后面补一句人话：返回要打印的说明行。 */
 export function explain({ code, tail }, command) {
   const lines = [];
   const note = (text) => lines.push(`涂鸦zcode 说明：${text}`);
@@ -164,7 +194,9 @@ export function explain({ code, tail }, command) {
     note(`可以换成纯 JS 的实现——${nativeAlternatives.join("；")}。`);
   }
   if (code !== 0 && !gate) {
-    if (/ERR_PNPM_(NO_PKG_MANIFEST|NO_IMPORTER_MANIFEST)\b/.test(tail)) {
+    if (/pnpm 没能启动/.test(tail)) {
+      note(`封装起了 pnpm，但它没有运行起来。看上面最后一行。`);
+    } else if (/ERR_PNPM_(NO_PKG_MANIFEST|NO_IMPORTER_MANIFEST)\b/.test(tail)) {
       note("这个目录还没有 package.json。先 `pnpm init` 建一个，再 `pnpm add <包名>`。");
     } else if (/ERR_PNPM_404\b|ERR_PNPM_FETCH_404\b|404 Not Found/.test(tail)) {
       note(`下载源上没有这个包或这个版本。检查一下名字；刚发布的版本镜像可能还没同步，可以在命令后面加 --registry ${OFFICIAL_REGISTRY} 再试。`);
@@ -176,26 +208,21 @@ export function explain({ code, tail }, command) {
       note("是项目自己的脚本运行时出错了（pnpm 只是转发了它的退出码），看上面的输出。这台手机上脚本里只能用 node 和系统自带的命令。");
     }
   }
-  for (const line of lines) process.stderr.write(`${line}\n`);
   return lines;
 }
 
-/** 装完之后：这次新带进来的包里有没有带二进制的。返回提示行（已经打印出来）。 */
+/** 装完之后：这次新带进来的包里有没有带二进制的。返回提示行。 */
 export function reportBinaries(root, before) {
   const nodeModules = join(root, "node_modules");
   const found = scanInstall(nodeModules, changedPackages(before, installedPackages(nodeModules)));
-  const lines = [];
-  for (const { pkg, file, kind } of found) {
-    const line = `涂鸦zcode 提示：「${pkg}」里带有${kind === "native-addon" ? "要编译的源码" : "预编译的二进制"}（${file}），这是电脑上用的，在手机上加载不了；脚本里 require 它会失败。可以找纯 JS 的替代包。`;
-    process.stderr.write(`${line}\n`);
-    lines.push(line);
-  }
-  return lines;
+  return found.map(({ pkg, file, kind }) =>
+    `涂鸦zcode 提示：「${pkg}」里带有${kind === "native-addon" ? "要编译的源码" : "预编译的二进制"}（${file}），这是电脑上用的，在手机上加载不了；脚本里 require 它会失败。可以找纯 JS 的替代包。`,
+  );
 }
 
 export async function main(argv, { cwd = process.cwd() } = {}) {
   if (!existsSync(CLI)) {
-    process.stderr.write(`pnpm 没装好：找不到 ${CLI}\n`);
+    await say(`pnpm 没装好：找不到 ${CLI}`);
     return 127;
   }
   const command = commandOf(argv);
@@ -205,18 +232,25 @@ export async function main(argv, { cwd = process.cwd() } = {}) {
     const file = join(root, "pnpm-workspace.yaml");
     let text = null;
     try { text = readFileSync(file, "utf8"); } catch {}
-    const next = withWorkspaceKeys(text, workspaceKeys());
+    const keys = workspaceKeys();
+    // 没自己配过下载源就用国内镜像。要写在这个文件里：pnpm 11 不认环境变量 npm_config_registry
+    // （2026-12-06 实测，环境变量写了还是去官方源），只认 pnpm-workspace.yaml 里的 registry。
+    if (!registryConfigured(root)) keys.registry = JSON.stringify(DEFAULT_REGISTRY);
+    const next = withWorkspaceKeys(text, keys);
     if (next !== text) writeFileSync(file, next);
   }
   const env = environment(root);
   const before = installing ? installedPackages(join(root, "node_modules")) : null;
   const result = await run(argv, cwd, env);
-  explain(result, command);
-  if (installing && result.code === 0) reportBinaries(root, before);
+  for (const line of explain(result, command)) await say(line);
+  if (installing && result.code === 0) for (const line of reportBinaries(root, before)) await say(line);
   return result.code;
 }
 
-if (process.argv[1] === resolve(import.meta.filename)) {
+// import.meta.main：这个文件是不是被直接当入口运行的。不能用路径字符串比——安卓上 App 的目录有
+// /data/user/0/<包名> 和 /data/data/<包名> 两种写法（前者是指向后者的符号链接），传进来的和解析出来的永远对不上
+// （2026-12-06 在 P26 上踩到：函数调起来了，封装却什么都不做就返回 0）。
+if (import.meta.main) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (error) => {

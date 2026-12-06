@@ -156,8 +156,10 @@ async function walkSizes(dir) {
   const sizes = {};
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) Object.assign(sizes, await walkSizes(path));
-    else if (entry.isFile()) {
+    if (entry.isDirectory()) {
+      // 子目录的账要加进来，不能直接覆盖：以前用 Object.assign，同一个顶层目录下几个子目录互相顶掉，算出来的偏小。
+      for (const [name, size] of Object.entries(await walkSizes(path))) sizes[name] = (sizes[name] || 0) + size;
+    } else if (entry.isFile()) {
       const top = relative(stageDir, path).split("/")[0];
       sizes[top] = (sizes[top] || 0) + (await stat(path)).size;
     }

@@ -79,8 +79,12 @@ function createGuard(options) {
     return candidate === root || candidate.startsWith(root + '/')
   }
 
-  /** 只读的探测：问「在不在、是什么」，不看里面有什么。[syscall] 是 `open` 时只在只读打开的情况下才会走到这里。 */
-  const PROBES = new Set(['stat', 'lstat', 'existsSync', 'realpath', 'realpathSync', 'realpathSync.native', 'access', 'open'])
+  /** 只读的探测：问「在不在、是什么」，不看里面有什么。[syscall] 是 `open` 时只在只读打开的情况下才会走到这里。
+   *
+   *  readlink 也在里面（2026-12-06）：Node 用自己的 JS 实现解析真实路径时，会从根目录往下逐级查看上级目录里的符号链接
+   *  指向哪里；安卓上 App 目录的上级 /data/user/0 本身就是指向 /data/data 的链接。pnpm 一装包就走到这一步，
+   *  readlink 被当成越界拦掉，整个安装直接失败。链接的目标只是一个路径名，和 stat 看到的是同一类元信息。 */
+  const PROBES = new Set(['stat', 'lstat', 'existsSync', 'realpath', 'realpathSync', 'realpathSync.native', 'access', 'open', 'readlink', 'readlinkSync'])
 
   /**
    * 一个真实路径属于哪一档：rw（读写都行）/ ro（只许读）/ none（不许碰）。

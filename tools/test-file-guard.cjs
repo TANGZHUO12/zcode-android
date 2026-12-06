@@ -80,6 +80,17 @@ test('受保护的目录', () => {
   assert.equal(rules.isProtected(rules.realPath(path.join(workspace, '..', '..', '..', '..', 'engine', 'x.cjs'))), true)
 })
 
+test('符号链接指向哪里可以读：解析真实路径时会逐级查看上级目录的链接（2026-12-06 pnpm 在 P26 上撞到）', () => {
+  // 范围外的一个目录：看它在不在可以，列里面的东西不行；它作为链接的目标时，读出这个目标路径也可以。
+  assert.equal(rules.classify(rules.realPath(outside), 'stat'), 'ro')
+  assert.equal(rules.classify(rules.realPath(outside), 'readlinkSync'), 'ro')
+  rules.check(outside, 'ro', 'readlinkSync')
+  assert.throws(() => rules.check(outside, 'ro', 'readdirSync'), error => error.code === 'EACCES')
+  // 文件的探测仍然按范围拦（免得拿它探知范围外有没有某个文件）。
+  assert.throws(() => rules.check(path.join(outside, 'secret.txt'), 'ro', 'statSync'), error => error.code === 'EACCES')
+  assert.throws(() => rules.check(path.join(outside, 'secret.txt'), 'ro', 'readlinkSync'), error => error.code === 'EACCES')
+})
+
 const inWorkspace = command => rules.offendingPath(command, workspace, {})
 
 test('命令文本：工作区和 Download 里的操作放行', () => {
@@ -218,6 +229,9 @@ process.chdir(workspace)
   assert.equal(fs.existsSync(ancestor), true)
   assert.equal(fs.realpathSync(ancestor), fs.realpathSync.native(ancestor))
   assert.equal(fs.accessSync(ancestor) , undefined)
+  // 指向一个目录的符号链接：读出它指向哪里可以（pnpm 解析真实路径时会这么做）；通过它去读里面的文件仍然不行。
+  assert.equal(fs.readlinkSync('link'), outside)
+  assert.equal(await fs.promises.readlink(path.join(workspace, 'link')), outside)
   denied(() => fs.readdirSync(ancestor))
   denied(() => fs.opendirSync(ancestor))
   denied(() => fs.mkdirSync(path.join(ancestor, 'zcode-guard-probe')))
