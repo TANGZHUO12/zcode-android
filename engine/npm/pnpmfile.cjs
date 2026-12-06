@@ -5,6 +5,7 @@
 // 这台手机上没有编译器，安装脚本也从来不跑（ignore-scripts），所以原生模块装上也用不了：
 //   - 硬依赖里有原生模块、桌面浏览器这类东西 → 直接拒，一句话说清是哪个包、为什么；
 //   - 只在可选依赖里出现的（比如别的平台的预编译二进制包）→ 从清单里去掉，上游本来就有退路。
+//   - esbuild、rollup、typescript 这三个有别的办法（App 自带 / 换 wasm 版 / 退回纯 JS 的版本），见下面「自带或替换」那一段。
 //
 // pnpm 给 readPackage 的是下载源上的简要信息（依赖、可选依赖、bin、os/cpu、hasInstallScript；没有 scripts 和 gypfile），
 // 所以主要靠依赖名判断：常见的原生模块都依赖 node-addon-api、nan、bindings、node-gyp-build、prebuild-install、
@@ -23,6 +24,77 @@ const SCRIPT_MARKER = new RegExp(`(^|[\\s/;&|(])(${rules.scriptMarkers.map(s => 
 const CODE_TEXT = {
   'native-addon': '它依赖原生模块（要为电脑编译的二进制程序），手机上没有编译器和对应的二进制，装不了',
   'needs-desktop-browser': '它要操控电脑上的浏览器，手机上没有'
+}
+
+// ── 涂鸦zcode 自带或替换掉的几个包（2026-12-07）──────────────────────────────
+// 下面这些包的 JS 部分是纯 JS，装得上；它们的「原生部分」在这台手机上由别的东西顶替。做法是改写依赖的版本写法，依赖名不动。
+//
+// esbuild：它的安卓版是独立的程序（Go 写的，11 MB），App 不能运行数据目录里的程序，所以由 App 自带——
+//   以 libesbuild.so 打进安装包（和自带的 bash 一个办法），环境变量 ESBUILD_BINARY_PATH 指着它（EngineEnv.kt 设）。
+//   esbuild 启动时会核对外部程序的版本和自己的版本一致，所以这里把版本钉在自带的那一版，不管谁来依赖它。
+//   （Q25 真机实测：转译、打包、经 JS 接口、Vite 的依赖预构建都正常。）
+// rollup：原生部分是 .node 动态库。系统其实允许加载 App 数据目录里的动态库，但这个 App 的启动器加载 Node 引擎的方式
+//   没有把接口开放给外部模块（Q25 真机：cannot locate symbol "napi_get_undefined"），所以凡是 .node 的包现在都加载不了。
+//   换成同一批人发布的 wasm 版 @rollup/wasm-node：接口一样、纯 wasm、不需要原生部分，慢一些但手机上够用。
+//   Vite 7 的开发服务器和生产构建都要它（Q25 真机：vite build 也过）。
+// typescript：从 7.0 起本体是原生程序（依赖按平台拆的包，没有安卓版，装上之后 tsc 起不来）。6.x 是纯 JS 的最后一版，
+//   类型检查和转译都在。依赖写法够得到 7 的，改成 6.0.3；指向 5、6 的不动。
+//   （lightningcss、@swc/core 这类 .node 的包照旧拒：换不了。Vite 8 和最新的 vitest 依赖它们，所以还起不来。）
+const BUILTIN_ESBUILD = '0.28.2'
+const ROLLUP_WASM = 'npm:@rollup/wasm-node@4.70.0'
+const TYPESCRIPT_JS = '6.0.3'
+const localSpec = spec => /^(npm|file|link|workspace|portal|catalog):/.test(String(spec))
+
+/**
+ * typescript 的依赖写法够不够得到 7 及以上（原生程序的版本）。
+ * 算的：没写版本、*、任何 tag（latest、next、beta……）、`^7`、`7.0.2`、`>=5`、`>6`、`<8`、`5 - 7`、`6 || 7`。
+ * 不算的：`^6.1`、`~5`、`6.0.3`、`>=5 <7`、`5 - 6`。地址、git 这类写法看不出版本，也不动。
+ * （`>=5` 这种「只封底下、不封顶上」的要算：现在 latest 是 7.x，它解析出来的就是 7。）
+ */
+function wantsNativeTypeScript(spec) {
+  const text = String(spec).trim()
+  if (text === '') return true
+  if (/[:/]/.test(text)) return false   // 地址、git 这类写法看不出版本
+  if (!/\d/.test(text)) return true
+  // 几种写法用「||」隔开的，每种单独看，有一种够得到 7 就算。
+  return text.split('||').some(part => {
+    const range = part.trim()
+    // 连字符范围「5 - 6」：两头有一个够到 7 就算。
+    const hyphen = /^v?(\d+)(?:\.[\w.*+]+)?\s+-\s+v?(\d+)/.exec(range)
+    if (hyphen) return Number(hyphen[1]) >= 7 || Number(hyphen[2]) >= 7
+    let open = false      // 有没有「>=X」「>X」这种只封底下、不封顶上的条件
+    let capped = false    // 有没有把 7 挡在外面的条件
+    let reaches = false   // 有没有直接够到 7 的条件
+    for (const [, op, major] of range.matchAll(/(\^|~|>=|<=|>|<|=)?\s*v?(\d+)(?:\.[\w.*+-]+)*/g)) {
+      const at = Number(major)
+      if (op === '>=' || op === '>') open = true
+      else if (op === '<') { if (at <= 7) capped = true; else reaches = true }
+      else if (op === '<=') { if (at < 7) capped = true; else reaches = true }
+      else if (at >= 7) reaches = true
+      else capped = true    // ^6、~5、6.0.3、=5：最多到 6
+    }
+    return reaches || (open && !capped)
+  })
+}
+
+/** 把上面三个包的依赖写法改成这台手机上能用的。返回改了哪几处（日志用）。 */
+function retarget(pkg) {
+  const changed = []
+  // dependencies、devDependencies、optionalDependencies 都改。devDependencies 尤其不能漏：用户自己 `pnpm add -D typescript`，
+  // 写进的是项目的 devDependencies（装 TypeScript 的常规写法就是 -D）；漏了它，装上的是 7.x，tsc 起不来（2026-12-07 实测）。
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+    const deps = pkg[field]
+    if (!deps || typeof deps !== 'object') continue
+    const set = (name, value) => {
+      if (deps[name] === value) return
+      deps[name] = value
+      changed.push(`${name}: ${value}`)
+    }
+    if ('esbuild' in deps && !localSpec(deps.esbuild)) set('esbuild', BUILTIN_ESBUILD)
+    if ('rollup' in deps && !localSpec(deps.rollup)) set('rollup', ROLLUP_WASM)
+    if ('typescript' in deps && !localSpec(deps.typescript) && wantsNativeTypeScript(deps.typescript)) set('typescript', TYPESCRIPT_JS)
+  }
+  return changed
 }
 
 let rootName
@@ -68,6 +140,7 @@ const optionalOnly = new Set()
 const required = new Set()
 
 function readPackage(pkg) {
+  retarget(pkg)
   if (isRoot(pkg)) {
     for (const dep of Object.keys(pkg.dependencies ?? {})) required.add(dep)
     return pkg
@@ -96,4 +169,4 @@ function readPackage(pkg) {
   return pkg
 }
 
-module.exports = { hooks: { readPackage }, readPackage, ownReason, dependencyReason, CODE_TEXT }
+module.exports = { hooks: { readPackage }, readPackage, ownReason, dependencyReason, retarget, wantsNativeTypeScript, BUILTIN_ESBUILD, ROLLUP_WASM, TYPESCRIPT_JS, CODE_TEXT }

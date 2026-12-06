@@ -10,6 +10,7 @@
 //   ZCODE_TEST_NETWORK=1 node tools/test-npm-tools.mjs     再加一组真的用 pnpm 装包（走国内镜像）
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -86,7 +87,8 @@ try {
     const plain = { name: "lodash", version: "4.18.1", dependencies: {} };
     assert.equal(gate.readPackage(plain), plain);
     assert.throws(() => gate.readPackage({ name: "better-sqlite3", version: "13.2.0", dependencies: {} }), /ZCODE_NATIVE better-sqlite3@13\.2\.0 native-addon known native module/);
-    assert.throws(() => gate.readPackage({ name: "esbuild", version: "0.28.2", dependencies: {} }), /ZCODE_NATIVE esbuild@0\.28\.2 native-addon/);
+    // esbuild 的 JS 层不再拒（2026-12-07）：它的程序由 App 自带，见下一个用例。
+    assert.equal(gate.readPackage({ name: "esbuild", version: "0.28.2", optionalDependencies: { "@esbuild/android-arm64": "0.28.2" } }).optionalDependencies?.["@esbuild/android-arm64"], undefined);
     assert.throws(() => gate.readPackage({ name: "sharp", version: "0.34", dependencies: {} }), /ZCODE_NATIVE sharp@0\.34/);
     assert.throws(() => gate.readPackage({ name: "something-native", version: "1.0.0", dependencies: { "node-addon-api": "^8" } }), /ZCODE_NATIVE something-native@1\.0\.0 native-addon depends on node-addon-api/);
     assert.throws(() => gate.readPackage({ name: "x", version: "1", gypfile: true }), /native-addon gypfile/);
@@ -94,6 +96,46 @@ try {
     // 项目自己的清单（没有名字，或就是当前目录那个包）不检查。
     const rootManifest = { dependencies: { "better-sqlite3": "^13" } };
     assert.equal(gate.readPackage(rootManifest), rootManifest);
+  });
+
+  await test("自带或替换：esbuild 钉在 App 自带的版本、rollup 换成 wasm 版、typescript 7 退回纯 JS 的 6.x", () => {
+    const gate = freshGate();
+    const vite = { name: "vite", version: "7.3.8", dependencies: { fdir: "^6.5.0", rollup: "^4.43.0", esbuild: "^0.27.0 || ^0.28.0", postcss: "^8.5.6" } };
+    gate.readPackage(vite);
+    assert.deepEqual(vite.dependencies, { fdir: "^6.5.0", rollup: gate.ROLLUP_WASM, esbuild: gate.BUILTIN_ESBUILD, postcss: "^8.5.6" });
+    assert.match(gate.ROLLUP_WASM, /^npm:@rollup\/wasm-node@\d+\.\d+\.\d+$/);
+    // 项目自己的清单也改：用户写 pnpm add typescript（latest 现在是 7.x）时装 6.x。
+    const project = { dependencies: { typescript: "^7.0.2", vite: "^7.3.8", esbuild: "^0.28.2" } };
+    gate.readPackage(project);
+    assert.deepEqual(project.dependencies, { typescript: gate.TYPESCRIPT_JS, vite: "^7.3.8", esbuild: gate.BUILTIN_ESBUILD });
+    // 指向 5、6 的 typescript 不动；已经是别名或本地路径的 rollup / esbuild 不动。
+    const keep = { name: "x", version: "1.0.0", dependencies: { typescript: "^5.4.0", rollup: "npm:other@1", esbuild: "workspace:*" } };
+    gate.readPackage(keep);
+    assert.deepEqual(keep.dependencies, { typescript: "^5.4.0", rollup: "npm:other@1", esbuild: "workspace:*" });
+    // devDependencies 一样改：用户自己 `pnpm add -D typescript` 写进的是 devDependencies（2026-12-07 实测：不改的话装上的是 7.0.2）。
+    const dev = { devDependencies: { typescript: "^7.0.2", esbuild: "^0.27.0", vite: "^7.3.8" }, optionalDependencies: { rollup: "^4.70.0" } };
+    gate.readPackage(dev);
+    assert.deepEqual(dev, { devDependencies: { typescript: gate.TYPESCRIPT_JS, esbuild: gate.BUILTIN_ESBUILD, vite: "^7.3.8" }, optionalDependencies: { rollup: gate.ROLLUP_WASM } });
+    for (const spec of ["latest", "*", "", "7", "^7.0.0", "~7.0.0", ">=7", "next", "beta", "7.0.0-beta.1", ">=5", ">6.0.0", "<8", "<=7", "5 - 7", "6 || 7", "^6 || >=7"]) assert.equal(gate.wantsNativeTypeScript(spec), true, spec);
+    for (const spec of ["^5.4.0", "6.0.3", "~6.1.0", "<7", "<=6", "^4.9.0", ">=5 <7", ">6.0.0 <7.5", "5 - 6", "^5 || ^6", "https://example.com/typescript.tgz", "github:Microsoft/TypeScript#v7.0.2"]) assert.equal(gate.wantsNativeTypeScript(spec), false, spec);
+    // 换不了的照旧拒：.node 动态库（lightningcss、@swc/core）和带原生扩展的 sharp。Vite 8 依赖 lightningcss，所以还是装不了。
+    assert.throws(() => gate.readPackage({ name: "vite", version: "8.4.1", dependencies: { rolldown: "~1.3.4", lightningcss: "^1.33.0" } }), /ZCODE_NATIVE vite@8\.4\.1 native-addon depends on lightningcss/);
+    assert.throws(() => gate.readPackage({ name: "@swc/core", version: "1.16.30", dependencies: {} }), /ZCODE_NATIVE @swc\/core@1\.16\.30 native-addon/);
+    assert.throws(() => gate.readPackage({ name: "lightningcss", version: "1.33.0", dependencies: {} }), /ZCODE_NATIVE lightningcss@1\.33\.0 native-addon/);
+  });
+
+  await test("自带的 esbuild 程序：在、是预期的程序，版本和闸门钉的一致", async () => {
+    const { ESBUILD_VERSION, BINARY_SHA256, BINARY, elfProblem, verifyEsbuildBinary } = await import("./fetch-esbuild.mjs");
+    // 两处的版本必须一致：esbuild 的 JS 包启动时核对外部程序的版本，不一致就报错。升级时只改一处，这里会拦住。
+    assert.equal(freshGate().BUILTIN_ESBUILD, ESBUILD_VERSION);
+    assert.equal(await verifyEsbuildBinary(), null);
+    const bytes = readFileSync(BINARY);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), BINARY_SHA256);
+    assert.equal(elfProblem(bytes), null);
+    // 核对认得出不对的程序：位数不对、依赖了别的库、根本不是 ELF。
+    assert.match(elfProblem(Buffer.concat([bytes.subarray(0, 4), Buffer.from([1]), bytes.subarray(5)])), /不是 64 位小端/);
+    assert.match(elfProblem(readFileSync(join(BINARY, "..", "libaapt2.so"))), /^依赖了别的库：/);
+    assert.equal(elfProblem(Buffer.from("not an elf at all, really not")), "不是 ELF 文件");
   });
 
   await test("原生包闸门：只在可选依赖里出现的原生包跳过，不拦整个安装", () => {
@@ -237,6 +279,36 @@ try {
       const missing = run(["add", "zcode-no-such-package-xyz-12345"]);
       assert.notEqual(missing.status, 0);
       assert.match(missing.stderr, /下载源上没有这个包或这个版本/);
+
+      // 前端工具链（2026-12-07）：真的装一遍 vite 7 + vitest 3 + typescript + esbuild，核对装出来的东西——
+      // esbuild 钉在自带版本、rollup 目录里是 wasm 版、typescript 是纯 JS 的 6.x、各平台的二进制包一个都没装。
+      const web = join(root, "web");
+      mkdirSync(web, { recursive: true });
+      writeFileSync(join(web, "package.json"), JSON.stringify({ name: "web", private: true, type: "module" }));
+      const gate = freshGate();
+      const installed = run(["add", "vite@7.3.8", "vitest@3.2.7", "typescript@latest", "esbuild"], web);
+      assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+      assert.doesNotMatch(installed.stdout + installed.stderr, /ZCODE_NATIVE|涂鸦zcode 说明|涂鸦zcode 提示/);
+      const pkg = (name) => JSON.parse(readFileSync(join(web, "node_modules", name, "package.json"), "utf8"));
+      assert.equal(pkg("vite").version, "7.3.8");
+      assert.equal(pkg("esbuild").version, gate.BUILTIN_ESBUILD);
+      assert.equal(pkg("rollup").name, "@rollup/wasm-node");
+      assert.equal(pkg("typescript").version, gate.TYPESCRIPT_JS);
+      for (const platform of ["@esbuild/darwin-arm64", "@esbuild/linux-arm64", "@rollup/rollup-darwin-arm64", "@typescript/typescript-darwin-arm64"]) {
+        assert.equal(existsSync(join(web, "node_modules", platform)), false, `${platform} 不应该被装上`);
+      }
+      // -D（写进 devDependencies）也一样改：2026-12-07 实测，漏了这一项时 pnpm add -D typescript 装上的是 7.0.2。
+      const dev = run(["add", "-D", "typescript@latest", "rollup"], web);
+      assert.equal(dev.status, 0, dev.stdout + dev.stderr);
+      assert.equal(pkg("typescript").version, gate.TYPESCRIPT_JS);
+      assert.equal(pkg("rollup").name, "@rollup/wasm-node");
+      for (const platform of ["@rollup/rollup-android-arm64", "@typescript/typescript-linux-arm64"]) {
+        assert.equal(existsSync(join(web, "node_modules", platform)), false, `${platform} 不应该被装上`);
+      }
+      // vite 8 依赖 lightningcss（.node，换不了）：照旧拒，并说明原因。
+      const vite8 = run(["add", "vite@8.4.1"], web);
+      assert.notEqual(vite8.status, 0);
+      assert.match(vite8.stdout + vite8.stderr, /ZCODE_NATIVE vite@8\.4\.1 native-addon depends on lightningcss/);
     });
   } else {
     console.log("（ZCODE_TEST_NETWORK=1 时会再多跑一组真的装包的用例）");

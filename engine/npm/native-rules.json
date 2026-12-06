@@ -5,7 +5,7 @@
   "nativePackages": [
     "better-sqlite3", "sqlite3", "@journeyapps/sqlcipher", "canvas", "@napi-rs/canvas", "bcrypt", "argon2", "re2",
     "usb", "serialport", "@serialport/bindings-cpp", "node-pty", "@homebridge/node-pty-prebuilt-multiarch", "robotjs", "keytar",
-    "onnxruntime-node", "@tensorflow/tfjs-node", "@tensorflow/tfjs-node-gpu", "esbuild", "@swc/core", "lightningcss",
+    "onnxruntime-node", "@tensorflow/tfjs-node", "@tensorflow/tfjs-node-gpu", "@swc/core", "lightningcss",
     "@parcel/watcher", "electron", "sharp", "sharp-libvips", "leveldown", "classic-level", "rocksdb", "lmdb", "msgpackr-extract",
     "cpu-features", "fsevents", "utf-8-validate", "bufferutil", "zeromq", "ffi-napi", "ref-napi", "koffi", "isolated-vm",
     "deasync", "fibers", "kerberos", "snappy", "@node-rs/argon2", "@node-rs/bcrypt", "@node-rs/jieba", "nodejieba",
