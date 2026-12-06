@@ -29,6 +29,9 @@ for (const dir of [workspace, engineDir, path.join(appDir, 'files', 'bin'), outs
 fs.writeFileSync(path.join(workspace, 'a.txt'), 'in workspace')
 fs.writeFileSync(path.join(engineDir, 'main.mjs'), '// engine')
 fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside')
+// 内置 Python 随包带的包（files/chaquopy-ext）：受保护的目录，只许读。目录要在装护栏之前建好——装上之后连建都不让建。
+fs.mkdirSync(path.join(appDir, 'files', 'chaquopy-ext', 'site'), { recursive: true })
+fs.writeFileSync(path.join(appDir, 'files', 'chaquopy-ext', 'site', 'PIL.py'), '# pil')
 // 工作区里一个指向外面的符号链接，和一个还不存在的新文件。
 fs.symlinkSync(outside, path.join(workspace, 'link'))
 
@@ -384,6 +387,16 @@ process.chdir(workspace)
   denied(() => fs.writeFileSync(path.join(appDir, 'files', 'engine', 'evil.cjs'), 'x'))
   // 受保护目录里不存在的文件：问在不在放行，报的是真的「不存在」（不是护栏的回答）。
   assert.throws(() => fs.statSync(path.join(appDir, 'files', 'engine', 'evil.cjs')), error => error.code === 'ENOENT' && !/file access scope/.test(error.message))
+  // 内置 Python 的运行时和随包带的包（files/chaquopy、files/chaquopy-ext）：和 Python 那一侧的护栏一样只许读——
+  // 不然模型能把一个 .py / .so 写进去，Python 下次 import 的就是它（2026-12-07 补）。
+  const site = path.join(appDir, 'files', 'chaquopy-ext', 'site')
+  assert.equal(fs.readFileSync(path.join(site, 'PIL.py'), 'utf8'), '# pil')
+  assert.ok(fs.statSync(site).isDirectory())
+  denied(() => fs.writeFileSync(path.join(site, 'evil.py'), 'x'))
+  denied(() => fs.appendFileSync(path.join(site, 'PIL.py'), 'import os'))
+  denied(() => fs.mkdirSync(path.join(site, 'evil')))
+  denied(() => fs.rmSync(path.join(site, 'PIL.py')))
+  assert.equal(fs.readFileSync(path.join(site, 'PIL.py'), 'utf8'), '# pil')
   // 经符号链接绕出去：读、写照旧拒绝。
   denied(() => fs.readFileSync('link/secret.txt'))
   await deniedAsync(() => fs.promises.writeFile('link/new.txt', 'x'))

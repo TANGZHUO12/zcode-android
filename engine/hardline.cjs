@@ -12,7 +12,8 @@
 //
 // 按涂鸦zcode 改的地方（2026-12-07；代码里都标了「涂鸦zcode」）：
 //   1. 受保护的根多了我们自己的目录：HOME（工作区、配置、凭据都在里面）、~/.zcode、~/.zcode/workspace、App 目录、Download 文件夹；
-//      「碰一下都不行」的多了引擎代码、自带程序、构建工具、签名密钥、运行状态、日志、偏好、数据库、凭据目录。
+//      「碰一下都不行」的多了引擎代码、自带程序、构建工具、签名密钥、运行状态、日志、偏好、数据库、凭据目录、
+//      内置 Python 的运行时和随包带的包（files/chaquopy、files/chaquopy-ext）。
 //   2. 共享存储的几种写法和 App 目录的两种写法先归一（/sdcard、/storage/self/primary … → /storage/emulated/0；/data/user/0 → /data/data），
 //      和 file-guard.cjs 判范围时用的是同一套写法。
 //   3. 「下载的内容直接喂给 shell」「解码之后直接喂给 shell」只认命令位置上的 curl / wget / base64 -d 这些。
@@ -55,7 +56,7 @@ const CONSTANT_SYSTEM_DIRS = [
 ]
 
 /** 涂鸦zcode：App 目录里「碰一下都不行」的地方，和 file-guard.cjs 的受保护目录是同一份名单。 */
-const APP_NO_TOUCH = ['files/engine', 'files/bin', 'files/build-tools', 'files/signing', 'files/run', 'files/logs', 'shared_prefs', 'databases', 'lib']
+const APP_NO_TOUCH = ['files/engine', 'files/bin', 'files/build-tools', 'files/signing', 'files/run', 'files/logs', 'files/chaquopy', 'files/chaquopy-ext', 'shared_prefs', 'databases', 'lib']
 
 const SHELLS = new Set(['sh', 'bash', 'mksh', 'zsh', 'dash', 'ash', 'ksh', 'busybox-sh', 'su'])
 const PREFIX_COMMANDS = new Set(['sudo', 'command', 'exec', 'nohup', 'time', 'nice', 'ionice', 'stdbuf', 'chroot', 'doas', 'setsid', 'unbuffer', 'builtin', 'then', 'do', 'else', 'elif', '!'])

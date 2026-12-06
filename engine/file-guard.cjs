@@ -113,9 +113,13 @@ function createGuard(options) {
   // App 目录里只许读的部分：引擎自己的代码和预载脚本（改了它们下次启动就没有护栏了）、自带的 bash 和 rg、
   // 服务端写的运行状态、界面进程的偏好和数据库；在手机上编安卓 App 的工具包（改了 jar 就能冒充工具）和签名密钥
   // （私钥不能让模型复制走；apksigner 自己读它签名不受影响）。
+  // files/chaquopy、files/chaquopy-ext 是内置 Python 的运行时和随包带的包（Pillow 这些）：Python 那一侧的护栏对它们是只读，
+  // 这边也一样（2026-12-07 补）——不然模型可以把一个 .py / .so 写进去，Python 下次 import 的就是它。
+  // 两个目录只由 PythonHost 解包时写，不经过这里。
   const protectedRoots = [path.join(appDir, 'files', 'engine'), path.join(appDir, 'files', 'bin'), path.join(appDir, 'files', 'run'),
     path.join(appDir, 'shared_prefs'), path.join(appDir, 'databases'), path.join(appDir, 'lib'), path.join(appDir, 'files', 'logs'),
-    path.join(appDir, 'files', 'build-tools'), path.join(appDir, 'files', 'signing')]
+    path.join(appDir, 'files', 'build-tools'), path.join(appDir, 'files', 'signing'),
+    path.join(appDir, 'files', 'chaquopy'), path.join(appDir, 'files', 'chaquopy-ext')]
 
   /** 这条真实路径是不是一个存在的目录。 */
   function isDirectory(candidate) {

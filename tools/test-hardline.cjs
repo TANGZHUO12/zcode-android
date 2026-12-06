@@ -202,6 +202,9 @@ test('涂鸦zcode：针对我们自己目录的灾难命令拦得住（单独写
 test('涂鸦zcode：相对路径按当前目录算——在 App 目录下删引擎目录也拦', () => {
   assert.equal(checkCommand('rm -rf files/engine files/bin', ours(APP))?.rule, 'rm-protected-dir')
   assert.equal(checkCommand('rm -rf files/home/.zcode/v2', ours(APP))?.rule, 'rm-protected-dir')
+  // 内置 Python 的运行时和随包带的包也一样（2026-12-07 补）：删了 Python 就起不来，要重装才恢复。
+  assert.equal(checkCommand('rm -rf files/chaquopy-ext', ours(APP))?.rule, 'rm-protected-dir')
+  assert.equal(checkCommand('rm files/chaquopy-ext/site/PIL/__init__.py', ours(APP))?.rule, 'rm-protected-dir')
   assert.equal(checkCommand('rm -rf files/home/.zcode/skills/x', ours(APP)), undefined)
 })
 
