@@ -1,0 +1,53 @@
+isomorphic-git 单文件的来源
+
+  async-lock 1.5.0（MIT）
+  available-typed-arrays 1.0.7（MIT）
+  call-bind 1.0.9（MIT）
+  call-bind-apply-helpers 1.0.2（MIT）
+  call-bound 1.0.4（MIT）
+  clean-git-ref 2.0.1（Apache-2.0）
+  crc-32 1.2.2（Apache-2.0）
+  decompress-response 6.0.0（MIT）
+  define-data-property 1.1.4（MIT）
+  diff3 0.0.3（MIT）
+  dunder-proto 1.0.1（MIT）
+  es-define-property 1.0.1（MIT）
+  es-errors 1.3.0（MIT）
+  es-object-atoms 1.1.2（MIT）
+  for-each 0.3.5（MIT）
+  function-bind 1.1.2（MIT）
+  get-intrinsic 1.3.0（MIT）
+  get-proto 1.0.1（MIT）
+  gopd 1.2.0（MIT）
+  has-property-descriptors 1.0.2（MIT）
+  has-symbols 1.1.0（MIT）
+  has-tostringtag 1.0.2（MIT）
+  hasown 2.0.4（MIT）
+  ignore 5.3.2（MIT）
+  inherits 2.0.4（ISC）
+  is-callable 1.2.7（MIT）
+  is-typed-array 1.1.15（MIT）
+  isarray 2.0.5（MIT）
+  isomorphic-git 1.45.2（MIT）
+  math-intrinsics 1.1.0（MIT）
+  mimic-response 3.1.0（MIT）
+  minimist 1.2.8（MIT）
+  minimisted 2.0.1（MIT）
+  once 1.4.0（ISC）
+  pako 1.0.11（(MIT AND Zlib)）
+  pify 4.0.1（MIT）
+  possible-typed-array-names 1.1.0（MIT）
+  safe-buffer 5.2.1（MIT）
+  set-function-length 1.2.2（MIT）
+  sha.js 2.4.12（(MIT AND BSD-3-Clause)）
+  simple-concat 1.0.1（MIT）
+  simple-get 4.0.1（MIT）
+  to-buffer 1.2.2（MIT）
+  typed-array-buffer 1.0.3（MIT）
+  which-typed-array 1.1.24（MIT）
+  wrappy 1.0.2（ISC）
+
+打包工具：esbuild（版本钉在 tools/isogit-bundle/package-lock.json 里）
+下载源：https://registry.npmmirror.com（锁文件里记的是官方源 https://registry.npmjs.org/ 的地址，装的时候按配置换成镜像）
+产物的 sha256：e73db9b367f928c42330be65d95cef21becd46480d0238efc8c68871b0a78485
+由 tools/build-isogit-bundle.mjs 生成，不要手改。每个包的许可证全文见 LICENSES.txt；单文件的末尾还带着各个包自己的许可注释。

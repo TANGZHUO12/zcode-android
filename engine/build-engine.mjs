@@ -21,6 +21,10 @@
 //   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
 //   builtin-skills.mjs             内置技能的安装：把 skills/ 下的每一份装到用户的技能目录
 //   documents/                     文档读取（MCP 服务 read_document）：docx/xlsx/pptx/pdf/rtf/odt/epub + GBK 文本
+//   git/                           git 工具（MCP 服务，九个 git_* 工具；实现在 index.mjs，基于 isomorphic-git）
+//   npm/ + npm-tools.mjs           pnpm 的薄封装、原生包闸门，和模型命令里的 pnpm 函数
+//   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、isomorphic-git（vendor/isomorphic-git）
+//   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
 //   skills/<名字>/SKILL.md         内置技能的正文：android-build、android-cli、zcode-browser、涂鸦zcode使用引导
 //
 // 另外还产出一份工具包 build-tools.zip（+ build-tools.sha256），同样作为 assets 打进 APK，App 启动时解压到
@@ -39,6 +43,7 @@ import assert from "node:assert";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { verifyPnpmVendor } from "../tools/fetch-pnpm.mjs";
+import { verifyIsogitBundle } from "../tools/build-isogit-bundle.mjs";
 
 const engineDir = resolve(import.meta.dirname);
 const projectRoot = resolve(engineDir, "..");
@@ -221,6 +226,11 @@ async function main() {
   if (pnpmProblem) throw new Error(pnpmProblem);
   await cp(join(engineDir, "vendor"), join(stageDir, "vendor"), { recursive: true });
   await cp(join(engineDir, "npm"), join(stageDir, "npm"), { recursive: true });
+  // git：isomorphic-git 的单文件（engine/vendor/isomorphic-git，tools/build-isogit-bundle.mjs 生成，上面已经整个拷过来）
+  // 和包着它的 MCP 服务（engine/git）。单文件的 sha256 是钉死的，对不上就不出包。
+  const bundleProblem = verifyIsogitBundle();
+  if (bundleProblem) throw new Error(bundleProblem);
+  await cp(join(engineDir, "git"), join(stageDir, "git"), { recursive: true });
   // 文档读取服务：server + 各格式解析 + 随包带的 pdfjs 最小集（vendor/pdfjs，约 4 MB）。
   await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
   // 内置技能（android-build、android-cli、zcode-browser、涂鸦zcode使用引导）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。

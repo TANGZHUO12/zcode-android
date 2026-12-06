@@ -11,8 +11,9 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 一句话版
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的只有 `bash`、`node`、`rg`
-和系统自带的命令；没有 `python`、`git`、`curl`、`wget`、`zip`、`java`。下载用 node 的 `fetch`，写脚本用 node 或 bash，
-压缩用 `tar` + `gzip`。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。能运行的程序只有系统命令和
+和系统自带的命令；没有 `git`、`curl`、`wget`、`zip`、`java`。下载用 node 的 `fetch`，写脚本用 node 或 bash，
+压缩用 `tar` + `gzip`。装第三方的 JS 库用 `pnpm add`（纯 JS 的包可以）。做版本管理、推到 GitHub / Gitee 用 `git_` 开头的工具
+（没有 `git` 命令）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。能运行的程序只有系统命令和
 `node`、`rg`、`bash`——下载来的、自己编出来的二进制不能运行，脚本可以。不要用 busybox。
 
 ## 文件：能碰哪里
@@ -53,6 +54,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 - 用内置浏览器打开网页、读内容、点击、输入 → `zcode-browser`
 - 读 docx / xlsx / pptx / pdf 这些文档 → `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，原生包不行）→ `npm-packages`
+- 做版本管理、和 GitHub / Gitee 上的仓库同步（`git_` 开头的工具；推送要先存凭据，而且每次要用户确认）→ `git`
 
 ## 出问题时怎么判断
 
@@ -61,6 +63,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 | 整条命令一个输出都没有，后面的也没了 | 以前是 bash 被系统杀掉（已修）。现在还遇到就是新问题 | 把命令拆开一条条跑，告诉用户从哪一条开始 |
 | `command not found` | 真的没有这个程序 | 对照上面「能跑什么」 |
 | `Permission denied`，退出码 126 | 执行了不能执行的文件，或者护栏拒绝 | 看 stderr 里有没有「文件访问范围」 |
+| 写了 `git …`、`npm …` 提示找不到 | 这台手机上没有这些命令 | 用 `git_` 开头的工具；装包用 `pnpm` |
 | 有输出但结果不对 | toybox 的参数比 GNU 的少 | 看 stderr 和退出码，换一种写法 |
 | 读 `/proc/version` 这类内核文件被拒 | 正常，系统不让读 | 不是命令坏了 |
 

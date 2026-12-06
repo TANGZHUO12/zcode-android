@@ -1,0 +1,13 @@
+{
+  "name": "zcode-isomorphic-git-bundle",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "把 isomorphic-git 打成一个单文件用的最小工程（tools/build-isogit-bundle.mjs 在这里装依赖、打包）。版本都钉死在 package-lock.json 里，产物才是可复现的。",
+  "dependencies": {
+    "isomorphic-git": "1.45.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

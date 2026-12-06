@@ -183,6 +183,13 @@ async function main() {
   } catch (error) {
     log("documents registration failed:", error && error.stack ? error.stack : error);
   }
+  // git（isomorphic-git，纯 JS 的 git 子集）：登记成一个 MCP 服务，九个工具；git_push 不免确认（推到远端要用户确认）。
+  try {
+    const { registerGitServer } = await import("./git/register.mjs");
+    registerGitServer({ home, nodeBin, engineDir, log });
+  } catch (error) {
+    log("git registration failed:", error && error.stack ? error.stack : error);
+  }
 
   log(`starting ZCode server (engine ${process.env.ZCODE_P26_ENGINE_VERSION || "dev"}, pid ${process.pid})`);
   await import(pathToFileURL(serverEntry).href);

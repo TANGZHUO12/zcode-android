@@ -150,7 +150,7 @@ async function fetchPnpm() {
   }
 }
 
-if (process.argv[1] === resolve(import.meta.filename)) {
+if (import.meta.main) {
   try {
     if (process.argv.includes("--check")) {
       const problem = await verifyPnpmVendor();
