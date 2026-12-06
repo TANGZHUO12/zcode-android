@@ -71,6 +71,9 @@ object EngineEnv {
         vars["ZCODE_NATIVE_DIR"] = nativeDir
         vars["ZCODE_ENGINE_DIR"] = engineDir.path
         vars["ZCODE_STATUS_FILE"] = EnginePaths.statusFile(context).path
+        // git 快照的退路：智能体每次会话会把分支、状态、最近提交写进模型的环境信息，手机上没有 git 程序，
+        // 有这个变量它就用引擎带的 isomorphic-git 来答（engine/patches/0002）。没有这个变量时上游的行为不变。
+        vars["ZCODE_GIT_BUNDLE"] = File(engineDir, "vendor/isomorphic-git/isomorphic-git.bundle.mjs").path
         // 缓存探针：files/home/.zcode/cache-debug.flag 存在时打开（排「为什么缓存命中率掉了」用，正式包也能开）。
         // 打开后智能体每轮把工具集指纹记进日志，变了才记一行；不开不产生任何日志。
         if (File(home, ".zcode/cache-debug.flag").exists()) vars["ZCODE_CACHE_DEBUG"] = "1"

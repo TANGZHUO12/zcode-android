@@ -1,0 +1,135 @@
+diff --git a/apps/zcode-cli/packages/adapters/src/context/git-snapshot.ts b/apps/zcode-cli/packages/adapters/src/context/git-snapshot.ts
+index 52aa3ca9..c6ac40cf 100644
+--- a/apps/zcode-cli/packages/adapters/src/context/git-snapshot.ts
++++ b/apps/zcode-cli/packages/adapters/src/context/git-snapshot.ts
+@@ -5,6 +5,7 @@ import { dirname, join, posix, win32 } from "node:path";
+ import { promisify } from "node:util";
+ import type { GitContext } from "@zcode/contracts";
+ import { getWindowsEnvValue, splitWindowsPath } from "../exec/windows-executable.js";
++import { runIsogit } from "./isogit-fallback.js";
+ 
+ const DEFAULT_GIT_COMMAND_TIMEOUT_MS = 3000;
+ const DEFAULT_COMMAND_MAX_BUFFER_BYTES = 1024 * 1024;
+@@ -208,8 +209,9 @@ async function execGitNoThrow(
+   signal: AbortSignal | undefined,
+ ): Promise<GitCommandResult> {
+   const executable = await resolveGitExecutable();
+-  // 没找到 git 与 git 无法启动相同：没有退出码，输出为空。
+-  if (executable === undefined) return { code: undefined, stderr: "", stdout: "" };
++  // 没找到 git：有随引擎带的 isomorphic-git（涂鸦zcode，环境变量 ZCODE_GIT_BUNDLE 指着它）就让它回答这几条只读命令；
++  // 没有的话和 git 无法启动相同——没有退出码，输出为空。
++  if (executable === undefined) return (await runIsogit(args, workingDirectory)) ?? { code: undefined, stderr: "", stdout: "" };
+   try {
+     // 修复原因：自动 git 不是工具调用，不经过权限判定。原来按裸名执行并继承全部环境，Windows 会运行
+     // 工作区里的 git.exe；仓库配置的 fsmonitor、hooks 等会被执行；继承的 GIT_DIR 会让快照读另一个
+diff --git a/apps/zcode-cli/packages/adapters/src/context/isogit-fallback.ts b/apps/zcode-cli/packages/adapters/src/context/isogit-fallback.ts
+new file mode 100644
+index 00000000..99e6771a
+--- /dev/null
++++ b/apps/zcode-cli/packages/adapters/src/context/isogit-fallback.ts
+@@ -0,0 +1,105 @@
++// 没有 git 程序时的退路（涂鸦zcode 的安卓 App 就是这样）：用随引擎带的 isomorphic-git 回答「自动 git」会问的几条只读命令。
++//
++// 只有环境变量 ZCODE_GIT_BUNDLE 指向那个单文件时才生效；别处没有这个变量，行为和原来完全一样（当作没有结论）。
++// 只回答这里认得的几条：当前分支、远端的主分支在不在、提交时的用户名、状态、最近几次提交。别的一律当作没有结论。
++// 有了它，工作区一旦被 init 成仓库，模型的环境信息里看到的就是真实的分支和状态，而不是「分支 HEAD、干净、没有提交」。
++import fs, { existsSync } from "node:fs";
++import { join } from "node:path";
++import { pathToFileURL } from "node:url";
++
++export interface IsogitCommandResult {
++  code: number | undefined;
++  stdout: string;
++  stderr: string;
++}
++
++type Fs = typeof fs;
++// isomorphic-git 的每个调用都要把 fs 传进去（它不带默认的）。
++interface IsogitApi {
++  currentBranch(args: { fs: Fs; dir: string }): Promise<string | undefined>;
++  listBranches(args: { fs: Fs; dir: string; remote?: string }): Promise<string[]>;
++  getConfig(args: { fs: Fs; dir: string; path: string }): Promise<string | undefined>;
++  statusMatrix(args: { fs: Fs; dir: string }): Promise<Array<[string, number, number, number]>>;
++  log(args: { fs: Fs; dir: string; depth: number }): Promise<Array<{ oid: string; commit: { message: string } }>>;
++}
++
++let bundle: Promise<IsogitApi | undefined> | undefined;
++
++function loadBundle(): Promise<IsogitApi | undefined> {
++  const file = process.env.ZCODE_GIT_BUNDLE?.trim();
++  if (file === undefined || file === "") return Promise.resolve(undefined);
++  // 只加载一次；加载不了也记住，不在每条命令上重试。
++  let loaded = bundle;
++  if (loaded === undefined) {
++    loaded = import(pathToFileURL(file).href).then(
++      (module) => (module as { git: IsogitApi }).git,
++      () => undefined, // 加载不了就当没有这个退路
++    );
++    bundle = loaded;
++  }
++  return loaded;
++}
++
++/**
++ * statusMatrix 的一行 [文件, 在不在 HEAD, 工作区和 HEAD 比, 暂存区和 HEAD 比] 翻成 git status --short 的写法。
++ * 2026-12-06 对每个状态逐一实测过（和 isomorphic-git 的说明不一样）：暂存区 1 = 和 HEAD 一样（没暂存）、2 = 和工作区一样、3 = 暂存之后又改过。
++ */
++function shortStatus(file: string, head: number, workdir: number, stage: number): string | undefined {
++  const codes: Record<string, string> = {
++    "020": "??",
++    "022": "A ",
++    "023": "AM",
++    "121": " M",
++    "122": "M ",
++    "123": "MM",
++    "101": " D",
++    "100": "D ",
++    "120": "D?",
++  };
++  const code = codes[`${head}${workdir}${stage}`];
++  return code === undefined ? undefined : `${code} ${file}`;
++}
++
++const ok = (stdout: string): IsogitCommandResult => ({ code: 0, stdout, stderr: "" });
++const fail = (): IsogitCommandResult => ({ code: 1, stdout: "", stderr: "" });
++
++/** 回答得了就返回结果；回答不了（没有这个退路、不是仓库、不认识的命令）返回 undefined。 */
++export async function runIsogit(args: readonly string[], workingDirectory: string): Promise<IsogitCommandResult | undefined> {
++  const rest = args.filter((arg) => arg !== "--no-optional-locks");
++  const git = await loadBundle();
++  if (git === undefined || !existsSync(join(workingDirectory, ".git"))) return undefined;
++  const dir = workingDirectory;
++  const last = rest.at(-1);
++  try {
++    if (rest[0] === "symbolic-ref" && last === "HEAD") {
++      const branch = await git.currentBranch({ fs, dir });
++      return branch ? ok(`${branch}\n`) : fail();
++    }
++    if (rest[0] === "symbolic-ref" && last === "refs/remotes/origin/HEAD") return fail();
++    if (rest[0] === "show-ref" && last?.startsWith("refs/remotes/origin/")) {
++      let branches: string[] = [];
++      try { branches = await git.listBranches({ fs, dir, remote: "origin" }); } catch {}
++      return branches.includes(last.slice("refs/remotes/origin/".length)) ? ok("") : fail();
++    }
++    if (rest[0] === "config" && rest[1] === "user.name") {
++      const name = await git.getConfig({ fs, dir, path: "user.name" });
++      return name ? ok(`${name}\n`) : fail();
++    }
++    if (rest[0] === "status") {
++      const lines: string[] = [];
++      for (const [file, head, workdir, stage] of await git.statusMatrix({ fs, dir })) {
++        const line = shortStatus(file, head, workdir, stage);
++        if (line !== undefined) lines.push(line);
++      }
++      return lines.length === 0 ? ok("") : ok(`${lines.join("\n")}\n`);
++    }
++    if (rest[0] === "log") {
++      const count = Number(rest[rest.indexOf("-n") + 1] ?? 5);
++      const commits = await git.log({ fs, dir, depth: Number.isInteger(count) && count > 0 ? count : 5 });
++      return commits.length === 0 ? ok("") : ok(`${commits.map((entry) => `${entry.oid.slice(0, 7)} ${entry.commit.message.split("\n")[0]}`).join("\n")}\n`);
++    }
++  } catch {
++    // 这个仓库还回答不了（比如一次都没提交过）：和原来一样当作没有结论。
++  }
++  return undefined;
++}
