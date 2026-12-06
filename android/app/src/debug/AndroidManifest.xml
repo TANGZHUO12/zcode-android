@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只在调试包里有的测试页（不出正式包）：验输入法的修法、看表格的渲染效果。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".DebugHarnessActivity"
+            android:exported="true"
+            android:theme="@style/Theme.ZCode"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

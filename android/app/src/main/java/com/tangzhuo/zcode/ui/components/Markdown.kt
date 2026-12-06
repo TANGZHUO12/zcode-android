@@ -75,6 +75,8 @@ fun ZMarkdown(text: String, modifier: Modifier = Modifier, streaming: Boolean = 
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             codeFence = { MarkdownCodeFence(it.content, it.node, style = it.typography.code) { code, language, _ -> ZCodeBlock(code, language, streaming) } },
             codeBlock = { MarkdownCodeBlock(it.content, it.node, style = it.typography.code) { code, language, _ -> ZCodeBlock(code, language, streaming) } },
+            // 表格换成自己的（见 MarkdownTable.kt）：库自带的那一个每格只显示一行，长的内容全被截成省略号。
+            table = { ZMarkdownTable(it.content, it.node, style = it.typography.table) },
         ),
         modifier = modifier,
     )

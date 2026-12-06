@@ -44,18 +44,33 @@ class ComposerDraft(initial: String = "") {
 
     fun onValueChange(next: TextFieldValue) {
         if (next == value) return
+        // 写回输入框时带上组合区（输入法还在拼、还没上屏的那一段），见 [compositionOf]。
         if (next.text == value.text) {
             // 只是光标或选区动了：文字和提及都不变，只重新判断光标处是不是触发符词元。
             val (start, end) = DraftText.normalizeSelection(nodes, next.selection.start, next.selection.end)
-            value = TextFieldValue(value.text, TextRange(start, end))
+            value = TextFieldValue(value.text, TextRange(start, end), compositionOf(next.composition, value.text))
             updateToken(false)
             return
         }
         val result = DraftText.applyEdit(value.text, nodes, next.text, next.selection.start, next.selection.end)
         nodes = result.nodes
-        value = TextFieldValue(result.text, TextRange(result.selectionStart, result.selectionEnd))
+        value = TextFieldValue(result.text, TextRange(result.selectionStart, result.selectionEnd), compositionOf(next.composition, result.text))
         updateToken(true)
     }
+
+    /**
+     * 写回输入框时组合区怎么带。
+     *
+     * 用输入法打中文（拼音、注音、假名……）时，正在拼的那几个字母处在「组合中」：控件靠 `TextFieldValue.composition`
+     * 知道哪一段是组合区，再告诉输入法。这里原来每次都新建一个不带组合区的值：控件一看组合区没了，就重启输入法
+     * （`restartInput`），正在拼的拼音被当成已经上屏的英文字母提交掉，于是只能打英文。
+     * 用户反馈「小企鹅输入法（Fcitx5）在这个输入框里只能打英文，不能打中文」（2026-12-07 查明）。
+     *
+     * 规则：正文没变时位置不变；正文被改动过时，组合区两端还在正文里就沿用，否则丢掉、交给输入法重建。
+     * 组合区不会落进提及节点里：节点是整体替换进去的，输入法不会在节点里拼字。
+     */
+    private fun compositionOf(next: TextRange?, text: String): TextRange? =
+        if (next == null || next.min < 0 || next.max > text.length) null else next
 
     private fun updateToken(textChanged: Boolean) {
         val collapsed = value.selection.start == value.selection.end
