@@ -215,6 +215,8 @@ async function main() {
   await cp(join(engineDir, "main.mjs"), join(stageDir, "main.mjs"));
   await cp(join(engineDir, "android-env.cjs"), join(stageDir, "android-env.cjs"));
   await cp(join(engineDir, "file-guard.cjs"), join(stageDir, "file-guard.cjs"));
+  // 命令底线：file-guard.cjs 在启动 shell 之前调用它（两种范围档位下都装）。少了它护栏照常，只是底线不拦，所以必须一起带上。
+  await cp(join(engineDir, "hardline.cjs"), join(stageDir, "hardline.cjs"));
   await cp(join(engineDir, "browser-bridge.mjs"), join(stageDir, "browser-bridge.mjs"));
   await cp(join(engineDir, "browser-mcp.mjs"), join(stageDir, "browser-mcp.mjs"));
   // 内置 Python 的桥和工具服务（Python 本身在 APK 里，由 Chaquopy 加载；引擎这边只有这条通道）。

@@ -172,19 +172,19 @@ if (ANDROID_PLATFORM.startsWith('android-') && typeof realFetch === 'function') 
 
 if (isMainThread) note(`Node ignores the environment (AT_SECURE); restored ${restored.join(', ') || 'nothing'}`)
 
-// 7. 文件访问护栏（file-guard.cjs）：「设置 → 权限 → 文件访问范围」不是「整个存储」时，装进每个智能体进程。
-// ZCode 自己对工作区之外的文件没有硬限制，这台手机的内核也没有可用的隔离手段，能做硬墙的只有智能体进程里的 Node
-// 文件接口——护栏就在那里按真实路径做白名单，并在启动 shell 之前检查命令文本。服务端进程（这个进程）不受限制。
-// Node 在这个进程里忽略 NODE_OPTIONS（见上），所以改它只影响之后起的子进程，正好是我们要的；子进程尊重它。
+// 7. 文件访问护栏 + 命令底线（file-guard.cjs）：装进每个智能体进程（模型命令起的 Node 子进程会继承）。
+// 「设置 → 权限 → 文件访问范围」不是「整个存储」时，它按真实路径做白名单：ZCode 自己对工作区之外的文件没有硬限制，
+// 这台手机的内核也没有可用的隔离手段，能做硬墙的只有智能体进程里的 Node 文件接口。
+// 2026-12-07 起两种范围档位下都装：「整个存储」那一档没有范围护栏，但命令底线（少数几类灾难性的命令永远不跑）照样装，
+// 由 file-guard.cjs 自己按档位决定装哪一半。
+// 服务端进程（这个进程）不受限制。Node 在这个进程里忽略 NODE_OPTIONS（见上），所以改它只影响之后起的子进程，正好是我们要的；子进程尊重它。
 {
   const fileScope = env.ZCODE_P26_FILE_SCOPE || 'downloads'
-  if (fileScope !== 'storage') {
-    const guard = require('node:path').join(env.ZCODE_ENGINE_DIR || __dirname, 'file-guard.cjs')
-    if (fs.existsSync(guard)) {
-      env.NODE_OPTIONS = `${env.NODE_OPTIONS || ''} --require=${JSON.stringify(guard)}`.trim()
-      note(`file access guard will be installed in every agent process (scope ${fileScope})`)
-    } else {
-      note('file-guard.cjs is missing: agent processes are NOT restricted to the workspace')
-    }
+  const guard = require('node:path').join(env.ZCODE_ENGINE_DIR || __dirname, 'file-guard.cjs')
+  if (fs.existsSync(guard)) {
+    env.NODE_OPTIONS = `${env.NODE_OPTIONS || ''} --require=${JSON.stringify(guard)}`.trim()
+    note(`file access guard will be installed in every agent process (scope ${fileScope}; the command floor is always on)`)
+  } else {
+    note('file-guard.cjs is missing: agent processes are NOT restricted to the workspace, and the command floor is OFF')
   }
 }
