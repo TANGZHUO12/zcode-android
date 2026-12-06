@@ -21,7 +21,7 @@ android {
         versionCode = (findProperty("zcode.versionCode") as String?)?.toIntOrNull() ?: 1
         // 显示给用户的版本号（1.0 → 1.1，2026-12-05；docs/01 第 48、57 条）：设置 → 常规的最底下显示的就是它，别在别处再写一份。
         // 设置 → 常规的最底下显示的就是它（GeneralSection.kt 从这里读，别在别处再写一份）。
-        versionName = "1.5.1"
+        versionName = "1.5.2"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -95,14 +95,17 @@ kotlin { jvmToolchain(21) }
 // 内置 Python（用户 2026-12-06 要求）：模型在手机上真跑脚本，不只是格式化。
 // 用的是 Chaquopy（MIT）：CPython 3.12 + 标准库打进 APK，跑在独立的 :python 进程里（卡死能杀、崩溃不连累界面）。
 // 构建机要装同大版本的 Python 3.12——source tools/env.sh 之后 ZCODE_BUILD_PYTHON 指着 ZCode 自带的那个（3.12.16），
-// 不往电脑上另装东西。不带原生扩展的包都能装；pip 只收纯 Python 的 wheel（手机上没有编译器）。
+// 不往电脑上另装东西。纯 Python 的 wheel 都能装；带原生扩展的只能用 Chaquopy 自己的仓库里给安卓编译好的
+// （Pillow、numpy 这些），版本要钉死——手机上没有编译器，装不了别的。
 chaquopy {
     defaultConfig {
         version = "3.12"
         buildPython(System.getenv("ZCODE_BUILD_PYTHON") ?: "python3.12")
         pip {
-            // 国内 PyPI 镜像（选项写在这里，和 install 分开）。
-            options("-i", "https://mirrors.aliyun.com/pypi/simple/")
+            // 国内 PyPI 镜像加成「额外的源」，不能写成 -i：Chaquopy 的 pip 封装只要看到用户传了 -i / --index-url，
+            // 就不再加它自己的包仓库（https://chaquo.com/pypi-13.1）——给安卓编译好的 Pillow 这类带原生扩展的包在那个仓库里。
+            // 之前以为「Pillow 装不了」就是这么造成的（2026-12-07 查明）。
+            options("--extra-index-url", "https://mirrors.aliyun.com/pypi/simple/")
             install("requests==2.34.2")
             install("tzdata")
             // PyYAML 在 PyPI 上没有纯 Python 的 wheel：用 tools/build-pyyaml-wheel.py 从源码包做的那一个。
@@ -116,6 +119,10 @@ chaquopy {
             install("pyflakes==4.1.0")
             install("pycodestyle==2.15.0")
             install("mccabe==0.7.0")
+            // Pillow：处理图片（建图、缩放、旋转、裁剪、按质量存 JPEG / PNG）。带原生扩展，来自 Chaquopy 自己的仓库。
+            // 11.0.0 在 Q25 真机上验过（这个编译没带 WebP）。还要两处配合才加载得了，见 PythonHost.kt 的 config() 和
+            // zcode_runner 的 boot()。
+            install("Pillow==11.0.0")
         }
     }
     // 手工做的 wheel 放在 app/wheels/ 里（相对项目目录，install 里写相对路径）。

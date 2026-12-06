@@ -1,6 +1,7 @@
-"""Python 的宿主模块（小样版）。Kotlin 那边（PythonHost.kt）启动时调 boot() 一次，之后每条命令调 run()。
+"""Python 的宿主模块。Kotlin 那边（PythonHost.kt）启动时调 boot() 一次，之后每条命令调 run()。
 
-boot(配置)：预加载原生模块 → 拆掉 Chaquopy 的导入机制、把散落的 Java 互调入口换成拒绝桩 → 设资源上限 → 装上护栏。
+boot(配置)：预加载原生模块（标准库的，加上随包带的 pip 包自己带的共享库）→ 拆掉 Chaquopy 的导入机制、把散落的 Java 互调入口
+换成拒绝桩 → 设资源上限 → 装上护栏。
 run(请求)：在一个新线程里跑一段脚本，把标准输出、标准错误收下来，返回结果的 JSON。
 
 护栏只有一层、装上就不能卸（CPython 的审计钩子），而且不认「谁在跑」：装上之后对所有线程一视同仁。
@@ -336,6 +337,24 @@ def boot(config_json):
     report["native"] = {"loaded": loaded, "failed": failed}
     native_done = time.monotonic()
 
+    # 1b. 随包带的 pip 包自己带的共享库（例如 Pillow 的 libjpeg_chaquopy.so）在 site/chaquopy/lib 下。
+    # 安卓的动态库加载器不会去数据目录里找它们，而扩展模块（_imaging.so）是显式依赖它们的：这里先以全局可见的方式
+    # 全部加载一遍，之后扩展模块才链接得上（2026-12-07 在 Q25 真机上踩到：不加这一步 import PIL 就失败）。
+    # 这一步要在封存之前做——现在 ctypes 还没拆、import 拦截还没装。site 在两边护栏里都是只读的，这里的每个库都来自安装包。
+    shared_loaded, shared_failed = [], []
+    shared_dir = os.path.join(site, "chaquopy", "lib")
+    if os.path.isdir(shared_dir):
+        import ctypes  # noqa: E402  这时 import 拦截还没装，ctypes 也还没拆
+        for name in sorted(os.listdir(shared_dir)):
+            if not name.endswith(".so"):
+                continue
+            try:
+                ctypes.CDLL(os.path.join(shared_dir, name), mode=ctypes.RTLD_GLOBAL)
+                shared_loaded.append(name)
+            except OSError as error:
+                shared_failed.append(f"{name}: {error}")
+    report["native_shared"] = {"loaded": shared_loaded, "failed": shared_failed}
+
     # 2. 路径和加载器：虚拟路径换成真实目录，Chaquopy 的加载器换成 Python 自带的。
     native_stdlib = os.path.realpath(config["nativeDirs"][0])
     roots = [(virtual + "/requirements", site), (virtual + "/app", appdir), (virtual + "/stdlib-arm64-v8a", native_stdlib)]
@@ -482,7 +501,9 @@ def boot(config_json):
     # 7. 护栏。规则交给钩子的闭包，这里不再留可变的副本。
     # 规则里的路径也要先解析（同上：/data/user/0 → /data/data），不然护栏判的是解析后的路径，永远对不上。
     rules = tuple(sorted(((os.path.realpath(rule["path"]).rstrip("/"), rule["mode"]) for rule in config["rules"]), key=lambda item: -len(item[0])))
-    sys.addaudithook(_make_hook(rules, frozenset(BLOCKED_MODULES), tuple(config["nativeDirs"]), frozenset(NATIVE_BLOCKED)))
+    # 允许加载原生模块的目录也先解析成真实路径（/data/user/0 → /data/data）：Kotlin 传进来的是前一种写法，审计钩子里
+    # 模块来源是后一种，不对齐的话 pip 包里的扩展模块会被误拦（规则表那一处早就这么做了，这一处原来漏了，2026-12-07 补）。
+    sys.addaudithook(_make_hook(rules, frozenset(BLOCKED_MODULES), tuple(os.path.realpath(p) for p in config["nativeDirs"]), frozenset(NATIVE_BLOCKED)))
     SEALED = True
     report["bootMs"] = int((time.monotonic() - began) * 1000)
     report["nativeMs"] = int((native_done - began) * 1000)

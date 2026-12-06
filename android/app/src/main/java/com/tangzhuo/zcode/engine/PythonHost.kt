@@ -160,7 +160,11 @@ object PythonHost {
             .put("chaquopyDir", chaquopy)
             .put("siteDir", File(context.filesDir, "chaquopy-ext/site").path)
             .put("appDir", File(context.filesDir, "chaquopy-ext/app").path)
-            .put("nativeDirs", JSONArray(listOf(File(context.filesDir, "chaquopy-ext/stdlib-native").path, "$chaquopy/bootstrap-native/arm64-v8a")))
+            // 允许加载原生模块的目录（zcode_runner 的审计钩子按它判）：标准库的、Chaquopy 引导的，再加上 pip 包所在的 site——
+            // 随包带的 Pillow 这类带原生扩展的包，扩展模块（_imaging.so）就在 site 里，不列进来 import PIL 会被拦（2026-12-07 真机上踩到）。
+            // site 在两边护栏里都是只读：Python 这边是上面 rules 里的 chaquopy-ext 那一条，Node 那边是 file-guard.cjs 的受保护目录，
+            // 所以模型往里写不了、换不了这些模块。这个目录只由下面的 extract() 解包时写。
+            .put("nativeDirs", JSONArray(listOf(File(context.filesDir, "chaquopy-ext/stdlib-native").path, "$chaquopy/bootstrap-native/arm64-v8a", File(context.filesDir, "chaquopy-ext/site").path)))
             .put("rules", JSONArray(rules))
             .toString()
     }
