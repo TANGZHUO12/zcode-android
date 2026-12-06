@@ -127,6 +127,9 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 服务端设置的读写。设置页各页都用它；账号相关的几项（服务商区域、连接方式）也在这一份里。 */
     val settings = SettingsStore(viewModelScope)
 
+    /** 检查更新（设置 → 通用最底下）：读 COS 上的清单、下载、交给系统安装器。和引擎无关，纯界面这一侧的事。 */
+    val updates = com.tangzhuo.zcode.data.UpdateStore(application)
+
     /** 账号：登录态和登录流程。登录地址用系统浏览器打开；账号变了之后重读模型目录。 */
     val account = AccountStore(
         viewModelScope,

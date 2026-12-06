@@ -24,6 +24,19 @@ object Texts {
     const val PROJECT_PICK_PROMPT = "选择项目"
     // 设置 → 常规最底下的版本号（用户 2026-12-04 要求加的；Mac 版这一页没有）。
     const val APP_VERSION = "版本 {version}"
+    // 版本号旁边的检查更新（用户 2026-12-06 要求加的）：清单在腾讯云 COS 上，下载后交给系统安装器。
+    const val UPDATE_CHECK = "检查更新"
+    const val UPDATE_DESCRIPTION = "有新版本时可以在这里下载并安装"
+    const val UPDATE_CHECKING = "正在检查…"
+    const val UPDATE_UP_TO_DATE = "已是最新版本"
+    const val UPDATE_AVAILABLE = "发现新版本 {version}"
+    const val UPDATE_DOWNLOAD = "下载更新"
+    const val UPDATE_DOWNLOADING = "正在下载更新…"
+    const val UPDATE_DOWNLOADED = "下载完成。点「安装更新」后系统会弹确认框，点「安装」才会更新"
+    const val UPDATE_INSTALL = "安装更新"
+    const val UPDATE_FAILED = "检查更新失败"
+    const val UPDATE_OPEN_PERMISSION = "去打开"
+    const val UPDATE_NEED_PERMISSION = "要安装更新，需要先在「设置 → 权限 → 开发」里打开「安装自己编出来的 App」。"
     // 工作流详情里的脚本（安卓版自己的：Mac 版是一个限高的只读代码块，这里长的先只显示前面几十行）。
     const val SHOW_ALL_LINES = "展开全部"
     const val SHOW_FEWER_LINES = "只显示前面几行"

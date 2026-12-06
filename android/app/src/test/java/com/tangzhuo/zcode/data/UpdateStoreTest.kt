@@ -1,0 +1,104 @@
+package com.tangzhuo.zcode.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * 检查更新的纯逻辑（`UpdateStore`）：清单怎么解析、什么样的清单算「有新版本」、下载文件的文件名怎么清理。
+ * 读网络和下载不测（那要真联网）；版本比较用的是清单里的 versionCode 和手机上这个包的 versionCode。
+ */
+class UpdateStoreTest {
+    private fun manifest(
+        versionCode: Long = 2026120701,
+        versionName: String = "1.5.2",
+        apkUrl: String = "https://example.com/apps/tuya-zcode/tuya-zcode-1.5.2.apk.bin",
+        sha256: String = "abc123",
+        sizeBytes: Long = 123456789,
+        changelog: String = "1. 修好了某个问题\n2. 加了检查更新",
+    ) = """
+        {
+          "channel": "tuya-zcode",
+          "versionCode": $versionCode,
+          "versionName": "$versionName",
+          "apkUrl": "$apkUrl",
+          "sha256": "$sha256",
+          "sizeBytes": $sizeBytes,
+          "changelog": "$changelog",
+          "publishedAt": "2026-12-06T21:30:00+08:00"
+        }
+    """.trimIndent()
+
+    @Test
+    fun `a full manifest is parsed`() {
+        val info = UpdateStore.parseManifest(manifest())
+        assertEquals(UpdateStore.Info(
+            versionCode = 2026120701,
+            versionName = "1.5.2",
+            apkUrl = "https://example.com/apps/tuya-zcode/tuya-zcode-1.5.2.apk.bin",
+            sha256 = "abc123",
+            sizeBytes = 123456789,
+            changelog = "1. 修好了某个问题\n2. 加了检查更新",
+        ), info)
+    }
+
+    @Test
+    fun `a bigger versionCode means there is an update`() {
+        val info = UpdateStore.parseManifest(manifest(versionCode = 2026120701))!!
+        assertTrue(info.versionCode > 2026120617)
+        val same = UpdateStore.parseManifest(manifest(versionCode = 2026120617))!!
+        assertFalse(same.versionCode > 2026120617)
+        val older = UpdateStore.parseManifest(manifest(versionCode = 2026120601))!!
+        assertFalse(older.versionCode > 2026120617)
+    }
+
+    @Test
+    fun `a manifest without a version or a download address is not an update`() {
+        assertNull(UpdateStore.parseManifest("""{"versionName": "1.5.2", "apkUrl": "https://example.com/a.apk.bin"}"""))
+        assertNull(UpdateStore.parseManifest("""{"versionCode": 2026120701, "versionName": "1.5.2"}"""))
+        assertNull(UpdateStore.parseManifest("""{"versionCode": 2026120701, "apkUrl": "  "}"""))
+    }
+
+    @Test
+    fun `something that is not a manifest object is an error`() {
+        for (text in listOf("", "不是 JSON", "[]", "\"文字\"")) {
+            try {
+                UpdateStore.parseManifest(text)
+                fail("「$text」应该被当成坏清单")
+            } catch (expected: UpdateError) {
+                assertTrue(expected.message!!.contains("清单"))
+            }
+        }
+    }
+
+    @Test
+    fun `missing optional fields fall back to sensible values`() {
+        val info = UpdateStore.parseManifest("""{"versionCode": 2026120701, "apkUrl": "https://example.com/a.apk.bin"}""")!!
+        assertEquals("新版本", info.versionName)
+        assertEquals(0L, info.sizeBytes)
+        assertEquals("", info.sha256)
+        assertEquals("", info.changelog)
+    }
+
+    @Test
+    fun `the downloaded file name keeps only safe characters`() {
+        assertEquals("1.5.2", UpdateStore.safeName("1.5.2"))
+        assertEquals("tuya-zcode-1.5.2", UpdateStore.safeName("tuya-zcode-1.5.2"))
+        // 发布时填的版本名可能带斜杠、空格、中文：文件名里不能出现（会变成另一个目录）。
+        assertEquals("1.5.2-rc-1", UpdateStore.safeName("1.5.2 rc/1"))
+        assertEquals("update", UpdateStore.safeName("///"))
+        assertEquals("update", UpdateStore.safeName(""))
+        assertFalse(UpdateStore.safeName("../evil").contains('/'))
+    }
+
+    @Test
+    fun `the manifest address is the tuya-zcode folder in the update bucket`() {
+        assertEquals(
+            "https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode/version.json",
+            UpdateStore.MANIFEST_URL,
+        )
+    }
+}

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,11 +19,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.data.Notice
+import com.tangzhuo.zcode.data.UpdateStore
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
@@ -72,16 +73,85 @@ fun GeneralSection(model: AppModel) {
                 model = model,
             )
         }
-        // 最底下是版本号（用户 2026-12-04 要求加的；Mac 版这一页没有这一项）。
-        Text(
-            Texts.APP_VERSION.replace("{version}", appVersionName(context)),
-            style = ZCodeType.uiSm,
-            color = ZCodeTheme.colors.foregroundSubtlest,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        // 版本号和检查更新（原来是单独一行居中的版本号；用户 2026-12-06 要求在这里能检查更新、下载、安装）。
+        UpdateCard(model)
+    }
+}
+
+/**
+ * 版本 + 检查更新：读 COS 上的清单、比内部版本号；有新版本就在这一张卡片里下载、安装（[UpdateStore]）。
+ * 按钮只有一个是主操作，随状态换：检查更新 → 下载更新 → 安装更新；失败时按失败的那一步重试。
+ */
+@Composable
+private fun UpdateCard(model: AppModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by model.updates.state.collectAsStateWithLifecycle()
+    val info = state.info
+    val permission = remember { installAppsIntent(context) }
+    SettingsCard {
+        SettingsRow(
+            title = Texts.APP_VERSION.replace("{version}", appVersionName(context)),
+            description = when (state.phase) {
+                UpdateStore.Phase.Idle -> Texts.UPDATE_DESCRIPTION
+                UpdateStore.Phase.Checking -> Texts.UPDATE_CHECKING
+                UpdateStore.Phase.UpToDate -> Texts.UPDATE_UP_TO_DATE
+                UpdateStore.Phase.Available -> Texts.UPDATE_AVAILABLE.replace("{version}", info?.versionName.orEmpty())
+                UpdateStore.Phase.Downloading -> Texts.UPDATE_DOWNLOADING
+                UpdateStore.Phase.Downloaded -> Texts.UPDATE_DOWNLOADED
+                UpdateStore.Phase.Failed -> state.error ?: Texts.UPDATE_FAILED
+            },
+            detail = {
+                when {
+                    state.phase == UpdateStore.Phase.Downloading -> Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                        val progress = state.progress
+                        if (progress >= 0) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        if (state.totalBytes > 0) {
+                            Text(
+                                "${mb(state.downloadedBytes)} / ${mb(state.totalBytes)} MB",
+                                style = ZCodeType.uiXs,
+                                color = ZCodeTheme.colors.foregroundSubtle,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                    state.phase == UpdateStore.Phase.Available && info != null && info.changelog.isNotBlank() -> Text(
+                        info.changelog.trim(),
+                        style = ZCodeType.uiSm,
+                        color = ZCodeTheme.colors.foregroundSubtle,
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    )
+                    state.phase == UpdateStore.Phase.Failed && state.needsInstallPermission -> Text(
+                        Texts.UPDATE_NEED_PERMISSION,
+                        style = ZCodeType.uiSm,
+                        color = ZCodeTheme.colors.warning,
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    )
+                }
+            },
+            control = {
+                when {
+                    state.phase == UpdateStore.Phase.Downloaded || (state.phase == UpdateStore.Phase.Failed && state.file != null) ->
+                        ZButton(Texts.UPDATE_INSTALL, onClick = { model.updates.install() }, primary = true)
+                    state.phase == UpdateStore.Phase.Available ||
+                        (state.phase == UpdateStore.Phase.Failed && info != null && !state.needsInstallPermission) ->
+                        ZButton(Texts.UPDATE_DOWNLOAD, onClick = { scope.launch { model.updates.download() } }, primary = true)
+                    state.phase == UpdateStore.Phase.Failed && state.needsInstallPermission ->
+                        ZButton(Texts.UPDATE_OPEN_PERMISSION, onClick = { runCatching { context.startActivity(permission) } })
+                    state.phase == UpdateStore.Phase.Checking ->
+                        ZButton(Texts.UPDATE_CHECK, onClick = {}, enabled = false, loading = true)
+                    state.phase == UpdateStore.Phase.Downloading ->
+                        ZButton(Texts.UPDATE_DOWNLOAD, onClick = {}, enabled = false, loading = true)
+                    else -> ZButton(Texts.UPDATE_CHECK, onClick = { scope.launch { model.updates.check() } })
+                }
+            },
         )
     }
 }
+
+/** 下载进度里的兆数：一位小数。 */
+private fun mb(bytes: Long): String = "%.1f".format(bytes / 1048576.0)
 
 /** 装在手机上的这一版的版本名（来自构建配置里的 versionName）。 */
 @Suppress("DEPRECATION")
