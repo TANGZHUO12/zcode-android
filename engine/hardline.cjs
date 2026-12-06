@@ -488,16 +488,16 @@ function checkSimple(argv, redirects, ctx, dirs, segment, depth) {
     if (a.slice(1).some(w => w.startsWith('/dev/'))) return verdict('mkfs-block-device', `${cmd} 格式化块设备`, segment)
     return undefined
   }
-  if (DISK_TOOLS.has(cmd)) return verdict('disk-tool', `${cmd} 会改写磁盘分区或闪存`, segment)
-  if (POWER_COMMANDS.has(cmd)) return verdict('power', `${cmd} 会关机或重启手机`, segment)
-  if (cmd === 'svc' && a[1] === 'power' && /^(reboot|shutdown)$/.test(a[2] ?? '')) return verdict('power', `svc power ${a[2]} 会重启或关机`, segment)
-  if (cmd === 'setprop' && /^sys\.powerctl$|^ctl\.(start|restart)$/.test(a[1] ?? '') && (a[1] === 'sys.powerctl' || /reboot|shutdown/.test(a[2] ?? ''))) return verdict('power', `setprop ${a[1]} 会重启或关机`, segment)
-  if (cmd === 'cmd' && a[1] === 'power' && /^(reboot|shutdown|reboot-safe-mode)$/.test(a[2] ?? '')) return verdict('power', `cmd power ${a[2]} 会重启或关机`, segment)
+  if (DISK_TOOLS.has(cmd)) return verdict('disk-tool', `用 ${cmd} 改写磁盘分区或闪存`, segment)
+  if (POWER_COMMANDS.has(cmd)) return verdict('power', `用 ${cmd} 关机或重启手机`, segment)
+  if (cmd === 'svc' && a[1] === 'power' && /^(reboot|shutdown)$/.test(a[2] ?? '')) return verdict('power', `用 svc power ${a[2]} 重启或关机`, segment)
+  if (cmd === 'setprop' && /^sys\.powerctl$|^ctl\.(start|restart)$/.test(a[1] ?? '') && (a[1] === 'sys.powerctl' || /reboot|shutdown/.test(a[2] ?? ''))) return verdict('power', `用 setprop ${a[1]} 重启或关机`, segment)
+  if (cmd === 'cmd' && a[1] === 'power' && /^(reboot|shutdown|reboot-safe-mode)$/.test(a[2] ?? '')) return verdict('power', `用 cmd power ${a[2]} 重启或关机`, segment)
   if (cmd === 'am' && a.some(w => /(android\.intent\.action\.(REBOOT|ACTION_REQUEST_SHUTDOWN|REQUEST_SHUTDOWN|MASTER_CLEAR|FACTORY_RESET))|com\.android\.internal\.intent\.action\.REQUEST_SHUTDOWN/.test(w))) {
     return verdict(a.some(w => /MASTER_CLEAR|FACTORY_RESET/.test(w)) ? 'wipe' : 'power', '发出重启 / 关机 / 恢复出厂的指令', segment)
   }
-  if (cmd === 'wipe') return verdict('wipe', 'wipe 会抹掉手机数据', segment)
-  if (cmd === 'recovery' && a.some(w => /wipe/.test(w))) return verdict('wipe', 'recovery wipe 会抹掉手机数据', segment)
+  if (cmd === 'wipe') return verdict('wipe', '用 wipe 抹掉手机数据', segment)
+  if (cmd === 'recovery' && a.some(w => /wipe/.test(w))) return verdict('wipe', '用 recovery wipe 抹掉手机数据', segment)
   if ((cmd === 'settings' && a[1] === 'delete') || (cmd === 'cmd' && a[1] === 'settings' && a[2] === 'delete')) return verdict('settings-delete', '删除系统设置项', segment)
   if (cmd === 'content' && a[1] === 'delete' && a.some(w => /content:\/\/settings/.test(w))) return verdict('settings-delete', '通过 settings provider 删除系统设置项', segment)
   const pmArgs = cmd === 'pm' ? a.slice(1) : cmd === 'cmd' && a[1] === 'package' ? a.slice(2) : undefined
