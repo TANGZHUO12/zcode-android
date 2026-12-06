@@ -38,6 +38,7 @@ import { chmod, cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:f
 import assert from "node:assert";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { verifyPnpmVendor } from "../tools/fetch-pnpm.mjs";
 
 const engineDir = resolve(import.meta.dirname);
 const projectRoot = resolve(engineDir, "..");
@@ -210,7 +211,14 @@ async function main() {
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
+  await cp(join(engineDir, "bashrc.mjs"), join(stageDir, "bashrc.mjs"));
+  await cp(join(engineDir, "npm-tools.mjs"), join(stageDir, "npm-tools.mjs"));
   await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });
+  // npm 包管理：pnpm 本体（engine/vendor/pnpm，tools/fetch-pnpm.mjs 生成，先核对清单）、薄封装和原生包闸门（engine/npm）。
+  const pnpmProblem = await verifyPnpmVendor();
+  if (pnpmProblem) throw new Error(pnpmProblem);
+  await cp(join(engineDir, "vendor"), join(stageDir, "vendor"), { recursive: true });
+  await cp(join(engineDir, "npm"), join(stageDir, "npm"), { recursive: true });
   // 文档读取服务：server + 各格式解析 + 随包带的 pdfjs 最小集（vendor/pdfjs，约 4 MB）。
   await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
   // 内置技能（android-build、android-cli、zcode-browser、涂鸦zcode使用引导）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。

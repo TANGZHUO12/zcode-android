@@ -1,0 +1,23 @@
+engine/npm/pnpmfile.cjs（原生包闸门）、native-rules.json（规则表）、scan.mjs（安装后的二进制扫描）
+改编自 DSH-Android：
+
+  https://github.com/jackwener/DSH-Android
+  js/packages/plugin-extensions/pnpmfile.cjs、native-rules.json、scan.js
+
+Copyright the DSH-Android authors.
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+改动：去掉了 DSH 专有的部分（和引擎共享依赖的 peer 处理、安装记录清单、上报日志）；
+拒绝时抛出的记号从 DSHA_NATIVE 改成 ZCODE_NATIVE；规则表里把 sharp 列为原生包。
+
+pnpm 本体（engine/vendor/pnpm/）的许可见该目录里的 LICENSE（MIT）。

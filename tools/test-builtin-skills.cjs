@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// 验证内置技能（engine/builtin-skills.mjs 和 engine/skills/ 下的四份 SKILL.md）。
+// 验证内置技能（engine/builtin-skills.mjs 和 engine/skills/ 下的每一份 SKILL.md，名单见下面的 EXPECTED）。
 //
 //   node tools/test-builtin-skills.cjs
 //
 // 守住这些事：
-//   1. 四份技能都在，文件头的 name 和目录名一致，description 不为空——ZCode 靠这两个字段把技能列给模型。
+//   1. 每一份技能都在，文件头的 name 和目录名一致，description 不为空——ZCode 靠这两个字段把技能列给模型。
 //   2. 装到用户的技能目录之后和项目里的文件一字不差；已经一样时不重写；被改过或删掉会在下次启动时还原。
 //   3. names 参数只装指定的那几份（browser-bridge.mjs 和 build-tools.mjs 各自只管自己那一份）。
 //   4. 技能正文里不许再出现已经过时的说法（这些是 1.3.6、1.3.7 修掉的毛病，写回去就是在教模型绕不存在的坑）。
@@ -17,7 +17,7 @@ const path = require('node:path')
 const engineDir = path.resolve(__dirname, '..', 'engine')
 const { builtinSkills, installBuiltinSkills } = require(path.join(engineDir, 'builtin-skills.mjs'))
 
-const EXPECTED = ['android-build', 'android-cli', 'documents', 'zcode-browser', '涂鸦zcode使用引导']
+const EXPECTED = ['android-build', 'android-cli', 'documents', 'npm-packages', 'zcode-browser', '涂鸦zcode使用引导']
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-p26-skills-')))
 let passed = 0
 const test = (name, body) => { body(); passed++ }
@@ -26,7 +26,7 @@ try {
   const skills = builtinSkills(engineDir)
   const byName = Object.fromEntries(skills.map(skill => [skill.name, skill]))
 
-  test('四份内置技能都在，文件头规范', () => {
+  test('每一份内置技能都在，文件头规范', () => {
     assert.deepEqual(skills.map(skill => skill.name).sort((a, b) => a.localeCompare(b, 'en')), [...EXPECTED].sort((a, b) => a.localeCompare(b, 'en')))
     for (const skill of skills) {
       assert.match(skill.content, new RegExp('^---\\nname: ' + escape(skill.name) + '\\ndescription: \\S'), `${skill.name}：文件头要有和目录名一致的 name，以及 description`)
@@ -49,7 +49,7 @@ try {
     // 使用引导里有一张「以前的说法 → 现在」的对照表：旧说法只能出现在那一张表里，不能当成规矩写在别处。
     const guide = byName['涂鸦zcode使用引导'].content
     const start = guide.indexOf('## 这些「老毛病」已经修好了')
-    const end = guide.indexOf('## 三个专门的技能')
+    const end = guide.indexOf('## 专门的技能')
     assert.ok(start !== -1 && end > start, '使用引导里要有那张对照表')
     const elsewhere = guide.slice(0, start) + guide.slice(end)
     for (const text of stale) assert.ok(!elsewhere.includes(text), `使用引导把「${text}」写成了规矩`)

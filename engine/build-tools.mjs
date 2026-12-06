@@ -11,6 +11,7 @@
 // jar 由 BuildToolsInstaller 解压到 files/build-tools/<版本>，aapt2 直接在安装包的库目录里。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { withMarkedBlock } from "./bashrc.mjs";
 import { certificateFingerprint, ensureSigningKey } from "./build-tools/signing-key.mjs";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
 
@@ -44,14 +45,13 @@ zc() { zcode_build_cli zc "$@"; }
 
 const BASHRC_MARKER = "# zcode-android-build-tools";
 
-/** ~/.bashrc 里带标记的那一段：只引用上面那个文件。文件里别的内容原样保留。 */
+/** ~/.bashrc 里带标记的那一段：只引用上面那个文件。文件里别的内容原样保留（做法见 bashrc.mjs）。 */
 function withBashrcBlock(existing) {
-  const block = [
+  return withMarkedBlock(
+    existing,
     BASHRC_MARKER + " （由涂鸦zcode 生成：让模型能直接用 aapt2 / javac / d8 / apksigner / zc 在手机上编安卓 App；删掉这一段就没有这些命令）",
-    'if [ -f "$HOME/.zcode/build-tools.sh" ]; then . "$HOME/.zcode/build-tools.sh"; fi',
-  ].join("\n");
-  const kept = existing.includes(BASHRC_MARKER) ? existing.slice(0, existing.indexOf(BASHRC_MARKER)).trimEnd() : existing.trimEnd();
-  return (kept ? `${kept}\n\n` : "") + block + "\n";
+    ['if [ -f "$HOME/.zcode/build-tools.sh" ]; then . "$HOME/.zcode/build-tools.sh"; fi'],
+  );
 }
 
 /** 写（或更新）函数文件和 ~/.bashrc 里的那一段。 */

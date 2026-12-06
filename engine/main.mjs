@@ -166,6 +166,14 @@ async function main() {
   } catch (error) {
     log("build tools preparation failed:", error && error.stack ? error.stack : error);
   }
+  // npm 包管理（pnpm）：模型命令里的 shell 函数（见 npm-tools.mjs）。同样要在服务端启动之前做——
+  // 智能体第一次执行命令时生成的那份快照里就得有这个函数。
+  try {
+    const { prepareNpmTools } = await import("./npm-tools.mjs");
+    prepareNpmTools({ home, log });
+  } catch (error) {
+    log("npm tools preparation failed:", error && error.stack ? error.stack : error);
+  }
 
   // 文档读取（docx/xlsx/pptx/pdf/rtf/odt/epub，以及 GBK 文本）：登记成一个 MCP 服务，只暴露一个工具。
   // 要在服务端启动之前登记，智能体起来时才看得到。

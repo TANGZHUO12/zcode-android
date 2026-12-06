@@ -46,11 +46,13 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 | 临时文件放 `/tmp` | 用 `$TMPDIR` |
 | 不要用 busybox | **这条还成立**：现在没有 busybox |
 
-## 三个专门的技能
+## 专门的技能（按需要看）
 
 - 这台手机的命令行环境，细到有哪些命令、哪些参数不支持 → `android-cli`
 - 在手机上编安卓 App（`zc init` / `zc build` / `zc install`）→ `android-build`
 - 用内置浏览器打开网页、读内容、点击、输入 → `zcode-browser`
+- 读 docx / xlsx / pptx / pdf 这些文档 → `documents`
+- 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，原生包不行）→ `npm-packages`
 
 ## 出问题时怎么判断
 
