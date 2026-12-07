@@ -29,7 +29,7 @@ import { dirname, join } from "node:path";
 const HOST = "127.0.0.1";
 const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 /** 比较慢的工具等多久：整页转 PDF 要先把整页滚一遍截下来。要比 browser-mcp.mjs 那边的超时短一点。 */
-const COMMAND_TIMEOUT_MS = { browser_pdf: 85_000, browser_screenshot: 60_000 };
+const COMMAND_TIMEOUT_MS = { browser_pdf: 85_000, browser_screenshot: 60_000, browser_wait: 70_000 };
 export const MCP_SERVER_NAME = "zcode_browser";
 export const BROWSER_TOOLS = [
   "browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_state",
@@ -37,6 +37,8 @@ export const BROWSER_TOOLS = [
   "browser_pdf",
   // 竖屏版（1.5.3）：给模型的截图。面板显示着就取现在的画面，没显示（App 在后台、面板关着）走离屏渲染。
   "browser_screenshot",
+  // 1.5.8：后退前进刷新、等页面里的元素、标签页（用户 2026-12-08 提的「总是重复加载、会被占用」）。
+  "browser_navigate", "browser_wait", "browser_tabs",
 ];
 /** ZCode 调这个 MCP 服务器的工具时最多等多久：要大于上面最慢的那个，否则 ZCode 那边先放弃，白等一场。 */
 export const MCP_SERVER_TIMEOUT_MS = 90_000;
@@ -195,7 +197,8 @@ export function startBrowserBridge({ home, nodeBin, engineDir, enabled, log }) {
               send(socket, { kind: "result", id: message.id, ok: false, error: { code: "timeout", message: `${message.tool} did not finish within ${timeoutMs / 1000} s`, sideEffect: "uncertain" } });
             }, timeoutMs),
           });
-          send(ui, { kind: "cmd", id: message.id, tool: message.tool, args: message.args ?? {} });
+          // clientId：是哪个模型进程发来的（browser-mcp.mjs 启动时生成）。界面靠它分清「谁的标签」，不带到界面就分不开。
+          send(ui, { kind: "cmd", id: message.id, tool: message.tool, args: message.args ?? {}, ...(typeof message.clientId === "string" && message.clientId ? { clientId: message.clientId } : {}) });
           return;
         }
         if (role === "ui" && message.kind === "result" && typeof message.id === "string") {

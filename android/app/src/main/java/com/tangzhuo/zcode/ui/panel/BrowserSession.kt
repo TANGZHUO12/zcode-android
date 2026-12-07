@@ -1,8 +1,10 @@
 package com.tangzhuo.zcode.ui.panel
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.tangzhuo.zcode.data.jsonObj
@@ -12,25 +14,54 @@ import com.tangzhuo.zcode.engine.BrowserBridgeClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+/** 浏览器里的一个标签页：一个 WebView，加上它是谁的。 */
+class BrowserTab internal constructor(
+    val id: String,
+    /** 用户的（界面上的「+」建的），还是模型的（哪个模型进程建的）。 */
+    val owner: Owner,
+    /** 建它的模型进程（每个 MCP 进程启动时生成一个，随每条命令带来）；用户的标签是 null。 */
+    val clientId: String?,
+    internal val controller: BrowserController,
+) {
+    enum class Owner { User, Model }
+
+    /** 最后一次被看到或者被动过的时间：关掉当前标签之后显示最近用过的那个。 */
+    internal var lastActiveAt: Long = SystemClock.uptimeMillis()
+
+    internal fun touch() {
+        lastActiveAt = SystemClock.uptimeMillis()
+    }
+}
+
 /**
- * 内置浏览器的常驻部分：和引擎里那条桥的连接、WebView、模型发来的命令的分发。由 AppModel 持有，
- * 面板（[BrowserPane]）只负责把这里的 WebView 显示出来。
+ * 内置浏览器的常驻部分：和引擎里那条桥的连接、标签页、模型发来的命令的分发。由 AppModel 持有，
+ * 面板（[BrowserPane]）只负责把当前标签的 WebView 显示出来。面板关着的时候它照样在，模型还能接着操作。
  *
- * 面板关着的时候它照样在：模型还能接着操作已经打开的页面。只有「打开新页面」而面板没开时才自动把面板展开
- * （照上游 `packages/ui/src/hooks/useAppPanels.ts` 的 `revealSidePaneForCurrentOwner`：桌面版在打开网址时展开右侧面板，
- * 点击、输入这些不展开），用户可以再关上。说明见 `docs/02` 的「内置浏览器」。
+ * 标签页是「两槽 + 所有权」（用户 2026-12-08 提的，照桌面版的经验精简）：
+ *  - 手机上一共最多开 [MAX_TABS] 个，再多内存吃不住；
+ *  - 用户在界面上建的标签是用户的，模型建的（`browser_tabs new`、`browser_open` 的 `newTab`）是模型的；
+ *    模型**只动得了自己的标签**：关不掉、切不了用户正在看的页面（`browser_tabs` 里越权会回 `not_owned`）；
+ *  - 每个模型进程记着自己的「当前标签」，别的工具（读、点、输、截图）都落在它上面，不用每一步都报标签 ID；
+ *  - 用户正看着自己的页面时，模型 `browser_open` 不把面板抢过去：页面在模型的标签里照常加载。
+ *    面板没开、或者面板上显示的本来就是模型的标签时，才展开面板、切过去（用户可以再关上）——
+ *    照上游 `packages/ui/src/hooks/useAppPanels.ts` 的 `revealSidePaneForCurrentOwner`；
+ *  - 点、输、截图不展开面板；截图面板没显示时走离屏渲染。
+ *
+ * 说明见 `docs/02` 的「内置浏览器」。
  */
 class BrowserSession(
     private val scope: CoroutineScope,
+    /** 建标签页（WebView）用的上下文：模型的标签可能在面板从没打开过的时候就要建。只用它的 applicationContext。 */
+    context: Context,
     private val reveal: () -> Unit,
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
     /** 浏览器能看的本地文件范围（见 [browserLocalAccess]）。 */
@@ -41,7 +72,7 @@ class BrowserSession(
      */
     private val installApk: (suspend (JsonObject) -> JsonObject)? = null,
 ) {
-    /** 别的地方要在浏览器面板里打开的地址；面板看到它就加载，然后清掉。 */
+    /** 别的地方要在浏览器面板里打开的地址；面板看到它就在用户的标签里加载，然后清掉。 */
     var pendingUrl by mutableStateOf<String?>(null)
         private set
 
@@ -55,14 +86,26 @@ class BrowserSession(
         pendingUrl = null
     }
 
+    private val appContext = context.applicationContext
     private val bridge = BrowserBridgeClient(scope)
 
-    /** 现在的 WebView；面板第一次打开时才建，之后面板关了也留着（所以只能在主线程上碰）。 */
-    private val current = MutableStateFlow<BrowserController?>(null)
+    /** 现在开着的标签页（最多 [MAX_TABS] 个）。 */
+    val tabs = mutableStateListOf<BrowserTab>()
 
-    /** WebView 现在有没有被显示在面板里。 */
-    private val shown = MutableStateFlow(false)
+    /** 面板上正显示的标签；还没显示过、或者都关了就是 null。 */
+    var activeTabId by mutableStateOf<String?>(null)
+        private set
 
+    val activeTab: BrowserTab?
+        get() = tabs.firstOrNull { it.id == activeTabId }
+
+    /** 哪些标签的 WebView 此刻真的在窗口里。 */
+    private val shown = mutableStateListOf<String>()
+
+    /** 每个模型进程当前在用哪个标签（进程 ID → 标签 ID）。 */
+    private val modelCurrent = HashMap<String, String>()
+
+    private var nextTabNumber = 1
     private var pumping: Job? = null
 
     /** 引擎就绪了就连桥（桥断了、引擎重启后再调一次会重连），然后开始一条一条地执行模型发来的命令。 */
@@ -71,24 +114,97 @@ class BrowserSession(
         if (pumping == null) pumping = scope.launch(main) { pump() }
     }
 
-    /** 面板一组合就调：没有 WebView 就建一个。 */
+    /** 用户的标签：有就用那个（地址栏、预览面板的「用内置浏览器打开」都落在它上），没有就建一个。 */
     @MainThread
-    fun ensureController(context: Context): BrowserController =
-        current.value ?: BrowserController(context, localAccess, scope) { shown.value = it }.also { current.value = it }
+    fun userTab(): BrowserTab = tabs.firstOrNull { it.owner == BrowserTab.Owner.User } ?: addTab(BrowserTab.Owner.User, null)
+
+    /** 用户按「+」：再建一个标签。开到上限了抛 [BrowserFailure]（[BrowserTools.TOO_MANY_TABS]）。 */
+    @MainThread
+    fun newUserTab(): BrowserTab = addTab(BrowserTab.Owner.User, null)
+
+    @MainThread
+    private fun addTab(owner: BrowserTab.Owner, clientId: String?): BrowserTab {
+        if (tabs.size >= MAX_TABS) throw BrowserFailure(BrowserTools.TOO_MANY_TABS, "at most $MAX_TABS tabs can be open at once: close one first")
+        var controller: BrowserController? = null
+        val created = BrowserController(appContext, localAccess, scope) { isShown -> controller?.let { shownChanged(it, isShown) } }
+        controller = created
+        val tab = BrowserTab("t${nextTabNumber++}", owner, clientId, created)
+        tabs += tab
+        return tab
+    }
+
+    private fun shownChanged(controller: BrowserController, isShown: Boolean) {
+        val tab = tabs.firstOrNull { it.controller === controller } ?: return
+        if (isShown) {
+            shown.remove(tab.id)
+            shown += tab.id
+            tab.touch()
+        } else {
+            shown.remove(tab.id)
+        }
+    }
+
+    /** 用户点标签栏上的某一个。 */
+    @MainThread
+    fun activate(tab: BrowserTab) {
+        if (tab !in tabs) return
+        activeTabId = tab.id
+        tab.touch()
+        if (tab.owner == BrowserTab.Owner.Model) tab.clientId?.let { modelCurrent[it] = tab.id }
+    }
+
+    /** 关一个标签（用户在界面上关，或者模型关自己的）。最后一个不关：界面上得留一页。 */
+    @MainThread
+    fun close(tab: BrowserTab) {
+        if (tabs.size <= 1 || tab !in tabs) return
+        tabs.remove(tab)
+        tab.controller.destroy()
+        modelCurrent.entries.removeAll { it.value == tab.id }
+        if (activeTabId == tab.id) activeTabId = tabs.maxByOrNull { it.lastActiveAt }?.id
+    }
 
     /** 界面没了（Activity 销毁）：WebView 一起放掉，下次打开面板再建。 */
     @MainThread
     fun destroy() {
-        current.value?.destroy()
-        current.value = null
-        shown.value = false
+        tabs.forEach { it.controller.destroy() }
+        tabs.clear()
+        modelCurrent.clear()
+        shown.clear()
+        activeTabId = null
     }
 
-    /** 一条一条地执行命令（同一页面上的操作本来就该排队），结果或原因都经桥回去。 */
+    /** 模型这一路当前该用哪个标签：它自己上一次用的那个；还没有就现建一个自己的（用户的标签它不动）。 */
+    private fun modelTab(clientId: String?): BrowserTab {
+        clientId?.let { id -> modelCurrent[id] }?.let { current -> tabs.firstOrNull { it.id == current } }?.let { return it }
+        return addTab(BrowserTab.Owner.Model, clientId).also { tab -> clientId?.let { modelCurrent[it] = tab.id } }
+    }
+
+    private fun isMine(tab: BrowserTab, clientId: String?): Boolean =
+        tab.owner == BrowserTab.Owner.Model && (clientId == null || tab.clientId == clientId)
+
+    /** 模型能不能看见用户的页面正显示在面板上：能的话就不去抢。 */
+    private fun userIsWatching(): Boolean = activeTab?.owner == BrowserTab.Owner.User && activeTabId?.let { it in shown } == true
+
+    /** 等这个标签的 WebView 被放进窗口，最多等 [timeoutMs]；界面在后台时放不上来，返回 false。 */
+    private suspend fun awaitShown(tab: BrowserTab, timeoutMs: Long): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (tab.id !in shown && SystemClock.uptimeMillis() < deadline) delay(100)
+        return tab.id in shown
+    }
+
+    /**
+     * 一条一条地执行命令（同一页面上的操作本来就该排队），结果或原因都经桥回去。
+     * 每条命令有时限：到点这一条就取消、按超时回，后面的接着来。以前没有上限，页面卡死一次，后面全堵住；
+     * 而且桥那边超时只是让模型别等了，界面这边的操作几秒后还是会真的发生。
+     */
     private suspend fun pump() {
         for (command in bridge.commands) {
             val id = command.str("id") ?: continue
-            val outcome = runCatching { execute(command) }
+            val timeout = timeoutFor(command.str("tool"))
+            val outcome = runCatching {
+                withTimeoutOrNull(timeout) { execute(command) }
+                    ?: throw BrowserFailure(TIMEOUT, "the operation did not finish within ${timeout / 1000} seconds")
+            }
             outcome.fold(
                 onSuccess = { bridge.reply(id, true, it) },
                 onFailure = { failure ->
@@ -107,23 +223,48 @@ class BrowserSession(
             val install = installApk ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "this build cannot install apps")
             return withContext(Dispatchers.IO) { install(args) }
         }
-        // 转 PDF 要先把整页滚一遍截下来：和打开网页一样等面板把 WebView 放上来（WebView 不在窗口里就截不到画面）。
-        // 截图也想先截面板里现在的样子，所以同样把面板展开等一下；等不到（App 在后台）不报错，往下会改走离屏渲染。
-        val controller = if (tool == BrowserTools.OPEN || tool == BrowserTools.PDF || tool == BrowserTools.SCREENSHOT) {
-            // 打开新页面：面板没开就展开，等面板把 WebView 放上来（界面在后台时放不上来，按「够不到」回报）。
-            reveal()
-            withTimeoutOrNull(if (tool == BrowserTools.SCREENSHOT) SHOW_TIMEOUT_FOR_SHOT_MS else SHOW_TIMEOUT_MS) { shown.first { it } }
-            current.value
-        } else {
-            current.value
-        } ?: throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "no page has been opened yet: call browser_open first")
-        return when (tool) {
+        val clientId = command.str("clientId")?.takeIf { it.isNotBlank() }
+        if (tool == BrowserTools.TABS) return tabsCommand(clientId, args)
+
+        val tab = if (tool == BrowserTools.OPEN && args["newTab"] == JsonPrimitive(true)) addTab(BrowserTab.Owner.Model, clientId) else modelTab(clientId)
+        if (tool == BrowserTools.OPEN && clientId != null) modelCurrent[clientId] = tab.id
+
+        when (tool) {
+            BrowserTools.OPEN -> {
+                // 用户正看着自己的页面：不抢。页面在模型的标签里照常加载（WebView 不在窗口里也能加载）。
+                if (!userIsWatching()) {
+                    activate(tab)
+                    reveal()
+                    awaitShown(tab, SHOW_TIMEOUT_MS)
+                }
+            }
+            // 转 PDF 要先把整页滚一遍截下来，WebView 必须在窗口里。它没有离屏这条路：用户在看自己的页面时如实告诉模型，
+            // 让它改用截图（截图在后台也能做），而不是把用户正看的那一页换掉。
+            BrowserTools.PDF -> {
+                if (tab.id !in shown) {
+                    if (userIsWatching()) {
+                        throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "the page is not on screen because the user is looking at another tab: use browser_screenshot (it works in the background) or ask the user to open the browser panel")
+                    }
+                    activate(tab)
+                    reveal()
+                    if (!awaitShown(tab, SHOW_TIMEOUT_MS)) {
+                        throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "the page is not on screen: bring the app to the foreground and open the browser panel")
+                    }
+                }
+            }
+            else -> Unit
+        }
+
+        val controller = tab.controller
+        val result = when (tool) {
             BrowserTools.OPEN -> controller.open(args.str("url").orEmpty())
             BrowserTools.READ -> controller.read(args["maxChars"].asNumber()?.toInt()?.takeIf { it > 0 } ?: 8000)
             BrowserTools.CLICK -> controller.click(args.str("ref"), args.str("selector"))
             BrowserTools.TYPE -> controller.type(args.str("ref"), args.str("selector"), args.str("text").orEmpty(), args["submit"] == JsonPrimitive(true))
             BrowserTools.SCROLL -> controller.scroll(args["deltaY"].asNumber(), args.str("to"))
             BrowserTools.STATE -> controller.state()
+            BrowserTools.NAVIGATE -> controller.go(args.str("action").orEmpty())
+            BrowserTools.WAIT -> controller.wait(args.str("selector"), args.str("text"), args["timeoutMs"].asNumber()?.toLong()?.takeIf { it > 0 } ?: DEFAULT_WAIT_MS)
             BrowserTools.PDF -> controller.pdf(
                 format = args.str("format") ?: "a4",
                 landscape = args["landscape"].isJsonTrue(),
@@ -134,15 +275,76 @@ class BrowserSession(
             BrowserTools.SCREENSHOT -> controller.screenshot(args["width"].asNumber(), args["fullPage"].isJsonTrue())
             else -> throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "unknown tool $tool")
         }
+        // 每个结果都带上标签 ID，模型核对得上自己刚才动的是哪一页。
+        tab.touch()
+        return JsonObject(result + ("tabId" to JsonPrimitive(tab.id)))
     }
 
-    private companion object {
+    /** `browser_tabs`：列出、新建、关闭、切换。模型只能动自己的标签。 */
+    private fun tabsCommand(clientId: String?, args: JsonObject): JsonObject {
+        // 报了标签 ID 就只认那个（找不到就是找不到，不悄悄换成别的）；没报才是「我这个进程当前用的」。
+        fun find(id: String?): BrowserTab? {
+            if (id != null) return tabs.firstOrNull { it.id == id }
+            val current = clientId?.let { modelCurrent[it] } ?: return null
+            return tabs.firstOrNull { it.id == current }
+        }
+        fun describe(tab: BrowserTab) = jsonObj(
+            "tabId" to tab.id,
+            "title" to (tab.controller.title ?: tab.controller.url),
+            "url" to tab.controller.url,
+            "active" to (tab.id == activeTabId),
+            "owner" to tab.owner.name.lowercase(),
+        )
+        fun listing() = jsonObj("tabs" to JsonArray(tabs.map(::describe)), "activeTabId" to activeTabId, "maxTabs" to MAX_TABS)
+        return when (args.str("action") ?: "list") {
+            "list" -> listing()
+            "new" -> {
+                val tab = addTab(BrowserTab.Owner.Model, clientId)
+                clientId?.let { modelCurrent[it] = tab.id }
+                // 面板上显示的本来就是模型的标签（或者还没显示过）：跟着切到新的；用户在看自己的页面时不抢。
+                if (tabs.size == 1 || activeTab?.owner == BrowserTab.Owner.Model) activate(tab)
+                JsonObject(describe(tab) + listing())
+            }
+            "close" -> {
+                val tab = find(args.str("tabId")) ?: throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "there is no tab of yours to close")
+                if (!isMine(tab, clientId)) throw BrowserFailure(BrowserTools.NOT_OWNED, "this tab is not yours: only close tabs you opened")
+                if (tabs.size <= 1) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the last tab cannot be closed")
+                close(tab)
+                listing()
+            }
+            "activate" -> {
+                val tab = find(args.str("tabId")) ?: throw BrowserFailure(BrowserTools.REF_NOT_FOUND, "no tab with this id")
+                if (!isMine(tab, clientId)) throw BrowserFailure(BrowserTools.NOT_OWNED, "this tab is not yours: only activate tabs you opened")
+                clientId?.let { modelCurrent[it] = tab.id }
+                if (activeTab?.owner == BrowserTab.Owner.Model) activate(tab)
+                JsonObject(describe(tab) + listing())
+            }
+            else -> throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "unknown action: list, new, close or activate")
+        }
+    }
+
+    companion object {
+        /** 同时最多开几个标签。手机上一块屏，两三个 WebView 就到内存上限了（桌面版是 32，那边不照搬）。 */
+        const val MAX_TABS = 2
+
         /** 等面板把 WebView 放上来的最长时间。 */
-        const val SHOW_TIMEOUT_MS = 15_000L
-        /** 截图等多久：面板开着就是一转眼的事；等不到多半是 App 在后台，不白等——下面还有离屏渲染这条路。 */
-        const val SHOW_TIMEOUT_FOR_SHOT_MS = 4_000L
+        private const val SHOW_TIMEOUT_MS = 15_000L
+        /** `browser_wait` 不给时限时等多久。 */
+        private const val DEFAULT_WAIT_MS = 10_000L
+        private const val TIMEOUT = "timeout"
+
+        /**
+         * 每条命令在界面这边的上限，比桥那边的超时短一点：到点先由这边取消（那次操作就不会在几秒后真的发生了），
+         * 再把超时回给模型。
+         */
+        internal fun timeoutFor(tool: String?): Long = when (tool) {
+            BrowserTools.SCREENSHOT -> 55_000L
+            BrowserTools.PDF -> 80_000L
+            BrowserTools.WAIT -> 65_000L
+            else -> 25_000L
+        }
 
         /** 引擎那边 `zc install` 发来的命令名（engine/build-tools/cli.mjs）。 */
-        const val INSTALL_TOOL = "install_apk"
+        private const val INSTALL_TOOL = "install_apk"
     }
 }

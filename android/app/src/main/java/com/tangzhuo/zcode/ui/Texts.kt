@@ -288,5 +288,10 @@ object Texts {
     const val APP_DOCS_DELETE_DIR = "文件夹，共 {count} 个文件，{size}\n位置：{path}\n删除后不可恢复。"
     const val APP_DOCS_DELETED = "已删除「{name}」，腾出 {size}。"
     const val APP_DOCS_DELETE_FAILED = "没有删成：{reason}"
+
+    // ---- 浏览器的标签页（1.5.8） ----
+    const val BROWSER_NEW_TAB = "新建标签页"
+    const val BROWSER_CLOSE_TAB = "关闭 {title}"
+    const val BROWSER_TAB_LIMIT = "最多同时开 {count} 个标签页，先关一个"
 }
 

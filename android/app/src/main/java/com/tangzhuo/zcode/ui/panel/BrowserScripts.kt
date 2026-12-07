@@ -4,7 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 内置浏览器的七个工具（名字和 engine/browser-mcp.mjs 里登记的一致）。 */
+/** 内置浏览器的工具名和错误码（名字和 engine/browser-mcp.mjs、engine/browser-bridge.mjs 里登记的一致；加工具三处一起改）。 */
 object BrowserTools {
     const val OPEN = "browser_open"
     const val READ = "browser_read"
@@ -12,6 +12,12 @@ object BrowserTools {
     const val TYPE = "browser_type"
     const val SCROLL = "browser_scroll"
     const val STATE = "browser_state"
+    /** 1.5.8 加的：后退 / 前进 / 刷新（界面上一直有这三个键，模型以前只能靠重新打开）。 */
+    const val NAVIGATE = "browser_navigate"
+    /** 1.5.8：等页面里的某个元素、某段文字出现（现代页面点了以后是异步渲染的，固定延时不可靠）。 */
+    const val WAIT = "browser_wait"
+    /** 1.5.8：标签页——列出、新建、关闭、切换。 */
+    const val TABS = "browser_tabs"
     /** 1.4.2 加的：转 PDF（实现在 BrowserCapture）。 */
     const val PDF = "browser_pdf"
     /** 竖屏版加的：给模型的截图（实现在 BrowserCapture，面板没显示时走 OffscreenPageRenderer）。面板上的截图、录屏按钮还是只给用户用。 */
@@ -22,6 +28,10 @@ object BrowserTools {
     const val NAVIGATION_BLOCKED = "navigation_blocked"
     const val REF_NOT_FOUND = "ref_not_found"
     const val EXECUTION_ERROR = "execution_error"
+    /** 标签页开到上限了：先关一个再开。 */
+    const val TOO_MANY_TABS = "too_many_tabs"
+    /** 要动的标签不是自己的：模型关不掉、也切不了用户的标签。 */
+    const val NOT_OWNED = "not_owned"
 }
 
 /** 工具的参数、页面脚本的返回值里的数字。 */
@@ -169,6 +179,22 @@ object BrowserScripts {
   }
   return JSON.stringify({ ok: true, pinned: pinned, scrollHeight: document.documentElement.scrollHeight, innerHeight: window.innerHeight, scrollY: window.scrollY });
 })(${pin})
+""".trimIndent()
+
+    /** 这一刻页面上有没有某个元素、某段文字（选择器和文字至少给一个）；`browser_wait` 每隔一会儿问一次。 */
+    fun wait(selector: String?, text: String?): String = """
+(function (selector, text) {
+  var found = true;
+  var reason = '';
+  if (selector) {
+    try { found = found && !!document.querySelector(selector); } catch (e) { found = false; reason = 'invalid selector'; }
+  }
+  if (text) {
+    var body = (document.body && (document.body.innerText || document.body.textContent)) || '';
+    found = found && body.indexOf(text) !== -1;
+  }
+  return JSON.stringify({ found: found, reason: reason, readyState: document.readyState });
+})(${literal(selector?.takeIf { it.isNotBlank() })}, ${literal(text?.takeIf { it.isNotBlank() })})
 """.trimIndent()
 
     /** CSS 属性选择器里用的带引号的值。 */

@@ -1,8 +1,13 @@
 #!/usr/bin/env node
-// 内置浏览器的工具服务：一个 stdio 的 MCP 服务器，八个工具。
+// 内置浏览器的工具服务：一个 stdio 的 MCP 服务器，十一个工具。
 //   browser_open / browser_read / browser_click / browser_type / browser_scroll / browser_state：从 1.0 起就有
 //   browser_pdf：1.4.2 加的，把当前页面转成 PDF 文件。参数照 Chrome 的打印框（format / landscape / scale / pages / margins）。
 //   browser_screenshot：竖屏版（1.5.3）加的，把当前页面画成一张图给模型看（面板没显示时走离屏渲染，见下面）。
+//   browser_navigate / browser_wait / browser_tabs：1.5.8 加的——后退前进刷新、等页面里的元素、标签页。
+//
+// 标签页（1.5.8，用户 2026-12-08 提的「总是重复加载、会被占用」）：浏览器里最多同时开两个标签，用户开的是用户的，
+// 模型开的是模型的。这个进程启动时生成一个 clientId（任务里每个 MCP 进程各一个），随每条命令带给界面：
+// 界面靠它记住「这个任务当前在用哪个标签」，并且不让模型关掉、切走用户的页面。
 //
 // 面板工具条上的「截图」「录屏」按钮还是只给用户用，这里没有；模型要看画面用自己的 browser_screenshot
 // （用户 2026-12-07 要求：模型要能自己看到页面的画面）。
@@ -25,14 +30,23 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 
 /** 每个工具最多等多久：桥那边有自己的超时（比这里短），这里再留出回传的余量。转 PDF、整页截图要先把整页滚一遍截下来，单独放宽。 */
-const TOOL_TIMEOUT_MS = { browser_pdf: 90_000, browser_screenshot: 65_000 };
+const TOOL_TIMEOUT_MS = { browser_pdf: 90_000, browser_screenshot: 65_000, browser_wait: 75_000 };
 const DEFAULT_TOOL_TIMEOUT_MS = 40_000;
 
 const TOOLS = [
   {
     name: "browser_open",
-    description: "在 App 的内置浏览器里打开一个网址，等页面加载完。",
-    inputSchema: { type: "object", properties: { url: { type: "string", description: "要打开的网址（https）；或者本地开发服务器的地址（http://127.0.0.1:<端口>、http://localhost）；或者工作区里 HTML 文件的绝对路径" } }, required: ["url"] },
+    description:
+      "在 App 的内置浏览器里打开一个网址，等页面加载完。打开的是你自己那个标签里的页面：用户正在看自己的页面时不会被切走，" +
+      "浏览器面板没开时会自动展开。同一个网站要开好几个页面时，先用 browser_tabs 看一眼，已有的就接着用，不要每次都新开。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "要打开的网址（https）；或者本地开发服务器的地址（http://127.0.0.1:<端口>、http://localhost）；或者工作区里 HTML 文件的绝对路径" },
+        newTab: { type: "boolean", description: "新开一个你自己的标签页来打开（默认在当前标签里打开）。标签页总数有上限，开不了会回 too_many_tabs" },
+      },
+      required: ["url"],
+    },
   },
   {
     name: "browser_read",
@@ -60,7 +74,7 @@ const TOOLS = [
   },
   {
     name: "browser_state",
-    description: "当前页面的地址、标题，能不能后退 / 前进。",
+    description: "当前页面的地址、标题，能不能后退 / 前进；页面打不开时这里写着原因（lastError，比如 HTTP 404）。",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -84,21 +98,57 @@ const TOOLS = [
     description:
       "把内置浏览器里当前页面画成一张图：图直接随结果给你看，同时存成 PNG（回文件路径）。" +
       "要检查版面、图片、图表、样式，或者确认自己做的网页长什么样时用——browser_read 只能读文字，看不到样子。" +
-      "浏览器面板开着时截的就是你现在操作的这个页面（点过、填过的状态都在），面板关着时会自动展开；" +
-      "App 在后台、面板显示不出来时，会在后台把这个地址重新加载画一遍（结果里 mode 是 offscreen：页面里操作过的状态不会保留，" +
-      "视口宽度可以用 width 定）。",
+      "你这个标签正显示在面板上时，截的就是你现在操作的这个页面（点过、填过的状态都在）；" +
+      "没有显示出来时（用户在看自己的页面、面板关着、App 在后台），不会去抢屏幕，而是在后台把这个地址重新加载画一遍" +
+      "（结果里 mode 是 offscreen：页面里操作过的状态不会保留，视口宽度可以用 width 定）。",
     inputSchema: {
       type: "object",
       properties: {
         fullPage: { type: "boolean", description: "截整页（从上到下的长图），默认只截看得见的一屏。长图会切成几片发给你，只发前 3 片，整张在文件里" },
-        width: { type: "number", description: "只在后台重新加载画的时候有用：视口多宽（CSS 像素），默认 393，范围 320–1280" },
+        tabId: { type: "string", description: "截哪个标签（默认你当前用的那个）" },
+        width: { type: "number", description: "只在后台重新加载画的时候有用：视口多宽（CSS 像素），默认 393，范围 320–960" },
       },
+    },
+  },
+  {
+    name: "browser_navigate",
+    description: "在当前的标签页里后退、前进、刷新。",
+    inputSchema: { type: "object", properties: { action: { type: "string", enum: ["back", "forward", "reload"] } }, required: ["action"] },
+  },
+  {
+    name: "browser_wait",
+    description:
+      "等页面上出现某个元素或者某段文字，等到了再回页面现在的样子。点了按钮以后页面是异步更新的，这时候用它，不要死等固定的时间。" +
+      "到时间还没等到也不报错，回 ok: false。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        selector: { type: "string", description: "等哪个元素（CSS 选择器）" },
+        text: { type: "string", description: "等页面文字里出现哪一段" },
+        timeoutMs: { type: "number", description: "最多等多久（毫秒），默认 10000，最长 60000" },
+      },
+    },
+  },
+  {
+    name: "browser_tabs",
+    description:
+      "管理浏览器标签页：列出现在开着哪些（包括用户的）、新开一个自己的、关掉自己的一个、切换自己当前用的那个。" +
+      "你只能动自己开的标签：关不掉、也切不了用户的页面（会回 not_owned）。其它工具都落在「你当前用的那个标签」上。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "new", "close", "activate"] },
+        tabId: { type: "string", description: "close / activate 要动的标签（browser_tabs list 给出的 tabId）；不给就是当前用的那个" },
+      },
+      required: ["action"],
     },
   },
 ];
 
 const port = Number(process.env.ZCODE_BROWSER_BRIDGE_PORT || 0);
 const token = process.env.ZCODE_BROWSER_BRIDGE_TOKEN || "";
+/** 这个进程的身份：界面靠它记住「这个任务当前在用哪个标签」，也靠它不让模型动用户的标签。 */
+const clientId = randomUUID();
 if (!port || !token) {
   process.stderr.write("browser-mcp: the bridge is not configured\n");
   process.exit(2);
@@ -132,7 +182,7 @@ function connect() {
       clearTimeout(timer);
       resolve();
     };
-    socket.once("connect", () => send({ kind: "hello", role: "mcp", token }));
+    socket.once("connect", () => send({ kind: "hello", role: "mcp", token, clientId }));
     socket.once("close", () => reject(new Error("the bridge closed the connection")));
     socket.once("error", (error) => reject(error));
   });
@@ -178,7 +228,7 @@ async function call(tool, args) {
       resolve({ ok: false, error: { code: "timeout", message: `${tool} did not finish within ${timeoutMs / 1000} s`, sideEffect: "uncertain" } });
     }, timeoutMs);
     waiting.set(id, { resolve, timer });
-    send({ kind: "cmd", id, tool, args });
+    send({ kind: "cmd", id, tool, args, clientId });
   });
 }
 
@@ -197,7 +247,7 @@ async function onMessage(message) {
     reply(id, {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {} },
-      serverInfo: { name: "zcode-browser", version: "1.2.0" },
+      serverInfo: { name: "zcode-browser", version: "1.3.0" },
     });
     return;
   }

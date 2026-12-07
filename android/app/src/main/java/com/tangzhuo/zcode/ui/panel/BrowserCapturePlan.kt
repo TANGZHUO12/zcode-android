@@ -169,7 +169,12 @@ internal object BrowserCapturePlan {
     const val OFFSCREEN_DPR = 2
     const val OFFSCREEN_ASPECT = 2.1
     const val OFFSCREEN_MIN_CSS_WIDTH = 320
-    const val OFFSCREEN_MAX_CSS_WIDTH = 1280
+    /**
+     * 离屏渲染最宽多少（CSS 像素）。不是想多宽就多宽：像素宽是它的 [OFFSCREEN_DPR] 倍，高又是宽的 [OFFSCREEN_ASPECT] 倍，
+     * 总有一头要落在网页控件能画的范围里。以前写的是 1280（高会到 5376 像素），在贴图上限 4096 的机器上会超；
+     * 960 时最高 4032，哪台机器都不会超（2026-12-08 改）。这个数只是保守值，不对应某一台手机。
+     */
+    const val OFFSCREEN_MAX_CSS_WIDTH = 960
     const val OFFSCREEN_DEFAULT_CSS_WIDTH = 393
 
     /** 离屏渲染多宽（CSS 像素）：不给是常见手机的 393，太窄太宽的夹到两边。不是数、不是有限数的也用默认值。 */

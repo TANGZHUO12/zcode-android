@@ -1,5 +1,14 @@
 package com.tangzhuo.zcode.ui.panel
 
+import com.tangzhuo.zcode.ui.components.zClickable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.key
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import android.webkit.WebResourceResponse
+import android.util.Log
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Environment
@@ -18,6 +27,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.RenderProcessGoneDetail
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,6 +36,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
@@ -104,27 +116,75 @@ internal fun browserLocalAccess(context: Context): Pair<List<String>, Boolean> {
 
 /**
  * 内置浏览器的面板（主内容区下半部分；用户 2026-12-04 定「从简」，`docs/01` 第 42 条）。
- * 一个系统 WebView 加一行地址栏。WebView 归 [BrowserSession]（AppModel 持有，面板关了也留着），这里只负责把它显示出来。
+ * 上面一条标签栏（多于一个标签时才显示），然后是工具条和网页。WebView 归 [BrowserSession]（AppModel 持有，面板关了也留着），
+ * 这里只负责把当前标签的那一个显示出来。
  * 说明见 `docs/02` 的「内置浏览器」。
  *
  * 工具条上另有「截图」「录屏」两个按钮（1.4.2，只给用户用，实现在 [BrowserCapture]）：截的、录的只有下面的网页，
  * 不含浏览器外面的任何东西；截图按一下就存，录屏按一下开始、再按一下结束。
- * 有意不做的：跨域 iframe 里的内容、下载、上传、忽略证书校验、多个标签页。
+ * 有意不做的：跨域 iframe 里的内容、下载、上传、忽略证书校验。标签页 1.5.8 起有了（见 [BrowserSession]）。
  */
 @Composable
 fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val controller = remember { model.browser.ensureController(context) }
-    val recordingSince = controller.recordingSince
+    val session = model.browser
+    // 面板第一次打开：给用户备一个标签（用户自己的；模型的标签归模型）。
+    remember { session.userTab() }
+    val tabs = session.tabs
+    val activeId = session.activeTabId
+    // 还没有显示的标签（刚打开面板、刚才那个被关掉了）：显示用户的标签，没有就显示最近用过的那个。
+    LaunchedEffect(tabs.size, activeId) {
+        if (tabs.none { it.id == activeId }) session.activate(tabs.firstOrNull { it.owner == BrowserTab.Owner.User } ?: tabs.first())
+    }
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    // 别的地方（预览面板的「用内置浏览器打开」）要在这里打开的地址：落在用户的标签里。
+    val pendingUrl = session.pendingUrl
+    LaunchedEffect(pendingUrl) {
+        pendingUrl?.let { url ->
+            val tab = session.userTab()
+            session.activate(tab)
+            tab.controller.load(url)
+            session.consumePendingUrl()
+        }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        // 标签栏：只有一个标签时不占地方。
+        if (tabs.size > 1) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (tab in tabs) {
+                    TabChip(tab, active = tab.id == activeId, canClose = tabs.size > 1, onActivate = { session.activate(tab) }, onClose = { session.close(tab) }, modifier = Modifier.weight(1f))
+                }
+                ZIconButton(
+                    ZIcons.Plus,
+                    onClick = { try { session.activate(session.newUserTab()) } catch (full: BrowserFailure) { toast(Texts.BROWSER_TAB_LIMIT.replace("{count}", BrowserSession.MAX_TABS.toString())) } },
+                    enabled = tabs.size < BrowserSession.MAX_TABS,
+                    size = 28.dp,
+                    iconSize = 16.dp,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    contentDescription = Texts.BROWSER_NEW_TAB,
+                )
+            }
+        }
+        val active = tabs.firstOrNull { it.id == activeId } ?: tabs.firstOrNull() ?: return@Column
+        // 换了标签、或者这个标签的 WebView 被重建过（网页的渲染进程没了）：地址栏这些跟着重来，网页那块也换成新的。
+        // AndroidView 的 factory 只在建的时候跑一次，不包 key 它不会换成另一个 WebView。
+        key(active.id, active.controller.webView) { TabContent(active) { text -> toast(text) } }
+    }
+}
+
+/** 一个标签的内容：工具条、进度条、网页。 */
+@Composable
+private fun TabContent(tab: BrowserTab, toast: (String) -> Unit) {
+    val controller = tab.controller
+    val scope = rememberCoroutineScope()
+    val recordingSince = controller.recordingSince
     val pageUrl = controller.url
     val progress = controller.progress
-    // 别的地方（预览面板的「用内置浏览器打开」）要在这里打开的地址。
-    val pendingUrl = model.browser.pendingUrl
-    LaunchedEffect(pendingUrl) {
-        pendingUrl?.let { controller.load(it); model.browser.consumePendingUrl() }
-    }
     val panelColor = ZCodeTheme.colors.panel
     // 还没加载页面的时候跟面板一个颜色（系统 WebView 默认是白的）。
     SideEffect { controller.setBackground(panelColor.toArgb()) }
@@ -135,7 +195,7 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
         if (current != "about:blank" && address.isBlank()) address = current
     }
 
-    Column(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             val canGoBack = controller.webView.canGoBack()
             val canGoForward = controller.webView.canGoForward()
@@ -195,7 +255,29 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
         // 界面这边也裁到 WebView 自己的范围里（WebView 自己那边也设了，两头都做）：
         // 系统 WebView 没加载过页面时，会把它所在裁剪区域里的东西整个清掉；而 Compose 放原生 View 的容器默认不裁剪，
         // 这个区域就是整个窗口——面板一开整屏变白、连左侧栏都没了（2026-12-04 用户实测）。
+        // 这里不给它 onRelease 去销毁 WebView：WebView 归 BrowserController，面板关了也留着，模型还能接着用。
         AndroidView(factory = { controller.webView }, modifier = Modifier.fillMaxWidth().weight(1f).clip(RectangleShape))
+    }
+}
+
+/** 标签栏上的一个标签：图标、标题、关闭键。 */
+@Composable
+private fun TabChip(tab: BrowserTab, active: Boolean, canClose: Boolean, onActivate: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = ZCodeTheme.colors
+    val title = tab.controller.title ?: tab.controller.url ?: ""
+    val favicon = tab.controller.favicon
+    Row(
+        modifier.clip(RoundedCornerShape(6.dp)).background(if (active) colors.card else colors.panel).zClickable(onClick = onActivate).padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (favicon != null) {
+            Image(bitmap = favicon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(12.dp))
+        } else {
+            Icon(ZIcons.Globe, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(12.dp))
+        }
+        Text(title, style = ZCodeType.uiXs, color = if (active) MaterialTheme.colorScheme.onSurface else colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        ZIconButton(ZIcons.X, onClick = onClose, enabled = canClose, size = 20.dp, iconSize = 12.dp, tint = colors.foregroundSubtle, contentDescription = Texts.BROWSER_CLOSE_TAB.replace("{title}", title))
     }
 }
 
@@ -225,11 +307,12 @@ private fun RecordingClock(since: Long) {
  */
 @SuppressLint("SetJavaScriptEnabled")
 class BrowserController(
-    context: Context,
+    /** 建 WebView 用的上下文。名字不叫 context：在下面 WebView 的 apply 块里，context 指的是 WebView 自己的 getContext()。 */
+    private val appContext: Context,
     private val localAccess: () -> Pair<List<String>, Boolean>,
     /** 录屏的循环跑在它上面（由 [BrowserSession] 给，比面板活得久）。 */
     private val scope: CoroutineScope,
-    onShownChanged: (Boolean) -> Unit,
+    private val onShownChanged: (Boolean) -> Unit,
 ) {
     var url by mutableStateOf<String?>(null)
         private set
@@ -239,7 +322,29 @@ class BrowserController(
     /** 一次导航什么时候算完：`open` 等它。 */
     private var loaded: CompletableDeferred<Unit>? = null
 
-    val webView: WebView = WebView(context).apply {
+    /** 页面的标题和图标（标签页上显示）。 */
+    var title by mutableStateOf<String?>(null)
+        private set
+    var favicon by mutableStateOf<Bitmap?>(null)
+        private set
+
+    /** 这一次导航里主框架出的错（网络错误、404 / 500 这些）；没有就是 null。模型从 browser_read / browser_state 里看得到。 */
+    var lastError by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * 现在的这个 WebView。网页的渲染进程没了会换成一个新的（见 [rebuild]），所以界面那边要用 `key` 包着它：
+     * 实例换了，界面才会跟着换成新的那一个。
+     */
+    var webView by mutableStateOf(buildWebView())
+        private set
+
+    /** 截图、录屏、转 PDF（实现在 BrowserCapture），跟着当前的 WebView 走。 */
+    private var capture: BrowserCapture = newCapture()
+
+    private fun newCapture(): BrowserCapture = BrowserCapture(webView.context, webView, scope, evaluate = { script -> evaluate(script) })
+
+    private fun buildWebView(): WebView = WebView(appContext).apply {
         // 只在自己 bounds 里画（理由见 BrowserPane）。「裁剪到自身范围」那个开关不是公开接口，所以跟着布局把裁剪区域设成自己的大小。
         addOnLayoutChangeListener { view, _, _, right, bottom, _, _, _, _ -> view.clipBounds = Rect(0, 0, right, bottom) }
         settings.javaScriptEnabled = true
@@ -264,6 +369,7 @@ class BrowserController(
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 this@BrowserController.url = url
+                this@BrowserController.lastError = null
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -281,13 +387,37 @@ class BrowserController(
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
+                this@BrowserController.lastError = "${error.errorCode}: ${error.description}"
                 loaded?.completeExceptionally(BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "${error.errorCode}: ${error.description}"))
                 loaded = null
+            }
+
+            /** 服务器回的错误（404、500 这些）也记下来：以前只有网络错误才报，打开一个不存在的地址时模型看不出原因。 */
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) this@BrowserController.lastError = "HTTP ${response.statusCode}"
+            }
+
+            /**
+             * 网页的渲染进程没了（被系统回收，或者页面把它弄崩了）。不接这个回调的话整个 App 会跟着崩。
+             * 返回 true 表示「处理了」：换一个新的 WebView，把刚才的地址重新打开（旧的那个不能再碰）。
+             */
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                Log.w(TAG, "browser renderer gone (crashed=${detail.didCrash()})，重建 WebView")
+                view.post { if (view === webView) rebuild() }
+                return true
             }
         }
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 this@BrowserController.progress = newProgress
+            }
+
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                this@BrowserController.title = title
+            }
+
+            override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+                this@BrowserController.favicon = icon
             }
 
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
@@ -304,6 +434,22 @@ class BrowserController(
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.destroy()
+    }
+
+    /** 换一个新的 WebView（渲染进程没了之后）。录屏跟着停，刚才的地址重新打开；页面里操作过的状态不保留。 */
+    private fun rebuild() {
+        val address = url
+        recordingHandle?.stop()
+        recordingHandle = null
+        recordingSince = null
+        val old = webView
+        (old.parent as? ViewGroup)?.removeView(old)
+        runCatching { old.stopLoading(); old.destroy() }
+        webView = buildWebView()
+        capture = newCapture()
+        title = null
+        favicon = null
+        if (!address.isNullOrBlank() && address != "about:blank") load(address)
     }
 
     /** 没加载页面时 WebView 的底色。 */
@@ -397,9 +543,6 @@ class BrowserController(
         return jsonObj("ok" to true, "scrollY" to page?.get("scrollY"), "url" to webView.url)
     }
 
-    // 截图、录屏、转 PDF 的实现在 BrowserCapture；第一次用到才建。
-    private val capture: BrowserCapture by lazy { BrowserCapture(webView.context, webView, scope, evaluate = { script -> evaluate(script) }) }
-
     /** 正在录屏时是开始的时间；没录是 null。界面拿它显示计时和按钮状态。 */
     var recordingSince by mutableStateOf<Long?>(null)
         private set
@@ -479,23 +622,71 @@ class BrowserController(
         }
     }
 
+    /** 后退、前进、刷新（界面上一直有这三个键，模型以前只能靠重新打开）。等到页面停下来（或者 15 秒）再报告现在的样子。 */
+    internal suspend fun go(action: String): JsonObject {
+        when (action) {
+            "back" -> if (!webView.canGoBack()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "no page to go back to") else webView.goBack()
+            "forward" -> if (!webView.canGoForward()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "no page to go forward to") else webView.goForward()
+            "reload" -> webView.reload()
+            else -> throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "unknown action $action (back / forward / reload)")
+        }
+        awaitSettled(NAVIGATE_TIMEOUT_MS)
+        return JsonObject(state() + jsonObj("ok" to true))
+    }
+
+    /**
+     * 等页面里出现某个元素、某段文字（现代页面点了以后是异步渲染的，死等固定的一段时间不可靠）。
+     * 等到了 `ok` 是 true；到时间还没有就是 false，不报错，由模型决定下一步。
+     */
+    internal suspend fun wait(selector: String?, text: String?, timeoutMs: Long): JsonObject {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs.coerceIn(100, WAIT_MAX_MS)
+        while (true) {
+            val probe = evaluate(BrowserScripts.wait(selector, text))
+            if (probe?.str("found") == "true") return JsonObject(state() + jsonObj("ok" to true, "waited" to true))
+            val reason = probe?.str("reason")?.takeIf { it.isNotBlank() }
+            if (reason != null || SystemClock.uptimeMillis() >= deadline) return JsonObject(state() + jsonObj("ok" to false, "waited" to false, "reason" to (reason ?: "timed out")))
+            delay(150)
+        }
+    }
+
     internal fun state(): JsonObject = jsonObj(
         "url" to webView.url,
-        "title" to webView.title,
+        "title" to (title ?: webView.title),
         "canGoBack" to webView.canGoBack(),
         "canGoForward" to webView.canGoForward(),
+        "lastError" to lastError,
     )
 
-    /** 在页面里跑一段脚本；脚本返回的是一段 JSON 文字（见 BrowserScripts）。 */
-    private suspend fun evaluate(script: String): JsonObject? = suspendCancellableCoroutine { continuation ->
-        webView.evaluateJavascript(script) { raw ->
-            val result = runCatching {
-                val outer = Json.parseToJsonElement(raw ?: "null")
-                val inner = (outer as? JsonPrimitive)?.content?.let { Json.parseToJsonElement(it) } ?: outer
-                inner as? JsonObject
-            }.getOrNull()
-            if (continuation.isActive) continuation.resume(result)
+    /** 脚本回来的结果装在盒子里：这样「脚本返回的不是对象」（正常，是 null）和「超时了」才分得开。 */
+    private class Answer(val json: JsonObject?)
+
+    /**
+     * 在页面里跑一段脚本；脚本返回的是一段 JSON 文字（见 BrowserScripts）。
+     * 页面卡死时回调可能永远不来，所以有上限：不设的话模型后面的每一条命令都会堵在这里。
+     */
+    private suspend fun evaluate(script: String): JsonObject? {
+        val timedOut: Answer? = withTimeoutOrNull<Answer>(EVALUATE_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Answer> { continuation ->
+                webView.evaluateJavascript(script) { raw ->
+                    val result = runCatching {
+                        val outer = Json.parseToJsonElement(raw ?: "null")
+                        val inner = (outer as? JsonPrimitive)?.content?.let { Json.parseToJsonElement(it) } ?: outer
+                        inner as? JsonObject
+                    }.getOrNull()
+                    if (continuation.isActive) continuation.resume(Answer(result))
+                }
+            }
         }
+        val answer = timedOut ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the page did not answer within ${EVALUATE_TIMEOUT_MS / 1000} seconds (it may be stuck)")
+        return answer.json
+    }
+
+    /** 等到页面不在加载，最多等 [timeoutMs]。单页应用在站内跳转不重新加载页面，所以两头各留一拍，不指望「加载完成」那一下。 */
+    private suspend fun awaitSettled(timeoutMs: Long) {
+        delay(200)
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (progress < 100 && SystemClock.uptimeMillis() < deadline) delay(100)
+        delay(200)
     }
 
     /**
@@ -521,5 +712,15 @@ class BrowserController(
         val now = SystemClock.uptimeMillis()
         webView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0))
         webView.dispatchKeyEvent(KeyEvent(now, now + 40, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0))
+    }
+
+    private companion object {
+        private const val TAG = "BrowserPane"
+
+        /** 在页面里跑一段脚本最多等多久。 */
+        const val EVALUATE_TIMEOUT_MS = 20_000L
+        const val NAVIGATE_TIMEOUT_MS = 15_000L
+        /** 等页面里的元素 / 文字最多等多久。 */
+        const val WAIT_MAX_MS = 60_000L
     }
 }

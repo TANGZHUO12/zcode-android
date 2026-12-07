@@ -66,6 +66,8 @@ try {
     "mcp__zcode_browser__browser_open", "mcp__zcode_browser__browser_read", "mcp__zcode_browser__browser_click",
     "mcp__zcode_browser__browser_type", "mcp__zcode_browser__browser_scroll", "mcp__zcode_browser__browser_state",
     "mcp__zcode_browser__browser_pdf", "mcp__zcode_browser__browser_screenshot",
+    // 1.5.8：后退前进刷新、等页面里的元素、标签页。
+    "mcp__zcode_browser__browser_navigate", "mcp__zcode_browser__browser_wait", "mcp__zcode_browser__browser_tabs",
   ]);
   // ZCode 调 MCP 工具默认 30 秒就放弃；录屏、整页转 PDF 赶不上，所以服务器级超时要放宽。
   assert.equal(server.timeoutMs, MCP_SERVER_TIMEOUT_MS);
@@ -107,7 +109,7 @@ try {
   });
   const init = await request({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
   assert.equal(init.result.protocolVersion, "2025-06-18");
-  assert.deepEqual(init.result.serverInfo, { name: "zcode-browser", version: "1.2.0" });
+  assert.deepEqual(init.result.serverInfo, { name: "zcode-browser", version: "1.3.0" });
   const listed = await request({ id: 2, method: "tools/list" });
   const tools = Object.fromEntries(listed.result.tools.map((tool) => [tool.name, tool]));
   assert.deepEqual(listed.result.tools.map((tool) => tool.name), browserToolNames().map((name) => name.replace("mcp__zcode_browser__", "")));
@@ -117,7 +119,15 @@ try {
   const properties = (name) => tools[name].inputSchema.properties;
   assert.deepEqual(Object.keys(properties("browser_pdf")).sort(), ["format", "landscape", "margins", "pages", "scale"]);
   assert.deepEqual(properties("browser_pdf").format.enum, ["a4", "a5", "a3", "letter", "legal"]);
-  assert.deepEqual(Object.keys(properties("browser_screenshot")).sort(), ["fullPage", "width"]);
+  assert.deepEqual(Object.keys(properties("browser_screenshot")).sort(), ["fullPage", "tabId", "width"]);
+  // 1.5.8 加的三个工具和 browser_open 的 newTab：标签页是「谁的」要在说明里讲清楚（模型关不掉、切不了用户的页面）。
+  assert.deepEqual(Object.keys(properties("browser_open")).sort(), ["newTab", "url"]);
+  assert.deepEqual(properties("browser_navigate").action.enum, ["back", "forward", "reload"]);
+  assert.deepEqual(Object.keys(properties("browser_wait")).sort(), ["selector", "text", "timeoutMs"]);
+  assert.deepEqual(properties("browser_tabs").action.enum, ["list", "new", "close", "activate"]);
+  assert.match(tools.browser_tabs.description, /只能动自己开的标签/);
+  assert.match(tools.browser_tabs.description, /not_owned/);
+  assert.match(tools.browser_open.description, /不会被切走/);
   assert.ok(!("browser_record" in tools), "录屏是用户用的按钮，不该是模型的工具");
   for (const tool of listed.result.tools) {
     assert.equal(tool.inputSchema.type, "object", `${tool.name} 的参数要是对象`);
@@ -141,7 +151,11 @@ try {
   assert.equal((await ui.next()).kind, "welcome");
   const callOpen = request({ id: 5, method: "tools/call", params: { name: "browser_open", arguments: { url: "https://example.com/" } } });
   const command = await ui.next();
-  assert.deepEqual(command, { kind: "cmd", id: command.id, tool: "browser_open", args: { url: "https://example.com/" } });
+  // 每条命令都带着 clientId（是哪个模型进程发来的）：界面靠它分清「谁的标签」。同一个进程发出来的都一样。
+  const commandClientId = command.clientId;
+  assert.ok(typeof commandClientId === "string" && commandClientId.length >= 16, "命令要带 clientId");
+  const { clientId: droppedClientId, ...commandRest } = command;
+  assert.deepEqual(commandRest, { kind: "cmd", id: command.id, tool: "browser_open", args: { url: "https://example.com/" } });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: command.id, ok: true, result: { url: "https://example.com/", title: "Example Domain" } })}\n`);
   const opened = await callOpen;
   assert.equal(opened.result.isError, false);
@@ -172,7 +186,9 @@ try {
   // 4c. 截图（竖屏版）：结果里带的图拆成 MCP 的图片内容、排在文字前面；文字里不再带那一大串 base64。
   const callShot = request({ id: 31, method: "tools/call", params: { name: "browser_screenshot", arguments: {} } });
   const shot = await ui.next();
-  assert.deepEqual(shot, { kind: "cmd", id: shot.id, tool: "browser_screenshot", args: {} });
+  assert.equal(shot.clientId, commandClientId, "同一个进程的命令 clientId 要一样");
+  const { clientId: shotClientId, ...shotRest } = shot;
+  assert.deepEqual(shotRest, { kind: "cmd", id: shot.id, tool: "browser_screenshot", args: {} });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: shot.id, ok: true, result: { path: "/x/预览-20261207.png", width: 786, height: 1652, mode: "visible", images: [{ mime: "image/jpeg", data: "QUJD", quality: 85 }, { mime: "image/jpeg", data: "REVG", quality: 75 }] } })}\n`);
   const shotReply = (await callShot).result;
   assert.deepEqual(shotReply.content, [
@@ -183,7 +199,8 @@ try {
   // 页面没在显示、后台也画不出来：原样把原因回去，isError。
   const callBadShot = request({ id: 32, method: "tools/call", params: { name: "browser_screenshot", arguments: { fullPage: true } } });
   const badShot = await ui.next();
-  assert.deepEqual(badShot, { kind: "cmd", id: badShot.id, tool: "browser_screenshot", args: { fullPage: true } });
+  const { clientId: badShotClientId, ...badShotRest } = badShot;
+  assert.deepEqual(badShotRest, { kind: "cmd", id: badShot.id, tool: "browser_screenshot", args: { fullPage: true } });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: badShot.id, ok: false, error: { code: "renderer_unreachable", message: "the offscreen display did not come up" } })}\n`);
   const badShotReply = (await callBadShot).result;
   assert.equal(badShotReply.isError, true);

@@ -157,7 +157,7 @@ class BrowserCapturePlanTest {
         assertEquals(393, BrowserCapturePlan.offscreenCssWidth(Double.NaN))
         assertEquals(393, BrowserCapturePlan.offscreenCssWidth(0.0))
         assertEquals(393, BrowserCapturePlan.offscreenCssWidth(-5.0))
-        assertEquals(1280, BrowserCapturePlan.offscreenCssWidth(4000.0))
+        assertEquals(960, BrowserCapturePlan.offscreenCssWidth(4000.0))
         assertEquals(320, BrowserCapturePlan.offscreenCssWidth(100.0))
         assertEquals(768, BrowserCapturePlan.offscreenCssWidth(768.0))
     }

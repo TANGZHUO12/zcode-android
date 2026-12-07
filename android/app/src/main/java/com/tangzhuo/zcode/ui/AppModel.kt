@@ -331,6 +331,7 @@ class AppModel(private val application: Application) : ViewModel() {
      */
     val browser = BrowserSession(
         viewModelScope,
+        context = application,
         reveal = { openPanel(Panel.Browser) },
         localAccess = { browserLocalAccess(application) },
         installApk = { args -> installApk(args) },

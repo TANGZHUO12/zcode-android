@@ -143,16 +143,16 @@ class TopicFeedTest {
         assertEquals(1, calls.size)
         // 服务端从水位 5 续传：这一帧接上了。
         wire.trySend(frame(5, 9, TopicFeed.KIND_DELTAS, TopicFeed.DELIVERY_RECOVERY))
-        await("恢复帧应用上") { feed.seq == 9L }
-        assertFalse(feed.recovering)
+        // 序号先变、恢复的标记后清（中间要先更新界面数据）：两样都到位才算收尾，不能只等序号。
+        await("恢复帧应用上、恢复收尾") { feed.seq == 9L && !feed.recovering }
         assertEquals(1, calls.size)
         // 之后在线的流又断了（10、11 没收到）：再补一轮，水位是现在的 9。
         wire.trySend(frame(12, 14, TopicFeed.KIND_DELTAS))
         await("第二轮重同步") { calls.size == 2 }
         assertEquals(9L, calls[1].base?.long("seq"))
         wire.trySend(frame(9, 14, TopicFeed.KIND_DELTAS, TopicFeed.DELIVERY_RECOVERY))
-        await("第二轮恢复上") { feed.seq == 14L }
-        assertFalse(feed.recovering)
+        // 序号先变、恢复的标记后清（中间要先更新界面数据）：两样都到位才算收尾，不能只等序号。
+        await("第二轮恢复上、恢复收尾") { feed.seq == 14L && !feed.recovering }
     }
 
     @Test
@@ -165,8 +165,8 @@ class TopicFeedTest {
         settle()
         assertEquals(1, calls.size)
         wire.trySend(frame(5, 210, TopicFeed.KIND_DELTAS, TopicFeed.DELIVERY_RECOVERY))
-        await("恢复帧应用上") { feed.seq == 210L }
-        assertFalse(feed.recovering)
+        // 序号先变、恢复的标记后清（中间要先更新界面数据）：两样都到位才算收尾，不能只等序号。
+        await("恢复帧应用上、恢复收尾") { feed.seq == 210L && !feed.recovering }
         assertEquals(1, calls.size)
     }
 
@@ -178,8 +178,8 @@ class TopicFeedTest {
         assertNull(calls[0].base)
         assertTrue(calls[0].forceSnapshot)
         wire.trySend(frame(0, 3, TopicFeed.KIND_SNAPSHOT, TopicFeed.DELIVERY_RECOVERY))
-        await("快照应用上") { feed.seq == 3L }
-        assertFalse(feed.recovering)
+        // 序号先变、恢复的标记后清（中间要先更新界面数据）：两样都到位才算收尾，不能只等序号。
+        await("快照应用上、恢复收尾") { feed.seq == 3L && !feed.recovering }
     }
 
     @Test
