@@ -5,7 +5,7 @@
 //   node tools/fetch-esbuild.mjs --check    只核对：文件在、sha256 对、是预期的程序、校验清单里有它
 //
 // 为什么要自带（2026-12-07）：esbuild 是独立的程序（Go 写的），不是 JS。App 不能运行自己数据目录里的程序
-// （docs/02 的铁律 1），所以 pnpm 装下来的 esbuild 包里那个二进制在手机上跑不了；以 lib*.so 的名字打进安装包的
+// （App 数据目录里不许有可执行文件），所以 pnpm 装下来的 esbuild 包里那个二进制在手机上跑不了；以 lib*.so 的名字打进安装包的
 // 原生库目录，就和自带的 bash 一样能运行。EngineEnv.kt 用环境变量 ESBUILD_BINARY_PATH 指着它：
 // esbuild 的 JS 包启动时先看这个变量，有就直接用，不再去找各平台的包。Vite、vitest 都要 esbuild。
 //

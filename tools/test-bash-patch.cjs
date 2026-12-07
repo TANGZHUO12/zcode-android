@@ -4,7 +4,7 @@
 //   node tools/test-bash-patch.cjs
 //
 // 在开发机上核对三件事：原版没被动过；打进 APK 的 libbash.so 是补丁版；两者除了那 4 个字节之外逐字节相同。
-// 「裸命令不再让 bash 被杀」本身只能在手机的 App 进程里验证（见 docs/02「三条铁律」里的自查办法）。
+// 「裸命令不再让 bash 被杀」本身只能在手机的 App 进程里验证。
 'use strict'
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
@@ -20,7 +20,7 @@ const sha256 = buffer => crypto.createHash('sha256').update(buffer).digest('hex'
 const AT = 0xbb080
 
 assert.equal(sha256(pristine), '8877ad33344af461ed801066322fd9a7808cd73e4e81087da228e32e8fad54ca',
-  '原版 bash 的指纹变了：有人换过 prebuilts/bash。先按 docs/02「三条铁律」的办法重新反汇编、确认补丁位置，再改 tools/patch-bash.py')
+  '原版 bash 的指纹变了：有人换过 prebuilts/bash。先重新反汇编、确认补丁位置，再改 tools/patch-bash.py')
 assert.equal(sha256(shipped), '4583fc2c1366c3677a372c952ceecf5d4d2cb03b6038f760a970b1bf67fb37de',
   '打进 APK 的 libbash.so 不是补丁版（裸命令会让 bash 被杀）：跑一次 python3 tools/patch-bash.py')
 assert.equal(shipped.length, pristine.length, '补丁版和原版的大小不一样')

@@ -57,7 +57,7 @@ PATCHES = [("libc++_shared.so", "libzcxx.so"), ("libz.so.1", "libz.so"), ("libex
 LAMBDA_STUB_SOURCE = ROOT / "tools" / "build-tools-src" / "LambdaMetafactory.java"
 
 # ── 命令行工具（2026-12-07 加）────────────────────────────────────────────────
-# 方案和实测见 `docs/新版通道-实测评估报告.md`（桌面），要点：
+# 方案和实测要点：
 #  - 全部是 Termux 的 bionic 动态链接程序，解释器是 /system/bin/linker64，不需要 root、不需要 Termux；
 #  - 它们的 DT_RUNPATH 指向 /data/data/com.termux/files/usr/lib（我们这儿没有），所以打包时**原地改写**成
 #    `$ORIGIN`（比自己写一堆 shell 函数干净：改完之后和 node 一样裸链接就能跑，脚本里也能用）；

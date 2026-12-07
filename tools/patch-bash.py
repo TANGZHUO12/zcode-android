@@ -6,7 +6,7 @@
 # faccessat2。安卓对 App 进程的系统调用过滤不认识 439，直接把进程杀掉（SIGSYS）：整个 bash 没有任何输出地消失。
 # 受影响的操作：按 PATH 找命令（裸写 ls、cat、head…）、[[ -x ]] / [ -r ] / [ -w ]、type、command -v。
 # 系统自带的 toybox、mksh 用的是 48 号 faccessat，不受影响——所以只有自带的 bash 有这个毛病。
-# （2026-12-05 在 P26 的 App 进程里逐项对照实测，见 docs/02「三条铁律」第 2 条。）
+# （2026-12-05 在 P26 的 App 进程里逐项对照实测。）
 #
 # 补丁：faccessat() 里「带标志位 → 去发 439」的那条分支，改成跳到「内核不支持 439 时的退路」，也就是 musl
 # 在 5.8 以前的老内核上本来就走的那段：真实/有效的 uid、gid 相同就发 48 号，不同才另起子进程代查。
@@ -16,7 +16,7 @@
 #   python3 tools/patch-bash.py --check    只检查：是补丁版返回 0，否则返回 1
 #
 # 输入 prebuilts/bash/bash-linux-aarch64 是原版，不要动；输出 android/prebuilts/jniLibs/arm64-v8a/libbash.so。
-# 两个文件的 sha256 都写死在下面。换新版 bash 时原版的指纹对不上，脚本会拒绝：先按 docs/02 的办法重新反汇编，
+# 两个文件的 sha256 都写死在下面。换新版 bash 时原版的指纹对不上，脚本会拒绝：先重新反汇编，
 # 确认那条指令还在、前后文对得上，再改这里和 tools/test-bash-patch.cjs。
 #
 # 下面的指令都是 ARM64 的 32 位指令字，按整数写（和 objdump -d 显示的一样）；文件里是小端。
