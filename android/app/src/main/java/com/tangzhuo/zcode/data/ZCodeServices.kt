@@ -118,13 +118,26 @@ class ZCodeServices(val rpc: RpcClient, private val appVersion: String) : Plugin
         rpc.call(Channels.ZCodeAgent, "subscribeConversationV4", jsonObj("workspacePath" to workspacePath, "sessionId" to sessionId))
             .let { it as? JsonObject } ?: jsonObj()
 
-    /** 重新同步：丢掉增量，向服务端要一份完整快照。 */
-    suspend fun resyncConversation(workspacePath: String, subscriptionId: String): JsonElement? =
-        rpc.call(
-            Channels.ZCodeAgent,
-            "resyncConversationV4",
-            jsonObj("workspacePath" to workspacePath, "subscriptionId" to subscriptionId, "base" to JsonNull, "forceSnapshot" to true),
-        )
+    /**
+     * 重新同步（断档之后）。[base] 是本地已经一致应用到的水位 `{logEpoch, seq}`：服务端认它就只补缺的那一段增量
+     * （应答 resume），不认、或者 [forceSnapshot] 为 true 时给整份快照（应答 snapshot）。返回应答里的模式。
+     * 以前这里固定是「不要增量、要全量」；2026-12-07 改成照桌面端带水位（见 TopicFeed）。
+     */
+    suspend fun resyncConversation(workspacePath: String, subscriptionId: String, base: JsonObject?, forceSnapshot: Boolean = false): String {
+        val ack = (
+            rpc.call(
+                Channels.ZCodeAgent,
+                "resyncConversationV4",
+                jsonObj(
+                    "workspacePath" to workspacePath,
+                    "subscriptionId" to subscriptionId,
+                    "base" to (base ?: JsonNull),
+                    "forceSnapshot" to (if (forceSnapshot) JsonPrimitive(true) else null),
+                ),
+            ) as? JsonObject
+            )?.sub("ack")
+        return ack?.str("mode") ?: "snapshot"
+    }
 
     suspend fun unsubscribeConversation(workspacePath: String, subscriptionId: String) {
         runCatching { rpc.call(Channels.ZCodeAgent, "unsubscribeConversationV4", jsonObj("workspacePath" to workspacePath, "subscriptionId" to subscriptionId)) }
@@ -320,12 +333,21 @@ class ZCodeServices(val rpc: RpcClient, private val appVersion: String) : Plugin
         (rpc.call(Channels.ZCodeAgent, "subscribeSessionsIndexV4", jsonObj("workspacePath" to workspacePath, "runtimePolicy" to "existing-only")) as? JsonObject)
             ?: jsonObj()
 
-    suspend fun resyncSessionsIndex(workspacePath: String, subscriptionId: String) {
-        rpc.call(
-            Channels.ZCodeAgent,
-            "resyncSessionsIndexV4",
-            jsonObj("workspacePath" to workspacePath, "subscriptionId" to subscriptionId, "base" to JsonNull, "forceSnapshot" to true),
-        )
+    /** 任务实时状态的重新同步，规矩同 [resyncConversation]。 */
+    suspend fun resyncSessionsIndex(workspacePath: String, subscriptionId: String, base: JsonObject?, forceSnapshot: Boolean = false): String {
+        val ack = (
+            rpc.call(
+                Channels.ZCodeAgent,
+                "resyncSessionsIndexV4",
+                jsonObj(
+                    "workspacePath" to workspacePath,
+                    "subscriptionId" to subscriptionId,
+                    "base" to (base ?: JsonNull),
+                    "forceSnapshot" to (if (forceSnapshot) JsonPrimitive(true) else null),
+                ),
+            ) as? JsonObject
+            )?.sub("ack")
+        return ack?.str("mode") ?: "snapshot"
     }
 
     suspend fun unsubscribeSessionsIndex(workspacePath: String, subscriptionId: String) {

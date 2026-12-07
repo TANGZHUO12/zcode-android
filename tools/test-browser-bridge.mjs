@@ -65,7 +65,7 @@ try {
   assert.deepEqual(browserToolNames(), [
     "mcp__zcode_browser__browser_open", "mcp__zcode_browser__browser_read", "mcp__zcode_browser__browser_click",
     "mcp__zcode_browser__browser_type", "mcp__zcode_browser__browser_scroll", "mcp__zcode_browser__browser_state",
-    "mcp__zcode_browser__browser_pdf",
+    "mcp__zcode_browser__browser_pdf", "mcp__zcode_browser__browser_screenshot",
   ]);
   // ZCode 调 MCP 工具默认 30 秒就放弃；录屏、整页转 PDF 赶不上，所以服务器级超时要放宽。
   assert.equal(server.timeoutMs, MCP_SERVER_TIMEOUT_MS);
@@ -107,16 +107,17 @@ try {
   });
   const init = await request({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
   assert.equal(init.result.protocolVersion, "2025-06-18");
-  assert.deepEqual(init.result.serverInfo, { name: "zcode-browser", version: "1.1.0" });
+  assert.deepEqual(init.result.serverInfo, { name: "zcode-browser", version: "1.2.0" });
   const listed = await request({ id: 2, method: "tools/list" });
   const tools = Object.fromEntries(listed.result.tools.map((tool) => [tool.name, tool]));
   assert.deepEqual(listed.result.tools.map((tool) => tool.name), browserToolNames().map((name) => name.replace("mcp__zcode_browser__", "")));
   // 1.4.2 加的 browser_pdf：参数照 Chrome 打印框（format / landscape / scale / pages / margins），每个参数都要在 schema 里登记，模型才看得见。
-  // 截图、录屏不做成工具（它们是浏览器面板上的两个按钮，只给用户用）：工具清单里不能有它们。
+  // 竖屏版（1.5.3）加的 browser_screenshot：给模型的截图（面板显示着取现在的画面，没显示走离屏渲染）。参数 fullPage / width。
+  // 录屏不做成工具（它是浏览器面板上的按钮，只给用户用）：工具清单里不能有它。面板上的截图按钮照旧，不受影响。
   const properties = (name) => tools[name].inputSchema.properties;
   assert.deepEqual(Object.keys(properties("browser_pdf")).sort(), ["format", "landscape", "margins", "pages", "scale"]);
   assert.deepEqual(properties("browser_pdf").format.enum, ["a4", "a5", "a3", "letter", "legal"]);
-  assert.ok(!("browser_screenshot" in tools), "截图是用户用的按钮，不该是模型的工具");
+  assert.deepEqual(Object.keys(properties("browser_screenshot")).sort(), ["fullPage", "width"]);
   assert.ok(!("browser_record" in tools), "录屏是用户用的按钮，不该是模型的工具");
   for (const tool of listed.result.tools) {
     assert.equal(tool.inputSchema.type, "object", `${tool.name} 的参数要是对象`);
@@ -124,6 +125,10 @@ try {
   }
   assert.ok(tools.browser_pdf.description.length > 40, "browser_pdf 的说明太短，模型没法判断什么时候该用");
   assert.match(tools.browser_pdf.description, /不能选中/);
+  // 模型得从说明里知道：这是用来看画面的（browser_read 看不到）；面板开着截的是现在的页面；App 在后台是重新加载画的（状态不保留）。
+  assert.match(tools.browser_screenshot.description, /直接随结果给你看/);
+  assert.match(tools.browser_screenshot.description, /mode 是 offscreen/);
+  assert.match(tools.browser_screenshot.description, /操作过的状态不会保留/);
   const unknown = await request({ id: 3, method: "no/such" });
   assert.equal(unknown.error.code, -32601);
   const offline = await request({ id: 4, method: "tools/call", params: { name: "browser_state", arguments: {} } });
@@ -162,6 +167,27 @@ try {
   const badPdfReply = (await callBadPdf).result;
   assert.equal(badPdfReply.isError, true);
   assert.match(badPdfReply.content[0].text, /outside 1\.\.5/);
+  passed++;
+
+  // 4c. 截图（竖屏版）：结果里带的图拆成 MCP 的图片内容、排在文字前面；文字里不再带那一大串 base64。
+  const callShot = request({ id: 31, method: "tools/call", params: { name: "browser_screenshot", arguments: {} } });
+  const shot = await ui.next();
+  assert.deepEqual(shot, { kind: "cmd", id: shot.id, tool: "browser_screenshot", args: {} });
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: shot.id, ok: true, result: { path: "/x/预览-20261207.png", width: 786, height: 1652, mode: "visible", images: [{ mime: "image/jpeg", data: "QUJD", quality: 85 }, { mime: "image/jpeg", data: "REVG", quality: 75 }] } })}\n`);
+  const shotReply = (await callShot).result;
+  assert.deepEqual(shotReply.content, [
+    { type: "image", data: "QUJD", mimeType: "image/jpeg" },
+    { type: "image", data: "REVG", mimeType: "image/jpeg" },
+    { type: "text", text: '{"path":"/x/预览-20261207.png","width":786,"height":1652,"mode":"visible"}' },
+  ]);
+  // 页面没在显示、后台也画不出来：原样把原因回去，isError。
+  const callBadShot = request({ id: 32, method: "tools/call", params: { name: "browser_screenshot", arguments: { fullPage: true } } });
+  const badShot = await ui.next();
+  assert.deepEqual(badShot, { kind: "cmd", id: badShot.id, tool: "browser_screenshot", args: { fullPage: true } });
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: badShot.id, ok: false, error: { code: "renderer_unreachable", message: "the offscreen display did not come up" } })}\n`);
+  const badShotReply = (await callBadShot).result;
+  assert.equal(badShotReply.isError, true);
+  assert.match(badShotReply.content[0].text, /renderer_unreachable.*offscreen display did not come up/);
   passed++;
 
   // 5. 界面断开：在途的命令和之后的命令都回 renderer_unreachable。

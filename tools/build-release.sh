@@ -3,10 +3,11 @@
 #   tools/build-release.sh             重新构建 ZCode、打包引擎、编正式包
 #   tools/build-release.sh --no-engine 跳过 ZCode 构建与引擎打包
 #   tools/build-release.sh --no-engine --diagnostic 诊断包（正式钥匙签、打开调试开关），只给自己排查用
-# 签名密钥在 ~/.zcode-p26/（不放进项目目录）。固定用这把钥匙，之后的升级安装才能保留数据：
+# 签名密钥在 ~/.zcode-android/（不放进项目目录）。竖屏版是独立的 App，用的是自己的钥匙（不是方屏版的 ~/.zcode-p26/）。
+# 固定用这把钥匙，之后的升级安装才能保留数据：
 # 用户直接点新的 APK 就是覆盖更新，登录、设置、任务都还在。这个脚本为此做三件事（用户 2026-12-04 的要求，docs/01 第 49 条）：
-#   1. 内部版本号（系统看不到的那串数字）每次出包都变大，记在 ~/.zcode-p26/last-version-code；
-#   2. 出包后核对 APK 的签名指纹和 ~/.zcode-p26/release-cert.sha256 里记下的是不是同一个，不一样就把这个包删掉、报错；
+#   1. 内部版本号（系统看不到的那串数字）每次出包都变大，记在 ~/.zcode-android/last-version-code（和方屏版各记各的，两个 App 的版本号互不相干）；
+#   2. 出包后核对 APK 的签名指纹和 ~/.zcode-android/release-cert.sha256 里记下的是不是同一个，不一样就把这个包删掉、报错；
 #   3. 正式包没有正式签名就构建失败（在 app/build.gradle.kts 里）。
 set -eu
 source "$(dirname "$0")/env.sh"
@@ -14,7 +15,7 @@ source "$(dirname "$0")/env.sh"
 DIAG=()
 for arg in "$@"; do [ "$arg" = "--diagnostic" ] && DIAG=(-Pzcode.diagnostic=true); done
 cd "$ZCODE_ROOT"
-SIGN="$HOME/.zcode-p26/signing.env"
+SIGN="$HOME/.zcode-android/signing.env"
 if [ ! -f "$SIGN" ]; then echo "缺少签名配置：$SIGN"; exit 1; fi
 set -a
 # shellcheck disable=SC1090
@@ -29,7 +30,7 @@ python3 -I tools/patch-bash.py
 # 自带的 esbuild 程序（Vite、vitest 要用）：文件、钉死的版本和校验值对不上就不出包（见 tools/fetch-esbuild.mjs）。
 node tools/fetch-esbuild.mjs --check
 # 内部版本号：今天的日期加两位序号（2026120401），同一天再出一次就加一。只在构建成功之后才记下来。
-state="$HOME/.zcode-p26/last-version-code"
+state="$HOME/.zcode-android/last-version-code"
 today=$(date +%Y%m%d)
 last=$(cat "$state" 2>/dev/null || echo 0)
 if [ "${last:0:8}" = "$today" ]; then code=$((last + 1)); else code="${today}01"; fi
@@ -52,11 +53,11 @@ sdk=$(sed -nE 's/^sdk.dir=(.*)/\1/p' local.properties | tr -d '\r')
 apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
 if [ -z "$apksigner" ]; then echo "找不到 apksigner（$sdk/build-tools），没法核对签名；这个包先不要发出去。"; exit 1; fi
 fingerprint=$("$apksigner" verify --print-certs "$out" | grep -m1 -i 'certificate SHA-256 digest' | sed -E 's/.*digest: *//')
-pinned="$HOME/.zcode-p26/release-cert.sha256"
+pinned="$HOME/.zcode-android/release-cert.sha256"
 if [ ! -f "$pinned" ]; then
   echo "$fingerprint" > "$pinned"
   echo "第一次出正式包：已把这把钥匙的签名指纹记在 $pinned"
-  echo "请把 ~/.zcode-p26/ 里的 zcode-p26.keystore 和 signing.env 另存到安全的地方——钥匙丢了或换了，已经装了旧版的用户就覆盖不了更新。"
+  echo "请把 ~/.zcode-android/ 里的 zcode-android.keystore 和 signing.env 另存到安全的地方（桌面「zcode-android-签名备份」就是）——钥匙丢了或换了，已经装了旧版的用户就覆盖不了更新。"
 fi
 if [ -z "$fingerprint" ] || [ "$fingerprint" != "$(cat "$pinned")" ]; then
   rm -f "$out"

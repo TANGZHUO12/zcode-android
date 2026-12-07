@@ -108,10 +108,11 @@ class BrowserSession(
             return withContext(Dispatchers.IO) { install(args) }
         }
         // 转 PDF 要先把整页滚一遍截下来：和打开网页一样等面板把 WebView 放上来（WebView 不在窗口里就截不到画面）。
-        val controller = if (tool == BrowserTools.OPEN || tool == BrowserTools.PDF) {
+        // 截图也想先截面板里现在的样子，所以同样把面板展开等一下；等不到（App 在后台）不报错，往下会改走离屏渲染。
+        val controller = if (tool == BrowserTools.OPEN || tool == BrowserTools.PDF || tool == BrowserTools.SCREENSHOT) {
             // 打开新页面：面板没开就展开，等面板把 WebView 放上来（界面在后台时放不上来，按「够不到」回报）。
             reveal()
-            withTimeoutOrNull(SHOW_TIMEOUT_MS) { shown.first { it } }
+            withTimeoutOrNull(if (tool == BrowserTools.SCREENSHOT) SHOW_TIMEOUT_FOR_SHOT_MS else SHOW_TIMEOUT_MS) { shown.first { it } }
             current.value
         } else {
             current.value
@@ -130,6 +131,7 @@ class BrowserSession(
                 pages = args.str("pages"),
                 margins = args["margins"].isJsonTrue(),
             )
+            BrowserTools.SCREENSHOT -> controller.screenshot(args["width"].asNumber(), args["fullPage"].isJsonTrue())
             else -> throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "unknown tool $tool")
         }
     }
@@ -137,6 +139,8 @@ class BrowserSession(
     private companion object {
         /** 等面板把 WebView 放上来的最长时间。 */
         const val SHOW_TIMEOUT_MS = 15_000L
+        /** 截图等多久：面板开着就是一转眼的事；等不到多半是 App 在后台，不白等——下面还有离屏渲染这条路。 */
+        const val SHOW_TIMEOUT_FOR_SHOT_MS = 4_000L
 
         /** 引擎那边 `zc install` 发来的命令名（engine/build-tools/cli.mjs）。 */
         const val INSTALL_TOOL = "install_apk"

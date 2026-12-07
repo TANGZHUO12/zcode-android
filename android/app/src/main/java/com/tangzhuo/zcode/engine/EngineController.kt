@@ -80,6 +80,8 @@ class EngineController(private val context: Context) {
         if (_state.value is EngineState.Ready) return
         liveStatus()?.let { status ->
             Log.i(TAG, "engine already running on port ${status.port}")
+            // 现在这次运行的起点从现在算：之前留下的「用户停止」凭据都比它早，不会被当成这次是用户停的。
+            startedAt = SystemClock.elapsedRealtime()
             _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken, status.pythonPort, status.pythonToken)
             bind()
             return
@@ -174,6 +176,12 @@ class EngineController(private val context: Context) {
 
     private fun onEngineLost() {
         unbind()
+        // 是用户在通知栏点的「停止引擎」：不拉，界面显示「引擎已停止」。
+        if (stoppedByUser()) {
+            wantRunning = false
+            _state.value = EngineState.Down(null, autoRestart = false)
+            return
+        }
         if (!wantRunning) return
         val exit = exitRecordSince(startedAt)
         lost(if (exit != null) "引擎已退出（代码 ${exit.code}）" else "引擎进程已结束")
@@ -210,6 +218,17 @@ class EngineController(private val context: Context) {
         if (!bound) return
         runCatching { context.unbindService(connection) }
         bound = false
+    }
+
+    /**
+     * 引擎是不是用户在通知栏停掉的。凭据是引擎进程停之前写下的开机毫秒数（EngineService 的 ACTION_STOP）：
+     * 不早于界面这次启动引擎的时刻才算数；更早的是以前留下的，顺手删掉。看过就删。
+     */
+    private fun stoppedByUser(): Boolean {
+        val file = EnginePaths.stopRequestFile(context)
+        val at = runCatching { file.readText().trim().toLongOrNull() }.getOrNull() ?: return false
+        file.delete()
+        return at >= startedAt
     }
 
     private data class Status(

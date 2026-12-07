@@ -8,7 +8,8 @@ description: 读 docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK 或 GB
 除了纯文本，别的文档都用 `read_document` 读（工具全名 `mcp__zcode_documents__read_document`）。
 `Read` 只认文本、图片、视频和 PDF（PDF 在手机上不一定有渲染器），Office 文件用 Read 会读成乱码。
 
-    read_document(path="/storage/emulated/0/Download/报告.docx")
+    read_document(path="报告.docx")                 # 工作区里的文件用相对路径
+    read_document(path="/storage/emulated/0/Download/报告.docx")   # 用户放在下载文件夹里的
     read_document(path="…/预算.xlsx", sheet="汇总")
     read_document(path="…/手册.pdf", pages="1-10")
     read_document(path="…/长文档.txt", range="1-400")

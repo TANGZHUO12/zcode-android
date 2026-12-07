@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.engine
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -47,6 +48,8 @@ class EngineService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             Log.i(TAG, "stop requested")
+            // 是用户停的：停之前留个凭据（时间），界面进程发现引擎没了就不会再把它拉起来（EngineController.onEngineLost）。
+            runCatching { EnginePaths.stopRequestFile(this).writeText(SystemClock.elapsedRealtime().toString()) }
             shutdown()
             return START_NOT_STICKY
         }
@@ -96,14 +99,17 @@ class EngineService : Service() {
             val engineDir = EngineInstaller.install(this)
             EnginePaths.statusFile(this).delete()
             val jitless = EnginePrefs.jitless(this)
-            val proxyApplied = EngineEnv.apply(this, engineDir, jitless)
+            // 引擎的堆上限按这台设备的内存算（内存的 15%，见 EngineEnv.heapMbFor）。
+            val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+            val heapMb = EngineEnv.heapMbFor(memory.totalMem)
+            val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb)
             val log = rotateLogs()
             val logFd = ParcelFileDescriptor.open(
                 log,
                 ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_APPEND,
             ).detachFd()
-            val args = EngineEnv.nodeArgv(engineDir, jitless, proxyApplied).toTypedArray()
-            Log.i(TAG, "starting node (jitless=$jitless, engine=${engineDir.name})")
+            val args = EngineEnv.nodeArgv(engineDir, jitless, proxyApplied, heapMb).toTypedArray()
+            Log.i(TAG, "starting node (jitless=$jitless, heap=${heapMb}MB of ${memory.totalMem / (1024L * 1024L)}MB, engine=${engineDir.name})")
             // V8 需要较大的原生栈。
             Thread(null, {
                 val code = runCatching { NodeRuntime.nativeStart(args, -1, logFd, logFd) }

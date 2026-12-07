@@ -18,7 +18,7 @@
 //   界面 → MCP：      {"kind":"result","id":"c1","ok":true,"result":{…}} 或 {"kind":"result","id":"c1","ok":false,"error":{"code":"…","message":"…"}}
 //
 // 鉴权：连接时带 token（放在 App 私有目录的状态文件里，和访问令牌同样的保护）。界面进程只保留一个连接，
-// 后连的顶掉先连的。命令一般 30 秒没有回音就按超时回给 MCP（转 PDF 比较慢，单独放宽），不让模型那边干等。
+// 后连的顶掉先连的。命令一般 30 秒没有回音就按超时回给 MCP（转 PDF、截图比较慢，单独放宽），不让模型那边干等。
 
 import { createServer } from "node:net";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
@@ -29,12 +29,14 @@ import { dirname, join } from "node:path";
 const HOST = "127.0.0.1";
 const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 /** 比较慢的工具等多久：整页转 PDF 要先把整页滚一遍截下来。要比 browser-mcp.mjs 那边的超时短一点。 */
-const COMMAND_TIMEOUT_MS = { browser_pdf: 85_000 };
+const COMMAND_TIMEOUT_MS = { browser_pdf: 85_000, browser_screenshot: 60_000 };
 export const MCP_SERVER_NAME = "zcode_browser";
 export const BROWSER_TOOLS = [
   "browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_state",
-  // 1.4.2：转 PDF（实现在 App 界面进程的 BrowserCapture.kt）。截图、录屏是浏览器面板上的按钮，只给用户用。
+  // 1.4.2：转 PDF（实现在 App 界面进程的 BrowserCapture.kt）。
   "browser_pdf",
+  // 竖屏版（1.5.3）：给模型的截图。面板显示着就取现在的画面，没显示（App 在后台、面板关着）走离屏渲染。
+  "browser_screenshot",
 ];
 /** ZCode 调这个 MCP 服务器的工具时最多等多久：要大于上面最慢的那个，否则 ZCode 那边先放弃，白等一场。 */
 export const MCP_SERVER_TIMEOUT_MS = 90_000;
@@ -44,7 +46,7 @@ function commandTimeoutMs(tool) {
   return COMMAND_TIMEOUT_MS[tool] ?? DEFAULT_COMMAND_TIMEOUT_MS;
 }
 
-/** 七个工具在 ZCode 里的全名（权限规则里要写全名）。 */
+/** 这些工具在 ZCode 里的全名（权限规则里要写全名）。 */
 export function browserToolNames(prefix = "mcp__zcode_browser__") {
   return BROWSER_TOOLS.map((tool) => `${prefix}${tool}`);
 }
@@ -73,7 +75,7 @@ function writeJson(file, value) {
 /**
  * 把 MCP 服务器登记进 ZCode 的配置（`~/.zcode/cli/config.json` 的 `mcp.servers`），开关关着就写成停用。
  * node 启动器的路径每次重装 App 都会变，所以每次启动都重写这一条；配置里的其它内容原样保留。
- * 七个工具加进 `allowedTools`：通用的 MCP 工具默认每次调用都要用户批准，浏览一个页面要点好几次，没法用。
+ * 这些工具加进 `allowedTools`：通用的 MCP 工具默认每次调用都要用户批准，浏览一个页面要点好几次，没法用。
  * 再把服务器级的超时放宽：ZCode 调 MCP 工具默认 30 秒就放弃，整页转 PDF 赶不上。
  */
 function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log }) {

@@ -24,8 +24,16 @@ object EngineEnv {
     /** V8 不做即时编译：绕开 Android 16 上 JIT 引起的 SIGSEGV。更慢，WebAssembly 不可用。 */
     const val JITLESS = "--jitless"
 
-    /** 引擎主进程（服务端）的 V8 堆上限。P26 有 12 GB 内存；子进程（智能体）不继承这个上限。 */
-    private const val HEAP_MB = 1536
+    /**
+     * 引擎主进程（服务端）的 V8 堆上限是设备内存的这个百分比（用户 2026-12-07 定；之前写死 1536MB，是按 12GB 的方屏机定的，
+     * 换到内存小的手机上不合适）。这是上限不是实际占用；子进程（智能体）不继承它。算法见 [heapMbFor]。
+     */
+    private const val HEAP_PERCENT = 15
+    private const val HEAP_MIN_MB = 512
+    private const val MB = 1024L * 1024L
+
+    /** 设备总内存是多少字节，引擎的堆上限就是多少 MB：内存的 15%，最少 512MB（再低 Node 自己都跑不顺）。 */
+    fun heapMbFor(totalRamBytes: Long): Int = (totalRamBytes / MB * HEAP_PERCENT / 100).toInt().coerceAtLeast(HEAP_MIN_MB)
 
     /**
      * Happy-eyeballs 每个地址的尝试超时。Node 默认 250ms，在到境外 CDN 的高延迟链路上会把前几个地址
@@ -34,15 +42,15 @@ object EngineEnv {
     private val RUNTIME_NODE_OPTIONS = listOf("--network-family-autoselection-attempt-timeout=1500")
 
     /** 完整的 Node argv（不含 argv[0]，libdshengine 会补上 "node"）。 */
-    fun nodeArgv(engineDir: File, jitless: Boolean, proxyApplied: Boolean): List<String> {
-        val options = RUNTIME_NODE_OPTIONS + "--max-old-space-size=$HEAP_MB" + if (jitless) listOf(JITLESS) else emptyList()
+    fun nodeArgv(engineDir: File, jitless: Boolean, proxyApplied: Boolean, heapMb: Int): List<String> {
+        val options = nodeOptions(jitless, heapMb)
         val proxyFlag = if (proxyApplied) listOf("--use-env-proxy") else emptyList()
         val preload = File(engineDir, "android-env.cjs").path
         return options + proxyFlag + listOf("--require", preload, File(engineDir, "main.mjs").path)
     }
 
     /** 设置环境变量；返回是否给引擎配置了系统代理（调用方据此决定 argv 里要不要加 `--use-env-proxy`）。 */
-    fun apply(context: Context, engineDir: File, jitless: Boolean): Boolean {
+    fun apply(context: Context, engineDir: File, jitless: Boolean, heapMb: Int): Boolean {
         val vars = LinkedHashMap<String, String>()
         val home = EnginePaths.homeDir(context).apply { mkdirs() }
         val tmp = EnginePaths.tmpDir(context).apply { mkdirs() }
@@ -118,12 +126,15 @@ object EngineEnv {
                 .forEach { runCatching { Os.unsetenv(it) } }
         }
 
-        val options = RUNTIME_NODE_OPTIONS + "--max-old-space-size=$HEAP_MB" + if (jitless) listOf(JITLESS) else emptyList()
-        vars["NODE_OPTIONS"] = options.joinToString(" ")
+        vars["NODE_OPTIONS"] = nodeOptions(jitless, heapMb).joinToString(" ")
 
         vars.forEach { (k, v) -> Os.setenv(k, v, true) }
         return proxyApplied
     }
+
+    /** 给 Node 的启动选项。argv 和 NODE_OPTIONS 里是同一串（原因见文件头）。 */
+    private fun nodeOptions(jitless: Boolean, heapMb: Int): List<String> =
+        RUNTIME_NODE_OPTIONS + "--max-old-space-size=$heapMb" + if (jitless) listOf(JITLESS) else emptyList()
 
     /** Android 为当前网络设置的代理（Wi-Fi 代理、全局代理、VPN 的代理模式）；PAC 没法处理，当作没有。 */
     private fun systemProxy(context: Context): Pair<String, Int>? = runCatching {

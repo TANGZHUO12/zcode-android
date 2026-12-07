@@ -1,6 +1,6 @@
 ---
 name: android-cli
-description: 在这台安卓手机的 App 里跑命令行时用。说明本机有哪些工具（node、rg、bash、系统自带的 toybox 命令）、哪些没有（python3、git、curl、zip、wget），以及几条限制（能读写哪些地方、什么程序不能运行）。要在手机上编安卓 App 用 zc（见 android-build 技能）。
+description: 在这台安卓手机的 App 里跑命令行时用。说明本机有哪些工具（node、rg、bash、系统自带的 toybox 命令，以及 patch、make、tree、zip、xz、jq）、哪些没有（python3、git、curl、wget），以及几条限制（能读写哪些地方、什么程序不能运行）。要在手机上编安卓 App 用 zc（见 android-build 技能）。
 ---
 
 # 本机的命令行环境
@@ -13,7 +13,10 @@ description: 在这台安卓手机的 App 里跑命令行时用。说明本机�
 
 `command -v ls` 可能显示 `/bin/ls` 或 `/sbin/ls`：在安卓上这些目录都指向 `/system/bin`，是同一个程序，正常。
 
-**没有**：`python3`、`git`、`curl`、`zip`（只能解压，不能打包）、`wget`、`patch`、`xz`、任何 JDK / Android SDK / adb。
+**另外自带**（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用）：`patch`、`make`、`tree`、`zip`、`xz`、`jq`。
+  - `patch -p1 < 补丁.diff`、`make`、`tree -L 2`、`zip -r 包.zip 目录`、`xz -d 文件.xz`、`jq '.foo' 文件.json`
+  - `make` 用的 shell 由环境变量 `SHELL` 定（已经指到自带的 bash），写 `Makefile` 不用管；`patch -e` 需要一个 `ed` 编辑器，那个没有，别用 `-e`。
+**没有**：`python3`、`git`、`curl`、`wget`、任何 JDK / Android SDK / adb。
 
 ## 规则
 
@@ -26,8 +29,8 @@ description: 在这台安卓手机的 App 里跑命令行时用。说明本机�
 - 不要用 `busybox`：这个 App 以前带过 BusyBox，在本机上它的命令一执行就会被系统杀掉，还会连带把整条命令的输出丢掉。现在没有 busybox。
 - 搜索文件内容优先用 `rg`（快、支持正则），不要用 `grep -r`。
 - 需要 JS 脚本时用 `node`（`node -e '…'` 或写成 .mjs 再跑）。没有 `python` 命令；要跑 Python 用 `python_run` 工具（见 python-run 技能，有 requests、openpyxl、Pillow 这些）。
-- 下载用 `node -e "fetch(url).then(r=>r.text()).then(t=>require('fs').writeFileSync('x',t))"`，没有 curl / wget。
-- 打包压缩用 `tar` + `gzip`（`tar -czf`、`tar -xzf`）；要 .zip 只能找 node 的库，系统没有 zip 命令。
+- 下载用 `node -e "fetch(url).then(r=>r.text()).then(t=>require('fs').writeFileSync('x',t))"`，没有 `curl` / `wget`（这两个是网络工具，有意不带：体积大，还会和命令底线里「下载的内容直接喂给 shell」那条混淆）。
+- 打包压缩：`tar -czf` / `tar -xzf`，或者 `.zip` 用 `zip -r` / `unzip`。`xz` 也能用。
 - 读 `/proc/version` 这类内核文件会被系统拒绝（Permission denied），这是正常的，不是命令坏了。
 - toybox 的命令参数比 GNU 的少：`--version`、`-P` 这类常见参数可能不支持。命令失败先看退出码和 stderr。
 
@@ -35,4 +38,4 @@ description: 在这台安卓手机的 App 里跑命令行时用。说明本机�
 
 cat、head、tail、wc、grep、sed、find、cp、mv、rm、mkdir、touch、chmod、sort、uniq、cut、tr、date、df、du、stat、
 xargs、tar、gzip、diff、strings、od、env、uname、sh、awk、unzip、node、rg、bash 全部能执行；
-python3、git、curl、zip、wget、java、gradle、adb 都没有（`javac`、`aapt2`、`d8`、`apksigner` 现在有了，是上面说的那套构建工具）。
+python3、git、curl、wget、java、gradle、adb 都没有；`javac`、`aapt2`、`d8`、`apksigner` 和 `patch`、`make`、`tree`、`zip`、`xz`、`jq` 已经有了（见上面）。

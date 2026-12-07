@@ -26,7 +26,7 @@ class UpdateError(message: String) : Exception(message)
 /**
  * 检查更新（用户 2026-12-06 要求）：设置 → 通用最底下，显示版本号，旁边能检查更新、下载、安装。
  *
- * 清单放在腾讯云 COS 上（`apps/tuya-zcode/version.json`，发布流程见 skill「腾讯云上传」）：
+ * 清单放在腾讯云 COS 上（竖屏版的目录是 `apps/tuya-zcode-android/`，不是方屏版的 `apps/tuya-zcode/`；发布流程见 skill「腾讯云上传」）：
  * `channel` / `versionCode` / `versionName` / `apkUrl` / `sha256` / `sizeBytes` / `changelog` / `publishedAt`。
  * 判断「有没有新版本」只看清单里的 `versionCode` 是不是比手机上这个包的大——和系统判断降级用的是同一个号，
  * 所以「检查更新说有新版」和「能装上去」是同一件事。
@@ -200,8 +200,14 @@ class UpdateStore(private val context: Context) {
     companion object {
         private const val TAG = "UpdateStore"
 
-        /** 清单地址（腾讯云 COS，`apps/tuya-zcode/`；桶里别的目录是别的 App 的，不要动）。 */
-        const val MANIFEST_URL = "https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode/version.json"
+        /**
+         * 更新清单的地址（腾讯云 COS 上的 version.json）：桶还是原来那个，目录是 `apps/tuya-zcode-android/`
+         * （用户 2026-12-07 建的，竖屏版 1.5.3 起专用；安装包也放这个目录）。
+         *
+         * ⚠ 不能写成 `apps/tuya-zcode/version.json`：那是方屏版（两台方屏机）的目录，上面的包不是给竖屏手机的，
+         * 这边「检查更新」读到它会推错包。单测钉着这一条（UpdateStoreTest）。桶里别的目录是别的 App 的，不要动。
+         */
+        const val MANIFEST_URL = "https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode-android/version.json"
 
         /**
          * 解析清单；字段不对时抛 [UpdateError]。versionCode 或 apkUrl 缺了就当没有新版本（返回 null）。

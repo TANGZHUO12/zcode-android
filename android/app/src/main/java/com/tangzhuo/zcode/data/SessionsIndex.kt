@@ -25,17 +25,26 @@ class SessionsIndex(val workspacePath: String, private val scope: CoroutineScope
     val status: StateFlow<Status> = _status.asStateFlow()
 
     private var plan: TopicFeed.Plan? = null
+    private var services: ZCodeServices? = null
 
-    private val feed = TopicFeed(TOPIC_PREFIX + workspacePath, scope, ::apply, onFailed = { _status.value = Status.Unavailable })
+    private val feed = TopicFeed(
+        TOPIC_PREFIX + workspacePath,
+        scope,
+        ::apply,
+        onFailed = { _status.value = Status.Unavailable },
+        // 服务端不认这份订阅了：整个重新订阅。
+        onSubscriptionLost = { services?.let(::start) },
+    )
 
     val isReady: Boolean get() = _status.value is Status.Ready
 
     fun start(services: ZCodeServices) {
         val workspace = workspacePath
+        this.services = services
         val newPlan = TopicFeed.Plan(
             wire = services.sessionsIndexFrames(workspace),
             subscribe = { services.subscribeSessionsIndex(workspace).sub("ack")?.str("subscriptionId").orEmpty() },
-            resync = { subscription -> services.resyncSessionsIndex(workspace, subscription) },
+            resync = { subscription, base, forceSnapshot -> services.resyncSessionsIndex(workspace, subscription, base, forceSnapshot) },
             unsubscribe = { subscription -> services.unsubscribeSessionsIndex(workspace, subscription) },
         )
         plan = newPlan

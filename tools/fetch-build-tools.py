@@ -56,6 +56,31 @@ PATCHES = [("libc++_shared.so", "libzcxx.so"), ("libz.so.1", "libz.so"), ("libex
 
 LAMBDA_STUB_SOURCE = ROOT / "tools" / "build-tools-src" / "LambdaMetafactory.java"
 
+# ── 命令行工具（2026-12-07 加）────────────────────────────────────────────────
+# 方案和实测见 `docs/新版通道-实测评估报告.md`（桌面），要点：
+#  - 全部是 Termux 的 bionic 动态链接程序，解释器是 /system/bin/linker64，不需要 root、不需要 Termux；
+#  - 它们的 DT_RUNPATH 指向 /data/data/com.termux/files/usr/lib（我们这儿没有），所以打包时**原地改写**成
+#    `$ORIGIN`（比自己写一堆 shell 函数干净：改完之后和 node 一样裸链接就能跑，脚本里也能用）；
+#  - 程序名不能和库名撞（`curl` 的库叫 libcurl.so，所以程序得叫 libcurlbin.so）；
+#  - 只取包里的那一个程序：zip 包里还有 zipcloak/zipnote/zipsplit，git 包里还有 git-shell/scalar，都不带。
+PROGRAMS = {
+    "patch": ("libpatch.so", ["bin/patch"]),
+    "make": ("libmake.so", ["bin/make"]),
+    "tree": ("libtreebin.so", ["bin/tree"]),
+    "zip": ("libzipbin.so", ["bin/zip"]),
+    "xz-utils": ("libxzbin.so", ["bin/xz"]),
+    "jq": ("libjqbin.so", ["bin/jq"]),
+}
+# 这几个库的名字（编译时依赖上面那些库，包名和库名不是一回事）。名字按 Termux 的实际情况写。
+NEW_RENAMES = {
+    "libbz2.so.1.0": "libbz2.so",
+    "liblzma.so.5": "liblzma.so",
+    "libonig.so.5": "libonig.so",
+    "libjq.so.1": "libjq.so",
+}
+RENAME.update({k: v for k, v in NEW_RENAMES.items() if len(v) <= len(k)})
+PATCHES.extend([(k, v) for k, v in NEW_RENAMES.items() if len(v) <= len(k)])
+
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
@@ -104,7 +129,7 @@ def dependencies(entry):
 
 def write_lock(index):
     """记下 aapt2（连同它整条依赖链）和 ecj 的版本、下载地址、校验值。"""
-    lock, todo = {}, ["aapt2", "ecj"]
+    lock, todo = {}, ["aapt2", "ecj"] + list(PROGRAMS)
     while todo:
         name = todo.pop()
         if name in lock or name in SYSTEM_LIBS:
@@ -186,6 +211,111 @@ def patch_needed(data):
             data = data.replace(needle, new.encode() + b"\0" * (len(old) - len(new) + 1))
             changed.append(f"{old}→{new}×{count}")
     return data, changed
+
+
+def patch_runpath(data):
+    """把 DT_RUNPATH / DT_RPATH 改写成 `$ORIGIN`（原地：新串更短，补 \0，文件大小和布局都不变）。
+
+    Termux 的程序写的是 RUNPATH = /data/data/com.termux/files/usr/lib（35 字节），我们这儿没有这个路径，
+    依赖库就找不到。改成 `$ORIGIN`（7 字节）之后，它和 node 一样在自己那个目录里找库——
+    于是可以做裸符号链接，脚本里也能直接用（不用 shell 函数）。
+    """
+    if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        return data, []
+    shoff = struct.unpack_from("<Q", data, 0x28)[0]
+    shentsize, shnum = struct.unpack_from("<HH", data, 0x3A)
+    sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
+    dynamic = next((s for s in sections if s[1] == 6), None)
+    if dynamic is None:
+        return data, []
+    strtab = sections[dynamic[6]]
+    strings = data[strtab[4]:strtab[4] + strtab[5]]
+    origin = b"$ORIGIN"
+    buffer = bytearray(data)
+    changed = []
+    for pos in range(dynamic[4], dynamic[4] + dynamic[5], 16):
+        tag, value = struct.unpack_from("<qQ", data, pos)
+        if tag == 0:
+            break
+        if tag not in (15, 29):  # DT_RPATH / DT_RUNPATH
+            continue
+        end = strings.index(b"\0", value)
+        old = strings[value:end]
+        if old == origin:
+            continue
+        if len(origin) > len(old):
+            sys.exit(f"RUNPATH 太短，放不下 $ORIGIN：{old!r}")
+        start = strtab[4] + value
+        buffer[start:start + len(origin)] = origin
+        buffer[start + len(origin):start + len(old)] = b"\0" * (len(old) - len(origin))
+        changed.append(f"RUNPATH {old.decode()}→$ORIGIN")
+    return bytes(buffer), changed
+
+
+def build_programs(lock):
+    """把 PROGRAMS 里的命令行工具打进 jniLibs，连同它们依赖的 Termux 库。
+
+    和 aapt2 一样的做法：按库文件名一级一级追 DT_NEEDED，每到一个库就去锁文件里的包找是谁带着它。
+    区别是这里还会改每个程序的 RUNPATH（见 patch_runpath），改完之后裸链接就能跑。
+    """
+    JNIBS.mkdir(parents=True, exist_ok=True)
+    wanted = {name: spec for name, spec in PROGRAMS.items() if name in lock}
+    if not wanted:
+        print("  （锁文件里没有命令行工具，跳过）")
+        return
+    # 依赖可能在任何包里（jq 依赖的 oniguruma 就不在 wanted 里），所以锁文件里的包全解一遍。
+    packages = {name: load_deb(name, info) for name, info in lock.items()}
+
+    def provider(lib):
+        for name, files in packages.items():
+            if "/lib/" + lib in files:
+                return name, files["/lib/" + lib]
+        return None, None
+
+    outputs, origin = {}, {}
+    for package, (out_name, files) in wanted.items():
+        members = packages[package]
+        for path in files:
+            # load_deb 记的键带前导斜杠（/bin/patch），这里两种写法都认。
+            key = path if path.startswith("/") else "/" + path
+            if key not in members:
+                sys.exit(f"{package} 包里没有 {path}")
+            outputs[out_name] = members[key]
+            origin[out_name] = package
+    # 依赖：从每个程序出发把 DT_NEEDED 追下去。
+    pending = []
+    for out_name in list(outputs):
+        pending.extend(needed_libraries(outputs[out_name]))
+    seen = set()
+    while pending:
+        lib = pending.pop()
+        if lib in SYSTEM_LIBS or lib in seen:
+            continue
+        seen.add(lib)
+        out_name = RENAME.get(lib, lib)
+        if out_name in outputs:
+            continue
+        package, data = provider(lib)
+        if data is None:
+            sys.exit(f"{lib} 在锁文件里的包中都找不到（先 --update-lock）")
+        outputs[out_name], origin[out_name] = data, package
+        pending.extend(needed_libraries(data))
+
+    total = 0
+    for out_name in sorted(outputs):
+        data, changed = patch_needed(outputs[out_name])
+        data, runpath = patch_runpath(data)
+        target = JNIBS / out_name
+        target.write_bytes(data)
+        os.chmod(target, 0o755)
+        total += len(data)
+        print(f"  {out_name:24s} {len(data) // 1024:6d} KB  来自 {origin[out_name]}  {' '.join(changed + runpath)}")
+    # 检查：剩下的依赖要么在同目录里，要么是系统自带的。
+    for out_name in outputs:
+        for lib in needed_libraries((JNIBS / out_name).read_bytes()):
+            if lib not in SYSTEM_LIBS and not (JNIBS / lib).exists():
+                sys.exit(f"{out_name} 依赖 {lib}，但包里没有它")
+    print(f"  命令行工具共 {len(outputs)} 个文件，{total / 1e6:.2f} MB")
 
 
 def build_aapt2(lock):
@@ -335,6 +465,8 @@ def main():
         if not LOCK.exists():
             sys.exit(f"没有锁文件 {LOCK}：先跑一次 --update-lock")
         lock = json.loads(LOCK.read_text())
+    print("命令行工具 → android/prebuilts/jniLibs/arm64-v8a/")
+    build_programs(lock)
     print("aapt2 和它的共享库 → android/prebuilts/jniLibs/arm64-v8a/")
     build_aapt2(lock)
     refresh_jni_manifest()

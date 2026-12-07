@@ -6,6 +6,6 @@ source "$(dirname "$0")/env.sh"
 P="$ZCODE_ROOT/tools/device.sh"
 "$P" forward tcp:42626 tcp:42626 >/dev/null
 export ZCODE_P26_TOKEN
-ZCODE_P26_TOKEN=$("$P" shell run-as com.tangzhuo.zcode cat files/run/access-token | tr -d '\r\n')
+ZCODE_P26_TOKEN=$("$P" shell run-as com.tangzhuo.zcode.android cat files/run/access-token | tr -d '\r\n')
 cd "$ZCODE_ROOT/upstream/ZCode"
 exec pnpm exec tsx ../../tools/zcall.mts "$@"

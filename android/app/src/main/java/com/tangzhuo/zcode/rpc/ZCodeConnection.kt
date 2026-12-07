@@ -90,8 +90,8 @@ class ZCodeConnection(private val engine: EngineController, private val scope: C
             .header(HOST_CAPABILITY_HEADER, capability)
             .build()
         val transport = OkHttpRpcTransport(http, request)
+        // 客户端一建出来就开始收（收下来的东西怎么排队、在哪条线程上处理见 RpcClient）。
         val client = RpcClient(transport, scope)
-        transport.connect()
         withTimeout(15_000L) { client.awaitReady() }
         return client
     }

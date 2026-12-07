@@ -95,10 +95,11 @@ class UpdateStoreTest {
     }
 
     @Test
-    fun `the manifest address is the tuya-zcode folder in the update bucket`() {
-        assertEquals(
-            "https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode/version.json",
-            UpdateStore.MANIFEST_URL,
-        )
+    fun `the manifest address is the tuya-zcode-android folder, never the square-screen one`() {
+        // 竖屏版的清单在 apps/tuya-zcode-android/（同一个桶里用户 2026-12-07 新建的目录）。
+        assertEquals("https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode-android/version.json", UpdateStore.MANIFEST_URL)
+        // 方屏版的清单在 apps/tuya-zcode/，上面的包是给两台方屏机的。竖屏版读到它会推错包，所以永远不能是它
+        // （目录名只差一个后缀，改地址的时候最容易写错，所以单独钉一条）。
+        assertFalse(UpdateStore.MANIFEST_URL.contains("/apps/tuya-zcode/"))
     }
 }

@@ -278,25 +278,83 @@ private fun TurnGroup(
     // 一轮里最后一段助手正文下面带操作栏（复制、分叉）。
     val lastAssistant = rows.lastOrNull { it.kind == "assistantText" }
     val visible = remember(rows, showReasoning, showTodos) { visibleStreamRows(rows, showReasoning, showTodos) }
+    // 连续的工具调用折成一行（用户 2026-12-07 提的，规矩见 ToolCollapse.kt）：跑完的那几组收起，点开展开。
+    val grouped = remember(visible) { groupToolRows(visible) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in visible) {
-            when (row.kind) {
-                "userInput" -> UserBubble(app, row, loadAttachment)
-                "assistantText" -> {
-                    AssistantText(row)
-                    if (row == lastAssistant && row.state == "complete" && session != null) {
-                        AssistantActions(app, session, rows.filter { it.kind == "assistantText" }.joinToString("\n\n") { it.text }, row)
+        for (group in grouped) {
+            if (group.collapsible) {
+                CollapsedToolGroup(app, session, group.rows)
+                continue
+            }
+            for (row in group.rows) {
+                when (row.kind) {
+                    "userInput" -> UserBubble(app, row, loadAttachment)
+                    "assistantText" -> {
+                        AssistantText(row)
+                        if (row == lastAssistant && row.state == "complete" && session != null) {
+                            AssistantActions(app, session, rows.filter { it.kind == "assistantText" }.joinToString("\n\n") { it.text }, row)
+                        }
                     }
+                    // 耗时按紧跟在后面的那一行算（不管它显不显示）。
+                    "reasoning" -> ReasoningBlock(row, rows.getOrNull(rows.indexOfFirst { it === row } + 1)?.createdAt)
+                    "toolCall" -> ToolCallRow(app, row, session)
+                    "subagent" -> SubagentRow(row)
+                    "artifact" -> SimpleRow(ZIcons.File, row.json.str("displayName") ?: row.kind)
+                    "hookInvocation" -> SimpleRow(ZIcons.Zap, row.json.str("hookEventName") ?: "Hook")
+                    "timelineMarker" -> MarkerRow(row)
+                    "turnHeader" -> TurnMeta(app, model, session, row)
+                    else -> Unit
                 }
-                // 耗时按紧跟在后面的那一行算（不管它显不显示）。
-                "reasoning" -> ReasoningBlock(row, rows.getOrNull(rows.indexOfFirst { it === row } + 1)?.createdAt)
-                "toolCall" -> ToolCallRow(app, row, session)
-                "subagent" -> SubagentRow(row)
-                "artifact" -> SimpleRow(ZIcons.File, row.json.str("displayName") ?: row.kind)
-                "hookInvocation" -> SimpleRow(ZIcons.Zap, row.json.str("hookEventName") ?: "Hook")
-                "timelineMarker" -> MarkerRow(row)
-                "turnHeader" -> TurnMeta(app, model, session, row)
-                else -> Unit
+            }
+        }
+    }
+}
+
+/**
+ * 折起来的一组工具调用：收起时只有一行「已执行 3 命令」，点开逐条展开、再点收起。
+ * 展开状态按这一组的首行记住：同一组里新来一条工具调用时不会重置（行号不变）。
+ */
+@Composable
+private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, tools: List<ConversationRow>) {
+    val key = remember(tools) { tools.first().rowId }
+    var open by rememberSaveable(key) { mutableStateOf(false) }
+    val colors = ZCodeTheme.colors
+    val summary = remember(tools) { summarizeToolGroup(tools) }
+    val failed = remember(tools) { tools.any { it.status == "error" || it.status == "cancelled" } }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).zClickable { open = !open }.padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                when {
+                    failed -> ZIcons.CircleAlert
+                    open -> ZIcons.CircleCheck
+                    else -> ZIcons.Wrench
+                },
+                contentDescription = null,
+                tint = if (failed) MaterialTheme.colorScheme.error else colors.foregroundSubtlest,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                summary,
+                style = ZCodeType.uiBase,
+                color = colors.foregroundSubtle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                ZIcons.ChevronRight,
+                contentDescription = if (open) Zh.CHAT_TOOL_CALL_COLLAPSE_DETAILS else Zh.CHAT_TOOL_CALL_EXPAND_DETAILS,
+                tint = colors.foregroundSubtlest,
+                modifier = Modifier.size(14.dp).rotate(if (open) 90f else 0f),
+            )
+        }
+        if (open) {
+            Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (row in tools) ToolCallRow(app, row, session)
             }
         }
     }

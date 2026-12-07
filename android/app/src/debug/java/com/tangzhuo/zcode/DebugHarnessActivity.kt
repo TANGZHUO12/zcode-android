@@ -43,9 +43,9 @@ import com.tangzhuo.zcode.ui.theme.ZCodeType
 /**
  * 只在调试包里有的测试页，不出正式包。
  *
- *   am start -n com.tangzhuo.zcode/.DebugHarnessActivity --es mode table          表格渲染的样子
- *   am start -n com.tangzhuo.zcode/.DebugHarnessActivity --es mode ime             输入框（改动后的 ComposerDraft）
- *   am start -n com.tangzhuo.zcode/.DebugHarnessActivity --es mode ime --ez legacy true   输入框（改动前的写法，复现问题）
+ *   am start -n com.tangzhuo.zcode.android/com.tangzhuo.zcode.DebugHarnessActivity --es mode table          表格渲染的样子
+ *   am start -n com.tangzhuo.zcode.android/com.tangzhuo.zcode.DebugHarnessActivity --es mode ime             输入框（改动后的 ComposerDraft）
+ *   am start -n com.tangzhuo.zcode.android/com.tangzhuo.zcode.DebugHarnessActivity --es mode ime --ez legacy true   输入框（改动前的写法，复现问题）
  *
  * 输入框那一页和 Composer.kt 里的接法一样：BasicTextField + draft.onValueChange + 相同的 keyboardOptions。
  * 每次内容变化打一行日志（标签 ZcIme）：正文、组合区、选区。

@@ -11,7 +11,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 一句话版
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的只有 `bash`、`node`、`rg`
-和系统自带的命令；没有 `git`、`curl`、`wget`、`zip`、`java`。下载用 node 的 `fetch`，写脚本用 node 或 bash，
+和系统自带的命令，外加 `patch`、`make`、`tree`、`zip`、`xz`、`jq`；没有 `git`、`curl`、`wget`、`java`。下载用 node 的 `fetch`，写脚本用 node 或 bash，
 压缩用 `tar` + `gzip`。装第三方的 JS 库用 `pnpm add`（纯 JS 的包可以，Vite 7、vitest 这些前端工具也能用了）。做版本管理、
 推到 GitHub / Gitee 用 `git_` 开头的工具（没有 `git` 命令）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
 能运行的程序只有系统命令和 `node`、`rg`、`bash`——下载来的、自己编出来的二进制不能运行，脚本可以。不要用 busybox。
@@ -20,6 +20,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 文件：能碰哪里
 
 - **能读写**：App 自己的目录（所有工作区都在里面，`~` 也算）和手机的 `Download` 文件夹。
+- **你做的产物放当前工作区，不要放 `Download`**：写的脚本、生成的图片、导出的表格、改过的报告，都留在你干活的那个项目目录里（相对路径就行）。`Download` 是用户的文件区——只在两种情况用它：① 用户明确说「放到我能找到的地方 / 放到下载文件夹」；② 用户给的素材本来就在那里（那只是读）。2026-12-07 用户实测发现模型把生成的图片放进了 Download，就是技能里的示例写错了路径。
 - **只读**：引擎代码、自带的程序、安卓构建工具包、签名密钥、运行状态、日志、内置 Python 的运行时和随包带的包——
   也就是 `files/engine`、`files/bin`、`files/build-tools`、`files/signing`、`files/run`、`files/logs`、`files/chaquopy`、
   `files/chaquopy-ext` 这几处。往里写会被拒；**命令里只要提到这些路径**，整条命令也不执行。
@@ -34,7 +35,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 
 - 能跑的只有：系统自带的命令（`/system/bin` 里 toybox 的两百来个，加 `awk`、`unzip`）和 App 自带的 `bash`、`node`、`rg`。
 - 下载来的二进制、自己编译出来的可执行文件，放进 App 的目录也**不能运行**（`Permission denied`，126）——这是安卓的规定。脚本不受影响。
-- 没有 `python`、`git`、`curl`、`wget`、`zip`、`java` 这些**命令**。Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩用 `tar -czf` / `tar -xzf`；JS 脚本用 node，shell 脚本用 bash。
+- 没有 `python`、`git`、`curl`、`wget`、`java` 这些**命令**。Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩用 `tar -czf` / `tar -xzf` 或 `zip -r`；JS 脚本用 node，shell 脚本用 bash。
 
 ## 命令底线：有几类命令永远不会运行
 

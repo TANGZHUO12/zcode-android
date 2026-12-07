@@ -82,7 +82,19 @@ object EngineInstaller {
                 }
             }
         }.onFailure { Log.w(TAG, "clean stale links failed", it) }
-        mapOf("rg" to "librg.so", "node" to "libdshnode.so", "bash" to "libbash.so").forEach { (name, lib) ->
+        // 命令行的工具（1.5.4 加，Termux 的 bionic 程序，打包时把自己的 RUNPATH 改成了 $ORIGIN，所以裸链接就能跑，
+        // 脚本里也能用）：patch、make、tree、zip、xz、jq。程序名和库名不同的那几个，名字见 tools/fetch-build-tools.py 的 PROGRAMS。
+        mapOf(
+            "rg" to "librg.so",
+            "node" to "libdshnode.so",
+            "bash" to "libbash.so",
+            "patch" to "libpatch.so",
+            "make" to "libmake.so",
+            "tree" to "libtreebin.so",
+            "zip" to "libzipbin.so",
+            "xz" to "libxzbin.so",
+            "jq" to "libjqbin.so",
+        ).forEach { (name, lib) ->
             val link = File(bin, name)
             val target = File(nativeDir, lib)
             if (!target.exists()) {

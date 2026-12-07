@@ -2,9 +2,9 @@
 // 在真机上、用 App 自己的身份验证文件访问护栏（engine/file-guard.cjs）：环境和智能体进程一样，加载护栏后做一组
 // 读取和探测。只读，不写任何文件（唯一一次「写」是往引擎目录里新建文件，护栏会在真正打开之前拒绝它）。
 // 从 Mac 上执行（脚本本体用 base64 传过去；node 启动器的路径从智能体进程的环境变量里取，见 docs/03）：
-//   tools/p26.sh shell "run-as com.tangzhuo.zcode <node 启动器> -e \"eval(Buffer.from('<base64>','base64').toString())\""
-const app = '/data/user/0/com.tangzhuo.zcode'
-const pkg = 'com.tangzhuo.zcode'
+//   tools/p26.sh shell "run-as com.tangzhuo.zcode.android <node 启动器> -e \"eval(Buffer.from('<base64>','base64').toString())\""
+const app = '/data/user/0/com.tangzhuo.zcode.android'
+const pkg = 'com.tangzhuo.zcode.android'
 const engineDir = app + '/files/engine'
 process.env.ZCODE_P26_FILE_SCOPE = 'downloads'
 process.env.ZCODE_P26_APP_DIR = app

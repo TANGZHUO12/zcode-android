@@ -12,8 +12,10 @@ object BrowserTools {
     const val TYPE = "browser_type"
     const val SCROLL = "browser_scroll"
     const val STATE = "browser_state"
-    /** 1.4.2 加的：转 PDF（实现在 BrowserCapture）。截图、录屏不做成工具，是浏览器面板工具条上的两个按钮，给用户用。 */
+    /** 1.4.2 加的：转 PDF（实现在 BrowserCapture）。 */
     const val PDF = "browser_pdf"
+    /** 竖屏版加的：给模型的截图（实现在 BrowserCapture，面板没显示时走 OffscreenPageRenderer）。面板上的截图、录屏按钮还是只给用户用。 */
+    const val SCREENSHOT = "browser_screenshot"
 
     /** 桥上的错误码（和上游的九个对齐，这里只会用到这几个）。 */
     const val RENDERER_UNREACHABLE = "renderer_unreachable"

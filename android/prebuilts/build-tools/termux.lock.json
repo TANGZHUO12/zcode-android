@@ -19,6 +19,21 @@
     "filename": "pool/main/f/fmt/fmt_1:12.2.1_aarch64.deb",
     "sha256": "562111c110ef5b8ebdfd0688c8d63c890aa255e0091567d2fabbe86f49a0b537"
   },
+  "jq": {
+    "version": "1.8.2",
+    "filename": "pool/main/j/jq/jq_1.8.2_aarch64.deb",
+    "sha256": "0eac323797c5d70c35f5fb935c58b5fd7528937584a1aebbd5c5b965d1663afa"
+  },
+  "libandroid-support": {
+    "version": "29-1",
+    "filename": "pool/main/liba/libandroid-support/libandroid-support_29-1_aarch64.deb",
+    "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517"
+  },
+  "libbz2": {
+    "version": "1.0.8-8",
+    "filename": "pool/main/libb/libbz2/libbz2_1.0.8-8_aarch64.deb",
+    "sha256": "4335d7f060650b0aabef545d1334c2f9f280223d5962e13c24a00ec934b794ba"
+  },
   "libc++": {
     "version": "30",
     "filename": "pool/main/libc/libc++/libc++_30_aarch64.deb",
@@ -28,6 +43,11 @@
     "version": "2.11.0",
     "filename": "pool/main/libe/libexpat/libexpat_2.11.0_aarch64.deb",
     "sha256": "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1"
+  },
+  "liblzma": {
+    "version": "5.8.5",
+    "filename": "pool/main/libl/liblzma/liblzma_5.8.5_aarch64.deb",
+    "sha256": "941f2d822b81dd649ff921d14c024f7823ae55d9ddb085292634a9eb430b0de7"
   },
   "libpng": {
     "version": "1.6.59",
@@ -43,6 +63,36 @@
     "version": "1.0.3-5",
     "filename": "pool/main/libz/libzopfli/libzopfli_1.0.3-5_aarch64.deb",
     "sha256": "95cd7cb2209fbafb25825f5fcd4f86f021512175608e038b1c3d8d3fa0a4fe40"
+  },
+  "make": {
+    "version": "4.4.1-1",
+    "filename": "pool/main/m/make/make_4.4.1-1_aarch64.deb",
+    "sha256": "beb7ac00ee4f9958ec8e584ac1b2e1612c549425674ab2aa197d343594bcc5a3"
+  },
+  "oniguruma": {
+    "version": "6.9.10-1",
+    "filename": "pool/main/o/oniguruma/oniguruma_6.9.10-1_aarch64.deb",
+    "sha256": "93675574c560cd2f75b32f0bd2fdaa693419dd6ac0e6c71c26ce5fd928cae1c5"
+  },
+  "patch": {
+    "version": "2.8.1",
+    "filename": "pool/main/p/patch/patch_2.8.1_aarch64.deb",
+    "sha256": "a712cb5acde9bceae855d928b17cc5dba834f24e356356984a5d685c4aaa7fdd"
+  },
+  "tree": {
+    "version": "2.3.2",
+    "filename": "pool/main/t/tree/tree_2.3.2_aarch64.deb",
+    "sha256": "77bf9ef3035a18e3b6fb5d833b7d452733e7e0cff889bd2b71e5071c58a54867"
+  },
+  "xz-utils": {
+    "version": "5.8.5",
+    "filename": "pool/main/x/xz-utils/xz-utils_5.8.5_aarch64.deb",
+    "sha256": "a072317e6bfcd3924c4d308c74913fc09662cbdc3c4772fe8aaf2e6b67cfc354"
+  },
+  "zip": {
+    "version": "3.0-7",
+    "filename": "pool/main/z/zip/zip_3.0-7_aarch64.deb",
+    "sha256": "0c121e7f633e439e3c46f6e661e7a3f488ef5ee446cdcff5aed4c9ddf25001bf"
   },
   "zlib": {
     "version": "1.4",

@@ -15,13 +15,23 @@ class PythonService : Service() {
     private val binder = Binder()
 
     override fun onBind(intent: Intent?): IBinder {
-        if (intent != null && intent.getIntExtra(EXTRA_PORT, 0) > 0) {
-            PythonHost.start(this, intent.getIntExtra(EXTRA_PORT, 0), intent.getStringExtra(EXTRA_TOKEN) ?: "")
-        }
+        bridgeOf(intent)?.let { (port, token) -> PythonHost.start(this, port, token) }
         return binder
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    /**
+     * 界面进程在引擎重启后会再 startService 一次，把新的桥地址带过来（PythonHost.start 发现地址变了会重连）。
+     * 原来这里什么都不做，地址传不到，引擎重启之后 Python 工具就连不上了。
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        bridgeOf(intent)?.let { (port, token) -> PythonHost.start(this, port, token) }
+        return START_NOT_STICKY
+    }
+
+    private fun bridgeOf(intent: Intent?): Pair<Int, String>? {
+        val port = intent?.getIntExtra(EXTRA_PORT, 0) ?: 0
+        return if (port > 0) port to (intent?.getStringExtra(EXTRA_TOKEN) ?: "") else null
+    }
 
     companion object {
         const val EXTRA_PORT = "port"

@@ -48,12 +48,14 @@ print(wb.sheetnames)
 import requests
 print(requests.get('https://example.com', timeout=20).status_code)
 
-# 处理图片（Pillow；不支持 .webp）。路径写绝对的，文件要放在 App 的目录或 Download 里
+# 处理图片（Pillow；不支持 .webp）
+# 产物放在**当前工作区**（你干活的那个目录，相对路径就行）；不要写进 Download——那是用户的文件区，
+# 除非用户明确说「放到我能找到的地方」。用户给的图片如果本来就在 Download 里，读它当然可以。
 from PIL import Image
-img = Image.open('/storage/emulated/0/Download/photo.jpg')
+img = Image.open('photo.jpg')                    # 工作区里的文件用相对路径
 print(img.size, img.mode)
-img.thumbnail((800, 800))                                            # 等比缩到最长边不超过 800
-img.save('/storage/emulated/0/Download/photo-small.jpg', 'JPEG', quality=40)   # quality 越小文件越小
+img.thumbnail((800, 800))                         # 等比缩到最长边不超过 800
+img.save('photo-small.jpg', 'JPEG', quality=40)   # 和原图放一起；quality 越小文件越小
 
 # 格式化 / 整理 import / 检查（把代码当字符串传进去）
 import black, isort

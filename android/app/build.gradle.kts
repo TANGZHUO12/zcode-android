@@ -13,15 +13,18 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.tangzhuo.zcode"
+        // 竖屏版是独立的 App（用户 2026-12-07 定）：自己的包名、自己的签名钥匙，和方屏版（com.tangzhuo.zcode）互不相干，
+        // 可以同时装在一台手机上，数据不互通。代码的命名空间还是 com.tangzhuo.zcode（上面的 namespace），不用动。
+        applicationId = "com.tangzhuo.zcode.android"
         minSdk = 29
         targetSdk = 36
         // 内部版本号：系统靠它判断是不是降级（降级不让覆盖安装）。发正式包时 tools/build-release.sh 每次传一个更大的进来
         // （形如 2026120501）；平时编调试包不传，就是 1。显示给用户看的版本号是下面的 versionName。
         versionCode = (findProperty("zcode.versionCode") as String?)?.toIntOrNull() ?: 1
-        // 显示给用户的版本号（1.0 → 1.1，2026-12-05；docs/01 第 48、57 条）：设置 → 常规的最底下显示的就是它，别在别处再写一份。
-        // 设置 → 常规的最底下显示的就是它（GeneralSection.kt 从这里读，别在别处再写一份）。
-        versionName = "1.5.2"
+        // 竖屏版（zcode-android）自己的版本号，和方屏两台手机的 1.5.2 区分开（用户 2026-12-07 定）。
+        // 1.5.4：修锁屏后对话停在半截、连续命令行折叠、六个命令行工具、项目依赖清理。
+        // 1.5.5：修 1.5.4 项目管理页「项目依赖」卡片文字重叠、点「重新扫描」看不出反应（布局改用普通卡片）。
+        versionName = "1.5.5"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -62,7 +65,7 @@ android {
         gradle.taskGraph.whenReady {
             if (allTasks.any { it.name == "packageRelease" }) {
                 throw GradleException(
-                    "要打正式包，但没有正式签名的配置。请用 tools/build-release.sh 构建（它从 ~/.zcode-p26/signing.env 读那把固定的钥匙）；" +
+                    "要打正式包，但没有正式签名的配置。请用 tools/build-release.sh 构建（它从 ~/.zcode-android/signing.env 读那把固定的钥匙）；" +
                         "直接跑 gradlew assembleRelease 会打出调试钥匙签的包，用户装上以后就覆盖不了正式更新了。",
                 )
             }

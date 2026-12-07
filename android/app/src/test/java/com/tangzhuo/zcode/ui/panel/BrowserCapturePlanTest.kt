@@ -140,4 +140,52 @@ class BrowserCapturePlanTest {
         assertFalse(JsonPrimitive("false").isJsonTrue())
         assertFalse(null.isJsonTrue())
     }
+
+    // ── 给模型的截图（browser_screenshot）──────────────────────────────────
+
+    @Test
+    fun `the offscreen viewport is two device pixels per css pixel`() {
+        assertEquals(786 to 1650, BrowserCapturePlan.offscreenPixelSize(393))
+        assertEquals(320 * 2 to (320 * 2 * 2.1).toInt(), BrowserCapturePlan.offscreenPixelSize(320))
+        // 一个 CSS 像素 = 2 个图像像素：dpi 是 160 的两倍
+        assertEquals(320, BrowserCapturePlan.offscreenDensityDpi())
+    }
+
+    @Test
+    fun `the offscreen width falls back to a phone width and stays inside the range`() {
+        assertEquals(393, BrowserCapturePlan.offscreenCssWidth(null))
+        assertEquals(393, BrowserCapturePlan.offscreenCssWidth(Double.NaN))
+        assertEquals(393, BrowserCapturePlan.offscreenCssWidth(0.0))
+        assertEquals(393, BrowserCapturePlan.offscreenCssWidth(-5.0))
+        assertEquals(1280, BrowserCapturePlan.offscreenCssWidth(4000.0))
+        assertEquals(320, BrowserCapturePlan.offscreenCssWidth(100.0))
+        assertEquals(768, BrowserCapturePlan.offscreenCssWidth(768.0))
+    }
+
+    @Test
+    fun `a tall screenshot is sent to the model in slices and only the first few`() {
+        // 一屏（竖屏比例 2.1）以内：只有一片，不切。
+        assertEquals(listOf(0 to 1650), BrowserCapturePlan.inlineSlices(786, 1650))
+        // 更长的按片数均分，末尾不剩小边。
+        assertEquals(listOf(0 to 1500, 1500 to 3000), BrowserCapturePlan.inlineSlices(786, 3000))
+        // 再长也只发前 3 片，总数另算。
+        assertEquals(3, BrowserCapturePlan.inlineSlices(786, 8192).size)
+        assertEquals(5, BrowserCapturePlan.inlineSliceCount(786, 8192))
+        assertEquals(0, BrowserCapturePlan.inlineSlices(786, 8192).first().first)
+    }
+
+    @Test
+    fun `the jpeg ladder lowers quality first and shrinks only after that`() {
+        val small = BrowserCapturePlan.inlineAttempts(600, 1000)
+        // 不超过上限尺寸的图不放大、不缩小。
+        assertEquals(Triple(600, 1000, 85), small.first())
+        assertEquals(listOf(85, 75, 65, 55, 45), small.take(5).map { it.third })
+        assertTrue(small.take(5).all { it.first == 600 && it.second == 1000 })
+        // 第一轮 5 档都装不下，才缩小一档重新从清楚往糊了降。
+        assertTrue(small[5].first < 600 && small[5].third == 85)
+        assertEquals(15, small.size)
+        // 太长的图先等比缩到最长边不超过 1568。
+        val (w, h) = BrowserCapturePlan.fitWithin(786, 6000, 1568)
+        assertEquals(Triple(w, h, 85), BrowserCapturePlan.inlineAttempts(786, 6000).first())
+    }
 }

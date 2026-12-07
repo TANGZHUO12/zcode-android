@@ -52,10 +52,11 @@ import kotlin.math.max
 import kotlin.math.sin
 
 
-/** dock 上的一项：进哪个页面、用哪个图标、叫什么。顺序就是从上到下的顺序（用户 2026-12-05 定）。 */
-private class DockEntry(val page: AppModel.Page, val icon: DoodleIcon, val label: String)
+/** dock 上的一项：进哪个页面、用哪个图标、叫什么。顺序就是从上到下的顺序（用户 2026-12-05 定）；
+ *  竖屏手机上横过来排在顶上，从左到右还是这个顺序（PrimaryBar.kt 复用它）。 */
+internal class DockEntry(val page: AppModel.Page, val icon: DoodleIcon, val label: String)
 
-private val DOCK = listOf(
+internal val DOCK = listOf(
     DockEntry(AppModel.Page.NewTask, DoodleIcon.DockNewTask, Texts.NEW_TASK),
     DockEntry(AppModel.Page.Workflows, DoodleIcon.DockWorkflow, Zh.AUTOMATIONS_PAGE_TAB_WORKFLOW),
     DockEntry(AppModel.Page.Plugins, DoodleIcon.DockMarket, Texts.PLUGIN_MARKET),
@@ -102,7 +103,7 @@ fun Dock(model: AppModel, modifier: Modifier = Modifier) {
  * 「项目列表」图标上的小点。只看没归档的任务：出错的红点最要紧；其次是有没看过的（未读）或者在等用户确认的。
  * 都没有就不画。
  */
-private fun attentionBadge(doodle: DoodleColors, tasks: List<JsonObject>, activity: Map<String, JsonObject>): Color? {
+internal fun attentionBadge(doodle: DoodleColors, tasks: List<JsonObject>, activity: Map<String, JsonObject>): Color? {
     var unread = false
     for (task in tasks) {
         if (task.bool("archived", false)) continue
@@ -117,7 +118,7 @@ private fun attentionBadge(doodle: DoodleColors, tasks: List<JsonObject>, activi
 }
 
 @Composable
-private fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabel: Boolean, onClick: () -> Unit) {
+internal fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabel: Boolean, onClick: () -> Unit) {
     val doodle = DoodleTheme.colors
     val circle = rememberSketchCircle(seed = entry.page.ordinal + 1, wobble = 0.8.dp)
     val pressedShape = RoundedCornerShape(14.dp)
@@ -172,6 +173,26 @@ fun SquiggleDivider(modifier: Modifier = Modifier, color: Color = DoodleTheme.co
             val t = i.toFloat() / steps
             val y = size.height * t
             val x = size.width / 2f + amplitude * sin(2.0 * PI * y / wavelength).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, color, style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+/**
+ * 竖屏布局里第一栏和下面内容之间那道分隔：和 [SquiggleDivider] 是同一笔，只是横着画。
+ */
+@Composable
+fun HorizontalSquiggleDivider(modifier: Modifier = Modifier, color: Color = DoodleTheme.colors.inkSoft) {
+    Canvas(modifier.fillMaxWidth().height(2.dp)) {
+        val wavelength = 26.dp.toPx()
+        val amplitude = 0.7.dp.toPx()
+        val steps = max(8, (size.width / (wavelength / 8)).toInt())
+        val path = Path()
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val x = size.width * t
+            val y = size.height / 2f + amplitude * sin(2.0 * PI * x / wavelength).toFloat()
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         drawPath(path, color, style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round))

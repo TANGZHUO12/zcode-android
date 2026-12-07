@@ -3,6 +3,9 @@ package com.tangzhuo.zcode.data
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -80,7 +83,10 @@ class ConversationSession(
     /** 正在加载更早的一页消息。 */
     val loadingOlder: StateFlow<Boolean> = _loadingOlder.asStateFlow()
 
-    private val feed = TopicFeed(TOPIC_PREFIX + sessionId, scope, ::apply)
+    private val feed = TopicFeed(TOPIC_PREFIX + sessionId, scope, ::apply, onSubscriptionLost = { resubscribe() })
+
+    /** 排着的一次模型重建；没有就是 null。 */
+    private var modelJob: Job? = null
 
     /** 订阅的状态：订阅失败时界面显示「连接已断开」和重新连接的按钮。 */
     val status: StateFlow<TopicFeed.Status> = feed.status
@@ -95,7 +101,7 @@ class ConversationSession(
         val newPlan = TopicFeed.Plan(
             wire = services.conversationFrames(workspace),
             subscribe = { services.subscribeConversation(workspace, id).sub("ack")?.str("subscriptionId").orEmpty() },
-            resync = { subscription -> services.resyncConversation(workspace, subscription) },
+            resync = { subscription, base, forceSnapshot -> services.resyncConversation(workspace, subscription, base, forceSnapshot) },
             unsubscribe = { subscription -> services.unsubscribeConversation(workspace, subscription) },
         )
         plan = newPlan
@@ -116,18 +122,33 @@ class ConversationSession(
 
     private fun apply(frame: TopicFrame) {
         val payload = frame.payload
-        val wasRunning = _model.value?.running
         when (payload.str("kind")) {
             TopicFeed.KIND_SNAPSHOT -> payload.sub("snapshot")?.let(reducer::applySnapshot)
 
             TopicFeed.KIND_DELTAS -> if (!reducer.applyDeltas(frame.fromSeq, frame.toSeq, payload.objects("deltas"))) {
-                // 帧是连续的但增量应用不了（认不出的操作等）：换一份快照重来。
-                plan?.let(feed::requestSnapshot)
+                // 帧是连续的但增量应用不了（认不出的操作等）：本地状态不再可信，换一份快照重来。
+                feed.requestSnapshot("applyFailed")
                 return
             }
         }
-        _model.value = reducer.buildModel(sessionId)
-        if (_model.value?.running != wasRunning) onActivity()
+        publishModel()
+    }
+
+    /**
+     * 把投影层现在的样子建成模型交给界面。每来一帧就重建整个模型太贵：解锁之后积压的帧一齐涌进来时会有成千上万帧，
+     * 那样界面线程要被占住好几秒。所以连着来帧的时候只在流停顿的时候建一次（最多每 [MODEL_COALESCE_MS] 毫秒一次）；
+     * 第一份不等（界面正等着它从转圈里出来）。
+     */
+    private fun publishModel() {
+        if (modelJob != null) return
+        modelJob = scope.launch {
+            modelJob = null
+            if (_model.value != null) delay(MODEL_COALESCE_MS)
+            val wasRunning = _model.value?.running
+            val model = reducer.buildModel(sessionId)
+            _model.value = model
+            if (model.running != wasRunning) onActivity()
+        }
     }
 
     /**
@@ -144,12 +165,12 @@ class ConversationSession(
             val page = services.conversationRows(workspacePath, sessionId, beforeRowId = first, limit = OLDER_PAGE)
             // 取回来的时候纪元变了（会话被重建过）：手里的行已经不作数，重新要快照。
             if (page.str("atLogEpoch")?.let { it != feed.logEpoch } == true) {
-                plan?.let(feed::requestSnapshot)
+                feed.requestSnapshot("logEpochChanged")
                 return false
             }
             val older = page.objects("rows")
             val applied = reducer.prependRows(older, page.bool("hasMore") ?: older.isNotEmpty())
-            if (applied) _model.value = reducer.buildModel(sessionId) else plan?.let(feed::requestSnapshot)
+            if (applied) _model.value = reducer.buildModel(sessionId) else feed.requestSnapshot("olderRowsMismatch")
             return applied
         } finally {
             _loadingOlder.value = false
@@ -370,5 +391,8 @@ class ConversationSession(
 
         /** 往前加载历史时一页取多少行（协议上限 200）。 */
         const val OLDER_PAGE = 60
+
+        /** 连着来帧的时候，两次重建模型之间至少隔这么久。 */
+        const val MODEL_COALESCE_MS = 16L
     }
 }

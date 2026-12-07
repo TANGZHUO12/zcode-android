@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.PixelCopy
+import android.view.ViewTreeObserver
 import android.view.Surface
 import android.webkit.WebView
 import com.tangzhuo.zcode.data.jsonObj
@@ -30,6 +31,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Callable
@@ -44,9 +46,10 @@ import kotlin.math.roundToInt
 /**
  * 内置浏览器的截图、录屏、转 PDF（1.4.2）。由 [BrowserController] 在主线程上调用；写文件、编码的重活放到后台线程。
  *
- *  - **截图、录屏是给用户用的**（浏览器面板工具条上的两个按钮）：截的、录的只有浏览器里的画面，不含浏览器外面的任何东西
- *    （用户 2026-12-06 定的）。这两个能力不给模型：安卓的网页控件只有 App 在前台、面板显示着时才出画面，模型没法保证这一点。
- *  - **转 PDF 是给模型用的工具**（`browser_pdf`）。
+ *  - **截图、录屏的按钮是给用户用的**（浏览器面板工具条上的两个）：截的、录的只有浏览器里的画面，不含浏览器外面的任何东西
+ *    （用户 2026-12-06 定的）。按钮不变。
+ *  - **转 PDF 和截图也是给模型用的工具**（`browser_pdf`、`browser_screenshot`，竖屏版加的）：模型要能自己看到页面的画面。
+ *    截图在面板显示着时取的就是现在的画面；面板没显示、App 在后台时走离屏渲染（[OffscreenPageRenderer]），不依赖屏幕。
  *
  * 做法上向真实浏览器看齐，受安卓公开接口限制的地方都是查过 SDK 才定的：
  *  - 抓画面用系统的 PixelCopy：把 App 窗口上「浏览器那一块」的像素拷出来，截到的就是用户看到的。
@@ -64,7 +67,14 @@ internal class BrowserCapture(
     private val scope: CoroutineScope,
     /** 在页面里跑一段脚本（见 [BrowserScripts]）。 */
     private val evaluate: suspend (String) -> JsonObject?,
+    /**
+     * 怎么抓一帧。默认是从 App 窗口里把 WebView 那一块拷出来（要显示着才抓得到）；
+     * 离屏渲染的那个 WebView 不在窗口里，换成从它的画面缓冲里取（见 [OffscreenPageRenderer]）。
+     */
+    private val frameSource: (suspend () -> Bitmap?)? = null,
 ) {
+    /** 怎么抓一帧：构造时给了就用给的，没给就从 App 窗口里拷（先 PixelCopy，不行再 capturePicture）。 */
+    private val grabFrame: suspend () -> Bitmap? = frameSource ?: { pixelCopy() ?: picture() }
     private val outputDir: File by lazy { BrowserOutputDir(context).resolve() }
     private val handler = Handler(Looper.getMainLooper())
 
@@ -108,8 +118,8 @@ internal class BrowserCapture(
         bitmap
     }.getOrNull()
 
-    /** 抓一张浏览器当前显示的画面：先试 PixelCopy，不行再试 capturePicture。都不行是 null。 */
-    private suspend fun grab(): Bitmap? = pixelCopy() ?: picture()
+    /** 抓一帧当前画面（怎么抓由构造时给的 [grabFrame] 定）。抓不到是 null。 */
+    private suspend fun grab(): Bitmap? = grabFrame()
 
     private suspend fun grabOrNull(): Bitmap? = withTimeoutOrNull(GRAB_TIMEOUT_MS) { grab() }
 
@@ -125,6 +135,22 @@ internal class BrowserCapture(
     }
 
     private fun notDrawn() = BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "浏览器里的页面现在没在显示（App 要在前台，浏览器面板要打开着）")
+
+    /** 等 WebView 真正被画到窗口上：等它自己被画一次，再等下一帧（只对在窗口里的 WebView 有意义）。 */
+    private suspend fun awaitDrawn() {
+        withTimeoutOrNull(1_000) {
+            suspendCancellableCoroutine { continuation ->
+                val observer = webView.viewTreeObserver
+                var listener: ViewTreeObserver.OnDrawListener? = null
+                listener = ViewTreeObserver.OnDrawListener {
+                    runCatching { if (observer.isAlive) observer.removeOnDrawListener(listener) }
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
+                observer.addOnDrawListener(listener)
+            }
+        }
+        settle(pauseMs = 60)
+    }
 
     /** 等界面重排、重画两帧再抓。 */
     private suspend fun settle(pauseMs: Long = 120) {
@@ -201,19 +227,81 @@ internal class BrowserCapture(
     internal suspend fun saveScreenshot(): File = withContext(Dispatchers.Main.immediate) {
         val bitmap = grabOrNull() ?: throw notDrawn()
         try {
-            val file = File(outputDir, "截图-${BrowserCapturePlan.timeStamp()}.png")
-            withContext(Dispatchers.IO) {
-                val (width, height) = BrowserCapturePlan.fitWithin(bitmap.width, bitmap.height, SAVE_MAX_EDGE)
-                val image = if (width == bitmap.width && height == bitmap.height) bitmap else Bitmap.createScaledBitmap(bitmap, width, height, true)
-                try {
-                    FileOutputStream(file).use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                } finally {
-                    if (image !== bitmap) image.recycle()
-                }
-            }
+            val file = outputFile("截图")
+            writePng(bitmap, file)
             file
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    // ── 截图（模型用，browser_screenshot）──────────────────────────────────
+
+    /** 一张截好的图：图本身，整页时拼了几屏、有没有因为太长只截到前面一段。 */
+    internal class Shot(val bitmap: Bitmap, val tiles: Int, val truncated: Boolean)
+
+    /**
+     * 给模型的截图：只截看得见的一屏，或者把整页滚一遍拼成长图（和转 PDF 用的是同一个拼法）。
+     * 页面没在显示（面板收着、App 在后台）时抓不到，抛「没在显示」：调用方据此改走离屏渲染。
+     */
+    internal suspend fun shot(fullPage: Boolean): Shot = withContext(Dispatchers.Main.immediate) {
+        // 面板是为这次截图刚展开的：WebView 挂到窗口上的那一刻，窗口上画的还是它放上来之前的画面（2026-12-07 在模拟器上
+        // 截到了 App 自己的对话页）。所以先等它真正被画一次，再去拷像素。离屏渲染的那个 WebView 不走窗口，不用等。
+        if (frameSource == null) awaitDrawn()
+        if (!fullPage) {
+            Shot(grabOrNull() ?: throw notDrawn(), 1, truncated = false)
+        } else {
+            val page = captureFullPage()
+            Shot(page.bitmap, page.tiles, page.truncated)
+        }
+    }
+
+    /** 截图存到哪：和用户的截图、PDF 在同一个目录（用户在文件管理里看得到，模型也读得到）。 */
+    internal fun outputFile(kind: String, title: String? = null): File =
+        File(outputDir, "$kind-${BrowserCapturePlan.safeName(title)}-${BrowserCapturePlan.timeStamp()}.png")
+
+    /** 把一张图存成 PNG（重活在后台线程）。太长的等比缩到最长边不超过上限。返回存下来的宽、高。 */
+    internal suspend fun writePng(bitmap: Bitmap, file: File): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val (width, height) = BrowserCapturePlan.fitWithin(bitmap.width, bitmap.height, SAVE_MAX_EDGE)
+        val image = if (width == bitmap.width && height == bitmap.height) bitmap else Bitmap.createScaledBitmap(bitmap, width, height, true)
+        try {
+            FileOutputStream(file).use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            if (image !== bitmap) image.recycle()
+        }
+        width to height
+    }
+
+    /**
+     * 随工具结果直接发给模型的那几张小图（JPEG，base64）：整页的长图按 [BrowserCapturePlan.inlineSlices] 切成几片，
+     * 每片压到上游肯直接给模型看的大小以内（见 [BrowserCapturePlan]）。每片压不到那么小就干脆不传这片（文件是全的，路径在结果里）。
+     * 返回 `mime` 和 `data`（base64）。
+     */
+    internal suspend fun inlineJpegs(bitmap: Bitmap): List<JsonObject> = withContext(Dispatchers.Default) {
+        val plan = BrowserCapturePlan
+        plan.inlineSlices(bitmap.width, bitmap.height).mapNotNull { (top, bottom) ->
+            val piece = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bottom - top)
+            try {
+                plan.inlineAttempts(piece.width, piece.height).firstNotNullOfOrNull { (width, height, quality) ->
+                    compressJpeg(piece, width, height, quality)?.let { bytes ->
+                        jsonObj("mime" to "image/jpeg", "data" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP), "quality" to quality)
+                    }
+                }
+            } finally {
+                piece.recycle()
+            }
+        }
+    }
+
+    /** 把一片图缩到指定大小、按指定质量压成 JPEG；超过 [BrowserCapturePlan.INLINE_MAX_BYTES] 返回 null（这一档装不下）。 */
+    private fun compressJpeg(piece: Bitmap, width: Int, height: Int, quality: Int): ByteArray? {
+        val scaled = if (width == piece.width && height == piece.height) piece else Bitmap.createScaledBitmap(piece, width, height, true)
+        return try {
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            out.toByteArray().takeIf { it.size <= BrowserCapturePlan.INLINE_MAX_BYTES }
+        } finally {
+            if (scaled !== piece) scaled.recycle()
         }
     }
 

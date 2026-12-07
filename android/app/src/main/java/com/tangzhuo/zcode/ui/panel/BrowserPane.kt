@@ -61,13 +61,16 @@ import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonArray
 import java.io.IOException
 import java.io.File
 import com.tangzhuo.zcode.engine.EnginePrefs
@@ -215,7 +218,7 @@ private fun RecordingClock(since: Long) {
 }
 
 /**
- * 持有 WebView，在主线程上执行打开、读、点、输、滚、转 PDF（命令的分发在 [BrowserSession]），
+ * 持有 WebView，在主线程上执行打开、读、点、输、滚、转 PDF、截图（命令的分发在 [BrowserSession]），
  * 以及用户按「截图」「录屏」时做的事（见 [BrowserCapture]）。
  * @param localAccess 浏览器能看的本地文件范围（见 [browserLocalAccess]），每次现问：用户随时会在系统设置里改权限。
  * @param onShownChanged WebView 被放进窗口 / 从窗口里拿出来了。
@@ -395,7 +398,7 @@ class BrowserController(
     }
 
     // 截图、录屏、转 PDF 的实现在 BrowserCapture；第一次用到才建。
-    private val capture: BrowserCapture by lazy { BrowserCapture(webView.context, webView, scope) { script -> evaluate(script) } }
+    private val capture: BrowserCapture by lazy { BrowserCapture(webView.context, webView, scope, evaluate = { script -> evaluate(script) }) }
 
     /** 正在录屏时是开始的时间；没录是 null。界面拿它显示计时和按钮状态。 */
     var recordingSince by mutableStateOf<Long?>(null)
@@ -425,6 +428,56 @@ class BrowserController(
 
     internal suspend fun pdf(format: String, landscape: Boolean, scale: Double?, pages: String?, margins: Boolean): JsonObject =
         capture.pdf(format, landscape, scale, pages, margins)
+
+    /**
+     * 给模型的截图（`browser_screenshot`）。浏览器面板在窗口里显示着：截的就是现在的画面（点过、填过的状态都在）。
+     * 面板没显示、或者 App 在后台窗口没画：截不到，改走离屏渲染（[OffscreenPageRenderer]）——把这个地址在后台重新加载画一遍，
+     * 页面里的状态不会带过来。结果里 `mode` 写明是哪一种（`visible` / `offscreen`）。
+     *
+     * 图存成 PNG（`path`）；`images` 是随结果直接发给模型看的几张小图（整页的长图只发前几片，见 [BrowserCapturePlan.inlineSlices]），
+     * 这一段不在给模型看的文字里，由工具服务（engine/browser-mcp.mjs）拆成图片内容。
+     *
+     * @param width 只在离屏渲染时用得上：视口多宽（CSS 像素）。面板显示着时就是面板里现在的样子。
+     */
+    internal suspend fun screenshot(width: Double?, fullPage: Boolean): JsonObject = withContext(Dispatchers.Main.immediate) {
+        val url = webView.url
+        if (url.isNullOrBlank() || url == "about:blank") throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "no page has been opened yet: call browser_open first")
+        val title = webView.title
+        // 在窗口里、窗口可见、有大小：才算显示着，能截到现在的画面。
+        val onScreen = webView.isShown && webView.windowVisibility == View.VISIBLE && webView.width > 0 && webView.height > 0
+        var shot = if (onScreen) runCatching { capture.shot(fullPage) }.getOrNull() else null
+        val mode: String
+        if (shot != null) {
+            mode = "visible"
+        } else {
+            mode = "offscreen"
+            shot = try {
+                OffscreenPageRenderer(webView.context, scope).render(url, BrowserCapturePlan.offscreenCssWidth(width), fullPage, ::isLoadable)
+            } catch (problem: Throwable) {
+                throw (problem as? BrowserFailure) ?: BrowserFailure(BrowserTools.EXECUTION_ERROR, problem.message ?: problem.toString())
+            }
+        }
+        try {
+            val file = capture.outputFile("预览", title)
+            val (savedWidth, savedHeight) = capture.writePng(shot.bitmap, file)
+            val images = capture.inlineJpegs(shot.bitmap)
+            jsonObj(
+                "path" to file.absolutePath,
+                "width" to savedWidth,
+                "height" to savedHeight,
+                "fullPage" to fullPage,
+                "tiles" to shot.tiles,
+                "truncated" to shot.truncated,
+                "mode" to mode,
+                "url" to url,
+                "title" to title,
+                "slices" to BrowserCapturePlan.inlineSliceCount(shot.bitmap.width, shot.bitmap.height),
+                "images" to JsonArray(images),
+            )
+        } finally {
+            shot.bitmap.recycle()
+        }
+    }
 
     internal fun state(): JsonObject = jsonObj(
         "url" to webView.url,

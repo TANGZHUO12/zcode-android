@@ -6,10 +6,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 
 /** 一个逻辑帧：主题帧里 `payload` 之前的部分加 `payload` 本身。 */
@@ -20,10 +23,33 @@ data class TopicFrame(val topic: String, val fromSeq: Long, val toSeq: Long, val
  * 会话（`conversation/<会话ID>`）和任务实时状态（`sessions-index/<工作区>`）都用它。
  *
  * 流程照上游的「ACK 激活屏障」：先开始收帧并把属于本主题的帧缓存起来，再发订阅请求；
- * 拿到应答里的 subscriptionId 之后按它筛选并顺序回放。增量帧的 fromSeq 必须等于本地已应用到的序号，
- * 出现断档就向服务端重新要一份快照。拼好的逻辑帧通过 [onFrame] 交给使用方。
+ * 拿到应答里的 subscriptionId 之后按它筛选并顺序回放。
+ *
+ * 收到帧之后的规矩照桌面端的 `conversationProjectionStore.ts`（2026-12-07 对齐；之前的做法在锁屏后
+ * 会把对话卡在半截，见下面「断档」）：
+ *
+ *  1. 快照 → 整体替换；
+ *  2. 增量只在区间衔接时应用（`fromSeq` 等于本地已应用到的序号）。迟到的、重复的帧静默丢弃；**断档不猜**；
+ *  3. 断档时本地状态没有被碰过，仍然是断点那个时刻的一致状态，所以带着这个水位去重同步，
+ *     由服务端裁决只补缺的那一段（resume）还是给整份快照（snapshot）。
+ *
+ * 断档之后的恢复同一时刻只跑一个（桌面端的 recovery flight）：一串一起到的断档只算一次；应答回来了但恢复的
+ * 那一帧一直没到，先升级成要整份快照，再不行才报「订阅失败」；请求失败按退避重试，次数用完才报错。
  */
-class TopicFeed(val topic: String, private val scope: CoroutineScope, private val onFrame: (TopicFrame) -> Unit, private val onFailed: (() -> Unit)? = null) {
+class TopicFeed(
+    val topic: String,
+    private val scope: CoroutineScope,
+    private val onFrame: (TopicFrame) -> Unit,
+    private val onFailed: (() -> Unit)? = null,
+    /** 服务端已经不认这份订阅了（比如连接换代时被挤掉）：只能整个重新订阅。 */
+    private val onSubscriptionLost: (() -> Unit)? = null,
+    /** 重同步失败后重试的间隔（毫秒）；测试时可以调小。 */
+    private val resyncRetryDelaysMs: List<Long> = DEFAULT_RESYNC_RETRY_DELAYS_MS,
+    /** 重同步应答回来之后，等恢复帧最多等多久（毫秒）。上游的逻辑帧拼装超时是 30 秒，这里是本地回环，用不了那么久。 */
+    private val recoveryFrameTimeoutMs: Long = DEFAULT_RECOVERY_FRAME_TIMEOUT_MS,
+    /** 记一行日志（都是「出了状况」才会记）。测试时换成不碰安卓的。 */
+    private val log: (String) -> Unit = { Log.w(TAG, it) },
+) {
     sealed interface Status {
         data object Idle : Status
         data object Subscribing : Status
@@ -45,30 +71,61 @@ class TopicFeed(val topic: String, private val scope: CoroutineScope, private va
 
     private var subscriptionId: String? = null
     private var listenJob: Job? = null
+    private var plan: Plan? = null
     private var subscribed: CompletableDeferred<Unit> = CompletableDeferred()
+
+    /** 一次没有收尾的断档：补齐之前，手里的是半截的数据。 */
+    val recovering: Boolean get() = recovery != null
 
     /** 这次订阅是否已经得到服务端确认。 */
     suspend fun awaitSubscribed() = subscribed.await()
 
     /** 订阅操作：怎么收这个主题的传输帧、怎么发订阅请求（返回应答里的 subscriptionId）、断档后怎么重新同步。 */
     class Plan(
-        val wire: kotlinx.coroutines.flow.Flow<JsonObject>,
+        val wire: Flow<JsonObject>,
         val subscribe: suspend () -> String,
-        val resync: suspend (subscriptionId: String) -> Unit,
+        /**
+         * 断档后的恢复（上游的 `resyncConversationV4`）：带着自己手里的水位 [base]（`{logEpoch, seq}`；手里还没有
+         * 一致的状态就是 null）请服务端补，[forceSnapshot] 为 true 时不要增量、要整份快照。返回应答里的模式
+         * （`resume` / `snapshot`）。服务端不认这份订阅时抛出的错误信息里带 `fault.subscription.notOwned`。
+         */
+        val resync: suspend (subscriptionId: String, base: JsonObject?, forceSnapshot: Boolean) -> String,
         val unsubscribe: suspend (subscriptionId: String) -> Unit,
     )
+
+    /** 断档后的恢复。字段的意思照桌面端的 recovery 对象。 */
+    private class Recovery {
+        var requestInFlight = false
+        var ackReceived = false
+        var ackMode: String? = null
+        /** 这一轮里已经有接得上的帧应用上了。 */
+        var validFrameSeen = false
+        /** 恢复帧自己又断了：等应答回来就升级成要整份快照。 */
+        var upgradePending = false
+        var forceSnapshot = false
+        /** 恢复帧之后在线的流又断了：这一轮收尾后再补一轮。 */
+        var postGapPending = false
+        var deadline: Job? = null
+    }
+
+    private var recovery: Recovery? = null
+    private var resyncFailures = 0
 
     /** 开始（或在新连接上重新开始）收帧并订阅。之前的本地状态清空。 */
     fun start(plan: Plan) {
         listenJob?.cancel()
+        clearRecovery()
         subscriptionId = null
+        this.plan = plan
         assembler.reset()
         buffered.clear()
         seq = -1
         logEpoch = ""
+        resyncFailures = 0
         subscribed = CompletableDeferred()
         _status.value = Status.Subscribing
         listenJob = scope.launch {
+            var sinceYield = 0
             plan.wire.collect { wire ->
                 if (wire.str("topic") != topic) return@collect
                 val frameSubscription = wire.str("subscriptionId") ?: return@collect
@@ -79,6 +136,11 @@ class TopicFeed(val topic: String, private val scope: CoroutineScope, private va
                 }
                 if (frameSubscription != mine) return@collect
                 process(wire, plan)
+                // 解锁之后积压的帧会一口气涌进来：隔一阵就让一下，界面的其它事情插得进来（处理本身在订阅方给的调度器上）。
+                if (++sinceYield >= YIELD_EVERY_FRAMES) {
+                    sinceYield = 0
+                    yield()
+                }
             }
         }
         scope.launch { subscribe(plan) }
@@ -87,6 +149,7 @@ class TopicFeed(val topic: String, private val scope: CoroutineScope, private va
     fun close(plan: Plan?) {
         listenJob?.cancel()
         subscribed.completeExceptionally(CancellationException("主题已关闭"))
+        clearRecovery()
         val current = subscriptionId ?: return
         subscriptionId = null
         if (plan != null) scope.launch { runCatching { plan.unsubscribe(current) } }
@@ -100,9 +163,9 @@ class TopicFeed(val topic: String, private val scope: CoroutineScope, private va
         } catch (error: Exception) {
             // 智能体还没起来的工作区订不上任务实时状态是常态（上游把它当作休眠，等运行时可用再订），只记一行。
             if ((error as? RpcException)?.code?.strOrNull() == CODE_RUNTIME_UNAVAILABLE) {
-                Log.d(TAG, "subscribe $topic postponed: agent runtime is not running")
+                log("subscribe $topic postponed: agent runtime is not running")
             } else {
-                Log.w(TAG, "subscribe $topic failed", error)
+                log("subscribe $topic failed: ${error.message}")
             }
             _status.value = Status.Failed(error.message ?: "订阅失败")
             subscribed.completeExceptionally(error)
@@ -129,41 +192,200 @@ class TopicFeed(val topic: String, private val scope: CoroutineScope, private va
         val payload = frame.sub("payload") ?: return
         val fromSeq = frame.long("fromSeq") ?: return
         val toSeq = frame.long("toSeq") ?: return
+        val delivery = wire.str("deliveryKind") ?: DELIVERY_ONLINE
+        val flight = recovery
         when (payload.str("kind")) {
-            KIND_SNAPSHOT -> {
-                seq = toSeq
-                logEpoch = payload.sub("snapshot")?.str("logEpoch") ?: logEpoch
-                onFrame(TopicFrame(topic, fromSeq, toSeq, payload))
-            }
+            KIND_SNAPSHOT -> apply(payload, fromSeq, toSeq)
 
-            KIND_DELTAS -> {
-                if (seq < 0 || fromSeq != seq) {
-                    Log.w(TAG, "frame gap on $topic at $fromSeq (local $seq); requesting a snapshot")
-                    requestSnapshot(plan)
-                    return
-                }
-                seq = toSeq
-                onFrame(TopicFrame(topic, fromSeq, toSeq, payload))
+            KIND_DELTAS -> when {
+                // 手里还没有快照，增量无从对起：没有基准，只能要全量（桌面端的 deltasWithoutBase）。
+                seq < 0 -> requestRecovery(plan, forceSnapshot = true, fromRecovery = delivery == DELIVERY_RECOVERY, reason = "deltasWithoutBase")
+
+                // 迟到的、重复的帧：静默丢弃。例外：重同步补回来的那一帧可以什么都没多（本地已经是最新的），它也算数。
+                toSeq <= seq -> if (delivery == DELIVERY_RECOVERY && toSeq == seq) recovery?.let { markRecoveryFrameSeen(it) } else Unit
+
+                // 恢复进行中：在线的增量先不碰（它和恢复帧是同一段的两种投递，等恢复帧来对齐）。
+                flight != null && delivery != DELIVERY_RECOVERY -> if (flight.validFrameSeen) flight.postGapPending = true
+
+                // 断档不猜：本地状态没被这一帧碰过，带着水位去补。
+                fromSeq != seq -> requestRecovery(plan, forceSnapshot = false, fromRecovery = delivery == DELIVERY_RECOVERY, reason = "applyGap")
+
+                else -> apply(payload, fromSeq, toSeq)
             }
         }
     }
 
-    /** 向服务端重新要一份快照（投影层发现增量应用不了的时候用）。 */
-    fun requestSnapshot(plan: Plan) {
-        val subscription = subscriptionId ?: return
-        scope.launch {
-            runCatching { plan.resync(subscription) }
-                .onFailure { Log.w(TAG, "resync $topic failed", it) }
+    private fun apply(payload: JsonObject, fromSeq: Long, toSeq: Long) {
+        seq = toSeq
+        logEpoch = payload.sub("snapshot")?.str("logEpoch") ?: logEpoch
+        onFrame(TopicFrame(topic, fromSeq, toSeq, payload))
+        // 这一帧接上了：恢复进行中的话，它就是等的那一帧。
+        recovery?.let(::markRecoveryFrameSeen)
+    }
+
+    private fun markRecoveryFrameSeen(flight: Recovery) {
+        flight.validFrameSeen = true
+        settle(flight)
+    }
+
+    // ── 断档后的恢复 ────────────────────────────────────────────────────────
+
+    /**
+     * 投影层发现手里的增量应用不了（认不出的操作等）：本地状态不再可信，不要增量了，直接要一份整快照。
+     * 断档的恢复不走这里，由 [process] 自己发起。
+     */
+    fun requestSnapshot(reason: String) {
+        val current = plan ?: return
+        requestRecovery(current, forceSnapshot = true, fromRecovery = false, reason)
+    }
+
+    private fun requestRecovery(plan: Plan, forceSnapshot: Boolean, fromRecovery: Boolean, reason: String) {
+        val subscription = subscriptionId
+        if (subscription == null) {
+            // 订阅还没被确认（或者已经没了）：没有可以重同步的东西，只能整个重新订阅。
+            onSubscriptionLost?.invoke()
+            return
         }
+        val existing = recovery
+        if (existing != null) {
+            if (!fromRecovery) {
+                // 普通的断档（在线的流）：同一时刻只跑一个恢复，这里只记下「恢复之后又断了」。
+                if (existing.validFrameSeen) existing.postGapPending = true
+                return
+            }
+            // 恢复帧自己又断了：等应答回来就升级成要整份快照；已经在要整份快照了还断，那是补不回来了。
+            if (existing.forceSnapshot) {
+                failRecovery(existing, "fault.subscription.recoveryFailed")
+                return
+            }
+            if (existing.requestInFlight || !existing.ackReceived) {
+                existing.upgradePending = true
+                return
+            }
+            if (existing.ackMode == "resume") issueRecovery(plan, existing, forceSnapshot = true)
+            else failRecovery(existing, "fault.subscription.recoveryFailed")
+            return
+        }
+        val flight = Recovery()
+        recovery = flight
+        log("gap on $topic at seq $seq ($reason); recovering")
+        issueRecovery(plan, flight, forceSnapshot)
+    }
+
+    private fun issueRecovery(plan: Plan, flight: Recovery, forceSnapshot: Boolean) {
+        flight.deadline?.cancel()
+        flight.deadline = null
+        flight.requestInFlight = true
+        flight.ackReceived = false
+        flight.ackMode = null
+        flight.upgradePending = false
+        flight.validFrameSeen = false
+        flight.postGapPending = false
+        // 手里还没有可用的快照时就对不上增量，只能要全量。
+        val forced = forceSnapshot || seq < 0
+        flight.forceSnapshot = forced
+        val subscription = subscriptionId ?: return failRecovery(flight, "fault.subscription.notOwned")
+        // 水位不变量：只有真持有那个时刻的一致状态才带 base。断掉的帧没有碰过本地状态，所以 seq 是一致的。
+        val base = if (seq >= 0 && logEpoch.isNotEmpty() && !forced) jsonObj("logEpoch" to logEpoch, "seq" to seq) else null
+        scope.launch {
+            try {
+                flight.ackMode = plan.resync(subscription, base, forced)
+                if (recovery !== flight) return@launch
+                flight.requestInFlight = false
+                flight.ackReceived = true
+                resyncFailures = 0
+                settle(flight)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (recovery !== flight) return@launch
+                flight.deadline?.cancel()
+                flight.deadline = null
+                recovery = null
+                val message = error.message ?: error.toString()
+                log("resync $topic failed ($message)")
+                // 某一层已经不认这份订阅（连接换代时被悄悄挤掉、状态分歧）：重新订阅，由新订阅的初帧原子替换整个投影。
+                if (message.contains(CODE_NOT_OWNED)) {
+                    onSubscriptionLost?.invoke()
+                    return@launch
+                }
+                // 瞬态失败：按退避再试；次数用完才报「订阅失败」，让界面上出现重新连接的按钮。
+                val delayMs = resyncRetryDelaysMs.getOrNull(resyncFailures)
+                resyncFailures++
+                if (delayMs == null) {
+                    _status.value = Status.Failed(message)
+                    onFailed?.invoke()
+                } else {
+                    scope.launch {
+                        delay(delayMs)
+                        if (recovery == null && subscriptionId != null) requestRecovery(plan, forceSnapshot = forced, fromRecovery = false, reason = "resyncFailed")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun settle(flight: Recovery) {
+        if (recovery !== flight || !flight.ackReceived || flight.requestInFlight) return
+        if (flight.upgradePending) {
+            flight.deadline?.cancel()
+            flight.deadline = null
+            if (!flight.forceSnapshot && flight.ackMode == "resume") issueRecovery(plan ?: return, flight, forceSnapshot = true)
+            else failRecovery(flight, "fault.subscription.recoveryFailed")
+            return
+        }
+        if (flight.validFrameSeen) {
+            flight.deadline?.cancel()
+            flight.deadline = null
+            if (flight.postGapPending) issueRecovery(plan ?: return, flight, forceSnapshot = false) else recovery = null
+            return
+        }
+        if (flight.deadline != null) return
+        // 应答回来了，但恢复的那一帧一直没到：到点先升级成要整份快照，再不行才报错。
+        val current = plan ?: return
+        flight.deadline = scope.launch {
+            delay(recoveryFrameTimeoutMs)
+            flight.deadline = null
+            if (recovery !== flight || flight.validFrameSeen) return@launch
+            log("recovery frame for $topic did not arrive in $recoveryFrameTimeoutMs ms")
+            if (!flight.forceSnapshot) issueRecovery(current, flight, forceSnapshot = true)
+            else failRecovery(flight, "fault.subscription.recoveryFrameTimedOut")
+        }
+    }
+
+    private fun failRecovery(flight: Recovery, code: String) {
+        if (recovery === flight) recovery = null
+        flight.deadline?.cancel()
+        flight.deadline = null
+        log("recovery on $topic failed: $code")
+        _status.value = Status.Failed(code)
+        onFailed?.invoke()
+    }
+
+    private fun clearRecovery() {
+        recovery?.deadline?.cancel()
+        recovery = null
     }
 
     companion object {
         private const val TAG = "TopicFeed"
         const val KIND_SNAPSHOT = "snapshot"
         const val KIND_DELTAS = "deltas"
+        /** 服务端给帧的标记：订阅后的初帧、在线的流、重同步补回来的那一帧。 */
+        const val DELIVERY_INITIAL = "initial"
+        const val DELIVERY_ONLINE = "online"
+        const val DELIVERY_RECOVERY = "recovery"
         private const val MAX_BUFFERED_FRAMES = 1024
+        /** 每处理这么多帧让一次调度器。 */
+        private const val YIELD_EVERY_FRAMES = 32
 
         /** 服务端用来说「这个工作区的智能体还没起来」的错误码（ZCODE_AGENT_RUNTIME_UNAVAILABLE）。 */
         private const val CODE_RUNTIME_UNAVAILABLE = "ZCODE_AGENT_RUNTIME_UNAVAILABLE"
+
+        /** 服务端用来说「不认这份订阅」的错误码。 */
+        private const val CODE_NOT_OWNED = "fault.subscription.notOwned"
+
+        val DEFAULT_RESYNC_RETRY_DELAYS_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
+        const val DEFAULT_RECOVERY_FRAME_TIMEOUT_MS: Long = 15_000L
     }
 }

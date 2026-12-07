@@ -1,11 +1,15 @@
 #!/usr/bin/env node
-// zcode-P26 内置浏览器的工具服务：一个 stdio 的 MCP 服务器，七个工具。
+// 内置浏览器的工具服务：一个 stdio 的 MCP 服务器，八个工具。
 //   browser_open / browser_read / browser_click / browser_type / browser_scroll / browser_state：从 1.0 起就有
 //   browser_pdf：1.4.2 加的，把当前页面转成 PDF 文件。参数照 Chrome 的打印框（format / landscape / scale / pages / margins）。
+//   browser_screenshot：竖屏版（1.5.3）加的，把当前页面画成一张图给模型看（面板没显示时走离屏渲染，见下面）。
 //
-// 截图、录屏不在这里：它们是浏览器面板工具条上的两个按钮，只给用户用（用户 2026-12-06 定的）。
-// 安卓的网页控件只有 App 在前台、面板显示着时才出画面，模型没法保证这一点；技能说明里告诉模型可以请用户按按钮，
-// 再去读存下来的文件。
+// 面板工具条上的「截图」「录屏」按钮还是只给用户用，这里没有；模型要看画面用自己的 browser_screenshot
+// （用户 2026-12-07 要求：模型要能自己看到页面的画面）。
+//
+// browser_screenshot 的结果里带 `images`：界面进程把压好的 JPEG（base64）放在结果里，这里把它拆成 MCP 的图片内容，
+// **排在文字前面**——上游会直接把图片给模型看（200KB 以内的），而且图片必须在最前面，后面跟一个文字说明
+// （文字领先后面的图会被有的网关丢掉）。文字里只留 JSON 的其余部分，不把一大串 base64 打给模型看。
 //
 // 智能体按 ~/.zcode/cli/config.json 里登记的命令把它起来；它把每个工具调用经引擎里的桥（browser-bridge.mjs）
 // 交给 App 的界面进程，那里才是真的 WebView。说明见 browser-bridge.mjs 的文件头。
@@ -20,8 +24,8 @@ import { createConnection } from "node:net";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 
-/** 每个工具最多等多久：桥那边有自己的超时（比这里短），这里再留出回传的余量。转 PDF 要先把整页滚一遍截下来，单独放宽。 */
-const TOOL_TIMEOUT_MS = { browser_pdf: 90_000 };
+/** 每个工具最多等多久：桥那边有自己的超时（比这里短），这里再留出回传的余量。转 PDF、整页截图要先把整页滚一遍截下来，单独放宽。 */
+const TOOL_TIMEOUT_MS = { browser_pdf: 90_000, browser_screenshot: 65_000 };
 const DEFAULT_TOOL_TIMEOUT_MS = 40_000;
 
 const TOOLS = [
@@ -72,6 +76,22 @@ const TOOLS = [
         scale: { type: "number", description: "缩放，默认 1（0.5–2）：小于 1 一页装更多内容，大于 1 放大、页数变多" },
         pages: { type: "string", description: "只要哪几页，写法和 Chrome 一样：「1-3」「2」「1,3,5-7」；不给是全部" },
         margins: { type: "boolean", description: "留 0.4 英寸的页边距（要拿去打印就开），默认不留" },
+      },
+    },
+  },
+  {
+    name: "browser_screenshot",
+    description:
+      "把内置浏览器里当前页面画成一张图：图直接随结果给你看，同时存成 PNG（回文件路径）。" +
+      "要检查版面、图片、图表、样式，或者确认自己做的网页长什么样时用——browser_read 只能读文字，看不到样子。" +
+      "浏览器面板开着时截的就是你现在操作的这个页面（点过、填过的状态都在），面板关着时会自动展开；" +
+      "App 在后台、面板显示不出来时，会在后台把这个地址重新加载画一遍（结果里 mode 是 offscreen：页面里操作过的状态不会保留，" +
+      "视口宽度可以用 width 定）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fullPage: { type: "boolean", description: "截整页（从上到下的长图），默认只截看得见的一屏。长图会切成几片发给你，只发前 3 片，整张在文件里" },
+        width: { type: "number", description: "只在后台重新加载画的时候有用：视口多宽（CSS 像素），默认 393，范围 320–1280" },
       },
     },
   },
@@ -177,7 +197,7 @@ async function onMessage(message) {
     reply(id, {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {} },
-      serverInfo: { name: "zcode-browser", version: "1.1.0" },
+      serverInfo: { name: "zcode-browser", version: "1.2.0" },
     });
     return;
   }
@@ -202,10 +222,16 @@ async function onMessage(message) {
     } catch (error) {
       outcome = { ok: false, error: { code: "renderer_unreachable", message: (error && error.message) || String(error) } };
     }
-    const text = outcome.ok
-      ? JSON.stringify(outcome.result)
-      : `内置浏览器没法完成这个操作（${outcome.error.code}）：${outcome.error.message}`;
-    reply(id, { content: [{ type: "text", text }], isError: !outcome.ok });
+    if (!outcome.ok) {
+      reply(id, { content: [{ type: "text", text: `内置浏览器没法完成这个操作（${outcome.error.code}）：${outcome.error.message}` }], isError: true });
+      return;
+    }
+    // 结果里带的图（browser_screenshot）：拆成 MCP 的图片内容排在前面，文字放最后；文字里不再重复那一大串 base64。
+    const { images, ...rest } = outcome.result;
+    const pictures = Array.isArray(images)
+      ? images.filter((image) => image && typeof image.data === "string" && typeof image.mime === "string").map((image) => ({ type: "image", data: image.data, mimeType: image.mime }))
+      : [];
+    reply(id, { content: [...pictures, { type: "text", text: JSON.stringify(rest) }], isError: false });
     return;
   }
   replyError(id, -32601, `method not found: ${method}`);

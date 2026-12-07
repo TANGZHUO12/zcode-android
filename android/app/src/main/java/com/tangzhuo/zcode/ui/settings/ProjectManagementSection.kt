@@ -90,6 +90,10 @@ fun ProjectManagementSection(model: AppModel) {
     val unused = remember(rows) { summarizeUnused(rows) }
     val filter = ProjectFilter.valueOf(filterName)
     val visible = remember(rows, query, filterName, sortName) { selectProjectRows(rows, query, filter, ProjectSort.valueOf(sortName)) }
+    // 依赖卡片要的行：每个项目一行（显示名 + 主目录）。没有主目录的跳过，路径去重。
+    val dependencyRows = remember(rows) {
+        rows.mapNotNull { row -> row.primaryRoot?.takeIf { it.isNotBlank() }?.let { DependencyProject(row.name, it) } }.distinctBy { it.path }
+    }
     val removed = remember(tree) { tree?.let(::selectRemovedProjects).orEmpty() }
     // 选中的项目被删掉了就不再算选中。
     LaunchedEffect(rows) { selected = selected.intersect(rows.map { it.id }.toSet()) }
@@ -132,6 +136,10 @@ fun ProjectManagementSection(model: AppModel) {
                 })
             }
         }
+
+        // 项目依赖（用户 2026-12-07 要求）：依赖是项目级的，所以在项目管理这里看和清。
+        // 归档、删除会话都不动它——同项目几个会话共用一个工作区，动一次会连累别人。
+        DependencyCleanupCard(model, dependencyRows)
 
         SearchField(query = query, onQueryChange = { query = it; shownCount = PAGE; selected = emptySet() }, modifier = Modifier.fillMaxWidth(), placeholder = Zh.PROJECT_MANAGEMENT_SEARCH)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

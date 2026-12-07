@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.addCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,14 +31,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -64,13 +69,23 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels { viewModelFactory { initializer { AppModel(application) } } }
 
+    /** App 现在是不是深色主题。系统栏图标的深浅跟着它走，见 [onCreate] 里 enableEdgeToEdge 那一段。 */
+    private val appDark = mutableStateOf(false)
+
     private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         takeOAuthCallback(intent)
         takeNotificationTask(intent)
-        enableEdgeToEdge()
+        // 系统状态栏照常显示（时间、电量这些是系统的），不做全屏；App 的内容都在它下面（下面根布局的 safeDrawingPadding）。
+        // 系统栏的图标是深是浅跟着 App 自己的主题走，不跟系统走：App 设成深色而系统是浅色时，图标得是浅色的，
+        // 否则深色字压在深色底上看不见。方屏机没有状态栏，不受影响；竖屏手机上这一条才要紧。
+        // detectDarkMode 读的是 appDark（setContent 里按当前主题更新）：activity 库在系统配置变了之后会再问一次，两次回答要一致。
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { appDark.value },
+            navigationBarStyle = SystemBarStyle.auto(NAV_BAR_LIGHT_SCRIM, NAV_BAR_DARK_SCRIM) { appDark.value },
+        )
         setContent {
             // 主题跟用户的设置走（上游存在本地的 zcode-theme）：跟随系统，或者固定深色 / 浅色。
             val themeMode by model.themeMode.collectAsStateWithLifecycle()
@@ -91,7 +106,17 @@ class MainActivity : ComponentActivity() {
             }
             ZCodeTheme(darkTheme = dark, uiFontScale = uiFontSizePx / BASE_UI_FONT_SIZE_PX.toFloat()) {
                 CompositionLocalProvider(LocalCodeStyle provides codeStyle) {
-                    Surface(Modifier.fillMaxSize()) { ZCodeApp(model) }
+                    // 根布局铺的是 background 色，和各页面自己的底色是同一个：状态栏、导航条那两条露出来的就是它，
+                    // 不会和页面差一个色号（Surface 默认取的是 surface 色，比 background 亮一档）。
+                    val view = LocalView.current
+                    SideEffect {
+                        appDark.value = dark
+                        WindowCompat.getInsetsController(window, view).apply {
+                            isAppearanceLightStatusBars = !dark
+                            isAppearanceLightNavigationBars = !dark
+                        }
+                    }
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ZCodeApp(model) }
                 }
             }
         }
@@ -148,6 +173,10 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Android 10 上导航条的底色（Android 11 起是透明的）：和 activity 库默认的两个值一样。 */
+        private val NAV_BAR_LIGHT_SCRIM = android.graphics.Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
+        private val NAV_BAR_DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1B, 0x1B, 0x1B)
+
         /** 任务通知被点击时带给这个界面的参数：要打开的任务 ID。 */
         const val EXTRA_TASK_ID = "com.tangzhuo.zcode.extra.TASK_ID"
     }

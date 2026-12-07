@@ -3,4 +3,4 @@
 source "$(dirname "$0")/env.sh"
 P="$ZCODE_ROOT/tools/device.sh"
 lines="${2:-60}"
-"$P" shell run-as com.tangzhuo.zcode tail -n 1500 files/logs/engine.log | grep -v 'rpc:register' | grep -E "${1:-.}" | tail -"$lines"
+"$P" shell run-as com.tangzhuo.zcode.android tail -n 1500 files/logs/engine.log | grep -v 'rpc:register' | grep -E "${1:-.}" | tail -"$lines"

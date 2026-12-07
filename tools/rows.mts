@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { connectToP26 } from "./lib/zconnect.mts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const defaultWorkspace = "/data/user/0/com.tangzhuo.zcode/files/home/.zcode/workspace/default";
+const defaultWorkspace = "/data/user/0/com.tangzhuo.zcode.android/files/home/.zcode/workspace/default";
 const { services, close } = await connectToP26();
 const agent = services.zcodeAgentService as any;
 const project = services.projectService as any;

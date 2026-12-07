@@ -22,6 +22,12 @@ object EnginePaths {
     /** 引擎入口在服务端开始监听后写入：{ port, token, url, pid, ... }。 */
     fun statusFile(context: Context) = File(context.filesDir, "run/engine-status.json")
 
+    /**
+     * 用户在通知栏点了「停止引擎」：引擎进程在停之前写下开机后的毫秒数。界面进程发现引擎没了时先看它——
+     * 是用户停的就不再把引擎拉起来（时间不晚于界面这次启动引擎的时刻的，是以前留下的，不算）。
+     */
+    fun stopRequestFile(context: Context) = File(context.filesDir, "run/engine-stop.requested")
+
     fun tmpDir(context: Context) = File(context.cacheDir, "tmp")
 
     fun certsDir(context: Context) = File(context.filesDir, "certs")

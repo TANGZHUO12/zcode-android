@@ -159,4 +159,76 @@ internal object BrowserCapturePlan {
 
     /** 给人看的路径：公共存储里的文件写成 Download/…，别照搬一长串 /storage/emulated/0。 */
     fun displayPath(path: String): String = path.removePrefix("/storage/emulated/0/")
+
+    // ── 给模型的截图（browser_screenshot，竖屏版加的）─────────────────────────
+
+    /**
+     * 离屏渲染的视口：一个 CSS 像素画成 [OFFSCREEN_DPR] 个图像像素（和好一点的手机屏一样清楚，图又不会太大）；
+     * 高按常见竖屏手机的长宽比 [OFFSCREEN_ASPECT]。
+     */
+    const val OFFSCREEN_DPR = 2
+    const val OFFSCREEN_ASPECT = 2.1
+    const val OFFSCREEN_MIN_CSS_WIDTH = 320
+    const val OFFSCREEN_MAX_CSS_WIDTH = 1280
+    const val OFFSCREEN_DEFAULT_CSS_WIDTH = 393
+
+    /** 离屏渲染多宽（CSS 像素）：不给是常见手机的 393，太窄太宽的夹到两边。不是数、不是有限数的也用默认值。 */
+    fun offscreenCssWidth(width: Double?): Int =
+        width?.takeIf { it.isFinite() }?.toInt()?.takeIf { it > 0 }?.coerceIn(OFFSCREEN_MIN_CSS_WIDTH, OFFSCREEN_MAX_CSS_WIDTH) ?: OFFSCREEN_DEFAULT_CSS_WIDTH
+
+    /** 离屏渲染的显示要多大（像素）：宽 × [OFFSCREEN_DPR]，高是宽的 [OFFSCREEN_ASPECT] 倍。 */
+    fun offscreenPixelSize(cssWidth: Int): Pair<Int, Int> {
+        val width = cssWidth * OFFSCREEN_DPR
+        return width to (width * OFFSCREEN_ASPECT).toInt()
+    }
+
+    /** 离屏显示的密度（dpi）：这样 WebView 看到 1 个 CSS 像素 = [OFFSCREEN_DPR] 个图像像素。 */
+    fun offscreenDensityDpi(): Int = OFFSCREEN_DPR * 160
+
+    /**
+     * 随工具结果直接发给模型看的图有多大：上游只肯把 200KB（base64）以内的图直接给模型，折成文件数据是 [INLINE_MAX_BYTES]；
+     * 最长边不超过 [INLINE_MAX_EDGE]（再大模型那头也会缩）。
+     */
+    const val INLINE_MAX_BYTES = 150_000
+    const val INLINE_MAX_EDGE = 1568
+
+    /**
+     * 长图切成片再发：一片最高是宽的 [INLINE_SLICE_ASPECT] 倍（2.25 刚好装下一屏竖屏截图，太长的图整张缩下来字就看不清了）；
+     * 最多发前 [INLINE_MAX_SLICES] 片，整张在文件里。
+     */
+    const val INLINE_SLICE_ASPECT = 2.25
+    const val INLINE_MAX_SLICES = 3
+
+    /** 一张图切成几片：按一片的高度算出片数，再均分（免得末尾剩一条小边）。一屏以内是一片。 */
+    fun inlineSliceCount(width: Int, height: Int): Int {
+        require(width > 0 && height > 0) { "size must be positive: ${width}x${height}" }
+        val slice = maxOf(1, (width * INLINE_SLICE_ASPECT).toInt())
+        return (height + slice - 1) / slice
+    }
+
+    /**
+     * 一张图按高度切成哪几片（每片的顶和底，像素）：均分，只给要发的前几片（[inlineSliceCount] 是总片数）。
+     */
+    fun inlineSlices(width: Int, height: Int): List<Pair<Int, Int>> {
+        val count = inlineSliceCount(width, height)
+        val each = (height + count - 1) / count
+        return (0 until minOf(count, INLINE_MAX_SLICES)).map { index -> index * each to minOf(height, (index + 1) * each) }
+    }
+
+    /** 压 JPEG 时依次试的（宽、高、质量）：先按原大小从清楚往糊了降质量，都超就缩小一档再降。 */
+    fun inlineAttempts(width: Int, height: Int): List<Triple<Int, Int, Int>> {
+        val ladder = buildList {
+            var size = fitWithin(width, height, INLINE_MAX_EDGE)
+            repeat(INLINE_SCALE_ROUNDS) {
+                for (quality in INLINE_QUALITIES) add(Triple(size.first, size.second, quality))
+                size = fitWithin(maxOf(1, (size.first * INLINE_SHRINK).toInt()), maxOf(1, (size.second * INLINE_SHRINK).toInt()), INLINE_MAX_EDGE)
+            }
+        }
+        return ladder
+    }
+
+    /** 一轮试的质量，从高到低；再低字就糊得看不清了，不如缩小一点保质量。 */
+    private val INLINE_QUALITIES = listOf(85, 75, 65, 55, 45)
+    private const val INLINE_SCALE_ROUNDS = 3
+    private const val INLINE_SHRINK = 0.7
 }
