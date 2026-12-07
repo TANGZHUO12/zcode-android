@@ -6,6 +6,9 @@
 #   android/prebuilts/build-tools/MANIFEST.sha256   上面这些 jar 的校验值（engine/build-engine.mjs 打包前会核对）
 #   android/prebuilts/build-tools/SOURCES.txt       每个文件从哪来、什么版本
 #
+#   android/prebuilts/build-tools/c/        C 工具链的数据文件（1.5.8）：TinyCC 的 libtcc1.a 和它自带的头、安卓的系统头
+#                                            （给 tcc 编 C 用）；android/prebuilts/build-tools/terminfo/ 是终端能力表（方向键这些靠它）
+#
 #   python3 -I tools/fetch-build-tools.py               按锁文件里记下的版本生成（日常用这个）
 #   python3 -I tools/fetch-build-tools.py --update-lock 先按软件源现在的版本重写锁文件，再生成
 #
@@ -63,7 +66,13 @@ LAMBDA_STUB_SOURCE = ROOT / "tools" / "build-tools-src" / "LambdaMetafactory.jav
 #    `$ORIGIN`（比自己写一堆 shell 函数干净：改完之后和 node 一样裸链接就能跑，脚本里也能用）；
 #  - 程序名不能和库名撞（`curl` 的库叫 libcurl.so，所以程序得叫 libcurlbin.so）；
 #  - 只取包里的那一个程序：zip 包里还有 zipcloak/zipnote/zipsplit，git 包里还有 git-shell/scalar，都不带。
+#  - bash（1.5.8 换的）：Termux 为安卓编译的动态版，取代原来的 Alpine 静态版。静态版自己做的重定向（>、exec N>）
+#    文件护栏完全接不到，而且要靠打一处二进制补丁（原来的 tools/patch-bash.py）才能在这台手机的系统调用过滤下活下来；
+#    动态版两样都不用。模型跑命令和终端共用它。
+#  - tcc（1.5.8）：TinyCC，给 C 工程用的编译器。它的程序名叫 tcc、库叫 libtcc.so，所以程序这里改叫 libtccbin.so。
 PROGRAMS = {
+    "bash": ("libbash.so", ["bin/bash"]),
+    "tcc": ("libtccbin.so", ["bin/tcc"]),
     "patch": ("libpatch.so", ["bin/patch"]),
     "make": ("libmake.so", ["bin/make"]),
     "tree": ("libtreebin.so", ["bin/tree"]),
@@ -74,6 +83,8 @@ PROGRAMS = {
 # 这几个库的名字（编译时依赖上面那些库，包名和库名不是一回事）。名字按 Termux 的实际情况写。
 NEW_RENAMES = {
     "libbz2.so.1.0": "libbz2.so",
+    "libreadline.so.8": "libreadline.so",
+    "libncursesw.so.6": "libncursesw.so",
     "liblzma.so.5": "liblzma.so",
     "libonig.so.5": "libonig.so",
     "libjq.so.1": "libjq.so",
@@ -250,6 +261,88 @@ def patch_runpath(data):
         buffer[start + len(origin):start + len(old)] = b"\0" * (len(old) - len(origin))
         changed.append(f"RUNPATH {old.decode()}→$ORIGIN")
     return bytes(buffer), changed
+
+
+# C 工具链和终端能力表要的包（1.5.8）。默认运行时会补进锁文件，不动已经记着的那些包的版本。
+EXTRA_PACKAGES = ["bash", "readline", "libiconv", "ncurses", "tcc", "ndk-sysroot"]
+
+# 系统头里不要的：C++ 的（tcc 不编 C++，占一半还多）、别的 CPU 架构的。
+SKIP_INCLUDE_DIRS = {"c++", "i686-linux-android", "x86_64-linux-android", "riscv64-linux-android", "arm-linux-androideabi"}
+# 终端能力表只带用得上的几个：xterm-256color 是终端默认的，其余是常见的退路。
+TERMINFO_ENTRIES = ["x/xterm-256color", "x/xterm", "s/screen", "v/vt100", "d/dumb"]
+
+
+def extend_lock(index, names):
+    """把 [names]（连同它们的依赖）补进锁文件，已经记着的不动。返回锁文件内容。"""
+    lock = json.loads(LOCK.read_text()) if LOCK.exists() else {}
+    todo = [name for name in names if name not in lock]
+    while todo:
+        name = todo.pop()
+        if name in lock or name in SYSTEM_LIBS:
+            continue
+        entry = index.get(name)
+        if entry is None:
+            sys.exit(f"软件源里没有 {name}")
+        lock[name] = {"version": entry["Version"], "filename": entry["Filename"], "sha256": entry.get("SHA256", "")}
+        todo.extend(dependencies(entry))
+    text = json.dumps(dict(sorted(lock.items())), indent=2, ensure_ascii=False) + "\n"
+    current = LOCK.read_text() if LOCK.exists() else None
+    if text != current:
+        LOCK.write_text(text)
+        print(f"锁文件补了几项：{LOCK.relative_to(ROOT)}（共 {len(lock)} 个包）")
+    return lock
+
+
+def build_ctoolchain(lock):
+    """C 工具链的数据文件和终端能力表 → android/prebuilts/build-tools/ 下，随「在手机上编安卓 App」的工具包一起打进去。
+
+    这些不是能执行的程序，是给 tcc 和 bash 的 readline 读的数据，所以不走安装包的库目录，走工具包
+    （App 启动时解压到 files/build-tools/<版本>/，只读，模型改不了）。
+    """
+    import shutil
+    out = TOOLS / "c"
+    terminfo = TOOLS / "terminfo"
+    for stale in (out, terminfo):
+        if stale.exists():
+            shutil.rmtree(stale)
+    packages = {name: load_deb(name, info) for name, info in lock.items() if name in ("tcc", "ndk-sysroot", "ncurses")}
+
+    # TinyCC 自己的那一份：libtcc1.a（软浮点、变参这些辅助例程）和它带的几个头（stddef.h、stdarg.h …）。
+    written = 0
+    for path, data in packages["tcc"].items():
+        key = path if path.startswith("/") else "/" + path
+        if key.startswith("/lib/tcc/") and ("/include/" in key or key.endswith("/libtcc1.a")):
+            target = out / "tcc" / key[len("/lib/tcc/"):]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            written += 1
+
+    # 安卓（Bionic）的系统头：编 C 的时候 stdio.h、stdlib.h 这些从这里来。
+    for path, data in packages["ndk-sysroot"].items():
+        key = path if path.startswith("/") else "/" + path
+        if not key.startswith("/include/"):
+            continue
+        rest = key[len("/include/"):]
+        if rest.split("/", 1)[0] in SKIP_INCLUDE_DIRS:
+            continue
+        target = out / "sysroot" / "include" / rest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        written += 1
+
+    count = 0
+    for entry in TERMINFO_ENTRIES:
+        data = packages["ncurses"].get("/share/terminfo/" + entry)
+        if data is None:
+            sys.exit(f"ncurses 包里没有终端能力表 {entry}")
+        target = terminfo / entry
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        count += 1
+    total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
+    print(f"  C 工具链的数据文件 → android/prebuilts/build-tools/c/：{written} 个文件，{total / 1e6:.2f} MB")
+    print(f"  终端能力表 → android/prebuilts/build-tools/terminfo/：{count} 个")
+    return packages
 
 
 def build_programs(lock):
@@ -464,9 +557,11 @@ def main():
     else:
         if not LOCK.exists():
             sys.exit(f"没有锁文件 {LOCK}：先跑一次 --update-lock")
-        lock = json.loads(LOCK.read_text())
+        # C 工具链和动态 bash 要的包是 1.5.8 加的：旧锁文件里没有，这里补上（不动别的包的版本）。
+        lock = extend_lock(read_index(), EXTRA_PACKAGES)
     print("命令行工具 → android/prebuilts/jniLibs/arm64-v8a/")
     build_programs(lock)
+    build_ctoolchain(lock)
     print("aapt2 和它的共享库 → android/prebuilts/jniLibs/arm64-v8a/")
     build_aapt2(lock)
     refresh_jni_manifest()

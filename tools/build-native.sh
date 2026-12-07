@@ -1,0 +1,50 @@
+#!/bin/bash
+# 编我们自己写的四个原生程序（源码在 tools/native/）→ android/prebuilts/jniLibs/arm64-v8a/
+#
+#   libzcguard.so   原生护栏（LD_PRELOAD 进模型的命令、终端、编出来的 C 程序）
+#   libzcrun.so     启动器（zc-run）：加载编成共享库的 C 程序、调它的 main
+#   libzccc.so      cc / gcc / tcc 的垫片
+#   libzcar.so      ar / ranlib
+#
+#   tools/build-native.sh            编
+#   tools/build-native.sh --check    只核对：编出来的和源码对得上（每个二进制里记着源码的指纹）
+#
+# 需要 NDK（默认用 ANDROID_HOME/ndk/27.2.12479018，可以用 ZCODE_NDK 指定）。编出来的东西提交进仓库，
+# 平时出包不用重编；改了 tools/native/ 下的源码才跑这个。
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ndk="${ZCODE_NDK:-${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.2.12479018}"
+compiler="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android29-clang"
+out="$root/android/prebuilts/jniLibs/arm64-v8a"
+src="$root/tools/native"
+if [ "${1:-}" = "--check" ]; then
+  for name in zcguard zcrun zccc zcar; do
+    wanted=$(cat "$src/$name.fp" 2>/dev/null || echo missing)
+    got=$(strings -a "$out/lib$name.so" | grep -m1 '^zc-native-fp: ' | cut -d' ' -f2)
+    [ -n "$got" ] && [ "$got" = "$wanted" ] || { echo "lib$name.so 和源码对不上（指纹 $got，应为 $wanted）：跑一次 tools/build-native.sh" >&2; exit 1; }
+  done
+  echo "ok：四个原生程序都和源码对得上"
+  exit 0
+fi
+if [ ! -x "$compiler" ]; then echo "找不到 NDK 的编译器：$compiler（可以用 ZCODE_NDK 指定别的版本）" >&2; exit 1; fi
+mkdir -p "$out" "$src"
+# 每个二进制里记一份它源码的指纹（所有相关 .c 的内容算出来的），--check 靠它。
+fingerprint() { cat "$@" | shasum -a 256 | cut -c1-16; }
+flags=(-O2 -Wall -Wextra -std=gnu11 -fPIC -fvisibility=hidden -Wl,-z,max-page-size=16384 -Wl,--build-id=none)
+stamp() {  # $1 = 名字，其余 = 源码：把指纹记到 <名字>.fp，并把它作为字符串宏传给编译器
+  local name="$1"; shift
+  local fp
+  fp=$(fingerprint "$@")
+  printf '%s\n' "$fp" > "$src/$name.fp"
+  printf '%s' "-DZC_SOURCE_FP=\"$fp\""
+}
+# 1. 原生护栏（共享库，LD_PRELOAD 用）
+"$compiler" "${flags[@]}" "$(stamp zcguard "$src/guard.c")" -shared "$src/guard.c" -o "$out/libzcguard.so" -ldl
+# 2. 启动器（可执行文件；护栏编在它里面，门口的包装要导出给加载进来的程序用）
+"$compiler" "${flags[@]}" "$(stamp zcrun "$src/guard.c" "$src/run.c")" -fPIE -pie -Wl,--export-dynamic "$src/guard.c" "$src/run.c" -o "$out/libzcrun.so" -ldl
+# 3. cc 垫片、ar（可执行文件）
+"$compiler" "${flags[@]}" "$(stamp zccc "$src/cc.c")" -fPIE -pie "$src/cc.c" -o "$out/libzccc.so"
+"$compiler" "${flags[@]}" "$(stamp zcar "$src/ar.c")" -fPIE -pie "$src/ar.c" -o "$out/libzcar.so"
+chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so
+ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so | awk '{print $5, $9}'
+echo "完成。"

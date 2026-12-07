@@ -62,7 +62,8 @@ object EngineEnv {
         // 先 App 自己带的（node、rg、bash），再用系统自带的工具（/system/bin 里的 toybox 两百来个命令、awk、unzip）。
         // 不要把 BusyBox 的链接放进这里：它在本机上一执行具体的工具就被杀，还会把后面同名的好命令遮住。
         vars["PATH"] = "${EnginePaths.binDir(context).path}:/system/bin:/system/xbin"
-        // 自带的 bash 必须是打过补丁的（tools/patch-bash.py）：原版按 PATH 找命令时会调 faccessat2，被系统直接杀掉。
+        // 自带的 bash 1.5.8 起是 Termux 为安卓编译的动态版（tools/fetch-build-tools.py）：原来的 Alpine 静态版按 PATH 找命令时会调
+        // faccessat2、被系统直接杀掉，要靠打一处二进制补丁才能用，而且它自己做的重定向文件护栏接不到。
         // 找得到 bash 时 ZCode 走和桌面版一样的完整 bash 模式；找不到时会退回写死的 /bin/sh —— 安卓上不存在，智能体就无法执行命令。
         vars["SHELL"] = File(EnginePaths.binDir(context), "bash").path
         // 「在这台手机上编安卓 App」的工具。模型那边的 aapt2/javac/d8/apksigner/zc 函数最后都落到 cli.mjs：

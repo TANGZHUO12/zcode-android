@@ -88,7 +88,6 @@ ZCODE_DEVICE=emu-portrait tools/dev-cycle.sh         # 模拟器（端口 5560�
 android/          安卓工程（Kotlin / Compose 界面、引擎前台服务、内置 Python 宿主）
   prebuilts/      原生库（Node、ripgrep、bash、aapt2 及依赖、命令行工具）、编安卓 App 的 jar
 engine/           引擎入口、预载脚本、打包脚本、内置技能说明、文档解析、git、pnpm
-prebuilts/        bash 的原版（补丁脚本的输入）
 tools/            构建、装机、测试脚本
 docs/             开发文档（不随仓库分发）
 ```
@@ -115,8 +114,11 @@ docs/             开发文档（不随仓库分发）
 | 部分 | 来源 | 许可证 |
 |---|---|---|
 | 引擎运行时（Node 24 安卓原生库等）、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物 | Node.js 许可 / Apache-2.0 |
-| bash 5.2.15 | Alpine 的 `bash-static`；**本项目打过一处二进制补丁**（`tools/patch-bash.py`） | GPL-3.0-or-later |
+| bash 5.3.20、readline 8.3 | Termux 的 `bash` / `readline` 包（为安卓编译的动态版，随包带着；没有打过补丁） | GPL-3.0-or-later |
+| ncurses、libiconv、libandroid-support | Termux 的同名包（上面两个的依赖）；终端能力表取自 `ncurses` | X11 / LGPL-2.1 / Apache-2.0 |
+| C 编译器 TinyCC 0.9.28；安卓系统头 | Termux 的 `tcc`、`ndk-sysroot` 包 | LGPL-2.1 / 安卓 SDK 许可 |
 | 命令行工具（patch / make / tree / zip / xz / jq 及其库） | Termux 软件源的预编译包 | GPL-3.0 / GPL-2.0 / Info-ZIP / MIT / BSD-2 |
+| 原生护栏、启动器、cc 垫片、ar | 本项目自己写的（`tools/native/`，NDK 编译） | MIT |
 | 智能体与服务端 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 内置 Python | [Chaquopy](https://chaquo.com/chaquopy/) + CPython | MIT / PSF |
 | 文档解析 | pdfjs 等 | Apache-2.0 |

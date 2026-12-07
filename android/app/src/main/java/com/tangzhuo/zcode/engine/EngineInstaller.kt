@@ -114,7 +114,8 @@ object EngineInstaller {
      * 两个「已加载」标记文件，以及最早的 `files/bin/bash-env.sh`。
      *
      * 那一套是为了绕开「bash 按 PATH 找命令时整个进程被杀」加的。当时把原因记成了「系统的调用过滤拦掉了 PATH 查找」，
-     * 其实是自带的 bash（musl 静态库）会调 439 号 `faccessat2`——1.3.6 起直接在 bash 里修掉了（见 `tools/patch-bash.py`），
+     * 其实是当时自带的 bash（Alpine 的 musl 静态版）会调 439 号 `faccessat2`——1.3.6 到 1.5.7 靠打一处二进制补丁绕开；
+     * 1.5.8 换成 Termux 为安卓编译的动态版（bionic 不走那个调用），补丁退役了。
      * 不需要任何登记。留着它们只会误导：尤其 `.bash_profile` 那一段——智能体的命令根本不在登录 shell 里跑
      * （上游先生成一份「快照」，每条命令是 `bash -c "source 快照; …"`，快照末尾的 `export PATH` 还会把登记冲掉）。
      *
