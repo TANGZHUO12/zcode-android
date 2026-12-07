@@ -345,6 +345,28 @@ def build_ctoolchain(lock):
     return packages
 
 
+# 写死在程序里的字符串原地换掉（新串不长于旧串，补 \0，文件大小和布局都不变）。
+#   make：它的默认 shell 被编成了 Termux 的路径（这台手机上没有），一条配方都跑不了（2026-12-08 真机上查明）。
+#   换成系统的 sh 之后 make 的默认行为就对了；用户自己的 Makefile 里写了 SHELL 的照旧以他的为准。
+#   （往环境里塞 MAKEFLAGS=SHELL=… 也能修，但那会压过 Makefile 里的设置，不好。）
+STRING_REWRITES = {
+    "libmake.so": [(b"/data/data/com.termux/files/usr/bin/sh", b"/system/bin/sh")],
+}
+
+
+def rewrite_strings(data, out_name):
+    changed = []
+    for old, new in STRING_REWRITES.get(out_name, []):
+        if len(new) > len(old):
+            sys.exit(f"{out_name}：新字符串比旧的长，放不下：{new!r}")
+        count = data.count(old)
+        if not count:
+            sys.exit(f"{out_name}：没找到要换的字符串 {old!r}（换了新版本？先核对再改这里）")
+        data = data.replace(old, new + b"\0" * (len(old) - len(new)))
+        changed.append(f"{old.decode()}→{new.decode()}×{count}")
+    return data, changed
+
+
 def build_programs(lock):
     """把 PROGRAMS 里的命令行工具打进 jniLibs，连同它们依赖的 Termux 库。
 
@@ -398,6 +420,8 @@ def build_programs(lock):
     for out_name in sorted(outputs):
         data, changed = patch_needed(outputs[out_name])
         data, runpath = patch_runpath(data)
+        data, strings = rewrite_strings(data, out_name)
+        changed += strings
         target = JNIBS / out_name
         target.write_bytes(data)
         os.chmod(target, 0o755)

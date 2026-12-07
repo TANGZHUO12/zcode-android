@@ -143,6 +143,27 @@ fun PermissionsSection(model: AppModel) {
                         confirmScope = null
                     }
                 }
+                // 命令行增强保护（1.5.8）：模型跑的命令和终端外面再套一层原生护栏，按真实路径检查文件访问
+                // （上面那一档管的是「哪里能碰」，这一层管的是「检查得够不够严」）。换了同样要重启引擎。
+                val nativeGuard by model.nativeGuard.collectAsStateWithLifecycle()
+                var confirmGuard by remember { mutableStateOf<Boolean?>(null) }
+                SettingsRow(Texts.NATIVE_GUARD, description = Texts.NATIVE_GUARD_DESC + "\n" + Texts.FILE_ACCESS_SCOPE_RESTART_HINT) {
+                    ZSwitch(checked = nativeGuard, onCheckedChange = { confirmGuard = it })
+                }
+                confirmGuard?.let { wanted ->
+                    if (taskRunning) {
+                        ConfirmDialog(
+                            title = Texts.FILE_ACCESS_SCOPE_RESTART_TITLE,
+                            description = Texts.NATIVE_GUARD_RESTART_DESC,
+                            onDismiss = { confirmGuard = null },
+                            confirmLabel = Zh.COMMON_CONFIRM,
+                            onConfirm = { model.setNativeGuard(wanted) },
+                        )
+                    } else {
+                        model.setNativeGuard(wanted)
+                        confirmGuard = null
+                    }
+                }
             }
         }
 

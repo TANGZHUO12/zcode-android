@@ -287,6 +287,10 @@ class AppModel(private val application: Application) : ViewModel() {
     private val _fileAccessScope = MutableStateFlow(EnginePrefs.fileAccessScope(application))
     val fileAccessScope: StateFlow<FileAccessScope> = _fileAccessScope.asStateFlow()
 
+    /** 「设置 → 权限 → 命令行增强保护」（1.5.8）。引擎启动时定下，所以换了要重启引擎。 */
+    private val _nativeGuard = MutableStateFlow(EnginePrefs.nativeGuardEnabled(application))
+    val nativeGuard: StateFlow<Boolean> = _nativeGuard.asStateFlow()
+
     private val _page = MutableStateFlow(Page.NewTask)
     val page: StateFlow<Page> = _page.asStateFlow()
 
@@ -560,6 +564,13 @@ class AppModel(private val application: Application) : ViewModel() {
         if (_fileAccessScope.value == scope) return
         EnginePrefs.setFileAccessScope(application, scope)
         _fileAccessScope.value = scope
+        engine.restart()
+    }
+
+    fun setNativeGuard(enabled: Boolean) {
+        if (_nativeGuard.value == enabled) return
+        EnginePrefs.setNativeGuardEnabled(application, enabled)
+        _nativeGuard.value = enabled
         engine.restart()
     }
 

@@ -293,5 +293,10 @@ object Texts {
     const val BROWSER_NEW_TAB = "新建标签页"
     const val BROWSER_CLOSE_TAB = "关闭 {title}"
     const val BROWSER_TAB_LIMIT = "最多同时开 {count} 个标签页，先关一个"
+
+    // ---- 命令行增强保护（设置 → 权限；1.5.8，用户 2026-12-08：「护栏是红线……可以再加一层护栏」） ----
+    const val NATIVE_GUARD = "命令行增强保护"
+    const val NATIVE_GUARD_DESC = "给模型跑的命令、终端和它们起的程序再加一层保护：按文件的真实位置检查访问（引擎原有的那一层只检查命令文本），并且不让重启、关机、格式化这类命令启动。它挡得住误操作和一般的绕法，挡不住存心钻研的人。"
+    const val NATIVE_GUARD_RESTART_DESC = "换这个开关要重启引擎，正在运行的任务会中断。现在换吗？"
 }
 

@@ -12,6 +12,7 @@ object EnginePrefs {
     private const val KEY_ABNORMAL_EXITS = "abnormal_exits"
     private const val KEY_FILE_SCOPE = "file_access_scope"
     private const val KEY_BROWSER_CONTROL = "browser_control_enabled"
+    private const val KEY_NATIVE_GUARD = "native_guard_enabled"
 
     private const val BREAKER_COUNT = 2
     private const val BREAKER_WINDOW_MS = 10 * 60_000L
@@ -60,6 +61,18 @@ object EnginePrefs {
 
     fun setBrowserControlEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_BROWSER_CONTROL, value).commit()
+    }
+
+    /**
+     * 「设置 → 权限 → 命令行增强保护」（1.5.8，用户：「护栏是红线……可以再加一层护栏」）。引擎启动时读它：
+     * 开着，模型跑的命令和它们起的子进程外面就再套一层原生护栏（tools/native/guard.c）；关了只剩引擎原有的那一层。
+     * 默认开。引擎启动时定下，所以换了要重启引擎。留着这个开关是为了万一：哪台手机上这一层出了问题，用户能自己关掉。
+     */
+    fun nativeGuardEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_NATIVE_GUARD, true)
+
+    /** 同步写：另一个进程（引擎）启动时马上要读到新的值。 */
+    fun setNativeGuardEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_NATIVE_GUARD, value).commit()
     }
 
     /** 同步写：另一个进程（引擎）启动时马上要读到新的值。 */

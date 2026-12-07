@@ -1,6 +1,10 @@
 #!/usr/bin/env node
-// 检查打进包里的命令行工具（1.5.4 加的 patch、make、tree、zip、xz、jq）：在不在、能不能裸链接（RUNPATH 是不是 $ORIGIN）、
+// 检查打进包里的命令行工具：在不在、能不能裸链接（RUNPATH 是不是 $ORIGIN）、
 // 16KB 页的手机上能不能装（加载段对齐）、安装时会不会建链接。
+//   1.5.4 加的：patch、make、tree、zip、xz、jq
+//   1.5.8 加的：bash（换成 Termux 的动态版）、tcc（C 编译器）、cc / gcc 垫片、ar / ranlib、启动器 zc-run
+// 另外查三件只对这些工具成立的事：make 的默认 shell 已经改成系统的（写死的 Termux 路径在这台手机上不存在）、
+// bash 是动态链接的（静态版它自己做的重定向护栏接不到）、护栏和启动器把门口的包装导出了（编出来的程序要绑到它们上）。
 //
 //   node tools/test-command-tools.cjs
 //
@@ -57,8 +61,14 @@ function elfInfo(data) {
 
 try {
   // 程序（要做符号链接的那个）和它依赖的库。
-  const programs = { patch: 'libpatch.so', make: 'libmake.so', tree: 'libtreebin.so', zip: 'libzipbin.so', xz: 'libxzbin.so', jq: 'libjqbin.so' }
-  const libraries = ['libjq.so', 'libonig.so', 'libbz2.so', 'liblzma.so', 'libandroid-support.so']
+  const programs = {
+    patch: 'libpatch.so', make: 'libmake.so', tree: 'libtreebin.so', zip: 'libzipbin.so', xz: 'libxzbin.so', jq: 'libjqbin.so',
+    bash: 'libbash.so', tcc: 'libtccbin.so',
+    cc: 'libzccc.so', gcc: 'libzccc.so', ar: 'libzcar.so', ranlib: 'libzcar.so', 'zc-run': 'libzcrun.so',
+  }
+  const libraries = ['libjq.so', 'libonig.so', 'libbz2.so', 'liblzma.so', 'libandroid-support.so', 'libreadline.so', 'libncursesw.so', 'libiconv.so', 'libtcc.so', 'libzcguard.so']
+  // 我们自己编的这几个只依赖系统自带的库，不需要 RUNPATH（有也只认 $ORIGIN）。
+  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so'])
   let passed = 0
   for (const [name, file] of [...Object.entries(programs), ...libraries.map((l) => [l, l])]) {
     const full = path.join(jni, file)
@@ -68,8 +78,8 @@ try {
     assert.ok(aligns.length > 0, `${file} 没有加载段`)
     assert.ok(Math.min(...aligns) >= 0x4000, `${file} 的加载段对齐是 ${Math.min(...aligns).toString(16)}，16KB 页的手机上装不上`)
     // 程序的 RUNPATH 必须是 $ORIGIN；纯库没有 RUNPATH 也算对（它们是被程序按 $ORIGIN 找到的）。
-    if (file === programs[name]) {
-      assert.deepEqual(runpaths, ['$ORIGIN'], `${file} 的 RUNPATH 不是 $ORIGIN，裸链接起不来（打包脚本的 patch_runpath 没生效）`)
+    if (file === programs[name] || noRunpathNeeded.has(file)) {
+      assert.ok(runpaths.every((value) => value === '$ORIGIN') && (runpaths.length > 0 || noRunpathNeeded.has(file)), `${file} 的 RUNPATH 是 ${JSON.stringify(runpaths)}，裸链接起不来（打包脚本的 patch_runpath 没生效）`)
     }
     passed++
   }
@@ -78,7 +88,62 @@ try {
     assert.match(installer, new RegExp(`"${name}"\\s+to\\s+"${file}"`), `EngineInstaller.kt 里没有 ${name} → ${file} 的链接`)
     passed++
   }
-  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接）`)
+  // make 的默认 shell：写死的 Termux 路径要换成系统的（tools/fetch-build-tools.py 的 rewrite_strings）。
+  const makeData = fs.readFileSync(path.join(jni, 'libmake.so'))
+  assert.ok(!makeData.includes(Buffer.from('/data/data/com.termux/files/usr/bin/sh')), 'make 里还写着 Termux 的 shell 路径（这台手机上没有，一条配方都跑不了）')
+  assert.ok(makeData.includes(Buffer.from('/system/bin/sh\0')), 'make 的默认 shell 没换成 /system/bin/sh')
+  passed++
+
+  /** ELF64 的程序头里有没有解释器（有 = 动态链接的可执行文件），以及导出的符号名。 */
+  function elfShape(data) {
+    const phoff = Number(data.readBigUInt64LE(0x20))
+    const phentsize = data.readUInt16LE(0x36)
+    const phnum = data.readUInt16LE(0x3A)
+    const types = []
+    let interpreter = null
+    for (let i = 0; i < phnum; i++) {
+      const off = phoff + i * phentsize
+      types.push(data.readUInt32LE(off))
+      if (data.readUInt32LE(off) === 3) {
+        const start = Number(data.readBigUInt64LE(off + 8))
+        interpreter = data.subarray(start, data.indexOf(0, start)).toString()
+      }
+    }
+    const shoff = Number(data.readBigUInt64LE(0x28))
+    const shentsize = data.readUInt16LE(0x3A)
+    const shnum = data.readUInt16LE(0x3C)
+    const exported = []
+    for (let i = 0; i < shnum; i++) {
+      const off = shoff + i * shentsize
+      if (data.readUInt32LE(off + 4) !== 11) continue // SHT_DYNSYM
+      const strtab = shoff + data.readUInt32LE(off + 40) * shentsize
+      const strings = data.subarray(Number(data.readBigUInt64LE(strtab + 0x18)), Number(data.readBigUInt64LE(strtab + 0x18)) + Number(data.readBigUInt64LE(strtab + 0x20)))
+      const start = Number(data.readBigUInt64LE(off + 0x18))
+      const count = Number(data.readBigUInt64LE(off + 0x20)) / 24
+      for (let k = 0; k < count; k++) {
+        const at = start + k * 24
+        const nameAt = data.readUInt32LE(at)
+        if (nameAt && data.readUInt16LE(at + 6) !== 0) exported.push(strings.subarray(nameAt, strings.indexOf(0, nameAt)).toString())
+      }
+    }
+    return { types, interpreter, exported }
+  }
+
+  // bash 是动态链接的（静态版它自己做的重定向护栏接不到，而且要靠打一处二进制补丁才能用）。
+  const bashShape = elfShape(fs.readFileSync(path.join(jni, 'libbash.so')))
+  assert.ok(bashShape.types.includes(3), 'libbash.so 没有解释器：它是静态链接的（1.5.8 起应该是 Termux 的动态版）')
+  passed++
+
+  // 护栏和启动器把门口的包装导出了：编出来的程序加载进来时，它的 open / execve 这些要能绑到它们上。
+  for (const file of ['libzcguard.so', 'libzcrun.so']) {
+    const shape = elfShape(fs.readFileSync(path.join(jni, file)))
+    for (const symbol of ['openat', 'fopen', 'execve', 'unlinkat', 'renameat', 'posix_spawn']) {
+      assert.ok(shape.exported.includes(symbol), `${file} 没有导出 ${symbol}（编出来的程序绑不到护栏上）`)
+    }
+    assert.ok(shape.types.includes(3) === (file === 'libzcrun.so'), `${file} ${file === 'libzcrun.so' ? '应该是可执行文件' : '应该是预加载的库'}`)
+    passed++
+  }
+  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装）`)
 } catch (error) {
   console.error(error.message)
   process.exit(1)

@@ -127,7 +127,11 @@ static void load(const char *path) {
             member_name = strndup(name, length);
         }
         if (member_name) {
-            struct Member member = { member_name, malloc(content + 1), content, (mode_t)field_number((const char *)header + 40, 8) };
+            // 权限那一栏是八进制（GNU ar 的写法）；按十进制读会把 644 读成另一组权限。
+            char mode_text[16];
+            memcpy(mode_text, header + 40, 8);
+            mode_text[8] = 0;
+            struct Member member = { member_name, malloc(content + 1), content, (mode_t)strtoul(mode_text, NULL, 8) };
             if (!member.data) fail("内存不够", NULL);
             memcpy(member.data, data, content);
             member.data[content] = 0;
@@ -145,10 +149,11 @@ static void write_header(FILE *file, const char *stored, size_t stored_length, m
     memset(header, ' ', sizeof header);
     memcpy(header, stored, stored_length < 16 ? stored_length : 16);
     char number[32];
-    memcpy(header + 16, "0", 1);
-    memcpy(header + 28, "0", 1);
-    memcpy(header + 34, "0", 1);
-    snprintf(number, sizeof number, "%o", (unsigned)mode);
+    memcpy(header + 16, "0", 1);  // 修改时间统一写 0：同样的内容每次打出来是同一个库
+    memcpy(header + 28, "0", 1);  // 属主
+    memcpy(header + 34, "0", 1);  // 属组
+    // 权限要如实写：ar x 取出来的时候按它设权限。写成 0 的话取出来的文件谁都读不了（开发机测试抓到的）。
+    snprintf(number, sizeof number, "%o", (unsigned)(mode ? mode : 0644));
     memcpy(header + 40, number, strlen(number) < 8 ? strlen(number) : 8);
     snprintf(number, sizeof number, "%zu", size);
     memcpy(header + 48, number, strlen(number) < 10 ? strlen(number) : 10);

@@ -94,6 +94,14 @@ object EngineInstaller {
             "zip" to "libzipbin.so",
             "xz" to "libxzbin.so",
             "jq" to "libjqbin.so",
+            // C 工程（1.5.8，tools/native/）：cc / gcc 是同一个垫片（按被叫的名字办事），ar / ranlib 同理；
+            // tcc 是编译器本体；zc-run 是启动器（编出来的「程序」是导出了 main 的共享库，由它加载后调用）。
+            "cc" to "libzccc.so",
+            "gcc" to "libzccc.so",
+            "tcc" to "libtccbin.so",
+            "ar" to "libzcar.so",
+            "ranlib" to "libzcar.so",
+            "zc-run" to "libzcrun.so",
         ).forEach { (name, lib) ->
             val link = File(bin, name)
             val target = File(nativeDir, lib)

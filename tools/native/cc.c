@@ -133,7 +133,8 @@ int main(int argc, char **argv) {
             else if (!strcmp(argv[i], "dl")) need_dl = 1;
             else if (strcmp(argv[i], "pthread") && strcmp(argv[i], "rt") && strcmp(argv[i], "util")) { libraries[library_count++] = "-l"; libraries[library_count++] = argv[i]; }
         }
-        else if (!strncmp(argument, "-I", 2) || !strncmp(argument, "-D", 2) || !strncmp(argument, "-U", 2) || !strncmp(argument, "-L", 2)) flags[flag_count++] = argument;
+        else if (!strncmp(argument, "-I", 2) || !strncmp(argument, "-D", 2) || !strncmp(argument, "-U", 2)) flags[flag_count++] = argument;
+        else if (!strncmp(argument, "-L", 2)) libraries[library_count++] = argument;  // 和分开写的 -L 目录 放在同一处（输入文件之后）
         else if (!strncmp(argument, "-l", 2)) {
             const char *name = argument + 2;
             if (is_cplusplus_library(name)) snprintf(message, sizeof message, "不支持 C++（%s）", argument);
@@ -200,7 +201,8 @@ int main(int argc, char **argv) {
     out[count] = NULL;
 
     // 护栏不在的时候（比如模型那边关了增强保护）这个程序不能直接 ./ 运行，要把办法告诉用户；护栏在的时候它自己会接管，不用啰嗦。
-    if (linking && !getenv("ZCODE_GUARD_RULES") && !getenv("ZCODE_CC_QUIET")) {
+    const char *quiet = getenv("ZCODE_CC_QUIET");
+    if (linking && !getenv("ZCODE_GUARD_RULES") && !(quiet && quiet[0])) {
         fprintf(stderr, "cc：已生成 %s。这台手机上不能直接执行它——用 `zc-run %s` 运行，或者在终端里 ./%s。\n", output, output, output);
     }
     execv(tcc, (char *const *)out);

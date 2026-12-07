@@ -433,6 +433,9 @@ const TABLE = {
 
 function install() {
   const fs = require('node:fs')
+  // 没被包装过的 existsSync：下面判断「护栏库在不在」要用它。包装过的那个只认允许范围之内的路径，
+  // 库文件在 /data/app 下（只读范围里）时碰巧认得，换个位置就说「不在」了——不能靠碰巧。
+  const rawExistsSync = fs.existsSync
   // 日志同步写：这个进程里同步起子进程的时候，异步的写出会被吞掉。
   const log = text => { try { fs.writeSync(2, text) } catch { /* 写不了就算了 */ } }
   const path = require('node:path')
@@ -650,13 +653,32 @@ function install() {
     }
     return null
   }
+  // ── 原生护栏（1.5.8，用户：「护栏是红线……可以再加一层护栏」）────────────────
+  // 上面那道检查只看命令文本，而且只对 `bash -c` 生效：子进程里真正碰文件它管不到（变量拼出来的路径、cd 出去再用相对路径、
+  // bash 自己做的重定向）。原生护栏（tools/native/guard.c，libzcguard.so）补的就是这一块：预加载进整棵进程树，
+  // 在 libc 的门口按真实路径判，规则和这里同一个来源（files/run/guard-rules.json）。
+  // 由 App 在环境里打开（ZCODE_NATIVE_GUARD=1，「设置 → 权限」里能关）；「整个存储」那一档不限制范围，就不装。
+  // 库不在（老安装包、或者没打进包）照常不装，这里记一行。
+  const nativeGuardLib = guardEnv.ZCODE_NATIVE_DIR ? path.join(guardEnv.ZCODE_NATIVE_DIR, 'libzcguard.so') : ''
+  const nativeGuard = scoped && guardEnv.ZCODE_NATIVE_GUARD === '1' ? nativeGuardLib : ''
+  if (guardEnv.ZCODE_NATIVE_GUARD === '1' && (!nativeGuardLib || !rawExistsSync(nativeGuardLib))) {
+    log(`file-guard: the native guard is on, but ${nativeGuardLib || 'ZCODE_NATIVE_DIR'} does not exist: child processes are NOT covered by it\n`)
+  }
+  const nativeGuardRules = guardEnv.ZCODE_GUARD_RULES || ''
+
+  /** 起子进程时把原生护栏放进它的环境（复制一份环境，不动调用方给的那个对象）。 */
+  function withNativeGuard(options) {
+    if (!nativeGuard || !rawExistsSync(nativeGuard)) return options
+    const environment = (options && options.env) || process.env
+    return { ...(options || {}), env: { ...environment, LD_PRELOAD: nativeGuard, ZCODE_GUARD_RULES: nativeGuardRules } }
+  }
   childProcess.spawn = function (file, args, options) {
     const refused = refusedArgs(file, args, options)
-    return realSpawn.call(childProcess, file, refused === null ? args : refused, options)
+    return realSpawn.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options))
   }
   childProcess.spawnSync = function (file, args, options) {
     const refused = refusedArgs(file, args, options)
-    return realSpawnSync.call(childProcess, file, refused === null ? args : refused, options)
+    return realSpawnSync.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options))
   }
   syncBuiltinESMExports()
 
