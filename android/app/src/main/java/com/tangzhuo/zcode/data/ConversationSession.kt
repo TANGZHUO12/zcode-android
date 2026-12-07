@@ -140,14 +140,22 @@ class ConversationSession(
      * 第一份不等（界面正等着它从转圈里出来）。
      */
     private fun publishModel() {
+        // 已经在排队/重建了：这一帧不用管——它的增量已经进了 reducer，下一次重建会一起带上。
         if (modelJob != null) return
         modelJob = scope.launch {
-            modelJob = null
-            if (_model.value != null) delay(MODEL_COALESCE_MS)
-            val wasRunning = _model.value?.running
-            val model = reducer.buildModel(sessionId)
-            _model.value = model
-            if (model.running != wasRunning) onActivity()
+            try {
+                // 第一份不延迟（界面正等着从转圈里出来）；之后每 MODEL_COALESCE_MS 最多重建一次。
+                if (_model.value != null) delay(MODEL_COALESCE_MS)
+                val wasRunning = _model.value?.running
+                val model = reducer.buildModel(sessionId)
+                _model.value = model
+                if (model.running != wasRunning) onActivity()
+            } finally {
+                // ★ 一定要在结束时才清：原来写在协程第一行，等于每帧都会启动一个新协程、
+                //   各自延迟再各重建一次全量模型，反而把重建次数放大成「每帧一次」，
+                //   流式输出时主线程被占满、对话看起来不动（2026-12-07 用户实测）。
+                modelJob = null
+            }
         }
     }
 
@@ -392,7 +400,10 @@ class ConversationSession(
         /** 往前加载历史时一页取多少行（协议上限 200）。 */
         const val OLDER_PAGE = 60
 
-        /** 连着来帧的时候，两次重建模型之间至少隔这么久。 */
-        const val MODEL_COALESCE_MS = 16L
+        /**
+         * 连着来帧的时候，两次重建模型之间至少隔这么久。50ms 是 20fps：流式输出看起来仍然是连着走的，
+         * 重建次数只有每帧一次的 1/2~1/5（buildModel 要重建所有行的包装对象，长会话里一次十几毫秒）。
+         */
+        const val MODEL_COALESCE_MS = 50L
     }
 }
