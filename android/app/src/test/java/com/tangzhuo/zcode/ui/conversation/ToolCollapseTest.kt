@@ -5,24 +5,29 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 连续的工具调用怎么折叠、折起来那一行写什么（用户 2026-12-07 提的：桌面端能收起，这边所有命令都摊开着）。
+ * 连续的思考和工具调用怎么折叠、折起来那一行写什么（用户 2026-12-07 提的工具折叠，2026-12-08 提的把思考也并进去）。
  *
  * 这里刻意**不测按工具名分类**：折叠不靠工具名（见 ToolCollapse.kt 的文件头），以后加什么工具都该自动纳入。
  */
 class ToolCollapseTest {
-    private fun row(kind: String, tool: String? = null, status: String = "success"): ConversationRow {
+    private fun row(kind: String, tool: String? = null, status: String? = "success", state: String? = null): ConversationRow {
         val fields = buildList {
             add("\"rowId\": 1")
             add("\"kind\": \"$kind\"")
             if (tool != null) add("\"toolName\": \"$tool\"")
-            add("\"status\": \"$status\"")
+            if (status != null) add("\"status\": \"$status\"")
+            if (state != null) add("\"state\": \"$state\"")
         }
         return ConversationRow(Json.parseToJsonElement("{${fields.joinToString(",")}}").jsonObject)
     }
+
+    private fun reasoning(state: String = "complete") = row("reasoning", status = null, state = state)
 
     @Test
     fun `consecutive finished tool calls collapse into one group`() {
@@ -50,36 +55,89 @@ class ToolCollapseTest {
     }
 
     @Test
-    fun `a group with something still running stays open`() {
-        for (status in listOf("running", "inputStreaming", "pendingApproval")) {
+    fun `a group with something still running is still collapsed`() {
+        // 用户 2026-12-08 定的：不止一项就折，不看跑没跑完（跑的时候组头显示活动项，见下面的活动项用例）。
+        for (status in listOf("running", "inputStreaming")) {
             val rows = listOf(row("toolCall", "Bash"), row("toolCall", "Bash", status = status))
-            assertFalse("$status 时不该折叠", groupToolRows(rows).single().collapsible)
+            assertTrue("$status 时也该折叠", groupToolRows(rows).single().collapsible)
         }
     }
 
     @Test
-    fun `anything that is not a tool call breaks the group`() {
+    fun `a tool call waiting for approval never joins a group`() {
+        // 等用户确认的那一项必须单独摆着：不能把确认框藏进折叠条里（上游也是这么做的）。
+        val waiting = row("toolCall", "Bash", status = "pendingApproval")
+        val groups = groupToolRows(listOf(row("toolCall", "Read"), waiting, row("toolCall", "Read")))
+        assertEquals(3, groups.size)
+        assertTrue(groups.none { it.collapsible })
+        assertSame(waiting, groups[1].rows.single())
+        // 前后各只有一项时也折不起来，不会被并进去。
+        val pair = listOf(waiting, row("toolCall", "Read"))
+        assertTrue(groupToolRows(pair).none { it.collapsible })
+    }
+
+    @Test
+    fun `reasoning and tool calls next to each other form one group`() {
         val groups = groupToolRows(
             listOf(
                 row("toolCall", "Bash"),
                 row("toolCall", "Bash"),
-                row("reasoning"),
+                reasoning(),
                 row("toolCall", "Bash"),
                 row("toolCall", "Bash"),
             ),
         )
-        // 两组工具被思考行断开，各自两项。
-        assertEquals(3, groups.size)
+        assertEquals("五项连成一组", 1, groups.size)
         assertTrue(groups[0].collapsible)
-        assertFalse(groups[1].collapsible)
-        assertTrue(groups[2].collapsible)
+        assertEquals(5, groups[0].rows.size)
+    }
+
+    @Test
+    fun `two reasoning rows collapse with a reasoning header`() {
+        val groups = groupToolRows(listOf(reasoning(), reasoning()))
+        assertTrue(groups.single().collapsible)
+        assertEquals("思考", summarizeToolGroup(groups.single().rows))
+    }
+
+    @Test
+    fun `assistant text breaks the group`() {
+        val groups = groupToolRows(listOf(reasoning(), row("assistantText", status = null), row("toolCall", "Bash")))
+        assertEquals(3, groups.size)
+        assertTrue(groups.none { it.collapsible })
+    }
+
+    @Test
+    fun `a single reasoning row stays as it is`() {
+        assertTrue(groupToolRows(listOf(reasoning())).none { it.collapsible })
+    }
+
+    @Test
+    fun `the active item is the last one still streaming or running`() {
+        val streaming = reasoning("streaming")
+        var group = listOf(row("toolCall", "Bash", status = "success"), streaming)
+        assertSame("只有思考还在冒字", streaming, activeWorkRow(group))
+        assertSame(streaming, currentWorkRow(group))
+
+        val running = row("toolCall", "Bash", status = "running")
+        group = listOf(streaming, running, row("toolCall", "Read", status = "success"))
+        assertSame("从组尾往前找第一个还在动的", running, activeWorkRow(group))
+        assertSame(running, currentWorkRow(group))
+
+        val idle = listOf(row("toolCall", "Bash", status = "success"), reasoning())
+        assertNull("都停了就没有活动项", activeWorkRow(idle))
+        assertSame("没有活动项时看最后一项", idle.last(), currentWorkRow(idle))
+    }
+
+    @Test
+    fun `a tool waiting for approval is not an active item`() {
+        assertNull(activeWorkRow(listOf(row("toolCall", "Bash", status = "pendingApproval"))))
     }
 
     @Test
     fun `any tool name is grouped and counted the same way`() {
         // 以后加的工具（插件、MCP、智能体自己造的）都该一视同仁：没有白名单，也就没有漏掉的。
         val names = listOf("Bash", "mcp__zcode_git__git_status", "some_future_plugin_tool", "Read", "Write")
-        val rows = names.mapIndexed { index, name -> row("toolCall", name).let { it } }
+        val rows = names.map { row("toolCall", it) }
         assertTrue(groupToolRows(rows).single().collapsible)
         assertEquals("已执行 5 项", summarizeToolGroup(rows))
     }
@@ -92,5 +150,14 @@ class ToolCollapseTest {
             row("toolCall", "Bash", status = "cancelled"),
         )
         assertEquals("已执行 3 项，2 个出错", summarizeToolGroup(rows))
+        assertTrue(groupHasFailure(rows))
+    }
+
+    @Test
+    fun `the summary mentions reasoning when the group has both`() {
+        val rows = listOf(reasoning("streaming"), row("toolCall", "Bash"), reasoning(), row("toolCall", "Read", status = "error"))
+        assertEquals("思考 + 已执行 2 项，1 个出错", summarizeToolGroup(rows))
+        // 思考行自己没有「出错」可言：只数工具的。
+        assertFalse(groupHasFailure(listOf(reasoning(), reasoning())))
     }
 }

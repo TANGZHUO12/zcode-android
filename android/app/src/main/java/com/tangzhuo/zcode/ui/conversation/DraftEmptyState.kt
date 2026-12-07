@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.conversation
 
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +61,9 @@ private val LOGO_TOP_INSET = 8.dp
 
 private val GREETING_MIN_FONT = 20.sp
 private val GREETING_MAX_FONT = 30.sp
-private val GREETING_STYLE = ZCodeType.uiBase.copy(fontWeight = FontWeight.Medium)
+/** 问候语的样式。界面字体是运行时能换的（外观页的「界面字体」），所以每次取现算，不能在加载时定死。 */
+@Composable
+private fun greetingStyle(): TextStyle = ZCodeType.uiBase.copy(fontWeight = FontWeight.Medium)
 
 /** 问候语换档的时刻（上游 GREETING_BOUNDARY_HOURS）。 */
 private val GREETING_BOUNDARY_HOURS = listOf(5, 9, 12, 14, 18, 23)
@@ -170,14 +173,14 @@ private fun DraftGreeting(modifier: Modifier) {
     val text = greetingText()
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier.padding(bottom = GREETING_MARGIN.dp), contentAlignment = Alignment.Center) {
-        val natural = measurer.measure(AnnotatedString(text), style = GREETING_STYLE.copy(fontSize = GREETING_MAX_FONT), maxLines = 1, softWrap = false).size.width
+        val natural = measurer.measure(AnnotatedString(text), style = greetingStyle().copy(fontSize = GREETING_MAX_FONT), maxLines = 1, softWrap = false).size.width
         val available = with(LocalDensity.current) { (maxWidth - 32.dp).roundToPx() }
         // 上游 resolveGreetingFontSizePx：30px 的文案一行放得下就用 30，否则按比例缩小，最小 20。
         val scaled = floor(GREETING_MAX_FONT.value * available / natural).sp
         val fontSize = if (available <= 0 || natural <= 0 || available >= natural) GREETING_MAX_FONT else if (scaled < GREETING_MIN_FONT) GREETING_MIN_FONT else scaled
         Text(
             text,
-            style = GREETING_STYLE.copy(fontSize = fontSize, lineHeight = fontSize * 1.2f, color = MaterialTheme.colorScheme.onBackground),
+            style = greetingStyle().copy(fontSize = fontSize, lineHeight = fontSize * 1.2f, color = MaterialTheme.colorScheme.onBackground),
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,

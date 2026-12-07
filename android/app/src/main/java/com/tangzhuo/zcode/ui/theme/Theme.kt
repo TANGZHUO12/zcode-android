@@ -278,29 +278,60 @@ val LocalZCodeColors = staticCompositionLocalOf { LightZCode }
  */
 val DoodleDisplay = FontFamily(Font(R.font.zcode_doodle))
 
-/** ZCode 的 `text-ui-*` 字号刻度（基准 14px）。全是涂鸦体；等宽的两档（模型 ID、代码这类）除外。 */
+/**
+ * 现在界面用的是哪一套字：涂鸦体（默认），或者系统自己的字体（外观页的「界面字体」，用户 2026-12-08 提的）。
+ * 放在 CompositionLocal 里：`ZCodeType` 的各档从它取字体，六百多处用到的地方一行不用改，换了字体整棵树重组。
+ */
+val LocalUiFont = staticCompositionLocalOf { DoodleDisplay }
+
+/** ZCode 的 `text-ui-*` 字号刻度（基准 14px）。界面各档的字跟着 [LocalUiFont] 走；等宽的三档（模型 ID、代码这类）除外。 */
 object ZCodeType {
-    val uiXl = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 18.sp, lineHeight = 26.sp)
-    val uiLg = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp)
-    val uiBase = TextStyle(fontFamily = DoodleDisplay, fontSize = 14.sp, lineHeight = 22.sp)
-    val uiBaseMedium = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp)
-    val uiBaseSemiBold = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp)
-    val uiCaption = TextStyle(fontFamily = DoodleDisplay, fontSize = 13.sp, lineHeight = 19.sp)
-    val uiSm = TextStyle(fontFamily = DoodleDisplay, fontSize = 12.sp, lineHeight = 18.sp)
-    val uiXs = TextStyle(fontFamily = DoodleDisplay, fontSize = 10.sp, lineHeight = 14.sp)
-    val settingsTitle = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp)
-    val settingsTitleLg = TextStyle(fontFamily = DoodleDisplay, fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 36.sp)
+    // 每一档都是取值时才算：字体是运行时能换的，不能在对象初始化时定死。
+    private val font: FontFamily
+        @Composable get() = LocalUiFont.current
+
+    // 涂鸦体只有一个字重，写 Medium / SemiBold 也只是系统合成的假粗；换成系统字体后「中」「半粗」两档才是真的。
+    private val medium: FontWeight
+        @Composable get() = if (font === DoodleDisplay) FontWeight.Normal else FontWeight.Medium
+    private val semiBold: FontWeight
+        @Composable get() = if (font === DoodleDisplay) FontWeight.Normal else FontWeight.SemiBold
+
+    val uiXl: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontWeight = FontWeight.Normal, fontSize = 18.sp, lineHeight = 26.sp)
+    val uiLg: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp)
+    val uiBase: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontSize = 14.sp, lineHeight = 22.sp)
+    val uiBaseMedium: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontWeight = medium, fontSize = 14.sp, lineHeight = 22.sp)
+    val uiBaseSemiBold: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontWeight = semiBold, fontSize = 14.sp, lineHeight = 22.sp)
+    val uiCaption: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontSize = 13.sp, lineHeight = 19.sp)
+    val uiSm: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontSize = 12.sp, lineHeight = 18.sp)
+    val uiXs: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontSize = 10.sp, lineHeight = 14.sp)
+    val settingsTitle: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp)
+    val settingsTitleLg: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 36.sp)
 
     /** 正文（对话里的 Markdown）比 UI 基准大一号，和桌面版一致。 */
-    val body = TextStyle(fontFamily = DoodleDisplay, fontSize = 15.sp, lineHeight = 25.sp)
+    val body: TextStyle
+        @Composable get() = TextStyle(fontFamily = font, fontSize = 15.sp, lineHeight = 25.sp)
 
+    // 等宽的三档不跟着界面字体换：代码、模型 ID 这些要的是等宽。
     val mono = FontFamily.Monospace
     val monoSm = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp)
     val monoBase = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
 }
 
-/** 映射到 Material 的 Typography，方便直接用 Material 组件时不跑偏。 */
-private val ZCodeTypography = Typography(
+/**
+ * 映射到 Material 的 Typography，方便直接用 Material 组件时不跑偏。在组合里按当前的字体算（见 [ZCodeType]）。
+ */
+@Composable
+private fun zCodeTypography(): Typography = Typography(
     displayLarge = ZCodeType.settingsTitleLg,
     displayMedium = ZCodeType.settingsTitle,
     headlineMedium = ZCodeType.uiXl,
@@ -325,17 +356,24 @@ object ZCodeTheme {
  * @param uiFontScale 界面字号的缩放（界面字号 ÷ [com.tangzhuo.zcode.data.BASE_UI_FONT_SIZE_PX]）。所有用 sp 的文字跟着变，
  * dp 的图标和间距不变；
  * 代码块自己把这个缩放抵消掉（`CodeText`）。
+ * @param uiFont 界面用的字：涂鸦体（默认）或系统字体（外观页的「界面字体」）。
  */
 @Composable
-fun ZCodeTheme(darkTheme: Boolean = isSystemInDarkTheme(), uiFontScale: Float = 1f, content: @Composable () -> Unit) {
+fun ZCodeTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    uiFontScale: Float = 1f,
+    uiFont: FontFamily = DoodleDisplay,
+    content: @Composable () -> Unit,
+) {
     val zcode = if (darkTheme) DarkZCode else LightZCode
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * uiFontScale),
         LocalUiFontScale provides uiFontScale,
+        LocalUiFont provides uiFont,
         LocalZCodeColors provides zcode,
         LocalDoodleColors provides if (darkTheme) DarkDoodle else LightDoodle,
     ) {
-        MaterialTheme(colorScheme = material(darkTheme), typography = ZCodeTypography, content = content)
+        MaterialTheme(colorScheme = material(darkTheme), typography = zCodeTypography(), content = content)
     }
 }

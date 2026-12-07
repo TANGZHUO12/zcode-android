@@ -38,7 +38,10 @@ enum class SettingsSection(val key: String, val group: SettingsGroup, val title:
 
     Usage("usage", SettingsGroup.DataAndStats, Zh.SETTINGS_USAGE_TITLE, DoodleIcon.SetUsage),
     Projects("projects", SettingsGroup.DataAndStats, Zh.PROJECT_MANAGEMENT_NAV, DoodleIcon.SetProjects),
-    Archives("archives", SettingsGroup.DataAndStats, Zh.ARCHIVES_NAV, DoodleIcon.SetArchives);
+    Archives("archives", SettingsGroup.DataAndStats, Zh.ARCHIVES_NAV, DoodleIcon.SetArchives),
+
+    /** 应用文档（安卓自有，用户 2026-12-08 提的）：管 App 自己的工作区里的文件。归在「数据与统计」，排在归档管理后面。 */
+    Documents("documents", SettingsGroup.DataAndStats, Texts.SETTINGS_DOCUMENTS_TITLE, DoodleIcon.TabFiles);
 
     companion object {
         /** 上游打开设置页落在上次看的分区，没有记录就是「常规」。认不出的值也回到「常规」。 */

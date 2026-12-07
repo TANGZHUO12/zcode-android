@@ -57,7 +57,6 @@ import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
-import com.tangzhuo.zcode.ui.theme.DoodleDisplay
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
@@ -134,6 +133,7 @@ fun SettingsPage(model: AppModel) {
                             SettingsSection.Browser -> BrowserSettingsSection(model)
                             SettingsSection.Projects -> ProjectManagementSection(model)
                             SettingsSection.Archives -> ArchiveManagementSection(model)
+                            SettingsSection.Documents -> AppDocumentsSection(model)
                             SettingsSection.Usage -> UsageStatsSection(model)
                             SettingsSection.Personalization -> PersonalizationSection(model)
                             SettingsSection.AgentBehavior -> AgentBehaviorSection(model)
@@ -195,7 +195,7 @@ private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 DoodleImage(item.doodle, size = 24.dp.scaled())
-                Text(item.title, style = ZCodeType.uiXs.copy(fontFamily = DoodleDisplay), color = if (active) material.onSurface else colors.foregroundSubtle, maxLines = 1)
+                Text(item.title, style = ZCodeType.uiXs, color = if (active) material.onSurface else colors.foregroundSubtle, maxLines = 1)
             }
         }
     }

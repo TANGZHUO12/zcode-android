@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui
 
+import com.tangzhuo.zcode.data.FontMode
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -104,7 +105,10 @@ class MainActivity : ComponentActivity() {
             val codeStyle = remember(lightCodeTheme, darkCodeTheme, wrapCodeLines, codeFontSizePx, dark) {
                 CodeStyle(if (dark) darkCodeTheme else lightCodeTheme, wrapCodeLines, codeFontSizePx)
             }
-            ZCodeTheme(darkTheme = dark, uiFontScale = uiFontSizePx / BASE_UI_FONT_SIZE_PX.toFloat()) {
+            // 界面字体：涂鸦体（默认）或系统字体。换字体不用重启，重组一次就换过来。
+            val font by model.uiPrefs.font.collectAsStateWithLifecycle()
+            val uiFont = if (font == FontMode.System) FontFamily.Default else com.tangzhuo.zcode.ui.theme.DoodleDisplay
+            ZCodeTheme(darkTheme = dark, uiFontScale = uiFontSizePx / BASE_UI_FONT_SIZE_PX.toFloat(), uiFont = uiFont) {
                 CompositionLocalProvider(LocalCodeStyle provides codeStyle) {
                     // 根布局铺的是 background 色，和各页面自己的底色是同一个：状态栏、导航条那两条露出来的就是它，
                     // 不会和页面差一个色号（Surface 默认取的是 surface 色，比 background 亮一档）。

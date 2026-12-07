@@ -198,8 +198,10 @@ fun Timeline(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            groups.forEach { rows ->
-                item(key = rows.first().turnId ?: "row-${rows.first().rowId}") { TurnGroup(app, model, session, rows, showReasoning, showTodos, loadAttachment) }
+            groups.forEachIndexed { index, rows ->
+                item(key = rows.first().turnId ?: "row-${rows.first().rowId}") {
+                    TurnGroup(app, model, session, rows, showReasoning, showTodos, loadAttachment, lastTurn = index == groups.lastIndex)
+                }
             }
             if (model.running) item(key = "working") { WorkingIndicator() }
         }
@@ -274,16 +276,20 @@ private fun TurnGroup(
     showReasoning: Boolean,
     showTodos: Boolean,
     loadAttachment: suspend (JsonObject) -> ByteArray?,
+    /** 这是不是时间线上的最后一轮：整轮还在跑的时候，只有最后一轮的最后一组算「还在跑」（见 ToolCollapse.kt）。 */
+    lastTurn: Boolean = true,
 ) {
     // 一轮里最后一段助手正文下面带操作栏（复制、分叉）。
     val lastAssistant = rows.lastOrNull { it.kind == "assistantText" }
     val visible = remember(rows, showReasoning, showTodos) { visibleStreamRows(rows, showReasoning, showTodos) }
-    // 连续的工具调用折成一行（用户 2026-12-07 提的，规矩见 ToolCollapse.kt）：跑完的那几组收起，点开展开。
+    // 连续的思考和工具调用折成一行（规矩见 ToolCollapse.kt）：不止一项就收起，点开展开。
     val grouped = remember(visible) { groupToolRows(visible) }
+    val tailRowId = visible.lastOrNull()?.rowId
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (group in grouped) {
             if (group.collapsible) {
-                CollapsedToolGroup(app, session, group.rows)
+                val running = model.running && lastTurn && group.rows.last().rowId == tailRowId
+                CollapsedToolGroup(app, session, group.rows, turnRows = rows, running = running)
                 continue
             }
             for (row in group.rows) {
@@ -311,16 +317,22 @@ private fun TurnGroup(
 }
 
 /**
- * 折起来的一组工具调用：收起时只有一行「已执行 3 命令」，点开逐条展开、再点收起。
- * 展开状态按这一组的首行记住：同一组里新来一条工具调用时不会重置（行号不变）。
+ * 折起来的一组（思考和工具调用）：收起时只有一行，点开逐条展开、再点收起。
+ * 整轮还在跑、而且这一组是最后一组时，组头显示当前活动项在干什么（思考的最后一行，或者那条命令的摘要），
+ * 等整轮结束才换成统计（「思考 + 已执行 5 项」）。展开状态按这一组的首行记住：同一组里新来一条时不会重置（行号不变）。
+ * [turnRows] 是这一轮完整的行：展开后思考行的耗时按「紧跟在后面的那一行」算，那一行可能没显示，所以不能只用组里的。
  */
 @Composable
-private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, tools: List<ConversationRow>) {
-    val key = remember(tools) { tools.first().rowId }
+private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, work: List<ConversationRow>, turnRows: List<ConversationRow>, running: Boolean) {
+    val key = remember(work) { work.first().rowId }
     var open by rememberSaveable(key) { mutableStateOf(false) }
     val colors = ZCodeTheme.colors
-    val summary = remember(tools) { summarizeToolGroup(tools) }
-    val failed = remember(tools) { tools.any { it.status == "error" || it.status == "cancelled" } }
+    val summary = remember(work) { summarizeToolGroup(work) }
+    val failed = remember(work) { groupHasFailure(work) }
+    val current = remember(work) { currentWorkRow(work) }
+    val active = remember(work) { activeWorkRow(work) }
+    val currentSummary = remember(current) { firstLine(current.inputText) }
+    val live = running && !open
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).zClickable { open = !open }.padding(horizontal = 6.dp, vertical = 6.dp),
@@ -331,20 +343,46 @@ private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, too
                 when {
                     failed -> ZIcons.CircleAlert
                     open -> ZIcons.CircleCheck
+                    live && current.kind == "reasoning" -> ZIcons.Brain
                     else -> ZIcons.Wrench
                 },
                 contentDescription = null,
                 tint = if (failed) MaterialTheme.colorScheme.error else colors.foregroundSubtlest,
                 modifier = Modifier.size(14.dp),
             )
-            Text(
-                summary,
-                style = ZCodeType.uiBase,
-                color = colors.foregroundSubtle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            if (!live) {
+                Text(
+                    summary,
+                    style = ZCodeType.uiBase,
+                    color = colors.foregroundSubtle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (current.kind == "reasoning") {
+                // 思考还在往外冒字：组头是滚动的最后一行；思考已经停了、后面还没来下一条：把它最后一行定住显示。
+                val line = reasoningStreamingSummary(current.text)
+                if (current.isStreaming && line.isNotEmpty()) {
+                    StreamingSummary(line, Modifier.weight(1f))
+                } else {
+                    Text(
+                        if (line.isEmpty()) summary else line,
+                        style = ZCodeType.uiBase,
+                        color = colors.foregroundSubtle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                if (active != null) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                Text(current.toolName ?: "", style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                if (currentSummary.isNotBlank()) {
+                    Text(currentSummary, style = ZCodeType.uiSm.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
             Icon(
                 ZIcons.ChevronRight,
                 contentDescription = if (open) Zh.CHAT_TOOL_CALL_COLLAPSE_DETAILS else Zh.CHAT_TOOL_CALL_EXPAND_DETAILS,
@@ -354,7 +392,12 @@ private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, too
         }
         if (open) {
             Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (row in tools) ToolCallRow(app, row, session)
+                for (row in work) {
+                    when (row.kind) {
+                        "reasoning" -> ReasoningBlock(row, turnRows.getOrNull(turnRows.indexOfFirst { it === row } + 1)?.createdAt)
+                        else -> ToolCallRow(app, row, session)
+                    }
+                }
             }
         }
     }

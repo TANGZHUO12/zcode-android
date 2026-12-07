@@ -45,7 +45,7 @@ import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.settings.SettingsCard
 import com.tangzhuo.zcode.ui.settings.SettingsRow
 import com.tangzhuo.zcode.ui.settings.SettingsSegmentedTabs
-import com.tangzhuo.zcode.ui.theme.DoodleDisplay
+import com.tangzhuo.zcode.ui.theme.LocalUiFont
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
@@ -195,7 +195,7 @@ private fun Avatar(account: AccountState.SignedIn?, modifier: Modifier = Modifie
     val doodle = DoodleTheme.colors
     val shape = rememberSketchCircle(seed = 40, wobble = 0.8.dp)
     Box(modifier.clip(shape).background(doodle.blue), contentAlignment = Alignment.Center) {
-        Text(letter.toString(), style = TextStyle(fontFamily = DoodleDisplay, fontSize = 22.sp, color = doodle.paper))
+        Text(letter.toString(), style = TextStyle(fontFamily = LocalUiFont.current, fontSize = 22.sp, color = doodle.paper))
     }
 }
 

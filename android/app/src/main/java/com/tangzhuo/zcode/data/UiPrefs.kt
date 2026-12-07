@@ -6,6 +6,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** 界面字体（安卓自有的设置，上游没有；用户 2026-12-08 提的「增加一个跟随系统」）：涂鸦体（默认）或者系统自己的字体。 */
+enum class FontMode(val key: String) {
+    Doodle("doodle"), System("system");
+
+    companion object {
+        fun fromKey(key: String?): FontMode = entries.firstOrNull { it.key == key } ?: Doodle
+    }
+}
+
 /** 界面主题（上游存在本地的 `zcode-theme`：system / zai-dark / zai-light）。 */
 enum class ThemeMode(val key: String) {
     System("system"), Dark("zai-dark"), Light("zai-light");
@@ -53,6 +62,9 @@ class UiPrefs(context: Context) {
     private val _theme = MutableStateFlow(ThemeMode.fromKey(prefs.getString(KEY_THEME, null)))
     val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
 
+    private val _font = MutableStateFlow(FontMode.fromKey(prefs.getString(KEY_UI_FONT, null)))
+    val font: StateFlow<FontMode> = _font.asStateFlow()
+
     private val _uiFontSizePx = MutableStateFlow(readFontSize(KEY_UI_FONT_SIZE, DEFAULT_UI_FONT_SIZE_PX))
     val uiFontSizePx: StateFlow<Int> = _uiFontSizePx.asStateFlow()
 
@@ -77,6 +89,11 @@ class UiPrefs(context: Context) {
     fun setTheme(mode: ThemeMode) {
         _theme.value = mode
         prefs.edit().putString(KEY_THEME, mode.key).apply()
+    }
+
+    fun setFont(mode: FontMode) {
+        _font.value = mode
+        prefs.edit().putString(KEY_UI_FONT, mode.key).apply()
     }
 
     /** 界面字号（像素，和上游同单位）。范围外的值会被夹到范围内。 */
@@ -116,6 +133,7 @@ class UiPrefs(context: Context) {
     companion object {
         // 主题这一项沿用了最早的键名（已经装机的用户选过的不丢）；其余键名照上游 localStorage 里那一份的子字段拆开存。
         private const val KEY_THEME = "theme"
+        private const val KEY_UI_FONT = "zcode-ui-font"
         private const val KEY_UI_FONT_SIZE = "zcode-ui-font-size-px"
         private const val KEY_LIGHT_CODE_THEME = "zcode-code-preview-light-theme"
         private const val KEY_DARK_CODE_THEME = "zcode-code-preview-dark-theme"

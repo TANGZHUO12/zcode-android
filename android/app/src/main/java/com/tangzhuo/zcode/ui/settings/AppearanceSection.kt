@@ -1,5 +1,7 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.data.FontMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +48,7 @@ fun AppearanceSection(model: AppModel) {
     val prefs = model.uiPrefs
     val theme by prefs.theme.collectAsStateWithLifecycle()
     val uiFontSizePx by prefs.uiFontSizePx.collectAsStateWithLifecycle()
+    val font by prefs.font.collectAsStateWithLifecycle()
     val lightCodeTheme by prefs.lightCodeTheme.collectAsStateWithLifecycle()
     val darkCodeTheme by prefs.darkCodeTheme.collectAsStateWithLifecycle()
     val wrapCodeLines by prefs.wrapCodeLines.collectAsStateWithLifecycle()
@@ -69,6 +72,18 @@ fun AppearanceSection(model: AppModel) {
             }
             SettingsRow(Zh.SETTINGS_UI_FONT_SIZE, description = Zh.SETTINGS_UI_FONT_SIZE_DESCRIPTION) {
                 FontSizeInput(uiFontSizePx) { prefs.setUiFontSizePx(it) }
+            }
+            // 界面字体（安卓自有的设置，上游没有）：涂鸦体，或者系统自己的字体。
+            SettingsRow(Texts.SETTINGS_UI_FONT, description = Texts.SETTINGS_UI_FONT_DESCRIPTION, wide = true) {
+                ZSelect(
+                    value = font.key,
+                    options = listOf(
+                        FontMode.Doodle.key to Texts.SETTINGS_UI_FONT_DOODLE,
+                        FontMode.System.key to Texts.SETTINGS_UI_FONT_SYSTEM,
+                    ),
+                    onSelect = { key -> prefs.setFont(FontMode.fromKey(key)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

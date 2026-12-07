@@ -28,6 +28,7 @@ fun settingsSearchIndex(): List<SettingsSearchEntry> = SettingsSection.entries.f
 private val SETTINGS_SEARCH_ITEMS: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(SettingsSection.Appearance, "settings.themeMode", Zh.SETTINGS_THEME_MODE, Zh.SETTINGS_THEME_MODE_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.uiFontSize", Zh.SETTINGS_UI_FONT_SIZE, Zh.SETTINGS_UI_FONT_SIZE_DESCRIPTION),
+    SettingsSearchEntry(SettingsSection.Appearance, "settings.uiFont", Texts.SETTINGS_UI_FONT, Texts.SETTINGS_UI_FONT_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.lightTheme", Zh.SETTINGS_LIGHT_THEME, Zh.SETTINGS_LIGHT_THEME_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.darkTheme", Zh.SETTINGS_DARK_THEME, Zh.SETTINGS_DARK_THEME_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.wrapLongLines", Zh.SETTINGS_WRAP_LONG_LINES, Zh.SETTINGS_WRAP_LONG_LINES_DESCRIPTION),

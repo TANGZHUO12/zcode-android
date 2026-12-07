@@ -145,9 +145,11 @@ internal fun ComposerToolbar(
     val name = config.selection?.str("modelId") ?: Zh.CHAT_TOOLBAR_MODEL_LABEL
     val hasPlan = config.planEnabled && store.supportsIndependentPlan
     // 各块在完整状态下要多宽：文字量出来，图标和留白按固定的算。
-    val widths = remember(config, hasPlan, showStop) {
+    // 样式要先取好再进 remember：它是运行时能换的（外观页的「界面字体」），换了就重量一遍。
+    val labelStyle = ZCodeType.uiBase
+    val widths = remember(config, hasPlan, showStop, labelStyle) {
         fun px(dp: Int) = with(density) { dp.dp.roundToPx() }
-        fun textWidth(text: String) = measurer.measure(AnnotatedString(text), style = ZCodeType.uiBase, maxLines = 1, softWrap = false).size.width
+        fun textWidth(text: String) = measurer.measure(AnnotatedString(text), style = labelStyle, maxLines = 1, softWrap = false).size.width
         val nameWidth = minOf(textWidth(name), px(132))
         ToolbarWidths(
             plus = px(28),

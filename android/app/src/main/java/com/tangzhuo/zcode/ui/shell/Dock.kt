@@ -42,7 +42,7 @@ import com.tangzhuo.zcode.ui.components.DoodleImage
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.theme.DoodleColors
-import com.tangzhuo.zcode.ui.theme.DoodleDisplay
+import com.tangzhuo.zcode.ui.theme.LocalUiFont
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.scaled
 import com.tangzhuo.zcode.ui.theme.rememberSketchCircle
@@ -150,7 +150,7 @@ internal fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabe
         if (showLabel) {
             Text(
                 entry.label,
-                style = TextStyle(fontFamily = DoodleDisplay, fontSize = 11.sp.scaled(), lineHeight = 14.sp.scaled()),
+                style = TextStyle(fontFamily = LocalUiFont.current, fontSize = 11.sp.scaled(), lineHeight = 14.sp.scaled()),
                 color = if (active) doodle.ink else doodle.inkFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
