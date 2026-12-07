@@ -262,7 +262,8 @@ private fun WorkspaceFiles(
                         color = if (index == crumbs.lastIndex) MaterialTheme.colorScheme.onSurface else ZCodeTheme.colors.brand,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(if (index == crumbs.lastIndex) 1f else 0f).clip(RoundedCornerShape(6.dp)).zClickable { notice = null; shownCount = PAGE; onFolder(path) }.padding(horizontal = 4.dp, vertical = 4.dp),
+                        // 只有最后一段占满剩下的宽度；前面的段不设权重（weight 传 0 会直接抛异常，20 分钟前就是这样崩的）。
+                        modifier = (if (index == crumbs.lastIndex) Modifier.weight(1f) else Modifier).clip(RoundedCornerShape(6.dp)).zClickable { notice = null; shownCount = PAGE; onFolder(path) }.padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
                 if (index < crumbs.lastIndex) Text("/", style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtlest)

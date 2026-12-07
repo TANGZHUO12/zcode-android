@@ -85,4 +85,18 @@ object NasClient {
 
     /** 「NAS 现在在干什么」：正在跑、排队、传文件。设置页显示状态用。 */
     suspend fun status(base: String, token: String): JsonObject = get("$base/status", token)
+
+    /** NAS 工具站的下载包（一个压缩包，谁都能下载；放在腾讯云上，见 nas/ 的说明）。 */
+    const val PACKAGE_URL = "https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/zcode-nas/zcode-nas.zip"
+
+    /** 下载工具站压缩包，写进调用方给的输出流（用户选的保存位置）。返回字节数。 */
+    suspend fun downloadPackage(output: java.io.OutputStream): Long = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url(PACKAGE_URL).build()).execute().use { response ->
+            if (!response.isSuccessful) throw NasError("HTTP ${response.code}", response.code)
+            val body = response.body ?: throw NasError("下载包是空的")
+            var total = 0L
+            body.byteStream().use { input -> total = input.copyTo(output) }
+            total
+        }
+    }
 }

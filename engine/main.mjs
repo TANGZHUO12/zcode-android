@@ -168,6 +168,15 @@ async function main() {
   } catch (error) {
     log("builtin skills failed:", error && error.stack ? error.stack : error);
   }
+  // 原生护栏的规则文件（tools/native/guard.c 读它，见 guard-rules.cjs）：要在服务端启动之前写好——
+  // 智能体一起来就可能跑命令。写不了不影响启动：原生那一层就只做命令底线和系统调用底线（日志里会说明）。
+  try {
+    const guardModule = await import("./guard-rules.cjs");
+    const rulesFile = (guardModule.writeGuardRules || guardModule.default.writeGuardRules)({ engineDir, log });
+    if (rulesFile) process.env.ZCODE_GUARD_RULES = rulesFile;
+  } catch (error) {
+    log("native guard rules failed:", error && error.message);
+  }
   // 终端网关（1.5.8）：界面里的终端页连它。开关、护栏、每一行输入的检查都在那个模块里（engine/terminal-gateway.mjs）。
   // 起不来不影响 ZCode 本身启动：终端页那边会显示「终端服务没起来」。
   let terminalGateway = { port: 0, token: "" };
@@ -179,15 +188,6 @@ async function main() {
     log("terminal gateway failed:", error && error.stack ? error.stack : error);
   }
 
-  // 原生护栏的规则文件（tools/native/guard.c 读它，见 guard-rules.cjs）：要在服务端启动之前写好——
-  // 智能体一起来就可能跑命令。写不了不影响启动：原生那一层就只做命令底线和系统调用底线（日志里会说明）。
-  try {
-    const guardModule = await import("./guard-rules.cjs");
-    const rulesFile = (guardModule.writeGuardRules || guardModule.default.writeGuardRules)({ engineDir, log });
-    if (rulesFile) process.env.ZCODE_GUARD_RULES = rulesFile;
-  } catch (error) {
-    log("native guard rules failed:", error && error.message);
-  }
   // 在这台手机上编安卓 App 的准备：shell 函数、给模型的技能、签名密钥（见 build-tools.mjs）。
   // 要在服务端启动之前做——智能体第一次执行命令时就要能拿到这些函数，而生成密钥只能在还没有文件护栏的这个进程里做。
   try {

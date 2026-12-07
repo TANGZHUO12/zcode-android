@@ -216,7 +216,7 @@ async function main() {
   await copyRuntimeNodeModules(stageDir);
   // 终端（1.5.8）：node-pty 的原生模块我们自己编（tools/build-node-pty.sh），放到它找得到的位置
   // （lib/utils.js 拼的目录名是 prebuilds/<platform>-<arch>，安卓上是 android-arm64）。
-  const nodePtyNative = join(projectRoot, "engine", "vendor", "node-pty", "android-arm64", "pty.node");
+  const nodePtyNative = join(projectRoot, "engine", "node-pty", "android-arm64", "pty.node");
   await assertFile(nodePtyNative, "终端用的 pty.node（先跑 tools/build-node-pty.sh）");
   // 官方清单里 node-pty 只带桌面系统的预编译；我们这一份要覆盖进去，别的平台的原生模块不用带（省 10 多 MB）。
   const stagedNodePty = join(stageDir, "node_modules", "node-pty");

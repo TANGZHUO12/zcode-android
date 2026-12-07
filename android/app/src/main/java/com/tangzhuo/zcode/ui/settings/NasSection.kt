@@ -1,6 +1,8 @@
 package com.tangzhuo.zcode.ui.settings
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
@@ -77,6 +80,7 @@ fun NasSection(model: AppModel) {
     var ttlHours by remember { mutableStateOf(1) }
     var confirmCleanup by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
+    var lastDownload by remember { mutableStateOf(prefs.lastDownloadAt) }
 
     fun fail(error: Throwable) {
         message = when (error) {
@@ -193,6 +197,28 @@ fun NasSection(model: AppModel) {
         }
     }
 
+    // 下载工具站压缩包：先让用户选保存到哪（系统文件选择器），再下载。20 分钟内只能下一次。
+    fun downloadTo(uri: android.net.Uri?) {
+        if (uri == null) return
+        scope.launch {
+            busy = Texts.NAS_DOWNLOADING
+            message = null
+            runCatching {
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(uri) ?: throw NasClient.NasError(Texts.NAS_DOWNLOAD_FAILED)
+                    output.use { NasClient.downloadPackage(it) }
+                }
+            }.onSuccess {
+                prefs.lastDownloadAt = System.currentTimeMillis()
+                lastDownload = prefs.lastDownloadAt
+                message = Texts.NAS_DOWNLOADED
+            }.onFailure { fail(it) }
+            busy = null
+        }
+    }
+    val savePackage = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> downloadTo(uri) }
+    val waitMinutes = ((WAIT_BETWEEN_DOWNLOADS_MS - (System.currentTimeMillis() - lastDownload)) / 60_000L + 1).coerceAtLeast(1)
+
     SettingsSectionFrame(
         model,
         Texts.SETTINGS_NAS_TITLE,
@@ -202,6 +228,15 @@ fun NasSection(model: AppModel) {
             ZButton(Texts.NAS_GUIDE, onClick = { showGuide = true })
         },
     ) {
+        SettingsCard {
+            SettingsRow(Texts.NAS_DOWNLOAD, description = Texts.NAS_DOWNLOAD_DESC) {
+                if (System.currentTimeMillis() - lastDownload < WAIT_BETWEEN_DOWNLOADS_MS) {
+                    Text(Texts.NAS_DOWNLOAD_WAIT.replace("{minutes}", waitMinutes.toString()), style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtle, textAlign = TextAlign.End, modifier = Modifier.width(160.dp))
+                } else {
+                    ZButton(Texts.NAS_DOWNLOAD_BUTTON, enabled = busy == null, onClick = { savePackage.launch("zcode-nas.zip") })
+                }
+            }
+        }
         SettingsCard {
             SettingsRow(Texts.NAS_ENABLE, description = Texts.NAS_ENABLE_DESC) {
                 com.tangzhuo.zcode.ui.settings.ZSwitch(
@@ -313,6 +348,7 @@ fun NasSection(model: AppModel) {
             }
         }
 
+        if (busy != null) Text(busy ?: "", style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
         message?.let { Text(it, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle) }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -385,3 +421,6 @@ private fun ttlLabel(hours: Int): String = when (hours) {
     720 -> Texts.NAS_TTL_30DAY
     else -> if (hours % 24 == 0) "${hours / 24} 天" else "$hours 小时"
 }
+
+/** 下载工具站压缩包的最小间隔：20 分钟。 */
+private const val WAIT_BETWEEN_DOWNLOADS_MS = 20 * 60_000L

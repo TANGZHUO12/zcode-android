@@ -376,5 +376,14 @@ object Texts {
     const val NAS_FORGET = "忘记这台 NAS"
     const val NAS_OPEN_SOURCE = "开源地址"
     const val NAS_OPEN = "打开"
+
+    // ---- NAS 工具站的下载（设置 → NAS 辅助）----
+    const val NAS_DOWNLOAD = "下载 NAS 工具站"
+    const val NAS_DOWNLOAD_DESC = "一个压缩包（约 275 KB）。解压到 NAS 上一个文件夹，按里面的说明部署，就能让手机借 NAS 干活。20 分钟内只能下一次。"
+    const val NAS_DOWNLOAD_BUTTON = "选择文件夹并下载"
+    const val NAS_DOWNLOADING = "正在下载…"
+    const val NAS_DOWNLOADED = "下载好了。解压之后按里面的「使用说明.txt」部署。"
+    const val NAS_DOWNLOAD_FAILED = "下载没成功，检查一下网络再试"
+    const val NAS_DOWNLOAD_WAIT = "刚下载过，再过 {minutes} 分钟可以再下"
 }
 

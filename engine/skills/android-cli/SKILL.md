@@ -18,6 +18,7 @@ description: 在这台安卓手机的 App 里跑命令行时用。说明本机�
   - `patch -p1 < 补丁.diff`、`make`、`tree -L 2`、`zip -r 包.zip 目录`、`xz -d 文件.xz`、`jq '.foo' 文件.json`
   - `make` 的默认 shell 是系统的 `/system/bin/sh`（1.5.8 修好了，之前指向 Termux 的路径、一条配方都跑不了）；Makefile 里自己写了 `SHELL` 的按你的来。`patch -e` 需要一个 `ed` 编辑器，那个没有，别用 `-e`。
 **没有**：`python3`、`git`、`curl`、`wget`、任何 JDK / Android SDK / adb。
+如果用户连了 NAS（工具表里有 `nas_*`），这些装不上的东西可以借 NAS 跑：先把文件传上去，在那边装、跑，再把结果传回来。工程的家永远在手机上；用法见那些工具自己的说明。
 
 ## 规则
 

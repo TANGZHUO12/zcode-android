@@ -13,6 +13,8 @@ apksigner（签名），加上原生的 aapt2（资源和清单）。
     zc build demo         编出 demo/build/<应用名>.apk
     zc install demo/build/<应用名>.apk --launch      安装：系统会弹确认框，要用户自己点「安装」
 
+> 这里说的是**安卓 App**（Java + XML）。要写 C 程序用 c-projects 技能（cc / make），那是另一套。
+
 ## 能做什么、做不了什么
 
 - **能**：纯 Java 8 的代码（lambda、静态接口方法、Stream、方法引用都行）+ XML 资源（strings、layout、drawable、mipmap、

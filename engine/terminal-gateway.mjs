@@ -207,7 +207,9 @@ export function startTerminalGateway({
 
   // 护栏的第二半。它不在，终端就不开（红线）。
   const guardLib = env.ZCODE_NATIVE_DIR ? join(env.ZCODE_NATIVE_DIR, "libzcguard.so") : "";
-  const guardRules = env.ZCODE_GUARD_RULES || "";
+  // 规则文件的位置：引擎启动时写好的那个；万一没传进来（启动顺序、老的调用方），按固定位置找一次。
+  const guardRules = env.ZCODE_GUARD_RULES ||
+    (env.ZCODE_P26_APP_DIR ? join(env.ZCODE_P26_APP_DIR, "files", "run", "guard-rules.json") : "");
   const guardReady = Boolean(guardLib && existsSync(guardLib) && guardRules && existsSync(guardRules));
   if (!guardReady) log(`terminal gateway: the guard is not complete (library ${guardLib || "missing"}, rules ${guardRules || "missing"}): terminals will not open`);
 

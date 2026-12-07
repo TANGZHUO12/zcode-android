@@ -40,6 +40,11 @@ class NasPrefs(context: Context) {
     /** 配过对了（有地址和钥匙）。 */
     val paired: Boolean get() = base.isNotEmpty() && token.isNotEmpty()
 
+    /** 上次下载 NAS 工具站压缩包的时刻（毫秒）；0 = 没下载过。20 分钟内只能下一次。 */
+    var lastDownloadAt: Long
+        get() = prefs.getLong(KEY_LAST_DOWNLOAD, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_DOWNLOAD, value).apply()
+
     /** 忘记这台 NAS：地址、钥匙、名称都清掉，开关关掉。 */
     fun forget() {
         prefs.edit().remove(KEY_BASE).remove(KEY_TOKEN).remove(KEY_NAME).putBoolean(KEY_ENABLED, false).apply()
@@ -55,5 +60,6 @@ class NasPrefs(context: Context) {
         private const val KEY_NAME = "name"
         private const val KEY_MODE = "mode"
         private const val KEY_ENABLED = "enabled"
+        private const val KEY_LAST_DOWNLOAD = "last_download_at"
     }
 }
