@@ -85,8 +85,16 @@ class ConversationSession(
 
     private val feed = TopicFeed(TOPIC_PREFIX + sessionId, scope, ::apply, onSubscriptionLost = { resubscribe() })
 
-    /** 排着的一次模型重建；没有就是 null。 */
-    private var modelJob: Job? = null
+    /**
+     * 正在重建（或者正排着队）。**用布尔标记、不用 Job**：`modelJob = scope.launch { … finally { modelJob = null } }`
+     * 这种写法在 `Main.immediate` 上会先同步执行完协程体（第一份不延迟），finally 里已经清成 null，
+     * 然后 launch 才返回 Job 把 null 覆盖成「一个已完成的 Job」——闸门从此永远关着，之后每一帧都被丢掉，
+     * 界面停在第一份、一直转圈（2026-12-07 用户实测「半分钟一点没动弹」）。
+     */
+    private var publishing = false
+
+    /** 这一轮重建期间又有新帧进来了：这一轮结束之后还要再来一轮，不然窗口里最后那几帧会丢。 */
+    private var republish = false
 
     /** 订阅的状态：订阅失败时界面显示「连接已断开」和重新连接的按钮。 */
     val status: StateFlow<TopicFeed.Status> = feed.status
@@ -136,25 +144,35 @@ class ConversationSession(
 
     /**
      * 把投影层现在的样子建成模型交给界面。每来一帧就重建整个模型太贵：解锁之后积压的帧一齐涌进来时会有成千上万帧，
-     * 那样界面线程要被占住好几秒。所以连着来帧的时候只在流停顿的时候建一次（最多每 [MODEL_COALESCE_MS] 毫秒一次）；
+     * 那样界面线程要被占住好几秒。所以连着来帧的时候合并重建（最多每 [MODEL_COALESCE_MS] 毫秒一次）；
      * 第一份不等（界面正等着它从转圈里出来）。
+     *
+     * 规矩只有两条，别改：
+     *  1. 闸门是 [publishing]，在 launch **之前**置位、在 finally 里放开——不能被 launch 的返回值覆盖；
+     *  2. 窗口里来的帧不丢更新（它们的增量已经进了 reducer），只打一个 [republish] 标记，这一轮结束再补一轮。
      */
     private fun publishModel() {
-        // 已经在排队/重建了：这一帧不用管——它的增量已经进了 reducer，下一次重建会一起带上。
-        if (modelJob != null) return
-        modelJob = scope.launch {
+        if (publishing) {
+            republish = true
+            return
+        }
+        publishing = true
+        scope.launch {
             try {
-                // 第一份不延迟（界面正等着从转圈里出来）；之后每 MODEL_COALESCE_MS 最多重建一次。
-                if (_model.value != null) delay(MODEL_COALESCE_MS)
-                val wasRunning = _model.value?.running
-                val model = reducer.buildModel(sessionId)
-                _model.value = model
-                if (model.running != wasRunning) onActivity()
+                while (true) {
+                    republish = false
+                    // 第一份不延迟（界面正等着从转圈里出来）；之后每 MODEL_COALESCE_MS 最多重建一次。
+                    if (_model.value != null) delay(MODEL_COALESCE_MS)
+                    val wasRunning = _model.value?.running
+                    val model = reducer.buildModel(sessionId)
+                    _model.value = model
+                    if (model.running != wasRunning) onActivity()
+                    if (!republish) break
+                }
             } finally {
-                // ★ 一定要在结束时才清：原来写在协程第一行，等于每帧都会启动一个新协程、
-                //   各自延迟再各重建一次全量模型，反而把重建次数放大成「每帧一次」，
-                //   流式输出时主线程被占满、对话看起来不动（2026-12-07 用户实测）。
-                modelJob = null
+                publishing = false
+                // 收尾前一刻又来了帧：补一次（这时闸门已经放开，直接调）。
+                if (republish) publishModel()
             }
         }
     }

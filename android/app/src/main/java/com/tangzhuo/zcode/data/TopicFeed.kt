@@ -93,21 +93,28 @@ class TopicFeed(
         val unsubscribe: suspend (subscriptionId: String) -> Unit,
     )
 
-    /** 断档后的恢复。字段的意思照桌面端的 recovery 对象。 */
+    /**
+     * 断档后的恢复。字段的意思照桌面端的 recovery 对象。
+     *
+     * **字段必须是 `@Volatile`**：收帧（[process]/[apply]）和重同步请求（[issueRecovery] 里那条协程）跑在
+     * 不同线程上，普通 var 跨线程可能读到旧值——表现是「恢复帧已经到了，但另一侧还在等应答」，恢复卡在半路，
+     * 界面从此不再更新（2026-12-07 单测偶发抓到，真实 App 里就是界面卡住）。
+     */
     private class Recovery {
-        var requestInFlight = false
-        var ackReceived = false
-        var ackMode: String? = null
+        @Volatile var requestInFlight = false
+        @Volatile var ackReceived = false
+        @Volatile var ackMode: String? = null
         /** 这一轮里已经有接得上的帧应用上了。 */
-        var validFrameSeen = false
+        @Volatile var validFrameSeen = false
         /** 恢复帧自己又断了：等应答回来就升级成要整份快照。 */
-        var upgradePending = false
-        var forceSnapshot = false
+        @Volatile var upgradePending = false
+        @Volatile var forceSnapshot = false
         /** 恢复帧之后在线的流又断了：这一轮收尾后再补一轮。 */
-        var postGapPending = false
-        var deadline: Job? = null
+        @Volatile var postGapPending = false
+        @Volatile var deadline: Job? = null
     }
 
+    @Volatile
     private var recovery: Recovery? = null
     private var resyncFailures = 0
 
