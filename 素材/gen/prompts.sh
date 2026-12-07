@@ -11,6 +11,7 @@ tab-chat tab-preview tab-files
 set-general set-appearance set-model set-browser set-permissions
 set-personalization set-behavior set-memory set-subagents set-plugin set-mcp set-skill set-commands set-hooks
 set-usage set-projects set-archives
+set-terminal set-nas set-documents tab-terminal
 browser-screenshot browser-record
 "
 
@@ -70,6 +71,11 @@ subject_of() {
     set-usage) echo "一张手绘柱状图：三根高低不一的柱子（雾霭蓝、灰绿、芥末黄），底下一条横线，顶上一条上扬的小箭头（陶土红）" ;;
     set-projects) echo "一个三层的小抽屉柜（米白，圆角），每个抽屉正中有一个圆形的小拉手（陶土红）" ;;
     set-archives) echo "一个手绘档案箱：圆角的箱子（灰绿），盖子微微掀开，正面贴着一块米白的标签牌" ;;
+    # ---- 1.5.8：终端、NAS 辅助、应用文档 ----
+    set-terminal) echo "一个手绘的小键盘：三排圆角米白键帽，最下面一条芥末黄的空格键，键盘上方飘着深藏青墨线画的尖括号大于号和一个短下划线（>_）" ;;
+    set-nas) echo "一台手绘的小型网络存储盒子：灰绿的双层小机箱，正面两排小圆灯（雾霭蓝和芥末黄），机箱顶上放一朵小小的米白云朵，云和机箱之间一条短短的深藏青连线" ;;
+    set-documents) echo "一叠手绘的纸：三张米白的纸微微错开叠在一起，最上面那张右上角折了一个小三角，纸上几道横线，左上角探出一枚雾霭蓝的小书签标签" ;;
+    tab-terminal) echo "一台手绘的小显示器：米白的圆角边框，雾霭蓝的屏幕，屏幕上用米白画着一个大于号和一条短横线，显示器底下一个小底座" ;;
     *) return 1 ;;
   esac
 }
