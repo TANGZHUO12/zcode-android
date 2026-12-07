@@ -168,6 +168,17 @@ async function main() {
   } catch (error) {
     log("builtin skills failed:", error && error.stack ? error.stack : error);
   }
+  // 终端网关（1.5.8）：界面里的终端页连它。开关、护栏、每一行输入的检查都在那个模块里（engine/terminal-gateway.mjs）。
+  // 起不来不影响 ZCode 本身启动：终端页那边会显示「终端服务没起来」。
+  let terminalGateway = { port: 0, token: "" };
+  try {
+    const { startTerminalGateway } = await import("./terminal-gateway.mjs");
+    const { WebSocketServer } = await import("ws");
+    terminalGateway = await startTerminalGateway({ engineDir, log, WebSocketServer });
+  } catch (error) {
+    log("terminal gateway failed:", error && error.stack ? error.stack : error);
+  }
+
   // 原生护栏的规则文件（tools/native/guard.c 读它，见 guard-rules.cjs）：要在服务端启动之前写好——
   // 智能体一起来就可能跑命令。写不了不影响启动：原生那一层就只做命令底线和系统调用底线（日志里会说明）。
   try {
@@ -241,6 +252,8 @@ async function main() {
     browserBridge: { port: browserBridge.port, token: browserBridge.token },
     // 内置 Python 的桥（说明见 python-bridge.mjs）：界面进程拿它去绑 :python 服务。
     pythonBridge: { port: pythonBridge.port, token: pythonBridge.token },
+    // 终端网关（说明见 terminal-gateway.mjs）：终端页拿它去连。
+    terminalGateway: { port: terminalGateway.port, token: terminalGateway.token },
   });
   log(`ready: http://${HOST}:${port}`);
   // 诊断包的自检（files/diag.flag 存在时）：在 App 自己的进程里试一遍自带命令，结果写 files/logs/diag.log。

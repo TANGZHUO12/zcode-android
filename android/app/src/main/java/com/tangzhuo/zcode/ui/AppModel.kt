@@ -6,6 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.viewModelScope
 import com.tangzhuo.zcode.data.AccountStore
 import com.tangzhuo.zcode.build.ApkInstaller
@@ -58,6 +67,8 @@ import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.composer.MentionSources
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import com.tangzhuo.zcode.ui.panel.browserLocalAccess
@@ -83,6 +94,13 @@ import kotlinx.coroutines.launch
  * 整个应用共用的对象：引擎管理、与服务端的连接、数据仓库，以及少量界面状态。
  * 放在 ViewModel 里，这样旋转屏幕等配置变化重建界面时它们都还在。
  */
+/** 终端自检的结果（设置 → 终端那一页；检查真的开一个伪终端跑一条命令）。 */
+sealed interface TerminalCheck {
+    data object Checking : TerminalCheck
+    data object Ok : TerminalCheck
+    data class Unavailable(val reason: String) : TerminalCheck
+}
+
 class AppModel(private val application: Application) : ViewModel() {
     /**
      * 左侧 dock 上的六个页面（用户 2026-12-05 定）。登录页不在这里：它是盖在整屏上的（见 [loginPageOpen]）。
@@ -96,7 +114,7 @@ class AppModel(private val application: Application) : ViewModel() {
      * 三者不同屏、只能切换；切换只换显示的内容，引擎、会话的订阅、浏览器里打开的页面都不受影响，
      * 关掉其中一个也不停别的。
      */
-    enum class ProjectTab { Conversation, Preview, Files }
+    enum class ProjectTab { Conversation, Preview, Files, Terminal }
 
     /**
      * 项目列表页第二、三个标签页里的面板（桌面版是右侧栏上的一排标签）。[tab] 是它在哪个标签页下面。
@@ -113,6 +131,9 @@ class AppModel(private val application: Application) : ViewModel() {
     }
 
     val engine = EngineController(application)
+
+    /** 终端页的宿主（1.5.8）：WebView 和配置。切标签只是从窗口上摘下来，不放掉（和内置浏览器一样）。 */
+    val terminal = com.tangzhuo.zcode.ui.panel.TerminalHost()
     val connection = ZCodeConnection(engine, viewModelScope)
     val store = AppStore(engine, connection, EnginePaths.homeDir(application).path, viewModelScope)
 
@@ -290,6 +311,10 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 「设置 → 权限 → 命令行增强保护」（1.5.8）。引擎启动时定下，所以换了要重启引擎。 */
     private val _nativeGuard = MutableStateFlow(EnginePrefs.nativeGuardEnabled(application))
     val nativeGuard: StateFlow<Boolean> = _nativeGuard.asStateFlow()
+
+    /** 终端开着没有（设置 → 终端；默认关）。项目页的第四个标签只在开着时出现。 */
+    private val _terminalEnabled = MutableStateFlow(EnginePrefs.terminalEnabled(application))
+    val terminalEnabled: StateFlow<Boolean> = _terminalEnabled.asStateFlow()
 
     private val _page = MutableStateFlow(Page.NewTask)
     val page: StateFlow<Page> = _page.asStateFlow()
@@ -574,6 +599,65 @@ class AppModel(private val application: Application) : ViewModel() {
         engine.restart()
     }
 
+    /**
+     * 终端自检：连上引擎里的终端网关，让它开一个伪终端、跑一条命令（引擎那边真的开，不是猜的）。
+     * 引擎没起来、网关没起、护栏不齐、这台手机开不了伪终端——都如实把原因带回来。
+     */
+    suspend fun probeTerminal(state: EngineState?): TerminalCheck = withContext(Dispatchers.IO) {
+        val current = state as? EngineState.Ready
+        if (current == null || current.terminalPort <= 0) return@withContext TerminalCheck.Unavailable("终端服务还没起来")
+        val answer = CompletableDeferred<String?>()
+        val client = OkHttpClient.Builder().build()
+        val socket = client.newWebSocket(
+            Request.Builder().url("ws://127.0.0.1:${current.terminalPort}/terminal?token=${current.terminalToken}").build(),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send("""{"t":"probe"}""")
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("\"probed\"")) {
+                        answer.complete(text)
+                        webSocket.close(1000, null)
+                    }
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    answer.complete(null)
+                }
+            },
+        )
+        val message = withTimeoutOrNull(15_000) { answer.await() }
+        runCatching { socket.cancel() }
+        runCatching { client.dispatcher.executorService.shutdown() }
+        when {
+            message == null -> TerminalCheck.Unavailable("终端服务没有回答")
+            else -> runCatching {
+                val json = kotlinx.serialization.json.Json.parseToJsonElement(message).jsonObject
+                if (json["ok"]?.jsonPrimitive?.content == "true") TerminalCheck.Ok
+                else {
+                    val reason = json["reason"]?.jsonPrimitive?.content.orEmpty()
+                    TerminalCheck.Unavailable(
+                        when {
+                            reason == "guard" -> "护栏没装上，不能开"
+                            reason.isBlank() -> "这台手机开不了终端"
+                            else -> "这台手机开不了终端：$reason"
+                        },
+                    )
+                }
+            }.getOrElse { TerminalCheck.Unavailable("终端服务回答看不懂：${it.message}") }
+        }
+    }
+
+    fun setTerminalEnabled(enabled: Boolean) {
+        if (_terminalEnabled.value == enabled) return
+        EnginePrefs.setTerminalEnabled(application, enabled)
+        _terminalEnabled.value = enabled
+        if (!enabled && projectTab.value == ProjectTab.Terminal) selectProjectTab(ProjectTab.Conversation)
+        // 引擎那边按开关决定终端网关开不开终端，所以要重启引擎让新的开关生效。
+        engine.restart()
+    }
+
     fun setThemeMode(mode: ThemeMode) = uiPrefs.setTheme(mode)
 
     /** 点了 dock 上的一项。 */
@@ -723,6 +807,7 @@ class AppModel(private val application: Application) : ViewModel() {
             else -> _panel.value?.takeIf { it.tab == tab && it != Panel.PluginUi } ?: lastPreviewPanel
         }
         ProjectTab.Files -> _panel.value?.takeIf { it.tab == tab } ?: lastFilesPanel
+        ProjectTab.Terminal -> null
     }
 
     /**
@@ -739,7 +824,7 @@ class AppModel(private val application: Application) : ViewModel() {
         when (panel.tab) {
             ProjectTab.Preview -> if (panel != Panel.PluginUi) lastPreviewPanel = panel
             ProjectTab.Files -> lastFilesPanel = panel
-            ProjectTab.Conversation -> Unit
+            ProjectTab.Conversation, ProjectTab.Terminal -> Unit
         }
         if (panel == Panel.PluginUi) {
             _projectListShowing.value = false
@@ -867,6 +952,7 @@ class AppModel(private val application: Application) : ViewModel() {
     }
 
     override fun onCleared() {
+        terminal.destroy()
         connection.client?.close()
         engine.close()
         browser.destroy()

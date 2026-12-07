@@ -1,0 +1,53 @@
+# 自动构建并发布「NAS 工具站」镜像到 Docker Hub。
+#
+# 放到仓库的 .github/workflows/nas-image.yml。触发：给仓库打一个 nas-v 开头的标签（比如 nas-v0.1），
+# 或者在 GitHub 的 Actions 页面手动点「Run workflow」。
+#
+# 一次性准备（仓库的 Settings → Secrets and variables → Actions → New repository secret）：
+#   DOCKERHUB_USERNAME  Docker Hub 的用户名
+#   DOCKERHUB_TOKEN     Docker Hub 的访问令牌（Account settings → Security → New access token，只给「读写」）
+# 令牌只存在 GitHub 里，不进代码。
+#
+# 这个 Mac 上没装 Docker，所以用 GitHub 的机器来构建；镜像里是纯 JS，x86 和 ARM 的 NAS 用同一个标签，自动选对的那种。
+name: NAS 工具站镜像
+
+on:
+  push:
+    tags:
+      - "nas-v*"
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 算出镜像标签
+        id: names
+        run: |
+          echo "image=${{ secrets.DOCKERHUB_USERNAME }}/zcode-nas" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#nas-v}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          # 仓库里放工具站程序的目录（nas-mcp.mjs 和 Dockerfile 都在里面）
+          context: ./nas
+          file: ./nas/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.names.outputs.image }}:latest
+            ${{ steps.names.outputs.image }}:${{ steps.names.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

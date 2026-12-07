@@ -36,6 +36,12 @@ enum class SettingsSection(val key: String, val group: SettingsGroup, val title:
     Commands("commands", SettingsGroup.AgentCapabilities, Zh.SETTINGS_COMMANDS_TITLE, DoodleIcon.SetCommands),
     Hooks("hooks", SettingsGroup.AgentCapabilities, Zh.SETTINGS_HOOKS_TITLE, DoodleIcon.SetHooks),
 
+    /** 终端（1.5.8，用户 2026-12-08 定：放在钩子后面）。默认关；进页面先自查这台手机能不能开。 */
+    Terminal("terminal", SettingsGroup.AgentCapabilities, Texts.SETTINGS_TERMINAL_TITLE, DoodleIcon.SetTerminal),
+
+    /** NAS 辅助（1.5.8，用户 2026-12-08 定：只做局域网）。 */
+    Nas("nas", SettingsGroup.AgentCapabilities, Texts.SETTINGS_NAS_TITLE, DoodleIcon.SetNas),
+
     Usage("usage", SettingsGroup.DataAndStats, Zh.SETTINGS_USAGE_TITLE, DoodleIcon.SetUsage),
     Projects("projects", SettingsGroup.DataAndStats, Zh.PROJECT_MANAGEMENT_NAV, DoodleIcon.SetProjects),
     Archives("archives", SettingsGroup.DataAndStats, Zh.ARCHIVES_NAV, DoodleIcon.SetArchives),

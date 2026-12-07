@@ -141,6 +141,8 @@ fun SettingsPage(model: AppModel) {
                             SettingsSection.Skill -> SkillsSection(model)
                             SettingsSection.Commands -> CommandSection(model)
                             SettingsSection.Hooks -> HooksSection(model)
+                            SettingsSection.Terminal -> TerminalSection(model)
+                            SettingsSection.Nas -> NasSection(model)
                             SettingsSection.Subagents -> SubagentsSection(model)
                             SettingsSection.Mcp -> McpSection(model)
                             SettingsSection.Plugin -> PluginSection(model)

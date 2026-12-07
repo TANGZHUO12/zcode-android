@@ -11,10 +11,10 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 一句话版
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的只有 `bash`、`node`、`rg`
-和系统自带的命令，外加 `patch`、`make`、`tree`、`zip`、`xz`、`jq`；没有 `git`、`curl`、`wget`、`java`。下载用 node 的 `fetch`，写脚本用 node 或 bash，
+和系统自带的命令，外加 `patch`、`make`、`tree`、`zip`、`xz`、`jq`，以及 C 编译器 `cc` / `tcc` / `ar`；没有 `git`、`curl`、`wget`、`java`。下载用 node 的 `fetch`，写脚本用 node 或 bash，
 压缩用 `tar` + `gzip`。装第三方的 JS 库用 `pnpm add`（纯 JS 的包可以，Vite 7、vitest 这些前端工具也能用了）。做版本管理、
 推到 GitHub / Gitee 用 `git_` 开头的工具（没有 `git` 命令）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
-能运行的程序只有系统命令和 `node`、`rg`、`bash`——下载来的、自己编出来的二进制不能运行，脚本可以。不要用 busybox。
+能运行的程序只有系统命令、`node` / `rg` / `bash`，以及用 `cc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-projects 技能）——下载来的二进制不能运行。脚本可以。不要用 busybox。
 还有一条底线：有几类灾难性的命令永远不会运行（比如递归删掉整个 `Download` 文件夹、删光工作区），见下面「命令底线」。
 
 ## 文件：能碰哪里
@@ -34,7 +34,7 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 程序：能跑什么
 
 - 能跑的只有：系统自带的命令（`/system/bin` 里 toybox 的两百来个，加 `awk`、`unzip`）和 App 自带的 `bash`、`node`、`rg`。
-- 下载来的二进制、自己编译出来的可执行文件，放进 App 的目录也**不能运行**（`Permission denied`，126）——这是安卓的规定。脚本不受影响。
+- 下载来的二进制放进 App 的目录**不能运行**（`Permission denied`，126）——这是安卓的规定。脚本不受影响；用 `cc` 编出来的 C 程序可以（见 c-projects 技能）。
 - 没有 `python`、`git`、`curl`、`wget`、`java` 这些**命令**。Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩用 `tar -czf` / `tar -xzf` 或 `zip -r`；JS 脚本用 node，shell 脚本用 bash。
 
 ## 命令底线：有几类命令永远不会运行

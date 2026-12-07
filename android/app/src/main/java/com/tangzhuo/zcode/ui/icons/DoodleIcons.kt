@@ -21,6 +21,8 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     TabChat(R.drawable.doodle_tab_chat),
     TabPreview(R.drawable.doodle_tab_preview),
     TabFiles(R.drawable.doodle_tab_files),
+    /** 终端标签（1.5.8）。同上，先借「文件」。 */
+    TabTerminal(R.drawable.doodle_tab_files),
     SetGeneral(R.drawable.doodle_set_general),
     SetAppearance(R.drawable.doodle_set_appearance),
     SetModel(R.drawable.doodle_set_model),
@@ -38,6 +40,10 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     SetUsage(R.drawable.doodle_set_usage),
     SetProjects(R.drawable.doodle_set_projects),
     SetArchives(R.drawable.doodle_set_archives),
+    /** 终端（1.5.8）。正式的涂鸦图标还没生成，先借「文件」那一张；生成后换成 doodle_set_terminal。 */
+    SetTerminal(R.drawable.doodle_tab_files),
+    /** NAS 辅助（1.5.8）。同上，先借「项目」（小抽屉柜）。 */
+    SetNas(R.drawable.doodle_set_projects),
     BrowserScreenshot(R.drawable.doodle_browser_screenshot),
     BrowserRecord(R.drawable.doodle_browser_record),
 }

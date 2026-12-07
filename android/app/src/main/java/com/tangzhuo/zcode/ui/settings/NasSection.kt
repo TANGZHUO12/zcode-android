@@ -1,0 +1,387 @@
+package com.tangzhuo.zcode.ui.settings
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tangzhuo.zcode.data.NasClient
+import com.tangzhuo.zcode.data.NasPrefs
+import com.tangzhuo.zcode.data.jsonObj
+import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.ui.components.ZButton
+import com.tangzhuo.zcode.ui.components.ZDialog
+import com.tangzhuo.zcode.ui.components.ZSelect
+import com.tangzhuo.zcode.ui.components.ZTextField
+import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.ZCodeType
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * 设置里的「NAS 辅助」（1.5.8，用户 2026-12-08 定：这一版只做局域网）。
+ *
+ * NAS 上跑一个空的 Linux 盒子（仓库 nas/ 里的工具站），手机上装不上的工具（Kotlin、git、pandas 这些）在 NAS 上跑，
+ * 模型还在手机上。设置页只做四件事：配对一次、选配合方式、选工具保留多久、看看盒子健不健康。
+ * 配对把一条用户级的 MCP 服务器（名字 nas）写好，模型就能看到 NAS 的工具。
+ *
+ * 用户不该看见网址、请求头、JSON：第一次要么填一次 NAS 的地址（App 自己去问 /pair-code，用户只点一下），
+ * 要么把 NAS 网页上复制的配对码粘进来。
+ */
+@Composable
+fun NasSection(model: AppModel) {
+    val context = LocalContext.current
+    val prefs = remember { NasPrefs(context) }
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    var paired by remember { mutableStateOf(prefs.paired) }
+    var enabled by remember { mutableStateOf(prefs.enabled) }
+    var base by remember { mutableStateOf(prefs.base) }
+    var name by remember { mutableStateOf(prefs.name) }
+    var mode by remember { mutableStateOf(prefs.mode) }
+    var address by remember { mutableStateOf("") }
+    var pairCode by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var health by remember { mutableStateOf<JsonObject?>(null) }
+    var ttlChoices by remember { mutableStateOf(listOf(1, 3, 7, 30, 0)) }
+    var ttlHours by remember { mutableStateOf(1) }
+    var confirmCleanup by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
+
+    fun fail(error: Throwable) {
+        message = when (error) {
+            is NasClient.NasError -> error.message
+            else -> error.message ?: error.toString()
+        }
+    }
+
+    suspend fun checkHealth() {
+        if (!prefs.paired) return
+        runCatching { NasClient.health(prefs.base, prefs.token) }
+            .onSuccess { health = it; message = null }
+            .onFailure { health = null; fail(it) }
+    }
+
+    suspend fun loadTtl() {
+        if (!prefs.paired) return
+        runCatching { NasClient.settings(prefs.base, prefs.token) }.onSuccess { result ->
+            result["choices"]?.let { choices ->
+                val list = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(choices.toString()).jsonArray.mapNotNull { it.jsonPrimitive.intOrNull } }.getOrNull()
+                if (!list.isNullOrEmpty()) ttlChoices = list
+            }
+            result["toolTtlHours"]?.jsonPrimitive?.intOrNull?.let { ttlHours = it }
+        }
+    }
+
+    LaunchedEffect(paired) {
+        if (paired) {
+            checkHealth()
+            loadTtl()
+        }
+    }
+
+    /** 把配对结果写进 MCP 配置（名字 nas，用户级），并记下地址、钥匙、配合方式。 */
+    suspend fun applyPairing(baseUrl: String, token: String, pairedMode: String, hostName: String): Boolean {
+        val config = nasMcpConfig(baseUrl, token, pairedMode)
+        model.mcp.upsert(NasPrefs.MCP_NAME, config, null, enabled = true)
+        prefs.base = baseUrl
+        prefs.token = token
+        prefs.mode = pairedMode
+        prefs.name = hostName.ifBlank { baseUrl.substringAfter("://").substringBefore(':') }
+        prefs.enabled = true
+        paired = true
+        enabled = true
+        base = prefs.base
+        name = prefs.name
+        mode = pairedMode
+        return true
+    }
+
+    fun pairByAddress() {
+        val input = address.trim()
+        if (input.isEmpty()) { message = Texts.NAS_ADDRESS_EMPTY; return }
+        scope.launch {
+            busy = Texts.NAS_PAIRING
+            message = null
+            runCatching {
+                val root = NasClient.baseOf(input)
+                val info = NasClient.info(root)
+                if (info.str("service") != "zcode-nas") throw NasClient.NasError(Texts.NAS_NOT_A_STATION)
+                if (info["pairingOpen"]?.jsonPrimitive?.content != "true") throw NasClient.NasError(Texts.NAS_PAIRING_CLOSED)
+                val code = NasClient.pairCode(root, mode)
+                val url = code.str("url").orEmpty().ifEmpty { "$root/mcp" }
+                val headers = code["headers"] as? JsonObject
+                val token = headers?.get("Authorization")?.jsonPrimitive?.content?.removePrefix("Bearer ")?.trim().orEmpty()
+                if (token.isEmpty()) throw NasClient.NasError(Texts.NAS_PAIRING_FAILED)
+                val pairedMode = code.str("mode") ?: mode
+                val derivedBase = url.substringBeforeLast("/mcp").trimEnd('/')
+                applyPairing(derivedBase.ifEmpty { root }, token, pairedMode, info.str("name").orEmpty())
+            }.onFailure { fail(it) }
+            busy = null
+            if (paired) { checkHealth(); loadTtl() }
+        }
+    }
+
+    fun pairByCode() {
+        val text = pairCode.trim()
+        if (text.isEmpty()) { message = Texts.NAS_CODE_EMPTY; return }
+        scope.launch {
+            busy = Texts.NAS_PAIRING
+            message = null
+            runCatching {
+                val uri = android.net.Uri.parse(text)
+                if (uri.scheme != "zcode-nas" || uri.host != "pair") throw NasClient.NasError(Texts.NAS_CODE_INVALID)
+                if (uri.getQueryParameter("v") != "1") throw NasClient.NasError(Texts.NAS_CODE_VERSION)
+                val url = uri.getQueryParameter("u").orEmpty()
+                val key = uri.getQueryParameter("k").orEmpty()
+                val pairedMode = uri.getQueryParameter("m")?.takeIf { it == NasPrefs.MODE_STRONG } ?: NasPrefs.MODE_NECESSARY
+                if (url.isEmpty() || key.isEmpty()) throw NasClient.NasError(Texts.NAS_CODE_INVALID)
+                applyPairing(url.substringBeforeLast("/mcp").trimEnd('/'), key, pairedMode, url.substringAfter("://").substringBefore(':'))
+            }.onFailure { fail(it) }
+            busy = null
+            if (paired) { checkHealth(); loadTtl() }
+        }
+    }
+
+    fun setMode(next: String) {
+        if (next == mode) return
+        scope.launch {
+            mode = next
+            prefs.mode = next
+            if (paired) {
+                model.mcp.upsert(NasPrefs.MCP_NAME, nasMcpConfig(prefs.base, prefs.token, next), null, enabled = prefs.enabled)
+                message = Texts.NAS_MODE_CHANGED
+            }
+        }
+    }
+
+    fun setEnabled(next: Boolean) {
+        scope.launch {
+            enabled = next
+            prefs.enabled = next
+            if (paired) model.mcp.upsert(NasPrefs.MCP_NAME, nasMcpConfig(prefs.base, prefs.token, prefs.mode), null, enabled = next)
+        }
+    }
+
+    SettingsSectionFrame(
+        model,
+        Texts.SETTINGS_NAS_TITLE,
+        description = Texts.NAS_INTRO,
+        needsSettings = false,
+        actions = {
+            ZButton(Texts.NAS_GUIDE, onClick = { showGuide = true })
+        },
+    ) {
+        SettingsCard {
+            SettingsRow(Texts.NAS_ENABLE, description = Texts.NAS_ENABLE_DESC) {
+                com.tangzhuo.zcode.ui.settings.ZSwitch(
+                    checked = enabled && paired,
+                    enabled = paired,
+                    onCheckedChange = { setEnabled(it) },
+                )
+            }
+        }
+
+        if (!paired) {
+            Text(Texts.NAS_NOT_PAIRED_HINT, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle)
+            SettingsCard {
+                SettingsRow(Texts.NAS_ADDRESS, description = Texts.NAS_ADDRESS_DESC, wide = true) {
+                    ZTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = Texts.NAS_ADDRESS_PLACEHOLDER,
+                        singleLine = true,
+                        mono = true,
+                    )
+                }
+                SettingsRow(Texts.NAS_MODE, description = Texts.NAS_MODE_DESC, wide = true) {
+                    ZSelect(
+                        value = mode,
+                        options = listOf(NasPrefs.MODE_NECESSARY to Texts.NAS_MODE_NECESSARY, NasPrefs.MODE_STRONG to Texts.NAS_MODE_STRONG),
+                        onSelect = { mode = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZButton(if (busy != null) Texts.NAS_PAIRING else Texts.NAS_CONNECT, enabled = busy == null, onClick = { pairByAddress() })
+                }
+            }
+            Text(Texts.NAS_CODE_HINT, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
+            SettingsCard {
+                SettingsRow(Texts.NAS_CODE, description = Texts.NAS_CODE_DESC, wide = true) {
+                    ZTextField(
+                        value = pairCode,
+                        onValueChange = { pairCode = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "zcode-nas://pair?…",
+                        singleLine = true,
+                        mono = true,
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZButton(Texts.NAS_CONNECT, enabled = busy == null && pairCode.isNotBlank(), onClick = { pairByCode() })
+                }
+            }
+        } else {
+            // 已配对：状态、配合方式、工具保留、体检。
+            SettingsCard {
+                SettingsRow(Texts.NAS_STATUS, description = health?.let { verdictLine(it) } ?: message ?: Texts.NAS_STATUS_UNKNOWN) {
+                    ZButton(Texts.NAS_TEST, enabled = busy == null, onClick = { scope.launch { busy = Texts.NAS_TESTING; checkHealth(); busy = null } })
+                }
+                SettingsRow(Texts.NAS_MODE, description = Texts.NAS_MODE_DESC, wide = true) {
+                    ZSelect(
+                        value = mode,
+                        options = listOf(NasPrefs.MODE_NECESSARY to Texts.NAS_MODE_NECESSARY, NasPrefs.MODE_STRONG to Texts.NAS_MODE_STRONG),
+                        onSelect = { setMode(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                SettingsRow(Texts.NAS_TTL, description = Texts.NAS_TTL_DESC, wide = true) {
+                    ZSelect(
+                        value = ttlHours.toString(),
+                        options = ttlChoices.map { hours -> hours.toString() to ttlLabel(hours) },
+                        onSelect = { chosen ->
+                            val hours = chosen.toIntOrNull() ?: return@ZSelect
+                            scope.launch {
+                                runCatching { NasClient.setToolTtl(prefs.base, prefs.token, hours) }
+                                    .onSuccess { ttlHours = hours; message = Texts.NAS_TTL_CHANGED }
+                                    .onFailure { fail(it) }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                SettingsRow(Texts.NAS_BOX, description = health?.let { linesSummary(it) } ?: Texts.NAS_BOX_UNKNOWN) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ZButton(Texts.NAS_CHECK, enabled = busy == null, onClick = { scope.launch { busy = Texts.NAS_CHECKING; checkHealth(); busy = null } })
+                        ZButton(Texts.NAS_REPAIR, enabled = busy == null, onClick = {
+                            scope.launch {
+                                busy = Texts.NAS_REPAIRING
+                                runCatching { NasClient.repair(prefs.base, prefs.token) }.onSuccess { checkHealth(); message = Texts.NAS_REPAIRED }.onFailure { fail(it) }
+                                busy = null
+                            }
+                        })
+                        ZButton(Texts.NAS_CLEANUP, danger = true, enabled = busy == null, onClick = { confirmCleanup = true })
+                    }
+                }
+            }
+            if (health?.str("verdict") == "需要重建盒子") {
+                InlineNoticeBar(Texts.NAS_NEED_REBUILD, NoticeTone.Warning)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZButton(Texts.NAS_FORGET, outline = true, onClick = {
+                    scope.launch {
+                        model.mcp.upsert(NasPrefs.MCP_NAME, nasMcpConfig(prefs.base, prefs.token, prefs.mode), null, enabled = false)
+                        prefs.forget()
+                        paired = false
+                        enabled = false
+                        health = null
+                        message = null
+                    }
+                })
+            }
+        }
+
+        message?.let { Text(it, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle) }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(Texts.NAS_OPEN_SOURCE, style = ZCodeType.uiSm, color = ZCodeTheme.colors.brand, modifier = Modifier.padding(end = 8.dp))
+            Text("github.com/TANGZHUO12/zcode-nas", style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.weight(1f))
+            ZButton(Texts.NAS_OPEN, onClick = { uriHandler.openUri("https://github.com/TANGZHUO12/zcode-nas") })
+        }
+    }
+
+    if (confirmCleanup) {
+        ConfirmDialog(
+            title = Texts.NAS_CLEANUP_TITLE,
+            description = Texts.NAS_CLEANUP_DESC,
+            confirmLabel = Texts.NAS_CLEANUP,
+            onDismiss = { confirmCleanup = false },
+            onConfirm = {
+                confirmCleanup = false
+                scope.launch {
+                    busy = Texts.NAS_CLEANING
+                    runCatching { NasClient.cleanup(prefs.base, prefs.token) }.onSuccess { checkHealth(); message = Texts.NAS_CLEANED }.onFailure { fail(it) }
+                    busy = null
+                }
+            },
+        )
+    }
+
+    if (showGuide) {
+        val guide = remember { runCatching { context.assets.open("nas-guide.txt").bufferedReader().readText() }.getOrDefault("") }
+        ZDialog(onDismissRequest = { showGuide = false }, title = Texts.NAS_GUIDE_TITLE) {
+            Text(
+                guide,
+                style = ZCodeType.uiBase,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                ZButton(Texts.NAS_GUIDE_CLOSE, onClick = { showGuide = false })
+            }
+        }
+    }
+}
+
+/** MCP 配置：一条用户级的 http 服务器，请求头里带钥匙和配合方式。 */
+internal fun nasMcpConfig(base: String, token: String, mode: String): JsonObject = buildJsonObject {
+    put("type", "http")
+    put("url", "$base/mcp")
+    put("headers", buildJsonObject {
+        put("Authorization", "Bearer $token")
+        if (mode == NasPrefs.MODE_STRONG) put("X-Nas-Mode", "strong")
+    })
+    put("timeoutMs", 90_000)
+}
+
+private fun verdictLine(health: JsonObject): String {
+    val verdict = health.str("verdict") ?: return Texts.NAS_STATUS_UNKNOWN
+    val advice = health.str("advice").orEmpty()
+    return if (advice.isBlank()) verdict else "$verdict · $advice"
+}
+
+private fun linesSummary(health: JsonObject): String {
+    val lines = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(health["lines"].toString()).jsonArray.mapNotNull { it.jsonPrimitive.content } }.getOrNull().orEmpty()
+    return lines.take(4).joinToString("\n")
+}
+
+private fun ttlLabel(hours: Int): String = when (hours) {
+    0 -> Texts.NAS_TTL_NEVER
+    24 -> Texts.NAS_TTL_DAY
+    72 -> Texts.NAS_TTL_3DAY
+    168 -> Texts.NAS_TTL_7DAY
+    720 -> Texts.NAS_TTL_30DAY
+    else -> if (hours % 24 == 0) "${hours / 24} 天" else "$hours 小时"
+}

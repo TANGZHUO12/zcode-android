@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>终端</title>
+<link rel="stylesheet" href="/xterm.css">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #171717; overflow: hidden; }
+  #screen { position: absolute; inset: 0; }
+  #banner {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; display: none;
+    padding: 8px 12px; font: 13px/1.5 system-ui, sans-serif; color: #171717; background: #eab308;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  #overlay {
+    position: absolute; inset: 0; z-index: 9; display: none; align-items: center; justify-content: center;
+    background: rgba(23, 23, 23, 0.86); color: #e5e5e5; font: 14px/1.6 system-ui, sans-serif; text-align: center; padding: 24px;
+  }
+  #overlay button {
+    margin-top: 14px; padding: 8px 18px; font: inherit; color: #171717; background: #e5e5e5;
+    border: 0; border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<div id="banner"></div>
+<div id="overlay"><div><div id="overlayText"></div><button id="restart" type="button">重新开始</button></div></div>
+<script src="/xterm.js"></script>
+<script src="/addon-fit.js"></script>
+<script>
+// 终端页（1.5.8）。跑在系统的 WebView 里，由 App 从内存供给（不落盘、不联网）。
+// 配置（网关端口、令牌、工作目录、字体、字号、配色）由 App 通过 ZcodeTerminal.config() 给。
+// 说明见 ui/panel/TerminalPane.kt 和 engine/terminal-gateway.mjs。
+(function () {
+  'use strict'
+  var config = null
+  try { config = JSON.parse(window.ZcodeTerminal ? window.ZcodeTerminal.config() : '{}') } catch (e) { config = {} }
+  var banner = document.getElementById('banner')
+  var overlay = document.getElementById('overlay')
+  var overlayText = document.getElementById('overlayText')
+  var restart = document.getElementById('restart')
+  var bannerTimer = null
+
+  function showBanner(text, tone) {
+    banner.textContent = text
+    banner.style.background = tone === 'error' ? '#f87171' : '#eab308'
+    banner.style.display = 'block'
+    if (bannerTimer) clearTimeout(bannerTimer)
+    bannerTimer = setTimeout(function () { banner.style.display = 'none' }, 6000)
+  }
+  function showOverlay(text) {
+    overlayText.textContent = text
+    overlay.style.display = 'flex'
+  }
+  function hideOverlay() { overlay.style.display = 'none' }
+
+  var theme = config.theme || {}
+  var term = new Terminal({
+    fontFamily: config.fontFamily && config.fontFamily.length ? config.fontFamily : 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: config.fontSize || 14,
+    lineHeight: 1.15,
+    cursorBlink: true,
+    scrollback: 1000,
+    allowProposedApi: false,
+    theme: theme
+  })
+  var fit = new FitAddon.FitAddon()
+  term.loadAddon(fit)
+  term.open(document.getElementById('screen'))
+  document.body.style.background = theme.background || '#171717'
+
+  var socket = null
+  var sessionId = null
+  var connecting = false
+  var retry = 0
+
+  function send(message) {
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+  }
+  function dimensions() {
+    try { fit.fit() } catch (e) { /* 还没布局好 */ }
+    return { cols: term.cols || 80, rows: term.rows || 24 }
+  }
+  function connect() {
+    if (connecting || !config.port) return
+    connecting = true
+    hideOverlay()
+    var size = dimensions()
+    socket = new WebSocket('ws://127.0.0.1:' + config.port + '/terminal?token=' + encodeURIComponent(config.token || ''))
+    socket.onopen = function () {
+      retry = 0
+      // 目录和大小在 open 里给；resize 之后单独发。
+      send({ t: 'open', cwd: config.cwd || '', cols: size.cols, rows: size.rows })
+    }
+    socket.onmessage = function (event) {
+      var message
+      try { message = JSON.parse(event.data) } catch (e) { return }
+      if (message.t === 'opened') {
+        sessionId = message.id
+        connecting = false
+        term.focus()
+        return
+      }
+      if (message.t === 'data' && message.id === sessionId) { term.write(message.data); return }
+      if (message.t === 'refused') { showBanner(message.reason, 'error'); return }
+      if (message.t === 'failed') {
+        connecting = false
+        showBanner('开不了终端：' + message.reason, 'error')
+        showOverlay('开不了终端：' + message.reason)
+        return
+      }
+      if (message.t === 'exit' && message.id === sessionId) {
+        sessionId = null
+        term.write('\r\n\x1b[2m[进程已退出' + (message.code != null ? '，退出码 ' + message.code : '') + ']\x1b[0m\r\n')
+        showOverlay('进程已退出' + (message.code != null ? '（退出码 ' + message.code + '）' : '') + '。')
+      }
+    }
+    socket.onclose = function () {
+      // 引擎重启、App 切后台被系统掐掉：等一会儿再连（新连接是新的终端，旧的那一页留在上面当记录）。
+      connecting = false
+      sessionId = null
+      if (!config.port) return
+      retry = Math.min(retry + 1, 6)
+      var wait = Math.min(500 * Math.pow(1.6, retry), 8000)
+      showBanner('连接断了，' + Math.round(wait / 1000) + ' 秒后重试…', 'warn')
+      setTimeout(connect, wait)
+    }
+    socket.onerror = function () { /* onclose 会接着来 */ }
+  }
+
+  term.onData(function (data) {
+    if (sessionId) send({ t: 'input', id: sessionId, data: data })
+  })
+
+  var resizeTimer = null
+  function scheduleResize() {
+    if (resizeTimer) clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(function () {
+      var size = dimensions()
+      if (sessionId) send({ t: 'resize', id: sessionId, cols: size.cols, rows: size.rows })
+    }, 250)
+  }
+  window.addEventListener('resize', scheduleResize)
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleResize)
+  if (window.ResizeObserver) new ResizeObserver(scheduleResize).observe(document.getElementById('screen'))
+
+  // 复制 / 粘贴：长按弹菜单（xterm 是自绘选区，没有系统的手柄）。
+  document.addEventListener('contextmenu', function (event) {
+    event.preventDefault()
+    var selected = term.getSelection()
+    if (selected) {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(selected).then(function () { showBanner('已复制', 'warn') }, function () { showBanner('复制失败', 'error') })
+      else showBanner('复制失败', 'error')
+      return
+    }
+    var paste = window.prompt('粘贴要输入的内容')
+    if (paste && sessionId) send({ t: 'input', id: sessionId, data: paste })
+  })
+
+  restart.addEventListener('click', function () {
+    hideOverlay()
+    if (!socket || socket.readyState !== WebSocket.OPEN) { connect(); return }
+    send({ t: 'open', cwd: config.cwd || '', cols: term.cols || 80, rows: term.rows || 24 })
+  })
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { scheduleResize(); if (!socket || socket.readyState !== WebSocket.OPEN) connect() }
+  })
+
+  window.addEventListener('load', function () { setTimeout(function () { dimensions(); connect() }, 50) })
+})()
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+package com.tangzhuo.zcode.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/**
+ * NAS 工具站（桌面上的「NAS辅助-实测」，源码在仓库的 nas/）的客户端：配对、体检、修、清空、设置、状态。
+ * 都是局域网里的普通 HTTP，走用户填的那个地址；除了 /info 和 /pair-code，其余要带钥匙。
+ *
+ * 工具站的约定见 nas/说明.md 第九节。这里只做设置页要用的那几个，不碰模型用的 MCP 通道。
+ */
+object NasClient {
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS) // 体检要跑一会儿（dpkg 查一遍）
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** 用户填的地址 → 工具站的根地址：没写协议就补 http://；没写端口就补 8787。 */
+    fun baseOf(input: String): String {
+        var text = input.trim().trimEnd('/')
+        if (text.isEmpty()) return ""
+        if (!text.contains("://")) text = "http://$text"
+        val scheme = text.substringBefore("://")
+        val rest = text.substringAfter("://")
+        val host = rest.substringBefore('/')
+        return if (host.contains(':')) "$scheme://$host" else "$scheme://$host:8787"
+    }
+
+    /** 一句话的错误（给设置页显示）。 */
+    class NasError(override val message: String, val status: Int = 0) : Exception(message)
+
+    private suspend fun get(url: String, token: String? = null): JsonObject = request(url, "GET", null, token)
+
+    private suspend fun post(url: String, body: String = "{}", token: String? = null): JsonObject = request(url, "POST", body, token)
+
+    private suspend fun request(url: String, method: String, body: String?, token: String?): JsonObject = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url)
+        if (token != null) builder.header("Authorization", "Bearer $token")
+        if (method == "POST") builder.post((body ?: "{}").toRequestBody("application/json".toMediaType())) else builder.get()
+        http.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+                throw NasError(message ?: "HTTP ${response.code}", response.code)
+            }
+            runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse { JsonObject(emptyMap()) }
+        }
+    }
+
+    /** 「这个地址上是不是 NAS 工具站、现在能不能配对」。不用钥匙。 */
+    suspend fun info(base: String): JsonObject = get("$base/info")
+
+    /** 配对：只在盒子启动后的一小段时间里给。mode 是 necessary / strong。 */
+    suspend fun pairCode(base: String, mode: String): JsonObject = get("$base/pair-code?mode=$mode")
+
+    /** 体检。 */
+    suspend fun health(base: String, token: String): JsonObject = get("$base/health", token)
+
+    /** 小修。 */
+    suspend fun repair(base: String, token: String): JsonObject = post("$base/repair", token = token)
+
+    /** 重置回空盒子（工具保留设置、装的工具都会没）。 */
+    suspend fun cleanup(base: String, token: String): JsonObject = post("$base/cleanup", token = token)
+
+    /** 工具保留多久：{toolTtlHours, defaultHours, choices}。 */
+    suspend fun settings(base: String, token: String): JsonObject = get("$base/settings", token)
+
+    /** 改工具保留时长（小时；0 = 不自动清）。返回改完的值。 */
+    suspend fun setToolTtl(base: String, token: String, hours: Int): JsonObject =
+        post("$base/settings", buildJsonObject { put("toolTtlHours", hours) }.toString(), token)
+
+    /** 「NAS 现在在干什么」：正在跑、排队、传文件。设置页显示状态用。 */
+    suspend fun status(base: String, token: String): JsonObject = get("$base/status", token)
+}

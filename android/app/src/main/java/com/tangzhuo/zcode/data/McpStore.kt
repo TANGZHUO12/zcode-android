@@ -80,9 +80,9 @@ class McpStore {
     }
 
     /** 新建一个服务器，或者把同名的整个换成这份配置。 */
-    suspend fun upsert(name: String, config: JsonObject, projectPath: String?) {
+    suspend fun upsert(name: String, config: JsonObject, projectPath: String?, enabled: Boolean? = null) {
         val s = services ?: return
-        s.saveMcpServer("upsert", name, config, projectPath)
+        s.saveMcpServer("upsert", name, config, projectPath, enabled)
         reload()
     }
 

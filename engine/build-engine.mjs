@@ -214,6 +214,19 @@ async function main() {
     pathToFileURL(join(upstream, "scripts", "zcode-distribution", "assets.mjs")).href
   );
   await copyRuntimeNodeModules(stageDir);
+  // 终端（1.5.8）：node-pty 的原生模块我们自己编（tools/build-node-pty.sh），放到它找得到的位置
+  // （lib/utils.js 拼的目录名是 prebuilds/<platform>-<arch>，安卓上是 android-arm64）。
+  const nodePtyNative = join(projectRoot, "engine", "vendor", "node-pty", "android-arm64", "pty.node");
+  await assertFile(nodePtyNative, "终端用的 pty.node（先跑 tools/build-node-pty.sh）");
+  // 官方清单里 node-pty 只带桌面系统的预编译；我们这一份要覆盖进去，别的平台的原生模块不用带（省 10 多 MB）。
+  const stagedNodePty = join(stageDir, "node_modules", "node-pty");
+  if (await stat(stagedNodePty).then(s => s.isDirectory()).catch(() => false)) {
+    await rm(join(stagedNodePty, "prebuilds"), { force: true, recursive: true });
+    await mkdir(join(stagedNodePty, "prebuilds", "android-arm64"), { recursive: true });
+    await cp(nodePtyNative, join(stagedNodePty, "prebuilds", "android-arm64", "pty.node"));
+    // src / deps / third_party 是编译用的源码，运行时用不到。
+    for (const extra of ["src", "deps", "third_party", "scripts", "binding.gyp"]) await rm(join(stagedNodePty, extra), { force: true, recursive: true });
+  }
   // 官方清单还给智能体带了一份 playwright-core，只用于桌面版 Chrome 自动化，安卓上用不到。
   await rm(join(stageDir, "agent", "node_modules"), { force: true, recursive: true });
 
@@ -233,6 +246,8 @@ async function main() {
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
   await cp(join(engineDir, "bashrc.mjs"), join(stageDir, "bashrc.mjs"));
   await cp(join(engineDir, "npm-tools.mjs"), join(stageDir, "npm-tools.mjs"));
+  await cp(join(engineDir, "terminal-gateway.mjs"), join(stageDir, "terminal-gateway.mjs"));
+  await cp(join(engineDir, "guard-rules.cjs"), join(stageDir, "guard-rules.cjs"));
   await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });
   // npm 包管理：pnpm 本体（engine/vendor/pnpm，tools/fetch-pnpm.mjs 生成，先核对清单）、薄封装和原生包闸门（engine/npm）。
   const pnpmProblem = await verifyPnpmVendor();

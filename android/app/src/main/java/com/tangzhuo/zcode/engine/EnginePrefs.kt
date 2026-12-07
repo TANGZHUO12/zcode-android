@@ -13,6 +13,13 @@ object EnginePrefs {
     private const val KEY_FILE_SCOPE = "file_access_scope"
     private const val KEY_BROWSER_CONTROL = "browser_control_enabled"
     private const val KEY_NATIVE_GUARD = "native_guard_enabled"
+    private const val KEY_TERMINAL = "terminal_enabled"
+    private const val KEY_TERMINAL_FONT = "terminal_font_family"
+    private const val KEY_TERMINAL_FONT_SIZE = "terminal_font_size_px"
+    /** 终端字号的默认值和范围（上游是写死的 13；手机上 14 更合适；范围比界面字号宽，终端要能放下更多字）。 */
+    const val DEFAULT_TERMINAL_FONT_SIZE_PX = 14
+    const val MIN_TERMINAL_FONT_SIZE_PX = 10
+    const val MAX_TERMINAL_FONT_SIZE_PX = 32
 
     private const val BREAKER_COUNT = 2
     private const val BREAKER_WINDOW_MS = 10 * 60_000L
@@ -61,6 +68,30 @@ object EnginePrefs {
 
     fun setBrowserControlEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_BROWSER_CONTROL, value).commit()
+    }
+
+    /**
+     * 终端（用户 2026-12-08 定）：设置里「钩子」后面的一项。默认**关**；进页面先自查这台手机能不能开终端
+     * （真的开一个伪终端跑一条命令），不行时开关是灰的。开着时项目页才有第四个标签。
+     */
+    fun terminalEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_TERMINAL, false)
+
+    fun setTerminalEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_TERMINAL, value).commit()
+    }
+
+    /** 终端的字体（终端字体输入框，对应上游 terminalFontFamily；空 = 系统等宽字体）。 */
+    fun terminalFont(context: Context): String = prefs(context).getString(KEY_TERMINAL_FONT, "").orEmpty()
+
+    fun setTerminalFont(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_TERMINAL_FONT, value.trim()).apply()
+    }
+
+    fun terminalFontSize(context: Context): Int = prefs(context).getInt(KEY_TERMINAL_FONT_SIZE, DEFAULT_TERMINAL_FONT_SIZE_PX)
+        .coerceIn(MIN_TERMINAL_FONT_SIZE_PX, MAX_TERMINAL_FONT_SIZE_PX)
+
+    fun setTerminalFontSize(context: Context, value: Int) {
+        prefs(context).edit().putInt(KEY_TERMINAL_FONT_SIZE, value.coerceIn(MIN_TERMINAL_FONT_SIZE_PX, MAX_TERMINAL_FONT_SIZE_PX)).apply()
     }
 
     /**

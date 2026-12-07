@@ -100,6 +100,11 @@ object EngineEnv {
         // 原生护栏（1.5.8）：模型跑的命令、它们起的子进程、编出来的 C 程序外面再套一层（tools/native/guard.c）。
         // 引擎护栏（engine/file-guard.cjs）起子进程时读到它，把护栏库放进子进程的环境。启动时定下，改了要重启引擎。
         vars["ZCODE_NATIVE_GUARD"] = if (EnginePrefs.nativeGuardEnabled(context)) "1" else "0"
+        // 终端（1.5.8）：开关、字体、字号。引擎按开关决定终端网关开不开终端；字体和字号由界面注入终端页，这里只是让
+        // 引擎那一侧也知道（探针、以后可能给模型看的说明）。
+        vars["ZCODE_TERMINAL_ENABLED"] = if (EnginePrefs.terminalEnabled(context)) "1" else "0"
+        EnginePrefs.terminalFont(context).takeIf { it.isNotEmpty() }?.let { vars["ZCODE_TERMINAL_FONT"] = it }
+        vars["ZCODE_TERMINAL_FONT_SIZE"] = EnginePrefs.terminalFontSize(context).toString()
         // 引擎版本（engine-version.txt 由打包脚本生成），只用于日志和关于页。
         runCatching { context.assets.open("engine-version.txt").bufferedReader().readLine() }
             .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let {

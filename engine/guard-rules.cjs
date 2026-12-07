@@ -73,4 +73,4 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
   }
 }
 
-module.exports = { writeGuardRules };
+module.exports = { writeGuardRules, borrowRuleFunction };

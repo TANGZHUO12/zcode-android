@@ -68,6 +68,9 @@ private val TABS = listOf(
     TabEntry(AppModel.ProjectTab.Files, DoodleIcon.TabFiles, Zh.FILE_MANAGER_TITLE),
 )
 
+/** 第四个标签：终端（1.5.8）。设置里没开终端就没有这一个（用户定的：默认关）。 */
+private val TERMINAL_TAB = TabEntry(AppModel.ProjectTab.Terminal, DoodleIcon.TabTerminal, com.tangzhuo.zcode.ui.Texts.TAB_TERMINAL)
+
 /**
  * 项目列表页（用户 2026-12-05 定）。屏幕只有 720×720，放不下侧栏，所以任务从这里进。
  *
@@ -130,6 +133,7 @@ fun ProjectsPage(model: AppModel) {
                     AppModel.ProjectTab.Conversation ->
                         if (showingTask) ConversationPane(model) else TaskListPanel(model, project, projectId, tasks)
                     AppModel.ProjectTab.Preview, AppModel.ProjectTab.Files -> PanelTab(model, tab, panel)
+                    AppModel.ProjectTab.Terminal -> com.tangzhuo.zcode.ui.panel.TerminalPane(model)
                 }
             }
         }
@@ -142,7 +146,9 @@ private fun ProjectTabs(model: AppModel, selected: AppModel.ProjectTab, modifier
     val doodle = DoodleTheme.colors
     val material = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TABS.forEach { entry ->
+        val terminalOn by model.terminalEnabled.collectAsStateWithLifecycle()
+        val tabs = if (terminalOn) TABS + TERMINAL_TAB else TABS
+        tabs.forEach { entry ->
             val active = entry.tab == selected
             val shape = rememberSketchShape(10.dp, seed = 30 + entry.tab.ordinal, wobble = 0.6.dp)
             Row(

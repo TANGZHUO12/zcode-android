@@ -20,7 +20,7 @@ src="$root/tools/native"
 if [ "${1:-}" = "--check" ]; then
   for name in zcguard zcrun zccc zcar; do
     wanted=$(cat "$src/$name.fp" 2>/dev/null || echo missing)
-    got=$(strings -a "$out/lib$name.so" | grep -m1 '^zc-native-fp: ' | cut -d' ' -f2)
+    got=$(strings -a "$out/lib$name.so" | grep -m1 -o 'zc-native-fp: [0-9a-f]*' | cut -d' ' -f2 || true)
     [ -n "$got" ] && [ "$got" = "$wanted" ] || { echo "lib$name.so 和源码对不上（指纹 $got，应为 $wanted）：跑一次 tools/build-native.sh" >&2; exit 1; }
   done
   echo "ok：四个原生程序都和源码对得上"
