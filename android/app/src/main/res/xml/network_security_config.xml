@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 明文 HTTP 只放行回环地址：WebView 要加载引擎在 127.0.0.1 上的 ZCode 网页界面。
-     智能体自己发起的网络请求走 Node，不受本配置约束。 -->
+<!-- 明文 HTTP 的放行范围：
+     1. 回环地址：WebView 要加载引擎在 127.0.0.1 上的页面/终端；
+     2. 局域网：NAS 辅助连的是家里 NAS 上的工具站，它只有 HTTP（http://192.168.x.x:8787），
+        而安卓的网络安全配置没法按「私有网段」匹配，只能整体放行明文。
+     客户端那边（data/NasClient.kt）自己限定只能填私有地址、localhost 或 .local 的名字，
+     不会拿这个放行去连公网上的任意 HTTP 站点。智能体自己的网络请求走 Node，不受本配置约束。 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

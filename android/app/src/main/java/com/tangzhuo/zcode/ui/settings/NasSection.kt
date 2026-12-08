@@ -81,6 +81,8 @@ fun NasSection(model: AppModel) {
     var confirmCleanup by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var lastDownload by remember { mutableStateOf(prefs.lastDownloadAt) }
+    var addressHint by remember { mutableStateOf<String?>(null) }
+    var codeHint by remember { mutableStateOf<String?>(null) }
 
     fun fail(error: Throwable) {
         message = when (error) {
@@ -133,7 +135,8 @@ fun NasSection(model: AppModel) {
 
     fun pairByAddress() {
         val input = address.trim()
-        if (input.isEmpty()) { message = Texts.NAS_ADDRESS_EMPTY; return }
+        if (input.isEmpty()) { addressHint = Texts.NAS_ADDRESS_EMPTY; return }
+        addressHint = null
         scope.launch {
             busy = Texts.NAS_PAIRING
             message = null
@@ -158,7 +161,8 @@ fun NasSection(model: AppModel) {
 
     fun pairByCode() {
         val text = pairCode.trim()
-        if (text.isEmpty()) { message = Texts.NAS_CODE_EMPTY; return }
+        if (text.isEmpty()) { codeHint = Texts.NAS_CODE_EMPTY; return }
+        codeHint = null
         scope.launch {
             busy = Texts.NAS_PAIRING
             message = null
@@ -253,7 +257,7 @@ fun NasSection(model: AppModel) {
                 SettingsRow(Texts.NAS_ADDRESS, description = Texts.NAS_ADDRESS_DESC, wide = true) {
                     ZTextField(
                         value = address,
-                        onValueChange = { address = it },
+                        onValueChange = { address = it; addressHint = null },
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = Texts.NAS_ADDRESS_PLACEHOLDER,
                         singleLine = true,
@@ -268,8 +272,9 @@ fun NasSection(model: AppModel) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ZButton(if (busy != null) Texts.NAS_PAIRING else Texts.NAS_CONNECT, enabled = busy == null, onClick = { pairByAddress() })
+                    (addressHint ?: busy)?.let { Text(it, style = ZCodeType.uiSm, color = ZCodeTheme.colors.warning, maxLines = 2) }
                 }
             }
             Text(Texts.NAS_CODE_HINT, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
@@ -277,15 +282,16 @@ fun NasSection(model: AppModel) {
                 SettingsRow(Texts.NAS_CODE, description = Texts.NAS_CODE_DESC, wide = true) {
                     ZTextField(
                         value = pairCode,
-                        onValueChange = { pairCode = it },
+                        onValueChange = { pairCode = it; codeHint = null },
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = "zcode-nas://pair?…",
                         singleLine = true,
                         mono = true,
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ZButton(Texts.NAS_CONNECT, enabled = busy == null && pairCode.isNotBlank(), onClick = { pairByCode() })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ZButton(Texts.NAS_CONNECT, enabled = busy == null, onClick = { pairByCode() })
+                    (codeHint ?: busy)?.let { Text(it, style = ZCodeType.uiSm, color = ZCodeTheme.colors.warning, maxLines = 2) }
                 }
             }
         } else {

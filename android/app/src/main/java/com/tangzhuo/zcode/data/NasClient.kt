@@ -29,15 +29,38 @@ object NasClient {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** 用户填的地址 → 工具站的根地址：没写协议就补 http://；没写端口就补 8787。 */
+    /**
+     * 用户填的地址 → 工具站的根地址：没写协议就补 http://；没写端口就补 8787。
+     * 只接受局域网地址（私有 IPv4、localhost、.local），因为网络安全配置为 NAS 放开了明文 HTTP，
+     * 不能让它变成「什么 HTTP 地址都能连」。
+     */
     fun baseOf(input: String): String {
         var text = input.trim().trimEnd('/')
         if (text.isEmpty()) return ""
         if (!text.contains("://")) text = "http://$text"
         val scheme = text.substringBefore("://")
         val rest = text.substringAfter("://")
-        val host = rest.substringBefore('/')
-        return if (host.contains(':')) "$scheme://$host" else "$scheme://$host:8787"
+        val host = rest.substringBefore('/').substringBefore(':')
+        if (scheme != "http" && scheme != "https") throw NasError("地址要以 http:// 或 https:// 开头")
+        if (!isLanHost(host)) throw NasError("只能连家里局域网的 NAS 地址（比如 192.168.1.5），不支持公网地址")
+        return if (rest.substringBefore('/').contains(':')) "$scheme://${rest.substringBefore('/')}" else "$scheme://${rest.substringBefore('/')}:8787"
+    }
+
+    /** 局域网地址：localhost、.local 的名字，或者私有/链路本地 IPv4。 */
+    internal fun isLanHost(host: String): Boolean {
+        val name = host.lowercase()
+        if (name == "localhost" || name.endsWith(".local")) return true
+        val parts = name.split('.')
+        if (parts.size != 4) return false
+        val numbers = parts.map { it.toIntOrNull()?.takeIf { value -> value in 0..255 } ?: return false }
+        return when {
+            numbers[0] == 10 -> true
+            numbers[0] == 127 -> true
+            numbers[0] == 192 && numbers[1] == 168 -> true
+            numbers[0] == 172 && numbers[1] in 16..31 -> true
+            numbers[0] == 169 && numbers[1] == 254 -> true
+            else -> false
+        }
     }
 
     /** 一句话的错误（给设置页显示）。 */
