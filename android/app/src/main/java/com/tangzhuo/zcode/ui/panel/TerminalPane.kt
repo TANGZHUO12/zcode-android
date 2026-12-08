@@ -113,6 +113,12 @@ class TerminalHost {
     private inner class Bridge {
         @android.webkit.JavascriptInterface
         fun config(): String = configJson
+
+        /** 页面把状态和错误报给日志，出问题时用 adb logcat 就能看到卡在哪一步（不带钥匙）。 */
+        @android.webkit.JavascriptInterface
+        fun log(message: String) {
+            android.util.Log.i("TerminalPage", message.take(300))
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -124,6 +130,9 @@ class TerminalHost {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.setSupportMultipleWindows(false)
+            // 和内置浏览器一样：WebView 只在自己 bounds 里画，不然它的上层会清出一片白（用户看到顶上一条白条）。
+            setBackgroundColor(0xFF171717.toInt())
+            addOnLayoutChangeListener { view, _, _, right, bottom, _, _, _, _ -> view.clipBounds = android.graphics.Rect(0, 0, right, bottom) }
             // 终端页是我们自己的：不许跳到别处（真跳了也只会停在这个假来源里）。
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.url.host != HOST

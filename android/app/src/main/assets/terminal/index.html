@@ -8,6 +8,12 @@
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #171717; overflow: hidden; }
   #screen { position: absolute; inset: 0; }
+  #status {
+    position: absolute; left: 0; right: 0; top: 0; z-index: 12; height: 22px;
+    padding: 0 10px; font: 11px/22px system-ui, sans-serif; color: #a3a3a3; background: #171717;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #screen { top: 22px !important; }
   #banner {
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; display: none;
     padding: 8px 12px; font: 13px/1.5 system-ui, sans-serif; color: #171717; background: #eab308;
@@ -24,6 +30,7 @@
 </style>
 </head>
 <body>
+<div id="status">正在准备终端…</div>
 <div id="screen"></div>
 <div id="banner"></div>
 <div id="overlay"><div><div id="overlayText"></div><button id="restart" type="button">重新开始</button></div></div>
@@ -42,6 +49,16 @@
   var overlayText = document.getElementById('overlayText')
   var restart = document.getElementById('restart')
   var bannerTimer = null
+  var statusEl = document.getElementById('status')
+  function status(text) {
+    statusEl.textContent = text
+    try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log(text) } catch (e) { /* 没有桥 */ }
+  }
+  window.onerror = function (message, source, line) {
+    showOverlay('终端页面出错了：' + message + '（' + (source || '') + ':' + line + '）')
+    status('页面错误：' + message)
+    return false
+  }
 
   function showBanner(text, tone) {
     banner.textContent = text
@@ -56,6 +73,7 @@
   }
   function hideOverlay() { overlay.style.display = 'none' }
 
+  status(config.port ? '正在连接终端服务（端口 ' + config.port + '）…' : '没有拿到终端服务地址')
   var theme = config.theme || {}
   var term = new Terminal({
     fontFamily: config.fontFamily && config.fontFamily.length ? config.fontFamily : 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -79,18 +97,36 @@
   function send(message) {
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
   }
+  var lastSize = ''
   function dimensions() {
     try { fit.fit() } catch (e) { /* 还没布局好 */ }
-    return { cols: term.cols || 80, rows: term.rows || 24 }
+    var size = { cols: term.cols || 0, rows: term.rows || 0 }
+    var text = size.cols + '×' + size.rows
+    if (size.cols > 0 && size.rows > 0 && text !== lastSize) {
+      lastSize = text
+      status((sessionId ? '终端窗口 ' : '准备中 ') + text)
+      if (sessionId) send({ t: 'resize', id: sessionId, cols: size.cols, rows: size.rows })
+    }
+    return size
   }
+  var openAttempts = 0
   function connect() {
     if (connecting || !config.port) return
+    var size = dimensions()
+    // 页面刚加载时容器可能还没量出高度（只算出 1 行）——这时候开终端，整个会话就只有一个可见行。
+    // 等到至少 8 行、20 列再开；最多等 3 秒，实在不行就按当时的尺寸开。
+    if ((size.rows < 8 || size.cols < 20) && openAttempts < 30) {
+      openAttempts++
+      status('等待窗口布局（' + size.cols + '×' + size.rows + '）…')
+      setTimeout(connect, 100)
+      return
+    }
     connecting = true
     hideOverlay()
-    var size = dimensions()
     socket = new WebSocket('ws://127.0.0.1:' + config.port + '/terminal?token=' + encodeURIComponent(config.token || ''))
     socket.onopen = function () {
       retry = 0
+      status('已连上终端服务，正在开终端…')
       // 目录和大小在 open 里给；resize 之后单独发。
       send({ t: 'open', cwd: config.cwd || '', cols: size.cols, rows: size.rows })
     }
@@ -100,15 +136,26 @@
       if (message.t === 'opened') {
         sessionId = message.id
         connecting = false
+        var now = dimensions()
+      if (now.cols && now.rows) send({ t: 'resize', id: message.id, cols: now.cols, rows: now.rows })
+      status('已连上 · ' + (message.shell || 'shell') + ' · ' + (now.cols || term.cols) + '×' + (now.rows || term.rows))
         term.focus()
         return
       }
-      if (message.t === 'data' && message.id === sessionId) { term.write(message.data); return }
+      if (message.t === 'data' && message.id === sessionId) {
+        if (!window.__zcFirstData) {
+          window.__zcFirstData = true
+          try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log('first output (' + message.data.length + ' chars)') } catch (e) { /* 没有桥 */ }
+        }
+        term.write(message.data)
+        return
+      }
       if (message.t === 'refused') { showBanner(message.reason, 'error'); return }
       if (message.t === 'failed') {
         connecting = false
         showBanner('开不了终端：' + message.reason, 'error')
         showOverlay('开不了终端：' + message.reason)
+        status('开不了终端：' + message.reason)
         return
       }
       if (message.t === 'exit' && message.id === sessionId) {
@@ -117,7 +164,8 @@
         showOverlay('进程已退出' + (message.code != null ? '（退出码 ' + message.code + '）' : '') + '。')
       }
     }
-    socket.onclose = function () {
+    socket.onclose = function (event) {
+      status('连接断了（代码 ' + event.code + (event.reason ? '：' + event.reason : '') + '）')
       // 引擎重启、App 切后台被系统掐掉：等一会儿再连（新连接是新的终端，旧的那一页留在上面当记录）。
       connecting = false
       sessionId = null
@@ -127,19 +175,34 @@
       showBanner('连接断了，' + Math.round(wait / 1000) + ' 秒后重试…', 'warn')
       setTimeout(connect, wait)
     }
-    socket.onerror = function () { /* onclose 会接着来 */ }
+    socket.onerror = function () {
+      // 浏览器不告诉我们具体原因；常驻状态行 + onclose 的代码至少能看出卡在哪一步。
+      status('WebSocket 连不上（' + (config.port ? '127.0.0.1:' + config.port : '没有地址') + '）')
+    }
   }
 
+  var typed = ''
   term.onData(function (data) {
+    for (var i = 0; i < data.length; i++) {
+      var code = data.charCodeAt(i)
+      if (code === 13 || code === 10) {
+        try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log('enter, line ' + typed.length + ' chars: ' + typed.slice(0, 60)) } catch (e) { /* 没有桥 */ }
+        status('已按下回车（本行 ' + typed.length + ' 字），等输出…')
+        typed = ''
+      } else if (code >= 32 && typed.length < 500) {
+        typed += data[i]
+      }
+    }
     if (sessionId) send({ t: 'input', id: sessionId, data: data })
+    else status('还没有开好终端（没有会话），这一下没有发送')
   })
 
   var resizeTimer = null
   function scheduleResize() {
     if (resizeTimer) clearTimeout(resizeTimer)
     resizeTimer = setTimeout(function () {
-      var size = dimensions()
-      if (sessionId) send({ t: 'resize', id: sessionId, cols: size.cols, rows: size.rows })
+      lastSize = '' // 强制重新报一次
+      dimensions()
     }, 250)
   }
   window.addEventListener('resize', scheduleResize)

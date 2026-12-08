@@ -278,7 +278,13 @@ export function startTerminalGateway({
           } catch {
             /* 进程已经换了：用记着的 */
           }
-          return baseJudge(line, blind, current);
+          try {
+            return baseJudge(line, blind, current);
+          } catch (error) {
+            // 检查本身出错不能把这一条消息的处理打断（更不能不吭声）：记下来，并把原因交给页面。
+            log(`terminal gateway: the line check failed (${error && error.message})`);
+            return `[护栏] 检查这一行的时候出了错，没有执行：${error && error.message ? error.message : error}`;
+          }
         },
         // 先排着：这一块里的字要先进终端（屏幕上和用户敲的一致），再提示、再清行。
         onRefuse: reason => session.pendingRefusals.push(reason),
@@ -376,7 +382,9 @@ export function startTerminalGateway({
       const session = sessions.get(String(message.id));
       if (!session) return;
       if (message.t === "input") {
-        const forward = session.gate.feed(String(message.data ?? ""));
+        const raw = String(message.data ?? "");
+        if (raw.includes("\r") || raw.includes("\n")) log(`terminal gateway: enter (${raw.length} chars)`);
+        const forward = session.gate.feed(raw);
         try {
           if (forward) session.pty.write(forward);
           // 被拦下的行：这时候用户敲的字已经在屏幕上了，另起一行说原因，再送一个 Ctrl-U 把那一行清掉。

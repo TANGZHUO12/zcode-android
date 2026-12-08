@@ -91,9 +91,11 @@ class ConversationSession(
      * 然后 launch 才返回 Job 把 null 覆盖成「一个已完成的 Job」——闸门从此永远关着，之后每一帧都被丢掉，
      * 界面停在第一份、一直转圈（2026-12-07 用户实测「半分钟一点没动弹」）。
      */
+    @Volatile
     private var publishing = false
 
     /** 这一轮重建期间又有新帧进来了：这一轮结束之后还要再来一轮，不然窗口里最后那几帧会丢。 */
+    @Volatile
     private var republish = false
 
     /** 订阅的状态：订阅失败时界面显示「连接已断开」和重新连接的按钮。 */
