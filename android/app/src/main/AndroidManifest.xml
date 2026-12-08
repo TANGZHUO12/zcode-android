@@ -83,5 +83,17 @@
         <receiver
             android:name=".build.InstallResultReceiver"
             android:exported="false" />
+
+        <!-- 分享文件（1.5.9，ui/panel/FileActions.kt）：工作区在 App 的私有目录里，别的 App 看不到，
+             分享时靠它临时授权一个地址。能授权的范围写在 res/xml/file_paths.xml 里。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

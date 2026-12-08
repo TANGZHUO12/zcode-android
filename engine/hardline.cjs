@@ -55,8 +55,8 @@ const CONSTANT_SYSTEM_DIRS = [
   '/data/misc', '/data/app', '/efs', '/firmware',
 ]
 
-/** 涂鸦zcode：App 目录里「碰一下都不行」的地方，和 file-guard.cjs 的受保护目录是同一份名单。 */
-const APP_NO_TOUCH = ['files/engine', 'files/bin', 'files/build-tools', 'files/signing', 'files/run', 'files/logs', 'files/chaquopy', 'files/chaquopy-ext', 'shared_prefs', 'databases', 'lib']
+/** 涂鸦zcode：App 目录里「碰一下都不行」的地方，和 file-guard.cjs 的受保护目录是同一份名单。files/go 是 Go 的标准库源码（1.5.9）。 */
+const APP_NO_TOUCH = ['files/engine', 'files/bin', 'files/build-tools', 'files/go', 'files/signing', 'files/run', 'files/logs', 'files/chaquopy', 'files/chaquopy-ext', 'shared_prefs', 'databases', 'lib']
 
 const SHELLS = new Set(['sh', 'bash', 'mksh', 'zsh', 'dash', 'ash', 'ksh', 'busybox-sh', 'su'])
 const PREFIX_COMMANDS = new Set(['sudo', 'command', 'exec', 'nohup', 'time', 'nice', 'ionice', 'stdbuf', 'chroot', 'doas', 'setsid', 'unbuffer', 'builtin', 'then', 'do', 'else', 'elif', '!'])

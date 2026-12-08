@@ -159,7 +159,7 @@ async function main() {
   }
 
   // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。
-  // 现在有八份（名单见 builtin-skills.mjs）。
+  // 现在有九份（名单见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");
@@ -204,8 +204,24 @@ async function main() {
   } catch (error) {
     log("npm tools preparation failed:", error && error.stack ? error.stack : error);
   }
+  // 「当前项目的缓存放哪」（project-tools.mjs 的 zc_project_cache，1.5.9）：go、cargo 这些按项目分缓存的函数都靠它。
+  // 要在服务端启动之前做——模型的命令快照里就得有这个函数。它不属于哪个工具，所以没带 Go 的包也照装。
+  try {
+    const { prepareProjectTools } = await import("./project-tools.mjs");
+    prepareProjectTools({ home, log });
+  } catch (error) {
+    log("project tools preparation failed:", error && error.stack ? error.stack : error);
+  }
+  // Go（1.5.9）：模型命令里的 go / go-run / go-test 函数（见 go-tools.mjs）。同样要在服务端启动之前做。
+  // 安装包里没带 Go 时（环境里没有 GOROOT）什么都不写。
+  try {
+    const { prepareGoTools } = await import("./go-tools.mjs");
+    prepareGoTools({ home, log });
+  } catch (error) {
+    log("go tools preparation failed:", error && error.stack ? error.stack : error);
+  }
 
-  // 文档读取（docx/xlsx/pptx/pdf/rtf/odt/epub，以及 GBK 文本）：登记成一个 MCP 服务，只暴露一个工具。
+  // 文档（docx/xlsx/pptx/pdf/rtf/odt/epub，以及 GBK 文本）：登记成一个 MCP 服务——读取（read_document）和写完之后的自检。
   // 要在服务端启动之前登记，智能体起来时才看得到。
   try {
     const { registerDocumentsServer } = await import("./documents/register.mjs");

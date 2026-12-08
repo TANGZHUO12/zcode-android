@@ -22,6 +22,11 @@ object BrowserTools {
     const val PDF = "browser_pdf"
     /** 竖屏版加的：给模型的截图（实现在 BrowserCapture，面板没显示时走 OffscreenPageRenderer）。面板上的截图、录屏按钮还是只给用户用。 */
     const val SCREENSHOT = "browser_screenshot"
+    /**
+     * 1.5.9 加的：把一份文档（PDF、Word、Excel、PPT）的第一页画成图给模型看。
+     * 它借浏览器的这条桥（界面进程才有 WebView），但不碰网页也不碰标签页：用查看文档的那套网页库离屏渲染（见 DocumentViewer）。
+     */
+    const val DOCUMENT_SCREENSHOT = "document_screenshot"
 
     /** 桥上的错误码（和上游的九个对齐，这里只会用到这几个）。 */
     const val RENDERER_UNREACHABLE = "renderer_unreachable"

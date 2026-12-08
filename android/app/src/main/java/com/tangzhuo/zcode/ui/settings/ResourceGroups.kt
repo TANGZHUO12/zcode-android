@@ -36,6 +36,21 @@ fun groupSkills(skills: List<JsonObject>, query: String): ResourceGroups {
     return ResourceGroups(local, plugin)
 }
 
+/**
+ * 这个技能是不是安装包自带的内置技能（[builtinNames] 是内置技能的目录名，见 `EngineInstaller.builtinSkillNames`）。
+ * 看它装在用户技能目录的哪个文件夹里：引擎每次启动都按安装包里的那份还原这些技能，所以设置里它们只能开关、不能删除。
+ * 插件自带的、工作区里的都不算（名字碰巧一样也不算）。
+ */
+fun isBuiltinSkill(skill: JsonObject, builtinNames: Set<String>): Boolean {
+    if (builtinNames.isEmpty() || skill.str("scope") != "user") return false
+    // 软链导入的技能，sourcePath 才指向 `~/.zcode/skills/<名字>` 下的那一个（上游删技能也是用它）。
+    val file = skill.str("sourcePath")?.takeIf { it.isNotBlank() } ?: skill.str("path")?.takeIf { it.isNotBlank() } ?: return false
+    // 必须直接放在 `…/.zcode/skills/<文件夹>/` 下面；文件夹里再套一层的、放在别处的都不算。
+    val segments = file.replace('\\', '/').split('/')
+    if (segments.size < 4 || segments[segments.size - 3] != "skills" || segments[segments.size - 4] != ".zcode") return false
+    return segments[segments.size - 2] in builtinNames
+}
+
 /** 用户自己写的命令（来源是 ZCode、不是插件带的）。 */
 fun isUserCommand(command: JsonObject): Boolean = command.str("source") == "user"
 

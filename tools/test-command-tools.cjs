@@ -3,6 +3,7 @@
 // 16KB 页的手机上能不能装（加载段对齐）、安装时会不会建链接。
 //   1.5.4 加的：patch、make、tree、zip、xz、jq
 //   1.5.8 加的：bash（换成 Termux 的动态版）、tcc（C 编译器）、cc / gcc 垫片、ar / ranlib、启动器 zc-run
+//   1.5.9 加的：Go 工具链（tools/fetch-go-toolchain.py）——PATH 上的 go、gofmt，和摆在 GOROOT 里的 compile / link / asm / vet
 // 另外查三件只对这些工具成立的事：make 的默认 shell 已经改成系统的（写死的 Termux 路径在这台手机上不存在）、
 // bash 是动态链接的（静态版它自己做的重定向护栏接不到）、护栏和启动器把门口的包装导出了（编出来的程序要绑到它们上）。
 //
@@ -27,7 +28,7 @@ function elfInfo(data) {
   assert.equal(data.readUInt8(4), 2, '不是 64 位 ELF')
   const phoff = Number(data.readBigUInt64LE(0x20))
   const phentsize = data.readUInt16LE(0x36)
-  const phnum = data.readUInt16LE(0x3A)
+  const phnum = data.readUInt16LE(0x38) // e_phnum（0x3A 是 e_shentsize，值恰好是 64；2026-12-08 之前读的是那里，等于每次都多读几十个不存在的程序头）
   const aligns = []
   for (let i = 0; i < phnum; i++) {
     const off = phoff + i * phentsize
@@ -65,10 +66,14 @@ try {
     patch: 'libpatch.so', make: 'libmake.so', tree: 'libtreebin.so', zip: 'libzipbin.so', xz: 'libxzbin.so', jq: 'libjqbin.so',
     bash: 'libbash.so', tcc: 'libtccbin.so',
     cc: 'libzccc.so', gcc: 'libzccc.so', ar: 'libzcar.so', ranlib: 'libzcar.so', 'zc-run': 'libzcrun.so',
+    // Go 的两个入口（1.5.9）。它们是为安卓编并链接了系统库的 PIE，只依赖系统自带的库，不需要 RUNPATH。
+    go: 'libzcgo.so', gofmt: 'libzcgofmt.so',
   }
+  // Go 的另外四个工具不放在 PATH 上（Go 有个工具就叫 link，会遮住系统的 link），由 GoToolchain.kt 用符号链接摆进 GOROOT。
+  const goTools = { compile: 'libzcgo_compile.so', link: 'libzcgo_link.so', asm: 'libzcgo_asm.so', vet: 'libzcgo_vet.so' }
   const libraries = ['libjq.so', 'libonig.so', 'libbz2.so', 'liblzma.so', 'libandroid-support.so', 'libreadline.so', 'libncursesw.so', 'libiconv.so', 'libtcc.so', 'libzcguard.so']
   // 我们自己编的这几个只依赖系统自带的库，不需要 RUNPATH（有也只认 $ORIGIN）。
-  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so'])
+  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so', 'libzcgo.so', 'libzcgofmt.so', ...Object.values(goTools)])
   let passed = 0
   for (const [name, file] of [...Object.entries(programs), ...libraries.map((l) => [l, l])]) {
     const full = path.join(jni, file)
@@ -83,6 +88,27 @@ try {
     }
     passed++
   }
+  // Go 的四个工具：在包里、对齐 16KB、是带系统加载器的可执行文件；GoToolchain.kt 里有对应的符号链接。
+  const goInstaller = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'GoToolchain.kt'), 'utf8')
+  for (const [tool, file] of Object.entries(goTools)) {
+    const full = path.join(jni, file)
+    assert.ok(fs.existsSync(full), `${file} 不在 jniLibs 里（先跑 tools/fetch-go-toolchain.py）`)
+    const data = fs.readFileSync(full)
+    const { aligns, runpaths } = elfInfo(data)
+    assert.ok(aligns.length > 0 && Math.min(...aligns) >= 0x4000, `${file} 的加载段对齐不到 16KB（16KB 页的手机上装不上）`)
+    assert.ok(runpaths.every((value) => value === '$ORIGIN'), `${file} 的 RUNPATH 是 ${JSON.stringify(runpaths)}，裸链接起不来`)
+    assert.ok(elfShape(data).types.includes(3), `${file} 没有解释器：不是带系统加载器的可执行文件，在安卓上执行不了`)
+    assert.match(goInstaller, new RegExp(`"pkg/tool/android_arm64/${tool}"\\s+to\\s+"${file}"`), `GoToolchain.kt 里没有 ${tool} → ${file} 的链接`)
+    passed++
+  }
+  for (const [name, file] of Object.entries({ go: 'bin/go', gofmt: 'bin/gofmt' })) {
+    assert.match(goInstaller, new RegExp(`"${file}"\\s+to\\s+"${programs[name]}"`), `GoToolchain.kt 里没有 ${file} → ${programs[name]} 的链接`)
+    passed++
+  }
+  // go 必须是为安卓编的：给 Linux 编的那一种会调 faccessat2，在手机上一编译就被系统杀掉（见 fetch-go-toolchain.py 的头部）。
+  assert.ok(!fs.readFileSync(path.join(jni, 'libzcgo.so')).includes(Buffer.from('faccessat2')), 'libzcgo.so 里有 faccessat2：它不是为安卓编的，go build 会被系统杀掉')
+  passed++
+
   // 安装时建链接：名字必须和 programs 对上。
   for (const [name, file] of Object.entries(programs)) {
     assert.match(installer, new RegExp(`"${name}"\\s+to\\s+"${file}"`), `EngineInstaller.kt 里没有 ${name} → ${file} 的链接`)
@@ -98,7 +124,7 @@ try {
   function elfShape(data) {
     const phoff = Number(data.readBigUInt64LE(0x20))
     const phentsize = data.readUInt16LE(0x36)
-    const phnum = data.readUInt16LE(0x3A)
+    const phnum = data.readUInt16LE(0x38) // e_phnum（0x3A 是 e_shentsize，值恰好是 64；2026-12-08 之前读的是那里，等于每次都多读几十个不存在的程序头）
     const types = []
     let interpreter = null
     for (let i = 0; i < phnum; i++) {
@@ -143,7 +169,7 @@ try {
     assert.ok(shape.types.includes(3) === (file === 'libzcrun.so'), `${file} ${file === 'libzcrun.so' ? '应该是可执行文件' : '应该是预加载的库'}`)
     passed++
   }
-  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装）`)
+  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具和 ${Object.keys(goTools).length} 个 Go 工具打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装）`)
 } catch (error) {
   console.error(error.message)
   process.exit(1)

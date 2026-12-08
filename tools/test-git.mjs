@@ -358,13 +358,22 @@ try {
     const home = join(root, "register-home");
     const config = join(home, ".zcode", "cli", "config.json");
     mkdirSync(dirname(config), { recursive: true });
-    writeFileSync(config, JSON.stringify({ allowedTools: ["mcp__zcode_git__git_push", "Read"], keep: true }));
+    // 顶层那份是旧版本留下的（上游不读）；permission 里是真正生效的清单，带着别的项和用户自己加的名字。
+    writeFileSync(config, JSON.stringify({
+      allowedTools: ["mcp__zcode_git__git_push", "Read"],
+      permission: { mode: "build", allowedTools: ["mcp__zcode_git__git_push", "Read", "Bash(git:*)"] },
+      keep: true,
+    }));
     const server = registerGitServer({ home, nodeBin: "/node/bin/node", engineDir, log: () => {} });
     const saved = JSON.parse(readFileSync(config, "utf8"));
     assert.equal(saved.keep, true, "配置里别的内容要留着");
     assert.equal(server.enabled, true);
     assert.ok(server.timeoutMs >= 300_000);
-    const names = saved.allowedTools.filter((item) => item.startsWith("mcp__zcode_git__"));
+    assert.equal(saved.permission.mode, "build", "permission 里别的项要留着");
+    assert.ok(saved.permission.allowedTools.includes("Read") && saved.permission.allowedTools.includes("Bash(git:*)"), "用户自己的免确认项要留着");
+    assert.equal(saved.allowedTools, undefined, "顶层那份旧清单要删掉");
+    const names = saved.permission.allowedTools.filter((item) => item.startsWith("mcp__zcode_git__"));
+    assert.equal(saved.permission.allowedTools.includes("mcp__zcode_git__git_push"), false, "推送不能免确认");
     assert.equal(names.length, 8);
     assert.equal(names.includes("mcp__zcode_git__git_push"), false, "推送不能免确认");
     assert.deepEqual([...AUTO_APPROVED].sort(), TOOLS.map((tool) => tool.name).filter((name) => name !== "git_push").sort());

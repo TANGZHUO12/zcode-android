@@ -1,6 +1,6 @@
 ---
 name: nas
-description: description: 用 NAS（家里那台常年开机的机器）帮这台手机干活。NAS 上有一台完整的 Linux，缺什么工具现场装，很多活它比手机强得多：pandas/numpy 这类数据处理、JDK/Kotlin/Gradle 编译、ffmpeg 音视频、大型编译和要跑很久的任务。NAS 明显更强的活，直接在 NAS 上做；两边差不多的仍在手机上做。做法是把要处理的文件传上去、在 NAS 上跑、再把成果传回手机的工作区。
+description: description: 用 NAS（家里那台常年开机的机器）帮这台手机干活。NAS 上有一台完整的 Linux，缺什么工具现场装，很多活它比手机强得多：大批量数据处理、JDK/Kotlin/Gradle 编译、ffmpeg 音视频、大型编译和要跑很久的任务。NAS 明显更强的活，直接在 NAS 上做；两边差不多的仍在手机上做。做法是把要处理的文件传上去、在 NAS 上跑、再把成果传回手机的工作区。
 ---
 
 # NAS 辅助
@@ -11,7 +11,7 @@ description: description: 用 NAS（家里那台常年开机的机器）帮这�
 
 先比一比两边谁强。**NAS 明显更强，就直接在 NAS 上做**，哪怕手机上也有能凑合的轻量工具：
 
-- 数据处理：NAS 能装 pandas、numpy（手机的 Python 只能装纯 Python 的包）
+- 数据处理：手机上的 Python 已经带着 pandas 和 numpy，几万到几十万行在手机上做更快；真正大批量（几百万行以上）、要装 scipy 之类手机上没有的包时，再上 NAS
 - Java / Kotlin / Gradle 工程：手机上没有 kotlinc，也没有完整的 Android 构建链
 - 音视频处理：ffmpeg
 - 大型编译、要跑很久的批处理

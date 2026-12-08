@@ -1,11 +1,11 @@
 ---
 name: zcode-browser
-description: 用 App 内置的浏览器打开网页、读页面内容、点击、输入和滚动，把网页转成 PDF，把页面画成图给自己看（browser_screenshot）、管理自己的标签页（browser_tabs）；要录一段操作过程时，可以请用户按浏览器里的「录屏」按钮，再读存下来的文件。要看网页、查资料、操作网页上的东西、检查页面长什么样、把网页存下来时用这一组工具。
+description: 用 App 内置的浏览器打开网页、读页面内容、点击、输入和滚动，把网页转成 PDF，把页面画成图给自己看（browser_screenshot）、管理自己的标签页（browser_tabs），把一份文档的第一页画成图看效果（document_screenshot）；要录一段操作过程时，可以请用户按浏览器里的「录屏」按钮，再读存下来的文件。要看网页、查资料、操作网页上的东西、检查页面或文档长什么样、把网页存下来时用这一组工具（12 个）。
 ---
 
 # 内置浏览器
 
-这个 App 的内置浏览器是界面里的一个面板，由下面十一个工具操作：
+这个 App 的内置浏览器是界面里的一个面板，由下面十二个工具操作（`document_screenshot` 只是借这条桥画文档，不碰网页和标签页）：
 
 | 工具 | 做什么 | 参数 |
 |---|---|---|
@@ -20,6 +20,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 | `browser_navigate` | 在当前标签里后退、前进、刷新 | `action`（back / forward / reload） |
 | `browser_wait` | 等页面上出现某个元素或某段文字；到时间没等到回 `ok: false`，不报错 | `selector`、`text`（至少给一个）、`timeoutMs`（默认 10000，最长 60000） |
 | `browser_tabs` | 标签页：列出、新开、关掉、切换自己当前用的 | `action`（list / new / close / activate）、`tabId` |
+| `document_screenshot` | 把一份文档（PDF / Word / Excel / PPT）的**第一页**画成图给模型看，和在「查看」面板里看到的第一屏一样 | `path`（文档的绝对路径，只能是工作区或 Download 里的）、`width`（可选，240–1200，默认 960） |
 
 ## 基本做法
 
@@ -55,6 +56,14 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 - 你的标签没有显示出来时（用户在看自己的页面、面板关着、**App 在后台**）：不会去抢屏幕，而是把当前地址在后台重新加载画一遍，结果里 `mode` 是 `offscreen`——页面里操作过的状态（点了什么、填了什么）不会保留，登录状态是共用的。想指定宽度用 `width`（CSS 像素，默认 393）。
 - 截不到时回 `renderer_unreachable`：告诉用户把 ZCode 切回前台再试，不要反复重试。
 - 存下来的图在 `/storage/emulated/0/Download/涂鸦zcode浏览器/` 里，名字是 `预览-页面标题-年月日-时分秒.png`。
+
+## 看文档：`document_screenshot`
+
+- **写完 Word / Excel / PPT，或者要确认一份 PDF 长什么样**：用 `document_screenshot`，`path` 写文档的绝对路径。它用「文件」标签里「查看」面板同一套库离屏渲染，把第一页画成图，图直接随结果给你，同时存成一张 PNG。
+- 只给**第一页**：Word 第一页、Excel 第一张工作表、PPT 第一张、PDF 第一页。后面的内容用 `read_document` 回读核对，不要反复试后面的页。
+- 只认 PDF、docx、xlsx、pptx；旧的 `.doc` / `.xls` / `.ppt` 画不出来，要让用户先另存为新格式。文件只能在**工作区或 Download** 里（和文件护栏同一套范围）。
+- `width` 可选（240–1200，默认 960），是画布宽度，不影响文件本身。
+- 它不碰网页和标签页：不用先 `browser_open`，也不占你的标签、不依赖面板显示。画不出来时会告诉你原因（文件不存在、格式不支持、路径不对），照它说的改。
 
 ## 录屏——要一段操作过程时请用户按按钮
 

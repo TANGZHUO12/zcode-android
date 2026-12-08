@@ -1,9 +1,18 @@
 ---
 name: documents
-description: 读 docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK 或 GB18030 编码的 txt、csv 等纯文本（md、json、jsonl、ini、srt、vtt 也行）。用户发来这类文件、或 Read 读出来是乱码时用。
+description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub，以及 GBK/GB18030 的 txt、csv 等纯文本（用户发来文件、或 Read 读出来是乱码时用）。写：Word/docx（报告、合同、公文、简历、论文）、Excel/xlsx（表格、预算、数据分析、汇总）、PPT/pptx（演示文稿、汇报、路演、培训课件）；也用来修改和自检这些文件。
 ---
 
-# 读文档
+# 读和写文档
+
+两条路，先分清用户要哪条：
+
+- **读**：用户发来一个文件，或让你看里面写了什么 → 用 `read_document`，见下面第一节。
+- **写**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
+
+写出来的产物一律放**当前工作区**，用相对路径；只有用户明确说「放到我能找到的地方」才放 `Download`。
+
+## 一、读文档
 
 除了纯文本，别的文档都用 `read_document` 读（工具全名 `mcp__zcode_documents__read_document`）。
 `Read` 只认文本、图片、视频和 PDF（PDF 在手机上不一定有渲染器），Office 文件用 Read 会读成乱码。
@@ -14,7 +23,7 @@ description: 读 docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK 或 GB
     read_document(path="…/手册.pdf", pages="1-10")
     read_document(path="…/长文档.txt", range="1-400")
 
-## 支持的格式
+### 支持的格式
 
 | 格式 | 能读到 |
 |---|---|
@@ -27,15 +36,191 @@ description: 读 docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK 或 GB
 
 旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。
 
-## 怎么读大文档
+### 怎么读大文档
 
 - 先看结构：`mode="outline"`（PDF 给页数、xlsx 给表名和行数、pptx 给页数）。
 - 再分页读：`pages`（PDF/pptx）、`sheet` + `range`（xlsx）、`range`（txt/csv/rtf 这些按行的）。
 - 返回的第一行是元信息（共多少页/行、本次读了多少、怎么继续）；结尾若被截断会说明。
 
-## 注意
+### 注意
 
 - 表格优先整表读，不要一列一列反复读。
 - `xlsx` 里公式给的是上一次算出来的值，不会重新计算。
 - `pdf` 的扫描件、纯图片页读不出文字：告诉用户需要 OCR，或让用户截图后按图片看。
 - 不要用 Bash 里的 `unzip` 去拆 docx/xlsx——直接 `read_document`。
+
+## 二、写文档
+
+### 先选路
+
+| 用户要的 | 用什么 | 先读哪份资料 |
+|---|---|---|
+| Word、docx、报告、合同、公文、简历、论文、试卷、文案 | 写 `.cjs` 脚本，`require("docx")` | 本技能目录下 `references/docx-js-core.md` |
+| Excel、xlsx、表格、台账、预算、汇总、数据分析 | `python_run`，用 openpyxl / pandas | 本技能目录下 `references/xlsx-design.md` |
+| PPT、pptx、演示文稿、汇报、路演、培训课件 | 写 `.cjs` 脚本，`require("pptxgenjs")` | 本技能目录下 `references/pptx-pptxgenjs.md` |
+
+三个库都是随 App 带的（`docx`、`pptxgenjs` 由引擎设好 `NODE_PATH`，直接按包名 `require`），**不用安装任何东西**。
+
+### 通用流程（三种格式一样）
+
+1. **定文件**：要几个文件、叫什么名字、放工作区哪里。默认不动用户给的原文件；要改就另存 `原名_updated.xxx`。
+2. **读规范**：先读 `references/common-rules.md`（字体、字号、行距、页边距、占位符、通用禁令），再读对应格式的参考资料；有匹配的场景就读 `scenes/` 里那一份。
+3. **写**：Word / PPT 用 Write 工具写 `.cjs` 脚本；Excel 直接用 `python_run` 写 Python。
+4. **跑**：Word / PPT 用 Bash 执行 `node 脚本.cjs`；Excel 用 `python_run`。看输出和退出码，报错就改脚本重跑，不要手改产物。
+5. **自检**：`mcp__zcode_documents__docx_lint` / `xlsx_lint` / `pptx_lint`，参数 `path`（工作区相对路径或绝对路径）。结果分「必须改」和「建议改」，带数量；**先把「必须改」清零**，再挑「建议改」。
+6. **看第一页**：`mcp__zcode_browser__document_screenshot`，参数 `path`。它只渲染**第一页/第一屏**（Word 第一页、Excel 第一张表、PPT 第一张、PDF 第一页），图直接给你看。
+7. **回读核对**：`read_document` 再读一遍产物，核对标题层级、章节顺序、表格行数、关键数字、占位符有没有漏。lint 查结构，回读查内容，截图查观感，三样都要。
+8. **交付**：一句话说清文件名、几页/几张表/几张幻灯片、哪些是占位符要用户填、有没有需要用户手动做的（比如更新目录页码）。
+
+不要派子智能体做文档质检；这条链路就是 lint + 截图 + 回读，自己做完。
+
+### 三条硬规矩
+
+1. **不装东西**：不能装任何包（也没有 `bun`），也不能联网下字体。库就上面那几个。
+2. **字体只用系统自带的**：宋体、黑体、仿宋、楷体、微软雅黑、等线（代码里写 `SimSun` / `SimHei` / `FangSong` / `KaiTi` / `Microsoft YaHei` / `DengXian`）。不要让模型去找字体文件或字体路径。
+3. **产物放工作区**，不要放 `Download`，除非用户明确要求。
+
+### 这台手机上做不到的事
+
+- **不能把文档转成 PDF 或图片**：没有 Office 渲染器，也没有格式转换工具。用户要 PDF，就请他把文件存到下载文件夹，用手机上的 WPS/Office 打开后自己导出。
+- **Excel 公式不会有人重算**：openpyxl 只写公式文本。能写值就写值；要公式的，说明「打开后由 Excel/WPS 计算」。
+- **只能看第一页/第一屏**：`document_screenshot` 一次只给第一页，翻不了页。后面的内容用 `read_document` 回读核对，或者让用户自己打开看。
+- **没有修订痕迹、批注、动画**：做不了。需要评审意见就写一张「修改对照表」，需要动画就请用户在 PowerPoint 里加。
+
+用户要这些时，**直接说明做不到，并给替代方案**，不要换个说法假装能做。
+
+### 写 Word（docx）
+
+库是随 App 带的 `docx` 9.16.2。脚本用 CommonJS 写，后缀 `.cjs`（项目里没有 `"type": "module"` 时 `.js` 也行）。
+引擎给 Node 设了 `NODE_PATH`，**直接按包名 require**，不要写文件的路径，也不要 `pnpm add`：
+
+```js
+const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell } = require("docx");
+```
+
+其余要用的东西也从 `require("docx")` 里取：`WidthType`、`BorderStyle`、`ShadingType`、`AlignmentType`、`SectionType`、`Header`、`Footer`、`PageNumber`、`NumberFormat`、`TableOfContents`、`PageBreak`、`ImageRun`、`LevelFormat`、`TableLayoutType`、`HeightRule`、`UnderlineType`、`VerticalAlign`、`FootnoteReferenceRun`、`ExternalHyperlink`、`Bookmark`、`InternalHyperlink`、`TabStopType`、`TabStopPosition`。
+
+最小例子：
+
+```js
+const fs = require("node:fs");
+const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } = require("docx");
+
+const doc = new Document({ sections: [{
+  properties: { page: { size: { width: 11906, height: 16838 },
+    margin: { top: 1440, bottom: 1440, left: 1701, right: 1417 } } },
+  children: [
+    new Paragraph({ heading: HeadingLevel.HEADING_1,
+      children: [new TextRun({ text: "第一章 背景", bold: true, size: 32,
+        font: { ascii: "Times New Roman", eastAsia: "SimHei" } })] }),
+    new Paragraph({ alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 480 },
+      spacing: { line: 312 },
+      children: [new TextRun({ text: "正文。", size: 24,
+        font: { ascii: "Times New Roman", eastAsia: "SimSun" } })] }),
+  ],
+}] });
+
+async function main() {
+  fs.writeFileSync("文档.docx", await Packer.toBuffer(doc));
+  console.log("已写出 文档.docx");
+}
+main().catch((error) => { console.error(error); process.exit(1); });
+```
+
+`fs.writeFileSync` 用相对路径就落在当前工作区。要 `await` 的地方（`Packer.toBuffer`）都放进 `async` 函数里，CommonJS 不支持顶层 `await`。
+
+接着读：
+
+- API 细节（段落、表格、图片、分节、页眉页脚、列表）→ `references/docx-js-core.md`
+- 封面、目录、多节页码、脚注、公式、改旧文件 → `references/docx-js-advanced.md`、`references/docx-toc.md`
+- 配色、封面配方、表格样式 → `references/docx-design-system.md`
+- 按场景写的结构和内容要求 → `scenes/docx-scene-report.md`、`docx-scene-official.md`（公文，GB/T 9704）、`docx-scene-contract.md`、`docx-scene-resume.md`、`docx-scene-academic.md`、`docx-scene-exam.md`、`docx-scene-copywriting.md`
+
+Word 这条路上**做不到**：转 PDF、转图片；看第二页以后；修订痕迹和批注；用代码画图表（数据用表格，图留占位）。用户要 PDF 就请他把文件存到下载文件夹，用手机上的 WPS/Office 自己导出。
+
+### 写 Excel（xlsx）
+
+用 `python_run`（全名 `mcp__zcode_python__python_run`）跑 Python 3.12，有 `openpyxl 3.1.5`、`numpy 1.26.2`、`pandas 2.1.3`。一次最多 300 秒、512MB，不能起子进程。产物写相对路径（落在当前工作区），要用别的目录就传 `cwd`。
+
+```python
+import openpyxl
+wb = openpyxl.Workbook()
+ws = wb.active
+ws["B2"] = "2026 年销售汇总"
+ws["B4"] = "产品"; ws["C4"] = "金额"
+ws["B5"] = "A 产品"; ws["C5"] = 1200
+wb.save("汇总.xlsx")
+print("已写出 汇总.xlsx")
+```
+
+接着读：
+
+- 配色、版式、边框、标题/表头/合计、条件格式、原生图表 → `references/xlsx-design.md`
+- 公式策略、读写、pandas、CSV 转换、大文件、核对 → `references/xlsx-data.md`
+- 按场景 → `scenes/xlsx-scene-create.md`、`xlsx-scene-edit.md`、`xlsx-scene-analyze.md`、`xlsx-scene-finance.md`
+
+Excel 这条路上**做不到**：重算公式（**能写值就写值**，合计、占比、同比都用 Python 算好写数字；确实要公式的，打开后由 Excel/WPS 计算）；生成 VBA 宏；解析 PDF 表格；用 Python 画图再插进去。图表用 openpyxl 原生图表。
+
+### 写 PPT（pptx）
+
+库是随 App 带的 `pptxgenjs` 4.0.1。同样是 CommonJS、`.cjs` 脚本。**`require("pptxgenjs")` 拿到的就是构造函数本身**，不要再取 `.default`：
+
+```js
+const pptxgen = require("pptxgenjs");
+```
+
+最小例子：
+
+```js
+const pptxgen = require("pptxgenjs");
+
+const pres = new pptxgen();
+pres.layout = "LAYOUT_WIDE";                 // 13.33 × 7.5 英寸，必须写
+const s = pres.addSlide();
+s.background = { color: "0B1C2C" };
+s.addText("一季度经营分析", { x: 0.5, y: 2.4, w: 12.3, h: 1.3,
+  fontSize: 52, bold: true, color: "FFFFFF", fontFace: "微软雅黑" });
+s.addNotes("开场先讲结论。");
+
+async function main() {
+  await pres.writeFile({ fileName: "汇报.pptx" });
+  console.log("已写出 汇报.pptx");
+}
+main().catch((error) => { console.error(error); process.exit(1); });
+```
+
+接着读：
+
+- API（文字、列表、形状、图片、表格、图表、备注、坑）→ `references/pptx-pptxgenjs.md`
+- 配色、版面、字体、AI 味避雷 → `references/pptx-design.md`
+- 按场景 → `scenes/pptx-scene-report.md`、`pptx-scene-teaching.md`
+
+PPT 这条路上**做不到**：转 PDF / 转图片；套用用户给的模板（没有能打开旧 PPT 的库，只能读结构后重做）；动画、切换、SmartArt。只能看第一张幻灯片。
+
+### 三种格式共同的禁令
+
+- 不编数据、不编文献、不编法条、不编客户和案例。缺信息用 `【】` 占位，交付时说明。
+- 不把 Markdown 残留写进成品（`#`、`**`、`- `、`| a | b |`）。
+- 不要让 `undefined` / `null` / `NaN` 出现在文字里。
+- 不要整篇项目符号、不要连续空行撑版面、不要满格黑框。
+- 中文弯引号 `“ ” ‘ ’` 在 JS 字符串里必须转义成 `\u201c \u201d \u2018 \u2019`，否则脚本直接语法错误。
+
+### 出错了怎么办
+
+| 现象 | 多半是什么 | 怎么做 |
+|---|---|---|
+| `Cannot find module 'docx'` / `'pptxgenjs'` | 包名写错，或者引擎没装好 | 直接写 `require("docx")` / `require("pptxgenjs")`；先用 `node -e "console.log(require.resolve('docx'))"` 确认能找到 |
+| `require is not defined` | 脚本被当成 ESM（后缀 `.mjs`，或项目 `package.json` 里有 `"type": "module"`） | 脚本改成 `.cjs` |
+| `pptxgen is not a constructor` | 用了 `.default` 或者 ESM 的导入写法 | `const pptxgen = require("pptxgenjs")`，直接 `new pptxgen()` |
+| `SyntaxError: Invalid or unexpected token`，指向中文句子 | 中文弯引号没转义 | 换成 `\u201c \u201d` |
+| 脚本跑完但没生成文件 | 路径写到了别处，或 `await` 漏了 | 用相对路径，检查 `writeFileSync` / `writeFile` 前有没有 `await`，异步都放进 `async` 函数里 |
+| lint 报 zip / 部件 / XML 关系不对 | 文件没写完、被覆盖，或手工改过 XML | 重新跑脚本；改旧 docx/pptx 时别动 `_rels` 和 `[Content_Types].xml` |
+| lint 报「必须改」一堆 | 结构问题 | 逐条改脚本，重新生成，再跑 lint；最多修 2–3 轮，剩下的如实告诉用户 |
+| `document_screenshot` 打不开 | 文件不存在、路径不对、格式不支持 | 先 `ls` 看文件在不在；只有第一页能看，别反复试后面的页 |
+| `ModuleNotFoundError` | Python 里没有这个包 | 只有 openpyxl / pandas / numpy / Pillow / requests / PyYAML 等随 App 带的库 |
+| Python 超时 / 内存超限 | 一次处理太多 | 拆段、分批、只读需要的列；单次最多 300 秒、512MB |
+| `[文件访问范围]` | 越界了 | 如实告诉用户想碰哪个路径、为什么，不要绕 |
+
+## 三、一句话总结
+
+读用 `read_document`；写就「写脚本 → 跑 → lint → 截图看第一页 → 回读 → 交付」，Word / Excel / PPT 都走这一套。规范先看 `references/common-rules.md`，剩下的按格式和场景各取一份。

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,17 +34,24 @@ object NasClient {
      * 用户填的地址 → 工具站的根地址：没写协议就补 http://；没写端口就补 8787。
      * 只接受局域网地址（私有 IPv4、localhost、.local），因为网络安全配置为 NAS 放开了明文 HTTP，
      * 不能让它变成「什么 HTTP 地址都能连」。
+     *
+     * 地址用 OkHttp 的解析器拆开、看它的主机名，和之后发请求时是同一套规则（2026-12-08 修）。原来是按「:」截字符串、
+     * 再拿原文拼回去：`http://192.168.1.5:8787@别的域名` 截出来的是 192.168.1.5，检查通过，而网络库实际连的是
+     * 「@」后面那个域名。
      */
     fun baseOf(input: String): String {
-        var text = input.trim().trimEnd('/')
+        val text = input.trim().trimEnd('/')
         if (text.isEmpty()) return ""
-        if (!text.contains("://")) text = "http://$text"
-        val scheme = text.substringBefore("://")
-        val rest = text.substringAfter("://")
-        val host = rest.substringBefore('/').substringBefore(':')
+        val withScheme = if (text.contains("://")) text else "http://$text"
+        val scheme = withScheme.substringBefore("://").lowercase()
         if (scheme != "http" && scheme != "https") throw NasError("地址要以 http:// 或 https:// 开头")
-        if (!isLanHost(host)) throw NasError("只能连家里局域网的 NAS 地址（比如 192.168.1.5），不支持公网地址")
-        return if (rest.substringBefore('/').contains(':')) "$scheme://${rest.substringBefore('/')}" else "$scheme://${rest.substringBefore('/')}:8787"
+        // 端口是不是用户自己写的：写了就照用，没写补 8787。解析器给的是协议的默认端口，分不出「没写」和「写了默认值」。
+        val authority = withScheme.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+        val explicitPort = authority.substringAfterLast(':', "").toIntOrNull() != null
+        val url = withScheme.toHttpUrlOrNull() ?: throw NasError("这个地址看不懂。写成 192.168.1.5 或 http://192.168.1.5:8787 这样")
+        if (!isLanHost(url.host)) throw NasError("只能连家里局域网的 NAS 地址（比如 192.168.1.5），不支持公网地址")
+        val host = if (':' in url.host) "[${url.host}]" else url.host
+        return "${url.scheme}://$host:${if (explicitPort) url.port else 8787}"
     }
 
     /** 局域网地址：localhost、.local 的名字，或者私有/链路本地 IPv4。 */

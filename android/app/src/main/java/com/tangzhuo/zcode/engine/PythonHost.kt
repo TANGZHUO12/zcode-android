@@ -150,6 +150,7 @@ object PythonHost {
             rule(File(app, "files/run").path, "deny"),
             rule(File(app, "files/logs").path, "deny"),
             rule(File(app, "files/build-tools").path, "deny"),
+            rule(File(app, "files/go").path, "deny"),
             rule(File(app, "files/signing").path, "deny"),
             rule(File(app, "files/home/.zcode/v2").path, "deny"),
             rule(File(app, "shared_prefs").path, "deny"),

@@ -762,7 +762,7 @@ function buildServer() {
     const longRunning = { ...alwaysVisible, timeoutMs: (RUN_MAX_SEC + 30) * 1000 };
 
     const when = strong
-        ? "先比两边谁强：NAS 明显更强的活直接在 NAS 上做，哪怕手机上也有能凑合的轻量工具——数据处理（NAS 能装 pandas、numpy）、Java / Kotlin / Gradle 编译、ffmpeg 音视频、大型编译、要跑很久的任务。两边差不多的（复制、改名、看文件、普通文本处理、小脚本）仍在手机上做，不必来回传文件。"
+        ? "先比两边谁强：NAS 明显更强的活直接在 NAS 上做，哪怕手机上也有能凑合的轻量工具——大批量数据处理（手机上也有 pandas / numpy，数据量不大时手机更快）、Java / Kotlin / Gradle 编译、ffmpeg 音视频、大型编译、要跑很久的任务。两边差不多的（复制、改名、看文件、普通文本处理、小脚本）仍在手机上做，不必来回传文件。"
         : "默认在手机上做。只有两种情况才用 NAS：一是手机上没有这个工具而且装不上（先用 command -v 确认，不要凭印象）；二是手机会明显吃力（要编译大工程、内存不够、要跑很久）。手机上有、只是轻一点的工具（自带的 python、make、zip 这些），先用手机的。";
     const place = "NAS 是一台空的 Linux，只算不存：不是工作区、不是仓库、不是网盘，工程的家永远在手机上。" +
         "每个任务有自己的独立目录（命令默认就在这个目录里执行，也可以用环境变量 $NAS_WORK；不要在命令里直接写 /work 这个总目录）。" +

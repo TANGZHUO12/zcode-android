@@ -77,4 +77,25 @@ class ResourceGroupsTest {
         assertFalse(enabledOrDefault(jsonObj("enabled" to false)))
         assertNull(jsonObj().str("enabled"))
     }
+
+    @Test
+    fun `only skills installed in a builtin folder of the user scope count as builtin`() {
+        val builtin = setOf("documents", "git", "python-run")
+        val home = "/data/user/0/app/files/home/.zcode/skills"
+        // 装在用户的技能目录里、文件夹是内置的那几个：内置（只能开关）。
+        assertTrue(isBuiltinSkill(skill("$home/documents/SKILL.md", "user", "documents"), builtin))
+        assertTrue(isBuiltinSkill(skill("$home/涂鸦zcode使用引导/SKILL.md", "user", "x"), setOf("涂鸦zcode使用引导")))
+        // 用户自己建的：名字不同，不是内置；名字碰巧和内置一样、但不是直接放在技能目录下面的，也不算。
+        assertFalse(isBuiltinSkill(skill("$home/my-review/SKILL.md", "user", "my-review"), builtin))
+        assertFalse(isBuiltinSkill(skill("$home/elsewhere/git/SKILL.md", "user", "git"), builtin))
+        assertFalse(isBuiltinSkill(skill("/sdcard/Download/skills/git/SKILL.md", "user", "git"), builtin))
+        // 工作区里的、插件自带的：名字一样也不算（它们不归引擎还原）。
+        assertFalse(isBuiltinSkill(skill("/proj/.zcode/skills/git/SKILL.md", "workspace", "git"), builtin))
+        assertFalse(isBuiltinSkill(skill("/cache/pdf/0.2.11/skills/git/SKILL.md", "plugin", "git"), builtin))
+        // 软链导入的技能看 sourcePath（它在用户技能目录里的那个文件夹）。
+        val linked = jsonObj("path" to "/sdcard/Download/skills/git/SKILL.md", "sourcePath" to "$home/git/SKILL.md", "scope" to "user", "name" to "git")
+        assertTrue(isBuiltinSkill(linked, builtin))
+        // 安装包里一份内置技能都没带（老版本）：全都当用户自己的。
+        assertFalse(isBuiltinSkill(skill("$home/documents/SKILL.md", "user", "documents"), emptySet()))
+    }
 }

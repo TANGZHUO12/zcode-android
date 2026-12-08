@@ -17,11 +17,24 @@ object EngineInstaller {
     fun version(context: Context): String =
         context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
 
+    /**
+     * 这个安装包自带哪几份内置技能（名字就是引擎目录里 `skills/` 下的目录名）。引擎每次启动都把它们装进用户的技能目录，
+     * 并且按安装包里的那份还原（用户改了、删了都会回来），所以设置里它们只能开关、不能删除。
+     * 界面进程里也可以调：只是读一个目录，不解压也不改东西。
+     */
+    fun builtinSkillNames(context: Context): Set<String> {
+        val skills = File(File(EnginePaths.engineRoot(context), version(context)), "skills")
+        val names = skills.list()?.filter { File(skills, it).resolve("SKILL.md").isFile } ?: return emptySet()
+        return names.toSet()
+    }
+
     fun install(context: Context): File {
         val dir = installAssetZip(context, "engine", EnginePaths.engineRoot(context), "engine")
         linkTools(context)
         // 在手机上编安卓 App 的工具包（ECJ、d8、apksigner 的 jar 等），见 BuildToolsInstaller。
         BuildToolsInstaller.install(context)
+        // Go 工具链的标准库源码和工具链接，见 GoToolchain。安装包里没带 Go 时什么也不做。
+        GoToolchain.install(context)
         return dir
     }
 
@@ -102,6 +115,10 @@ object EngineInstaller {
             "ar" to "libzcar.so",
             "ranlib" to "libzcar.so",
             "zc-run" to "libzcrun.so",
+            // Go（1.5.9，tools/fetch-go-toolchain.py）：PATH 上只放两个入口。compile / link / asm / vet 这些工具不放在这里，
+            // 它们由 GoToolchain 用符号链接摆进 GOROOT 自己的工具目录——Go 有个工具就叫 link，放进来会遮住系统的 link。
+            "go" to "libzcgo.so",
+            "gofmt" to "libzcgofmt.so",
         ).forEach { (name, lib) ->
             val link = File(bin, name)
             val target = File(nativeDir, lib)

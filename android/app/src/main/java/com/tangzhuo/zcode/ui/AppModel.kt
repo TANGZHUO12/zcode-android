@@ -109,22 +109,26 @@ class AppModel(private val application: Application) : ViewModel() {
     enum class Page { NewTask, Projects, Workflows, Plugins, Settings, Account }
 
     /**
-     * 项目列表页的三个标签页（用户 2026-12-05 定）：第一个是任务进行中的主界面（对话，加任务的信息流），
-     * 第二个是原来从旁边弹出来的浏览器和预览，第三个是文件和树图。
-     * 三者不同屏、只能切换；切换只换显示的内容，引擎、会话的订阅、浏览器里打开的页面都不受影响，
+     * 项目列表页的标签页（用户 2026-12-05 定；1.5.8 加了终端）：第一个是任务进行中的主界面（对话，加任务的信息流），
+     * 第二个是原来从旁边弹出来的浏览器和插件界面，第三个是文件、树图和查看（1.5.9 起看文件都在这里）。
+     * 各页不同屏、只能切换；切换只换显示的内容，引擎、会话的订阅、浏览器里打开的页面都不受影响，
      * 关掉其中一个也不停别的。
      */
     enum class ProjectTab { Conversation, Preview, Files, Terminal }
 
     /**
-     * 项目列表页第二、三个标签页里的面板（桌面版是右侧栏上的一排标签）。[tab] 是它在哪个标签页下面。
+     * 项目列表页第二、三个标签页里的面板（桌面版是右侧栏上的一排标签）。[tab] 是它在哪个标签页下面，面板栏按这里的顺序列出。
      * 右侧终端栏和模型调用轨迹不做了（`docs/01` 第 50 条），变更对比也不做了（第 51 条）。
+     *
+     * 「查看」（1.5.9，用户 2026-12-08 定）：看一个文件的面板，文本、图片和文档（PDF、Word、Excel、PPT）都在这里看。
+     * 它原来叫「预览」、排在「预览」标签页里，只认文本和图片；现在挪到「文件」标签页下排在最后——在文件树里点一个文件
+     * 就留在这一页看，文档也能画出来了（assets/viewer 里的一套网页库，见 ViewerPane.kt）。
      */
     enum class Panel(val tab: ProjectTab) {
         Browser(ProjectTab.Preview),
-        Preview(ProjectTab.Preview),
         Files(ProjectTab.Files),
         Treemapping(ProjectTab.Files),
+        Viewer(ProjectTab.Files),
 
         /** 插件自己的界面（带界面的插件，比如 DeckCraft 的演示文稿编辑器）。当前会话里开着的每一面是「预览」标签页里的一个面板。 */
         PluginUi(ProjectTab.Preview),
@@ -363,6 +367,14 @@ class AppModel(private val application: Application) : ViewModel() {
         context = application,
         reveal = { openPanel(Panel.Browser) },
         localAccess = { browserLocalAccess(application) },
+        // 文档截图能读的目录：当前打开的任务/项目的工作区，加下载文件夹（和「查看」面板同一个范围）。
+        // 这里不能借 FilesPane 里那个 activeWorkspace：它是 @Composable（读的是界面状态），在普通 lambda 里调不了。
+        documentRoots = {
+            val current = store.view.value
+            val task = (current as? AppStore.View.Task)?.let { view -> store.tasks.value.firstOrNull { it.str("taskId") == view.sessionId } }
+            val workspace = task?.str("workspacePath") ?: store.newTaskTarget.value.workspacePath
+            com.tangzhuo.zcode.ui.panel.DocumentViewer.roots(application, workspace)
+        },
         installApk = { args -> installApk(args) },
     )
 
@@ -785,11 +797,11 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 在内置浏览器里打开一个地址（预览面板的「用内置浏览器打开」用）。 */
     fun openInBrowser(url: String) = browser.load(url)
 
-    /** 在预览面板里看一个文件（文件面板里点文件、或树图里选中之后用）。 */
+    /** 在「查看」面板里看一个文件（文件面板里点文件、对话里的文件改动摘要和产物卡片都走这里）。 */
     fun openPreview(path: String) {
         _recentPreviews.value = (listOf(path) + _recentPreviews.value).distinct().take(8)
         _previewPath.value = path
-        openPanel(Panel.Preview)
+        openPanel(Panel.Viewer)
     }
 
     /** 「预览」「文件」两个标签页各自上一次看过的面板。 */

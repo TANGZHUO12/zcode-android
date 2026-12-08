@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="/xterm.css">
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #171717; overflow: hidden; }
+  /* 终端容器：贴着状态条下面。这里的高度只是个底——真正的尺寸由脚本按窗口大小写成像素值（见 fitToWindow）：
+     有的系统 WebView 把「相对窗口」的高度算成 0，只靠这几行终端会只剩 1 行。 */
   #screen { position: absolute; inset: 0; }
   #status {
     position: absolute; left: 0; right: 0; top: 0; z-index: 12; height: 22px;
@@ -50,9 +52,12 @@
   var restart = document.getElementById('restart')
   var bannerTimer = null
   var statusEl = document.getElementById('status')
+  function log(text) {
+    try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log(text) } catch (e) { /* 没有桥 */ }
+  }
   function status(text) {
     statusEl.textContent = text
-    try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log(text) } catch (e) { /* 没有桥 */ }
+    log(text)
   }
   window.onerror = function (message, source, line) {
     showOverlay('终端页面出错了：' + message + '（' + (source || '') + ':' + line + '）')
@@ -73,6 +78,37 @@
   }
   function hideOverlay() { overlay.style.display = 'none' }
 
+  var screenEl = document.getElementById('screen')
+  var root = document.documentElement
+  var STATUS_H = 22
+
+  // 只为日志：还没写任何尺寸之前，记下「只靠样式」时网页根元素和终端容器各有多高。正常的 WebView 里网页根元素和窗口一样高；
+  // 这里是 0 就说明这台机器的 WebView 把「相对窗口」的高度算错了（见下面 fitToWindow）。
+  var cssHeight = '?'
+  try { cssHeight = window.getComputedStyle(screenEl).getPropertyValue('height') } catch (e) { /* 还没布局好 */ }
+  log('窗口 ' + window.innerWidth + '×' + window.innerHeight + '；只靠样式时网页根元素高 ' + root.clientHeight + 'px、终端容器高 ' + cssHeight)
+
+  /**
+   * 页面自己管尺寸：窗口多大，就把网页根元素、页面和终端容器写成多大的像素值。
+   * 高度不能交给样式去算（上下贴边、100%、vh 都不行）：有些安卓手机的系统 WebView 会把「相对窗口」的高度解析成 0，
+   * 而窗口自己的 innerHeight 是对的——那样终端容器就是 0 高，整个终端只剩 1 行，敲什么都被提示符刷掉
+   * （小米 2026-12-08 实测：窗口 658px、终端 51×1）。插件界面的外壳页（PluginSandbox）就是为同一个毛病这么做的。
+   * 窗口一变（软键盘弹出、转屏）会重新写一遍。
+   */
+  function fitToWindow() {
+    var width = window.innerWidth
+    var height = window.innerHeight
+    if (!(width > 0) || !(height > 0)) return false
+    root.style.width = width + 'px'
+    root.style.height = height + 'px'
+    document.body.style.width = width + 'px'
+    document.body.style.height = height + 'px'
+    screenEl.style.width = width + 'px'
+    screenEl.style.height = Math.max(0, height - STATUS_H) + 'px'
+    return true
+  }
+  fitToWindow()
+
   status(config.port ? '正在连接终端服务（端口 ' + config.port + '）…' : '没有拿到终端服务地址')
   var theme = config.theme || {}
   var term = new Terminal({
@@ -86,7 +122,7 @@
   })
   var fit = new FitAddon.FitAddon()
   term.loadAddon(fit)
-  term.open(document.getElementById('screen'))
+  term.open(screenEl)
   document.body.style.background = theme.background || '#171717'
 
   var socket = null
@@ -99,8 +135,9 @@
   }
   var lastSize = ''
   function dimensions() {
-    try { fit.fit() } catch (e) { /* 还没布局好 */ }
-    var size = { cols: term.cols || 0, rows: term.rows || 0 }
+    // 窗口还没大小就不量（量出来是 0 行，没有意义），沿用上一次的大小。
+    if (fitToWindow()) { try { fit.fit() } catch (e) { /* 还没布局好 */ } }
+    var size = { cols: term.cols || 80, rows: term.rows || 24 }
     var text = size.cols + '×' + size.rows
     if (size.cols > 0 && size.rows > 0 && text !== lastSize) {
       lastSize = text
@@ -112,22 +149,21 @@
   var openAttempts = 0
   function connect() {
     if (connecting || !config.port) return
-    var size = dimensions()
-    // 页面刚加载时容器可能还没量出高度（只算出 1 行）——这时候开终端，整个会话就只有一个可见行。
-    // 等到至少 8 行、20 列再开；最多等 3 秒，实在不行就按当时的尺寸开。
-    if ((size.rows < 8 || size.cols < 20) && openAttempts < 30) {
+    // 窗口还没量到大小（WebView 还没摆好）：等一小会儿，最多 3 秒；不按猜的大小开终端。
+    if (window.innerHeight < STATUS_H + 80 && openAttempts < 30) {
       openAttempts++
-      status('等待窗口布局（' + size.cols + '×' + size.rows + '）…')
+      status('等待窗口布局（窗口 ' + window.innerWidth + '×' + window.innerHeight + '）…')
       setTimeout(connect, 100)
       return
     }
+    var size = dimensions()
     connecting = true
     hideOverlay()
     socket = new WebSocket('ws://127.0.0.1:' + config.port + '/terminal?token=' + encodeURIComponent(config.token || ''))
     socket.onopen = function () {
       retry = 0
       status('已连上终端服务，正在开终端…')
-      // 目录和大小在 open 里给；resize 之后单独发。
+      // 目录和大小在 open 里给；之后窗口一变再单独发 resize。
       send({ t: 'open', cwd: config.cwd || '', cols: size.cols, rows: size.rows })
     }
     socket.onmessage = function (event) {
@@ -207,7 +243,7 @@
   }
   window.addEventListener('resize', scheduleResize)
   if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleResize)
-  if (window.ResizeObserver) new ResizeObserver(scheduleResize).observe(document.getElementById('screen'))
+  if (window.ResizeObserver) new ResizeObserver(scheduleResize).observe(screenEl)
 
   // 复制 / 粘贴：长按弹菜单（xterm 是自绘选区，没有系统的手柄）。
   document.addEventListener('contextmenu', function (event) {

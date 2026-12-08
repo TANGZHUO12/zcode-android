@@ -265,7 +265,9 @@ export function startTerminalGateway({
         cols: Math.max(Number(cols) || 80, 2),
         rows: Math.max(Number(rows) || 24, 1),
         cwd: directory,
-        env: terminalEnvironment(env, spawnOptions()),
+        // ZCODE_PROJECT_DIR：终端对应的那个项目的根目录。上游给模型的每条命令都设了这个变量；go 这类按项目分缓存的函数靠它
+        // 知道「当前是哪个项目」（go-tools.mjs）。终端里也照给，用户在这里敲 go 和模型敲的落在同一个地方。
+        env: { ...terminalEnvironment(env, spawnOptions()), ZCODE_PROJECT_DIR: directory },
         encoding: "utf8",
       });
       const session = { id, pty: ptyProcess, pid: ptyProcess.pid, socket, directory, closed: false, pendingRefusals: [] };

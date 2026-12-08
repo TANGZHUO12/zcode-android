@@ -116,14 +116,19 @@ fun NasSection(model: AppModel) {
         }
     }
 
-    /** 把配对结果写进 MCP 配置（名字 nas，用户级），并记下地址、钥匙、配合方式。 */
+    /**
+     * 把配对结果写进 MCP 配置（名字 nas，用户级），并记下地址、钥匙、配合方式。
+     * 地址在这里再过一遍「只许局域网」的检查（[NasClient.baseOf]）：填地址和粘配对码两条路都汇到这里，
+     * 写进配置的地址只认检查之后的那个，配对码里藏了别的地址也进不来。
+     */
     suspend fun applyPairing(baseUrl: String, token: String, pairedMode: String, hostName: String): Boolean {
-        val config = nasMcpConfig(baseUrl, token, pairedMode)
+        val root = NasClient.baseOf(baseUrl)
+        val config = nasMcpConfig(root, token, pairedMode)
         model.mcp.upsert(NasPrefs.MCP_NAME, config, null, enabled = true)
-        prefs.base = baseUrl
+        prefs.base = root
         prefs.token = token
         prefs.mode = pairedMode
-        prefs.name = hostName.ifBlank { baseUrl.substringAfter("://").substringBefore(':') }
+        prefs.name = hostName.ifBlank { root.substringAfter("://").substringBefore(':') }
         prefs.enabled = true
         paired = true
         enabled = true

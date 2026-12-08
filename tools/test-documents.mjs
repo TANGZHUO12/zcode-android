@@ -313,7 +313,7 @@ for (const [name, body] of cases) {
   }
 }
 
-test("登记进 ZCode 配置：一个服务器、一个工具在 allowedTools 里", () => {
+test("登记进 ZCode 配置：一个服务器、一个工具在免确认清单（permission.allowedTools）里", () => {
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
   registerDocumentsServer({ home, nodeBin: process.execPath, engineDir, log: () => {} });
@@ -323,7 +323,8 @@ test("登记进 ZCode 配置：一个服务器、一个工具在 allowedTools �
   assert.equal(server.command, process.execPath);
   assert.deepEqual(server.args, [join(engineDir, "documents", "server.mjs")]);
   assert.ok(server.timeoutMs >= 60000);
-  assert.ok(config.allowedTools.includes("mcp__zcode_documents__read_document"));
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__read_document"));
+  assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
 });
 
 // ── MCP 服务 ────────────────────────────────────────────────────────────────
@@ -357,7 +358,15 @@ await new Promise((resolveDone, reject) => {
     const init = await request({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
     assert.equal(init.result.serverInfo.name, "zcode-documents");
     const listed = await request({ id: 2, method: "tools/list" });
-    assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["read_document"]);
+    // 1.5.9 起还有三个自检工具（写完 Word / Excel / PPT 之后跑一遍）。
+    assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["read_document", "docx_lint", "xlsx_lint", "pptx_lint"]);
+    // 自检工具真的能跑：拿刚才那份 docx 试一次，返回一段中文结论。
+    const linted = await request({ id: 5, method: "tools/call", params: { name: "docx_lint", arguments: { path: files.docx } } });
+    assert.equal(linted.result.isError, false);
+    assert.match(linted.result.content[0].text, /Word 文档自检/);
+    // 自检一份不存在的文件：如实报错，不是崩掉。
+    const missingLint = await request({ id: 6, method: "tools/call", params: { name: "pptx_lint", arguments: { path: files.docx + ".missing.pptx" } } });
+    assert.equal(missingLint.result.isError, true);
     const called = await request({ id: 3, method: "tools/call", params: { name: "read_document", arguments: { path: files.docx } } });
     assert.equal(called.result.isError, false);
     assert.match(called.result.content[0].text, /季度报告/);

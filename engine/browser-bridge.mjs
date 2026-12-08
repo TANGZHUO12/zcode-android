@@ -21,6 +21,7 @@
 // 后连的顶掉先连的。命令一般 30 秒没有回音就按超时回给 MCP（转 PDF、截图比较慢，单独放宽），不让模型那边干等。
 
 import { createServer } from "node:net";
+import { allowTools } from "./allowlist.mjs";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -39,6 +40,8 @@ export const BROWSER_TOOLS = [
   "browser_screenshot",
   // 1.5.8：后退前进刷新、等页面里的元素、标签页（用户 2026-12-08 提的「总是重复加载、会被占用」）。
   "browser_navigate", "browser_wait", "browser_tabs",
+  // 1.5.9：把一份文档（PDF、Word、Excel、PPT）的第一页画成图给模型看。借这条桥，但不碰网页和标签页。
+  "document_screenshot",
 ];
 /** ZCode 调这个 MCP 服务器的工具时最多等多久：要大于上面最慢的那个，否则 ZCode 那边先放弃，白等一场。 */
 export const MCP_SERVER_TIMEOUT_MS = 90_000;
@@ -77,7 +80,7 @@ function writeJson(file, value) {
 /**
  * 把 MCP 服务器登记进 ZCode 的配置（`~/.zcode/cli/config.json` 的 `mcp.servers`），开关关着就写成停用。
  * node 启动器的路径每次重装 App 都会变，所以每次启动都重写这一条；配置里的其它内容原样保留。
- * 这些工具加进 `allowedTools`：通用的 MCP 工具默认每次调用都要用户批准，浏览一个页面要点好几次，没法用。
+ * 这些工具加进免确认清单（allowlist.mjs）：通用的 MCP 工具默认每次调用都要用户批准，浏览一个页面要点好几次，没法用。
  * 再把服务器级的超时放宽：ZCode 调 MCP 工具默认 30 秒就放弃，整页转 PDF 赶不上。
  */
 function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log }) {
@@ -96,9 +99,7 @@ function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log
     enabled,
     timeoutMs: MCP_SERVER_TIMEOUT_MS,
   };
-  const allowed = new Set(Array.isArray(config.allowedTools) ? config.allowedTools.filter((item) => typeof item === "string") : []);
-  for (const name of browserToolNames()) allowed.add(name);
-  config.allowedTools = [...allowed];
+  allowTools(config, browserToolNames());
   try {
     writeJson(file, config);
     log(`browser tools ${enabled ? "registered" : "registered but disabled"} (${browserToolNames().length} tools)`);

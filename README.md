@@ -20,11 +20,13 @@
 
 **在手机上直接干活**
 - 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`。
-- Python：内置 CPython 3.12（Chaquopy），带 requests、PyYAML、openpyxl、python-dateutil、black、isort、Pillow。
+- Python：内置 CPython 3.12（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow。
+- Go：自带整套工具链（`go`、`gofmt`、交叉编译、`go vet`）。手机上不能直接运行编出来的程序，所以 `go-run` / `go-test` 把程序编成 wasm、交给 Node 的 WASI 跑。
 - 前端：内置 pnpm，能装纯 JS 的 npm 包；`vite build`、`vitest`、`tsc` 都能跑。
 - Git：9 个 `git_` 工具（isomorphic-git），支持本地提交和 HTTPS 远端。
-- 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub。
+- 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub；写 Word / Excel / PPT（随包带 `docx`、`pptxgenjs`，Excel 用 openpyxl 或 pandas）；写完能自检（`docx_lint` / `xlsx_lint` / `pptx_lint`），也能让模型看第一页（`document_screenshot`）。
 - 浏览器：内置浏览器，模型能打开网页、读内容、点击、输入、转 PDF、截图（面板没显示时走离屏渲染）。
+- 看文件：项目页「文件」标签下的「查看」面板能看 PDF / Word / Excel / PPT；对话里的产物可以点开预览、分享、存到下载文件夹。
 - **编安卓 App**：自带 aapt2、javac（ECJ）、d8、apksigner，能在手机上把纯 Java + XML 的工程编成 APK 并安装。
 
 **界面**
@@ -93,6 +95,12 @@ docs/             开发文档（不随仓库分发）
 ```
 
 ## 更新记录
+
+**1.5.9** — 泛办公：文档查看面板（在「文件」标签下看 PDF / Word / Excel / PPT）、对话里的产物卡片（查看 / 分享 / 存到下载文件夹）、
+写 Word / Excel / PPT 并自检；Python 加 numpy、pandas；Go 整套工具链进安装包，下载的依赖和编译缓存按项目分，在「设置 → 项目管理」里一起清理；
+工具调用那一行显示中文种类加一句简介；自动提示更新（打开 App 时查一次，同一个新版本只提示一次）。
+内置的技能只能开关、内置的 MCP 不能删除（它们每次启动都会被装回来），退役的内置技能升级时自动清掉。
+修：终端在某些系统 WebView 上只剩一行、`go-run` / `go-test` 起不来、`pandas` 在护栏下导不进、免确认清单写错层级、NAS 地址校验的两个缺口。
 
 **1.5.8** — 终端（设置里开关，默认关；每一行命令先过护栏，整棵进程树套原生护栏）；C 工程（TinyCC、cc/ar、make，
 编出来的程序直接运行）；命令外壳换成安卓动态 bash（重定向也能被护栏看到）；会话折叠把思考并进去；界面字体可跟随系统；

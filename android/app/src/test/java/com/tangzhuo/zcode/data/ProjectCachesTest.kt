@@ -1,0 +1,94 @@
+package com.tangzhuo.zcode.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * 每个项目自己的工具缓存（`ProjectCaches`，1.5.9）：按目录里记下的项目路径对回各个项目，
+ * 项目删掉之后留下的要认得出来，清的时候只读的文件也要删得掉。
+ */
+class ProjectCachesTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private val names = listOf("0123456789abcdef", "fedcba9876543210")
+
+    private fun bucket(root: File, name: String, project: String?, vararg files: Pair<String, ByteArray>): File {
+        val dir = File(root, name).apply { mkdirs() }
+        if (project != null) File(dir, "project").writeText(project)
+        for ((relative, bytes) in files) {
+            val file = File(dir, relative)
+            file.parentFile!!.mkdirs()
+            file.writeBytes(bytes)
+        }
+        return dir
+    }
+
+    @Test
+    fun `only directories we named ourselves are ours`() {
+        val root = temporary.newFolder("projects")
+        bucket(root, names[0], "/p/甲")
+        bucket(root, ProjectCaches.DEFAULT, null)
+        temporary.newFolder("projects", "some-other-dir")
+        File(root, "0123456789abcg").mkdirs() // 不是十六进制：不是我们建的
+        val all = ProjectCaches.all(root).map { it.dir.name }.sorted()
+        assertEquals(listOf(ProjectCaches.DEFAULT, names[0]).sorted(), all)
+    }
+
+    @Test
+    fun `a bucket belongs to the project recorded in it, compared by real path`() {
+        val root = temporary.newFolder("projects")
+        val project = temporary.newFolder("ws-1")
+        bucket(root, names[0], project.path)
+        bucket(root, names[1], temporary.newFolder("ws-2").path)
+        // 用另一种写法给同一个目录（安卓上 /data/user/0 和 /data/data 是同一处）：按真实路径比，要对得上。
+        val alias = "/var/" + project.canonicalPath.removePrefix("/private/var/")
+        assertEquals(1, ProjectCaches.forProject(root, alias).size)
+        assertEquals(names[0], ProjectCaches.forProject(root, alias).single().dir.name)
+        assertTrue(ProjectCaches.forProject(root, "/p/没有缓存的项目").isEmpty())
+    }
+
+    @Test
+    fun `caches whose project is gone are orphans, and the default bucket is not`() {
+        val root = temporary.newFolder("projects")
+        val living = temporary.newFolder("ws-1")
+        val gone = temporary.newFolder("ws-gone")
+        bucket(root, names[0], living.path)
+        bucket(root, names[1], gone.path)
+        bucket(root, ProjectCaches.DEFAULT, null)
+        assertEquals(0, ProjectCaches.orphans(root, listOf(living.path, gone.path)).size)
+        // 项目路径还记着、但那个目录已经不在了。
+        assertTrue(gone.deleteRecursively())
+        val orphans = ProjectCaches.orphans(root, listOf(living.path))
+        assertEquals(listOf(names[1]), orphans.map { it.dir.name })
+        // 一个项目都不在的时候，两份缓存都算无主的（排序后比，不依赖目录遍历顺序）。
+        assertEquals(listOf(names[0], names[1]).sorted(), ProjectCaches.orphans(root, emptyList()).map { it.dir.name }.sorted())
+    }
+
+    @Test
+    fun `cleaning removes everything inside, even read-only files, and keeps the bucket`() {
+        val root = temporary.newFolder("projects")
+        val dir = bucket(root, names[0], "/p/甲", "go/pkg/mod/x/a.go" to "a".toByteArray(), "go/build/b" to "bb".toByteArray())
+        // Go 默认把下载来的依赖（文件）设成只读；目录本身是可写的（真实机器上就是这样，所以这里也只冻文件）。
+        dir.walkTopDown().filter { it.isFile && it.name != "project" }.forEach { it.setWritable(false) }
+        val entry = ProjectCaches.forProject(root, "/p/甲").single()
+        val size = ProjectCaches.size(entry)
+        // 只算缓存本身：两个数据文件 3 字节（记项目路径的 project 文件不算）。
+        assertEquals(3L, size)
+        assertEquals(size, ProjectCaches.clean(entry))
+        assertTrue(dir.isDirectory)
+        assertEquals(listOf("project"), dir.list()!!.toList())
+        // 再清一次：里面已经空了，不报错也不多算。
+        assertEquals(0L, ProjectCaches.clean(entry))
+    }
+
+    @Test
+    fun `an unused bucket has no size`() {
+        assertEquals(0L, ProjectCaches.size(ProjectCaches.Entry(File(temporary.root, "还没有"), null)))
+        assertEquals(0L, ProjectCaches.clean(ProjectCaches.Entry(File(temporary.root, "还没有"), null)))
+    }
+}

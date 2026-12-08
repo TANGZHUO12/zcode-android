@@ -10,11 +10,13 @@ import android.hardware.display.VirtualDisplay
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
@@ -45,11 +47,21 @@ import kotlin.coroutines.resume
  */
 @SuppressLint("SetJavaScriptEnabled")
 internal class OffscreenPageRenderer(private val context: Context, private val scope: CoroutineScope) {
+
     /**
      * 把 [url] 画成图。视口宽 [cssWidth] 个 CSS 像素。[fullPage] 时把整页滚一遍拼成长图。
      * 加载不了、显示开不出来都抛 [BrowserFailure]。
      */
-    suspend fun render(url: String, cssWidth: Int, fullPage: Boolean, isLoadable: (android.net.Uri) -> Boolean): BrowserCapture.Shot =
+    suspend fun render(
+        url: String,
+        cssWidth: Int,
+        fullPage: Boolean,
+        isLoadable: (android.net.Uri) -> Boolean,
+        /** 拦下页面要的请求自己回（文档查看页就是这样：页面和文档字节都从安装包和手机本地取，不联网）。 */
+        intercept: ((WebResourceRequest) -> WebResourceResponse?)? = null,
+        /** 等页面里的这段脚本返回真（页面自己报告「画完了」）再取图；不给就按页面加载完算。 */
+        waitFor: String? = null,
+    ): BrowserCapture.Shot =
         withContext(Dispatchers.Main.immediate) {
             val uri = runCatching { android.net.Uri.parse(url) }.getOrNull()
             if (uri == null || !isLoadable(uri)) throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "only http, https pages and local files inside the allowed folders can be rendered: $url")
@@ -102,6 +114,9 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
                 view.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !isLoadable(request.url)
 
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                        intercept?.invoke(request)
+
                     override fun onPageFinished(view: WebView, url: String) {
                         loaded.complete(Unit)
                     }
@@ -122,6 +137,19 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
                 if (failure is BrowserFailure) throw failure
                 // 等页面「可以画了」（VisualStateCallback 回来之后，下一次画的就是完整的状态）。
                 awaitVisual(view)
+                // 给了 waitFor 的（文档查看页）：页面是异步画出来的，再等它自己报告画完（最多 30 秒）。
+                if (waitFor != null) {
+                    val deadline = SystemClock.uptimeMillis() + WAIT_FOR_TIMEOUT_MS
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        val answer = runCatching {
+                            suspendCancellableCoroutine<String?> { continuation ->
+                                view.evaluateJavascript(waitFor) { value -> if (continuation.isActive) continuation.resume(value) }
+                            }
+                        }.getOrNull()
+                        if (answer != null && answer != "null" && answer != "false" && answer != "\"\"") break
+                        delay(120)
+                    }
+                }
                 // 然后主动让它画一次：App 在后台时没有人催 WebView 重画，光等的话不一定有新的一帧，
                 // 取到的会是加载过程中留下的那一帧空白（2026-12-07 模拟器上实测）。画完再稍等一拍。
                 val before = frames.value
@@ -190,6 +218,8 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
         const val FIRST_FRAME_TIMEOUT_MS = 5_000L
         /** 之后每一次取帧，等「新画的一帧」最多等多久。 */
         const val FRAME_TIMEOUT_MS = 4_000L
+        /** 等页面自己报告「画完了」最多等多久（给文档查看页用；页面是异步画出来的）。 */
+        const val WAIT_FOR_TIMEOUT_MS = 30_000L
         /** 新的一帧来了之后再等的一拍：操作之前就在路上的那一帧会被更新的顶掉。 */
         const val GRACE_MS = 120L
     }

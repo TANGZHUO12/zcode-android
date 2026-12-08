@@ -1,0 +1,21 @@
+Go 工具链（为安卓编）——来源和校验值。由 tools/fetch-go-toolchain.py 生成，不要手改。
+
+Go 1.27.4（https://go.dev/dl），许可证 BSD-3-Clause（见 go-src.zip 里的 src/LICENSE）。
+编法：GOOS=android GOARCH=arm64 CGO_ENABLED=1，C 编译器是 NDK 27.2.12479018 的 aarch64-linux-android29-clang；
+入口程序另加 -trimpath 和 -ldflags "-s -w -extldflags=-Wl,-z,max-page-size=16384"；全部用 llvm-strip 去掉调试信息。
+为什么这么做见脚本头部的说明。
+
+输入（官方下载页给的校验值）：
+  73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099  go1.27.4.src.tar.gz
+  91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4  go1.27.4.darwin-arm64.tar.gz
+
+产出（每行「校验值  路径」，engine/build-engine.mjs 打包前会核对 go-src.zip 这一行）：
+  57a577a08f85058be8213ebb4567c80434319ba8c2254d01679f9a45aa9f66dc  jniLibs/arm64-v8a/libzcgo.so
+  ca58ed3430f0959be5eec64c60b608a081fa56ddf863ea522c06a592daa1255f  jniLibs/arm64-v8a/libzcgofmt.so
+  1b82c3393afbbf1a637ec40aa68700849b42cfd2aad76f15c4f5224a7ae4e20e  jniLibs/arm64-v8a/libzcgo_compile.so
+  311916f01e0f37a3569a173241ac1b87cf7557866ac48c5c0704a7e0d4fd9a84  jniLibs/arm64-v8a/libzcgo_link.so
+  d3682ab462166f22d0870916e78570d32c45e8022c770d5159578b2fd98f1a98  jniLibs/arm64-v8a/libzcgo_asm.so
+  3eaff34828614fc1f4c338a50a52ba23ba594395ded1bd453ca5aa3d27569bb7  jniLibs/arm64-v8a/libzcgo_vet.so
+  622ac5b57da4d280feb61da6a8268eb409b0791aee5c2bf1cb8975890bf49bf5  go/go-src.zip
+
+  go-src.zip 共 3936 个文件：src 去掉 cmd、*_test.go、testdata；加 lib、pkg/include、VERSION、go.env。

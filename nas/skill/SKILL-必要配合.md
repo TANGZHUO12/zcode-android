@@ -1,6 +1,6 @@
 ---
 name: nas
-description: description: 用 NAS（家里那台常年开机的机器）帮这台手机干活。NAS 上有一台完整的 Linux，缺什么工具现场装，能跑手机上装不上或跑不动的东西：kotlinc、git 命令行、curl、ffmpeg、JDK/Gradle、pandas 这类要编译的 Python 包、要大内存或要跑很久的程序。手机上「没有这个命令」「装不上」「内存不够」「要跑太久」的时候用。做法是把要处理的文件传上去、在 NAS 上跑、再把成果传回手机的工作区。
+description: description: 用 NAS（家里那台常年开机的机器）帮这台手机干活。NAS 上有一台完整的 Linux，缺什么工具现场装，能跑手机上装不上或跑不动的东西：kotlinc、git 命令行、curl、ffmpeg、JDK/Gradle、要安装时编译原生代码的 Python 包这类要编译的 Python 包、要大内存或要跑很久的程序。手机上「没有这个命令」「装不上」「内存不够」「要跑太久」的时候用。做法是把要处理的文件传上去、在 NAS 上跑、再把成果传回手机的工作区。
 ---
 
 # NAS 辅助

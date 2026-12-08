@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=8, user-scalable=yes, viewport-fit=cover" />
+<title>文档查看</title>
+<script>
+/*
+ * 界面侧约定（三个全局变量是判断渲染完成的唯一依据）：
+ *   window.__zcodeViewerReady  第一屏真正画出来之后为 true
+ *   window.__zcodeViewerPages  页数 / 工作表数 / 幻灯片数，不知道时为 0
+ *   window.__zcodeViewerError  失败原因（中文）；失败时必须设置，不能一直转圈
+ * 这段脚本放在样式和模块之前：先把三个变量建好，再按 mode=shot 给 <html> 加类，
+ * 这样截图模式不会闪一下加载遮罩或工具条。模块本身由 viewer.js 加载。
+ */
+(function () {
+  window.__zcodeViewerReady = false;
+  window.__zcodeViewerPages = 0;
+  window.__zcodeViewerError = "";
+
+  var errorBox = null;
+
+  /** 统一的失败出口：写全局变量、隐藏加载提示、把中文原因显示在页面上。 */
+  function showError(message) {
+    window.__zcodeViewerError = String(message || "未知错误");
+    var loading = document.getElementById("loading");
+    if (loading) loading.hidden = true;
+    var toolbar = document.getElementById("toolbar");
+    if (toolbar) toolbar.hidden = true;
+    var notice = document.getElementById("notice");
+    if (notice) notice.hidden = true;
+    var box = document.getElementById("error");
+    if (box) {
+      box.hidden = false;
+      box.textContent = window.__zcodeViewerError;
+      errorBox = null;
+    } else {
+      errorBox = window.__zcodeViewerError;
+    }
+  }
+  window.__zcodeShowError = showError;
+
+  try {
+    if (new URLSearchParams(location.search).get("mode") === "shot") {
+      document.documentElement.classList.add("shot");
+    }
+  } catch (error) {
+    showError("无法解析打开参数：" + (error && error.message ? error.message : error));
+  }
+
+  // 模块文件缺失、语法错误这类问题也要有结果：错误事件先记下来，等 DOM 能放文字时再显示。
+  function earlyFailure(message) {
+    if (window.__zcodeViewerReady || window.__zcodeViewerError) return;
+    showError(message);
+  }
+  window.addEventListener("error", function (event) {
+    var message = event && event.message ? event.message : "脚本加载失败";
+    earlyFailure("页面脚本出错：" + message);
+  });
+  window.addEventListener("unhandledrejection", function (event) {
+    var reason = event && event.reason ? event.reason : "未知原因";
+    earlyFailure("页面脚本出错：" + (reason && reason.message ? reason.message : reason));
+  });
+  // 兜底：60 秒还没有 ready 也没有 error，就当作失败，避免界面侧一直等。
+  setTimeout(function () {
+    if (window.__zcodeViewerReady || window.__zcodeViewerError) return;
+    earlyFailure("加载超时：60 秒内没有渲染出内容。");
+  }, 60000);
+
+  document.addEventListener("DOMContentLoaded", function () {
+    if (errorBox) {
+      var box = document.getElementById("error");
+      var loading = document.getElementById("loading");
+      if (loading) loading.hidden = true;
+      if (box) {
+        box.hidden = false;
+        box.textContent = errorBox;
+      }
+      errorBox = null;
+    }
+  });
+})();
+</script>
+<link rel="stylesheet" href="./viewer.css" />
+</head>
+<body>
+<main id="stage" class="stage" aria-live="polite"></main>
+<div id="loading" class="loading" role="status">正在打开文档…</div>
+<div id="error" class="error" role="alert" hidden></div>
+<div id="notice" class="notice" hidden></div>
+<div id="toolbar" class="toolbar" hidden></div>
+<script>
+/*
+ * 页面自己管高度（2026-12-09）：把量到的窗口大小写成像素值。
+ * 高度不能交给样式去算（高度 100%、vh、固定定位贴着窗口边都不行）：有些安卓手机的系统 WebView 会把「相对窗口」的高度解析成 0，
+ * 而窗口自己的 innerHeight 是对的——那样滚动区是 0 高，文档什么都看不见（同一个毛病在终端页上真机踩到过，见 assets/terminal/index.html）。
+ * 插件界面的外壳页（PluginSandbox）也是这么做的。窗口一变（软键盘、转屏）重新写。
+ * 双指放大不算「窗口变了」（那不会触发窗口的 resize），所以这里不用管放大。
+ */
+(function () {
+  var root = document.documentElement;
+  var stage = document.getElementById("stage");
+  // 只为日志：还没写任何尺寸之前，「只靠样式」时滚动区有多高。正常的 WebView 里它和窗口差不多高；是 0 就是上面说的那个毛病。
+  var cssHeight = "?";
+  try { cssHeight = window.getComputedStyle(stage).getPropertyValue("height"); } catch (error) { /* 还没布局好 */ }
+  console.log("[文档查看] 窗口 " + window.innerWidth + "×" + window.innerHeight + "；只靠样式时网页根元素高 " + root.clientHeight + "px、滚动区高 " + cssHeight);
+  function fit() {
+    var width = window.innerWidth;
+    var height = window.innerHeight;
+    if (!(width > 0) || !(height > 0)) return;
+    root.style.width = width + "px";
+    root.style.height = height + "px";
+    document.body.style.width = width + "px";
+    document.body.style.height = height + "px";
+  }
+  fit();
+  window.addEventListener("resize", fit);
+})();
+</script>
+<script type="module" src="./viewer.js"></script>
+</body>
+</html>

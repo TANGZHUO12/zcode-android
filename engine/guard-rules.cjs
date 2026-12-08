@@ -24,7 +24,9 @@ function borrowRuleFunction(engineDir, env) {
   }
   const loaded = require.cache[resolved];
   if (loaded) return loaded.exports && typeof loaded.exports.create === "function" ? loaded.exports.create : undefined;
-  // file-guard.cjs 只在「只导出判定函数」的标记（ZCODE_P26_FILE_GUARD_DRY）下导出 createGuard，别的时候一加载就把护栏装进本进程。
+  // 已经装进这个进程了（比如 NODE_OPTIONS 预载了护栏的模型命令、终端里起的 Node）：直接从装好的那份上拿，
+  // 它带着判定函数。没装过的才往下走：file-guard.cjs 只在「只导出判定函数」的标记（ZCODE_P26_FILE_GUARD_DRY）下不包装东西，
+  // 别的时候一加载就把护栏装进本进程（服务端自己不能受那个限制）。
   // 所以借的时候临时打上这个标记，借完撤掉：它只影响这一次 require。
   const previous = process.env.ZCODE_P26_FILE_GUARD_DRY;
   process.env.ZCODE_P26_FILE_GUARD_DRY = "1";

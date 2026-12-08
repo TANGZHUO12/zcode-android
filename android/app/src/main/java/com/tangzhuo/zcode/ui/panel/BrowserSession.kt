@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.io.File
 
 /** 浏览器里的一个标签页：一个 WebView，加上它是谁的。 */
 class BrowserTab internal constructor(
@@ -61,11 +62,13 @@ class BrowserTab internal constructor(
 class BrowserSession(
     private val scope: CoroutineScope,
     /** 建标签页（WebView）用的上下文：模型的标签可能在面板从没打开过的时候就要建。只用它的 applicationContext。 */
-    context: Context,
+    private val context: Context,
     private val reveal: () -> Unit,
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
     /** 浏览器能看的本地文件范围（见 [browserLocalAccess]）。 */
     private val localAccess: () -> Pair<List<String>, Boolean>,
+    /** `document_screenshot` 能读的目录（工作区、下载文件夹那些，见 [DocumentViewer.roots]）。 */
+    private val documentRoots: () -> List<String>,
     /**
      * 这条桥顺带转的另一类命令：`install_apk`（引擎里的 `zc install` 请求安装自己编出来的 App）。
      * 只有界面进程能开系统的安装会话，所以借这条现成的桥。没给就不支持，回了 installation_unsupported。
@@ -223,6 +226,8 @@ class BrowserSession(
             val install = installApk ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "this build cannot install apps")
             return withContext(Dispatchers.IO) { install(args) }
         }
+        // 文档的第一页：不碰网页、不碰标签页，直接离屏画一份文档。所以在找标签之前就处理掉。
+        if (tool == BrowserTools.DOCUMENT_SCREENSHOT) return documentScreenshot(args)
         val clientId = command.str("clientId")?.takeIf { it.isNotBlank() }
         if (tool == BrowserTools.TABS) return tabsCommand(clientId, args)
 
@@ -278,6 +283,53 @@ class BrowserSession(
         // 每个结果都带上标签 ID，模型核对得上自己刚才动的是哪一页。
         tab.touch()
         return JsonObject(result + ("tabId" to JsonPrimitive(tab.id)))
+    }
+
+    /**
+     * `document_screenshot`：把一份文档的第一页画成图（1.5.9）。用查看文档的那套网页库（[DocumentViewer]）离屏渲染，
+     * 拿到的就是用户在「查看」面板里看到的第一屏。图存成 PNG，同时随结果给模型一张压过的 JPEG。
+     * 只读 [documentRoots] 里的文件；别的路径直接拒绝（和文件护栏同一套范围）。
+     */
+    private suspend fun documentScreenshot(args: JsonObject): JsonObject = withContext(main) {
+        val path = args.str("path")?.trim().orEmpty()
+        if (path.isEmpty()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "缺少 path 参数：要写文档的绝对路径")
+        if (!File(path).isFile) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "找不到这个文件：$path")
+        if (!DocumentViewer.isDocument(path) && !DocumentViewer.isLegacy(path)) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "这个工具只画 PDF、Word、Excel、PPT")
+        }
+        if (DocumentViewer.isLegacy(path)) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "旧版 Office 格式（.doc / .xls / .ppt）画不出来：先在电脑上另存为新格式")
+        }
+        val real = runCatching { File(path).canonicalPath }.getOrNull()
+            ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "路径看不懂：$path")
+        val roots = documentRoots()
+        if (roots.none { real == it || real.startsWith(it.trimEnd('/') + "/") }) {
+            throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "只画工作区和下载文件夹里的文档：$path")
+        }
+        val renderer = OffscreenPageRenderer(context, scope)
+        val width = args["width"].asNumber()?.toInt()?.takeIf { it in 240..1200 } ?: 960
+        val shot = renderer.render(
+            url = DocumentViewer.url(real, shot = true),
+            cssWidth = width,
+            fullPage = false,
+            isLoadable = { it.host == DocumentViewer.HOST },
+            intercept = { request -> DocumentViewer.serve(request, context, roots) },
+            waitFor = DocumentViewer.READY_SCRIPT,
+        )
+        try {
+            val file = withContext(Dispatchers.IO) { DocumentViewer.savePng(context, shot.bitmap, File(path).name) }
+            val picture = DocumentViewer.inlineJpeg(shot.bitmap)
+            jsonObj(
+                "path" to file.absolutePath,
+                "width" to shot.bitmap.width,
+                "height" to shot.bitmap.height,
+                "document" to File(path).name,
+                "mode" to "offscreen",
+                "images" to JsonArray(listOfNotNull(picture)),
+            )
+        } finally {
+            shot.bitmap.recycle()
+        }
     }
 
     /** `browser_tabs`：列出、新建、关闭、切换。模型只能动自己的标签。 */

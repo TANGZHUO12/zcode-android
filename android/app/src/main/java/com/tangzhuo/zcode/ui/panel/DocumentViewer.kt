@@ -1,0 +1,231 @@
+package com.tangzhuo.zcode.ui.panel
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.io.File
+import java.io.FileInputStream
+import com.tangzhuo.zcode.data.jsonObj
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * 文档查看用的网页和它的 WebView（1.5.9，用户 2026-12-08 定：文档在「文件」标签页的「查看」面板里看）。
+ *
+ * PDF、Word、Excel、PPT 在安卓上都没有现成的渲染办法，所以用一套网页库来画（安装包里 assets/viewer/ 的一套，
+ * 由 tools/fetch-viewer-assets.mjs 生成：pdf.js、docx-preview、SheetJS、pptx-renderer）。页面约定见 viewer.js 的头部：
+ * `index.html?type=<pdf|docx|xlsx|pptx>&src=<文件地址>&page=<页码>`，画完第一屏把 `window.__zcodeViewerReady` 设成 true，
+ * 失败把中文原因放进 `window.__zcodeViewerError`；`&mode=shot` 是给模型截图用的（只画第一页、不带工具条）。
+ *
+ * 地址都在同一个虚拟域名下面（appassets.androidplatform.net，安卓给 WebView 资源用的保留域名），**不联网**：
+ *  - `/assets/viewer/…` 是安装包里的网页和库，从 assets 里读；
+ *  - `/file?path=…` 是文档本身的字节，从手机上的文件读。只给 [allowedRoots] 里那些目录下面的文件——
+ *    页面里的脚本是第三方的、文档的内容也是别人写的，不能让它们读到这个 App 的其它东西；
+ *  - 别的地址一律不给（返回空的 404），所以就算页面里被塞了外链也出不去。
+ *
+ * 用户看（ViewerPane.kt）和模型截图（给模型的第一页图像）共用这里。
+ */
+internal object DocumentViewer {
+    const val HOST = "appassets.androidplatform.net"
+    const val ASSET_PREFIX = "/assets/viewer/"
+    const val ASSET_DIR = "viewer"
+    const val FILE_PATH = "/file"
+
+    /** 交给网页库画出来的格式。 */
+    val DOCUMENT_EXTENSIONS = setOf("pdf", "docx", "xlsx", "pptx")
+
+    /** 旧版 Office 格式：那几个库都不认，只能提示另存为新格式。 */
+    val LEGACY_EXTENSIONS = setOf("doc", "xls", "ppt")
+
+    fun extension(path: String): String = path.substringAfterLast('.', "").lowercase()
+
+    /**
+     * 页面可以读哪些目录下面的文件：当前工作区、下载文件夹、这个 App 在共享存储上的两个目录。
+     * 不放开整个 App 目录——那里有引擎、凭据和别的项目的文件，文档页面（第三方库 + 别人写的文档内容）不需要也不能读到它们。
+     */
+    fun roots(context: Context, workspace: String?): List<String> =
+        listOfNotNull(workspace, "/storage/emulated/0/Download", context.getExternalFilesDir(null)?.path, context.obbDir?.path)
+            .mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }
+
+    fun isDocument(path: String): Boolean = extension(path) in DOCUMENT_EXTENSIONS
+
+    fun isLegacy(path: String): Boolean = extension(path) in LEGACY_EXTENSIONS
+
+    /** 打开一个文档的地址。[shot] 为 true 是给模型截图的模式：只画第一页、不带工具条。 */
+    fun url(path: String, page: Int = 1, shot: Boolean = false): String {
+        val file = "$FILE_PATH?path=${percentEncode(path)}"
+        val mode = if (shot) "&mode=shot" else ""
+        return "https://$HOST${ASSET_PREFIX}index.html?type=${extension(path)}&src=${percentEncode(file)}&page=${page.coerceAtLeast(1)}$mode"
+    }
+
+    /**
+     * 地址里的一段（UTF-8 百分号转义）。自己写而不用 android.net.Uri.encode：一是这个类要能在 JVM 单测里跑
+     * （android.net.Uri 在单测里是 not mocked），二是只需要管住 query 里的这几个字符，规则简单，不用查平台行为。
+     */
+    internal fun percentEncode(text: String): String {
+        val out = StringBuilder(text.length)
+        for (byte in text.toByteArray(Charsets.UTF_8)) {
+            val value = byte.toInt() and 0xFF
+            val char = value.toChar()
+            if (char.isLetterOrDigit() && value < 0x80 || char in "-._~") out.append(char)
+            else out.append('%').append("0123456789ABCDEF"[value shr 4]).append("0123456789ABCDEF"[value and 0x0F])
+        }
+        return out.toString()
+    }
+
+    /** [percentEncode] 的逆运算（地址里的路径要还原成文件系统里的名字）。 */
+    internal fun percentDecode(text: String): String {
+        if (!text.contains('%')) return text
+        val bytes = java.io.ByteArrayOutputStream(text.length)
+        var index = 0
+        while (index < text.length) {
+            val char = text[index]
+            if (char == '%' && index + 2 < text.length) {
+                val code = text.substring(index + 1, index + 3).toIntOrNull(16)
+                if (code != null) {
+                    bytes.write(code)
+                    index += 3
+                    continue
+                }
+            }
+            // 没转义的字符按 UTF-8 写回去（可能本来就是中文）。
+            bytes.write(char.toString().toByteArray(Charsets.UTF_8))
+            index++
+        }
+        return String(bytes.toByteArray(), Charsets.UTF_8)
+    }
+
+    /** 读取页面的状态：还在画（null）、画好了（[Ready]）、失败了（[Failed]）。 */
+    internal sealed interface State
+    internal object Ready : State
+    internal class Failed(val message: String) : State
+
+    /** 页面里那段报告状态的脚本（evaluateJavascript 用）。返回的是一段 JSON 文本：null 或一个字符串。 */
+    internal const val STATE_SCRIPT =
+        "(function(){if(window.__zcodeViewerError)return 'error:'+window.__zcodeViewerError;" +
+            "if(window.__zcodeViewerReady)return 'ready:'+(window.__zcodeViewerPages||0);return null})()"
+
+    /** 把 evaluateJavascript 的结果翻译成状态（它交回来的是一段 JSON：null 或者一个带引号的字符串）。 */
+    internal fun parseState(value: String?): State? {
+        val raw = value?.trim().orEmpty()
+        if (raw.isEmpty() || raw == "null") return null
+        val text = if (raw.length >= 2 && raw.startsWith("\"") && raw.endsWith("\"")) percentDecode(raw.substring(1, raw.length - 1).replace("\\\"", "\"")) else raw
+        return when {
+            text.startsWith("error:") -> Failed(text.removePrefix("error:"))
+            text.startsWith("ready:") -> Ready
+            else -> null
+        }
+    }
+
+    /** 等页面报告「画完了」（给离屏渲染器用）。 */
+    internal const val READY_SCRIPT = "(window.__zcodeViewerReady === true || !!window.__zcodeViewerError)"
+
+    /**
+     * 离屏渲染器拦到请求时用这个：和 [createWebView] 里那套一样，只给页面资源和允许目录里的文档，别的都不给。
+     * （离屏渲染器自己建的 WebView 只做这一层，所以要单独给一次。）
+     */
+    internal fun serve(request: WebResourceRequest, context: Context, roots: List<String>): WebResourceResponse? {
+        val url = runCatching { Uri.parse(request.url.toString()) }.getOrNull() ?: return null
+        return when {
+            url.host == HOST && url.path == FILE_PATH -> serveFile(url.getQueryParameter("path"), roots)
+            url.host == HOST && url.path?.startsWith(ASSET_PREFIX) == true -> serveAsset(context, url.path!!.removePrefix(ASSET_PREFIX))
+            else -> null
+        }
+    }
+
+    /** 把一张图存成 PNG（和浏览器截图放同一个目录，用户在文件管理里看得到）。返回文件。 */
+    internal fun savePng(context: Context, bitmap: android.graphics.Bitmap, title: String): File {
+        val dir = BrowserOutputDir(context).resolve()
+        val file = File(dir, "文档首屏-${BrowserCapturePlan.safeName(title)}-${BrowserCapturePlan.timeStamp()}.png")
+        java.io.FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return file
+    }
+
+    /** 随工具结果直接发给模型看的那一张图（JPEG，base64，压在能直接内联的大小以内）；压不到就不传。 */
+    internal fun inlineJpeg(bitmap: android.graphics.Bitmap): JsonObject? =
+        BrowserCapturePlan.inlineAttempts(bitmap.width, bitmap.height).firstNotNullOfOrNull { (width, height, quality) ->
+            val scaled = if (width == bitmap.width && height == bitmap.height) bitmap else android.graphics.Bitmap.createScaledBitmap(bitmap, width, height, true)
+            try {
+                val out = java.io.ByteArrayOutputStream()
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                val bytes = out.toByteArray()
+                if (bytes.size > BrowserCapturePlan.INLINE_MAX_BYTES) null
+                else jsonObj("mime" to "image/jpeg", "data" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+            } finally {
+                if (scaled !== bitmap) scaled.recycle()
+            }
+        }
+
+    private val ASSET_MIME = mapOf(
+        "html" to "text/html", "js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",
+        "json" to "application/json", "map" to "application/json", "wasm" to "application/wasm",
+        "bcmap" to "application/octet-stream", "pfb" to "application/octet-stream", "ttf" to "font/ttf",
+        "woff" to "font/woff", "woff2" to "font/woff2", "svg" to "image/svg+xml", "png" to "image/png",
+        "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "gif" to "image/gif", "webp" to "image/webp",
+        "txt" to "text/plain", "md" to "text/plain", "lic" to "text/plain",
+    )
+
+    /** 文档类型对应的 MIME（分享时也用它）。 */
+    fun mimeOf(path: String): String = when (extension(path)) {
+        "pdf" -> "application/pdf"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        else -> ASSET_MIME[extension(path)] ?: "application/octet-stream"
+    }
+
+    /** 建一个专门用来看文档的 WebView。[allowedRoots] 每次请求时现问：哪些目录下面的文件可以给页面读。 */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun createWebView(context: Context, allowedRoots: () -> List<String>): WebView {
+        val appContext = context.applicationContext
+        return WebView(appContext).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.setSupportMultipleWindows(false)
+            // 升级之后 assets 里的库换了，不能吃旧缓存。
+            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+            // 手指缩放交给 WebView（页面自己关了双击缩放）；文档里的＋/－按钮是页面自己画的。
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                    val url = runCatching { Uri.parse(request.url.toString()) }.getOrNull() ?: return none()
+                    return when {
+                        url.host == HOST && url.path == FILE_PATH -> serveFile(url.getQueryParameter("path"), allowedRoots())
+                        url.host == HOST && url.path?.startsWith(ASSET_PREFIX) == true -> serveAsset(appContext, url.path!!.removePrefix(ASSET_PREFIX))
+                        else -> none()
+                    }
+                }
+
+                // 页面里的链接一律不跟着走（文档里可能带超链接）：点开外部网址不是这个面板的事。
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            }
+        }
+    }
+
+    private fun none(): WebResourceResponse =
+        WebResourceResponse("text/plain", null, 404, "Not Found", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+
+    private fun serveAsset(context: Context, relative: String): WebResourceResponse {
+        val name = relative.substringBefore('?')
+        if (name.isEmpty() || name.split('/').any { it == ".." || it.isEmpty() }) return none()
+        val stream = runCatching { context.assets.open("$ASSET_DIR/$name") }.getOrNull() ?: return none()
+        return WebResourceResponse(ASSET_MIME[name.substringAfterLast('.', "").lowercase()] ?: "application/octet-stream", null, stream)
+    }
+
+    /** 文档本身的字节：只给允许的目录下面的、确实存在的文件。 */
+    private fun serveFile(path: String?, roots: List<String>): WebResourceResponse {
+        if (path.isNullOrBlank()) return none()
+        val file = File(path)
+        val real = runCatching { file.canonicalPath }.getOrNull() ?: return none()
+        val allowed = roots.any { root -> real == root || real.startsWith(root.trimEnd('/') + "/") }
+        if (!allowed || !file.isFile) return none()
+        return WebResourceResponse(mimeOf(path), null, FileInputStream(file))
+    }
+}

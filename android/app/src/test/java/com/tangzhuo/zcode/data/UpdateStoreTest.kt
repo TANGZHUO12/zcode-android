@@ -95,6 +95,23 @@ class UpdateStoreTest {
     }
 
     @Test
+    fun `the update prompt is shown once per new version and starts over after installing a new version`() {
+        val info = UpdateStore.parseManifest(manifest())!!
+        val newer = UpdateStore.parseManifest(manifest(versionCode = 2026120901, versionName = "1.6.0"))!!
+        // 没提示过：要提示。
+        assertFalse(UpdateStore.alreadyPrompted(null, installed = 2026120801, target = info))
+        // 在同一个版本上提示过这个新版本、用户没理：不再提示。
+        val shown = 2026120801L to 2026120701L
+        assertTrue(UpdateStore.alreadyPrompted(shown, installed = 2026120801, target = info))
+        // 又出了更新的版本：那是新的一次，要提示。
+        assertFalse(UpdateStore.alreadyPrompted(shown, installed = 2026120801, target = newer))
+        // 装了新版本之后重新计数：又看到同一个新版本，也再提示一次。
+        assertFalse(UpdateStore.alreadyPrompted(shown, installed = 2026120902, target = newer))
+        // 记录坏了（读不出数字）就当没提示过。
+        assertFalse(UpdateStore.alreadyPrompted(null to null, installed = 2026120801, target = info))
+    }
+
+    @Test
     fun `the manifest address is the tuya-zcode-android folder, never the square-screen one`() {
         // 竖屏版的清单在 apps/tuya-zcode-android/（同一个桶里用户 2026-12-07 新建的目录）。
         assertEquals("https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode-android/version.json", UpdateStore.MANIFEST_URL)

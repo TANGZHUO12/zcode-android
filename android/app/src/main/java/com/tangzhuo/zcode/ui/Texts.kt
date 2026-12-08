@@ -37,6 +37,11 @@ object Texts {
     const val UPDATE_FAILED = "检查更新失败"
     const val UPDATE_OPEN_PERMISSION = "去打开"
     const val UPDATE_NEED_PERMISSION = "要安装更新，需要先在「设置 → 权限 → 开发」里打开「安装自己编出来的 App」。"
+    // 自动提示更新（用户 2026-12-09 要求）：关掉重开的时候发现有新版本弹一次；同一个新版本只提示一次，装了新版本之后重新计数。
+    const val UPDATE_PROMPT_TITLE = "发现新版本 {version}"
+    const val UPDATE_PROMPT_BODY = "可以现在更新；以后也能到「设置 → 常规」里更新。这个版本只提醒这一次。"
+    const val UPDATE_PROMPT_LATER = "以后再说"
+    const val UPDATE_PROMPT_GO = "去更新"
     // 工作流详情里的脚本（安卓版自己的：Mac 版是一个限高的只读代码块，这里长的先只显示前面几十行）。
     const val SHOW_ALL_LINES = "展开全部"
     const val SHOW_FEWER_LINES = "只显示前面几行"
@@ -385,5 +390,19 @@ object Texts {
     const val NAS_DOWNLOADED = "下载好了。解压之后按里面的「使用说明.txt」部署。"
     const val NAS_DOWNLOAD_FAILED = "下载没成功，检查一下网络再试"
     const val NAS_DOWNLOAD_WAIT = "刚下载过，再过 {minutes} 分钟可以再下"
+
+    // ---- 「查看」面板和对话里的产物卡片（1.5.9，用户 2026-12-08 定：文档在「文件」标签页里看，产物要能拿得走）----
+    const val PANEL_VIEWER = "查看"
+    const val VIEWER_LEGACY_FORMAT = "这是旧版 Office 格式（.doc / .xls / .ppt），这里画不出来。先在电脑上另存为新格式（.docx / .xlsx / .pptx）再看。"
+    const val FILE_SHARE = "分享"
+    const val FILE_SAVE_TO_DOWNLOADS = "存到下载文件夹"
+    const val FILE_SAVED_TO_DOWNLOADS = "已存到下载文件夹：{name}"
+    const val FILE_SAVED = "已保存。"
+    const val FILE_ALREADY_IN_DOWNLOADS = "这个文件已经在下载文件夹里了。"
+    const val FILE_GONE = "这个文件不在了（可能被改名或删掉了）。"
+    const val FILE_SHARE_FAILED = "没有可以分享过去的应用。"
+    const val FILE_SAVE_FAILED = "没存成"
+    const val ARTIFACTS_TITLE = "这次生成的文件"
+    const val ARTIFACT_OPEN = "查看"
 }
 

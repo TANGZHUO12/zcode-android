@@ -2,9 +2,10 @@
 // 配置里其它内容原样保留；每次启动重写这一条（node 启动器和引擎目录每次重装都会变）。
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { allowTools } from "../allowlist.mjs";
 
 export const DOCUMENTS_SERVER_NAME = "zcode_documents";
-export const DOCUMENT_TOOLS = ["read_document"];
+export const DOCUMENT_TOOLS = ["read_document", "docx_lint", "xlsx_lint", "pptx_lint"];
 /** ZCode 调 MCP 工具默认 30 秒就放弃；读大文档要更久。 */
 const SERVER_TIMEOUT_MS = 120_000;
 
@@ -20,9 +21,7 @@ export function registerDocumentsServer({ home, nodeBin, engineDir, log = () => 
     enabled: true,
     timeoutMs: SERVER_TIMEOUT_MS,
   };
-  const allowed = new Set(Array.isArray(config.allowedTools) ? config.allowedTools.filter((item) => typeof item === "string") : []);
-  for (const tool of DOCUMENT_TOOLS) allowed.add(`mcp__${DOCUMENTS_SERVER_NAME}__${tool}`);
-  config.allowedTools = [...allowed];
+  allowTools(config, DOCUMENT_TOOLS.map((tool) => `mcp__${DOCUMENTS_SERVER_NAME}__${tool}`));
   try {
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;

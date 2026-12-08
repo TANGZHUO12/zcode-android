@@ -1,0 +1,137 @@
+/*
+ * Word 查看：docx-preview 0.4.0（Apache-2.0，内部用 JSZip 解压）。
+ *
+ * 普通模式：按文档里的分页信息（分节、显式分页符、Word 写入的 lastRenderedPageBreak）渲染成一页页，
+ * 用 CSS zoom 缩到屏宽，底部可上一页/下一页。
+ * 截图模式：只保留第一页，白底、无工具条、无滚动条，按视口宽度适配。
+ *
+ * 说明：docx-preview 不会按页面高度自动排版，分页跟随 docx 里的分页标记；
+ * 连续长文如果 Word 没有写入分页标记，可能是一整页，这是库本身的限制。
+ */
+
+import { renderAsync } from "./vendor/docx-preview.js";
+
+export async function render({ data, page, shot, ui }) {
+  const stage = ui.stage;
+
+  // .docx 是 zip 包。旧版 .doc（OLE 复合文档）和损坏文件在这里就给出中文原因。
+  const bytes = new Uint8Array(data);
+  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+    if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error("这是旧版 .doc 格式，暂不支持，请先另存为 .docx。");
+    throw new Error("Word 文件损坏或不是 .docx 格式，无法打开。");
+  }
+
+  const host = document.createElement("div");
+  host.className = "docx-host";
+  stage.append(host);
+
+  // docx-preview 会把文档自带的样式塞进 styleContainer；单独放一个隐藏容器，避免清掉页面自己的样式。
+  const styleHost = document.createElement("div");
+  styleHost.hidden = true;
+  document.head.append(styleHost);
+
+  try {
+    await renderAsync(
+      new Blob([data], {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      }),
+      host,
+      styleHost,
+      {
+        className: "docx",
+        inWrapper: true,
+        breakPages: true,
+        ignoreWidth: false,
+        ignoreHeight: false,
+        ignoreFonts: false,
+        // 默认 true 会忽略 Word 写入的分页位置，这里打开它，分页才接近 Word 里看到的样子。
+        ignoreLastRenderedPageBreak: false,
+        renderHeaders: true,
+        renderFooters: true,
+        renderFootnotes: true,
+        renderEndnotes: true,
+        useBase64URL: true,
+        experimental: false,
+      },
+    );
+  } catch (error) {
+    console.error(error);
+    throw new Error("Word 文件损坏或格式不支持，无法打开。");
+  }
+
+  const sections = Array.from(host.querySelectorAll(".docx-wrapper > section.docx"));
+  if (sections.length === 0) throw new Error("Word 文档里没有可显示的内容。");
+
+  const wrapper = host.querySelector(".docx-wrapper");
+  const pageWidth = sections[0].offsetWidth || sections[0].getBoundingClientRect().width || 794;
+  const total = sections.length;
+  ui.setPages(total);
+
+  /** 页面缩放到屏宽。截图模式允许略微放大，普通模式最多 1:1。 */
+  const fit = () => {
+    const available = host.clientWidth || stage.clientWidth;
+    if (!available || !pageWidth) return;
+    const limit = shot ? 1.5 : 1;
+    const scale = Math.min(limit, available / pageWidth);
+    if (wrapper) wrapper.style.zoom = String(Math.max(0.2, Math.round(scale * 1000) / 1000));
+  };
+  fit();
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => fit());
+    observer.observe(host);
+  }
+
+  const target = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, total));
+  if (shot) {
+    // 只显示第一页（CSS 里也会隐藏后面的页），页数仍然报整份文档的页数。
+    return total;
+  }
+
+  if (target > 1) {
+    const section = sections[target - 1];
+    const top = section.getBoundingClientRect().top - stage.getBoundingClientRect().top + stage.scrollTop;
+    stage.scrollTop = Math.max(0, top - 8);
+  }
+
+  if (total <= 1) return total;
+
+  let statusFrame = 0;
+  const currentPage = () => {
+    const stageTop = stage.getBoundingClientRect().top + 10;
+    let current = 1;
+    for (let index = 0; index < sections.length; index += 1) {
+      const rect = sections[index].getBoundingClientRect();
+      if (rect.top <= stageTop && rect.bottom > stageTop) return index + 1;
+      if (rect.top > stageTop) return Math.max(1, index);
+      current = index + 1;
+    }
+    return current;
+  };
+  const updateStatus = () => {
+    statusFrame = 0;
+    ui.setStatus(`第 ${currentPage()} / ${total} 页`);
+  };
+  const onScroll = () => {
+    if (statusFrame) return;
+    statusFrame = requestAnimationFrame(updateStatus);
+  };
+  stage.addEventListener("scroll", onScroll, { passive: true });
+
+  const goTo = (index) => {
+    const clamped = Math.max(1, Math.min(index, total));
+    const section = sections[clamped - 1];
+    const top = section.getBoundingClientRect().top - stage.getBoundingClientRect().top + stage.scrollTop;
+    stage.scrollTo({ top: Math.max(0, top - 8) });
+    updateStatus();
+  };
+
+  ui.setToolbar([
+    { status: `第 ${target} / ${total} 页` },
+    { spacer: true },
+    { button: true, label: "上一页", onClick: () => goTo(currentPage() - 1) },
+    { button: true, label: "下一页", onClick: () => goTo(currentPage() + 1) },
+  ]);
+  updateStatus();
+
+  return total;
+}

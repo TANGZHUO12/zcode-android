@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,7 @@ import com.tangzhuo.zcode.data.projectRootPath
 import com.tangzhuo.zcode.data.settingsScopeProject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.engine.EngineInstaller
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
@@ -72,6 +74,9 @@ fun SkillsSection(model: AppModel) {
     var confirmDelete by remember { mutableStateOf<JsonObject?>(null) }
     var importOpen by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    // 安装包自带的内置技能：只能开关，不能删除（删了下次启动引擎又会被装回来，那个垃圾桶只会骗人）。
+    val context = LocalContext.current
+    val builtinSkills = remember { EngineInstaller.builtinSkillNames(context) }
 
     // 作用域选中的项目已经被删掉了：退回「用户」。
     val project = settingsScopeProject(scope, projects)
@@ -142,7 +147,12 @@ fun SkillsSection(model: AppModel) {
                             } else {
                                 ResourceList {
                                     groups.local.forEach { skill ->
-                                        SkillRow(skill, onClick = { detail = skill }, onToggle = { enabled -> coroutineScope.launch { model.skills.setEnabled(skill, enabled) } }, onDelete = { confirmDelete = skill })
+                                        SkillRow(
+                                            skill,
+                                            onClick = { detail = skill },
+                                            onToggle = { enabled -> coroutineScope.launch { model.skills.setEnabled(skill, enabled) } },
+                                            onDelete = if (isBuiltinSkill(skill, builtinSkills)) null else ({ confirmDelete = skill }),
+                                        )
                                     }
                                 }
                             }
@@ -201,7 +211,10 @@ internal fun newTaskWithSkill(model: AppModel, name: String, skill: JsonObject?)
     )
 }
 
-/** 技能行：图标、名字、一行描述。自己建的技能右边有开关和删除；插件自带的什么都不能改。 */
+/**
+ * 技能行：图标、名字、一行描述。自己建的技能右边有开关和删除；安装包自带的内置技能只有开关（[onDelete] 不给）；
+ * 插件自带的什么都不能改。
+ */
 @Composable
 private fun SkillRow(skill: JsonObject, onClick: () -> Unit, onToggle: ((Boolean) -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val fromPlugin = skill.str("scope") == "plugin"
@@ -211,8 +224,8 @@ private fun SkillRow(skill: JsonObject, onClick: () -> Unit, onToggle: ((Boolean
         description = skill.str("description")?.takeIf { it.isNotBlank() } ?: Zh.SETTINGS_SKILLS_NO_DESCRIPTION,
         onClick = onClick,
         actions = {
-            if (!fromPlugin && onToggle != null && onDelete != null) {
-                ZIconButton(ZIcons.Trash2, onClick = onDelete, contentDescription = Zh.COMMON_DELETE)
+            if (!fromPlugin && onToggle != null) {
+                if (onDelete != null) ZIconButton(ZIcons.Trash2, onClick = onDelete, contentDescription = Zh.COMMON_DELETE)
                 ZSwitch(checked = skill.bool("enabled") ?: true, onCheckedChange = onToggle)
             }
         },

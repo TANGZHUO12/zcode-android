@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分享文件时的临时授权范围（ui/panel/FileActions.kt）。只列工作区所在的内部目录（files/）和共享存储的下载文件夹：
+     别的 App 只能读到我们明确分享出去的那一个文件，而且只在这一次分享期间。 -->
+<paths>
+    <files-path
+        name="app"
+        path="." />
+    <external-path
+        name="download"
+        path="Download" />
+</paths>

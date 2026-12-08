@@ -297,8 +297,13 @@ private fun TurnGroup(
                     "userInput" -> UserBubble(app, row, loadAttachment)
                     "assistantText" -> {
                         AssistantText(row)
-                        if (row == lastAssistant && row.state == "complete" && session != null) {
-                            AssistantActions(app, session, rows.filter { it.kind == "assistantText" }.joinToString("\n\n") { it.text }, row)
+                        if (row == lastAssistant && row.state == "complete") {
+                            // 这一轮说完了：正文里引用到的、还在工作区里的文件列成产物卡片（1.5.9，Artifacts.kt）。
+                            // 相对路径按这个会话的工作区补全。
+                            ArtifactCards(app, rows.filter { it.kind == "assistantText" }.joinToString("\n\n") { it.text }, session?.workspacePath)
+                            if (session != null) {
+                                AssistantActions(app, session, rows.filter { it.kind == "assistantText" }.joinToString("\n\n") { it.text }, row)
+                            }
                         }
                     }
                     // 耗时按紧跟在后面的那一行算（不管它显不显示）。
@@ -318,7 +323,7 @@ private fun TurnGroup(
 
 /**
  * 折起来的一组（思考和工具调用）：收起时只有一行，点开逐条展开、再点收起。
- * 整轮还在跑、而且这一组是最后一组时，组头显示当前活动项在干什么（思考的最后一行，或者那条命令的摘要），
+ * 整轮还在跑、而且这一组是最后一组时，组头显示当前活动项在干什么（思考的最后一行，或者工具的中文种类和一句简介），
  * 等整轮结束才换成统计（「思考 + 已执行 5 项」）。展开状态按这一组的首行记住：同一组里新来一条时不会重置（行号不变）。
  * [turnRows] 是这一轮完整的行：展开后思考行的耗时按「紧跟在后面的那一行」算，那一行可能没显示，所以不能只用组里的。
  */
@@ -331,7 +336,8 @@ private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, wor
     val failed = remember(work) { groupHasFailure(work) }
     val current = remember(work) { currentWorkRow(work) }
     val active = remember(work) { activeWorkRow(work) }
-    val currentSummary = remember(current) { firstLine(current.inputText) }
+    val currentKind = remember(current.toolName) { ToolDisplay.kind(current.toolName) }
+    val currentIntent = remember(current.json) { ToolDisplay.intent(current).orEmpty() }
     val live = running && !open
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
@@ -376,9 +382,10 @@ private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, wor
                 }
             } else {
                 if (active != null) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
-                Text(current.toolName ?: "", style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                if (currentSummary.isNotBlank()) {
-                    Text(currentSummary, style = ZCodeType.uiSm.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                // 在跑的时候说人话（中文种类 + 简介），不显示工具名和原始命令。
+                Text(currentKind, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                if (currentIntent.isNotBlank()) {
+                    Text(currentIntent, style = ZCodeType.uiSm, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
@@ -554,11 +561,12 @@ private fun SentAttachments(refs: List<JsonObject>, loadAttachment: suspend (Jso
     }
 }
 
-/** 助手正文：Markdown。流式输出时末尾带一个光标。 */
+/** 助手正文：Markdown。流式输出时末尾带一个光标。模型引用产物用的那句指令（`::zcode-file-citation{…}`）不显示，产物由卡片列出。 */
 @Composable
 private fun AssistantText(row: ConversationRow) {
     Column(Modifier.widthIn(max = 720.dp)) {
-        if (row.text.isNotEmpty()) ZMarkdown(row.text, Modifier.fillMaxWidth(), streaming = row.isStreaming)
+        val shown = remember(row.text) { ArtifactReferences.clean(row.text) }
+        if (shown.isNotEmpty()) ZMarkdown(shown, Modifier.fillMaxWidth(), streaming = row.isStreaming)
         if (row.isStreaming) {
             Text("▍", style = ZCodeType.body, color = MaterialTheme.colorScheme.onSurface)
         } else if (row.text.isEmpty() && row.state == "failed") {
@@ -689,7 +697,9 @@ private fun ToolCallRow(app: AppModel, row: ConversationRow, session: Conversati
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     val status = row.status
-    val summary = remember(row.inputText) { firstLine(row.inputText) }
+    val kindLabel = remember(row.toolName) { ToolDisplay.kind(row.toolName) }
+    val intent = remember(row.json) { ToolDisplay.intent(row).orEmpty() }
+    val command = remember(row.json) { ToolDisplay.command(row) }
     // 这个工具带界面（插件的 open_editor 这种）而且有了成功的结果：行尾给一个「打开」，把插件界面开到下屏面板里。
     // 自动打开只在结果刚出来那一下；换过会话再回来，或者自己关掉了，从这里再开。
     val pluginUi = remember(row.json) {
@@ -708,9 +718,13 @@ private fun ToolCallRow(app: AppModel, row: ConversationRow, session: Conversati
                 "pendingApproval" -> Icon(ZIcons.CircleAlert, contentDescription = null, tint = colors.warning, modifier = Modifier.size(14.dp))
                 else -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
             }
-            Text(row.toolName ?: "", style = ZCodeType.uiBaseMedium, color = material.onSurface)
-            if (summary.isNotBlank()) {
-                Text(summary, style = ZCodeType.uiSm.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(kindLabel, style = ZCodeType.uiBaseMedium, color = material.onSurface)
+            if (intent.isNotBlank()) {
+                Text(intent, style = ZCodeType.uiSm, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+            // 原始命令：能看见，但不占主导（模型写的简介才是这一行的主体）。
+            if (command != null && command != intent) {
+                Text(command, style = ZCodeType.uiXs.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtlest, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             if (pluginUi != null) {
                 Text(

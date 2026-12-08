@@ -143,6 +143,24 @@ const TOOLS = [
       required: ["action"],
     },
   },
+  // 1.5.9：把一份文档的第一页画成图（它不碰网页、也不碰标签页，借这条桥只是因为只有界面进程才有 WebView）。
+  {
+    name: "document_screenshot",
+    description:
+      "把一份文档的第一页画成图，直接发给你看：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx）。" +
+      "写完文档、想确认版面对不对时用；也可以用它看用户发来的文档长什么样。" +
+      "只画第一页（第一张工作表、第一张幻灯片）；要看后面的内容用 read_document。" +
+      "旧版 Office 格式（.doc / .xls / .ppt）画不出来，先让用户另存为新格式。" +
+      "图存成 PNG（path），同一张图随结果给你看。只读工作区和下载文件夹里的文件。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "文档的绝对路径（工作区或下载文件夹里）" },
+        width: { type: "number", description: "画面宽度（CSS 像素），默认 960；窄屏文档用 393 更像手机上看到的" },
+      },
+      required: ["path"],
+    },
+  },
 ];
 
 const port = Number(process.env.ZCODE_BROWSER_BRIDGE_PORT || 0);

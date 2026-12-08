@@ -3,6 +3,8 @@
 
 # 依赖和构建缓存
 node_modules/
+# 例外：写 Word / PPT 用的两个库随 App 带（tools/build-office-bundles.mjs 生成），要做成 node_modules 的结构 Node 才认。它们是产物，要进仓库。
+!engine/vendor/office/node_modules/
 __pycache__/
 *.pyc
 /android/.gradle/

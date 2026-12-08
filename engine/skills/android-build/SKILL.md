@@ -1,6 +1,6 @@
 ---
 name: android-build
-description: 在这台安卓手机上直接编写、编译、安装安卓 App——涂鸦zcode 自带一套轻量的构建工具（不装 JDK）。用户要做安卓 App、写 Activity、改 APK、在本机安装自己编的程序时用。
+description: 在这台安卓手机上直接写、编译、安装安卓 App（Android APK，Java + XML）——涂鸦zcode 自带一套轻量的构建工具（不装 JDK）。用户要做安卓 App、写 Activity、改 APK、在本机安装自己编的程序时用。
 ---
 
 # 在手机上编安卓 App
@@ -13,7 +13,7 @@ apksigner（签名），加上原生的 aapt2（资源和清单）。
     zc build demo         编出 demo/build/<应用名>.apk
     zc install demo/build/<应用名>.apk --launch      安装：系统会弹确认框，要用户自己点「安装」
 
-> 这里说的是**安卓 App**（Java + XML）。要写 C 程序用 c-projects 技能（cc / make），那是另一套。
+> 这里说的是**安卓 App**（Java + XML）。要写 C 程序、要用 Go 工具链，看 c-go-projects 技能（`cc` / `make`、`go build`），那是另外几套。
 
 ## 能做什么、做不了什么
 

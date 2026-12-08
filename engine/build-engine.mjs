@@ -28,12 +28,15 @@
 //   python-mcp.mjs                python_run 的 MCP 工具服务
 //   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、isomorphic-git（vendor/isomorphic-git）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
-//   skills/<名字>/SKILL.md         内置技能的正文，八份（见 builtin-skills.mjs）
+//   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档、git 三个登记模块共用）
+//   skills/<名字>/SKILL.md         内置技能的正文，九份（见 builtin-skills.mjs）
 //
-// 另外还产出一份工具包 build-tools.zip（+ build-tools.sha256），同样作为 assets 打进 APK，App 启动时解压到
+// 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
 // files/build-tools/<版本>/：ECJ、d8、apksigner（已转成 dex 的 jar）、android.jar、LambdaMetafactory 占位 jar。
 // 内容在 android/prebuilts/build-tools/ 里，由 tools/fetch-build-tools.py 生成。aapt2 不在其中——它是要执行的程序，
 // 以 libaapt2.so 的名字和它的共享库一起放在 android/prebuilts/jniLibs/。
+// 另一份是 Go 的标准库源码 go.zip（+ go.sha256），解压到 files/go/<版本>/；由 tools/fetch-go-toolchain.py 生成，
+// 要执行的六个程序（go、gofmt、compile、link、asm、vet）同样以 lib*.so 的名字在 android/prebuilts/jniLibs/ 里。
 //
 // 不含网页界面（界面是原生的）和终端界面运行库（只支持桌面系统）。
 //
@@ -161,6 +164,27 @@ async function packBuildTools() {
   log(`build-tools.zip: ${((await stat(out)).size / 1e6).toFixed(1)} MB  sha256 ${sha256.slice(0, 16)}`);
 }
 
+/**
+ * Go 工具链的标准库源码（1.5.9）：android/prebuilts/go/go-src.zip → engine/out/go.zip + .sha256，同样作为 assets 打进 APK，
+ * App 首次启动时解到 files/go/<版本>/（GoToolchain.kt）。要执行的六个程序不在这里，它们以 lib*.so 的名字在安装库目录里。
+ * 源码包由 tools/fetch-go-toolchain.py 生成（固定时间戳的确定性 zip，所以版本目录不会因为重新打包而变）；
+ * 这里只核对它和 SOURCES.txt 里记的校验值一致——go 命令会直接读这些源码去编，不能有一份和记录对不上的。
+ */
+async function packGo() {
+  const source = join(projectRoot, "android", "prebuilts", "go");
+  const zip = join(source, "go-src.zip");
+  await assertFile(zip, "Go 工具链的源码包（先跑 tools/fetch-go-toolchain.py）");
+  const recorded = (await readFile(join(source, "SOURCES.txt"), "utf8")).split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .find(([sum, rel]) => sum?.length === 64 && rel === "go/go-src.zip")?.[0];
+  assert.ok(recorded, "SOURCES.txt 里没有记 go/go-src.zip 的校验值（先跑 tools/fetch-go-toolchain.py）");
+  const actual = createHash("sha256").update(await readFile(zip)).digest("hex");
+  assert.equal(actual, recorded, "go/go-src.zip 和 SOURCES.txt 里记的校验值对不上");
+  await cp(zip, join(outDir, "go.zip"));
+  await writeFile(join(outDir, "go.sha256"), `${actual}\n`);
+  log(`go.zip: ${((await stat(zip)).size / 1e6).toFixed(1)} MB  sha256 ${actual.slice(0, 16)}`);
+}
+
 async function walkSizes(dir) {
   const sizes = {};
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -245,8 +269,15 @@ async function main() {
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
   await cp(join(engineDir, "bashrc.mjs"), join(stageDir, "bashrc.mjs"));
+  // 免确认清单的读写：浏览器、文档、git 三个登记模块启动时都要它，少了引擎起不来。
+  await cp(join(engineDir, "allowlist.mjs"), join(stageDir, "allowlist.mjs"));
   await cp(join(engineDir, "npm-tools.mjs"), join(stageDir, "npm-tools.mjs"));
   await cp(join(engineDir, "terminal-gateway.mjs"), join(stageDir, "terminal-gateway.mjs"));
+  // Go（1.5.9）：模型命令里的 go-run / go-test 函数，和把编出来的 wasm 程序交给 Node（WASI）去跑的运行器。
+  // project-tools.mjs：「当前项目的缓存放哪」那个函数，go、cargo 这些按项目分缓存的函数都靠它。
+  await cp(join(engineDir, "project-tools.mjs"), join(stageDir, "project-tools.mjs"));
+  await cp(join(engineDir, "go-tools.mjs"), join(stageDir, "go-tools.mjs"));
+  await cp(join(engineDir, "go-wasi.mjs"), join(stageDir, "go-wasi.mjs"));
   await cp(join(engineDir, "guard-rules.cjs"), join(stageDir, "guard-rules.cjs"));
   await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });
   // npm 包管理：pnpm 本体（engine/vendor/pnpm，tools/fetch-pnpm.mjs 生成，先核对清单）、薄封装和原生包闸门（engine/npm）。
@@ -261,7 +292,7 @@ async function main() {
   await cp(join(engineDir, "git"), join(stageDir, "git"), { recursive: true });
   // 文档读取服务：server + 各格式解析 + 随包带的 pdfjs 最小集（vendor/pdfjs，约 4 MB）。
   await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
-  // 内置技能（八份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
+  // 内置技能（九份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));
@@ -289,6 +320,7 @@ async function main() {
   await scan(stageDir);
 
   await packBuildTools();
+  await packGo();
   const zip = zipDirectory(stageDir, join(outDir, "engine.zip"));
   const sha256 = createHash("sha256").update(await readFile(zip)).digest("hex");
   await writeFile(join(outDir, "engine.sha256"), `${sha256}\n`);

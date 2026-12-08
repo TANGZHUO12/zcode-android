@@ -7,6 +7,9 @@ description: 在这台手机上给项目装 npm 包（第三方 JS 库）时用�
 
 这台手机上没有 npm、npx、yarn，用的是 pnpm（随 App 自带，纯 JS，由 App 自带的 node 运行）。命令里直接写 `pnpm …`。
 
+**写文档用的 `docx`、`pptxgenjs` 已经随 App 带了**：引擎给 Node 设了 `NODE_PATH`，脚本里直接 `require("docx")` / `require("pptxgenjs")` 就行，
+**不要 `pnpm add`**（装了也用不上，只多占地方）。Excel 用 `python_run` 的 openpyxl（或 pandas），也不用装。
+
 ## 怎么装
 
 ```bash
@@ -27,7 +30,7 @@ pnpm install            # 按 package.json 和锁文件重装
 ## 装完怎么用
 
 - 装出来的包是扁平的，直接用：`require('lodash')` 或 `import lodash from 'lodash'`。
-- **`node_modules/.bin/` 里的命令直接运行不了**：系统不让运行 App 数据目录里的普通可执行文件（会报 `bad interpreter: Permission denied`，退出码 126）。`pnpm exec`、`pnpm dlx` 也一样跑不了，原因相同（用 `cc` 编出来的 C 程序是例外，见 c-projects 技能）。要运行包自带的命令行工具，写成 `node node_modules/<包名>/bin/xxx.js 参数`。
+- **`node_modules/.bin/` 里的命令直接运行不了**：系统不让运行 App 数据目录里的普通可执行文件（会报 `bad interpreter: Permission denied`，退出码 126）。`pnpm exec`、`pnpm dlx` 也一样跑不了，原因相同（用 `cc` 编出来的 C 程序是例外，见 c-go-projects 技能）。要运行包自带的命令行工具，写成 `node node_modules/<包名>/bin/xxx.js 参数`。
 - `package.json` 里自己写的脚本（`"test": "node test.js"`）用 `pnpm run test` 能跑；脚本里如果调用了 `.bin/` 里的命令，同样会失败。
 - **esbuild、rollup、TypeScript 会自动换成这台手机上能用的版本**：不管哪个包依赖它们，装出来的都是 esbuild 0.28.2（和 App 自带的程序同一个版本）、rollup 的 wasm 版、TypeScript 6.x。pnpm 可能打一行 `[WARN] Ignoring "typescript@latest": …`，是它如实报告这件事，**不是错误**，不用处理。
 

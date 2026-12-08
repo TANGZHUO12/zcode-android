@@ -360,7 +360,8 @@ private fun McpFormView(model: AppModel, record: JsonObject, scope: SettingsScop
         title = if (isNew) Zh.SETTINGS_MCP_FORM_CREATE_TITLE else Zh.SETTINGS_MCP_FORM_EDIT_TITLE,
         description = if (isNew) Zh.SETTINGS_MCP_FORM_CREATE_DESCRIPTION else Zh.SETTINGS_MCP_FORM_EDIT_DESCRIPTION,
         onCancel = onCancel,
-        onDelete = if (!isNew) ({ confirmDelete = true }) else null,
+        // 安装包自带的 MCP 不能删除（删了下次启动又会被登记回来）；用户自己加的照旧能删。
+        onDelete = if (!isNew && !com.tangzhuo.zcode.data.BuiltinMcp.isBuiltin(record.str("name"))) ({ confirmDelete = true }) else null,
         canSave = if (jsonMode) parsedOk else form.canSave(),
         saving = saving,
         onSave = { save() },

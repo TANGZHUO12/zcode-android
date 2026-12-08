@@ -1,0 +1,41 @@
+docx / pptxgenjs CommonJS 包的来源
+
+包的位置（Node 按 NODE_PATH 找到的就是这里）：
+  node_modules/docx/package.json、node_modules/docx/index.js
+  node_modules/pptxgenjs/package.json、node_modules/pptxgenjs/index.js
+
+两个 index.js 的入口都是 module.exports = require("包名")，由 esbuild 把库和它的依赖打进去：
+  docx 9.16.2（MIT）
+  pptxgenjs 4.0.1（MIT）
+
+  @types/node 26.6.11（MIT）
+  @types/node 22.20.7（MIT）
+  core-util-is 1.0.3（MIT）
+  docx 9.16.2（MIT）
+  fflate 0.8.4（MIT）
+  https 1.0.0（ISC）
+  image-size 1.2.1（MIT）
+  immediate 3.0.6（MIT）
+  inherits 2.0.4（ISC）
+  isarray 1.0.0（MIT）
+  jszip 3.10.2（(MIT OR GPL-3.0-or-later)）
+  lie 3.3.0（MIT）
+  nanoid 6.0.2（MIT）
+  pako 1.0.11（(MIT AND Zlib)）
+  pptxgenjs 4.0.1（MIT）
+  process-nextick-args 2.0.1（MIT）
+  queue 6.0.2（MIT）
+  readable-stream 2.3.8（MIT）
+  safe-buffer 5.1.2（MIT）
+  setimmediate 1.0.5（MIT）
+  string_decoder 1.1.1（MIT）
+  undici-types 6.21.0（MIT）
+  undici-types 8.9.0（MIT）
+  util-deprecate 1.0.2（MIT）
+
+打包工具：esbuild 0.25.12（用上游 ZCode 自带的那个）
+下载源：https://registry.npmmirror.com（锁文件里记的是官方源 https://registry.npmjs.org/ 的地址，装的时候按配置换成镜像）
+node_modules/docx/index.js 的 sha256：98b829d47b5a0de74149abc0679ab2d8d51cc6c893aea2b72a0f70ae6b11224e（289 KB）
+node_modules/pptxgenjs/index.js 的 sha256：eec69bf7a02ae84c82a22cbfa07263acc49840b6ecf0b36be5e3126f57f9c4dc（393 KB）
+由 tools/build-office-bundles.mjs 生成，不要手改。每个包的许可证全文见 LICENSES.txt；
+两个 index.js 的末尾还带着各个包自己的许可注释。

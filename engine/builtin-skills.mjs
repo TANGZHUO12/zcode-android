@@ -5,17 +5,24 @@
 // 装着的和项目里的文件不一样就重写。这些技能由 App 自己维护：用户改了，下次启动会被还原；要改给模型看的说明，
 // 改 engine/skills/ 下对应的文件（改完跑 node tools/test-builtin-skills.cjs）。
 //
-// 现在有八份（名单以 tools/test-builtin-skills.cjs 为准）：
+// 现在有九份（名单以 tools/test-builtin-skills.cjs 为准）：
 //   android-build        怎么在手机上编安卓 App（zc init / zc build / zc install）
-//   android-cli          这台手机的命令行环境有什么、没什么，几条硬限制
-//   documents            怎么读 docx / xlsx / pptx / pdf 这些文档
+//   c-go-projects        怎么写 C 程序（cc / tcc / make）、怎么用 Go 工具链（go build / gofmt / go-run / go-test）
+//   documents            怎么读文档，怎么用随 App 带的 docx / pptxgenjs 写文档并自检
 //   git                  九个 git_ 工具
-//   npm-packages         用 pnpm 装包，前端工具链怎么用
-//   python-run           用 python_run 跑 Python
-//   zcode-browser        怎么用内置浏览器
-//   涂鸦zcode使用引导     在这个 App 里工作的基本规矩和踩过的坑（入口性质，另外几份管各自的那一块）
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+//   nas                  什么时候该借 NAS、什么时候手机自己就能干
+//   npm-packages         用 pnpm 装包，前端工具链怎么用（写文档的两个库已经随 App 带，不用装）
+//   python-run           用 python_run 跑 Python（含 numpy / pandas）
+//   zcode-browser        怎么用内置浏览器（十二个工具，含看文档第一页）
+//   涂鸦zcode使用引导     在这个 App 里工作的基本规矩：文件范围、PATH 上有什么、命令底线、踩过的坑（入口性质，另外几份管各自的那一块）
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+
+// 以前是内置技能、后来并进别的技能或者改了名的。它们当年被装进了用户的技能目录，升级之后还留在那儿，
+// 用户会在「设置 → 技能」里看到一份没人维护的旧拷贝（2026-12-09 小米真机：android-cli 并进了使用引导、
+// c-projects 改名成 c-go-projects，两个旧的都还在列表里）。所以每次启动把它们从用户的技能目录里删掉。
+// 这些目录一直是「引擎装的、引擎管的」（用户改了会被还原，见下），删它们不算动用户自己的东西。以后再退役一份，往这里加名字。
+export const RETIRED_SKILLS = ["android-cli", "c-projects"];
 
 /** 项目里有哪些内置技能：[{ name, file, content }]，按名字排序（名字就是目录名）。 */
 export function builtinSkills(engineDir = import.meta.dirname) {
@@ -32,19 +39,94 @@ export function builtinSkills(engineDir = import.meta.dirname) {
 /**
  * 把内置技能装到用户的技能目录。[names] 给了就只装这几个。
  * 返回 [{ name, file, changed }]。装不上会抛错，由调用方决定是记日志还是别的——不该因为装不上技能影响引擎启动。
+ *
+ * **整棵目录一起同步**，不是只写 SKILL.md：`documents` 这类技能除了 SKILL.md 还有 `references/`、`scenes/`
+ * 和 `NOTICE.md`，SKILL.md 里让模型去读「本技能目录下的 references/xxx.md」。1.5.9 之前这里只写 SKILL.md，
+ * 那些文件从来没被装进去过，模型读不到（真机上发现的）。同步规则：内容不同的覆盖、源里删掉的也删掉、
+ * 用户改过的会被还原（和原来「改坏了会还原」是同一套语义）。
  */
 export function installBuiltinSkills({ home, engineDir, names, log = () => {} }) {
+  // engineDir 没给就是这个模块自己所在的目录：有的调用方只给 home（浏览器桥、Python 桥、构建工具各自补装自己那一份技能）。
+  const root = engineDir || import.meta.dirname;
   const result = [];
-  for (const skill of builtinSkills(engineDir)) {
+  for (const skill of builtinSkills(root)) {
     if (names && !names.includes(skill.name)) continue;
-    const file = join(home, ".zcode", "skills", skill.name, "SKILL.md");
-    const changed = !existsSync(file) || readFileSync(file, "utf8") !== skill.content;
-    if (changed) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, skill.content);
-    }
+    const source = join(root, "skills", skill.name);
+    const target = join(home, ".zcode", "skills", skill.name);
+    const changed = syncDirectory(source, target);
     log(`builtin skill ${skill.name}: ${changed ? "installed" : "up to date"}`);
-    result.push({ name: skill.name, file, changed });
+    result.push({ name: skill.name, file: join(target, "SKILL.md"), changed });
   }
+  // 整体安装（启动时那一次）顺带把退役的清掉；只补装某一份的调用方不碰别的。
+  if (!names) removeRetiredSkills({ home, log });
   return result;
+}
+
+/** 把退役的内置技能从用户的技能目录里删掉（见 RETIRED_SKILLS）。返回删掉的名字。 */
+export function removeRetiredSkills({ home, log = () => {} }) {
+  const removed = [];
+  for (const name of RETIRED_SKILLS) {
+    const dir = join(home, ".zcode", "skills", name);
+    let stat;
+    try {
+      stat = lstatSync(dir);
+    } catch {
+      continue; // 没装过
+    }
+    try {
+      // 是链接就只删链接本身，不动它指向的地方；不是目录的东西也不碰。
+      if (stat.isSymbolicLink()) unlinkSync(dir);
+      else if (stat.isDirectory()) rmSync(dir, { recursive: true, force: true });
+      else continue;
+      removed.push(name);
+      log(`retired builtin skill ${name}: removed`);
+    } catch (error) {
+      log(`retired builtin skill ${name}: could not remove: ${error && error.message ? error.message : error}`);
+    }
+  }
+  return removed;
+}
+
+/** 把一个目录树同步到另一处（内容不同就覆盖，源里没有的删掉）。返回有没有改动。 */
+function syncDirectory(source, target) {
+  let changed = false;
+  const wanted = new Set();
+  const copy = (from, to) => {
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      const src = join(from, entry.name);
+      const dst = join(to, entry.name);
+      if (entry.isDirectory()) {
+        copy(src, dst);
+        continue;
+      }
+      wanted.add(dst);
+      const content = readFileSync(src);
+      const previous = existsSync(dst) ? readFileSync(dst) : null;
+      if (previous !== null && previous.equals(content)) continue;
+      mkdirSync(dirname(dst), { recursive: true });
+      writeFileSync(dst, content);
+      changed = true;
+    }
+  };
+  mkdirSync(target, { recursive: true });
+  copy(source, target);
+  // 源里已经没有的东西（作者删掉了一份参考、或者改了目录结构）在用户那边也删掉。
+  // 这个目录整个是引擎装的，所以可以按「以源为准」来。
+  const prune = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        prune(path);
+        if (readdirSync(path).length === 0) {
+          rmSync(path, { recursive: true, force: true });
+          changed = true;
+        }
+      } else if (!wanted.has(path)) {
+        rmSync(path, { force: true });
+        changed = true;
+      }
+    }
+  };
+  prune(target);
+  return changed;
 }

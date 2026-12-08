@@ -25,7 +25,9 @@ android {
         // 1.5.5：修「项目依赖」卡片重叠。1.5.6：修 1.5.4 的光标卡顿（但闸门没修对，见 1.5.7）。
         // 1.5.7：模型重建的闸门从 Job 改成布尔标记（launch 返回值会覆盖 finally 里清的 null，导致后续帧全丢）。
         // 1.5.8：终端、C 工程、原生护栏、会话折叠 + 字体、应用文档、浏览器标签页与可靠性、NAS 辅助。
-        versionName = "1.5.8"
+        // 1.5.9：Go 工具链（整套、进安装包、按项目分缓存）、文档查看面板与产物卡片、写文档的库和自检工具、
+        //        numpy + pandas、工具的说明文字照桌面端改成人话、内置技能统一成 9 份。
+        versionName = "1.5.9"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -127,6 +129,20 @@ chaquopy {
             // 11.0.0 在 Q25 真机上验过（这个编译没带 WebP）。还要两处配合才加载得了，见 PythonHost.kt 的 config() 和
             // zcode_runner 的 boot()。
             install("Pillow==11.0.0")
+            // numpy、pandas：做数据分析（用户 2026-12-08 定）。带原生扩展，只有 Chaquopy 自己的仓库有给安卓编好的版本
+            // （PyPI 和国内镜像上都没有 android_21_arm64_v8a 的 wheel）。这两个包装在 app/wheels/ 里，从本地装：
+            // 那台仓库单连接只有约 10KB/s 而且经常断，直接让 pip 拉会卡很久；本地 wheel 用 tools/fetch-wheel.sh
+            // 分段并发下的（下完核对过是完整的 zip）。换版本时把新 wheel 放进 app/wheels/，改这里的文件名。
+            // 它们的文件读写都走 Python 自己的接口，Python 那一侧的护栏看得见（2026-12-08 电脑上逐个验过）；
+            // lxml 不一样——它自己在底层读写文件，护栏看不见，所以不给 python-docx、python-pptx 开门。
+            // 只导入这两个库，Python 进程的常驻内存约 65MB；100 万行数据做分组统计约 210MB（上限 512MB，见 PythonHost.kt）。
+            // numpy 还依赖两个带原生代码的包，同样只有 Chaquopy 的仓库有，也一起放在本地（不然每次构建都要去那台慢仓库拉）。
+            install("wheels/chaquopy_libcxx-180000-0-py3-none-android_24_arm64_v8a.whl")
+            install("wheels/chaquopy_openblas-0.2.20-5-py3-none-android_21_arm64_v8a.whl")
+            install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl")
+            install("wheels/pandas-2.1.3-0-cp312-cp312-android_21_arm64_v8a.whl")
+            // pytz 是纯 Python，走阿里云镜像就够了。
+            install("pytz==2025.2")
         }
     }
     // 手工做的 wheel 放在 app/wheels/ 里（相对项目目录，install 里写相对路径）。

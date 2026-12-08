@@ -6,6 +6,7 @@ import android.net.Uri
 import android.system.Os
 import android.util.Base64
 import android.util.Log
+import com.tangzhuo.zcode.data.ProjectCaches
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -74,6 +75,33 @@ object EngineEnv {
         vars["ZCODE_ART_CACHE_DIR"] = File(context.cacheDir, "build-tools-art").apply { mkdirs() }.path
         vars["ZCODE_SIGNING_DIR"] = EnginePaths.signingDir(context).path
         vars["ZCODE_INSTALL_STATUS_FILE"] = EnginePaths.installStatusFile(context).path
+        // 写 Word / PPT 用的两个库（docx、pptxgenjs，1.5.9；tools/build-office-bundles.mjs 打成 CommonJS 的包）。做成 node_modules 的结构
+        // 放在引擎目录里，再用 NODE_PATH 告诉 Node：模型写的脚本里直接 require("docx") 就行，不用装任何包。
+        // 项目自己的 node_modules 里如果有同名的包，Node 先用项目里的，这里的只做兜底。只在目录存在时才设（老引擎包没有）。
+        File(engineDir, "vendor/office/node_modules").takeIf { it.isDirectory }?.let { vars["NODE_PATH"] = it.path }
+        // Go 工具链（1.5.9，见 GoToolchain；安装包里没带 Go 时这一段什么也不设）。
+        // - 缓存（下载的依赖、编译的中间结果）是**项目级**的（用户 2026-12-08 定：所有工具一致）：模型命令里的 go 函数
+        //   （engine/go-tools.mjs）按当前项目把 GOPATH、GOCACHE 指到 ~/.zcode/projects/<名字>/go 下面，清理在「设置 → 项目管理」。
+        //   这里设的是兜底值：不经那个函数直接调用 go 时（比如脚本里）用，放在一个不属于任何项目的「默认」桶里，
+        //   「项目管理」会把它一并列出来。-modcacherw 让下载来的依赖保持可写，不然清理时删不掉。
+        // - GOTOOLCHAIN=local：只认这一份工具链。不设的话 go 会按项目 go.mod 的要求去下载别的版本，而下载来的程序在数据目录里，执行不了。
+        // - CGO_ENABLED=0：手机上没有能给 Go 用的 C 编译器，不支持 cgo。
+        // - ZONEINFO：Go 程序不从系统读时区，不给它这个就一律当 UTC（编出来的程序和 go 命令都受影响）。
+        // - GOPROXY 用国内镜像；想换的用户自己 go env -w 就行（那个配置文件在 HOME 下，模型写得进去）。
+        if (GoToolchain.shipped(context)) {
+            // 解压和建链接在 EngineInstaller.install 里已经做过（它先于这里运行），这里只是取 GOROOT 的位置。
+            val goroot = GoToolchain.home(context)
+            val fallbackGo = File(File(ProjectCaches.root(context), ProjectCaches.DEFAULT), "go")
+            vars["GOROOT"] = goroot.path
+            vars["GOPATH"] = fallbackGo.path
+            vars["GOCACHE"] = File(fallbackGo, "build").apply { mkdirs() }.path
+            vars["GOTMPDIR"] = tmp.path
+            vars["GOTOOLCHAIN"] = "local"
+            vars["GOFLAGS"] = "-mod=mod -modcacherw"
+            vars["GOPROXY"] = "https://goproxy.cn,direct"
+            vars["CGO_ENABLED"] = "0"
+            vars["ZONEINFO"] = File(goroot, "lib/time/zoneinfo.zip").path
+        }
         val nativeDir = context.applicationInfo.nativeLibraryDir
         // node 启动器：引擎的子进程（智能体、插件宿主、MCP）用它执行 Node。
         vars["ZCODE_NODE_BIN"] = File(nativeDir, "libdshnode.so").path

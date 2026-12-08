@@ -61,13 +61,17 @@ try {
   assert.equal(server.enabled, true);
   assert.equal(server.env.ZCODE_BROWSER_BRIDGE_PORT, String(bridge.port));
   assert.equal(server.env.ZCODE_BROWSER_BRIDGE_TOKEN, bridge.token);
-  assert.deepEqual(config.allowedTools.sort(), browserToolNames().sort());
+  // 清单在 permission.allowedTools 里（上游只读这一层）；顶层不再留 allowedTools。
+  assert.deepEqual(config.permission.allowedTools.sort(), browserToolNames().sort());
+  assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
   assert.deepEqual(browserToolNames(), [
     "mcp__zcode_browser__browser_open", "mcp__zcode_browser__browser_read", "mcp__zcode_browser__browser_click",
     "mcp__zcode_browser__browser_type", "mcp__zcode_browser__browser_scroll", "mcp__zcode_browser__browser_state",
     "mcp__zcode_browser__browser_pdf", "mcp__zcode_browser__browser_screenshot",
     // 1.5.8：后退前进刷新、等页面里的元素、标签页。
     "mcp__zcode_browser__browser_navigate", "mcp__zcode_browser__browser_wait", "mcp__zcode_browser__browser_tabs",
+    // 1.5.9：文档第一页的截图（借这条桥，但不碰网页和标签页）。
+    "mcp__zcode_browser__document_screenshot",
   ]);
   // ZCode 调 MCP 工具默认 30 秒就放弃；录屏、整页转 PDF 赶不上，所以服务器级超时要放宽。
   assert.equal(server.timeoutMs, MCP_SERVER_TIMEOUT_MS);

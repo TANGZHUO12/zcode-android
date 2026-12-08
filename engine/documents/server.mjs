@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-// 文档读取服务：一个 stdio 的 MCP 服务器，只暴露一个工具 read_document。
+// 文档服务：一个 stdio 的 MCP 服务器。四个工具：读文档（read_document），和写完之后的三种自检（docx_lint / xlsx_lint / pptx_lint）。
 //
 // 为什么要单独一个服务、而不是改上游的 Read 工具：上游是另一个仓库，改它每次升级都要重放补丁；
-// 走 MCP 只加一个工具，升级上游不受影响。工具只有这一个——模型只需要「读」这一个动作，
-// 工具越少，工具前缀越稳（对缓存命中率友好），也不用教模型「什么时候用哪个」。
+// 走 MCP 只加几个工具，升级上游不受影响。工具少而稳：工具前缀越稳，越不容易打掉模型的缓存。
+// 自检那三个是 1.5.9 加的（用户 2026-12-08 定：写完 Word / Excel / PPT 要能自己查一遍），实现在 lint.mjs。
 //
 // 协议：MCP 的 stdio 传输，一行一个 JSON-RPC 2.0 消息。只实现 initialize / ping / tools/list / tools/call。
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { readDocument, SUPPORTED } from "./index.mjs";
 import { readErrorText } from "./errors.mjs";
+import { lintDocument } from "./lint.mjs";
 
-const TOOL = {
+const READ_TOOL = {
   name: "read_document",
   description:
     "读文档正文并转成文字：docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK/GB18030 编码的 txt、csv 等纯文本（md、json、jsonl、ini、srt、vtt 也行）。" +
@@ -31,6 +32,29 @@ const TOOL = {
     required: ["path"],
   },
 };
+
+/** 自检的三个工具：查的东西一样，只是格式不同。 */
+function lintTool(kind, label, checks) {
+  return {
+    name: `${kind}_lint`,
+    description:
+      `自检一份 ${label} 文档：写完、交给用户之前跑一遍，拿回「必须改」和「建议改」的清单。` +
+      "查结构完整性（能不能正常打开、部件和关系对不对、XML 合不合法）和几类最常见的排版问题" + checks +
+      "。查的是能从文件里确定的东西，不评价内容写得好不好；不做渲染（要看效果用 document_screenshot）。",
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string", description: `文档的绝对路径（工作区或下载文件夹里的 .${kind}）` } },
+      required: ["path"],
+    },
+  };
+}
+
+const TOOLS = [
+  READ_TOOL,
+  lintTool("docx", "Word", "（表格和图片超出页宽、行距写错、空段落、目录、中文字体、占位符）"),
+  lintTool("xlsx", "Excel", "（错误值、合并单元格重叠、列宽、冻结表头、字体、占位符）"),
+  lintTool("pptx", "PPT", "（占位符没替换、文字溢出文本框、页面比例、中文字体、空页）"),
+];
 
 function reply(id, result) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
@@ -72,20 +96,28 @@ async function onMessage(message) {
     return;
   }
   if (method === "tools/list") {
-    reply(id, { tools: [TOOL] });
+    reply(id, { tools: TOOLS });
     return;
   }
   if (method === "tools/call") {
     const name = params?.name;
-    if (name !== TOOL.name) {
-      replyError(id, -32602, `unknown tool: ${name}（只有 ${TOOL.name}）`);
+    if (!TOOLS.some((item) => item.name === name)) {
+      replyError(id, -32602, `unknown tool: ${name}（只有 ${TOOLS.map((item) => item.name).join(" / ")}）`);
       return;
     }
     try {
-      const text = await call(params?.arguments ?? {});
-      reply(id, { content: [{ type: "text", text }], isError: false });
+      if (name === "read_document") {
+        const text = await call(params?.arguments ?? {});
+        reply(id, { content: [{ type: "text", text }], isError: false });
+      } else {
+        const target = String(params?.arguments?.path ?? "").trim();
+        if (target === "") throw new Error("缺少 path 参数");
+        const report = lintDocument(resolve(target));
+        reply(id, { content: [{ type: "text", text: report.text }], isError: false });
+      }
     } catch (error) {
-      reply(id, { content: [{ type: "text", text: `读不了这个文档：${readErrorText(error)}` }], isError: true });
+      const action = name === "read_document" ? "读不了这个文档" : "没法自检这个文档";
+      reply(id, { content: [{ type: "text", text: `${action}：${readErrorText(error)}` }], isError: true });
     }
     return;
   }
@@ -106,4 +138,4 @@ lines.on("line", (line) => {
     process.stderr.write(`documents-mcp: ${error && error.stack ? error.stack : error}\n`);
   });
 });
-process.stderr.write(`documents-mcp: ready (${SUPPORTED.length} formats)\n`);
+process.stderr.write(`documents-mcp: ready (${SUPPORTED.length} formats, ${TOOLS.length} tools)\n`);

@@ -62,5 +62,5 @@ description: 在这台手机上做版本管理、和 GitHub / Gitee 上的仓库
 - 没有 rebase、submodule、hooks、stash、tag、cherry-pick。
 - 远端只走 HTTPS：`git@github.com:…` 这种 SSH 地址不行，换成 `https://github.com/…`。
 - 仓库很大（几万个文件）时会慢。
-- GitHub 的 git 端点在有些网络下连不上（实测这台手机所在的网络就是这样），Gitee 可以。连不上时工具会明说；换网络或代理再试，不要反复重试。
+- GitHub 的 git 端点在某些网络下连不上（和手机网络、运营商有关），Gitee 一般可以。连不上时工具会明说；换网络或代理再试，不要反复重试。
 - `.gitignore` 是有效的：仓库里一定要有它，否则 `node_modules` 会被当成成千上万处改动。

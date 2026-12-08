@@ -116,9 +116,11 @@ function createGuard(options) {
   // files/chaquopy、files/chaquopy-ext 是内置 Python 的运行时和随包带的包（Pillow 这些）：Python 那一侧的护栏对它们是只读，
   // 这边也一样（2026-12-07 补）——不然模型可以把一个 .py / .so 写进去，Python 下次 import 的就是它。
   // 两个目录只由 PythonHost 解包时写，不经过这里。
+  // files/go 是 Go 的标准库源码和工具链接（1.5.9，GoToolchain.kt 解的包）：go 命令每次编译都读它，模型往里写一个源文件，
+  // 下次编出来的程序就是它改过的——所以同样只许读。要执行的六个程序在安装库目录里，本来就写不了。
   const protectedRoots = [path.join(appDir, 'files', 'engine'), path.join(appDir, 'files', 'bin'), path.join(appDir, 'files', 'run'),
     path.join(appDir, 'shared_prefs'), path.join(appDir, 'databases'), path.join(appDir, 'lib'), path.join(appDir, 'files', 'logs'),
-    path.join(appDir, 'files', 'build-tools'), path.join(appDir, 'files', 'signing'),
+    path.join(appDir, 'files', 'build-tools'), path.join(appDir, 'files', 'go'), path.join(appDir, 'files', 'signing'),
     path.join(appDir, 'files', 'chaquopy'), path.join(appDir, 'files', 'chaquopy-ext')]
 
   /** 这条真实路径是不是一个存在的目录。 */
@@ -682,7 +684,10 @@ function install() {
   }
   syncBuiltinESMExports()
 
-  const installed = { ...rules, isShell, shellCommand, host, hardline: floor }
+  // create（判定函数）在装好之后也交出来：护栏已经被 NODE_OPTIONS 预载进进程的那些地方（模型命令、终端里起的 Node）
+  // 没法「再借一次」，只能从已经装好的这份上拿。它只是个算规则的纯函数，交出来不增加任何权限。
+  // （2026-12-09 小米真机踩到：不交出来的话 go-wasi.mjs 借不到判定函数，go-run / go-test 一次都跑不起来。）
+  const installed = { ...rules, isShell, shellCommand, host, hardline: floor, create: createGuard }
   Object.defineProperty(globalThis, Symbol.for('zcode.p26.fileGuard'), { value: { rules: installed }, configurable: true })
   log(`file-guard: installed (scope ${scope}${scoped ? '' : ', no path limits'}, host ${host}, command floor ${floor ? 'on' : 'OFF'})\n`)
   return installed

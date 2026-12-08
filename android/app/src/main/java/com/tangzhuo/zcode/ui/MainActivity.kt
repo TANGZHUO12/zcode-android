@@ -58,6 +58,7 @@ import com.tangzhuo.zcode.ui.account.OAuthPage
 import com.tangzhuo.zcode.ui.account.WelcomeScreen
 import com.tangzhuo.zcode.ui.shell.AppShell
 import com.tangzhuo.zcode.ui.panel.WhiteboardDialog
+import com.tangzhuo.zcode.ui.settings.UpdatePromptDialog
 import com.tangzhuo.zcode.ui.theme.CodeStyle
 import com.tangzhuo.zcode.ui.theme.LocalCodeStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -211,6 +212,10 @@ private fun ZCodeApp(model: AppModel) {
     BackHandler(enabled = loginPageOpen && !startupWelcome && !needReauthentication) { model.closeLoginPage() }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(model) { model.store.notices.collect { snackbar.showSnackbar(noticeText(it), duration = SnackbarDuration.Short) } }
+    // 自动提示更新（用户 2026-12-09）：关掉重开、主界面出来之后查一次，运行中途不查；停在登录页的时候不查。
+    LaunchedEffect(ready, accountRestored, showWelcome) {
+        if (ready && accountRestored && !showWelcome) model.updates.checkOnLaunch()
+    }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         when {
@@ -226,6 +231,8 @@ private fun ZCodeApp(model: AppModel) {
     }
     // 画板是应用内的弹窗，盖在整屏约 70% 的区域上（dock 和页面都在它下面）。
     if (whiteboardOpen) WhiteboardDialog(model)
+    // 打开的时候发现有新版本：弹一次（只提示一次，规矩在 UpdateStore.checkOnLaunch）。
+    UpdatePromptDialog(model)
 }
 
 /**

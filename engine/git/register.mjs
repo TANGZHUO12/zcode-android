@@ -2,6 +2,7 @@
 // 配置里其它内容原样保留；每次启动重写这一条（node 启动器和引擎目录每次重装都会变）。
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { allowTools, disallowTools } from "../allowlist.mjs";
 import { AUTO_APPROVED, TOOLS } from "./index.mjs";
 
 export const GIT_SERVER_NAME = "zcode_git";
@@ -10,7 +11,7 @@ const SERVER_TIMEOUT_MS = 420_000;
 
 /**
  * 登记。返回 server 配置。
- * 八个工具进 allowedTools（免确认）；git_push 不进——推到远端是对外的动作，每次都要用户确认。
+ * 八个工具进免确认清单；git_push 不进——推到远端是对外的动作，每次都要用户确认。
  */
 export function registerGitServer({ home, nodeBin, engineDir, log = () => {} }) {
   const file = join(home, ".zcode", "cli", "config.json");
@@ -23,11 +24,9 @@ export function registerGitServer({ home, nodeBin, engineDir, log = () => {} }) 
     enabled: true,
     timeoutMs: SERVER_TIMEOUT_MS,
   };
-  const allowed = new Set(Array.isArray(config.allowedTools) ? config.allowedTools.filter((item) => typeof item === "string") : []);
-  for (const name of AUTO_APPROVED) allowed.add(`mcp__${GIT_SERVER_NAME}__${name}`);
+  allowTools(config, AUTO_APPROVED.map((name) => `mcp__${GIT_SERVER_NAME}__${name}`));
   // 升级上来的人可能留着旧版本免确认的 git_push：去掉，让它回到「要确认」。
-  allowed.delete(`mcp__${GIT_SERVER_NAME}__git_push`);
-  config.allowedTools = [...allowed];
+  disallowTools(config, [`mcp__${GIT_SERVER_NAME}__git_push`]);
   try {
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;

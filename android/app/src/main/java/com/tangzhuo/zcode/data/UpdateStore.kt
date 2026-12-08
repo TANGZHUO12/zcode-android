@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.tangzhuo.zcode.BuildConfig
 import com.tangzhuo.zcode.build.ApkInstaller
@@ -71,6 +72,17 @@ class UpdateStore(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** 「更新提示过没有」记在界面自己的设置里（和界面偏好同一个文件）。 */
+    private val prefs = context.getSharedPreferences("zcode-ui", Context.MODE_PRIVATE)
+
+    /** 这一次打开查过没有：一次打开只查一次（界面转个屏、重建一下不算重新打开）。 */
+    private var launchChecked = false
+    private val openedAt = SystemClock.elapsedRealtime()
+
+    /** 自动提示更新的那个框（用户 2026-12-09）：该提示的时候这里就是那个新版本，否则是 null。 */
+    private val _prompt = MutableStateFlow<Info?>(null)
+    val prompt: StateFlow<Info?> = _prompt.asStateFlow()
+
     /** 手机上这个包的内部版本号（构建时的 versionCode；系统判断降级用的也是它）。 */
     val currentVersionCode: Long
         get() = BuildConfig.VERSION_CODE.toLong()
@@ -81,19 +93,8 @@ class UpdateStore(private val context: Context) {
         if (phase == Phase.Checking || phase == Phase.Downloading) return
         _state.update { it.copy(phase = Phase.Checking, error = null, needsInstallPermission = false) }
         try {
-            val text = withContext(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url(MANIFEST_URL)
-                    // 服务端已经设了 no-cache；客户端再明确一次，免得中间任何一层缓存了旧清单。
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw UpdateError("检查更新失败：服务器返回 HTTP ${response.code}")
-                    response.body?.string() ?: throw UpdateError("检查更新失败：服务器返回了空内容")
-                }
-            }
-            val info = parseManifest(text)
-            if (info != null && info.versionCode > currentVersionCode) {
+            val info = fetchManifest()
+            if (info != null) {
                 _state.update { it.copy(phase = Phase.Available, info = info) }
             } else {
                 _state.update { it.copy(phase = Phase.UpToDate, info = null) }
@@ -104,6 +105,65 @@ class UpdateStore(private val context: Context) {
             Log.w(TAG, "check for updates failed", error)
             _state.update { it.copy(phase = Phase.Failed, error = messageOf(error), needsInstallPermission = false) }
         }
+    }
+
+    /**
+     * 关掉重开时查一次，有新版本就提示（用户 2026-12-09 要求的「自动提示更新」）：
+     *  - 只在打开的时候查，运行中途不查；
+     *  - 同一个新版本只提示一次，用户不理它，下次打开就不再提示；
+     *  - 装了新版本之后重新计数（怎么算的见 [alreadyPrompted]）。
+     * 出错（没网之类）就当没有新版本，不打扰；也不动设置里那张卡片（那是用户自己点「检查更新」才该变的地方）。
+     */
+    suspend fun checkOnLaunch() {
+        if (launchChecked) return
+        launchChecked = true
+        val info = try {
+            fetchManifest()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Log.i(TAG, "update check at launch skipped: ${error.message}")
+            null
+        } ?: return
+        // 打开之后隔了挺久才拿到结果（网络很慢，或者先在登录页停了一阵）：已经是运行中途了，这次不提示。
+        if (SystemClock.elapsedRealtime() - openedAt > LAUNCH_WINDOW_MS) return
+        if (alreadyPrompted(promptRecord(), currentVersionCode, info)) return
+        prefs.edit()
+            .putString(KEY_PROMPTED_APP, currentVersionCode.toString())
+            .putString(KEY_PROMPTED_TARGET, info.versionCode.toString())
+            .apply()
+        _prompt.value = info
+    }
+
+    /** 提示框上的「以后再说」。 */
+    fun dismissPrompt() {
+        _prompt.value = null
+    }
+
+    /** 提示框上的「去更新」：转到设置的「常规」页，那里那张卡片直接就是「发现新版本」加「下载更新」。 */
+    fun acceptPrompt() {
+        val info = _prompt.value ?: return
+        _prompt.value = null
+        _state.value = State(phase = Phase.Available, info = info)
+    }
+
+    private fun promptRecord(): Pair<Long?, Long?> =
+        prefs.getString(KEY_PROMPTED_APP, null)?.toLongOrNull() to prefs.getString(KEY_PROMPTED_TARGET, null)?.toLongOrNull()
+
+    /** 读清单。有新版本就是它；没有（或清单里没写版本）是 null。 */
+    private suspend fun fetchManifest(): Info? {
+        val text = withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(MANIFEST_URL)
+                // 服务端已经设了 no-cache；客户端再明确一次，免得中间任何一层缓存了旧清单。
+                .header("Cache-Control", "no-cache")
+                .build()
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw UpdateError("检查更新失败：服务器返回 HTTP ${response.code}")
+                response.body?.string() ?: throw UpdateError("检查更新失败：服务器返回了空内容")
+            }
+        }
+        return parseManifest(text)?.takeIf { it.versionCode > currentVersionCode }
     }
 
     /** 下载清单里说的安装包：下到缓存目录，校验 SHA-256 和大小。 */
@@ -232,6 +292,20 @@ class UpdateStore(private val context: Context) {
         /** 文件名里只留安全字符（版本名是发布时填的，别让它带出路径分隔符）。 */
         fun safeName(versionName: String): String =
             versionName.replace(Regex("[^A-Za-z0-9._-]"), "-").trim('-').ifEmpty { "update" }
+
+        private const val KEY_PROMPTED_APP = "update-prompt-app"
+        private const val KEY_PROMPTED_TARGET = "update-prompted-target"
+
+        /** 打开之后这么久以内才提示（引擎起来、连上服务端、读清单都算在里面）；超过就不提示了，那已经是运行中途。 */
+        private const val LAUNCH_WINDOW_MS = 30_000L
+
+        /**
+         * 「提示过没有」：记录里存的是上次提示时「手机上装的版本号」和「那个新版本号」，两个都对上才算提示过。
+         * 所以在同一个版本上，一个新版本只提示一次；装了新版本之后记录就对不上了，重新计数；又出了更新的版本也算新的一次。
+         * 单测直接测这个函数（不联网、不碰设置）。
+         */
+        fun alreadyPrompted(record: Pair<Long?, Long?>?, installed: Long, target: Info): Boolean =
+            record?.first == installed && record.second == target.versionCode
 
         private fun messageOf(error: Throwable): String = when (error) {
             is UpdateError -> error.message ?: "检查更新失败"

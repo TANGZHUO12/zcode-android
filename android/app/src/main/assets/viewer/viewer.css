@@ -1,0 +1,370 @@
+/*
+ * 文档查看页的样式。全部本地资源，不引用网页字体、图片或任何外部地址。
+ * 文档是白底黑字，这里不做深色模式。
+ * 滚动容器固定为 #stage：工具条和加载/错误提示都浮在它上面，界面侧只管加载这个页面。
+ *
+ * 高度怎么定（2026-12-09）：滚动区、工具条、各种提示都铺在 body 上（绝对定位），body 的高度由页面脚本按量到的窗口大小
+ * 写成像素值（index.html 末尾那一段）。不用「固定定位」和 vh：有的安卓系统 WebView 会把「相对窗口」的高度解析成 0，
+ * 而窗口自己的 innerHeight 是对的——那样滚动区是 0 高，文档什么都看不见（终端页在小米上真机踩到过）。
+ * 下面的 height: 100% 只是脚本还没跑到时的底。
+ */
+
+:root {
+  color-scheme: light;
+  --zcode-ink: #1b1f24;
+  --zcode-muted: #57606a;
+  --zcode-line: #d0d7de;
+  --zcode-soft: #f3f6f8;
+  --zcode-accent: #1f6feb;
+  --zcode-danger: #cf222e;
+  --zcode-toolbar-height: 56px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #fff;
+  color: var(--zcode-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Noto Sans CJK SC", "Source Han Sans SC",
+    "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 滚动区、工具条、提示都以 body 为基准定位，所以 body 要自己成一个定位基准。 */
+body {
+  position: relative;
+  overflow: hidden;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background: #fff;
+  padding: 12px 12px calc(var(--zcode-toolbar-height) + 18px);
+}
+
+/* 加载提示：看得见的中文，浮在滚动区上方居中。 */
+.loading {
+  position: absolute;
+  z-index: 40;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  border: 1px solid var(--zcode-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 10px rgba(27, 31, 36, 0.12);
+  color: var(--zcode-muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* 失败提示：中文原因必须直接看得见，不能被工具条或遮罩挡住。 */
+.error {
+  position: absolute;
+  z-index: 60;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  max-height: 60%;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid #ffb3ba;
+  border-left: 4px solid var(--zcode-danger);
+  border-radius: 8px;
+  background: #fff5f5;
+  color: #82071e;
+  font-size: 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  box-shadow: 0 4px 16px rgba(27, 31, 36, 0.16);
+}
+
+/* 非致命提示（例如表格太大只显示了一部分）。 */
+.notice {
+  position: absolute;
+  z-index: 30;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--zcode-toolbar-height) + 10px);
+  padding: 8px 12px;
+  border: 1px solid #d4a72c;
+  border-radius: 8px;
+  background: #fff8c5;
+  color: #6f5500;
+  font-size: 13px;
+}
+
+/* 底部工具条：按钮高 40px，适合手指点。 */
+.toolbar {
+  position: absolute;
+  z-index: 50;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--zcode-toolbar-height);
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--zcode-line);
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 -1px 8px rgba(27, 31, 36, 0.08);
+}
+
+.toolbar[hidden] {
+  display: none;
+}
+
+.toolbar .spacer {
+  flex: 1 1 auto;
+  min-width: 4px;
+}
+
+.toolbar .status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--zcode-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar button {
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--zcode-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--zcode-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.toolbar button:active {
+  background: var(--zcode-soft);
+}
+
+.toolbar button[disabled] {
+  color: #8c959f;
+  opacity: 0.65;
+}
+
+.toolbar select {
+  flex: 0 1 auto;
+  max-width: 62vw;
+  height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--zcode-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--zcode-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* ---------------- PDF ---------------- */
+
+.pdf-pages {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.pdf-page {
+  position: relative;
+  margin: 0 auto 12px;
+  background: #fff;
+  border: 1px solid #e6e9ed;
+  box-shadow: 0 1px 4px rgba(27, 31, 36, 0.14);
+  overflow: hidden;
+}
+
+.pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------------- Word ---------------- */
+
+.docx-host {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+/* docx-preview 自带的灰底和外边距不要，页面本身才是白的。 */
+.docx-host .docx-wrapper {
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+.docx-host .docx-wrapper > section.docx {
+  margin: 0 auto 14px !important;
+  background: #fff;
+  border: 1px solid #e6e9ed;
+  box-shadow: 0 1px 4px rgba(27, 31, 36, 0.14);
+  overflow: hidden;
+}
+
+/* ---------------- Excel ---------------- */
+
+.sheet-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: clip;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+}
+
+table.sheet {
+  border-collapse: collapse;
+  table-layout: fixed;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+table.sheet td {
+  border: 1px solid var(--zcode-line);
+  padding: 3px 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: #fff;
+}
+
+table.sheet td.num,
+table.sheet td.date {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.sheet td.center {
+  text-align: center;
+}
+
+table.sheet td.merged {
+  vertical-align: middle;
+}
+
+/* 表头（第一行）随页面滚动钉在顶上；跨行合并时浏览器会按它自己的规则处理。 */
+table.sheet tr:first-child td {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--zcode-soft);
+  font-weight: 600;
+}
+
+table.sheet.shot {
+  width: 100%;
+}
+
+/* ---------------- PPT ---------------- */
+
+.pptx-host {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 1100px;
+  min-height: calc(100% - 10px);
+  margin: 0 auto;
+  padding: 6px 0 14px;
+}
+
+.pptx-host > div {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.pptx-hint {
+  margin: 10px 4px 0;
+  color: var(--zcode-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ---------------- 截图模式（mode=shot） ---------------- */
+
+/* 白底、无工具条、无滚动条、无加载遮罩，第一屏按视口宽度适配。 */
+html.shot,
+html.shot body {
+  overflow: hidden;
+  background: #fff;
+}
+
+html.shot .stage {
+  padding: 0;
+  overflow: hidden;
+}
+
+html.shot .stage::-webkit-scrollbar,
+html.shot body::-webkit-scrollbar {
+  display: none;
+}
+
+html.shot .toolbar,
+html.shot .loading,
+html.shot .notice,
+html.shot .pptx-hint {
+  display: none !important;
+}
+
+html.shot .pdf-pages,
+html.shot .docx-host,
+html.shot .pptx-host {
+  max-width: none;
+}
+
+html.shot .pdf-page,
+html.shot .docx-host .docx-wrapper > section.docx {
+  margin-bottom: 0 !important;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Word 截图只留第一页。 */
+html.shot .docx-host .docx-wrapper > section.docx ~ section.docx {
+  display: none !important;
+}
+
+html.shot .docx-host .docx-wrapper > section.docx {
+  margin: 0 auto !important;
+}
+
+html.shot .pptx-host > div {
+  box-shadow: none !important;
+}
+
+html.shot .pptx-host {
+  min-height: 0;
+  padding: 0;
+  justify-content: flex-start;
+}
+
+html.shot .sheet-scroll {
+  overflow: hidden;
+}

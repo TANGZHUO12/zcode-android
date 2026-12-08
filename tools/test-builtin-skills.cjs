@@ -4,10 +4,10 @@
 //   node tools/test-builtin-skills.cjs
 //
 // 守住这些事：
-//   1. 每一份技能都在，文件头的 name 和目录名一致，description 不为空——ZCode 靠这两个字段把技能列给模型。
+//   1. 九份技能都在，文件头的 name 和目录名一致，description 不为空、不超过 250 字符，单个文件不超过 350 行。
 //   2. 装到用户的技能目录之后和项目里的文件一字不差；已经一样时不重写；被改过或删掉会在下次启动时还原。
 //   3. names 参数只装指定的那几份（browser-bridge.mjs 和 build-tools.mjs 各自只管自己那一份）。
-//   4. 技能正文里不许再出现已经过时的说法（这些是 1.3.6、1.3.7 修掉的毛病，写回去就是在教模型绕不存在的坑）。
+//   4. 技能正文里不许再出现已经过时的说法（老毛病、1.5.9 之前的能力），写回去就是在教模型绕不存在的坑。
 'use strict'
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -15,51 +15,131 @@ const os = require('node:os')
 const path = require('node:path')
 
 const engineDir = path.resolve(__dirname, '..', 'engine')
+const skillsRoot = path.join(engineDir, 'skills')
 const { builtinSkills, installBuiltinSkills } = require(path.join(engineDir, 'builtin-skills.mjs'))
 
-const EXPECTED = ['android-build', 'android-cli', 'c-projects', 'documents', 'git', 'nas', 'npm-packages', 'python-run', 'zcode-browser', '涂鸦zcode使用引导']
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-p26-skills-')))
+const EXPECTED = ['android-build', 'c-go-projects', 'documents', 'git', 'nas', 'npm-packages', 'python-run', 'zcode-browser', '涂鸦zcode使用引导']
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-skills-')))
 let passed = 0
 const test = (name, body) => { body(); passed++ }
+
+/** engine/skills 下所有 .md 的绝对路径（SKILL.md、references、scenes、NOTICE 都算）。 */
+const markdownFiles = fs.readdirSync(skillsRoot, { recursive: true })
+  .map(name => path.join(skillsRoot, name))
+  .filter(file => file.endsWith('.md') && fs.statSync(file).isFile())
 
 try {
   const skills = builtinSkills(engineDir)
   const byName = Object.fromEntries(skills.map(skill => [skill.name, skill]))
 
-  test('每一份内置技能都在，文件头规范', () => {
+  test('九份内置技能都在，文件头规范、单个文件不超过 350 行', () => {
     assert.deepEqual(skills.map(skill => skill.name).sort((a, b) => a.localeCompare(b, 'en')), [...EXPECTED].sort((a, b) => a.localeCompare(b, 'en')))
     for (const skill of skills) {
-      assert.match(skill.content, new RegExp('^---\\nname: ' + escape(skill.name) + '\\ndescription: \\S'), `${skill.name}：文件头要有和目录名一致的 name，以及 description`)
+      const head = skill.content.match(/^---\n([\s\S]*?)\n---\n/)
+      assert.ok(head, `${skill.name}：文件头要有 --- 包起来的一段`)
+      const keys = head[1].split('\n').filter(line => line.trim()).map(line => line.slice(0, line.indexOf(':')))
+      assert.deepEqual(keys, ['name', 'description'], `${skill.name}：文件头只能有 name 和 description`)
+      assert.match(skill.content, new RegExp('^---\\nname: ' + escape(skill.name) + '\\n'), `${skill.name}：name 要和目录名一致`)
+      const description = head[1].slice(head[1].indexOf('description:') + 'description:'.length).trim()
+      assert.ok(description.length > 0, `${skill.name}：description 不能为空`)
+      assert.ok(description.length <= 250, `${skill.name}：description 有 ${description.length} 字符，超过 250`)
+      // 中英文触发词都要有：模型可能用中文说「写文档」，也可能说 docx / go build。
+      assert.match(description, /[A-Za-z]{2,}/, `${skill.name}：description 要有英文触发词（库名、命令名这类）`)
+    }
+    for (const file of markdownFiles) {
+      const lines = fs.readFileSync(file, 'utf8').split('\n').length
+      assert.ok(lines <= 350, `${path.relative(skillsRoot, file)} 有 ${lines} 行，超过 350`)
     }
   })
 
-  test('涂鸦zcode使用引导：该讲到的都要讲到', () => {
+  test('涂鸦zcode使用引导：android-cli 的内容都并进来了', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'android-cli', 'android-build', 'zcode-browser', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext']) {
+    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'android-build', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
     }
-    // 命令底线那一段必须把「不许绕」说死（2026-12-07）：模型换个写法去试，比不拦还糟。
+    // 命令底线那一段必须把「不许绕」说死：模型换个写法去试，比不拦还糟。
     assert.ok(guide.includes('不要换个写法、换个命令或换个工具去绕'), '使用引导里的命令底线要写明不要绕')
+    // android-cli 已经删掉、内容并进来了，不能再指向那一份。
+    assert.ok(!guide.includes('android-cli'), '使用引导还在提 android-cli，那一份已经删了')
   })
 
-  test('npm-packages：前端工具链的说法是最新的（2026-12-07）', () => {
+  test('c-go-projects：C 和 Go 的能力都是这一版的（1.5.9）', () => {
+    const cgo = byName['c-go-projects'].content
+    for (const needed of ['cc', 'tcc', 'Makefile', 'go build', 'gofmt', 'go vet', 'go-run', 'go-test', 'wasm', 'cgo', '项目管理']) {
+      assert.ok(cgo.includes(needed), `c-go-projects 里缺少「${needed}」`)
+    }
+    // 编出来的原生程序不能运行，这条必须如实写。
+    assert.ok(/不能运行|Permission denied/.test(cgo), 'c-go-projects 没写「编出来的原生程序不能运行」')
+    // 过时的说法不许写回来：Go 不是只能借 NAS，手机上能编 Go。
+    for (const stale of ['Go 只能借 NAS', '手机上不能编 Go', '没有 numpy']) {
+      assert.ok(!cgo.includes(stale), `c-go-projects 里出现了过时的说法：「${stale}」`)
+    }
+  })
+
+  test('documents：写文档走随 App 带的 CommonJS 库（1.5.9）', () => {
+    const docs = byName['documents'].content
+    for (const needed of ['require("docx")', 'require("pptxgenjs")', 'NODE_PATH', '.cjs', 'docx_lint', 'xlsx_lint', 'pptx_lint', 'document_screenshot']) {
+      assert.ok(docs.includes(needed), `documents 里缺少「${needed}」`)
+    }
+    // 读的那一节要原样保留。
+    for (const needed of ['read_document', 'GB18030', 'mode="outline"']) {
+      assert.ok(docs.includes(needed), `documents 的读文档部分缺少「${needed}」`)
+    }
+    // 旧的 ESM 引用写法一条都不许留（references / scenes 一起查）。
+    for (const file of markdownFiles) {
+      const text = fs.readFileSync(file, 'utf8')
+      const name = path.relative(skillsRoot, file)
+      for (const stale of ['office/docx.mjs', 'office/pptxgenjs.mjs', 'process.env.ZCODE_ENGINE_DIR}/office']) {
+        assert.ok(!text.includes(stale), `${name} 里还有旧的 ESM 写法：「${stale}」`)
+      }
+      assert.ok(!/await import\(/.test(text), `${name} 里还有 await import(`)
+    }
+  })
+
+  test('npm-packages：写文档的两个库不用装（1.5.9）', () => {
     const npm = byName['npm-packages'].content
-    for (const needed of ['vite@7', 'vitest@3', 'pnpm add -D typescript', 'wasm', 'lightningcss', '6.x', 'http://127.0.0.1', 'pnpm dlx', 'pnpm exec']) {
+    for (const needed of ['vite@7', 'vitest@3', 'pnpm add -D typescript', 'wasm', 'lightningcss', '6.x', 'http://127.0.0.1', 'pnpm dlx', 'pnpm exec', 'require("docx")', 'require("pptxgenjs")', '不要 `pnpm add`']) {
       assert.ok(npm.includes(needed), `npm-packages 里缺少「${needed}」`)
     }
     // esbuild 已经由 App 自带，不许再把它列进「装不了」的那一串里。
     assert.ok(!/常见的：[^。]*\besbuild\b/.test(npm), 'npm-packages 里还把 esbuild 列成装不了的包')
   })
 
-  test('python-run：Pillow 的说法是对的（2026-12-07）', () => {
+  test('python-run：numpy / pandas 的说法是对的（1.5.9）', () => {
     const py = byName['python-run'].content
-    for (const needed of ['Pillow', 'WebP', 'chaquopy-ext']) assert.ok(py.includes(needed), `python-run 里缺少「${needed}」`)
-    assert.ok(!/没有 numpy \/ pandas \/ Pillow/.test(py), 'python-run 里还在说没有 Pillow')
+    for (const needed of ['Pillow', 'WebP', 'chaquopy-ext', 'numpy 1.26.2', 'pandas 2.1.3']) {
+      assert.ok(py.includes(needed), `python-run 里缺少「${needed}」`)
+    }
+    // 这版唯一的硬冲突：以前写着「没有 numpy / pandas」，现在必须没有这句话。
+    assert.ok(!/没有 numpy/.test(py), 'python-run 里还在说没有 numpy')
+    // lxml 和 python-docx 确实没有，这条要继续留着。
+    assert.ok(py.includes('没有 lxml') && py.includes('python-docx'), 'python-run 里要保留「没有 lxml / python-docx」的说明')
+  })
+
+  test('zcode-browser：十二个工具，含 document_screenshot（1.5.9）', () => {
+    const browser = byName['zcode-browser'].content
+    for (const needed of ['document_screenshot', '十二个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', '第一页']) {
+      assert.ok(browser.includes(needed), `zcode-browser 里缺少「${needed}」`)
+    }
+    assert.ok(!browser.includes('十一个'), 'zcode-browser 里还写着「十一个」工具')
+    // 标签页的归属规则（只能动自己开的）要保留。
+    assert.ok(browser.includes('你只能动自己开的标签'), 'zcode-browser 要把「只能动自己的标签」说清楚')
+  })
+
+  test('nas：什么时候该上 NAS 是按这一版的能力分的', () => {
+    const nas = byName['nas'].content
+    for (const needed of ['apt-get', 'cgo', 'ffmpeg', 'Playwright', 'pandas', 'go build']) {
+      assert.ok(nas.includes(needed), `nas 里缺少「${needed}」`)
+    }
+    // 手机能做的事不许再推给 NAS。
+    for (const stale of ['Go 只能借 NAS', 'pandas 只能', '手机上做不了 pandas']) {
+      assert.ok(!nas.includes(stale), `nas 里出现了过时的说法：「${stale}」`)
+    }
   })
 
   test('没有把过时的说法当成规矩', () => {
     const stale = ['必须写绝对路径', 'type -a 不能用', '不要用裸名 `bash`', '不要用 `type -a`', '退出码 159']
-    // 三个专门技能里一律不许出现。
+    // 除使用引导外，一律不许出现。
     for (const skill of skills.filter(item => item.name !== '涂鸦zcode使用引导')) {
       for (const text of stale) assert.ok(!skill.content.includes(text), `${skill.name} 里出现了过时的说法：「${text}」`)
     }
@@ -70,6 +150,83 @@ try {
     assert.ok(start !== -1 && end > start, '使用引导里要有那张对照表')
     const elsewhere = guide.slice(0, start) + guide.slice(end)
     for (const text of stale) assert.ok(!elsewhere.includes(text), `使用引导把「${text}」写成了规矩`)
+  })
+
+  test('技能里没有本机路径、设备型号，也不提还没定的东西', () => {
+    for (const file of markdownFiles) {
+      const text = fs.readFileSync(file, 'utf8')
+      const name = path.relative(skillsRoot, file)
+      assert.ok(!text.includes('/Users/'), `${name} 里有本机路径`)
+      assert.ok(!/P26|Redmi|HyperOS/.test(text), `${name} 里有设备型号`)
+      assert.ok(!/Rust|\bcargo\b|build\.rs/.test(text), `${name} 里提了还没定的事`)
+    }
+  })
+
+  /**
+   * 技能目录里的每一个文件（SKILL.md 和 references/、scenes/ 这些子目录）都要装进用户目录。
+   * 1.5.9 之前安装器只写 SKILL.md，documents 的 23 个参考和场景文件从来没装进去过（真机上发现的）。
+   */
+  test('技能里的子目录也一起装（references / scenes 不能丢）', () => {
+    // 用自己的 home，免得影响下面那条「第一次应当每一份都是新装的」。
+    const home = path.join(root, 'home-children')
+    installBuiltinSkills({ home, engineDir, log: () => {} })
+    const dirs = fs.readdirSync(path.join(engineDir, 'skills'), { withFileTypes: true }).filter(entry => entry.isDirectory())
+    let withChildren = 0
+    for (const dir of dirs) {
+      const source = path.join(engineDir, 'skills', dir.name)
+      const files = []
+      const walk = (folder, relative) => {
+        for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+          const here = path.join(folder, entry.name)
+          const rel = relative === '' ? entry.name : `${relative}/${entry.name}`
+          if (entry.isDirectory()) walk(here, rel)
+          else files.push(rel)
+        }
+      }
+      walk(source, '')
+      if (files.length > 1) withChildren++
+      for (const rel of files) {
+        const installed = path.join(home, '.zcode', 'skills', dir.name, rel)
+        assert.ok(fs.existsSync(installed), `${dir.name}/${rel} 没被装进用户的技能目录`)
+        assert.equal(fs.readFileSync(installed, 'utf8'), fs.readFileSync(path.join(source, rel), 'utf8'), `${dir.name}/${rel} 装出来的内容不一致`)
+      }
+    }
+    assert.ok(withChildren >= 1, '至少应该有一份技能带子目录（documents 的 references / scenes），否则这条测试等于没测')
+    // documents 这一份具体点名：它有 references 和 scenes 两个子目录，装进去的数量要和源里一致。
+    const documents = path.join(home, '.zcode', 'skills', 'documents')
+    const sourceDocuments = path.join(engineDir, 'skills', 'documents')
+    for (const folder of ['references', 'scenes']) {
+      const want = fs.readdirSync(path.join(sourceDocuments, folder)).length
+      const got = fs.readdirSync(path.join(documents, folder)).length
+      assert.ok(want > 0, `documents/${folder} 在源里就是空的，这条测试没有意义`)
+      assert.equal(got, want, `documents 的 ${folder} 没装全（源里 ${want} 个，装进去 ${got} 个）`)
+    }
+    // 用户删掉一份参考文件：下次启动还原；源里删掉的文件，用户那边也跟着消失。
+    const reference = fs.readdirSync(path.join(documents, 'references'))[0]
+    fs.rmSync(path.join(documents, 'references', reference))
+    const restored = installBuiltinSkills({ home, engineDir, log: () => {} })
+    assert.ok(restored.some(skill => skill.name === 'documents' && skill.changed), '删掉的参考文件应当被还原')
+    assert.ok(fs.existsSync(path.join(documents, 'references', reference)), '参考文件没还原')
+  })
+
+  test('退役的内置技能：启动时从用户的技能目录里清掉（升级之后不该再留着旧拷贝）', () => {
+    const home = path.join(root, 'home-retired')
+    const stale = path.join(home, '.zcode', 'skills', 'android-cli')
+    fs.mkdirSync(path.join(stale, 'references'), { recursive: true })
+    fs.writeFileSync(path.join(stale, 'SKILL.md'), '---\nname: android-cli\ndescription: 旧的内置技能\n')
+    fs.writeFileSync(path.join(stale, 'references', 'old.md'), '旧资料')
+    const mine = path.join(home, '.zcode', 'skills', 'my-own')
+    fs.mkdirSync(mine, { recursive: true })
+    fs.writeFileSync(path.join(mine, 'SKILL.md'), 'mine')
+    // 只补装某一份的时候不碰别的目录（浏览器桥、Python 桥就是这么调的）。
+    installBuiltinSkills({ home, engineDir, names: ['git'] })
+    assert.ok(fs.existsSync(stale), '只装指定的技能时不该顺手删东西')
+    installBuiltinSkills({ home, engineDir, log: () => {} })
+    assert.ok(!fs.existsSync(stale), '退役的 android-cli 还留在用户的技能目录里')
+    assert.ok(fs.existsSync(path.join(mine, 'SKILL.md')), '用户自己的技能不该被动')
+    for (const name of ['android-cli', 'c-projects']) {
+      assert.ok(!builtinSkills(engineDir).some(skill => skill.name === name), `${name} 还在内置技能里，不该列在退役名单里`)
+    }
   })
 
   test('装进用户的技能目录：一字不差、再装不重写、改坏了会还原', () => {
@@ -84,12 +241,12 @@ try {
     const second = installBuiltinSkills({ home, engineDir, log: () => {} })
     assert.ok(second.every(skill => !skill.changed), '第二次启动不该重写')
     // 用户改了其中一份、删了另一份：下次启动都还原。
-    const cli = path.join(home, '.zcode', 'skills', 'android-cli', 'SKILL.md')
-    fs.writeFileSync(cli, '# 我自己改的\n')
+    const cgo = path.join(home, '.zcode', 'skills', 'c-go-projects', 'SKILL.md')
+    fs.writeFileSync(cgo, '# 我自己改的\n')
     fs.rmSync(path.join(home, '.zcode', 'skills', 'android-build', 'SKILL.md'))
     const third = installBuiltinSkills({ home, engineDir, log: () => {} })
-    assert.deepEqual(third.filter(skill => skill.changed).map(skill => skill.name).sort(), ['android-build', 'android-cli'])
-    assert.equal(fs.readFileSync(cli, 'utf8'), byName['android-cli'].content)
+    assert.deepEqual(third.filter(skill => skill.changed).map(skill => skill.name).sort(), ['android-build', 'c-go-projects'])
+    assert.equal(fs.readFileSync(cgo, 'utf8'), byName['c-go-projects'].content)
   })
 
   test('只装指定的那几份', () => {

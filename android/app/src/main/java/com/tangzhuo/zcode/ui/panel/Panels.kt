@@ -23,12 +23,12 @@ import com.tangzhuo.zcode.ui.settings.SettingsSegmentedTabs
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.scaled
 
-/** 固定的四个面板的名字（都是上游词条）。插件界面的标签用插件自己的名字，见 [PanelTab]。 */
+/** 固定的几个面板的名字（「查看」是安卓自己加的一条，其余是上游词条）。插件界面的标签用插件自己的名字，见 [PanelTab]。 */
 fun AppModel.Panel.title(): String = when (this) {
     AppModel.Panel.Browser -> Zh.BROWSER_TITLE
-    AppModel.Panel.Preview -> Zh.CHAT_PREVIEW_CARDS_PREVIEW_IN_SIDE_PANE
     AppModel.Panel.Files -> Zh.FILE_MANAGER_TITLE
     AppModel.Panel.Treemapping -> Zh.TREEMAPPING_TITLE
+    AppModel.Panel.Viewer -> Texts.PANEL_VIEWER
     AppModel.Panel.PluginUi -> ""
 }
 
@@ -36,7 +36,7 @@ fun AppModel.Panel.title(): String = when (this) {
 data class PanelTab(val panel: AppModel.Panel, val pluginKey: String? = null, val title: String)
 
 /**
- * 面板上面的一细条：左边在同一个标签页下的几个面板之间切换（「预览」下是浏览器和预览，「文件」下是文件和树图），
+ * 面板上面的一细条：左边在同一个标签页下的几个面板之间切换（「预览」下是浏览器，「文件」下是文件、树图和查看），
  * 右边是关闭——关掉只是回到「对话」标签页，浏览器里打开的页面和任务都照常。
  * 「预览」这一组的后面接着当前会话里开着的每一面插件界面（带界面的插件，比如 DeckCraft 的编辑器），各占一个标签。
  * 每个面板都套这一条；浏览器自己的地址栏在它下面。
@@ -74,9 +74,9 @@ fun PanelBar(model: AppModel, panel: AppModel.Panel) {
 fun PanelContent(model: AppModel, panel: AppModel.Panel) {
     when (panel) {
         AppModel.Panel.Browser -> BrowserPane(model)
-        AppModel.Panel.Preview -> PreviewPane(model)
         AppModel.Panel.Files -> FilesPane(model)
         AppModel.Panel.Treemapping -> TreemappingPane(model)
+        AppModel.Panel.Viewer -> ViewerPane(model)
         // 当前显示的那一面；一面都没开时这里是空的（AppModel 不会在没有页面时切到这个面板）。
         AppModel.Panel.PluginUi -> model.pluginUi.current()?.let { PluginUiPane(model, it) }
     }

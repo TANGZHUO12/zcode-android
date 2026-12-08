@@ -63,6 +63,21 @@ BLOCKED_MODULES = (
     "java", "chaquopy_java", "ctypes", "_ctypes",
     "gc", "_xxsubinterpreters",
 )
+# 个别模块在导入时无条件 `import` 被禁的模块、其实只用到里面无害的一小块（或者根本不用）。对它们给一个「替身」：
+#   ("hollow")  一个什么都没有的模块：import 得到，取里面任何名字都报错。
+#   ("referents")  gc 的替身，只留 get_referents（看一个对象直接引用了什么，和访问它的属性差不多）。
+# 能枚举进程里所有对象的 get_objects、get_referrers 不给。
+# 只认下面点名的模块（靠 import 语句带进来的「是谁在导入」认），别的照旧报 ImportError——numpy、dateutil 这类库要靠
+# ImportError 才会走它们自己的退路：先给所有模块都发 ctypes 空壳的那一版，numpy 1.26.2 以为 ctypes 能用、去取 c_intp，
+# 反而导入失败了（2026-12-09 在小米上踩到）。
+STANDINS = {
+    # pandas 2.1.3 的 pandas/errors 在模块顶部无条件 `import ctypes`，整份文件里只有 Windows 剪贴板报错时才用到。
+    ("pandas.errors", "ctypes"): "hollow",
+    # pandas 3 起换成了这一个模块导入时要 ctypes（手机上的 2.1.3 用不到，留给以后升级）。
+    ("pandas.core.interchange.from_dataframe", "ctypes"): "hollow",
+    # pandas 2.1.3 的 pandas/core/generic 在模块顶部 `import gc`，整个 pandas 只在「链式赋值」的检查里用 get_referents。
+    ("pandas.core.generic", "gc"): "referents",
+}
 # 从磁盘上删掉的原生模块（文件名点号前面那一段）。一个都不删：删了会让依赖它的标准库模块坏掉。
 NATIVE_BLOCKED = ()
 
@@ -88,6 +103,29 @@ class _Denied:
 
     def __repr__(self):
         return f"<不能用：{self.label}>"
+
+
+def _hollow_module(name):
+    """空壳模块（见 STANDINS 里标 hollow 的那几行）：取它里面任何名字都和模块缺名字一样报 AttributeError，只是话里说清是护栏的意思。"""
+    module = types.ModuleType(name)
+
+    def missing(attribute):
+        raise AttributeError(f"[文件访问范围] 这个环境里不能用 {name}：它在这是个空壳，没有 {attribute}")
+
+    module.__getattr__ = missing
+    return module
+
+
+def _gc_stand_in(get_referents):
+    """gc 的替身（见 STANDINS）：只有 get_referents。取别的名字和模块缺名字一样报 AttributeError，话里说清是护栏的意思。"""
+    module = types.ModuleType("gc")
+    module.get_referents = get_referents
+
+    def missing(attribute):
+        raise AttributeError(f"[文件访问范围] 这个环境里不能用 gc：给库用的这个替身里没有 {attribute}")
+
+    module.__getattr__ = missing
+    return module
 
 
 # ── 护栏：审计钩子 ───────────────────────────────────────────────────────────
@@ -418,10 +456,28 @@ def boot(config_json):
     # 而 bootstrap 里那个 Python 实现的 __import__ 不发（2026-12-06 在 P26 上踩到：import gc 没被拦）。
     # 也不能换回 bootstrap 那个：Chaquopy 的 import_override 还要负责从 AssetFinder 找数据文件。
     # 所以在 Chaquopy 那个外面包一层显式的检查，闭包里带着名单，用户改不了。
+    # STANDINS 里点名的模块例外（见文件开头）：它们 import 那个被禁的模块时拿到的是替身。
+    # gc 自己的一个函数要在装导入检查之前取出来（装了之后这里也 import 不了）。
+    import gc as _gc  # noqa: E402
+
+    get_referents = _gc.get_referents
+    standins = {}
+
+    def _stand_in(name, importer):
+        """[importer]（导入语句所在模块的全局名字空间）import [name] 时该不该给替身。该给就把替身放进 sys.modules 并返回 True。"""
+        kind = STANDINS.get((importer.get("__name__"), name)) if isinstance(importer, dict) else None
+        if kind is None:
+            return False
+        if name not in standins:
+            standins[name] = _hollow_module(name) if kind == "hollow" else _gc_stand_in(get_referents)
+        sys.modules[name] = standins[name]
+        return True
+
     def _guard_import(inner, blocked):
         def guard(name, globals=None, locals=None, fromlist=(), level=0):
             if level == 0 and isinstance(name, str) and name.split(".")[0] in blocked:
-                raise ImportError(f"[文件访问范围] 这个环境里不能 import {name}")
+                if not _stand_in(name, globals):
+                    raise ImportError(f"[文件访问范围] 这个环境里不能 import {name}")
             return inner(name, globals, locals, fromlist, level)
         return guard
 
@@ -497,6 +553,8 @@ def boot(config_json):
     report["hidden_modules"] = len(hidden)
     report["swept"] = _sweep(_containers())
     report["left"] = _left(_containers())
+    # 替身只在 STANDINS 点名的模块来 import 时才发（见 _guard_import），这时还没有。
+    report["standins"] = [f"{importer} → {name}（{kind}）" for (importer, name), kind in STANDINS.items()]
 
     # 7. 护栏。规则交给钩子的闭包，这里不再留可变的副本。
     # 规则里的路径也要先解析（同上：/data/user/0 → /data/data），不然护栏判的是解析后的路径，永远对不上。
