@@ -1,0 +1,872 @@
+#!/usr/bin/env node
+// 验证「项目级依赖」（1.6.0）：JDK / Kotlin / Gradle 按项目下载、校验、安装，和模型命令里的 java / javac / kotlinc / gradle。
+//
+//   node tools/test-project-deps.mjs
+//
+// 全部在开发机上跑：本机起一个假的下载服务器，现场造几个 zip 包，不需要手机、不需要外网。
+// 钉住的是：
+//   1. 清单：每个包的版本、大小、sha256 都填了（`__TBD__` 的占位不许上线）；**只用公开外源**
+//      （JDK 是 Termux 官方仓库的 .deb，Kotlin 是 JetBrains 官方，Gradle 是官方 + 腾讯镜像）；
+//      清单里不许再出现 tuyaos-update（咱们自己的服务器）。
+//   2. zip 解压：store / deflate、目录条目、中文文件名、相对符号链接、strip 顶层目录；CRC 不对、「..」、绝对路径、
+//      指向别处的符号链接、不支持的压缩方式都拒绝（这些包是从网上下的，不能信任）。
+//   3. JDK 的 Termux .deb 转换：ar/xz/tar 解包、白名单、RUNPATH 原地改写、cacerts 换真实文件、
+//      libandroid-spawn 换 16KB 对齐版；有本机缓存时跑完整转换（不联网），没有就明确打印「跳过」。
+//   4. 安装：下载 → 校验 → 解到旁边再整体改名；第二次直接给目录、不再下载；校验值不对不装、不留半成品；
+//      来源按顺序回退，全不行时说清每个来源为什么、下一步能做什么；慢源/卡住的源自动换下一个；
+//      `--url` 可以指定任意镜像（校验值仍要一致）；本地文件一样要过校验；不同的项目各装各的。
+//   5. 命令行和 shell 函数：java 先确保 JDK 装了再交给启动器；kotlinc / gradle 走 java -cp，不用守护进程。
+//   6. 打包和接线：引擎包里有这两个文件，main.mjs 会调到。
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { crc32, deflateRawSync } from "node:zlib";
+import { DEPS, depDir, depsRoot, ensureDep, entryPath, extractZip, isInstalled, listInstalled, readZipEntries, repoBaseFromUrl } from "../engine/project-deps.mjs";
+import { checkTarEntries, convertTermuxDeb, elfMachine, patchRunpath, readLoadAligns, readRunpath } from "../engine/deps/termux-deb.mjs";
+import { prepareJavaTools } from "../engine/java-tools.mjs";
+import { prepareProjectTools } from "../engine/project-tools.mjs";
+
+const root = resolve(import.meta.dirname, "..");
+const engineDir = join(root, "engine");
+// 老测试按「清单顺序」断言请求序列；测速会多打两次探路请求，所以默认关掉，测速单独有一组。
+process.env.ZCODE_DEP_SPEEDTEST = "0";
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "zcode-project-deps-")));
+let passed = 0;
+const test = async (name, body) => {
+  try {
+    await body();
+    passed += 1;
+  } catch (error) {
+    console.error(`失败：${name}\n${error && error.stack ? error.stack : error}`);
+    process.exit(1);
+  }
+};
+
+// ── 测试用的 zip 写入器 ──────────────────────────────────────────────────────
+/** entries：[{ name, data, method（0 或 8）, dir, symlink, crc（想造错的时候给）, methodOverride }] */
+function makeZip(entries) {
+  const locals = [];
+  const central = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const raw = entry.symlink !== undefined ? Buffer.from(entry.symlink, "utf8") : Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(String(entry.data ?? ""), "utf8");
+    const method = entry.dir ? 0 : (entry.methodOverride ?? entry.method ?? 8);
+    const payload = entry.dir ? Buffer.alloc(0) : method === 8 ? deflateRawSync(raw) : raw;
+    const crc = entry.crc ?? crc32(raw);
+    const name = Buffer.from(entry.name, "utf8");
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x800, 6);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(payload.length, 18);
+    local.writeUInt32LE(entry.dir ? 0 : raw.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, payload);
+    const mode = entry.dir ? 0o40755 : entry.symlink !== undefined ? 0o120777 : 0o100644;
+    const head = Buffer.alloc(46);
+    head.writeUInt32LE(0x02014b50, 0);
+    head.writeUInt16LE((3 << 8) | 20, 4);
+    head.writeUInt16LE(20, 6);
+    head.writeUInt16LE(0x800, 8);
+    head.writeUInt16LE(method, 10);
+    head.writeUInt32LE(crc, 16);
+    head.writeUInt32LE(payload.length, 20);
+    head.writeUInt32LE(entry.dir ? 0 : raw.length, 24);
+    head.writeUInt16LE(name.length, 28);
+    head.writeUInt32LE((mode << 16) >>> 0, 38);
+    head.writeUInt32LE(offset, 42);
+    central.push(head, name);
+    offset += 30 + name.length + payload.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+const GOOD_FILES = [
+  { name: "tool-9.9/", dir: true },
+  { name: "tool-9.9/release", data: "JAVA_VERSION=\"17.0.21.1\"\n", method: 0 },
+  { name: "tool-9.9/lib/", dir: true },
+  { name: "tool-9.9/lib/说明.md", data: "# 中文文件名\n", method: 8 },
+  { name: "tool-9.9/lib/data.bin", data: Buffer.alloc(70000, 7), method: 8 },
+  { name: "tool-9.9/lib/current", symlink: "data.bin" },
+];
+
+/** 造一个最小的 ELF64 小端：一个 PT_LOAD 覆盖全文件、一个 PT_DYNAMIC、字符串表里放 RUNPATH。 */
+function makeElfWithRunpath(runpath) {
+  const phoff = 64;
+  const phentsize = 56;
+  const phnum = 2;
+  const dynamicOffset = 0x200;
+  const strtabOffset = 0x300;
+  const total = 0x700;
+  const data = Buffer.alloc(total);
+  data.write("\x7fELF", 0, "latin1");
+  data[4] = 2; // ELFCLASS64
+  data[5] = 1; // ELFDATA2LSB
+  data[6] = 1; // EV_CURRENT
+  data.writeUInt16LE(2, 16); // ET_EXEC
+  data.writeUInt16LE(183, 18); // AArch64
+  data.writeUInt32LE(1, 20);
+  data.writeBigUInt64LE(BigInt(phoff), 0x20);
+  data.writeUInt16LE(64, 0x34);
+  data.writeUInt16LE(phentsize, 0x36);
+  data.writeUInt16LE(phnum, 0x38);
+  const load = phoff;
+  data.writeUInt32LE(1, load); // PT_LOAD
+  data.writeBigUInt64LE(0n, load + 8);
+  data.writeBigUInt64LE(0x400000n, load + 16);
+  data.writeBigUInt64LE(0n, load + 24);
+  data.writeBigUInt64LE(BigInt(total), load + 32);
+  data.writeBigUInt64LE(BigInt(total), load + 40);
+  data.writeBigUInt64LE(0x1000n, load + 48);
+  const dynamic = phoff + phentsize;
+  data.writeUInt32LE(2, dynamic); // PT_DYNAMIC
+  data.writeBigUInt64LE(BigInt(dynamicOffset), dynamic + 8);
+  data.writeBigUInt64LE(0x400000n + BigInt(dynamicOffset), dynamic + 16);
+  data.writeBigUInt64LE(0n, dynamic + 24);
+  data.writeBigUInt64LE(64n, dynamic + 32);
+  data.writeBigUInt64LE(64n, dynamic + 40);
+  data.writeBigUInt64LE(8n, dynamic + 48);
+  // 字符串表：偏移 0 是空串，1 是 RUNPATH。
+  const strings = Buffer.concat([Buffer.from([0]), Buffer.from(runpath, "utf8"), Buffer.from([0])]);
+  strings.copy(data, strtabOffset);
+  const entries = [
+    [5, 0x400000 + strtabOffset], // DT_STRTAB
+    [10, strings.length], // DT_STRSZ
+    [29, 1], // DT_RUNPATH
+    [0, 0],
+  ];
+  entries.forEach(([tag, value], index) => {
+    data.writeBigUInt64LE(BigInt(tag), dynamicOffset + index * 16);
+    data.writeBigUInt64LE(BigInt(value), dynamicOffset + index * 16 + 8);
+  });
+  return data;
+}
+
+// ── 假的下载服务器 ──────────────────────────────────────────────────────────
+const served = new Map();
+const hits = [];
+const server = createServer((request, response) => {
+  hits.push(request.url);
+  const entry = served.get(request.url);
+  if (!entry) {
+    response.writeHead(404).end("not found");
+    return;
+  }
+  if (entry.delayMs) {
+    setTimeout(() => {
+      response.writeHead(200, { "content-length": String(entry.body.length) });
+      response.end(entry.body);
+    }, entry.delayMs);
+    return;
+  }
+  if (entry.stall) {
+    // 模拟「只发很少数据就停住」的慢源：头发出去、给 100 字节，然后一直不结束。
+    response.writeHead(200, { "content-length": String(entry.body.length) });
+    response.write(entry.body.subarray(0, 100));
+    return;
+  }
+  response.writeHead(entry.status ?? 200, { "content-length": String(entry.body.length) });
+  response.end(entry.body);
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const base = `http://127.0.0.1:${server.address().port}`;
+// 在 finally 里要还原真清单，所以声明放在 try 外面（块里的 const 在 finally 里看不见）。
+const realDeps = DEPS.slice();
+
+try {
+  // ── 1. 清单 ───────────────────────────────────────────────────────────────
+  await test("清单：校验值齐全，只用公开外源（JDK=Termux .deb，Kotlin=JetBrains，Gradle=官方+腾讯），没有 tuyaos-update", () => {
+    for (const dep of DEPS) {
+      assert.match(dep.version, /^\d/, `${dep.id}：version`);
+      assert.match(dep.sha256, /^[0-9a-f]{64}$/, `${dep.id}：sha256 还没填（现在是「${dep.sha256}」）。填法：对官方包算 shasum -a 256`);
+      assert.ok(dep.bytes > 0, `${dep.id}：bytes 还没填`);
+      assert.ok(dep.sources.length >= 1, `${dep.id}：至少一个来源`);
+      for (const source of dep.sources) {
+        assert.match(source.url, /^https:\/\//, `${dep.id}：来源必须是 https（${source.url}）`);
+        assert.doesNotMatch(source.url, /tuyaos-update/, `${dep.id}：不许再用咱们自己的更新服务器（${source.url}）`);
+      }
+    }
+    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle"]);
+
+    const jdk = DEPS.find((dep) => dep.id === "jdk");
+    assert.equal(jdk.kind, "termux-deb", "JDK 是从 Termux 的 .deb 转换出来的");
+    assert.equal(jdk.file, "openjdk-17_17.0.21.1_aarch64.deb");
+    assert.equal(jdk.sha256, "2a5d2dd9da2bca153877b664a100495262562c4a7bb6c850b00c1d6412b4c6b8");
+    assert.equal(jdk.bytes, 96280964);
+    assert.ok(jdk.sources.length >= 3, `JDK 至少 3 个 Termux 来源（现在 ${jdk.sources.length} 个）`);
+    for (const source of jdk.sources) {
+      assert.match(source.url, /termux/, `JDK 的来源必须是 Termux 官方或镜像：${source.url}`);
+      assert.ok(source.url.endsWith(jdk.path), `JDK 来源的文件名要和清单里的一致：${source.url}`);
+      assert.ok(source.base && source.base.endsWith("/"), `JDK 来源要有仓库根（转换用的依赖包从同一个仓库下）：${source.url}`);
+    }
+    // 2026-12-09 实测：官方站只有约 30KB/s，国内镜像 1~4MB/s，所以快的排前面、官方放最后兜底。
+    assert.match(jdk.sources[0].url, /mirrors\.aliyun\.com/, "实测最快的阿里云排第一个");
+    assert.match(jdk.sources[jdk.sources.length - 1].url, /packages\.termux\.dev/, "官方站放最后兜底");
+    assert.ok(jdk.sources.some((source) => /packages\.termux\.dev/.test(source.url)), "官方源要留着兜底");
+    assert.ok(!jdk.sources.some((source) => /tuyaos-update/.test(source.url)), "不能再用咱们自己的服务器");
+    assert.equal(jdk.extra.length, 3, "转换还要 zlib / libandroid-shmem / ca-certificates-java");
+    for (const extra of jdk.extra) {
+      assert.match(extra.sha256, /^[0-9a-f]{64}$/, `${extra.name}：deb 的 sha256`);
+      assert.ok(extra.bytes > 0, `${extra.name}：deb 的大小`);
+      assert.match(extra.fileSha256, /^[0-9a-f]{64}$/, `${extra.name}：解出来的文件也要钉 sha256`);
+      assert.ok(extra.fileBytes > 0, `${extra.name}：解出来的文件大小`);
+      assert.ok(extra.path.startsWith("pool/main/"), `${extra.name}：和 openjdk 在同一个池子里`);
+    }
+
+    const kotlin = DEPS.find((dep) => dep.id === "kotlin");
+    assert.equal(kotlin.sources.length, 1, "Kotlin 只留 JetBrains 官方");
+    assert.equal(kotlin.sources[0].url, "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip");
+
+    const gradle = DEPS.find((dep) => dep.id === "gradle");
+    assert.deepEqual(
+      gradle.sources.map((source) => source.url).sort(),
+      ["https://mirrors.cloud.tencent.com/gradle/gradle-9.9.3-bin.zip", "https://services.gradle.org/distributions/gradle-9.9.3-bin.zip"].sort(),
+      "Gradle 只留官方和腾讯镜像",
+    );
+    assert.doesNotMatch(JSON.stringify(DEPS), /tuyaos-update/, "清单里任何地方都不许出现 tuyaos-update");
+    // --url 给主包的完整地址时，靠 /pool/main/ 推出同一个仓库的根，依赖包还从同一个镜像下。
+    assert.equal(repoBaseFromUrl("https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/pool/main/o/openjdk-17/openjdk-17_17.0.21.1_aarch64.deb"), "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/");
+  });
+
+  // ── 2. zip 解压（纯函数）──────────────────────────────────────────────────
+  await test("zip 解压：store / deflate、目录条目、中文文件名、相对符号链接、strip 顶层目录", () => {
+    const zip = makeZip(GOOD_FILES);
+    const entries = readZipEntries(zip);
+    assert.equal(entries.length, GOOD_FILES.length);
+    assert.equal(entries[0].name, "tool-9.9/");
+    const dir = join(scratch, "zip-ok");
+    mkdirSync(dir);
+    const result = extractZip(zip, dir, { strip: 1 });
+    assert.equal(result.files, 4, "一个符号链接、三个文件");
+    assert.equal(existsSync(join(dir, "tool-9.9")), false, "顶层目录应当被 strip 掉");
+    assert.equal(readFileSync(join(dir, "release"), "utf8"), "JAVA_VERSION=\"17.0.21.1\"\n");
+    assert.equal(readFileSync(join(dir, "lib", "说明.md"), "utf8"), "# 中文文件名\n");
+    assert.equal(readFileSync(join(dir, "lib", "data.bin")).length, 70000);
+    assert.equal(readFileSync(join(dir, "lib", "current")).length, 70000, "符号链接照建，指向同一目录里的文件");
+    // 不 strip 时顶层目录留着。
+    const whole = join(scratch, "zip-whole");
+    mkdirSync(whole);
+    extractZip(zip, whole);
+    assert.ok(existsSync(join(whole, "tool-9.9", "release")));
+  });
+
+  await test("zip 解压：CRC 不对、「..」、绝对路径、指向别处的符号链接、不支持的压缩方式都拒绝", () => {
+    assert.throws(() => extractZip(makeZip([{ name: "a.txt", data: "hello", crc: 1 }]), join(scratch, "zip-bad-crc")), /校验不过/);
+    assert.throws(() => extractZip(makeZip([{ name: "../outside.txt", data: "x" }]), join(scratch, "zip-bad-dotdot")), /「\.\.」/);
+    assert.throws(() => extractZip(makeZip([{ name: "/etc/passwd", data: "x" }]), join(scratch, "zip-bad-abs")), /绝对路径/);
+    assert.throws(() => extractZip(makeZip([{ name: "escape", symlink: "../../elsewhere" }]), join(scratch, "zip-bad-link")), /符号链接指向别处/);
+    assert.throws(() => extractZip(makeZip([{ name: "a.bz2", data: "x", methodOverride: 12 }]), join(scratch, "zip-bad-method")), /不支持的压缩方式/);
+    assert.throws(() => readZipEntries(Buffer.from("definitely not a zip file at all")), /不是 zip/);
+    // strip 掉顶层的文件不产生文件；目录条目返回 null。
+    assert.equal(entryPath("top/", 1), null);
+    assert.equal(entryPath("readme.txt", 1), null);
+    assert.equal(entryPath("top/lib/a.jar", 1), "lib/a.jar");
+    assert.equal(entryPath("./a//b", 0), "a/b");
+    assert.ok(!existsSync(join(scratch, "outside.txt")) && !existsSync(join(scratch, "elsewhere")), "被拒绝的包不许在解压目录外留下东西");
+  });
+
+  await test("tar 条目校验：符号链接的目标里有「..」不算错，条目名里有「..」才拒绝（2026-12-09 真机）", () => {
+    // Termux 的 JDK 里就有这一条：share/doc/openjdk-17/copyright -> ../../../LICENSES/GPL-2.0.txt。
+    // 只按整行检查会把它当成「..」拒绝，整个转换失败；箭头前面才是条目名，我们只拷白名单，不跟这个链接。
+    checkTarEntries("./data/data/com.termux/files/usr/share/doc/openjdk-17/copyright -> ../../../LICENSES/GPL-2.0.txt\n", "测试包");
+    checkTarEntries("./data/data/com.termux/files/usr/lib/libz.so.1\n", "测试包");
+    assert.throws(() => checkTarEntries("../escape\n", "测试包"), /「\.\.」/);
+    assert.throws(() => checkTarEntries("/absolute\n", "测试包"), /绝对路径/);
+  });
+
+  // ── 2.5 ELF 的 RUNPATH 改写（纯函数）────────────────────────────────────
+  await test("RUNPATH 原地改写：只能改短、补 \\0、文件大小不变；放不下就报错", () => {
+    const original = makeElfWithRunpath("/data/data/com.termux/files/usr/lib");
+    assert.deepEqual(readRunpath(original), ["/data/data/com.termux/files/usr/lib"]);
+    assert.throws(() => patchRunpath(original, "$ORIGIN:$ORIGIN/server:$ORIGIN/extra-long-path"), /放不下|只能改短/);
+    const patched = patchRunpath(original, "$ORIGIN:$ORIGIN/..");
+    assert.equal(patched.data.length, original.length, "改写后文件大小必须不变");
+    assert.deepEqual(readRunpath(patched.data), ["$ORIGIN:$ORIGIN/.."]);
+    assert.equal(original.toString("utf8").includes("/data/data/com.termux"), true, "原 Buffer 不改");
+    // 再改短：后面补 \0；已经是最短了就不算改动。
+    const shorter = patchRunpath(patched.data, "$ORIGIN");
+    assert.deepEqual(readRunpath(shorter.data), ["$ORIGIN"]);
+    assert.deepEqual(patchRunpath(shorter.data, "$ORIGIN").changes, [], "值一样就不算改动");
+    assert.throws(() => patchRunpath(Buffer.from("not an elf"), "$ORIGIN"), /不是 ELF/);
+  });
+
+  await test("随包带的 libzcspawn.so：AArch64、LOAD 对齐 16KB、RUNPATH 是 $ORIGIN", () => {
+    const spawn = join(root, "android", "prebuilts", "jniLibs", "arm64-v8a", "libzcspawn.so");
+    assert.ok(existsSync(spawn), `缺少 ${spawn}（转换 JDK 要用它换掉 Termux 那个 4KB 对齐的库）`);
+    const data = readFileSync(spawn);
+    assert.equal(elfMachine(data), 183, "必须是 AArch64");
+    const aligns = readLoadAligns(data);
+    assert.ok(aligns.length > 0, "要有 LOAD 段");
+    assert.ok(Math.min(...aligns) >= 0x4000, `LOAD 对齐必须 >= 0x4000（现在 ${Math.min(...aligns).toString(16)}）`);
+    assert.deepEqual(readRunpath(data), ["$ORIGIN"]);
+    assert.ok(data.includes(Buffer.from("posix_spawn")), "要导出 posix_spawn");
+  });
+
+  // ── 3. 安装 ───────────────────────────────────────────────────────────────
+  // 清单里的 sha256 要按真算法算：安装时下载器算的是真的，拿假值拼 64 位十六进制必对不上。
+  const sha = (buffer) => createHash("sha256").update(buffer).digest("hex");
+  const goodZip = makeZip(GOOD_FILES);
+  const otherZip = makeZip([{ name: "tool-1.0/", dir: true }, { name: "tool-1.0/version", data: "1.0" }]);
+  served.set("/good.zip", { body: goodZip });
+  served.set("/other.zip", { body: otherZip });
+  served.set("/broken.zip", { body: Buffer.concat([goodZip.subarray(0, goodZip.length - 100), Buffer.from("garbage")]) });
+  served.set("/denied.zip", { body: goodZip, status: 403 });
+  served.set("/fast.zip", { body: goodZip });
+  served.set("/slow.zip", { body: goodZip, delayMs: 1200 });
+
+  /** 换上一份测试用的清单。 */
+  const useDeps = (deps) => {
+    DEPS.length = 0;
+    DEPS.push(...deps);
+  };
+  const pkg = (id, extra = {}) => ({
+    id,
+    label: `测试包 ${id}`,
+    version: "9.9",
+    file: `${id}.zip`,
+    sha256: sha(goodZip),
+    bytes: goodZip.length,
+    strip: 1,
+    bytesHint: "很小",
+    sources: [{ url: `${base}/missing.zip`, note: "第一个来源" }, { url: `${base}/good.zip`, note: "第二个来源" }],
+    ...extra,
+  });
+  const quiet = () => {};
+  /** 一个假的「家目录」：里面只有当前项目。 */
+  const fakeHome = (project = "/projects/甲") => {
+    const home = realpathSync(mkdtempSync(join(scratch, "home-")));
+    return { home, env: { ZCODE_PROJECT_DIR: project, ZCODE_DEP_SPEEDTEST: process.env.ZCODE_DEP_SPEEDTEST }, cwd: scratch, log: quiet };
+  };
+
+  await test("没装就是没装：home 给 null、目录里什么都没有", async () => {
+    useDeps([pkg("alpha")]);
+    const options = fakeHome();
+    assert.equal(isInstalled("alpha", options), false);
+    assert.equal(listInstalled(options).length, 0);
+    assert.equal(await ensureDep({ id: "alpha", onlyIfInstalled: true, ...options }), null);
+    assert.ok(!existsSync(depsRoot(options)), "只查不装的时候连目录都不建");
+    // ensureDep 是 async 的：没这个包时它给的是一个 rejected promise，不是同步异常。
+    await assert.rejects(() => ensureDep({ id: "nope", ...options }), /没有叫「nope」的包/);
+  });
+
+  await test("多源先测速：从快的那个下，慢的只被探一次（用户 2026-12-09 要求）", async () => {
+    useDeps([pkg("speed", { sources: [{ url: `${base}/slow.zip`, note: "慢源" }, { url: `${base}/fast.zip`, note: "快源" }] })]);
+    process.env.ZCODE_DEP_SPEEDTEST = "1";
+    const options = fakeHome();
+    const logs = [];
+    hits.length = 0;
+    try {
+      const result = await ensureDep({ id: "speed", ...options, log: (line) => logs.push(line) });
+      assert.equal(result.installed, true);
+      assert.equal(result.from, `${base}/fast.zip`, "应当从测速更快的源下载");
+    } finally {
+      process.env.ZCODE_DEP_SPEEDTEST = "0";
+    }
+    assert.ok(logs.some((line) => /测速：.*MB\/s/.test(line)), logs.join("\n"));
+    assert.equal(hits.filter((url) => url === "/slow.zip").length, 1, `慢源只该被探一次：${hits.join(", ")}`);
+    assert.equal(hits.filter((url) => url === "/fast.zip").length, 2, `快源应当被探一次再整包下一次：${hits.join(", ")}`);
+  });
+
+  await test("下载 → 校验 → 解到旁边再整体改名 → 登记；第二次直接给目录、不再下载", async () => {
+    useDeps([pkg("alpha")]);
+    const options = fakeHome();
+    const logs = [];
+    hits.length = 0;
+    const first = await ensureDep({ id: "alpha", ...options, log: (line) => logs.push(line) });
+    assert.equal(first.installed, true);
+    assert.equal(first.dir, depDir("alpha", options));
+    assert.ok(first.dir.endsWith("/deps/alpha"), first.dir);
+    assert.deepEqual(hits, ["/missing.zip", "/good.zip"], "第一个来源 404 之后才换第二个");
+    assert.ok(logs.some((line) => /这个来源不行：HTTP 404/.test(line)), logs.join("\n"));
+    assert.ok(logs.some((line) => /已装到/.test(line)), logs.join("\n"));
+    assert.equal(readFileSync(join(first.dir, "release"), "utf8"), "JAVA_VERSION=\"17.0.21.1\"\n");
+    const marker = readMarker(join(first.dir));
+    assert.equal(marker.version, "9.9");
+    assert.equal(marker.sha256, sha(goodZip));
+    assert.equal(marker.from, `${base}/good.zip`);
+    assert.equal(marker.files, 4);
+    assert.equal(isInstalled("alpha", options), true);
+    assert.equal(listInstalled(options).length, 1);
+    assert.ok(!existsSync(join(depsRoot(options), ".tmp", "alpha-" + process.pid)), "工作目录里的东西用完要清");
+    hits.length = 0;
+    const second = await ensureDep({ id: "alpha", ...options });
+    assert.equal(second.installed, false);
+    assert.equal(second.from, "already");
+    assert.equal(second.dir, first.dir);
+    assert.equal(hits.length, 0, "第二次不该再下载");
+  });
+
+  await test("校验值不对就不装，也不留半成品；话说清是哪个来源、差在哪、下一步怎么办", async () => {
+    useDeps([pkg("beta", { sha256: "f".repeat(64), sources: [{ url: `${base}/good.zip`, note: "某来源" }] })]);
+    const options = fakeHome();
+    await assert.rejects(() => ensureDep({ id: "beta", ...options }), (error) => {
+      assert.match(error.message, /没装成/);
+      assert.match(error.message, /\/good\.zip/);
+      assert.match(error.message, /f{64}/);
+      assert.match(error.message, new RegExp(sha(goodZip)), "消息里要有拿到的文件的校验值");
+      assert.match(error.message, /zc_dep_install beta --source/);
+      return true;
+    });
+    assert.equal(isInstalled("beta", options), false);
+    assert.ok(!existsSync(depDir("beta", options)), "没装成就不该有这个目录");
+  });
+
+  await test("来源全不行：每个来源的原因都列出来；文件不是 zip 也算不行", async () => {
+    useDeps([pkg("gamma", { sources: [{ url: `${base}/denied.zip`, note: "拒绝的" }, { url: `${base}/missing.zip`, note: "没有的" }] })]);
+    const options = fakeHome();
+    await assert.rejects(() => ensureDep({ id: "gamma", ...options }), (error) => {
+      assert.match(error.message, /试了 2 个来源都不行/);
+      assert.match(error.message, /denied\.zip：HTTP 403/);
+      assert.match(error.message, /missing\.zip：HTTP 404/);
+      assert.match(error.message, /版本和校验值必须和上面一样/);
+      return true;
+    });
+    useDeps([pkg("delta", { sha256: sha(Buffer.concat([goodZip.subarray(0, goodZip.length - 100), Buffer.from("garbage")])), bytes: served.get("/broken.zip").body.length, sources: [{ url: `${base}/broken.zip`, note: "坏的" }] })]);
+    await assert.rejects(() => ensureDep({ id: "delta", ...options }), /不是 zip|坏了/);
+    assert.equal(listInstalled(options).length, 0, "前面失败的几个都不该留下东西");
+  });
+
+  await test("--url：指定镜像根地址能装成功；校验值不对就明确报错、不换源", async () => {
+    useDeps([pkg("alpha")]);
+    served.set("/mirror/alpha.zip", { body: goodZip });
+    served.set("/wrong/alpha.zip", { body: otherZip });
+    const options = fakeHome("/projects/挑快的");
+    const logs = [];
+    const result = await ensureDep({ id: "alpha", url: `${base}/mirror/`, ...options, log: (line) => logs.push(line) });
+    assert.equal(result.installed, true);
+    assert.equal(result.from, `${base}/mirror/alpha.zip`);
+    assert.equal(isInstalled("alpha", options), true);
+    assert.ok(logs.some((line) => line.includes("/mirror/alpha.zip")), logs.join("\n"));
+    // 直接给主包的完整地址也行。
+    const full = fakeHome("/projects/挑快的-完整地址");
+    const viaFull = await ensureDep({ id: "alpha", url: `${base}/mirror/alpha.zip`, ...full });
+    assert.equal(viaFull.installed, true);
+    assert.equal(viaFull.from, `${base}/mirror/alpha.zip`);
+    // 同一个包、另一个项目，--url 指向内容不对的文件：拒绝，消息里写清 URL 和 sha256。
+    const other = fakeHome("/projects/挑快的-坏源");
+    await assert.rejects(() => ensureDep({ id: "alpha", url: `${base}/wrong/alpha.zip`, ...other }), (error) => {
+      assert.match(error.message, /用 --url 指定的地址没装成/);
+      assert.match(error.message, /\/wrong\/alpha\.zip/);
+      assert.match(error.message, /校验值对不上/);
+      assert.match(error.message, new RegExp(sha(goodZip)));
+      assert.match(error.message, new RegExp(sha(otherZip)));
+      return true;
+    });
+    assert.equal(isInstalled("alpha", other), false);
+    assert.ok(!existsSync(depDir("alpha", other)), "校验不过不留目录");
+  });
+
+  await test("慢源/卡住自动换下一个；15 秒阈值可配置（测试里调到 200ms，不真等）", async () => {
+    useDeps([pkg("slowpoke", { sources: [{ url: `${base}/stall.zip`, note: "只发一点就停住的源" }, { url: `${base}/good.zip`, note: "正常的源" }] })]);
+    served.set("/stall.zip", { body: goodZip, stall: true });
+    const options = fakeHome("/projects/慢源");
+    // 只要 100 字节就停住：把「卡住」和「太慢」都压到 200ms 内判定。
+    const env = { ...options.env, ZCODE_DEP_STALL_MS: "200", ZCODE_DEP_MIN_BYTES_PER_SEC: "100000000" };
+    const logs = [];
+    const start = Date.now();
+    const result = await ensureDep({ id: "slowpoke", ...options, env, log: (line) => logs.push(line) });
+    const elapsed = Date.now() - start;
+    assert.equal(result.installed, true, "第一个源卡住之后要换第二个源装成功");
+    assert.equal(result.from, `${base}/good.zip`);
+    assert.ok(elapsed < 10_000, `不该真等 15 秒（用了 ${elapsed}ms）`);
+    assert.ok(logs.some((line) => /卡住|太慢/.test(line)), `日志里要说明这个源太慢/卡住：\n${logs.join("\n")}`);
+    // 所有源都卡住：失败报告里要列出「卡住/太慢」的原因。
+    const dead = fakeHome("/projects/全慢");
+    useDeps([pkg("deadslow", { sources: [{ url: `${base}/stall.zip`, note: "慢的" }] })]);
+    await assert.rejects(() => ensureDep({ id: "deadslow", ...dead, env }), (error) => {
+      assert.match(error.message, /卡住|太慢/);
+      assert.match(error.message, /\/stall\.zip/);
+      return true;
+    });
+  });
+
+  await test("本地文件：一样要过校验值——对得上的装，对不上的拒绝", async () => {
+    // epsilon 钉的是 goodZip；把 otherZip 递进来必须被拒。
+    useDeps([pkg("alpha"), pkg("epsilon", { sha256: sha(goodZip), bytes: goodZip.length })]);
+    const options = fakeHome();
+    const good = join(scratch, "mine-good.zip");
+    const wrong = join(scratch, "mine-other.zip");
+    writeFileSync(good, goodZip);
+    writeFileSync(wrong, otherZip);
+    const result = await ensureDep({ id: "alpha", source: good, ...options });
+    assert.equal(result.installed, true);
+    assert.match(result.from, /本地文件/);
+    assert.equal(isInstalled("alpha", options), true);
+    await assert.rejects(() => ensureDep({ id: "epsilon", source: wrong, ...options }), /校验值对不上，不装/);
+    assert.equal(isInstalled("epsilon", options), false);
+    await assert.rejects(() => ensureDep({ id: "epsilon", source: join(scratch, "没有这个文件.zip"), ...options }), /找不到你给的这个文件/);
+    // 用对的文件就能装上。
+    assert.equal((await ensureDep({ id: "epsilon", source: wrong.replace("mine-other", "mine-good"), ...options })).installed, true);
+  });
+
+  await test("版本变了（清单换了校验值）就重装；--force 一定重装；不同的项目各装各的", async () => {
+    useDeps([pkg("alpha"), pkg("zeta", { sha256: sha(otherZip), bytes: otherZip.length, sources: [{ url: `${base}/other.zip`, note: "另一个包" }] })]);
+    const options = fakeHome();
+    await ensureDep({ id: "alpha", ...options });
+    // 清单里 alpha 换成了另一个包的内容。
+    useDeps([pkg("alpha", { version: "10.0", sha256: sha(otherZip), bytes: otherZip.length, sources: [{ url: `${base}/other.zip`, note: "新版本" }] })]);
+    assert.equal(isInstalled("alpha", options), false, "登记的版本和清单对不上，就算没装");
+    const upgraded = await ensureDep({ id: "alpha", ...options });
+    assert.equal(upgraded.installed, true);
+    assert.equal(readMarker(upgraded.dir).version, "10.0");
+    assert.equal(readFileSync(join(upgraded.dir, "version"), "utf8"), "1.0", "目录里是新包的内容");
+    assert.equal((await ensureDep({ id: "alpha", ...options, force: true })).installed, true, "--force 一定重装");
+    // 另一个项目：同一个包、另一个目录。
+    useDeps([pkg("alpha", { version: "10.0", sha256: sha(otherZip), bytes: otherZip.length, sources: [{ url: `${base}/other.zip`, note: "x" }] })]);
+    const other = fakeHome("/projects/乙");
+    await ensureDep({ id: "alpha", ...other });
+    assert.notEqual(depDir("alpha", other), depDir("alpha", options));
+    assert.equal(listInstalled(other).length, 1);
+    assert.equal(listInstalled(options).length, 1);
+  });
+
+  await test("校验值还没填进清单的包装不了，并说明这是 App 的问题", async () => {
+    useDeps([pkg("pending", { sha256: "__TBD__", bytes: 0 })]);
+    const options = fakeHome();
+    hits.length = 0;
+    await assert.rejects(() => ensureDep({ id: "pending", ...options }), /校验值还没填进清单/);
+    assert.equal(hits.length, 0, "不去下载");
+    useDeps([pkg("short", { sha256: "abc" })]);
+    await assert.rejects(() => ensureDep({ id: "short", ...options }), /校验值还没填进清单/);
+  });
+
+  await test("大小对不上也不装（校验值对了、清单里的大小写错了的情况）", async () => {
+    useDeps([pkg("alpha", { bytes: goodZip.length + 1, sources: [{ url: `${base}/good.zip`, note: "x" }] })]);
+    const options = fakeHome();
+    await assert.rejects(() => ensureDep({ id: "alpha", ...options }), /文件大小对得上|文件大小对不上/);
+    useDeps([pkg("alpha", { bytes: 0, sources: [{ url: `${base}/good.zip`, note: "x" }] })]);
+    assert.equal((await ensureDep({ id: "alpha", ...options })).installed, true, "清单里没写大小（0）就不比大小");
+  });
+
+  // ── 3.5 Termux .deb → JDK 的固定转换（有缓存就不联网）───────────────────────
+  const cacheDirs = [
+    join(homedir(), ".zcode-android", "deps-cache"),
+    join(homedir(), ".zcode-android", "jdk-sources", "termux"),
+    join(homedir(), ".zcode-android", "jdk-sources", "tuna"),
+  ];
+  const findCached = (name) => cacheDirs.map((dir) => join(dir, name)).find((path) => existsSync(path)) || null;
+  const treeFingerprint = (dir) => {
+    const names = [];
+    const walk = (at, relative) => {
+      for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const next = relative ? `${relative}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) walk(join(at, entry.name), next);
+        else names.push(next);
+      }
+    };
+    walk(dir, "");
+    const hash = createHash("sha256");
+    for (const name of names) {
+      hash.update(name);
+      hash.update("\0");
+      hash.update(readFileSync(join(dir, name)));
+      hash.update("\0");
+    }
+    return { files: names.length, sha256: hash.digest("hex") };
+  };
+
+  await test("Termux .deb 完整转换（本机缓存，不联网）：RUNPATH 无 Termux、cacerts 普通文件、spawn 16KB 对齐", async () => {
+    const jdkDeb = findCached("openjdk-17_17.0.21.1_aarch64.deb");
+    const caDeb = findCached("ca-certificates-java_1:2026.12.03_all.deb");
+    const zlibDeb = findCached("zlib_1.4_aarch64.deb");
+    const shmemDeb = findCached("libandroid-shmem_0.7_aarch64.deb");
+    if (!jdkDeb || !caDeb || !zlibDeb || !shmemDeb) {
+      console.log("跳过（没有缓存）：本机没有 openjdk-17 / ca-certificates-java / zlib / libandroid-shmem 的 .deb");
+      return;
+    }
+    const stage = join(scratch, "termux-conv", "stage");
+    mkdirSync(stage, { recursive: true });
+    const spawnPath = join(root, "android", "prebuilts", "jniLibs", "arm64-v8a", "libzcspawn.so");
+    const stats = await convertTermuxDeb({
+      debPath: jdkDeb,
+      extras: [
+        { name: "zlib", debPath: zlibDeb, member: "data/data/com.termux/files/usr/lib/libz.so.1", target: "lib/libz.so.1", sha256: "df5e95e3ea1ffb8f2e0dcebfc43a6c0824b6aebec11752ad8f8764123e24f8a6", bytes: 74056 },
+        { name: "libandroid-shmem", debPath: shmemDeb, member: "data/data/com.termux/files/usr/lib/libandroid-shmem.so", target: "lib/libandroid-shmem.so", sha256: "84475798e07c8174dbbfaec70a827fdb02f19ffa69a589380c13e7507fd0e731", bytes: 14432 },
+        { name: "ca-certificates-java", debPath: caDeb, member: "data/data/com.termux/files/usr/etc/tls/certs/java/cacerts", target: "lib/security/cacerts", sha256: "37265710555fa610af80b61e0c85db35ecb8dad8edfb685dd8f39ac7bb381b0d", bytes: 130503 },
+      ],
+      spawnPath,
+      stageDir: stage,
+      log: quiet,
+    });
+    assert.ok(stats.files >= 280 && stats.files <= 330, `文件数应当在 300 上下（现在 ${stats.files}）`);
+    assert.ok(stats.bytes / 1048576 > 140 && stats.bytes / 1048576 < 175, `总字节应当在 148MB 上下（现在 ${(stats.bytes / 1048576).toFixed(1)}MB）`);
+    assert.equal(stats.cacertsBytes, 130503, "cacerts 是 ca-certificates-java 里的真实文件");
+    assert.equal(stats.spawnAlign, 0x4000, "libandroid-spawn.so 是 16KB 对齐的重新编译版");
+    assert.equal(stats.spawnBytes, 10672);
+    assert.ok(stats.runpathChanges.length >= 30, `应当改了几十个 ELF 的 RUNPATH（现在 ${stats.runpathChanges.length}）`);
+    const libjvmChange = stats.runpathChanges.find((change) => change.file === "lib/server/libjvm.so");
+    assert.ok(libjvmChange, "libjvm.so 的 RUNPATH 要改");
+    assert.match(libjvmChange.old, /\/data\/data\/com\.termux/);
+    assert.equal(libjvmChange.new, "$ORIGIN:$ORIGIN/..");
+    assert.deepEqual(readRunpath(readFileSync(join(stage, "lib/server/libjvm.so"))), ["$ORIGIN:$ORIGIN/.."], "改完的 libjvm.so 里不能再有 Termux 路径");
+    assert.deepEqual(readRunpath(readFileSync(join(stage, "lib/libjava.so"))), ["$ORIGIN:$ORIGIN/server"]);
+    assert.equal(existsSync(join(stage, "lib/libandroid-spawn.so")), true);
+    assert.equal(readFileSync(join(stage, "lib/libandroid-spawn.so")).length, 10672, "Termux 那个 4KB 对齐的库必须被换掉");
+    assert.equal(readFileSync(join(stage, "lib/security/cacerts")).readUInt32BE(0), 0xfeedfeed);
+    assert.ok(existsSync(join(stage, "release")) && existsSync(join(stage, "lib/modules")));
+    assert.equal(existsSync(join(stage, "jmods")), false);
+    assert.equal(existsSync(join(stage, "lib/libjsig.so")), false);
+    assert.match(readFileSync(join(stage, "release"), "utf8"), /JAVA_VERSION="17\.0\.21\.1"/);
+  });
+
+  await test("多个 Termux 源的 .deb 转换结果逐字节一致（固定流程和源无关）", async () => {
+    const base = join(homedir(), ".zcode-android", "jdk-sources");
+    const sources = existsSync(base)
+      ? readdirSync(base, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => join(base, entry.name))
+          .filter((dir) => {
+            const deb = join(dir, "openjdk-17_17.0.21.1_aarch64.deb");
+            // 只统计下载完整的（大小和清单一致）；半截文件不算一个源。
+            return existsSync(deb) && statSync(deb).size === 96280964;
+          })
+      : [];
+    if (sources.length < 2) {
+      console.log(`跳过（没有缓存）：只找到 ${sources.length} 个源的 .deb（至少 2 个才比较）`);
+      return;
+    }
+    const spawnPath = join(root, "android", "prebuilts", "jniLibs", "arm64-v8a", "libzcspawn.so");
+    const fingerprints = [];
+    for (const dir of sources) {
+      const stage = join(scratch, "termux-multi", dir.split("/").pop(), "stage");
+      mkdirSync(stage, { recursive: true });
+      await convertTermuxDeb({
+        debPath: join(dir, "openjdk-17_17.0.21.1_aarch64.deb"),
+        extras: [
+          { name: "zlib", debPath: join(dir, "zlib_1.4_aarch64.deb"), member: "data/data/com.termux/files/usr/lib/libz.so.1", target: "lib/libz.so.1", sha256: "df5e95e3ea1ffb8f2e0dcebfc43a6c0824b6aebec11752ad8f8764123e24f8a6", bytes: 74056 },
+          { name: "libandroid-shmem", debPath: join(dir, "libandroid-shmem_0.7_aarch64.deb"), member: "data/data/com.termux/files/usr/lib/libandroid-shmem.so", target: "lib/libandroid-shmem.so", sha256: "84475798e07c8174dbbfaec70a827fdb02f19ffa69a589380c13e7507fd0e731", bytes: 14432 },
+          { name: "ca-certificates-java", debPath: join(dir, "ca-certificates-java_1:2026.12.03_all.deb"), member: "data/data/com.termux/files/usr/etc/tls/certs/java/cacerts", target: "lib/security/cacerts", sha256: "37265710555fa610af80b61e0c85db35ecb8dad8edfb685dd8f39ac7bb381b0d", bytes: 130503 },
+        ],
+        spawnPath,
+        stageDir: stage,
+        log: quiet,
+      });
+      fingerprints.push({ name: dir.split("/").pop(), ...treeFingerprint(stage) });
+    }
+    const first = fingerprints[0];
+    for (const item of fingerprints.slice(1)) {
+      assert.equal(item.files, first.files, `${item.name} 的文件数和 ${first.name} 不一样`);
+      assert.equal(item.sha256, first.sha256, `${item.name} 转换出来的内容和 ${first.name} 不一样（检查是不是这个源给了不同的包）`);
+    }
+    console.log(`  多源一致：${fingerprints.map((item) => `${item.name}(${item.sha256.slice(0, 12)}…)`).join("、")}`);
+  });
+
+  // ── 4. 命令行 ─────────────────────────────────────────────────────────────
+  // CLI 是另一个进程：测试进程里改的假清单它看不到。用一个包装脚本在新进程里先换成当前假清单，再调同一个 main。
+  const manifestFile = join(scratch, "manifest.json");
+  const cliWrapper = join(scratch, "cli-wrapper.mjs");
+  writeFileSync(
+    cliWrapper,
+    [
+      `import { DEPS, main } from ${JSON.stringify(join(engineDir, "project-deps.mjs"))};`,
+      `import { readFileSync } from "node:fs";`,
+      `DEPS.length = 0;`,
+      `DEPS.push(...JSON.parse(readFileSync(process.env.ZC_TEST_DEPS, "utf8")));`,
+      `process.exit(await main(process.argv.slice(2)));`,
+    ].join("\n"),
+  );
+  // node 的 spawnSync 会卡住测试进程的事件循环，假下载服务器就永远回不了子进程的请求（ensure 那组会死等）。
+  // 所以用异步的 spawn，等子进程结束时让出事件循环，服务器照常工作。
+  const runCli = (args, env = {}) => {
+    writeFileSync(manifestFile, JSON.stringify(DEPS));
+    return new Promise((done, fail) => {
+      const child = spawn(process.execPath, [cliWrapper, ...args], {
+        env: { ...process.env, ...env, ZC_TEST_DEPS: manifestFile },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+      child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+      child.on("error", fail);
+      child.on("close", (status) => done({ status, stdout, stderr }));
+    });
+  };
+
+  await test("直接运行 project-deps.mjs（不经过包装脚本）也要能认出自己是入口：手机上的两种路径写法不影响", () => {
+    // 2026-12-09 真机：手机上同一个文件是 /data/user/0/… 和 /data/data/… 两种写法，入口判断用字符串比较时
+    // 永远不相等，main() 一次也不跑、静默退出 0，结果 `java -version` 拿到的 JDK 目录是空的。
+    const env = { ...process.env, HOME: join(scratch, "direct-home"), ZCODE_PROJECT_DIR: "/projects/direct" };
+    const result = spawnSync(process.execPath, [join(engineDir, "project-deps.mjs"), "home", "jdk"], { encoding: "utf8", env });
+    assert.equal(result.status, 3, `应当认出自己是入口并执行 home（输出：${result.stdout} ${result.stderr}）`);
+    assert.match(result.stderr, /还没装到这个项目里/);
+  });
+
+  await test("命令行：home 没装时退出码 3、不下载；sources 和 status 给模型看得懂的内容", async () => {
+    useDeps([pkg("alpha", { sources: [{ url: `${base}/good.zip`, note: "第二个来源" }] })]);
+    const env = { HOME: join(scratch, "no-such-home"), ZCODE_PROJECT_DIR: "/projects/命令行" };
+    hits.length = 0;
+    const home = await runCli(["home", "alpha"], env);
+    assert.equal(home.status, 3);
+    assert.equal(home.stdout, "");
+    assert.match(home.stderr, /还没装到这个项目里/);
+    assert.match(home.stderr, /zc_dep_install alpha/);
+    const sources = await runCli(["sources", "alpha"], env);
+    assert.equal(sources.status, 0);
+    assert.match(sources.stdout, /sha256/);
+    assert.match(sources.stdout, /--source <文件路径>/);
+    assert.match(sources.stdout, /--url/, "sources 要告诉模型可以用 --url 挑快的镜像");
+    const status = await runCli(["status"], env);
+    assert.equal(status.status, 0);
+    assert.deepEqual(JSON.parse(status.stdout), []);
+    assert.equal(hits.length, 0, "home / sources / status 都不该下载");
+    const usage = await runCli([], env);
+    assert.equal(usage.status, 2);
+    assert.equal((await runCli(["home", "nope"], env)).status, 1);
+  });
+
+  await test("命令行：ensure 没装就装、装了直接给目录（同一行输出，方便 shell 取）", async () => {
+    useDeps([pkg("alpha", { sources: [{ url: `${base}/good.zip`, note: "x" }] })]);
+    const home = join(scratch, "cli-home");
+    const env = { HOME: home, ZCODE_PROJECT_DIR: "/projects/命令行" };
+    const first = await runCli(["ensure", "alpha"], env);
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(first.stdout.trim().split("\n").length, 1, "标准输出只有一行：目录");
+    assert.ok(first.stdout.trim().endsWith("/deps/alpha"));
+    assert.match(first.stderr, /校验通过/);
+    const again = await runCli(["ensure", "alpha"], env);
+    assert.equal(again.status, 0);
+    assert.equal(again.stdout.trim(), first.stdout.trim());
+    assert.equal(again.stderr, "");
+    assert.equal((await runCli(["home", "alpha"], env)).stdout.trim(), first.stdout.trim());
+    // 命令行也要能 --url 指定镜像（模型用 zc_dep_install jdk --url <地址> 走的就是这条路）。
+    const mirror = await runCli(["ensure", "alpha", "--url", `${base}/mirror/`], { HOME: join(scratch, "cli-url-home"), ZCODE_PROJECT_DIR: "/projects/命令行-url" });
+    assert.equal(mirror.status, 0, mirror.stderr);
+    assert.match(mirror.stderr, /\/mirror\/alpha\.zip/);
+  });
+
+  // ── 5. shell 函数 ─────────────────────────────────────────────────────────
+  await test("函数文件和 ~/.bashrc 那一段写对；第二次不改；函数名不以 _ 开头", () => {
+    const home = join(scratch, "bash-home");
+    mkdirSync(home);
+    const first = prepareJavaTools({ home, log: quiet }).functions;
+    assert.equal(first.bashrcChanged, true);
+    const text = readFileSync(first.functions, "utf8");
+    const names = [...text.matchAll(/^([A-Za-z_][\w]*)\(\) \{/gm)].map((match) => match[1]);
+    for (const needed of ["zc_dep_dir", "zc_dep_ensure", "zc_dep_node", "zc_dep_install", "zc_dep_status", "zc_dep_sources", "zc_java_tool", "java", "javac", "jar", "keytool", "jshell", "kotlinc", "gradle"]) {
+      assert.ok(names.includes(needed), `缺函数 ${needed}`);
+    }
+    assert.ok(names.every((name) => !name.startsWith("_")), `函数名不能以下划线开头（上游导出快照时会滤掉）：${names.join(" ")}`);
+    assert.match(readFileSync(first.bashrc, "utf8"), /# zcode-android-java-tools[\s\S]*java-tools\.sh/);
+    const second = prepareJavaTools({ home, log: quiet }).functions;
+    assert.equal(second.bashrcChanged, false);
+  });
+
+  await test("java / javac：先确保这个项目装了 JDK，再把目录交给启动器；装着的时候不去问安装器", () => {
+    const home = join(scratch, "bash-home");
+    // 真实环境里 project-tools.sh 和 java-tools.sh 都由引擎启动时写好；这里补上前者（zc_project_cache 的来源）。
+    prepareProjectTools({ home, log: quiet });
+    const bin = join(scratch, "fake-bin");
+    mkdirSync(bin, { recursive: true });
+    // 假的启动器：把它拿到的环境和参数打出来。
+    for (const tool of ["java", "javac", "jar", "keytool", "jshell"]) {
+      writeFileSync(join(bin, tool), "#!/bin/sh\nprintf 'tool=%s home=%s args=%s\\n' \"$(basename \"$0\")\" \"$ZCODE_JDK_HOME\" \"$*\"\n");
+      chmodSync(join(bin, tool), 0o755);
+    }
+    const cache = join(scratch, "cache");
+    mkdirSync(join(cache, "deps", "jdk"), { recursive: true });
+    writeFileSync(join(cache, "deps", "jdk", ".zcode-dep.json"), "{}");
+    const run = (line) =>
+      spawnSync("bash", ["-c", `. ${join(home, ".zcode", "project-tools.sh")}; . ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${cache}'; }; ${line}`], {
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home },
+      });
+    const java = run("java -version");
+    assert.equal(java.status, 0, java.stderr);
+    assert.equal(java.stdout, `tool=java home=${cache}/deps/jdk args=-version\n`);
+    assert.equal(run("javac -encoding UTF-8 Hello.java").stdout, `tool=javac home=${cache}/deps/jdk args=-encoding UTF-8 Hello.java\n`);
+    assert.equal(run("keytool -list").stdout, `tool=keytool home=${cache}/deps/jdk args=-list\n`);
+    // 没装：zc_dep_ensure 去问安装器（这里换成桩，记下被问了几次）。
+    rmSync(join(cache, "deps", "jdk"), { recursive: true, force: true });
+    const asked = run('zc_dep_node() { echo "asked:$*" >&2; printf "%s\\n" "/from/installer"; }; java X');
+    assert.equal(asked.stdout, "tool=java home=/from/installer args=X\n");
+    assert.equal(asked.stderr, "asked:ensure jdk\n");
+    // 安装器失败：不启动 java，退出码原样带回。
+    const failed = run('zc_dep_node() { echo "装不上" >&2; return 4; }; java X');
+    assert.equal(failed.status, 4);
+    assert.equal(failed.stdout, "");
+    // PATH 上没有启动器：说清楚。用一个空目录当 PATH（系统自带的 /usr/bin/java 在 mac 上是个会报错的壳，
+    // 不排掉的话测不到「没有启动器」这一支）。目录和登记文件在 JS 里先建好，函数里只用 bash 内建命令。
+    const emptyBin = join(scratch, "empty-bin");
+    mkdirSync(emptyBin, { recursive: true });
+    mkdirSync(join(scratch, "cache", "deps", "jdk"), { recursive: true });
+    writeFileSync(join(scratch, "cache", "deps", "jdk", ".zcode-dep.json"), "{}");
+    // PATH 空着的时候 node 自己也找不到 bash，所以这里用绝对路径起 bash。
+    const missing = spawnSync("/bin/bash", ["-c", `. ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${join(scratch, "cache")}'; }; java -version`], {
+      encoding: "utf8",
+      env: { PATH: emptyBin, HOME: home },
+    });
+    assert.equal(missing.status, 127);
+    assert.match(missing.stderr, /没有 Java 的启动器/);
+    // 不在工具环境里：zc_dep_node 自己说明。
+    const outside = run('zc_project_cache() { printf "%s\\n" "/nope"; }; unset ZCODE_ENGINE_DIR; zc_dep_ensure jdk');
+    assert.equal(outside.status, 127);
+    assert.match(outside.stderr, /不在这个 App 的工具环境里/);
+  });
+
+  await test("kotlinc / gradle：走 java -cp，不用它们自带的脚本和守护进程；Gradle 的缓存放项目名下", () => {
+    const home = join(scratch, "bash-home");
+    const bin = join(scratch, "fake-bin");
+    const cache = join(scratch, "cache");
+    for (const id of ["jdk", "kotlin", "gradle"]) {
+      mkdirSync(join(cache, "deps", id), { recursive: true });
+      writeFileSync(join(cache, "deps", id, ".zcode-dep.json"), "{}");
+    }
+    writeFileSync(join(bin, "java"), '#!/bin/sh\nprintf "tool=java home=%s gradle_home=%s args=%s\\n" "$ZCODE_JDK_HOME" "$GRADLE_USER_HOME" "$*"\n');
+    chmodSync(join(bin, "java"), 0o755);
+    const run = (line) =>
+      spawnSync("bash", ["-c", `. ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${cache}'; }; ${line}`], {
+        encoding: "utf8",
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home },
+      });
+    const kotlin = run("kotlinc hello.kt -d out");
+    assert.equal(kotlin.status, 0, kotlin.stderr);
+    assert.equal(kotlin.stdout, `tool=java home=${cache}/deps/jdk gradle_home= args=-Xmx1024m -cp ${cache}/deps/kotlin/lib/* org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -kotlin-home ${cache}/deps/kotlin hello.kt -d out\n`);
+    const gradle = run("gradle build --offline");
+    assert.equal(gradle.status, 0, gradle.stderr);
+    assert.match(gradle.stdout, /args=-Xmx1536m -XX:MaxMetaspaceSize=512m -cp .*\/deps\/gradle\/lib\/gradle-launcher-.*\.jar org\.gradle\.launcher\.GradleMain --no-daemon build --offline/);
+    assert.match(gradle.stdout, /gradle_home=.*\/cache\/gradle-home/);
+  });
+
+  // ── 6. 打包和接线 ─────────────────────────────────────────────────────────
+  await test("引擎包里有这两个文件，main.mjs 会调到；安装器给启动器建链接", () => {
+    for (const file of ["java-tools.mjs", "project-deps.mjs", "project-tools.mjs"]) assert.ok(existsSync(join(engineDir, file)), `engine/${file} 不在`);
+    assert.ok(existsSync(join(engineDir, "deps", "termux-deb.mjs")), "engine/deps/termux-deb.mjs 不在（JDK 的转换）");
+    const build = readFileSync(join(engineDir, "build-engine.mjs"), "utf8");
+    for (const file of ["java-tools.mjs", "project-deps.mjs"]) assert.match(build, new RegExp(`"${file}"\\), join\\(stageDir, "${file}"\\)`), `build-engine.mjs 没有把 ${file} 打进引擎包`);
+    assert.match(build, /join\(engineDir, "deps"\), join\(stageDir, "deps"\)/, "build-engine.mjs 没有把 engine/deps 打进引擎包");
+    const main = readFileSync(join(engineDir, "main.mjs"), "utf8");
+    assert.match(main, /prepareJavaTools\(\{ home, log \}\)/);
+    const installer = readFileSync(join(root, "android", "app", "src", "main", "java", "com", "tangzhuo", "zcode", "engine", "EngineInstaller.kt"), "utf8");
+    for (const tool of ["java", "javac", "jar", "keytool", "jshell"]) assert.match(installer, new RegExp(`"${tool}" to "libzcjava\\.so"`), `EngineInstaller 没有给 ${tool} 建链接`);
+    prepareProjectTools({ home: join(scratch, "x"), log: quiet });
+  });
+
+  console.log(`ok：${passed} 组全部通过`);
+} finally {
+  // fetch 会留着 keep-alive 连接，只 close() 会一直等它们断掉（测试就卡在这儿了）。
+  server.closeAllConnections?.();
+  server.close();
+  DEPS.length = 0;
+  DEPS.push(...realDeps);
+  rmSync(scratch, { recursive: true, force: true });
+}
+function readMarker(dir) {
+  try {
+    return JSON.parse(readFileSync(join(dir, ".zcode-dep.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}

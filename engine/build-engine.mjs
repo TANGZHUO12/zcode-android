@@ -18,7 +18,7 @@
 //   browser-bridge.mjs  内置浏览器的桥：回环 socket + 把工具登记进 ZCode 配置（最简可用的一档）
 //   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，七个工具
 //   diag.mjs           沙箱自检（只在诊断包里跑：files/diag.flag 存在时）
-//   build-tools.mjs    「在这台手机上编安卓 App」的启动准备：shell 函数、技能说明、签名密钥
+//   build-tools.mjs    「在这台手机上编安卓 App」的启动准备：shell 函数、签名密钥
 //   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
 //   builtin-skills.mjs             内置技能的安装：把 skills/ 下的每一份装到用户的技能目录
 //   documents/                     文档读取（MCP 服务 read_document）：docx/xlsx/pptx/pdf/rtf/odt/epub + GBK 文本
@@ -29,10 +29,10 @@
 //   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、isomorphic-git（vendor/isomorphic-git）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
 //   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档、git 三个登记模块共用）
-//   skills/<名字>/SKILL.md         内置技能的正文，九份（见 builtin-skills.mjs）
+//   skills/<名字>/SKILL.md         内置技能的正文，十份（见 builtin-skills.mjs）
 //
 // 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
-// files/build-tools/<版本>/：ECJ、d8、apksigner（已转成 dex 的 jar）、android.jar、LambdaMetafactory 占位 jar。
+// files/build-tools/<版本>/：d8、apksigner（已转成 dex 的 jar）、android.jar。ECJ 从 1.6.0 起不再带（编 Java 用项目 JDK，A75）。
 // 内容在 android/prebuilts/build-tools/ 里，由 tools/fetch-build-tools.py 生成。aapt2 不在其中——它是要执行的程序，
 // 以 libaapt2.so 的名字和它的共享库一起放在 android/prebuilts/jniLibs/。
 // 另一份是 Go 的标准库源码 go.zip（+ go.sha256），解压到 files/go/<版本>/；由 tools/fetch-go-toolchain.py 生成，
@@ -148,7 +148,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
 /** 「在手机上编安卓 App」的工具包：android/prebuilts/build-tools/ → engine/out/build-tools.zip + .sha256。 */
 async function packBuildTools() {
   const source = join(projectRoot, "android", "prebuilts", "build-tools");
-  await assertFile(join(source, "jars", "ecj.jar"), "在手机上编安卓 App 的工具包（先跑 tools/fetch-build-tools.py）");
+  await assertFile(join(source, "jars", "d8.jar"), "在手机上编安卓 App 的工具包（先跑 tools/fetch-build-tools.py）");
   const manifest = join(source, "MANIFEST.sha256");
   await assertFile(manifest, "工具包的校验清单（先跑 tools/fetch-build-tools.py）");
   // 先核对清单：工具包里的 jar 是会被系统直接加载的，不能有一份和记录对不上的。
@@ -277,6 +277,13 @@ async function main() {
   // project-tools.mjs：「当前项目的缓存放哪」那个函数，go、cargo 这些按项目分缓存的函数都靠它。
   await cp(join(engineDir, "project-tools.mjs"), join(stageDir, "project-tools.mjs"));
   await cp(join(engineDir, "go-tools.mjs"), join(stageDir, "go-tools.mjs"));
+  // GCC（1.6.0）：模型命令里的 gcc / g++ / zc-run 函数（数据包在 android/app/src/main/assets/gcc，不在引擎包里）。
+  await cp(join(engineDir, "gcc-tools.mjs"), join(stageDir, "gcc-tools.mjs"));
+  // Java / Kotlin / Gradle（1.6.0）：java / javac / kotlinc / gradle 函数，和「项目级依赖」的下载安装、校验、解压。
+  await cp(join(engineDir, "java-tools.mjs"), join(stageDir, "java-tools.mjs"));
+  await cp(join(engineDir, "project-deps.mjs"), join(stageDir, "project-deps.mjs"));
+  // Termux 的 .deb → JDK 的固定转换（project-deps.mjs 按 kind 分派过来；少了引擎起不来）。
+  await cp(join(engineDir, "deps"), join(stageDir, "deps"), { recursive: true });
   await cp(join(engineDir, "go-wasi.mjs"), join(stageDir, "go-wasi.mjs"));
   await cp(join(engineDir, "guard-rules.cjs"), join(stageDir, "guard-rules.cjs"));
   await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });

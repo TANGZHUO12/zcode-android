@@ -396,12 +396,15 @@ object Texts {
     const val VIEWER_LEGACY_FORMAT = "这是旧版 Office 格式（.doc / .xls / .ppt），这里画不出来。先在电脑上另存为新格式（.docx / .xlsx / .pptx）再看。"
     const val FILE_SHARE = "分享"
     const val FILE_SAVE_TO_DOWNLOADS = "存到下载文件夹"
-    const val FILE_SAVED_TO_DOWNLOADS = "已存到下载文件夹：{name}"
-    const val FILE_SAVED = "已保存。"
+    const val FILE_SAVED_TO_DOWNLOADS = "已存到手机的「下载」文件夹（内部存储 › Download）：{name}"
+    const val FILE_SAVE_NEED_PERMISSION = "没有存储权限，没存成。请到「设置 → 权限」打开「所有文件访问」后再试。"
     const val FILE_ALREADY_IN_DOWNLOADS = "这个文件已经在下载文件夹里了。"
     const val FILE_GONE = "这个文件不在了（可能被改名或删掉了）。"
     const val FILE_SHARE_FAILED = "没有可以分享过去的应用。"
     const val FILE_SAVE_FAILED = "没存成"
+    // 「行为与工具 → 动态工作流」里「关闭」那一项的说明。上游那句写的是「自动化页也不再显示『工作流』」：
+    // 桌面版那一页叫「自动化」，这个 App 里没有自动化、只有「工作流」页，照抄会让人以为有定时自动化（用户 2026-12-09 指出）。
+    const val DYNAMIC_WORKFLOW_DISABLED_DESCRIPTION = "禁用动态工作流。不能创建新的工作流，「工作流」页里已有的工作流仍能查看；对话历史中已有的工作流不受影响。"
     const val ARTIFACTS_TITLE = "这次生成的文件"
     const val ARTIFACT_OPEN = "查看"
 }

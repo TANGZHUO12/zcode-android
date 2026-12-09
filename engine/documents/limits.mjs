@@ -18,6 +18,12 @@ export const LIMITS = {
   parseTimeoutMs: 30_000,
   /** mode=outline 时最多列多少条结构（标题、工作表、页）。 */
   outlineItems: 300,
+  /**
+   * 能随结果直接发给模型的图片文件上限（字节）。上游只放行 base64 不超过 200KiB 的图片内容块，
+   * 超过的会换成一句占位文字（core/src/mcp/image-normalization.ts）；150000 字节的 base64 正好 200000 个字符，在限内。
+   * 和界面那边截图的压缩上限（BrowserCapturePlan）是同一个数。
+   */
+  inlineImageBytes: 150_000,
 };
 
 /** outline 列不下时的那句说明；列得下返回空串。 */

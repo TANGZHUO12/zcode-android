@@ -1,28 +1,27 @@
-// 在这台手机上直接编安卓 App（不装 JDK）。引擎启动时做的三件准备，由 main.mjs 在服务端启动之前调用：
+// 在这台手机上直接编安卓 App。引擎启动时做的两件准备，由 main.mjs 在服务端启动之前调用：
 //
-//   1. 把 aapt2 / javac / d8 / apksigner / zc 做成 shell 函数，写进 ~/.bashrc。
+//   1. 把 aapt2 / d8 / apksigner / zc 做成 shell 函数，写进 ~/.bashrc。
 //      上游给智能体的每条命令都套了一层「快照」，快照里带着登录 shell 里定义的函数（上游自己注入的 find()、grep() 就是这么进来的），
-//      所以模型可以直接写 `javac -d classes …`、`zc build`。做成 PATH 里的程序不行，原因见 build-tools/cli.mjs 的文件头。
-//   2. 装一份技能 ~/.zcode/skills/android-build/SKILL.md（正文是项目里的 engine/skills/android-build/SKILL.md），
-//      告诉模型有这么一套东西、怎么用、什么做不了。
-//   3. 生成签名密钥。必须在引擎进程里做：智能体那一侧的进程都装着文件护栏，连第一次生成（写进受保护的目录）都做不了。
+//      所以模型可以直接写 `zc build`、`d8 …`。写成 PATH 里的程序不行，原因见 build-tools/cli.mjs 的文件头。
+//      javac 不在这里：1.6.0 起编译 Java 用项目自己的 JDK，javac 函数由 java-tools.mjs 提供（A75）。
+//   2. 生成签名密钥。必须在引擎进程里做：智能体那一侧的进程都装着文件护栏，连第一次生成（写进受保护的目录）都做不了。
 //
-// 工具本身（ECJ、d8、apksigner 的 jar，android.jar，aapt2 和它的共享库）随安装包来，不归这里管：
+// 工具本身（d8、apksigner 的 jar，android.jar，aapt2 和它的共享库）随安装包来，不归这里管：
 // jar 由 BuildToolsInstaller 解压到 files/build-tools/<版本>，aapt2 直接在安装包的库目录里。
+// ECJ（1.4 那套「不装 JDK 也编 Java 8」的做法）1.6.0 退役：安装包里不再带它（A75）。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { withMarkedBlock } from "./bashrc.mjs";
 import { certificateFingerprint, ensureSigningKey } from "./build-tools/signing-key.mjs";
-import { installBuiltinSkills } from "./builtin-skills.mjs";
-
-const SKILL_FILE = join(import.meta.dirname, "skills", "android-build", "SKILL.md");
 
 /** 写进 ~/.zcode/build-tools.sh 的函数。名字不能以下划线开头：上游导出快照时会滤掉那种名字。 */
 const FUNCTIONS = `# 由涂鸦zcode 生成（引擎每次启动都会覆盖）。在手机上编安卓 App 的命令，不要手改。
 #
 # 为什么是函数、不是 PATH 里的程序：安卓不让 App 执行自己数据目录里的文件；安装包库目录里能执行的只有 bash、node、rg，
-# 拿它们链接成 aapt2、javac 倒是可以，但参数以 - 开头时（javac -d …、d8 --version）会先被 bash/node 当成自己的选项解析掉。
+# 拿它们链接成 aapt2 倒是可以，但参数以 - 开头时（d8 --version）会先被 bash / node 当成自己的选项解析掉。
 # 上游给每条命令套的「快照」会带上登录 shell 里定义的函数，函数没有这个问题。
+#
+# javac 不在这里：1.6.0 起用项目自己的 JDK，函数由 java-tools.sh 提供（第一次用时自动下载 JDK）。
 aapt2() {
   if [ -z "$ZCODE_NATIVE_DIR" ] || [ ! -e "$ZCODE_NATIVE_DIR/libaapt2.so" ]; then
     echo "aapt2：不在这个 App 的工具环境里（ZCODE_NATIVE_DIR 没有设置，或 aapt2 没装好）" >&2
@@ -37,7 +36,6 @@ zcode_build_cli() {
   fi
   "\${ZCODE_NODE_BIN:-node}" "$ZCODE_BUILD_TOOLS_CLI" "$@"
 }
-javac() { zcode_build_cli javac "$@"; }
 d8() { zcode_build_cli d8 "$@"; }
 apksigner() { zcode_build_cli apksigner "$@"; }
 zc() { zcode_build_cli zc "$@"; }
@@ -49,7 +47,7 @@ const BASHRC_MARKER = "# zcode-android-build-tools";
 function withBashrcBlock(existing) {
   return withMarkedBlock(
     existing,
-    BASHRC_MARKER + " （由涂鸦zcode 生成：让模型能直接用 aapt2 / javac / d8 / apksigner / zc 在手机上编安卓 App；删掉这一段就没有这些命令）",
+    BASHRC_MARKER + " （由涂鸦zcode 生成：让模型能直接用 aapt2 / d8 / apksigner / zc 在手机上编安卓 App；删掉这一段就没有这些命令）",
     ['if [ -f "$HOME/.zcode/build-tools.sh" ]; then . "$HOME/.zcode/build-tools.sh"; fi'],
   );
 }
@@ -69,30 +67,16 @@ export function installShellFunctions(home) {
 }
 
 /**
- * 把技能装到用户的技能目录（~/.zcode/skills/android-build/SKILL.md）。正文是项目里的正式文件
- * engine/skills/android-build/SKILL.md，随引擎包一起走；要改给模型看的说明就改那个文件。装法见 builtin-skills.mjs
- * （main.mjs 启动时本来就会把所有内置技能都装一遍，这里再装一次是为了单独调用这个模块时也带上技能）。
- */
-function installSkill(home) {
-  return installBuiltinSkills({ home, names: ["android-build"] })[0].file;
-}
-
-/**
  * 引擎启动时调用一次。任何一步失败都只记日志：编不了安卓 App 不该影响 ZCode 本身启动。
  * 返回各步的结果（给验证脚本用）。
  */
 export function prepareBuildTools({ home, signingDir, log = () => {} }) {
-  const result = { functions: null, skill: null, key: null };
+  const result = { functions: null, key: null };
   try {
     result.functions = installShellFunctions(home);
     log(`build tools: shell functions ${result.functions.bashrcChanged ? "written to" : "already in"} ~/.bashrc`);
   } catch (error) {
     log(`build tools: cannot write the shell functions: ${error.message}`);
-  }
-  try {
-    result.skill = installSkill(home);
-  } catch (error) {
-    log(`build tools: cannot write the skill: ${error.message}`);
   }
   try {
     if (signingDir) {

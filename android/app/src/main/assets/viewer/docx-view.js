@@ -83,7 +83,9 @@ export async function render({ data, page, shot, ui }) {
 
   const target = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, total));
   if (shot) {
-    // 只显示第一页（CSS 里也会隐藏后面的页），页数仍然报整份文档的页数。
+    // 只显示 page 指定的那一页（不给就是第一页）：给它加个标记，样式里把别的页都藏起来、只放行带标记的。
+    // 页数仍然报整份文档的页数。
+    sections[target - 1].classList.add("zcode-shot-page");
     return total;
   }
 

@@ -40,6 +40,9 @@ internal object DocumentViewer {
     /** 旧版 Office 格式：那几个库都不认，只能提示另存为新格式。 */
     val LEGACY_EXTENSIONS = setOf("doc", "xls", "ppt")
 
+    /** 图片文件：用户在「查看」面板里看走原生画法（ViewerPane.kt），不进这里；给模型看（document_screenshot）走 image.html。 */
+    val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
     fun extension(path: String): String = path.substringAfterLast('.', "").lowercase()
 
     /**
@@ -54,11 +57,75 @@ internal object DocumentViewer {
 
     fun isLegacy(path: String): Boolean = extension(path) in LEGACY_EXTENSIONS
 
-    /** 打开一个文档的地址。[shot] 为 true 是给模型截图的模式：只画第一页、不带工具条。 */
+    fun isImage(path: String): Boolean = extension(path) in IMAGE_EXTENSIONS
+
+    /** 打开一个文档的地址。[page] 从 1 起；[shot] 为 true 是给模型截图的模式：只画 page 那一页、不带工具条。 */
     fun url(path: String, page: Int = 1, shot: Boolean = false): String {
         val file = "$FILE_PATH?path=${percentEncode(path)}"
         val mode = if (shot) "&mode=shot" else ""
         return "https://$HOST${ASSET_PREFIX}index.html?type=${extension(path)}&src=${percentEncode(file)}&page=${page.coerceAtLeast(1)}$mode"
+    }
+
+    /**
+     * `document_screenshot` 的 page 参数（1.6.0）：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏，从 1 起。
+     * 没给、给的不是一个正数，都算第一页。（图片不走这里：它没有「页」，由 [loadImage] 直接读。）
+     */
+    internal fun shotPage(page: Double?): Int =
+        page?.takeIf { it.isFinite() && it >= 1 }?.toInt()?.coerceAtLeast(1) ?: 1
+
+    /**
+     * 读一张图片给模型看（1.6.0）：系统解码器按需采样解码（大图不会把内存撑爆），再按 EXIF 把照片摆正，
+     * 最后把宽度缩到 [maxCssWidth] × 2 像素以内（和文档截图一样，1 个 CSS 像素对应 2 个图像像素）。
+     * 打不开返回 null。**不走 WebView**：把图片放进网页里画时页面高度会塌成 0，画出来是一张白图（2026-12-09 真机）。
+     */
+    internal fun loadImage(file: File, maxCssWidth: Int): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val pixelsWide = (maxCssWidth.coerceIn(240, 960) * 2)
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = imageSampleSize(bounds.outWidth, bounds.outHeight, pixelsWide)
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }
+        val decoded = android.graphics.BitmapFactory.decodeFile(file.path, options) ?: return null
+        // 先按 EXIF 摆正（会多出一张图就把解码出来的那张回收掉），再把宽度压到目标以内。
+        val upright = applyExifRotation(decoded, file)
+        if (upright !== decoded) decoded.recycle()
+        val targetWidth = upright.width.coerceAtMost(pixelsWide)
+        if (targetWidth == upright.width) return upright
+        val targetHeight = (upright.height.toLong() * targetWidth / upright.width).toInt().coerceAtLeast(1)
+        val scaled = android.graphics.Bitmap.createScaledBitmap(upright, targetWidth, targetHeight, true)
+        if (scaled !== upright) upright.recycle()
+        return scaled
+    }
+
+    /**
+     * 解码时的采样倍数（纯函数，给单测）：2 的幂，解码出来仍然不小于 [maxWidth]（小了再放大就糊了）。
+     * 1 表示原样解码。
+     */
+    internal fun imageSampleSize(width: Int, height: Int, maxWidth: Int): Int {
+        if (width <= 0 || height <= 0 || maxWidth <= 0) return 1
+        var sample = 1
+        while (width / (sample * 2) >= maxWidth) sample *= 2
+        return sample
+    }
+
+    /** 按 EXIF 的 Orientation 把照片摆正（手机拍的照片往往是「躺着」存的）。旋转不了就原样返回。 */
+    private fun applyExifRotation(bitmap: android.graphics.Bitmap, file: File): android.graphics.Bitmap {
+        val orientation = runCatching { android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL) }
+            .getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        val matrix = android.graphics.Matrix()
+        when (orientation) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            else -> return bitmap
+        }
+        return runCatching { android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true) }.getOrDefault(bitmap)
     }
 
     /**
@@ -136,28 +203,47 @@ internal object DocumentViewer {
         }
     }
 
-    /** 把一张图存成 PNG（和浏览器截图放同一个目录，用户在文件管理里看得到）。返回文件。 */
-    internal fun savePng(context: Context, bitmap: android.graphics.Bitmap, title: String): File {
+    /**
+     * 把一张图存成 PNG（和浏览器截图放同一个目录，用户在文件管理里看得到）。[label] 是文件名的开头
+     * （「文档首屏-名字」「文档第 N 页-名字」「图片-名字」）。返回文件。
+     */
+    internal fun savePng(context: Context, bitmap: android.graphics.Bitmap, label: String): File {
         val dir = BrowserOutputDir(context).resolve()
-        val file = File(dir, "文档首屏-${BrowserCapturePlan.safeName(title)}-${BrowserCapturePlan.timeStamp()}.png")
+        val file = File(dir, "${BrowserCapturePlan.safeName(label)}-${BrowserCapturePlan.timeStamp()}.png")
         java.io.FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         return file
     }
 
     /** 随工具结果直接发给模型看的那一张图（JPEG，base64，压在能直接内联的大小以内）；压不到就不传。 */
-    internal fun inlineJpeg(bitmap: android.graphics.Bitmap): JsonObject? =
-        BrowserCapturePlan.inlineAttempts(bitmap.width, bitmap.height).firstNotNullOfOrNull { (width, height, quality) ->
-            val scaled = if (width == bitmap.width && height == bitmap.height) bitmap else android.graphics.Bitmap.createScaledBitmap(bitmap, width, height, true)
-            try {
-                val out = java.io.ByteArrayOutputStream()
-                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
-                val bytes = out.toByteArray()
-                if (bytes.size > BrowserCapturePlan.INLINE_MAX_BYTES) null
-                else jsonObj("mime" to "image/jpeg", "data" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
-            } finally {
-                if (scaled !== bitmap) scaled.recycle()
+    internal fun inlineJpeg(bitmap: android.graphics.Bitmap): JsonObject? {
+        // JPEG 没有透明通道：先铺一层白底再压，透明的地方就不会变成黑块（截图和带透明的 PNG 都会碰到）。
+        val source = if (bitmap.config == android.graphics.Bitmap.Config.ARGB_8888) {
+            android.graphics.Bitmap.createBitmap(bitmap.width, bitmap.height, android.graphics.Bitmap.Config.ARGB_8888).also { opaque ->
+                android.graphics.Canvas(opaque).apply {
+                    drawColor(android.graphics.Color.WHITE)
+                    drawBitmap(bitmap, 0f, 0f, null)
+                }
             }
+        } else {
+            bitmap
         }
+        try {
+            return BrowserCapturePlan.inlineAttempts(source.width, source.height).firstNotNullOfOrNull { (width, height, quality) ->
+                val scaled = if (width == source.width && height == source.height) source else android.graphics.Bitmap.createScaledBitmap(source, width, height, true)
+                try {
+                    val out = java.io.ByteArrayOutputStream()
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                    val bytes = out.toByteArray()
+                    if (bytes.size > BrowserCapturePlan.INLINE_MAX_BYTES) null
+                    else jsonObj("mime" to "image/jpeg", "data" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                } finally {
+                    if (scaled !== source) scaled.recycle()
+                }
+            }
+        } finally {
+            if (source !== bitmap) source.recycle()
+        }
+    }
 
     private val ASSET_MIME = mapOf(
         "html" to "text/html", "js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",

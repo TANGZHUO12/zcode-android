@@ -198,7 +198,8 @@ export async function render({ data, page, shot, ui }) {
   const target = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, names.length));
   if (!shot && target > 1) ui.setNotice(`正在定位到第 ${target} 张工作表。`);
 
-  let current = shot ? 1 : target;
+  // 截图模式也画 page 指定的那张工作表（不给就是第一张）。
+  let current = target;
   let showToolbar = null;
 
   const draw = (index) => {

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
@@ -286,19 +287,22 @@ class BrowserSession(
     }
 
     /**
-     * `document_screenshot`：把一份文档的第一页画成图（1.5.9）。用查看文档的那套网页库（[DocumentViewer]）离屏渲染，
-     * 拿到的就是用户在「查看」面板里看到的第一屏。图存成 PNG，同时随结果给模型一张压过的 JPEG。
+     * `document_screenshot`：把一份文档的某一页、或者一张图片，画成图（1.5.9 只能画文档第一页；1.6.0 起可以指定页，也能看图片）。
+     * 文档用查看文档的那套网页库（[DocumentViewer]）离屏渲染；**图片不走 WebView**，直接用系统解码器读——
+     * 走网页那条路时页面高度会塌成 0、画出来是一张白图（2026-12-09 真机），而且照片的方向也要靠解码器按 EXIF 摆正。
+     * 图存成 PNG，同时随结果给模型一张压过的 JPEG。
      * 只读 [documentRoots] 里的文件；别的路径直接拒绝（和文件护栏同一套范围）。
      */
     private suspend fun documentScreenshot(args: JsonObject): JsonObject = withContext(main) {
         val path = args.str("path")?.trim().orEmpty()
-        if (path.isEmpty()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "缺少 path 参数：要写文档的绝对路径")
+        if (path.isEmpty()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "缺少 path 参数：要看的文档的绝对路径")
         if (!File(path).isFile) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "找不到这个文件：$path")
-        if (!DocumentViewer.isDocument(path) && !DocumentViewer.isLegacy(path)) {
-            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "这个工具只画 PDF、Word、Excel、PPT")
-        }
         if (DocumentViewer.isLegacy(path)) {
             throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "旧版 Office 格式（.doc / .xls / .ppt）画不出来：先在电脑上另存为新格式")
+        }
+        val image = DocumentViewer.isImage(path)
+        if (!image && !DocumentViewer.isDocument(path)) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "这个工具只画 PDF、Word、Excel、PPT 和图片（png / jpg / webp / gif）")
         }
         val real = runCatching { File(path).canonicalPath }.getOrNull()
             ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "路径看不懂：$path")
@@ -306,10 +310,13 @@ class BrowserSession(
         if (roots.none { real == it || real.startsWith(it.trimEnd('/') + "/") }) {
             throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "只画工作区和下载文件夹里的文档：$path")
         }
+        if (image) return@withContext imageScreenshot(path, args)
+        val page = DocumentViewer.shotPage((args["page"] as? JsonPrimitive)?.content?.toDoubleOrNull())
         val renderer = OffscreenPageRenderer(context, scope)
-        val width = args["width"].asNumber()?.toInt()?.takeIf { it in 240..1200 } ?: 960
+        // 宽度夹在 240–960：离屏显示器的高度是宽度的 2.1 倍，再宽就超过网页贴图的上限了（浏览器截图那条路也是夹到 960）。
+        val width = args["width"].asNumber()?.toInt()?.takeIf { it in 240..960 } ?: 960
         val shot = renderer.render(
-            url = DocumentViewer.url(real, shot = true),
+            url = DocumentViewer.url(real, page, shot = true),
             cssWidth = width,
             fullPage = false,
             isLoadable = { it.host == DocumentViewer.HOST },
@@ -317,18 +324,47 @@ class BrowserSession(
             waitFor = DocumentViewer.READY_SCRIPT,
         )
         try {
-            val file = withContext(Dispatchers.IO) { DocumentViewer.savePng(context, shot.bitmap, File(path).name) }
+            val name = File(path).name
+            val label = if (page > 1) "文档第${page}页-$name" else "文档首屏-$name"
+            val file = withContext(Dispatchers.IO) { DocumentViewer.savePng(context, shot.bitmap, label) }
             val picture = DocumentViewer.inlineJpeg(shot.bitmap)
             jsonObj(
                 "path" to file.absolutePath,
                 "width" to shot.bitmap.width,
                 "height" to shot.bitmap.height,
-                "document" to File(path).name,
+                "document" to name,
+                // 看的是第几页（PDF 的页码 / PPT 的幻灯片号 / Excel 的工作表序号 / Word 的第几屏）。
+                "page" to JsonPrimitive(page),
                 "mode" to "offscreen",
                 "images" to JsonArray(listOfNotNull(picture)),
             )
         } finally {
             shot.bitmap.recycle()
+        }
+    }
+
+    /**
+     * 看一张图片（1.6.0）：不走 WebView，直接用系统解码器读，按 [width] 参数（240–960，默认 960）等比缩放，
+     * 再按 EXIF 把手机拍的照片摆正。为什么不用网页：把一张图放进网页里时页面高度会塌成 0、画出来是一张白图
+     * （2026-12-09 真机），而解码器还能顺便处理照片方向。图存成 PNG，同时给模型一张压过的 JPEG。
+     */
+    private suspend fun imageScreenshot(path: String, args: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+        val bitmap = DocumentViewer.loadImage(File(path), args["width"].asNumber()?.toInt() ?: 960)
+            ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "这张图打不开（文件可能损坏，或者不是 png / jpg / webp / gif）")
+        try {
+            val name = File(path).name
+            val file = DocumentViewer.savePng(context, bitmap, "图片-$name")
+            val picture = DocumentViewer.inlineJpeg(bitmap)
+            jsonObj(
+                "path" to file.absolutePath,
+                "width" to bitmap.width,
+                "height" to bitmap.height,
+                "document" to name,
+                "mode" to "image",
+                "images" to JsonArray(listOfNotNull(picture)),
+            )
+        } finally {
+            bitmap.recycle()
         }
     }
 

@@ -143,20 +143,22 @@ const TOOLS = [
       required: ["action"],
     },
   },
-  // 1.5.9：把一份文档的第一页画成图（它不碰网页、也不碰标签页，借这条桥只是因为只有界面进程才有 WebView）。
+  // 1.5.9：把一份文档画成图（它不碰网页、也不碰标签页，借这条桥只是因为只有界面进程才有 WebView）。
+  // 1.6.0：可以指定页，也能看图片文件。
   {
     name: "document_screenshot",
     description:
-      "把一份文档的第一页画成图，直接发给你看：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx）。" +
-      "写完文档、想确认版面对不对时用；也可以用它看用户发来的文档长什么样。" +
-      "只画第一页（第一张工作表、第一张幻灯片）；要看后面的内容用 read_document。" +
+      "把一份文档的一页画成图，直接发给你看：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx），也能看图片文件（png / jpg / webp / gif）。" +
+      "写完文档、想确认版面对不对时用；read_document 说哪几页「没有文字层」时，用 page 逐页看那些页；read_document 说图片太大时，也用它看。" +
+      "page：PDF 是页码、PPT 是第几张幻灯片、Excel 是第几张工作表、Word 是第几屏；不给就是第一页。一次只画一页，要看几页就多调几次。" +
       "旧版 Office 格式（.doc / .xls / .ppt）画不出来，先让用户另存为新格式。" +
       "图存成 PNG（path），同一张图随结果给你看。只读工作区和下载文件夹里的文件。",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "文档的绝对路径（工作区或下载文件夹里）" },
-        width: { type: "number", description: "画面宽度（CSS 像素），默认 960；窄屏文档用 393 更像手机上看到的" },
+        path: { type: "string", description: "文档或图片的绝对路径（工作区或下载文件夹里）" },
+        page: { type: "integer", description: "看第几页（从 1 起）：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏；不给就是第一页" },
+        width: { type: "number", description: "画面宽度（CSS 像素），默认 960，范围 240–960；窄屏文档用 393 更像手机上看到的" },
       },
       required: ["path"],
     },

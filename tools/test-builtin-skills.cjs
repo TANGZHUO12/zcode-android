@@ -4,12 +4,14 @@
 //   node tools/test-builtin-skills.cjs
 //
 // 守住这些事：
-//   1. 九份技能都在，文件头的 name 和目录名一致，description 不为空、不超过 250 字符，单个文件不超过 350 行。
+//   1. 十份技能都在，文件头的 name 和目录名一致，我们自己写的那些 description 不为空、不超过 250 字符、单个文件不超过 350 行。
+//      从上游原样复制的 dynamic-workflows 不按这几条查（它本来就长、文件头多一项），只核对她和 NOTICE.md 里记的哈希一致。
 //   2. 装到用户的技能目录之后和项目里的文件一字不差；已经一样时不重写；被改过或删掉会在下次启动时还原。
 //   3. names 参数只装指定的那几份（browser-bridge.mjs 和 build-tools.mjs 各自只管自己那一份）。
 //   4. 技能正文里不许再出现已经过时的说法（老毛病、1.5.9 之前的能力），写回去就是在教模型绕不存在的坑。
 'use strict'
 const assert = require('node:assert/strict')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -18,7 +20,10 @@ const engineDir = path.resolve(__dirname, '..', 'engine')
 const skillsRoot = path.join(engineDir, 'skills')
 const { builtinSkills, installBuiltinSkills } = require(path.join(engineDir, 'builtin-skills.mjs'))
 
-const EXPECTED = ['android-build', 'c-go-projects', 'documents', 'git', 'nas', 'npm-packages', 'python-run', 'zcode-browser', '涂鸦zcode使用引导']
+const EXPECTED = ['c-go-projects', 'java-projects', 'documents', 'dynamic-workflows', 'git', 'nas', 'npm-packages', 'python-run', 'zcode-browser', '涂鸦zcode使用引导']
+// 原样从上游复制来的技能（1.6.0 的 dynamic-workflows）：它很长、文件头比我们的多一项，是上游教模型写工作流的完整说明。
+// 不按「我们自己写的技能」的规矩查它，只钉住「没人动过」——哈希记在它目录里的 NOTICE.md。
+const VENDORED = ['dynamic-workflows']
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-skills-')))
 let passed = 0
 const test = (name, body) => { body(); passed++ }
@@ -27,34 +32,50 @@ const test = (name, body) => { body(); passed++ }
 const markdownFiles = fs.readdirSync(skillsRoot, { recursive: true })
   .map(name => path.join(skillsRoot, name))
   .filter(file => file.endsWith('.md') && fs.statSync(file).isFile())
+const isVendored = file => VENDORED.some(name => path.relative(skillsRoot, file).split(path.sep)[0] === name)
 
 try {
   const skills = builtinSkills(engineDir)
   const byName = Object.fromEntries(skills.map(skill => [skill.name, skill]))
 
-  test('九份内置技能都在，文件头规范、单个文件不超过 350 行', () => {
+  test('十份内置技能都在；我们自己写的文件头规范、单个文件不超过 350 行', () => {
     assert.deepEqual(skills.map(skill => skill.name).sort((a, b) => a.localeCompare(b, 'en')), [...EXPECTED].sort((a, b) => a.localeCompare(b, 'en')))
     for (const skill of skills) {
+      assert.match(skill.content, new RegExp('^---\\nname: ' + escape(skill.name) + '\\n'), `${skill.name}：name 要和目录名一致`)
+      if (VENDORED.includes(skill.name)) continue
       const head = skill.content.match(/^---\n([\s\S]*?)\n---\n/)
       assert.ok(head, `${skill.name}：文件头要有 --- 包起来的一段`)
       const keys = head[1].split('\n').filter(line => line.trim()).map(line => line.slice(0, line.indexOf(':')))
       assert.deepEqual(keys, ['name', 'description'], `${skill.name}：文件头只能有 name 和 description`)
-      assert.match(skill.content, new RegExp('^---\\nname: ' + escape(skill.name) + '\\n'), `${skill.name}：name 要和目录名一致`)
       const description = head[1].slice(head[1].indexOf('description:') + 'description:'.length).trim()
       assert.ok(description.length > 0, `${skill.name}：description 不能为空`)
       assert.ok(description.length <= 250, `${skill.name}：description 有 ${description.length} 字符，超过 250`)
       // 中英文触发词都要有：模型可能用中文说「写文档」，也可能说 docx / go build。
       assert.match(description, /[A-Za-z]{2,}/, `${skill.name}：description 要有英文触发词（库名、命令名这类）`)
     }
-    for (const file of markdownFiles) {
+    for (const file of markdownFiles.filter(file => !isVendored(file))) {
       const lines = fs.readFileSync(file, 'utf8').split('\n').length
       assert.ok(lines <= 350, `${path.relative(skillsRoot, file)} 有 ${lines} 行，超过 350`)
     }
   })
 
+  test('dynamic-workflows：是上游原样复制的那份，没人动过（和 NOTICE.md 里记的哈希一致）', () => {
+    const dir = path.join(skillsRoot, 'dynamic-workflows')
+    const notice = fs.readFileSync(path.join(dir, 'NOTICE.md'), 'utf8')
+    const pinned = [...notice.matchAll(/^([0-9a-f]{64})  (\S+\.md)$/gm)]
+    assert.equal(pinned.length, 3, 'NOTICE.md 里应当记着三个文件的哈希')
+    for (const [, digest, name] of pinned) {
+      assert.equal(sha256(path.join(dir, name)), digest, `${name} 和上游那份不一样了：要么是不小心改了，要么是升级了上游——后者要把 NOTICE.md 里的来源版本和哈希一起更新`)
+    }
+    // 那些工作流工具的「技能门」点名的就是这个名字，名字错了工具就永远不肯接受脚本。
+    assert.match(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), /^---\nname: dynamic-workflows\n/)
+    // 手机上没有定时自动化（docs/01 的 A47），上游这份说明里也不该让模型以为有。
+    for (const [, , name] of pinned) assert.ok(!/cron|schedule/i.test(fs.readFileSync(path.join(dir, name), 'utf8')), `${name} 里出现了定时 / cron 的说法，和「手机上没有自动化」冲突，要来核对`)
+  })
+
   test('涂鸦zcode使用引导：android-cli 的内容都并进来了', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'android-build', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build']) {
+    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
     }
     // 命令底线那一段必须把「不许绕」说死：模型换个写法去试，比不拦还糟。
@@ -86,7 +107,7 @@ try {
       assert.ok(docs.includes(needed), `documents 的读文档部分缺少「${needed}」`)
     }
     // 旧的 ESM 引用写法一条都不许留（references / scenes 一起查）。
-    for (const file of markdownFiles) {
+    for (const file of markdownFiles.filter(file => !isVendored(file))) {
       const text = fs.readFileSync(file, 'utf8')
       const name = path.relative(skillsRoot, file)
       for (const stale of ['office/docx.mjs', 'office/pptxgenjs.mjs', 'process.env.ZCODE_ENGINE_DIR}/office']) {
@@ -139,8 +160,8 @@ try {
 
   test('没有把过时的说法当成规矩', () => {
     const stale = ['必须写绝对路径', 'type -a 不能用', '不要用裸名 `bash`', '不要用 `type -a`', '退出码 159']
-    // 除使用引导外，一律不许出现。
-    for (const skill of skills.filter(item => item.name !== '涂鸦zcode使用引导')) {
+    // 除使用引导外，一律不许出现（从上游原样复制的那份也不是我们写的规矩，不查）。
+    for (const skill of skills.filter(item => item.name !== '涂鸦zcode使用引导' && !VENDORED.includes(item.name))) {
       for (const text of stale) assert.ok(!skill.content.includes(text), `${skill.name} 里出现了过时的说法：「${text}」`)
     }
     // 使用引导里有一张「以前的说法 → 现在」的对照表：旧说法只能出现在那一张表里，不能当成规矩写在别处。
@@ -158,7 +179,8 @@ try {
       const name = path.relative(skillsRoot, file)
       assert.ok(!text.includes('/Users/'), `${name} 里有本机路径`)
       assert.ok(!/P26|Redmi|HyperOS/.test(text), `${name} 里有设备型号`)
-      assert.ok(!/Rust|\bcargo\b|build\.rs/.test(text), `${name} 里提了还没定的事`)
+      // 「还没定的东西」只查我们自己写的：上游那份说明提不提什么是上游的事。
+      if (!isVendored(file)) assert.ok(!/Rust|\bcargo\b|build\.rs/.test(text), `${name} 里提了还没定的事`)
     }
   })
 
@@ -243,9 +265,9 @@ try {
     // 用户改了其中一份、删了另一份：下次启动都还原。
     const cgo = path.join(home, '.zcode', 'skills', 'c-go-projects', 'SKILL.md')
     fs.writeFileSync(cgo, '# 我自己改的\n')
-    fs.rmSync(path.join(home, '.zcode', 'skills', 'android-build', 'SKILL.md'))
+    fs.rmSync(path.join(home, '.zcode', 'skills', 'java-projects', 'SKILL.md'))
     const third = installBuiltinSkills({ home, engineDir, log: () => {} })
-    assert.deepEqual(third.filter(skill => skill.changed).map(skill => skill.name).sort(), ['android-build', 'c-go-projects'])
+    assert.deepEqual(third.filter(skill => skill.changed).map(skill => skill.name).sort(), ['c-go-projects', 'java-projects'])
     assert.equal(fs.readFileSync(cgo, 'utf8'), byName['c-go-projects'].content)
   })
 
@@ -261,6 +283,10 @@ try {
 
 function escape(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function sha256(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 }
 
 console.log(`ok：${passed} 组检查全部通过`)

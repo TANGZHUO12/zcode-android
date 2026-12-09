@@ -220,6 +220,22 @@ async function main() {
   } catch (error) {
     log("go tools preparation failed:", error && error.stack ? error.stack : error);
   }
+  // GCC（1.6.0）：模型命令里的 gcc / g++ / zc-run 函数（见 gcc-tools.mjs）。同样要在服务端启动之前做。
+  // 函数照写；安装包里没带 GCC 时，执行 gcc / g++ 会明说没带（不要悄悄退回 TinyCC）。
+  try {
+    const { prepareGccTools } = await import("./gcc-tools.mjs");
+    prepareGccTools({ home, log });
+  } catch (error) {
+    log("gcc tools preparation failed:", error && error.stack ? error.stack : error);
+  }
+  // Java / Kotlin / Gradle（1.6.0）：模型命令里的 java / javac / kotlinc / gradle 函数，和「项目级依赖」的下载安装
+  // （见 java-tools.mjs、project-deps.mjs）。同样要在服务端启动之前做。
+  try {
+    const { prepareJavaTools } = await import("./java-tools.mjs");
+    prepareJavaTools({ home, log });
+  } catch (error) {
+    log("java tools preparation failed:", error && error.stack ? error.stack : error);
+  }
 
   // 文档（docx/xlsx/pptx/pdf/rtf/odt/epub，以及 GBK 文本）：登记成一个 MCP 服务——读取（read_document）和写完之后的自检。
   // 要在服务端启动之前登记，智能体起来时才看得到。

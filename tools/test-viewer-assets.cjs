@@ -187,6 +187,18 @@ try {
   assert.ok(!/\d+vh\b/.test(css), `viewer.css 里还有按视口单位定的大小（${(css.match(/[\w-]+:\s*[^;]*\d+vh[^;]*/g) ?? []).join('、')}）`)
   passed += 1
 
+  // 4c. 截图模式可以画任意一页（1.6.0）：以前四个渲染器都写死第 1 页，模型看不到扫描件后面的页。
+  //     每个渲染器都得按 page 参数（夹在 1..总页数之间）来画；Word 靠一个标记加样式只放行那一页。
+  const pdfViewSource = read('pdf-view.js')
+  assert.match(pdfViewSource, /makeHolder\(target\)/, 'pdf-view.js 的截图分支没有按指定的页建画布')
+  assert.doesNotMatch(pdfViewSource, /makeHolder\(1\)/, 'pdf-view.js 的截图分支还写死第 1 页')
+  assert.match(read('docx-view.js'), /classList\.add\("zcode-shot-page"\)/, 'docx-view.js 没有给要画的那一页加标记')
+  assert.match(css, /section\.docx\.zcode-shot-page\s*\{\s*display:\s*block !important;/, 'viewer.css 没有放行带标记的那一页')
+  assert.match(css, /html\.shot \.docx-host \.docx-wrapper > section\.docx \{\s*display:\s*none !important;/, 'viewer.css 没有藏起 Word 的其它页')
+  assert.match(read('pptx-view.js'), /if \(wanted > 1\) await show\(wanted\)/, 'pptx-view.js 的截图分支没有翻到指定的幻灯片')
+  assert.match(read('xlsx-view.js'), /let current = target;/, 'xlsx-view.js 的截图分支没有画指定的工作表')
+  passed += 1
+
   // 5. pdf.js 的 worker、cmaps、字体、wasm 路径都写对了，文件也在。
   const pdfView = read('pdf-view.js')
   assert.match(pdfView, /GlobalWorkerOptions\.workerSrc\s*=/, 'pdf-view.js 没有设置 pdf.js 的 workerSrc')

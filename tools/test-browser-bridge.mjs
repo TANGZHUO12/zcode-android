@@ -124,6 +124,10 @@ try {
   assert.deepEqual(Object.keys(properties("browser_pdf")).sort(), ["format", "landscape", "margins", "pages", "scale"]);
   assert.deepEqual(properties("browser_pdf").format.enum, ["a4", "a5", "a3", "letter", "legal"]);
   assert.deepEqual(Object.keys(properties("browser_screenshot")).sort(), ["fullPage", "tabId", "width"]);
+  // 1.6.0：document_screenshot 可以指定页（PDF 的页码 / PPT 的幻灯片号 / Excel 的工作表序号 / Word 的第几屏），也能看图片文件。
+  assert.deepEqual(Object.keys(properties("document_screenshot")).sort(), ["page", "path", "width"]);
+  assert.deepEqual(tools.document_screenshot.inputSchema.required, ["path"]);
+  assert.match(tools.document_screenshot.description, /一次只画一页/);
   // 1.5.8 加的三个工具和 browser_open 的 newTab：标签页是「谁的」要在说明里讲清楚（模型关不掉、切不了用户的页面）。
   assert.deepEqual(Object.keys(properties("browser_open")).sort(), ["newTab", "url"]);
   assert.deepEqual(properties("browser_navigate").action.enum, ["back", "forward", "reload"]);

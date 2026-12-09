@@ -136,7 +136,8 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
     LaunchedEffect(tabs.size, activeId) {
         if (tabs.none { it.id == activeId }) session.activate(tabs.firstOrNull { it.owner == BrowserTab.Owner.User } ?: tabs.first())
     }
-    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    // 不管从哪个线程调都回到主线程再弹：安卓只许在主线程上弹提示（FileActions 那边在后台线程上弹过，一点就崩）。
+    fun toast(text: String) = androidx.core.content.ContextCompat.getMainExecutor(context).execute { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
     // 别的地方（预览面板的「用内置浏览器打开」）要在这里打开的地址：落在用户的标签里。
     val pendingUrl = session.pendingUrl
     LaunchedEffect(pendingUrl) {

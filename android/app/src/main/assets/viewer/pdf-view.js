@@ -118,21 +118,19 @@ export async function render({ data, page, shot, ui }) {
   if (!shot && page > total) ui.setNotice(`文档只有 ${total} 页，已定位到最后一页。`);
   else if (!shot && target > 1) ui.setNotice(`正在定位到第 ${target} 页。`);
 
-  // 截图模式只建第一页，页数仍然是整份文档的页数；普通模式按 1..N 的顺序建占位，
-  // 但先渲染 page 参数指定的那一页（不能把目标页插到最前面，否则滚动顺序就乱了）。
+  // 截图模式只建要画的那一页（page 指定的，不给就是第一页；1.6.0 起可以看任意一页），页数仍然是整份文档的页数；
+  // 普通模式按 1..N 的顺序建占位，但先渲染 page 参数指定的那一页（不能把目标页插到最前面，否则滚动顺序就乱了）。
   if (shot) {
-    makeHolder(1);
-    layoutHolder(holders.get(1));
+    makeHolder(target);
+    layoutHolder(holders.get(target));
   } else {
     for (let index = 1; index <= total; index += 1) makeHolder(index);
     // 先按 A4 比例把占位高度铺好，滚动条才是对的；具体页渲染时再按实际比例修正。
     for (const holder of holders.values()) layoutHolder(holder);
   }
 
-  const firstIndex = shot ? 1 : target;
-
   // 第一屏：必须等它画完，viewer.js 才会置 __zcodeViewerReady。
-  await renderPageInto(doc, holders.get(firstIndex), firstIndex, baseWidth() * zoom, dpr);
+  await renderPageInto(doc, holders.get(target), target, baseWidth() * zoom, dpr);
 
   if (!shot && total > 1) {
     // 其余页按需渲染，最多两页并发；同一页同一时间只排一次队。

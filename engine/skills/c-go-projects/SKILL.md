@@ -1,126 +1,178 @@
 ---
 name: c-go-projects
-description: 在这台安卓手机上写、编译、运行、测试 C 程序（cc / clang 的用法、tcc、Makefile、多文件工程、静态库、单元测试）和 Go 程序（go build 交叉编译、gofmt、go vet、go-run / go-test 跑 wasm、依赖和缓存）时用。说明哪些能编、编出来的程序能不能运行、不支持什么。用户提到 C、clang、tcc、Makefile、Go、golang、go build、go test、wasm 时看这一份。
+description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc 秒编译、gcc / g++ 做 C17/C++17 与 -O2、as/ld/ar 建库、Makefile）和 Go（go build 交叉编译、gofmt、go vet、go-run / go-test 跑 wasm）时用。说明哪些能编、编出来的程序能不能运行、不支持什么。用户提到 C、C++、GCC、g++、clang、tcc、Makefile、Go、golang、go build、go test、wasm 时看这一份。
 ---
 
-# 写 C 程序、用 Go
+# 写 C / C++、用 Go
 
-这台手机上两套编译器，规矩不一样：
+这台手机上有三套：
 
-- **C**：`cc`（就是 TinyCC，`gcc` 是同义词）、`tcc`、`ar`、`make`。编出来的程序**直接就能跑**。
-- **Go**：`go`、`gofmt` 随安装包带，能编、能格式化、能做静态检查。编出来的**原生程序在手机上不能运行**——安卓不让执行 App 数据目录里的文件。
-  要看程序运行、要跑测试，就编成 wasm，用 `go-run` / `go-test`（下面第二节）。
+- **GCC 16.2.0**（`gcc`、`g++`）：GNU 的正式编译器，C17、C++17、`-O2`、as/ld/ar 全套，随安装包带。
+  **编出来的程序不能直接执行**（安卓不让 App 执行数据目录里的文件），要编成共享库用 `zc-run` 跑。
+- **TinyCC**（`cc`、`tcc`）：秒级编译，编出来的程序**直接就能跑**。适合小 C 程序、改一下看一眼。
+  `gcc` 这个名字 1.6.0 起属于 GNU GCC，不再是 TinyCC 的别名。
+- **Go**（`go`、`gofmt`）：能编、能格式化、能做静态检查；原生程序跑不了，要看运行就编 wasm 用 `go-run` / `go-test`。
 
-## 一、C：编出来就能跑
+选哪套：C++ 或要 `-O2` / 严格 C17 → `gcc` / `g++`；小 C 程序想 `./程序` 直接跑 → `cc` / `tcc`；
+C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物。
 
-TinyCC 以 `cc` / `gcc` 的名字接在 PATH 上：**Makefile 和常见写法都不用改**。
-
-    cc -c a.c              # 编成目标文件
-    cc -o 程序 a.o b.o -lm # 链接
-    ./程序                  # 直接运行
-    ar rcs libfoo.a a.o    # 打静态库；ranlib 也有
-
-### 怎么做到的（你只要知道，不用管）
-
-安卓不让 App 执行自己数据目录里的文件，所以链接出来的「程序」其实是一个导出了 `main` 的共享库；你执行它的时候，
-护栏会把它交给启动器（`zc-run`）加载并调用 `main`。参数、标准输入输出、环境变量、退出码都和普通程序一样，
-Makefile 里的 `./程序`、脚本里调用都不受影响。
-
-如果哪天报「Permission denied」，说明「设置 → 权限 → 命令行增强保护」被关了：这时用 `zc-run ./程序` 运行。
-
-### 能做什么
-
-- C99（大部分 C11）：多文件工程、头文件、结构体、函数指针、`math.h` 等标准库、静态库。
-- Makefile：变量、隐式规则、`CC` / `CFLAGS` / `LDFLAGS` 都认；`make`、`make test`、增量编译都正常。
-- 单元测试：把测试写成程序，`return 失败的个数`；`make test` 里跑，make 会用退出码告诉你有没有失败。
-
-### 不能做什么
-
-- **不能编 C++**（`.cpp`、`-lstdc++` 会直接报「不支持 C++」）。要 C++ 只能写代码，不能在这台机器上编译。
-- **不能编汇编文件**（`.s`、`.S`）。
-- 不是 glibc 的扩展都能用：这里是安卓的 Bionic libc。`pthread` 可用（链接时会自动带上）。
-- TinyCC 不做优化（`-O2` 之类会被忽略），产物比 gcc 慢，但编译非常快。
-- `./configure` 那种探测式的构建脚本不保证能跑；自己写 Makefile 最稳。
-
-### 建议的做法
-
-1. 先写一个最小的 `main.c` 和 `Makefile`，确认 `make && ./程序` 通了，再往上加。
-2. 产物（目标文件、程序、库）放工作区里；不要往 `Download` 写。
-3. 要验证命令行行为（参数、退出码），直接写几个测试程序，让 `make test` 一条命令跑完。
-
-## 二、Go：能编、能查、能跑 wasm
+## 一、GCC / G++：正式编译
 
 ### 有什么
 
-- `go`、`gofmt` 在 PATH 上（Go 1.27 的工具链，`go version` 看得到确切版本），标准库源码随安装包带，第一次用不用装任何东西。
-- `go build`：**交叉编译**给电脑或服务器。给手机自己编没有意义——编出来也跑不了。
-- `gofmt -w .`、`go vet ./...`：格式化和静态检查，直接在手机上跑。
-- `go-run`、`go-test`：两个 shell 函数，把程序 / 测试编成 wasm，交给 App 自带的 Node（WASI）跑。**手机上唯一能看到 Go 程序运行结果的办法。**
-- 依赖：`go mod tidy`、`go mod download` 走国内代理（`goproxy.cn`），带第三方依赖的纯 Go 工程能编。
+- `gcc`、`g++` 是 shell 函数，自动带 5 个路径参数（数据在 `files/gcc/<版本>/`，不在 PATH 上）。**直接写名字，别手写 -B / --sysroot**：
 
-以 `go` 开头的命令直接写名字就行：
+      gcc -O2 -Wall hello.c -c              # 目标文件
+      gcc -O2 -Wall a.c b.c -lm -o 程序      # 链接（产物是普通可执行文件，手机上不能直接跑）
+      g++ -std=c++17 -O2 -pthread main.cpp -c
+      g++ --version                          # gcc (GCC) 16.2.0
+
+- 编译耗时（真机实测，同一份 hello）：C 一次约 **0.2 秒**；C++ 一次约 **2.3 秒**，峰值内存约 **170 MB**（cc1plus）。
+  C 很轻；C++ 一个文件 2 秒起，工程大就按分钟算。长编译在 App 的前台服务里跑（引擎本来就是），不用管。
+- 产物是 arm64 的安卓程序，只能给这台手机（或同架构手机）用；不能给电脑编。
+
+### 一定要编成共享库才能在手机上跑
+
+普通 `gcc hello.c -o 程序` 链接出来的可执行文件在数据目录里执行会被系统拒绝。要给 `zc-run` 跑，用这一段
+（`-shared -fPIC -nostartfiles -Wl,-e,main`；`zc-run` 加载后调用 `main`，参数 / 退出码 / 中文输出都正常）：
+
+    # C：-lgcc -lc 显式带上（别写 -legcc：它会要一个安装库目录里没有的运行库）
+    gcc -shared -fPIC -nostartfiles -Wl,-e,main hello.c -o hello.so -lgcc -lc
+    zc-run ./hello.so 参数1 参数2
+
+    # C++：推荐静态运行库，产物不需要额外的 .so
+    g++ -shared -fPIC -nostartfiles -Wl,-e,main -static-libstdc++ -static-libgcc \
+        -Wl,--defsym,__dso_handle=0 hello.cpp -o hello.so -pthread
+    zc-run ./hello.so 参数1 参数2
+
+- `-Wl,--defsym,__dso_handle=0` 是 `-nostartfiles` 下必须的，不加就是 `undefined reference to '__dso_handle'`。
+- 全局构造函数 / 析构函数、`std::runtime_error` 异常、iostream 在 `zc-run` 下都正常（真机验过）。
+- 动态链接 C++ 运行库（不加 `-static-libstdc++`）：`zc-run` 函数会把安装库目录加进 `LD_LIBRARY_PATH`（`libestdc++.so`、
+  `libegcc.so` 在那里）。这条没在真机上验过；不生效时把 `libestdc++.so`、`libegcc.so` 拷到产物同目录，链接加
+  `-Wl,-rpath,'$ORIGIN'`。
+- 拿不准就用 `-static-libstdc++`。
+
+### Makefile
+
+`gcc` / `g++` 是函数，传不进 make 起的 `/system/bin/sh`。把 5 个参数换成环境变量 `ZCODE_GCC_FLAGS`（函数文件里已经导出）：
+
+    CC = gcc
+    CFLAGS = -O2 -Wall $(ZCODE_GCC_FLAGS)
+    LDFLAGS = $(ZCODE_GCC_FLAGS)
+
+    CXX = g++
+    CXXFLAGS = -std=c++17 -O2 -pthread $(ZCODE_GCC_FLAGS)
+
+注意：这样 `make` 出来的是普通可执行文件，**编得过但跑不了**。要跑就把链接那一步改成上面的共享库写法，
+测试也用 `zc-run`（比如 `make test` 的配方写 `zc-run ./测试.so`）。
+
+### 静态库、汇编、查看产物
+
+    ar rcs libfoo.a a.o b.o      # TinyCC 工程自带的 ar（GNU 归档格式），GCC 编的 .o 能用
+    gcc-ar rcs libbar.a c.o      # 想用 binutils 的 ar 时（ranlib 是 gcc-ranlib）
+    gcc -S hello.c               # 汇编
+    gcc -c hello.s -o hello.o    # .s / .S 都能编（TinyCC 不行）
+    nm hello.o                   # 看符号
+    strip hello.so               # 去调试信息
+
+`ar` 和 `gcc-ar` 二选一即可，别把同一个库混着改。
+
+### 不能做什么
+
+- **产物不能直接 `./程序`**：`Permission denied`、退出码 126。用 `zc-run`（见上）或者打包成 APK。
+- **只能编 arm64 安卓**：没有 x86 / 电脑版。
+- **没有 LTO、OpenMP、sanitizer**：`-flto`、`-fopenmp`、`-fsanitize=*` 会报错或链接失败。要并行就用 `std::thread` / `pthread`。
+- C++ 是 libstdc++（`libestdc++`），不是 libc++；模板报错里的路径是 GCC 的。
+- 头文件是安卓 bionic，不是 glibc：`<bits/...>` 之类 glibc 私有头没有，`/usr/include` 那些也不存在。
+- 编译很吃内存：同时开几个 `g++` 可能被系统杀；C++ 大文件一次编一个。
+
+## 二、TinyCC：小 C 程序直接跑
+
+`cc`（= `tcc`）编出来的「程序」是一个导出了 `main` 的共享库，护栏会把它交给 `zc-run` 加载，所以 `./程序` 看着和普通程序一样：
+
+    cc -c a.c
+    cc -o 程序 a.o b.o -lm
+    ./程序
+    ar rcs libfoo.a a.o          # 同一套 ar
+
+- 支持 C99（大部分 C11）、多文件、头文件、`math.h`、静态库、Makefile。
+- **不能编 C++**、不能编汇编；不做优化（`-O2` 被忽略），产物比 GCC 慢。
+- 报 `Permission denied` 时（「命令行增强保护」被关了）用 `zc-run ./程序`。
+
+## 三、Go：能编、能查、能跑 wasm
+
+### 有什么
+
+- `go`、`gofmt` 在 PATH 上（Go 1.27，`go version` 看得到），标准库源码随安装包带。
+- `go build`：交叉编译给电脑或服务器（`GOOS=linux GOARCH=amd64`）。给手机自己编原生程序跑不了。
+- `gofmt -w .`、`go vet ./...`：直接在手机上跑。
+- `go-run`、`go-test`：两个 shell 函数，把程序 / 测试编成 wasm，交给 App 自带的 Node（WASI）跑。
+- 依赖走国内代理（`goproxy.cn`），纯 Go 的第三方依赖能编。
 
     go mod init 例子
-    GOOS=linux GOARCH=amd64 go build -o 服务端 .    # 给 64 位 Linux
-    GOOS=linux GOARCH=arm64 go build -o 服务端 .    # 给 arm64 Linux
-    gofmt -l .                                      # 哪些文件格式不对
-    gofmt -w .                                      # 直接改好
+    GOOS=linux GOARCH=amd64 go build -o 服务端 .
+    gofmt -l .
+    gofmt -w .
     go vet ./...
 
 ### 看运行：`go-run` 和 `go-test`
 
     go-run .                     # 编译当前目录的包，跑起来
-    go-run . 参数1 参数2          # 带参数
+    go-run . 参数1 参数2
     go-test ./...                # 跑这个工程的全部测试
-    go-test -v ./...             # 参数和 go test 一样
+    go-test -v ./...
 
-它们做的事：用 `GOOS=wasip1 GOARCH=wasm` 把程序 / 测试编成 wasm，再用 `node` 的 WASI 运行器跑。所以：
+它们用 `GOOS=wasip1 GOARCH=wasm` 编，再用 `node` 的 WASI 运行器跑。所以：
 
-- **wasm 里没有网络**：要联网的程序只能交叉编译到别的平台去跑，或者先在手机上把网络那一层去掉再试。
-- **wasm 只能读写当前目录和 `$TMPDIR`**：别的地方根本碰不到，这是护栏，不是 bug。
-- **`go test` 不要直接写**：直接写 `go test` 会去执行编出来的原生测试程序，手机上跑不了。用 `go-test`。
-- 有的手机因为引擎开着兼容模式（`--jitless`）没有 WebAssembly，这时跑不了 wasm：`go-run` 会明说。这种手机上只能编和检查，不能看运行。
+- **wasm 里没有网络**。
+- **wasm 只能读写当前目录和 `$TMPDIR`**（护栏，不是 bug）。
+- **不要直接写 `go test`**：它会去执行原生测试程序，手机上跑不了。用 `go-test`。
+- 手机开着兼容模式（`--jitless`）时没有 WebAssembly，`go-run` 会明说。
 
 ### 依赖和缓存
 
-- 下载的依赖和编译的中间结果**按项目分开**：放在 `~/.zcode/projects/<项目>/go` 下面。
-- 清理在「设置 → 项目管理」里，按项目清。**不要自己去删 `~/.zcode/projects`**——那里有每个项目的缓存记录，删坏了界面就对不上了。
-- `go.mod` 里写的 go 版本比自带的工具链新时会报错。把 `go` 那一行改低（比如 `go 1.27`），**不要让它去下载工具链**——下载来的程序在手机上执行不了，工具已经设成只用自带的这一份。
+- 下载的依赖和编译的中间结果**按项目分开**：`~/.zcode/projects/<项目>/go`。清理在「设置 → 项目管理」。
+- 不要自己删 `~/.zcode/projects`。
+- `go.mod` 里的 go 版本比自带的工具链新会报错：把 `go` 那一行改低（比如 `go 1.27`），别让它下载工具链。
 
 ### 不能做什么
 
-- **不能运行编出来的原生程序**：`./程序` 会 `Permission denied`（退出码 126）。用 `go-run` 看结果。
-- **不支持 cgo**：`import "C"`、需要 cgo 的包（很多要调系统库的包都是）编不过。要 cgo 的工程不是这台手机的活。
-- 交叉编译只能编，不能在这里跑：给 `linux/amd64`、`linux/arm64` 编出来的文件要拿到电脑或服务器上运行。
-- 手机上只能编纯 Go 的工程；带 C 代码、要链接系统库的依赖会在 `go build` 时报错。
+- **不能运行编出来的原生程序**：`./程序` 会 `Permission denied`（126）。用 `go-run`。
+- **不支持 cgo**：`import "C"` 和需要 cgo 的包编不过。要 cgo 的工程不是这台手机的活。
+- 只能编纯 Go 的工程。
 
 ### 写进脚本文件时
 
-`go-run`、`go-test` 是 shell 函数，只在模型的命令里有，写进脚本就没了。脚本里这样写：
+`go-run` / `go-test`、`gcc` / `g++`、`zc-run` 都是 shell 函数，只在模型的命令里有，脚本里这样写：
 
-    # 编译并运行
     GOOS=wasip1 GOARCH=wasm go build -o "$TMPDIR/程序.wasm" .
     node "$ZCODE_ENGINE_DIR/go-wasi.mjs" "$TMPDIR/程序.wasm" 参数
-
-    # 跑测试
     GOOS=wasip1 GOARCH=wasm go test -exec="node $ZCODE_ENGINE_DIR/go-wasi.mjs" ./...
 
-`go`、`gofmt`、`go vet` 在脚本里照写名字就行（它们在 PATH 上）；只是脚本里没有那个把缓存指到当前项目的包装，缓存会落到「默认」那一份里。
+    # GCC 的 5 个参数在脚本里直接用导出的变量（函数文件由 ~/.bashrc 引用）
+    gcc $ZCODE_GCC_FLAGS -O2 -c hello.c
+    g++ $ZCODE_GCC_FLAGS -std=c++17 -shared -fPIC -nostartfiles -Wl,-e,main \
+        -static-libstdc++ -static-libgcc -Wl,--defsym,__dso_handle=0 hello.cpp -o hello.so -pthread
+    zc-run ./hello.so
+
+`go`、`gofmt`、`go vet` 在脚本里照写名字；只是脚本里没有按项目分缓存的包装。
 
 ### 出错了怎么办
 
 | 现象 | 多半是什么 | 怎么做 |
 |---|---|---|
-| `go: command not found` | 这个安装包里没带 Go | 老老实实说这台手机没有 Go 工具链，别去下载 |
-| `Permission denied`、退出码 126，运行 `./程序` | 安卓不让执行数据目录里的文件 | 用 `go-run` |
-| `import "C"` / `cgo` 相关报错 | 手机不支持 cgo | 换纯 Go 的写法，或者说明这个工程要上电脑 |
-| `go: downloading go1.x` 之后失败 | 想下载别的工具链 | 把 `go.mod` 的 go 版本改低；工具已经设成只用自带的 |
-| 下载依赖失败、域名解析不了 | 网络或代理的问题 | 看命令输出里的地址；等一会儿重试，别反复发同一条 |
-| `go-test` 报「没有 WebAssembly」 | 手机开着 `--jitless` 兼容模式 | 说明这台手机跑不了 wasm，只能编译和检查 |
-| wasm 程序读文件报错 | 文件不在当前目录或 `$TMPDIR` 里 | 把文件拷到当前目录再跑 |
+| `gcc: command not found`、`g++: command not found` | 这个安装包里没带 GCC | 说明这台手机没有 GNU 工具链，别去下载；C 用 `cc` / `tcc` |
+| `gcc：没有找到 GCC 工具链` | 数据没解出来（安装包里没带或解压失败） | 重启引擎；还不行就说明这台手机没有 GCC |
+| `undefined reference to '__dso_handle'` | 编共享库时少了 `-Wl,--defsym,__dso_handle=0` | 补上（见上） |
+| `library "libestdc++.so" not found` | C++ 产物动态链接，运行库没找到 | 加 `-static-libstdc++ -static-libgcc` 重编 |
+| `Permission denied`、退出码 126 | 安卓不让执行数据目录里的文件 | 用 `zc-run`，或编成共享库 |
+| `-flto` / `-fopenmp` / `-fsanitize` 报错 | 这一版 GCC 没编这些 | 去掉；并行用 `std::thread` / `pthread` |
+| `go: command not found` | 这个安装包里没带 Go | 老实说没有，别下载 |
+| `import "C"` / cgo 报错 | 手机不支持 cgo | 换纯 Go 写法，或说明要上电脑 |
+| `go-test` 报「没有 WebAssembly」 | 手机开着 `--jitless` | 只能编译和检查，看不了运行 |
 
-## 三、两套都适用的
+## 四、都适用的
 
 - 产物放当前工作区，不要放 `Download`（除非用户明确要求）。
-- 编不过先看第一条报错和退出码，不要一次改十处。改完重跑整条命令，不要手改产物。
-- 工程的家在手机上；要给电脑用就把编好的文件放在工作区，告诉用户路径。
+- 编不过先看第一条报错和退出码，不要一次改十处；改完重跑整条命令，不要手改产物。
+- 小 C 程序先用 `cc` 快速验证逻辑，再用 `gcc -O2` 出正式产物；C++ 直接用 `g++`。

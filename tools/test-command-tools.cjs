@@ -22,6 +22,8 @@ const path = require('node:path')
 const root = path.resolve(__dirname, '..')
 const jni = path.join(root, 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')
 const installer = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'EngineInstaller.kt'), 'utf8')
+// GCC（1.6.0）：链接表在 GccToolchain.kt，由 EngineInstaller 调用（老包没有 libzcgcc.so 时它直接返回）。
+const gccToolchain = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'GccToolchain.kt'), 'utf8')
 
 /** 一个 ELF64 的 (动态段里的 RUNPATH/RPATH, 加载段对齐)。 */
 function elfInfo(data) {
@@ -71,9 +73,17 @@ try {
   }
   // Go 的另外四个工具不放在 PATH 上（Go 有个工具就叫 link，会遮住系统的 link），由 GoToolchain.kt 用符号链接摆进 GOROOT。
   const goTools = { compile: 'libzcgo_compile.so', link: 'libzcgo_link.so', asm: 'libzcgo_asm.so', vet: 'libzcgo_vet.so' }
+  // GCC 16.2.0（1.6.0）：12 个程序和 2 个运行库。程序的 RUNPATH 应该没有（只依赖系统库）；
+  // libestdc++.so / libegcc.so 是被 zc-run 加载的库，RUNPATH 不做要求。
+  const gccPrograms = {
+    gcc: 'libzcgcc.so', 'g++': 'libzcgpp.so', cc1: 'libzccc1.so', cc1plus: 'libzccc1plus.so', collect2: 'libzccollect2.so',
+    as: 'libzcas.so', ld: 'libzcld.so', nm: 'libzcnm.so', strip: 'libzcstrip.so', objcopy: 'libzcobjcopy.so',
+    'gcc-ar': 'libzcgccar.so', 'gcc-ranlib': 'libzcgccranlib.so',
+  }
+  const gccLibraries = ['libestdc++.so', 'libegcc.so']
   const libraries = ['libjq.so', 'libonig.so', 'libbz2.so', 'liblzma.so', 'libandroid-support.so', 'libreadline.so', 'libncursesw.so', 'libiconv.so', 'libtcc.so', 'libzcguard.so']
   // 我们自己编的这几个只依赖系统自带的库，不需要 RUNPATH（有也只认 $ORIGIN）。
-  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so', 'libzcgo.so', 'libzcgofmt.so', ...Object.values(goTools)])
+  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so', 'libzcgo.so', 'libzcgofmt.so', ...Object.values(goTools), ...Object.values(gccPrograms), ...gccLibraries])
   let passed = 0
   for (const [name, file] of [...Object.entries(programs), ...libraries.map((l) => [l, l])]) {
     const full = path.join(jni, file)
@@ -107,6 +117,33 @@ try {
   }
   // go 必须是为安卓编的：给 Linux 编的那一种会调 faccessat2，在手机上一编译就被系统杀掉（见 fetch-go-toolchain.py 的头部）。
   assert.ok(!fs.readFileSync(path.join(jni, 'libzcgo.so')).includes(Buffer.from('faccessat2')), 'libzcgo.so 里有 faccessat2：它不是为安卓编的，go build 会被系统杀掉')
+  passed++
+
+  // GCC 16.2.0（1.6.0）：12 个程序在包里、对齐 16KB、是带系统加载器的可执行文件、RUNPATH 为空（只依赖系统库）；
+  // 两个运行库也放在安装库目录。链接表在 GccToolchain.kt，EngineInstaller.install 里调用它。
+  // 注意：GCC 的 ar / ranlib 叫 gcc-ar / gcc-ranlib，不覆盖 programs 里的 ar / ranlib（那是 TinyCC 工程的 libzcar.so）。
+  for (const [name, file] of Object.entries(gccPrograms)) {
+    const full = path.join(jni, file)
+    assert.ok(fs.existsSync(full), `${file} 不在 jniLibs 里（先跑 tools/pack-gcc-toolchain.py）`)
+    const data = fs.readFileSync(full)
+    const { aligns, runpaths } = elfInfo(data)
+    assert.ok(aligns.length > 0 && Math.min(...aligns) >= 0x4000, `${file} 的加载段对齐不到 16KB（16KB 页的手机上装不上）`)
+    // gcc / g++ 驱动自己带一个 $ORIGIN/../lib（构建时加的，只指向相对的安装库上级，不是 Termux 的绝对路径），
+    // 其余程序没有 RUNPATH。只要是相对 $ORIGIN 的就都能裸链接。
+    assert.ok(runpaths.every((value) => value === '$ORIGIN' || value.startsWith('$ORIGIN/')), `${file} 的 RUNPATH 是 ${JSON.stringify(runpaths)}，裸链接起不来`)
+    assert.ok(elfShape(data).types.includes(3), `${file} 没有解释器：不是带系统加载器的可执行文件，在安卓上执行不了`)
+    assert.match(gccToolchain, new RegExp(`"${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s+to\\s+"${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`), `GccToolchain.kt 里没有 ${name} → ${file} 的链接`)
+    passed++
+  }
+  for (const file of gccLibraries) {
+    const full = path.join(jni, file)
+    assert.ok(fs.existsSync(full), `${file} 不在 jniLibs 里（先跑 tools/pack-gcc-toolchain.py）`)
+    const { aligns } = elfInfo(fs.readFileSync(full))
+    assert.ok(aligns.length > 0 && Math.min(...aligns) >= 0x4000, `${file} 的加载段对齐不到 16KB（16KB 页的手机上装不上）`)
+    passed++
+  }
+  assert.match(installer, /GccToolchain\.install\(context\)/, 'EngineInstaller.kt 没有调用 GccToolchain.install')
+  assert.ok(!Object.values(gccPrograms).includes('libzcar.so'), 'GCC 的程序不能覆盖 TinyCC 的 ar（libzcar.so）')
   passed++
 
   // 安装时建链接：名字必须和 programs 对上。
@@ -169,7 +206,7 @@ try {
     assert.ok(shape.types.includes(3) === (file === 'libzcrun.so'), `${file} ${file === 'libzcrun.so' ? '应该是可执行文件' : '应该是预加载的库'}`)
     passed++
   }
-  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具和 ${Object.keys(goTools).length} 个 Go 工具打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装）`)
+  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具、${Object.keys(goTools).length} 个 Go 工具、${Object.keys(gccPrograms).length} 个 GCC 程序和 ${gccLibraries.length} 个 C++ 运行库打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装）`)
 } catch (error) {
   console.error(error.message)
   process.exit(1)

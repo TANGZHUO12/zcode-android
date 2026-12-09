@@ -1,4 +1,5 @@
-// PDF：用 pdfjs 只做文本抽取（不渲染页面）。扫描件（没有文本层）明确告诉模型需要 OCR。
+// PDF：用 pdfjs 只做文本抽取（不渲染页面）。扫描件（没有文本层）的页码会在第一行列出来，
+// 模型用 document_screenshot（界面那边画）把这些页当图看；这里没有 OCR。
 //
 // 为什么是 pdfjs 而不是 DSH 用的 pdfbox：pdfbox 是 Java 库，跑在 App 的进程里；
 // 我们的读文件工具跑在引擎的 Node 进程里，跨进程要另搭一条桥，不划算。pdfjs 是纯 JS，随引擎包走。
@@ -54,24 +55,30 @@ export async function readPdf(file, options = {}) {
     if (options.mode === "outline") return { outline: true, summary: `[pdf] 共 ${total} 页`, markdown: "" };
     const { from, to } = pageRange(options.pages, total, options.maxPages);
     const parts = [];
-    let emptyPages = 0;
+    // 哪几页一个字都没有（扫描页、纯图片）。多模态模型可以用 document_screenshot 的 page 参数把这些页当图看，所以要列出页码。
+    const blankPages = [];
     for (let number = from; number <= to; number++) {
       const page = await doc.getPage(number);
       const content = await page.getTextContent();
       const text = joinItems(content.items);
-      if (text.trim() === "") emptyPages++;
+      if (text.trim() === "") blankPages.push(number);
       else parts.push(text.trim());
       page.cleanup();
     }
     const more = to < total ? `；还有更多：pages="${to + 1}-${Math.min(total, to + (to - from + 1))}"` : "";
-    const layer = emptyPages === to - from + 1 ? "；没有文本层（可能是扫描件）" : "";
+    const everyPage = blankPages.length === to - from + 1;
+    const blankNote =
+      blankPages.length === 0
+        ? ""
+        : everyPage
+          ? "；没有文本层（是扫描件或纯图片）"
+          : `；没有文字层的页：${blankPages.join("、")}（那几页是图，要用 document_screenshot 的 page 参数逐页看）`;
     return {
-      summary: `[pdf] 共 ${total} 页，本次读第 ${from}-${to} 页${more}${layer}`,
+      summary: `[pdf] 共 ${total} 页，本次读第 ${from}-${to} 页${more}${blankNote}`,
       markdown: parts.join("\n\n---\n\n"),
-      emptyHint:
-        emptyPages === to - from + 1
-          ? "这几页没有文字：可能是扫描件或纯图片。PDF 里的图片文字需要 OCR，这里做不到；请让用户提供文字版，或对页面截图后按图片读。"
-          : undefined,
+      emptyHint: everyPage
+        ? "这几页没有文字层：是扫描件或纯图片，这里没有 OCR，读不出图片里的字。能看图的模型用 document_screenshot（path 指向这个 PDF，page 填页码）一页一页看；不能看图的，请如实告诉用户。"
+        : undefined,
     };
   } finally {
     await doc.destroy().catch(() => {});

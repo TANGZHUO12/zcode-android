@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# 生成「在这台手机上编安卓 App」的工具包（不装 JDK 的那套工具），放进 android/prebuilts/：
+# 生成「在这台手机上编安卓 App」的工具包，放进 android/prebuilts/：
 #
 #   android/prebuilts/jniLibs/arm64-v8a/   aapt2（改名 libaapt2.so）和它依赖的共享库
-#   android/prebuilts/build-tools/jars/    ecj.jar、d8.jar、apksigner.jar（都是 dex 形式的 jar）、android.jar、lambda-stub.jar
+#   android/prebuilts/build-tools/jars/    d8.jar、apksigner.jar（都是 dex 形式的 jar）、android.jar
+#                                          （1.6.0 起不再带 ECJ：编 Java 用项目级 JDK，见 A75）
 #   android/prebuilts/build-tools/MANIFEST.sha256   上面这些 jar 的校验值（engine/build-engine.mjs 打包前会核对）
 #   android/prebuilts/build-tools/SOURCES.txt       每个文件从哪来、什么版本
 #
@@ -17,9 +18,8 @@
 #     其中 libc++_shared.so 和我们自带的（node 用的）重名、ABI 还不一样（__ndk1 对 __1），所以改名成 libzcxx.so，
 #     再把所有依赖它的文件里的依赖名原地改掉（新名字不长于旧名字，补 \\0，文件大小不变）。libz.so.1、libexpat.so.1
 #     同理改成 libz.so（系统的）和 libexpat.so。
-#   - ECJ、d8、apksigner 是 Java 写的，借系统自带的运行时（app_process）跑，而它只认 dex：d8 和 apksigner 要先用
-#     d8 自己转一遍（这一步在电脑上做，需要 JDK 和安卓 SDK 的 build-tools）。Termux 的 ecj 包里已经是转好的。
-#   - 安卓的 android.jar 里没有 LambdaMetafactory，ECJ 编 lambda 时要能看到它：补一个只有签名、不参与运行的占位类。
+#   - d8、apksigner 是 Java 写的，借系统自带的运行时（app_process）跑，而它只认 dex：两个都要先用
+#     d8 自己转一遍（这一步在电脑上做，需要 JDK 和安卓 SDK 的 build-tools）。
 #   - 下载来的东西全部按锁文件里的校验值核对；生成出来的 jar 全部记进 MANIFEST.sha256。这些文件会被系统直接加载。
 #
 # 需要：python3、JDK（javac、java）、安卓 SDK（build-tools 里的 d8.jar、apksigner.jar；platforms 里的 android.jar）。
@@ -56,8 +56,6 @@ RENAME = {
 SYSTEM_LIBS = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libz.so"}
 # 原地改写依赖名：(旧, 新)。新名字必须不长于旧名字。
 PATCHES = [("libc++_shared.so", "libzcxx.so"), ("libz.so.1", "libz.so"), ("libexpat.so.1", "libexpat.so")]
-
-LAMBDA_STUB_SOURCE = ROOT / "tools" / "build-tools-src" / "LambdaMetafactory.java"
 
 # ── 命令行工具（2026-12-07 加）────────────────────────────────────────────────
 # 方案和实测要点：
@@ -139,8 +137,8 @@ def dependencies(entry):
 
 
 def write_lock(index):
-    """记下 aapt2（连同它整条依赖链）和 ecj 的版本、下载地址、校验值。"""
-    lock, todo = {}, ["aapt2", "ecj"] + list(PROGRAMS)
+    """记下 aapt2（连同它整条依赖链）的版本、下载地址、校验值。"""
+    lock, todo = {}, ["aapt2"] + list(PROGRAMS)
     while todo:
         name = todo.pop()
         if name in lock or name in SYSTEM_LIBS:
@@ -529,18 +527,7 @@ def build_jars(lock, build_tools_dir, android_jar, work):
     jars.mkdir(parents=True, exist_ok=True)
     sources = []
 
-    ecj = load_deb("ecj", lock["ecj"])["/share/dex/ecj.jar"]
-    (jars / "ecj.jar").write_bytes(ecj)
-    sources.append(f"ecj.jar          Termux 的 ecj 包 {lock['ecj']['version']} 里已经转成 dex 的 Eclipse 编译器（EPL-2.0）")
-
-    # LambdaMetafactory 占位类：只有签名，不参与运行，只是 ECJ 编 lambda 时要能看到它。
-    stub_classes = work / "lambda-stub"
-    stub_classes.mkdir(parents=True, exist_ok=True)
-    subprocess.run([tool("javac"), "--release", "8", "-d", str(stub_classes), str(LAMBDA_STUB_SOURCE)], check=True)
-    stub = sorted((str(p.relative_to(stub_classes)), p.read_bytes()) for p in stub_classes.rglob("*.class"))
-    zip_deterministic(jars / "lambda-stub.jar", stub)
-    sources.append("lambda-stub.jar   本项目自己写的占位类（tools/build-tools-src/LambdaMetafactory.java），只有签名")
-
+    # ECJ 和 LambdaMetafactory 占位类 1.6.0 退役：编 Java 改用项目级 JDK（A75），安装包里不再带它们。
     for name, main in (("d8", "d8.jar"), ("apksigner", "apksigner.jar")):
         origin = build_tools_dir / "lib" / f"{name}.jar"
         if not origin.exists():

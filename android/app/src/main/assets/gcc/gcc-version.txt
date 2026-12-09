@@ -1,0 +1,4 @@
+ec7d982ff8aaa3fa0f3c23966a3b8631a8be551ad057ea602c0deb748313b325
+gcc 16.2.0 (GCC)，target aarch64-linux-android，C/C++
+首行是 gcc-runtime.tar.xz 的 sha256（App 用前 16 位当 files/gcc/<版本>/ 的目录名）。
+生成：tools/pack-gcc-toolchain.py；来源和 crt 替换清单见 SOURCES.txt。

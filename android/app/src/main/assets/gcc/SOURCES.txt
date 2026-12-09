@@ -1,0 +1,53 @@
+GCC 工具链（为安卓编）——来源和校验值。由 tools/pack-gcc-toolchain.py 生成，不要手改。
+
+GCC 16.2.0（https://gcc.gnu.org/），target = aarch64-linux-android，C/C++（没有 Fortran/Go/D，没有 LTO/OpenMP/sanitizer）。
+构建机上的产物：/tmp/zcode-android/gcc-build/dist/gcc-aarch64-linux-android（怎么编出来的见 /tmp/zcode-android/gcc-build/REPORT.md）
+真机验证：/tmp/zcode-android/gcc-probe/REPORT.md（普通 App 身份下 gcc/g++/as/ld 都能 fork+exec，编出来的 .so 能被 zc-run 跑）。
+
+输入：
+  /tmp/zcode-android/gcc-build/dist/gcc-aarch64-linux-android
+  /tmp/zcode-android/gcc-build/work/install-c（只取未 strip 的 crt 对象）
+
+crt 替换（dist 里的被 --strip-all 剥坏了，这 12 个换成 install-c 里未 strip 的）：
+  15f180ddf44f788a619a7494baa370cc6c44de7b3cb73a964a196a9b015475b3  sysroot/lib/crtbegin_so.o
+  60ac71634f21a7b2ba70e0c60deaaeee2058f4aa06b7000dc63677771a87c3b6  sysroot/lib/crtend_so.o
+  81d0b1866038b61572c05b48ce0b7b27e8e02941feebf94a84f839d9ea807e0a  sysroot/lib/crtbegin_dynamic.o
+  e31b97f158077c7263090d7893da88a5e826f0fb27edd34209c53995bcbfc5c6  sysroot/lib/crtbegin_static.o
+  60ac71634f21a7b2ba70e0c60deaaeee2058f4aa06b7000dc63677771a87c3b6  sysroot/lib/crtend_android.o
+  e15f51d7d1df43ab70e5a040bd293f65e5bd942f8fb47e6804e657bd8d3d7716  sysroot/lib/crt_pad_segment.o
+  72669d150aa6bd5aea63e49cedee076bd0064c27b14842fa41835ee40e2a05f4  lib/gcc/aarch64-linux-android/16/crtbegin.o
+  acadf5b9220c0abdff2f1bcd1875dc45be621b1a2afecc67d86cb772f730190c  lib/gcc/aarch64-linux-android/16/crtbeginS.o
+  72669d150aa6bd5aea63e49cedee076bd0064c27b14842fa41835ee40e2a05f4  lib/gcc/aarch64-linux-android/16/crtbeginT.o
+  01ddfe863012b5c66480c3b8ca280e3489f59dc1240eeed28a371a1f02ed2a91  lib/gcc/aarch64-linux-android/16/crtend.o
+  01ddfe863012b5c66480c3b8ca280e3489f59dc1240eeed28a371a1f02ed2a91  lib/gcc/aarch64-linux-android/16/crtendS.o
+  c84133dd7b6f4bda0f0da60c0c6966000c323d51a5b0444f0a0ef30d47873d59  lib/gcc/aarch64-linux-android/16/crtfastmath.o
+
+产出：
+  f381cdcf2d827ac889049fda1e86f874683b5bec8fa142d1b5b48bf4fe85ca44  jniLibs/arm64-v8a/libzcgcc.so
+  1cb6e188e983bd9d922270294d975b5378a0071e475c8d8ec760e388a145cdee  jniLibs/arm64-v8a/libzcgpp.so
+  ee3690916e356a13d305dedf36776bc20d8d1bb5ff12df8b020fad9846484c2f  jniLibs/arm64-v8a/libzccc1.so
+  c415f3c9ea24ededf8f1b88485e1e9137bb93522e5ebd6f8ec1fd53971ac2899  jniLibs/arm64-v8a/libzccc1plus.so
+  43402798a8b76752f651ff599604f391b2cf58ee63ceff1109d69807db835d82  jniLibs/arm64-v8a/libzccollect2.so
+  90dce99fd22e915ad6eec8fc04c7869a16aae527cc3623f5b7e5f0553d6b5c11  jniLibs/arm64-v8a/libzcas.so
+  8438f2ce44ae53b8626ef06cc26a17d7881c30aec79b6c9a57b44f9461b34e47  jniLibs/arm64-v8a/libzcld.so
+  62c4dd2424059e2319ef5853003a23c9fcae29293e0f591ea0b20851050bd11e  jniLibs/arm64-v8a/libzcnm.so
+  36e3a779b391098d502251dee874450e7360c88a3259cb2992c83b4877efad16  jniLibs/arm64-v8a/libzcstrip.so
+  08d3ca4c04018b07a2a7d556783da6c8bd8ee179e2ba3324ac4517811d512ad0  jniLibs/arm64-v8a/libzcobjcopy.so
+  7ba3ed9484f82f6ae7e8d0de3e716c03791cf818ed806657a2ce68800dee1315  jniLibs/arm64-v8a/libzcgccar.so
+  ed30fd12d7dfae609eb26495c345ee32f1033d9d009bf8c5b742b5ff4ee7c405  jniLibs/arm64-v8a/libzcgccranlib.so
+  030faa42f2f58f3f7d54ed2bc6520d1dbda33ada3af7c6be79c263541dd5dba0  jniLibs/arm64-v8a/libestdc++.so
+  5331de575065a279d8efab0d57e30a2dbceb7b2317a55754864ae4c4953dd629  jniLibs/arm64-v8a/libegcc.so
+  ec7d982ff8aaa3fa0f3c23966a3b8631a8be551ad057ea602c0deb748313b325  assets/gcc/gcc-runtime.tar.xz
+
+  gcc-runtime.tar.xz 共 2508 个文件（解压约 45 MB）：lib/gcc/**、aarch64-linux-android/include/c++/**、sysroot/**。
+
+说明：
+  - gcc / g++ 是驱动，按被叫的名字决定前端；它们是两个不同的文件（inode 不同），各放了一份。
+  - as / ld / nm / strip / objcopy / ar / ranlib 是 binutils 2.47（ld 打了 Android relr / pack-dyn-relocs 补丁）。
+  - ar / ranlib：binutils 的这两个以 gcc-ar / gcc-ranlib 的名字接在 PATH 上；ar / ranlib 这两个名字还是 1.5.8 的
+    TinyCC 工程（libzcar.so）。Makefile 里的 `ar rcs` 用后者，GNU 归档的行为要一样的用 gcc-ar。
+  - bin/、libexec/、aarch64-linux-android/bin/、share/ 不进数据包：可执行文件在安装库目录（App 不能 exec 数据目录里的文件），
+    share/gcc-16 是 gdb 的 pretty-printer，手机上不用。
+  - libestdc++.so / libegcc.so 在安装库目录里另有一份，给 zc-run 跑动态链接的 C++ 产物用；推荐 -static-libstdc++（不需要它们）。
+  - 数据包没有硬链接也没有符号链接（App 在 app_data_file 上建硬链接会被 SELinux 拒绝，见探针 §3.1），
+    mtime / uid / gid / 顺序都是固定的，同样的输入每次 sha256 一致。

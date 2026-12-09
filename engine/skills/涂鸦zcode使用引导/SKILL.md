@@ -60,7 +60,7 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 - **C**（1.5.8 起）：`cc` / `gcc`（同一个编译器，背后是 TinyCC）、`tcc`、`ar` / `ranlib`、启动器 `zc-run`。编出来的程序直接 `./程序名` 就能跑（它是共享库，由启动器接管）。只能编 C，不能编 C++、不能编汇编。细节见 c-go-projects 技能。
 - **Go**（1.5.9 起，整套随安装包带）：`go`、`gofmt` 在 PATH 上；`go build`（交叉编译给 `linux/amd64`、`linux/arm64`）、`gofmt`、`go vet` 直接用；`go-run <包>`、`go-test [参数]` 两个函数把程序编成 wasm、交给 App 自带的 Node 用 WASI 跑。**编出来的原生程序在手机上不能运行**，不支持 cgo。缓存（下载的依赖、编译的中间结果）是项目级的，清理在「设置 → 项目管理」。细节见 c-go-projects 技能。
-- **安卓 App**（1.5.8 起）：`zc init` / `zc build` / `zc install`，以及单步的 `aapt2`、`javac`、`d8`、`apksigner`。只能编纯 Java 8。细节见 android-build 技能。
+- **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install`（API 的 `aapt2`、`javac`、`d8`、`apksigner`）。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（约 53 / 87 / 129MB），一个项目装一份，在「设置 → 项目管理」里清理。细节见 java-projects 技能。
 
 `zc`、`aapt2`、`javac`、`d8`、`apksigner` 这几个是 shell 函数，只在模型的命令里存在。**写进脚本文件时不能直接写**，要用完整路径调：`node "$ZCODE_BUILD_TOOLS_CLI" javac …`。Go 的 `go-run` / `go-test` 也是函数，脚本里的写法见 c-go-projects 技能。
 
@@ -110,14 +110,43 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 
 ## 专门的技能（按需要看）
 
-- 在手机上编安卓 App（`zc init` / `zc build` / `zc install`）→ `android-build`
+- 写 Java / Kotlin、用 Gradle，或者在手机上编安卓 App（`java`、`javac`、`kotlinc`、`gradle`、`zc init` / `zc build` / `zc install`）→ `java-projects`
 - 写 C 程序（`cc` / `make` / 静态库），用 Go 工具链（`go build` 交叉编译、`gofmt`、`go vet`、`go-run` / `go-test` 跑 wasm）→ `c-go-projects`
 - 用内置浏览器打开网页、读内容、点击、输入、截图、转 PDF → `zcode-browser`
-- 读和写文档：docx / xlsx / pptx / pdf，写完自检、看第一页；产物在对话里能点开预览、分享、存到下载文件夹，用户也能在「文件」标签的「查看」面板里看整份（文档不能转 PDF）→ `documents`
+- 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份（文档不能转 PDF）→ `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7、vitest、TypeScript 这些前端工具也能用；带原生模块的包不行）→ `npm-packages`
 - 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些）→ `python-run`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（`git_` 开头的工具；推送要先存凭据，而且每次要用户确认）→ `git`
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
+- 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）
+
+## 工作流：怎么建、怎么跑
+
+- **工作流就是一个文件**：项目级的放 `<工作区>/.zcode/workflows/<名字>.dwf.ts`，全局的放 `~/.zcode/workflows/<名字>.dwf.ts`；同名的以项目的为准。
+  名字只用字母、数字、`_`、`-`、`.`（不超过 64 个字符）。没有「新建工作流」的接口，用写文件的工具（Write / Edit 或命令）写出来就行。
+- **文件头只能写三项**：`description`（必填）、`whenToUse`、`args`。多写一项（比如 `schedule`）整个文件就被判成坏的：
+
+```
+/* zcode-workflow
+description: 检查一个 PR
+whenToUse: 用户要审查 PR 时
+args:
+  pr:
+    type: string
+    description: PR 编号
+    required: true
+*/
+……TypeScript 正文……
+```
+
+- **正文怎么写：先读 `dynamic-workflows` 技能**，接口、规则、例子都在里面；每个脚本都要有 `phase()` 标记。别凭印象写。
+- **`CreateWorkflow`、`SaveWorkflow` 这些工具默认是「按需」的**：用户的消息以 `/workflow` 开头，或者用户在「设置 → 行为与工具」里
+  把动态工作流设成始终开启，这个会话里才有它们；而且要先读过 `dynamic-workflows` 技能，它们才肯接受脚本。没有这些工具时，直接写文件。
+- **写完告诉用户怎么看**：回到「工作流」页（或点刷新）就能看到；点卡片上的「运行」才会跑（有 `args` 的会先让用户填）；
+  运行记录在详情页的「运行历史」里。你没法替用户点「运行」。
+- **这个 App 没有定时自动化**：工作流不会到点自己跑，文件头也没有定时的写法。不要向用户承诺「每天几点自动执行」，
+  也不要说「已经建了定时任务」——就算有工具让你这么记，这里也没有东西会到点去触发它。要定时，只能用户自己到点来点「运行」。
+- **做不到的**：改名、复制、启用 / 停用、导入导出。界面里只能改描述这类信息，改正文还是改文件。
 
 ## 出问题时怎么判断
 
@@ -130,5 +159,6 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 | 写了 `git …`、`npm …` 提示找不到 | 这台手机上没有这些命令 | 用 `git_` 开头的工具；装包用 `pnpm` |
 | 有输出但结果不对 | toybox 的参数比 GNU 的少 | 看 stderr 和退出码，换一种写法 |
 | 读 `/proc/version` 这类内核文件被拒 | 正常，系统不让读 | 不是命令坏了 |
+| 工具报错说 `needs the "dynamic-workflows" skill loaded`（错误码 428） | 还没读技能就调了工作流工具 | 先用技能工具读 `dynamic-workflows`，再调一次 |
 
 任何被拦、被拒的情况，**如实告诉用户原因**，不要自作主张换路子——用户需要知道发生过什么。

@@ -24,6 +24,7 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -195,7 +196,8 @@ private fun dynamicWorkflowLabel(mode: String): String = when (mode) {
 }
 
 private fun dynamicWorkflowLabelDescription(mode: String): String? = when (mode) {
-    DynamicWorkflowMode.DISABLED -> Zh.SETTINGS_DYNAMIC_WORKFLOW_OPTION_DISABLED_DESCRIPTION
+    // 「关闭」那一项的说明用我们自己的话：上游那句提到「自动化页」，这个 App 里没有自动化（定时）这回事。
+    DynamicWorkflowMode.DISABLED -> Texts.DYNAMIC_WORKFLOW_DISABLED_DESCRIPTION
     DynamicWorkflowMode.ON_DEMAND -> Zh.SETTINGS_DYNAMIC_WORKFLOW_OPTION_ON_DEMAND_DESCRIPTION
     else -> Zh.SETTINGS_DYNAMIC_WORKFLOW_OPTION_ALWAYS_ON_DESCRIPTION
 }

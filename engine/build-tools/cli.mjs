@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// 在这台手机上编安卓 App 的命令行——涂鸦zcode 自带的轻量工具链，不装 JDK。
+// 在这台手机上编安卓 App 的命令行——涂鸦zcode 自带的工具链。1.6.0 起编译 Java 用项目自己的 JDK（项目级依赖，
+// 第一次编译时下载；A75 把「不装 JDK、借系统运行时跑 ECJ」那套退役了）。
 //
 // 模型那边的几个 shell 函数最后都落到这里（函数定义见 engine/build-tools.mjs）：
 //     aapt2 compile -o out.zip res/values/strings.xml        （原生的 aapt2，在安装包的库目录里）
-//     javac -d classes src/com/example/MainActivity.java     （ECJ，借系统自带的 Java 运行时跑）
-//     d8 --min-api 24 --output dex classes.jar               （d8，同上）
+//     javac -d classes src/com/example/MainActivity.java     （项目 JDK 的 javac，经启动器 libzcjava.so）
+//     d8 --min-api 24 --output dex classes.jar               （d8，借系统自带的 Java 运行时跑）
 //     apksigner sign --out app.apk unsigned.apk              （apksigner，同上）
 //     zc init | build | install | run | key | doctor | help   （把上面几步串起来的总命令）
 // 写进脚本里时直接用这一行的形式：
@@ -17,7 +18,8 @@
 //
 // 各样东西的位置从环境变量来（引擎启动时设的），见 locate()。在这个进程之外真正干活的程序：
 //   aapt2                <ZCODE_NATIVE_DIR>/libaapt2.so（共享库都在同一个目录，要给它 LD_LIBRARY_PATH）
-//   ECJ / d8 / apksigner <ZCODE_BUILD_TOOLS_DIR>/jars/*.jar，用 /system/bin/app_process 跑（jar 必须只读，
+//   javac                <ZCODE_NATIVE_DIR>/libzcjava.so（JDK 启动器；JDK 本体是项目级依赖，见 ensureJdk）
+//   d8 / apksigner       <ZCODE_BUILD_TOOLS_DIR>/jars/*.jar，用 /system/bin/app_process 跑（jar 必须只读，
 //                        ANDROID_DATA 要指到 App 自己的可写目录，见 docs/04「不装 JDK 的轻量工具链」）
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
@@ -66,7 +68,7 @@ function inherit(extraEnv) {
 
 function checked(result, what) {
   if (result.error) die(`${what} 没能启动：${result.error.message}`);
-  // 借系统运行时跑的那几个工具（ECJ、d8、apksigner）报错时走的是安卓的「未捕获异常」处理：错误信息打印完，进程就被
+  // 借系统运行时跑的那两个工具（d8、apksigner）报错时走的是安卓的「未捕获异常」处理：错误信息打印完，进程就被
   // 系统直接杀掉（SIGKILL），拿不到它本来要返回的退出码。所以被杀基本就是「出错了，原因看上面打印的信息」。
   if (result.signal) {
     if (result.signal === "SIGKILL") die(`${what} 报错退出了（系统运行时在程序出错时直接把它杀掉，看不到退出码）：原因见上面打印的信息`, 1);
@@ -93,49 +95,71 @@ export const realRunners = {
       mainClass,
     );
   },
+  /** JDK 里的工具（javac 等）：先确保这个项目装了 JDK，再交给安装包里的启动器。 */
+  jdk(t, tool, args) {
+    if (!t.nativeDir) die("找不到 Java 的启动器（环境变量 ZCODE_NATIVE_DIR 没有设置）。", 127);
+    const launcher = join(t.nativeDir, "libzcjava.so");
+    if (!existsSync(launcher)) die(`找不到 Java 的启动器：${launcher}`, 127);
+    const home = ensureJdk();
+    return checked(
+      spawnSync(launcher, args, inherit({ ZCODE_JDK_HOME: home, ZCODE_JAVA_TOOL: tool })),
+      tool === "javac" ? "javac（JDK）" : tool,
+    );
+  },
 };
 
-// ── javac → ECJ：把 javac 的参数翻译成 ECJ 的 ────────────────────────────────
+/**
+ * 这个项目的 JDK 目录；没装就下载安装（项目级依赖，第一次编译约 53 MB，之后直接用）。
+ * 安装器就是引擎里的 project-deps.mjs：来源顺序、校验值都在它那里，进度写到标准错误，模型和用户都看得到。
+ */
+export function ensureJdk(env = process.env) {
+  if (env.ZCODE_JDK_HOME && existsSync(join(env.ZCODE_JDK_HOME, "release"))) return env.ZCODE_JDK_HOME;
+  const engineDir = env.ZCODE_ENGINE_DIR;
+  if (!engineDir) die("找不到 JDK 的安装器（环境变量 ZCODE_ENGINE_DIR 没有设置）：这里不是涂鸦zcode 里，或者引擎没有装好。", 127);
+  const node = env.ZCODE_NODE_BIN || process.execPath;
+  const result = spawnSync(node, [join(engineDir, "project-deps.mjs"), "ensure", "jdk"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    env,
+  });
+  if (result.error) die(`JDK 安装器没能启动：${result.error.message}`, 127);
+  if ((result.status ?? 1) !== 0) die("JDK 没装成，原因见上面的输出。", result.status ?? 1);
+  const dir = String(result.stdout || "").trim().split("\n").filter(Boolean).pop();
+  if (!dir || !existsSync(join(dir, "release"))) die("JDK 安装器没有给出目录，或者装出来的不对。", 1);
+  return dir;
+}
+
+// ── javac 的参数：默认按 Java 8 的写法编，对着 android.jar ────────────────────
 
 /**
- * javac 和 ECJ 的参数大部分同名。不一样的几处：
- *   安卓的 android.jar 里没有 LambdaMetafactory，ECJ 编 lambda 时要能看到它，所以引导类路径里补一个只有签名的占位 jar；
- *   --release、-J、-h、-Xlint 这些 ECJ 没有（或含义不同），丢掉；
- *   默认按 Java 8 编、UTF-8、不做注解处理。
- * 返回 { args } 或者 { version: true }（问版本）。
+ * 给用户的 javac 参数补上安卓工程需要的默认值：
+ *   --release 8（用户自己给了 --release / -source 就不补）、UTF-8、不做注解处理；
+ *   -cp 里永远有 android.jar（用户自己的 -cp 接在后面）。
+ * 问版本、问帮助时原样透传。返回参数数组。
  */
-export function javacToEcj(args, t) {
-  const stub = join(t.jars, "lambda-stub.jar");
-  // 用户的参数保持原来的顺序（有些带值的选项是原样透传的，打乱顺序值就和选项对不上了）；默认的放在最前面，
-  // 用户给了同名选项时以用户的为准（ECJ 认最后一次出现的）。
+export function javacArgs(args, t) {
+  if (args.some((a) => a === "-version" || a === "--version" || a === "-help" || a === "--help" || a === "-?")) return [...args];
   const user = [];
-  let hasSource = false, hasTarget = false, hasEncoding = false;
+  const classpath = [];
+  let hasRelease = false, hasSource = false, hasEncoding = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const value = () => {
       if (i + 1 >= args.length) die(`javac：${a} 后面少了一个值`);
       return args[++i];
     };
-    if (a === "-version" || a === "--version") return { version: true };
-    if (a === "-help" || a === "--help" || a === "-?") return { args: ["-help"] };
-    if (a === "-bootclasspath" || a === "--boot-class-path") user.push("-bootclasspath", `${value()}:${stub}`);
-    else if (a === "-source" || a === "--source") { user.push("-source", value()); hasSource = true; }
-    else if (a === "-target" || a === "--target") { user.push("-target", value()); hasTarget = true; }
-    else if (a === "-encoding" || a === "--encoding") { user.push("-encoding", value()); hasEncoding = true; }
-    else if (a === "-cp" || a === "-classpath" || a === "--class-path") user.push("-cp", value());
-    else if (a === "-release" || a === "--release") value(); // ECJ 3.18 没有 --release，按 -source/-target 来
-    else if (a.startsWith("-J")) continue; // 给 JVM 的参数（-J-Xmx…）：这里没有 JVM，忽略
-    else if (a === "-h") value(); // 生成 JNI 头文件的目录：ECJ 做不了，忽略
-    else if (a === "-Xlint" || a.startsWith("-Xlint:") || a === "-X" || a === "-Werror") continue; // 警告开关各不相同
+    if (a === "-cp" || a === "-classpath" || a === "--class-path") classpath.push(...value().split(":").filter(Boolean));
+    else if (a === "--release" || a === "-source" || a === "--source") { user.push(a, value()); hasRelease = hasRelease || a === "--release"; hasSource = hasSource || a !== "--release"; }
+    else if (a === "-target" || a === "--target") user.push(a, value());
+    else if (a === "-encoding" || a === "--encoding") { user.push(a, value()); hasEncoding = true; }
     else user.push(a);
   }
   const out = [];
-  if (!hasSource) out.push("-source", "1.8");
-  if (!hasTarget) out.push("-target", "1.8");
+  // 不指定语言级别时和以前一样按 Java 8 编（d8 对更高级别的支持取决于 minSdk，交给用户自己开）。
+  if (!hasRelease && !hasSource) out.push("--release", "8");
   if (!hasEncoding) out.push("-encoding", "UTF-8");
-  out.push("-proc:none");
-  if (!user.includes("-bootclasspath")) out.push("-bootclasspath", `${join(t.jars, "android.jar")}:${stub}`);
-  return { args: [...out, ...user] };
+  out.push("-proc:none", "-cp", [join(t.jars, "android.jar"), ...classpath].join(":"));
+  return [...out, ...user];
 }
 
 /** d8：没给 --lib 时让它对着 android.jar 做（它据此决定哪些调用要转写）。 */
@@ -208,17 +232,18 @@ export function build(dir, t, runners = realRunners, { quiet = false } = {}) {
   ]) !== 0) die("链接资源失败，看上面的输出（多半是清单或资源里的写法有问题）。");
 
   // 2. Java → class。源码是 src/ 下的全部 .java 加上生成的 R.java；libs/ 里的 jar 一起编。
-  say("编译 Java（ECJ）");
+  //    编译器是项目自己的 JDK（项目级依赖，第一次编译时自动下载）；android.jar 由 javacArgs 放进类路径。
+  say("编译 Java（JDK）");
   const classes = join(buildDir, "classes");
   mkdirSync(classes, { recursive: true });
   const sources = [...walk(join(dir, "src"), "", (n) => n.endsWith(".java")), ...walk(gen, "", (n) => n.endsWith(".java"))];
   if (sources.length === 0) die("src/ 里没有 Java 源码。");
   const libs = walk(join(dir, "libs"), "", (n) => n.endsWith(".jar")).map((l) => l.from);
-  // 源码可能很多，用参数文件传（ECJ 认 @文件）。
+  // 源码可能很多，用参数文件传（javac 认 @文件）。
   const sourceList = join(buildDir, "sources.txt");
   writeFileSync(sourceList, `${sources.map((s) => s.from).join("\n")}\n`);
-  const javac = javacToEcj(["-d", classes, ...(libs.length ? ["-cp", libs.join(":")] : []), `@${sourceList}`], t);
-  if (runners.art(t, "ecj.jar", "org.eclipse.jdt.internal.compiler.batch.Main", javac.args) !== 0) die("编译 Java 失败，看上面的输出。");
+  const javac = javacArgs(["-d", classes, ...(libs.length ? ["-cp", libs.join(":")] : []), `@${sourceList}`], t);
+  if (runners.jdk(t, "javac", javac) !== 0) die("编译 Java 失败，看上面的输出。");
 
   // 3. class → dex（d8 只收 jar 或单个 class，所以先把 class 打成 jar；libs/ 里的 jar 一起转）
   say("转成 dex（d8）");
@@ -300,7 +325,7 @@ export function sendToUi(t, tool, args, timeoutMs = 60_000) {
   });
 }
 
-const HELP = `zc —— 在这台手机上编安卓 App（涂鸦zcode 自带的工具，不装 JDK）
+const HELP = `zc —— 在这台手机上编安卓 App（涂鸦zcode 自带的工具；编译用这个项目自己的 JDK，第一次用时自动下载）
 
   zc init [目录] [--id 包名] [--name 应用名]   新建一个最小工程
   zc build [目录]                              编出 APK，放在工程的 build/ 下
@@ -310,7 +335,8 @@ const HELP = `zc —— 在这台手机上编安卓 App（涂鸦zcode 自带的�
   zc key                                       这台手机的签名密钥（第一次用时自动生成）
   zc doctor                                    检查工具都在不在、能不能跑
 
-单个的工具也能直接用：aapt2、javac（背后是 ECJ，只支持到 Java 8 的写法）、d8、apksigner。
+单个的工具也能直接用：aapt2、d8、apksigner。javac 用项目 JDK 的那个（java-tools 技能里的 javac），
+单独编安卓代码时记得把 android.jar 放进类路径：javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …
 只能编纯 Java + XML 资源的 App；Kotlin、Compose、Gradle 工程、带资源的第三方库（AndroidX）不行。`;
 
 async function zc(args, t, runners) {
@@ -384,7 +410,7 @@ async function zc(args, t, runners) {
     case "doctor": {
       const checks = [
         ["aapt2", () => runners.aapt2(t, ["version"])],
-        ["javac（ECJ）", () => runners.art(t, "ecj.jar", "org.eclipse.jdt.internal.compiler.batch.Main", ["-v"])],
+        ["javac（JDK）", () => runners.jdk(t, "javac", ["-version"])],
         ["d8", () => runners.art(t, "d8.jar", "com.android.tools.r8.D8", ["--version"])],
         ["apksigner", () => runners.art(t, "apksigner.jar", "com.android.apksigner.ApkSignerTool", ["version"])],
       ];
@@ -414,8 +440,8 @@ export async function run(argv, { env = process.env, runners = realRunners } = {
     case "aapt2":
       return runners.aapt2(t, args);
     case "javac": {
-      const ecj = javacToEcj(args, t);
-      return runners.art(t, "ecj.jar", "org.eclipse.jdt.internal.compiler.batch.Main", ecj.args ?? ["-v"]);
+      // 单独用 javac 编安卓代码时也补上 android.jar 和默认值；javac 本体来自项目 JDK（第一次会先下载）。
+      return runners.jdk(t, "javac", javacArgs(args, t));
     }
     case "d8":
       return runners.art(t, "d8.jar", "com.android.tools.r8.D8", d8Args(args, t));

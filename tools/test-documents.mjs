@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readDocument } from "../engine/documents/index.mjs";
+import { readDocument, imageSize } from "../engine/documents/index.mjs";
 import { decodeGbkTable } from "../engine/documents/zip.mjs";
 import { readErrorText } from "../engine/documents/errors.mjs";
 import { registerDocumentsServer } from "../engine/documents/register.mjs";
@@ -76,16 +76,21 @@ function zip(files) {
   return Buffer.concat([...locals, directory, end]);
 }
 
-/** 手写一个只有一行英文的最小 PDF。 */
-function pdf(text) {
-  const stream = `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;
+/** 手写一个最小的 PDF：一页一行英文；给数组就一页一项（空串 = 这一页一个字都没有，像扫描页）。 */
+function pdfPages(texts) {
+  const pages = [].concat(texts);
+  // 对象号从 1 起：1 目录、2 页树、3 字体，然后每页两个：页面（4 + 2i）和它的内容流（5 + 2i）。
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Pages >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
   ];
+  pages.forEach((text, index) => {
+    const stream = text === "" ? "" : `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`);
+    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  });
+  objects[1] = `<< /Type /Pages /Kids [${pages.map((_, index) => `${4 + index * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`;
   let out = Buffer.from("%PDF-1.4\n");
   const offsets = [];
   objects.forEach((body, index) => {
@@ -98,6 +103,10 @@ function pdf(text) {
   tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.concat([out, Buffer.from(tail)]);
 }
+const pdf = (text) => pdfPages([text]);
+
+/** 一个 1×1 的 PNG（70 字节）。 */
+const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 // ── 样例文件 ────────────────────────────────────────────────────────────────
 const files = {};
@@ -160,6 +169,17 @@ test("造样例文件", () => {
   writeFileSync(files.rtf, String.raw`{\rtf1\ansi{\fonttbl{\f0 SimSun;}}\u31532?\u19968?\par \u31532?\u20108?\par}`);
   files.pdf = join(root, "hello.pdf");
   writeFileSync(files.pdf, pdf("Hello PDF 123"));
+  // 1.6.0：没有文字层的页（扫描页）和图片文件。
+  files.scanned = join(root, "scanned.pdf");
+  writeFileSync(files.scanned, pdfPages(["first page text", "", "third page text", ""]));
+  files.allBlank = join(root, "all-blank.pdf");
+  writeFileSync(files.allBlank, pdfPages(["", ""]));
+  files.png = join(root, "tiny.png");
+  writeFileSync(files.png, TINY_PNG);
+  files.bigJpg = join(root, "big.jpg");
+  // 一个超过「直接发图」上限的 JPEG：帧头写着 4000×3000，后面拿填充凑够大小（读取器只看文件头）。
+  files.bigJpgBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x0b, 0xb8, 0x0f, 0xa0]), Buffer.alloc(160_000, 0x11)]);
+  writeFileSync(files.bigJpg, files.bigJpgBytes);
   // GB18030 的「第一行」（第 B5DA、一 D2BB、行 D0D0）
   files.gbk = join(root, "gbk.txt");
   writeFileSync(files.gbk, Buffer.concat([Buffer.from([0xb5, 0xda, 0xd2, 0xbb, 0xd0, 0xd0]), Buffer.from("\nsecond\n")]));
@@ -232,6 +252,57 @@ const cases = [
     const { text } = await readDocument(files.pdf, {});
     assert.match(text, /^\[pdf\] 共 1 页/);
     assert.match(text, /Hello PDF 123/);
+  }],
+  ["pdf 里没有文字层的页：在第一行列出页码，告诉模型用 document_screenshot 逐页看（1.6.0）", async () => {
+    const { text } = await readDocument(files.scanned, {});
+    assert.equal(text.split("\n")[0], "[pdf] 共 4 页，本次读第 1-4 页；没有文字层的页：2、4（那几页是图，要用 document_screenshot 的 page 参数逐页看）");
+    assert.match(text, /first page text/);
+    assert.match(text, /third page text/);
+    // 有文字的页照常给正文，不再说「需要 OCR」。
+    assert.doesNotMatch(text, /需要 OCR|请让用户提供文字版/);
+    // 只读其中一页有字的：没有空页就不提这一句。
+    assert.equal((await readDocument(files.scanned, { pages: "3" })).text.split("\n")[0], "[pdf] 共 4 页，本次读第 3-3 页；还有更多：pages=\"4-4\"");
+  }],
+  ["pdf 整份都没有文字层：如实说没有 OCR，并指一条能看图的路（1.6.0）", async () => {
+    const { text } = await readDocument(files.allBlank, {});
+    assert.match(text, /^\[pdf\] 共 2 页，本次读第 1-2 页；没有文本层（是扫描件或纯图片）\n\n/);
+    assert.match(text, /这里没有 OCR/);
+    assert.match(text, /document_screenshot/);
+    assert.doesNotMatch(text, /需要 OCR，这里做不到；请让用户提供文字版/);
+  }],
+  ["图片文件：小的把图本身随结果发给模型（1.6.0）", async () => {
+    const result = await readDocument(files.png, {});
+    assert.equal(result.image.mimeType, "image/png");
+    assert.equal(result.image.data, TINY_PNG.toString("base64"));
+    assert.equal(result.text, "[png] tiny.png，70 字节，1×1\n\n（图随这条结果一起发给你了。）");
+    // base64 不能超过上游放行的 200KiB。
+    assert.ok(result.image.data.length <= 200 * 1024);
+    assert.equal((await readDocument(files.png, { mode: "info" })).text, "[png] tiny.png，70 字节，1×1\n（只看了文件信息；要读正文请去掉 mode=info）");
+    assert.equal((await readDocument(files.png, { mode: "outline" })).text, "[png] tiny.png，70 字节，1×1");
+  }],
+  ["图片文件：太大的不发图（发了也会被换成占位文字），指一条用 document_screenshot 的路（1.6.0）", async () => {
+    const result = await readDocument(files.bigJpg, {});
+    assert.equal(result.image, undefined);
+    assert.match(result.text, /^\[jpg\] big\.jpg，156 KB，4000×3000\n\n/);
+    assert.match(result.text, /document_screenshot/);
+  }],
+  ["图片的像素尺寸只读文件头：JPEG、PNG、GIF、WebP（三种）、BMP", async () => {
+    const png = Buffer.concat([Buffer.alloc(16), Buffer.from([0, 0, 0x03, 0x20, 0, 0, 0x02, 0x58])]); // 800×600
+    assert.deepEqual(imageSize(png, "png"), { width: 800, height: 600 });
+    const gif = Buffer.concat([Buffer.from("GIF89a"), Buffer.from([0x20, 0x03, 0x58, 0x02])]); // 800×600（小端）
+    assert.deepEqual(imageSize(gif, "gif"), { width: 800, height: 600 });
+    // JPEG：先一段 APP0（16 字节），再一段帧头 SOF0：高 0x02d0=720、宽 0x05,0x00=1280。
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.from([0xff, 0xe0, 0x00, 0x10]), Buffer.alloc(14), Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0xd0, 0x05, 0x00]), Buffer.alloc(9)]);
+    assert.deepEqual(imageSize(jpg, "jpeg"), { width: 1280, height: 720 });
+    const webp = (chunk, body) => Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), Buffer.from(chunk), Buffer.alloc(4), body]);
+    assert.deepEqual(imageSize(webp("VP8X", Buffer.concat([Buffer.alloc(4), Buffer.from([0x1f, 0x03, 0x00, 0x57, 0x02, 0x00]), Buffer.alloc(10)])), "webp"), { width: 800, height: 600 }); // 24 位小端：宽-1=799、高-1=599
+    assert.deepEqual(imageSize(webp("VP8L", Buffer.concat([Buffer.from([0x2f, 0x1f, 0xc3, 0x95, 0x00]), Buffer.alloc(12)])), "webp"), { width: 800, height: 600 }); // 签名字节 0x2f 之后是 14 位宽-1、14 位高-1
+    assert.deepEqual(imageSize(webp("VP8 ", Buffer.concat([Buffer.alloc(3), Buffer.from([0x9d, 0x01, 0x2a, 0x20, 0x03, 0x58, 0x02]), Buffer.alloc(4)])), "webp"), { width: 800, height: 600 });
+    const bmp = Buffer.concat([Buffer.from("BM"), Buffer.alloc(12), Buffer.from([40, 0, 0, 0]), Buffer.from([0x20, 0x03, 0, 0, 0x58, 0x02, 0, 0])]);
+    assert.deepEqual(imageSize(bmp, "bmp"), { width: 800, height: 600 });
+    // 认不出来就说认不出来，不乱报。
+    assert.equal(imageSize(Buffer.from("not an image at all"), "png"), null);
+    assert.equal(imageSize(Buffer.from([0x00]), "png"), null);
   }],
   ["GBK 表解码（安卓没有 ICU 时走的那条路）", async () => {
     // 「第一行」的 GBK 字节，直接用随包的表解（不经过 TextDecoder），模拟安卓 small ICU 的情况。
@@ -373,6 +444,12 @@ await new Promise((resolveDone, reject) => {
     const failed = await request({ id: 4, method: "tools/call", params: { name: "read_document", arguments: { path: files.legacy } } });
     assert.equal(failed.result.isError, true);
     assert.match(failed.result.content[0].text, /旧版 Office 格式/);
+    // 1.6.0：读一张小图，结果里先是一个图片内容块（上游会把它变成模型的图片输入），后面才是文字。
+    const pictured = await request({ id: 7, method: "tools/call", params: { name: "read_document", arguments: { path: files.png } } });
+    assert.equal(pictured.result.isError, false);
+    assert.deepEqual(pictured.result.content, [{ type: "image", data: TINY_PNG.toString("base64"), mimeType: "image/png" }, { type: "text", text: "[png] tiny.png，70 字节，1×1\n\n（图随这条结果一起发给你了。）" }]);
+    // 工具的说明里要教模型：扫描页和图片怎么办。
+    assert.match(listed.result.tools[0].description, /document_screenshot 的 page 参数逐页看/);
   })().then(() => {
     child.kill();
     passed += 1;

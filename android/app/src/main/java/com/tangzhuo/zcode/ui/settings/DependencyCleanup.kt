@@ -70,7 +70,7 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
                 Usage(
                     projects = projects.map { project ->
                         val entries = ProjectCaches.forProject(cacheRoot, project.path)
-                        ProjectUsage(project.path, WorkspaceDependencies.size(File(project.path)).first, entries, entries.sumOf { ProjectCaches.size(it) })
+                        ProjectUsage(project.name, project.path, WorkspaceDependencies.size(File(project.path)).first, entries, entries.sumOf { ProjectCaches.size(it) })
                     },
                     orphans = ProjectCaches.orphans(cacheRoot, paths).map { it to ProjectCaches.size(it) },
                     stray = ProjectCaches.all(cacheRoot).filter { it.project == null }.map { it to ProjectCaches.size(it) },
@@ -247,10 +247,11 @@ private sealed interface Target {
     data class Stray(val entry: ProjectCaches.Entry, override val bytes: Long) : Target
 }
 
-/** 一个项目的依赖和缓存各占多大。[cachesEntries] 是它的缓存目录（清理时用）。 */
-private class ProjectUsage(val path: String, val deps: Long, val cachesEntries: List<ProjectCaches.Entry>, val caches: Long) {
-    val name: String get() = path.substringAfterLast('/')
-}
+/**
+ * 一个项目的依赖和缓存各占多大。[name] 是项目在界面上显示的名字（不是工作区目录名：目录名是 ws-… / default，
+ * 用户看到的是「默认工作区」「我的项目」这种）。[cachesEntries] 是它的缓存目录（清理时用）。
+ */
+private class ProjectUsage(val name: String, val path: String, val deps: Long, val cachesEntries: List<ProjectCaches.Entry>, val caches: Long)
 
 /** 一次扫描的结果。 */
 private class Usage(

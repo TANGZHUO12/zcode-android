@@ -41,7 +41,7 @@ const exists = (file) => fs.existsSync(file)
 function fakeEnv(dir) {
   const tools = path.join(dir, 'build-tools', 'abc123')
   mkdir(tools, 'jars')
-  for (const jar of ['android.jar', 'ecj.jar', 'd8.jar', 'apksigner.jar', 'lambda-stub.jar']) write(path.join(tools, 'jars', jar), 'jar')
+  for (const jar of ['android.jar', 'd8.jar', 'apksigner.jar']) write(path.join(tools, 'jars', jar), 'jar')
   return {
     ZCODE_BUILD_TOOLS_DIR: tools,
     ZCODE_NATIVE_DIR: path.join(dir, 'native'),
@@ -63,16 +63,21 @@ function fakeRunners(hooks = {}) {
     art(t, jar, mainClass, args) {
       calls.push(['art', jar, mainClass, ...args])
       if (hooks.art) return hooks.art(jar, args) ?? 0
-      if (jar === 'ecj.jar') {
-        // ECJ：把参数文件里列的每个源文件编成一个（假的）class（问版本时没有源码清单）。
+      if (jar === 'd8.jar') write(path.join(args[args.indexOf('--output') + 1], 'classes.dex'), 'dex')
+      if (jar === 'apksigner.jar') fs.copyFileSync(args[args.indexOf('--out') + 2], args[args.indexOf('--out') + 1]) // sign --out <产物> <输入>
+      return 0
+    },
+    jdk(t, tool, args) {
+      calls.push(['jdk', tool, ...args])
+      if (hooks.jdk) return hooks.jdk(tool, args) ?? 0
+      if (tool === 'javac') {
+        // 真 javac：参数文件里列的每个源文件编成一个（假的）class（问版本时没有源码清单）。
         const list = args.find((a) => a.startsWith('@'))
         const outDir = args[args.indexOf('-d') + 1]
         for (const source of (list ? read(list.slice(1)).split('\n').filter(Boolean) : [])) {
           write(path.join(outDir, path.basename(source).replace(/\.java$/, '.class')), 'class')
         }
       }
-      if (jar === 'd8.jar') write(path.join(args[args.indexOf('--output') + 1], 'classes.dex'), 'dex')
-      if (jar === 'apksigner.jar') fs.copyFileSync(args[args.indexOf('--out') + 2], args[args.indexOf('--out') + 1]) // sign --out <产物> <输入>
       return 0
     },
   }
@@ -179,20 +184,22 @@ async function main() {
     assert.equal(isValidPackageId('com.example.int'), false)
   })
 
-  await test('javac → ECJ：参数翻译', () => {
+  await test('javac：参数补上安卓工程要的默认值（JDK，1.6.0 起不再用 ECJ）', () => {
     const t = { jars: path.join(root, 'jars') }
-    assert.deepEqual(cli.javacToEcj(['-version'], t), { version: true })
-    const mapped = cli.javacToEcj(['-d', 'classes', '-cp', 'libs/a.jar', '-encoding', 'GBK', '--release', '8', '-J-Xmx2g', '-h', 'headers', '-Xlint:all', 'A.java', 'B.java'], t)
-    assert.deepEqual(mapped.args.slice(-2), ['A.java', 'B.java'], '源文件在最后，顺序不变')
-    assert.deepEqual(mapped.args.slice(0, 2), ['-source', '1.8'], '默认选项在最前面')
-    for (const needed of ['-source', '-target', '-encoding', '-proc:none', '-bootclasspath', `${path.join(root, 'jars', 'android.jar')}:${path.join(root, 'jars', 'lambda-stub.jar')}`, '-d', 'classes', '-cp', 'libs/a.jar']) {
-      assert.ok(mapped.args.includes(needed), `缺 ${needed}`)
-    }
-    assert.equal(mapped.args[mapped.args.indexOf('-source') + 1], '1.8')
-    assert.equal(mapped.args[mapped.args.indexOf('-encoding') + 1], 'GBK', '用户给了编码就用用户的')
-    for (const dropped of ['--release', '8', '-J-Xmx2g', '-h', 'headers', '-Xlint:all']) assert.ok(!mapped.args.includes(dropped), `不该有 ${dropped}`)
-    const userLevel = cli.javacToEcj(['-source', '11', 'A.java'], t).args
-    assert.equal(userLevel[userLevel.indexOf('-source') + 1], '11')
+    assert.deepEqual(cli.javacArgs(['-version'], t), ['-version'], '问版本原样透传')
+    const mapped = cli.javacArgs(['-d', 'classes', '-cp', 'libs/a.jar', '-encoding', 'GBK', 'A.java', 'B.java'], t)
+    assert.deepEqual(mapped.slice(-2), ['A.java', 'B.java'], '源文件在最后，顺序不变')
+    for (const needed of ['--release', '8', '-proc:none', '-encoding', '-d', 'classes']) assert.ok(mapped.includes(needed), `缺 ${needed}`)
+    assert.equal(mapped[mapped.indexOf('--release') + 1], '8', '没指定语言级别时按 Java 8 编（d8 对更高版本的支持看 minSdk）')
+    assert.equal(mapped[mapped.indexOf('-encoding') + 1], 'GBK', '用户给了编码就用用户的')
+    const cp = mapped[mapped.indexOf('-cp') + 1].split(':')
+    assert.equal(cp[0], path.join(root, 'jars', 'android.jar'), 'android.jar 永远在类路径里，而且排在最前面')
+    assert.ok(cp.includes('libs/a.jar'), '用户自己的类路径接在后面')
+    // 用户自己给了语言级别：不再补 --release 8。
+    const release = cli.javacArgs(['--release', '11', 'A.java'], t)
+    assert.equal(release.filter((a) => a === '--release').length, 1)
+    assert.equal(release[release.indexOf('--release') + 1], '11')
+    assert.ok(!cli.javacArgs(['-source', '17', 'A.java'], t).includes('--release'))
   })
 
   await test('d8、apksigner：补默认值，不动用户给的', () => {
@@ -217,13 +224,13 @@ async function main() {
     }
   })
 
-  await test('命令分发：没有环境变量、不认识的命令、javac 落到 ECJ', async () => {
+  await test('命令分发：没有环境变量、不认识的命令、javac 交给项目 JDK 的启动器', async () => {
     await assert.rejects(cli.run(['javac', '-version'], { env: {}, runners: fakeRunners().runners }), (error) => error.code === 127)
     await assert.rejects(cli.run(['nope'], { env: fakeEnv(path.join(root, 'env2')), runners: fakeRunners().runners }), (error) => error.code === 2)
     const { calls, runners } = fakeRunners()
     const env = fakeEnv(path.join(root, 'env3'))
     assert.equal(await cli.run(['javac', '-version'], { env, runners }), 0)
-    assert.deepEqual(calls[0].slice(0, 4), ['art', 'ecj.jar', 'org.eclipse.jdt.internal.compiler.batch.Main', '-v'])
+    assert.deepEqual(calls[0], ['jdk', 'javac', '-version'])
     assert.equal(await cli.run(['aapt2', 'version'], { env, runners }), 0)
     assert.deepEqual(calls[1], ['aapt2', 'version'])
     const stderr = process.stderr.write
@@ -264,18 +271,20 @@ async function main() {
     const link = calls.find((c) => c[0] === 'aapt2' && c[1] === 'link')
     for (const flag of ['--min-sdk-version', '--target-sdk-version', '--version-code', '--version-name']) assert.ok(link.includes(flag), flag)
     assert.equal(link[link.indexOf('--target-sdk-version') + 1], '34')
-    const ecj = calls.find((c) => c[1] === 'ecj.jar')
-    const sources = read(ecj[ecj.findIndex((a) => a.startsWith('@'))].slice(1)).split('\n').filter(Boolean)
+    const javac = calls.find((c) => c[0] === 'jdk' && c[1] === 'javac')
+    const sources = read(javac[javac.findIndex((a) => a.startsWith('@'))].slice(1)).split('\n').filter(Boolean)
     assert.ok(sources.some((s) => s.endsWith('MainActivity.java')) && sources.some((s) => s.endsWith('R.java')), '源码包括 src/ 和生成的 R.java')
-    assert.ok(ecj.includes(path.join(dir, 'libs', 'lib.jar')), 'libs/ 里的 jar 进了编译的类路径')
+    const cpIndex = javac.lastIndexOf('-cp')
+    assert.ok(javac[cpIndex + 1].split(':').includes(path.join(dir, 'libs', 'lib.jar')), 'libs/ 里的 jar 进了编译的类路径')
+    assert.ok(javac[cpIndex + 1].split(':').includes(path.join(t.jars, 'android.jar')), 'android.jar 也在类路径里')
     const d8 = calls.find((c) => c[1] === 'd8.jar')
     assert.ok(d8.includes(path.join(dir, 'build', 'classes.jar')) && d8.includes(path.join(dir, 'libs', 'lib.jar')), 'libs/ 也一起转成 dex')
     const sign = calls.find((c) => c[1] === 'apksigner.jar')
     assert.equal(sign[sign.indexOf('--out') + 1], output)
     const names = readZip(output).map((e) => e.name)
     assert.deepEqual(names, ['AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/note.txt', 'assets/说明.txt'])
-    // ECJ 失败：停下，不出 APK。
-    const failing = fakeRunners({ art: (jar) => (jar === 'ecj.jar' ? 1 : 0) })
+    // javac 失败：停下，不出 APK。
+    const failing = fakeRunners({ jdk: (tool) => (tool === 'javac' ? 1 : 0) })
     fs.rmSync(path.join(dir, 'build'), { recursive: true, force: true })
     assert.throws(() => cli.build(dir, t, failing.runners, { quiet: true }), /编译 Java 失败/)
     assert.ok(!failing.calls.some((c) => c[1] === 'd8.jar'), '编译失败后不该继续转 dex')
@@ -294,16 +303,13 @@ async function main() {
     assert.equal(unknown.status, 2)
   })
 
-  await test('引擎启动的准备：函数文件、.bashrc、技能、密钥；按上游的规则导出后函数还能用', () => {
+  await test('引擎启动的准备：函数文件、.bashrc、密钥；按上游的规则导出后函数还能用', () => {
     const home = path.join(root, 'home')
     mkdir(home)
     const first = shell.prepareBuildTools({ home, signingDir: path.join(root, 'home-signing') })
     assert.equal(first.functions.bashrcChanged, true)
     assert.equal(first.key.created, true)
-    const skill = path.join(home, '.zcode', 'skills', 'android-build', 'SKILL.md')
-    assert.ok(exists(skill), '技能没有装到用户的技能目录')
-    assert.equal(read(skill), read(path.join(engineDir, 'skills', 'android-build', 'SKILL.md')), '装出来的技能要和项目里的文件一字不差')
-    assert.match(read(skill), /^---\nname: android-build\ndescription: /, '技能文件的开头要有给 ZCode 认的名字和描述')
+    // 技能由引擎启动时统一安装（builtin-skills.mjs，测在 test-builtin-skills.cjs），这里不再重复。头部注释里说明了这件事。
     // 用户自己写在 .bashrc 里的东西要保留；第二次不再改动。
     write(path.join(home, '.bashrc'), `export MY_OWN_VAR=1\n\n${read(path.join(home, '.bashrc'))}`)
     const second = shell.prepareBuildTools({ home, signingDir: path.join(root, 'home-signing') })
@@ -325,13 +331,14 @@ async function main() {
     const bash = (script, extraEnv = {}) => spawnSync('bash', ['--norc', '--noprofile', '-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, SNAPSHOT: snapshot, ZCODE_BUILD_TOOLS_CLI: fakeCli, ...extraEnv } })
     assert.equal(bash(exportScript).status, 0)
     const names = bash(`source "$SNAPSHOT"; declare -F | cut -d' ' -f3 | sort | tr '\\n' ' '`).stdout.trim()
-    assert.equal(names, 'aapt2 apksigner d8 javac zc zcode_build_cli')
+    // javac 不在这份函数文件里：它来自 java-tools.sh（项目 JDK），测在 test-project-deps.mjs。
+    assert.equal(names, 'aapt2 apksigner d8 zc zcode_build_cli')
     // 带选项的参数原样送到 cli.mjs（这正是不能把它们做成 PATH 里的程序的原因）。
-    const forwarded = bash(`source "$SNAPSHOT"; javac -d classes --release 8 A.java; zc build demo --id com.x`)
+    const forwarded = bash(`source "$SNAPSHOT"; zc build demo --id com.x`)
     assert.equal(forwarded.status, 0)
-    assert.deepEqual(forwarded.stdout.trim().split('\n').map((l) => JSON.parse(l)), [['javac', '-d', 'classes', '--release', '8', 'A.java'], ['zc', 'build', 'demo', '--id', 'com.x']])
+    assert.deepEqual(forwarded.stdout.trim().split('\n').map((l) => JSON.parse(l)), [['zc', 'build', 'demo', '--id', 'com.x']])
     // 不在工具环境里（变量没设）：说清楚，返回 127。
-    const outsideErr = spawnSync('bash', ['--norc', '--noprofile', '-c', `source "${snapshot}"; javac -version`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
+    const outsideErr = spawnSync('bash', ['--norc', '--noprofile', '-c', `source "${snapshot}"; zc --help`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
     assert.equal(outsideErr.status, 127)
     assert.match(outsideErr.stderr, /ZCODE_BUILD_TOOLS_CLI/)
   })

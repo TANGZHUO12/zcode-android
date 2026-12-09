@@ -31,10 +31,13 @@ object EngineInstaller {
     fun install(context: Context): File {
         val dir = installAssetZip(context, "engine", EnginePaths.engineRoot(context), "engine")
         linkTools(context)
-        // 在手机上编安卓 App 的工具包（ECJ、d8、apksigner 的 jar 等），见 BuildToolsInstaller。
+        // 在手机上编安卓 App 的工具包（d8、apksigner 的 jar 等），见 BuildToolsInstaller。
         BuildToolsInstaller.install(context)
         // Go 工具链的标准库源码和工具链接，见 GoToolchain。安装包里没带 Go 时什么也不做。
         GoToolchain.install(context)
+        // GCC 16.2.0 的数据树（assets/gcc/gcc-runtime.tar.xz → files/gcc/<版本>/）和 files/bin 里的链接，
+        // 见 GccToolchain。安装包里没带 GCC 时什么也不做；解压失败只记日志，不影响引擎启动。
+        GccToolchain.install(context)
         return dir
     }
 
@@ -119,6 +122,13 @@ object EngineInstaller {
             // 它们由 GoToolchain 用符号链接摆进 GOROOT 自己的工具目录——Go 有个工具就叫 link，放进来会遮住系统的 link。
             "go" to "libzcgo.so",
             "gofmt" to "libzcgofmt.so",
+            // Java（1.6.0，tools/native/java.c）：JDK 是项目级依赖，不进安装包；这五个都是同一个启动器，
+            // 它按被叫的名字去跑这个项目的 JDK 里的对应工具（java、javac、jar、keytool、jshell）。
+            "java" to "libzcjava.so",
+            "javac" to "libzcjava.so",
+            "jar" to "libzcjava.so",
+            "keytool" to "libzcjava.so",
+            "jshell" to "libzcjava.so",
         ).forEach { (name, lib) ->
             val link = File(bin, name)
             val target = File(nativeDir, lib)

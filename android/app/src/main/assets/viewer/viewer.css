@@ -346,9 +346,13 @@ html.shot .docx-host .docx-wrapper > section.docx {
   box-shadow: none;
 }
 
-/* Word 截图只留第一页。 */
-html.shot .docx-host .docx-wrapper > section.docx ~ section.docx {
+/* Word 截图只留要画的那一页：docx-view.js 给那一页加 zcode-shot-page，别的页都藏起来（1.6.0 之前只能画第一页）。 */
+html.shot .docx-host .docx-wrapper > section.docx {
   display: none !important;
+}
+
+html.shot .docx-host .docx-wrapper > section.docx.zcode-shot-page {
+  display: block !important;
 }
 
 html.shot .docx-host .docx-wrapper > section.docx {

@@ -5,10 +5,11 @@
 // 装着的和项目里的文件不一样就重写。这些技能由 App 自己维护：用户改了，下次启动会被还原；要改给模型看的说明，
 // 改 engine/skills/ 下对应的文件（改完跑 node tools/test-builtin-skills.cjs）。
 //
-// 现在有九份（名单以 tools/test-builtin-skills.cjs 为准）：
-//   android-build        怎么在手机上编安卓 App（zc init / zc build / zc install）
+// 现在有十份（名单以 tools/test-builtin-skills.cjs 为准）：
+//   java-projects        Java / Kotlin / Gradle，以及在手机上编安卓 App（1.6.0 起；JDK 等是项目级依赖）
 //   c-go-projects        怎么写 C 程序（cc / tcc / make）、怎么用 Go 工具链（go build / gofmt / go-run / go-test）
 //   documents            怎么读文档，怎么用随 App 带的 docx / pptxgenjs 写文档并自检
+//   dynamic-workflows    上游 ZCode 自带的、原样复制的：教模型写工作流脚本（1.6.0 加；很长，模型用到时才读；见它目录里的 NOTICE.md）
 //   git                  九个 git_ 工具
 //   nas                  什么时候该借 NAS、什么时候手机自己就能干
 //   npm-packages         用 pnpm 装包，前端工具链怎么用（写文档的两个库已经随 App 带，不用装）
@@ -20,9 +21,10 @@ import { dirname, join } from "node:path";
 
 // 以前是内置技能、后来并进别的技能或者改了名的。它们当年被装进了用户的技能目录，升级之后还留在那儿，
 // 用户会在「设置 → 技能」里看到一份没人维护的旧拷贝（2026-12-09 小米真机：android-cli 并进了使用引导、
-// c-projects 改名成 c-go-projects，两个旧的都还在列表里）。所以每次启动把它们从用户的技能目录里删掉。
-// 这些目录一直是「引擎装的、引擎管的」（用户改了会被还原，见下），删它们不算动用户自己的东西。以后再退役一份，往这里加名字。
-export const RETIRED_SKILLS = ["android-cli", "c-projects"];
+// c-projects 改名成 c-go-projects，两个旧的都还在列表里；1.6.0：android-build 并进了 java-projects）。
+// 所以每次启动把它们从用户的技能目录里删掉。这些目录一直是「引擎装的、引擎管的」（用户改了会被还原，见下），
+// 删它们不算动用户自己的东西。以后再退役一份，往这里加名字。
+export const RETIRED_SKILLS = ["android-cli", "c-projects", "android-build"];
 
 /** 项目里有哪些内置技能：[{ name, file, content }]，按名字排序（名字就是目录名）。 */
 export function builtinSkills(engineDir = import.meta.dirname) {

@@ -65,6 +65,28 @@ class FileActionsTest {
     }
 
     @Test
+    fun `pictures are decoded natively and the page comes from the argument`() {
+        assertTrue(DocumentViewer.isImage("/w/a.PNG"))
+        assertTrue(DocumentViewer.isImage("/w/a.jpeg"))
+        assertTrue(DocumentViewer.isImage("/w/a.webp"))
+        assertTrue(DocumentViewer.isImage("/w/a.gif"))
+        assertTrue(!DocumentViewer.isImage("/w/a.docx"))
+        // 页码：没给、不是正数，都算第一页；给了就从那一页看。
+        assertEquals(1, DocumentViewer.shotPage(null))
+        assertEquals(3, DocumentViewer.shotPage(3.0))
+        assertEquals(1, DocumentViewer.shotPage(0.0))
+        assertEquals(1, DocumentViewer.shotPage(-2.0))
+        assertEquals(1, DocumentViewer.shotPage(Double.NaN))
+        // 解码大图时的采样倍数：2 的幂，解出来仍不小于目标宽度（小了再放大就糊）。图片不走网页，没有「图片页」这种地址。
+        assertEquals(1, DocumentViewer.imageSampleSize(800, 600, 1920))
+        assertEquals(2, DocumentViewer.imageSampleSize(4000, 3000, 1920))
+        assertEquals(4, DocumentViewer.imageSampleSize(8000, 6000, 1920))
+        // 刚好等于是要的宽度：不再缩小（再降一档就比目标小了）。
+        assertEquals(2, DocumentViewer.imageSampleSize(3840, 2160, 1920))
+        assertEquals(1, DocumentViewer.imageSampleSize(0, 0, 1920))
+    }
+
+    @Test
     fun `the page state is read from what the page reports`() {
         // evaluateJavascript 交回来的是一段 JSON 文本：还在画是 null。
         assertNull(DocumentViewer.parseState("null"))

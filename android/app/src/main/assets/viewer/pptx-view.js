@@ -67,7 +67,9 @@ export async function render({ data, page, shot, ui }) {
   };
 
   if (shot) {
-    // 截图模式固定第一张；页数仍然报整份 PPT 的幻灯片数。
+    // 截图模式画 page 指定的那一张（不给就是已经画好的第一张）；页数仍然报整份 PPT 的幻灯片数。
+    const wanted = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, total));
+    if (wanted > 1) await show(wanted);
     return total;
   }
 

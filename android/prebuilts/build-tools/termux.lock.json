@@ -54,11 +54,6 @@
     "filename": "pool/main/d/diffutils/diffutils_3.12-2_aarch64.deb",
     "sha256": "ab039ac163550ebb73a601f104da2dfb8bbd26f028086821c48edaa2384e68d2"
   },
-  "ecj": {
-    "version": "1:4.12-5",
-    "filename": "pool/main/e/ecj/ecj_1:4.12-5_all.deb",
-    "sha256": "1b7e9579870f535103bbe490f7b084acf9e7b94c486f3fda08003b97793db61d"
-  },
   "findutils": {
     "version": "4.11.0",
     "filename": "pool/main/f/findutils/findutils_4.11.0_aarch64.deb",

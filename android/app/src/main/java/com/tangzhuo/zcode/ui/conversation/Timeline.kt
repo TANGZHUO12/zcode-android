@@ -198,9 +198,9 @@ fun Timeline(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            groups.forEachIndexed { index, rows ->
-                item(key = rows.first().turnId ?: "row-${rows.first().rowId}") {
-                    TurnGroup(app, model, session, rows, showReasoning, showTodos, loadAttachment, lastTurn = index == groups.lastIndex)
+            groups.forEachIndexed { index, group ->
+                item(key = group.key) {
+                    TurnGroup(app, model, session, group.rows, showReasoning, showTodos, loadAttachment, lastTurn = index == groups.lastIndex)
                 }
             }
             if (model.running) item(key = "working") { WorkingIndicator() }
@@ -247,24 +247,6 @@ private fun distanceToBottom(listState: LazyListState): Int {    val info = list
         distance < 0 && !listState.canScrollBackward -> 0
         else -> distance
     }
-}
-
-/** 以 turnHeader 为界分组；没有轮头的行按所属的轮次 ID 归组。 */
-private fun groupByTurn(rows: List<ConversationRow>): List<List<ConversationRow>> {
-    val groups = ArrayList<List<ConversationRow>>()
-    var current = ArrayList<ConversationRow>()
-    var currentTurn: String? = null
-    for (row in rows) {
-        val turn = row.turnId ?: row.rowId.toString()
-        if (row.kind == "turnHeader" || (turn != currentTurn && current.isNotEmpty() && row.kind == "userInput")) {
-            if (current.isNotEmpty()) groups += current
-            current = ArrayList()
-        }
-        current += row
-        currentTurn = turn
-    }
-    if (current.isNotEmpty()) groups += current
-    return groups
 }
 
 @Composable
