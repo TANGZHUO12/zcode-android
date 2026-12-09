@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.data.AccountState
+import com.tangzhuo.zcode.data.EntitlementState
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
@@ -70,6 +72,9 @@ fun ModelProviderSection(model: AppModel) {
     val view by store.view.collectAsStateWithLifecycle()
     val settings by model.account.settings.collectAsStateWithLifecycle()
     val families by store.families.collectAsStateWithLifecycle()
+    val account by model.account.state.collectAsStateWithLifecycle()
+    // 体验套餐行的家族：账号设置里没有区域时按登录渠道推（国内登录固定属于 BigModel）。
+    val startPlanDomain = startPlanFamilyDomain(settings?.str("providerFamilyDomain"), (account as? AccountState.SignedIn)?.providerId)
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     var templates by rememberSaveable { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -108,6 +113,8 @@ fun ModelProviderSection(model: AppModel) {
             runCatching { model.store.activeServices?.refreshAccountProfile() }
             store.refreshNow()
             store.refreshEntitlement(force = true)
+            // 体验套餐是另一份快照（还没在看体验套餐时什么都不做）。
+            store.refreshStartPlanEntitlement(force = true)
         } finally {
             refreshing = false
         }
@@ -130,7 +137,7 @@ fun ModelProviderSection(model: AppModel) {
         SectionHeader(refreshing, onRefresh = ::refresh, onAdd = { templates = true })
     }
     if (detail == null) {
-        ProviderListPage(model, view, families, model.account.settings.collectAsStateWithLifecycle().value, header) { detailKey = it }
+        ProviderListPage(model, view, families, settings, startPlanDomain, header) { detailKey = it }
     } else {
         Box(Modifier.fillMaxSize()) {
             Column(
@@ -206,8 +213,8 @@ internal const val START_PLAN_LABEL = "Start Plan"
 
 /** 列表页：页头加一张卡片，里面是「智谱」和「自定义供应商」两组。 */
 @Composable
-private fun ProviderListPage(model: AppModel, view: JsonObject?, families: List<String>, settings: JsonObject?, header: @Composable () -> Unit, onOpen: (String) -> Unit) {
-    val groups = remember(view, settings, families) { modelProviderNavGroups(view, settings, families) }
+private fun ProviderListPage(model: AppModel, view: JsonObject?, families: List<String>, settings: JsonObject?, startPlanDomain: String?, header: @Composable () -> Unit, onOpen: (String) -> Unit) {
+    val groups = remember(view, settings, families, startPlanDomain) { modelProviderNavGroups(view, settings, families, startPlanDomain) }
     val selections = settings?.get("providerFamilyConnectionSelections") as? JsonObject
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -283,7 +290,19 @@ private fun PlanDetailPage(
     feedback: FeedbackList,
 ) {
     val store = model.providers
-    val entitlement by store.entitlement.collectAsStateWithLifecycle()
+    val paidEntitlement by store.entitlement.collectAsStateWithLifecycle()
+    val startPlanEntitlement by store.startPlanEntitlement.collectAsStateWithLifecycle()
+    val startPlanTarget by store.startPlanTarget.collectAsStateWithLifecycle()
+    // 体验套餐那一行问的是它自己那份权益。
+    LaunchedEffect(startPlan, providerId) {
+        if (startPlan) store.selectStartPlan(providerId)
+    }
+    val entitlement = if (startPlan) {
+        // 刚进这一行、查询身份还没切过来时先当查询中，别拿上一份（或者空的）快照闪一下「获取失败」。
+        if (startPlanTarget?.providerId == providerId) startPlanEntitlement else EntitlementState(loading = true)
+    } else {
+        paidEntitlement
+    }
     val provider = view?.objects("providers")?.firstOrNull { it.str("providerId") == providerId }
     val state = codingPlanState(provider, entitlement, view == null)
     val family = providerFamily(providerId) ?: PRESET_FAMILIES.first().first
@@ -308,9 +327,17 @@ private fun PlanDetailPage(
         CodingPlanStatus.Purchased -> Zh.SETTINGS_MODEL_PROVIDER_CODING_PLAN_STATUS_PURCHASED
     }
     val accessDescription = if (startPlan) null else planAccessDescription(state.status, credentialFailed)
+
     val statusSection: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PlanStatusCard(model, providerId, startPlan, provider, state, entitlement)
+            PlanStatusCard(
+                model = model,
+                providerId = providerId,
+                startPlan = startPlan,
+                provider = provider,
+                state = state,
+                entitlement = entitlement,
+            )
             if (accessDescription != null) PlanAccessBanner(statusBadge, accessDescription)
         }
     }

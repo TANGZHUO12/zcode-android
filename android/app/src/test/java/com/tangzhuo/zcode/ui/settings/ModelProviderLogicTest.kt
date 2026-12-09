@@ -2,6 +2,8 @@ package com.tangzhuo.zcode.ui.settings
 
 import com.tangzhuo.zcode.data.EntitlementState
 import com.tangzhuo.zcode.data.jsonObj
+import com.tangzhuo.zcode.data.startPlanEntitlementTarget
+import com.tangzhuo.zcode.data.str
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -50,24 +52,64 @@ class ModelProviderLogicTest {
     fun `signed in with BigModel only its own entries are listed`() {
         val settings = jsonObj("providerFamilyDomain" to "bigmodel", "providerFamilyConnectionSelections" to jsonObj("bigmodel" to jsonObj("kind" to "individual-coding-plan")))
         val view = jsonObj("providerOrder" to listOf("p26-mock", "new-provider"))
-        val groups = modelProviderNavGroups(view, settings, listOf("bigmodel"))
+        val groups = modelProviderNavGroups(view, settings, listOf("bigmodel"), "bigmodel")
         assertEquals("智谱", groups[0].first)
         // 用 BigModel 账号登录后，Z.ai 的入口和它的体验套餐会隐藏。
         assertEquals(listOf(NODE_FAMILY + "bigmodel", NODE_START_PLAN + "account:bigmodel-start-plan"), groups[0].second.map { it.first })
         assertEquals("自定义供应商", groups[1].first)
         assertEquals(listOf(NODE_CUSTOM + "p26-mock", NODE_CUSTOM + "new-provider"), groups[1].second.map { it.first })
         // 这个账号还能用 Z.ai 时，Z.ai 的入口也列出来。
-        assertEquals(4, modelProviderNavGroups(view, settings, listOf("bigmodel", "zai"))[0].second.size)
+        assertEquals(4, modelProviderNavGroups(view, settings, listOf("bigmodel", "zai"), "bigmodel")[0].second.size)
     }
 
     @Test
     fun `signed out all four entries are listed`() {
-        val groups = modelProviderNavGroups(jsonObj("providerOrder" to emptyList<String>()), null, emptyList())
+        val groups = modelProviderNavGroups(jsonObj("providerOrder" to emptyList<String>()), null, emptyList(), null)
         assertEquals(
             listOf(NODE_FAMILY + "zai", NODE_FAMILY + "bigmodel", NODE_START_PLAN + "account:zai-start-plan", NODE_START_PLAN + "account:bigmodel-start-plan"),
             groups[0].second.map { it.first },
         )
         assertTrue(groups[1].second.isEmpty())
+    }
+
+    @Test
+    fun `start plan rows fall back to the login channel`() {
+        // 上游 resolveStartPlanFamilyFromOAuthProvider：国内登录（zai_cn）没有关联 BigModel 时 Start 固定属于 BigModel。
+        assertEquals("bigmodel", startPlanFamilyDomain(null, "zai_cn"))
+        assertEquals("zai", startPlanFamilyDomain(null, "zai"))
+        assertEquals("bigmodel", startPlanFamilyDomain(null, "bigmodel"))
+        assertNull(startPlanFamilyDomain(null, null))
+        // 账号设置里有区域时以它为准（zai_cn 也能被设置成 zai）。
+        assertEquals("zai", startPlanFamilyDomain("zai", "zai_cn"))
+        val view = jsonObj("providerOrder" to emptyList<String>())
+        // 区域还是空的：付费的两行都列着，体验套餐只列登录渠道给的那一行（不再同时出现两个 Start 入口）。
+        val groups = modelProviderNavGroups(view, null, emptyList(), startPlanFamilyDomain(null, "zai_cn"))
+        assertEquals(
+            listOf(NODE_FAMILY + "zai", NODE_FAMILY + "bigmodel", NODE_START_PLAN + "account:bigmodel-start-plan"),
+            groups[0].second.map { it.first },
+        )
+    }
+
+    @Test
+    fun `the start plan is queried with its own identity`() {
+        val startPlanAccess = jsonObj("type" to "zhipu-account", "accountType" to "bigmodel", "mode" to "start-plan", "entitled" to true)
+        val available = provider("account:bigmodel-start-plan", startPlanAccess, jsonObj("availability" to "available", "entitled" to true))
+        val disconnected = provider("account:zai-start-plan", startPlanAccess, jsonObj("availability" to "unavailable", "unavailableReason" to "not-connected"))
+        val paid = provider("account:bigmodel-individual-coding-plan", individual, jsonObj("availability" to "available", "entitled" to true))
+        val view = jsonObj("providers" to listOf(available, disconnected, paid))
+        val target = startPlanEntitlementTarget(view, "account:bigmodel-start-plan")!!
+        assertEquals("account:bigmodel-start-plan", target.providerId)
+        // 家族取服务商 ID 里的那一段，套餐身份是 start-plan（服务端只认这个才走体验套餐的余额接口）。
+        assertEquals("bigmodel", target.accountAccess.str("family"))
+        assertEquals("start-plan", target.accountAccess.str("planKind"))
+        // 没连上（查询也没用）和付费套餐都不问。
+        assertNull(startPlanEntitlementTarget(view, "account:zai-start-plan"))
+        assertNull(startPlanEntitlementTarget(view, "account:bigmodel-individual-coding-plan"))
+        assertNull(startPlanEntitlementTarget(view, "p26-mock"))
+        // 明确没有权益的仍要问：过期标记只在它的快照里。
+        val notEntitled = provider("account:bigmodel-start-plan", startPlanAccess, jsonObj("availability" to "unavailable", "unavailableReason" to "not-entitled"))
+        assertEquals("start-plan", startPlanEntitlementTarget(jsonObj("providers" to listOf(notEntitled)), "account:bigmodel-start-plan")!!.accountAccess.str("planKind"))
+        assertNull(startPlanEntitlementTarget(jsonObj("providers" to listOf(provider("account:bigmodel-start-plan", startPlanAccess, jsonObj("availability" to "unavailable", "unavailableReason" to "credential-failed")))), "account:bigmodel-start-plan"))
     }
 
     @Test
@@ -129,6 +171,43 @@ class ModelProviderLogicTest {
         val stale = codingPlanState(connected, entitlement(maxSnapshot, failed = true), loading = false)
         assertEquals(CodingPlanStatus.Purchased, stale.status)
         assertEquals("获取失败", stale.statusLabel)
+    }
+
+    @Test
+    fun `the start plan status comes from its own snapshot`() {
+        // 已领取、在有效期内：余额接口给的是体验套餐自己的快照（订阅详情加每日额度）。
+        // 以前这里拿的是付费套餐那一份，没有付费套餐时就显示成「获取失败」。
+        val startSnapshot = json(
+            """
+            {
+              "authenticated": true, "context": { "scope": "personal" },
+              "provider": { "id": "account:bigmodel-start-plan", "name": "BigModel - Start Plan" },
+              "subscription": { "identityType": "unknown", "identityMasked": null, "details": [
+                { "productId": "zcode-v3-start-plan", "productName": "ZCode V3 Start Plan", "billingCycle": "daily",
+                  "renewTime": null, "expireTime": "2026-12-15T00:00:00.000Z", "entitlements": [] }
+              ] },
+              "quota": { "limits": [
+                { "type": "TOKENS_LIMIT", "unit": 3, "number": 5, "remaining": 900, "percentage": 10, "usageDetails": [] }
+              ] }
+            }
+            """,
+        )
+        val access = jsonObj("type" to "zhipu-account", "accountType" to "bigmodel", "mode" to "start-plan", "entitled" to true)
+        val available = provider("account:bigmodel-start-plan", access, jsonObj("availability" to "available", "entitled" to true))
+        val state = codingPlanState(available, entitlement(startSnapshot), loading = false)
+        assertEquals(CodingPlanStatus.Purchased, state.status)
+        assertEquals("ZCode V3 Start Plan", state.planLevel)
+        assertEquals("2026-12-15T00:00:00.000Z", state.expireTime)
+        assertTrue(hasDisplayableLimits(state.snapshot))
+        // 标题仍叫「体验套餐」；只有快照里是付费套餐的名字时才露出那个名字（上游 resolveCodingPlanStatusCardTitle）。
+        assertEquals("体验套餐", codingPlanCardTitle(state, startPlan = true))
+        assertEquals("GLM Coding Max", codingPlanCardTitle(state.copy(planLevel = "GLM Coding Max"), startPlan = true))
+        // 过期标记也来自这一份：服务端说没有套餐、快照里带着 startPlanExpired 才写「体验套餐已过期」。
+        val notEntitled = provider("account:bigmodel-start-plan", access, jsonObj("availability" to "unavailable", "entitled" to false, "unavailableReason" to "not-entitled"))
+        val expired = json("""{"authenticated": true, "unavailableReason": "no_plan", "startPlanExpired": true, "subscription": null, "quota": null}""")
+        val expiredState = codingPlanState(notEntitled, entitlement(expired), loading = false)
+        assertEquals(CodingPlanStatus.NotPurchased, expiredState.status)
+        assertEquals("体验套餐已过期", expiredState.statusLabel)
     }
 
     @Test

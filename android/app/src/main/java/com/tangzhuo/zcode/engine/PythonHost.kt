@@ -79,18 +79,36 @@ object PythonHost {
             val beganAt = SystemClock.elapsedRealtime()
             val extracted = extract(context)
             val extractedAt = SystemClock.elapsedRealtime()
+            val guard = runCatching { nativeGuard(context) }.getOrElse { "未装（${it.message ?: it}）" }
+            val guardedAt = SystemClock.elapsedRealtime()
             Python.start(AndroidPlatform(context))
             val pythonAt = SystemClock.elapsedRealtime()
             val module = Python.getInstance().getModule("zcode_runner")
             runner = module
             bootReport = module.callAttr("boot", config(context)).toString()
-            Log.i(TAG, "python ready: 解包 ${extractedAt - beganAt} ms（$extracted），Python.start ${pythonAt - extractedAt} ms，封存 ${SystemClock.elapsedRealtime() - pythonAt} ms；${module.callAttr("probe_cold")}")
+            Log.i(TAG, "python ready: 解包 ${extractedAt - beganAt} ms（$extracted），原生护栏 $guard，Python.start ${pythonAt - guardedAt} ms，封存 ${SystemClock.elapsedRealtime() - pythonAt} ms；${module.callAttr("probe_cold")}")
             Log.i(TAG, "boot 报告：$bootReport")
             connect(context)
             Executors.newSingleThreadScheduledExecutor().scheduleAtFixedRate({ watchdog() }, 500, 500, TimeUnit.MILLISECONDS)
         } catch (error: Throwable) {
             Log.e(TAG, "python host failed to start", error)
         }
+    }
+
+    /**
+     * 把 JDK 用的同一个原生护栏（`libzcguard.so`）预加载进 `:python` 进程，返回写进启动日志的结果。
+     * 必须在 `Python.start()` 之前调：`libpython3.12.so` 和各个包的原生扩展都是之后才加载的，护栏要赶在
+     * 它们前面才能包住它们的 libc 调用。开关跟着「命令行增强保护」；模式这一版默认 observe。
+     * 失败只记日志，不能影响 Python 启动。
+     */
+    private fun nativeGuard(context: Context): String {
+        if (!EnginePrefs.nativeGuardEnabled(context)) return "未装（命令行增强保护关着）"
+        // 和模型命令那边一样：「整个存储」那一档不限制范围，这一层就不装。
+        if (EnginePrefs.fileAccessScope(context) == FileAccessScope.Storage) return "未装（文件访问范围是整个存储，这一层不限制范围）"
+        val mode = EnginePrefs.pythonGuardMode(context)
+        val reason = NativeGuardPreload.install(context, mode)
+        if (reason == null) return "已装（libzcguard.so，规则 files/run/guard-rules.json，模式 $mode）"
+        return "未装（规则 files/run/guard-rules.json，模式 $mode：$reason）"
     }
 
     /**
@@ -134,6 +152,10 @@ object PythonHost {
         val app = context.applicationInfo.dataDir
         val chaquopy = File(context.filesDir, "chaquopy").path
         val packageName = context.packageName
+        val home = EnginePaths.homeDir(context)
+        // 项目级 Python 包（zc_dep_install py-data）：装在 <home>/.zcode/projects/<名字>/deps/py-data/site-packages。
+        // 只给这一个根；zcode_runner 开 boot 和每次 run 之前都按同样规则扫一遍（刚装好的包不用重启引擎就能 import）。
+        val projectRoot = File(home, ".zcode/projects").path
         fun rule(path: String, mode: String) = JSONObject().put("path", path).put("mode", mode)
         val rules = listOf(
             rule(app, "rw"),
@@ -166,6 +188,12 @@ object PythonHost {
             // site 在两边护栏里都是只读：Python 这边是上面 rules 里的 chaquopy-ext 那一条，Node 那边是 file-guard.cjs 的受保护目录，
             // 所以模型往里写不了、换不了这些模块。这个目录只由下面的 extract() 解包时写。
             .put("nativeDirs", JSONArray(listOf(File(context.filesDir, "chaquopy-ext/stdlib-native").path, "$chaquopy/bootstrap-native/arm64-v8a", File(context.filesDir, "chaquopy-ext/site").path)))
+            // 项目级包的目录：只用来「允许加载原生模块」，不预加载——塞进 nativeDirs 会让 boot 把目录顶层所有 .so 挨个 import。
+            // zcode_runner 会扫出 <根>/*/deps/py-data/site-packages 加进 sys.path，原生扩展再从这些地方按需加载。
+            .put("siteRoots", JSONArray(listOf(projectRoot)))
+            .put("nativeLoadRoots", JSONArray(listOf(projectRoot)))
+            // matplotlib 的配置目录（字体缓存之类）默认会去 $HOME/.config，那个位置护栏不让写，所以指到 App 目录里。
+            .put("mplConfigDir", File(home, ".zcode/mplconfig").apply { mkdirs() }.path)
             .put("rules", JSONArray(rules))
             .toString()
     }

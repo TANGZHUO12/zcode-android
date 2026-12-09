@@ -101,21 +101,28 @@ if (env.NODE_EXTRA_CA_CERTS) {
 // ZCode 用 `${process.platform}-${process.arch}` 当平台标识（查询参数 platform、请求头 X-Platform），
 // 官方接口只认桌面版的取值：安卓的 `android-arm64` 会被当成参数错误（HTTP 400），内置的服务商配置、
 // 插件商店的排序、各项灰度配置就都拿不到了。这个 App 在 ZCode 眼里是一台桌面（握手时也自称 desktop），
-// 所以出站请求里的平台标识报成 Mac 桌面版。只动值恰好是安卓平台的这一个参数和同名请求头，别的请求原样通过。
+// 所以出站请求里的平台标识报成 Mac 桌面版。只动值是安卓平台的这一个参数和同名请求头，别的请求原样通过。
+//
+// 还有第二个安卓取值：客户端配置服务用 `resolveClientConfigPlatform()` 把 arch 换成发布用的写法
+// （arm64 → aarch64、x64 → x86_64，见上游 packages/services/src/runtime-tools/clientPlatform.ts），
+// 发出去的是 `android-aarch64`。它同样会被官方接口拒掉，所以一并改写；仍然只认这两个安卓取值，
+// 别的平台、别的 arch 原样通过。
 const ANDROID_PLATFORM = `${process.platform}-${process.arch}`
 const DESKTOP_PLATFORM = 'darwin-arm64'
+const ANDROID_RELEASE_ARCH = { arm64: 'aarch64', x64: 'x86_64' }[process.arch] ?? process.arch
+const ANDROID_PLATFORMS = new Set([ANDROID_PLATFORM, `${process.platform}-${ANDROID_RELEASE_ARCH}`])
+const isAndroidPlatform = value => typeof value === 'string' && ANDROID_PLATFORMS.has(value)
 
 /** 请求头里的 X-Platform 是安卓的值时改掉。能改的（Headers）原地改；不能的原样返回，由调用方决定怎么办。 */
 function rewritePlatformHeader(headers) {
-  const isAndroid = value => typeof value === 'string' && value === ANDROID_PLATFORM
   if (!headers || typeof headers !== 'object') return headers
   if (typeof headers.get === 'function' && typeof headers.set === 'function') {
-    if (isAndroid(headers.get('x-platform'))) headers.set('x-platform', DESKTOP_PLATFORM)
+    if (isAndroidPlatform(headers.get('x-platform'))) headers.set('x-platform', DESKTOP_PLATFORM)
     return headers
   }
-  if (Array.isArray(headers)) return headers.map(([name, value]) => [name, isAndroid(value) ? DESKTOP_PLATFORM : value])
+  if (Array.isArray(headers)) return headers.map(([name, value]) => [name, isAndroidPlatform(value) ? DESKTOP_PLATFORM : value])
   const copy = {}
-  for (const name of Object.keys(headers)) copy[name] = name.toLowerCase() === 'x-platform' && isAndroid(headers[name]) ? DESKTOP_PLATFORM : headers[name]
+  for (const name of Object.keys(headers)) copy[name] = name.toLowerCase() === 'x-platform' && isAndroidPlatform(headers[name]) ? DESKTOP_PLATFORM : headers[name]
   return copy
 }
 
@@ -135,7 +142,7 @@ function withDesktopPlatform(input, init) {
   const headers = init && init.headers
   const rewritten = rewritePlatformHeader(headers)
   const nextInit = rewritten === headers ? init : { ...(init || {}), headers: rewritten }
-  if (url.searchParams.get('platform') !== ANDROID_PLATFORM) {
+  if (!isAndroidPlatform(url.searchParams.get('platform'))) {
     // 只改了请求头：地址一个字都不动，不重新序列化（免得把调用方手里的地址写法改掉）。
     return [input, nextInit, null]
   }

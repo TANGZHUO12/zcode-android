@@ -4,8 +4,10 @@
 //   1.5.4 加的：patch、make、tree、zip、xz、jq
 //   1.5.8 加的：bash（换成 Termux 的动态版）、tcc（C 编译器）、cc / gcc 垫片、ar / ranlib、启动器 zc-run
 //   1.5.9 加的：Go 工具链（tools/fetch-go-toolchain.py）——PATH 上的 go、gofmt，和摆在 GOROOT 里的 compile / link / asm / vet
-// 另外查三件只对这些工具成立的事：make 的默认 shell 已经改成系统的（写死的 Termux 路径在这台手机上不存在）、
-// bash 是动态链接的（静态版它自己做的重定向护栏接不到）、护栏和启动器把门口的包装导出了（编出来的程序要绑到它们上）。
+//   1.6.1 加的：7zz（7-Zip，压缩解压 7z / zip，也能解 rar / zstd 等）
+// 另外查几件只对这些工具成立的事：make 的默认 shell 已经改成系统的（写死的 Termux 路径在这台手机上不存在）、
+// bash 是动态链接的（静态版它自己做的重定向护栏接不到）、护栏和启动器把门口的包装导出了（编出来的程序要绑到它们上）、
+// 7zz 的 libc++ 依赖名已经改成 libzcxx.so（和 App 自带的那份重名但 ABI 不同）。
 //
 //   node tools/test-command-tools.cjs
 //
@@ -66,6 +68,7 @@ try {
   // 程序（要做符号链接的那个）和它依赖的库。
   const programs = {
     patch: 'libpatch.so', make: 'libmake.so', tree: 'libtreebin.so', zip: 'libzipbin.so', xz: 'libxzbin.so', jq: 'libjqbin.so',
+    '7zz': 'lib7zz.so',
     bash: 'libbash.so', tcc: 'libtccbin.so',
     cc: 'libzccc.so', gcc: 'libzccc.so', ar: 'libzcar.so', ranlib: 'libzcar.so', 'zc-run': 'libzcrun.so',
     // Go 的两个入口（1.5.9）。它们是为安卓编并链接了系统库的 PIE，只依赖系统自带的库，不需要 RUNPATH。
@@ -157,6 +160,13 @@ try {
   assert.ok(makeData.includes(Buffer.from('/system/bin/sh\0')), 'make 的默认 shell 没换成 /system/bin/sh')
   passed++
 
+  // 7zz（1.6.1）：Termux 的 7-Zip 独立程序，C++ 写的，依赖的 libc++_shared.so 在打包时已改名成 libzcxx.so
+  // （和 App 自带的 libc++_shared.so 重名但 ABI 不同，用错了起不来）。二进制里不能再出现旧名字。
+  const sevenZip = fs.readFileSync(path.join(jni, 'lib7zz.so'))
+  assert.ok(!sevenZip.includes(Buffer.from('libc++_shared.so')), 'lib7zz.so 还依赖 Termux 的 libc++_shared.so（打包脚本的 patch_needed 没生效）')
+  assert.ok(sevenZip.includes(Buffer.from('libzcxx.so')), 'lib7zz.so 的 libc++ 依赖没改成 libzcxx.so')
+  passed++
+
   /** ELF64 的程序头里有没有解释器（有 = 动态链接的可执行文件），以及导出的符号名。 */
   function elfShape(data) {
     const phoff = Number(data.readBigUInt64LE(0x20))
@@ -206,7 +216,7 @@ try {
     assert.ok(shape.types.includes(3) === (file === 'libzcrun.so'), `${file} ${file === 'libzcrun.so' ? '应该是可执行文件' : '应该是预加载的库'}`)
     passed++
   }
-  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具、${Object.keys(goTools).length} 个 Go 工具、${Object.keys(gccPrograms).length} 个 GCC 程序和 ${gccLibraries.length} 个 C++ 运行库打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装）`)
+  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具、${Object.keys(goTools).length} 个 Go 工具、${Object.keys(gccPrograms).length} 个 GCC 程序和 ${gccLibraries.length} 个 C++ 运行库打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装、7zz 依赖的是 libzcxx.so）`)
 } catch (error) {
   console.error(error.message)
   process.exit(1)

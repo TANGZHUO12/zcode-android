@@ -44,3 +44,31 @@ fun usageEntitlementTarget(view: JsonObject?, settings: JsonObject?): Entitlemen
         ),
     )
 }
+
+/**
+ * 体验套餐的查询身份（上游 `buildStartPlanEntitlementOptions` 和它用的
+ * `resolveAccountProviderInspectionAccess`）。体验套餐不是「当前连接方式」选出来的那种付费套餐，
+ * 身份只能从它自己的服务商 ID 推出来：`planKind` 固定是 start-plan，家族取 ID 里的那一段
+ * （`account:bigmodel-start-plan` → bigmodel）。
+ *
+ * 账号明确没有这项权益（`unavailableReason = not-entitled`）时仍然查：过期标记
+ * （快照里的 `startPlanExpired`）只在这时读得到，状态卡要据此写「体验套餐已过期」。
+ * 其它不可用原因（凭据失效、没连上）查询也没有意义，返回 null。
+ */
+fun startPlanEntitlementTarget(view: JsonObject?, providerId: String): EntitlementTarget? {
+    if (!providerId.startsWith("account:") || !providerId.endsWith("-start-plan")) return null
+    val family = providerId.removePrefix("account:").removeSuffix("-start-plan")
+    if (family != "zai" && family != "bigmodel") return null
+    val provider = view?.objects("providers")?.firstOrNull { it.str("providerId") == providerId } ?: return null
+    val access = provider.sub("effectiveConfig")?.sub("access") ?: return null
+    // 体验套餐是登录账号的套餐；非账号类型（用户自己配的 API Key）没有权益可查。
+    if (access.str("type") != "zhipu-account") return null
+    val mode = access.str("mode")
+    // 闲时套餐的权益接口和体验套餐不是一条（上游 resolveAccountProviderInspectionAccess 也排除它）。
+    if (mode == "off-peak") return null
+    val accountState = provider.sub("accountState")
+    // 账号不可用时只有「明确没有体验套餐权益」这一种还值得问（为了读过期的原因），其余不可用原因不问。
+    if (accountState?.str("availability") == "unavailable" && !(mode == "start-plan" && accountState.str("unavailableReason") == "not-entitled")) return null
+    if (accountState == null && access.bool("entitled") != true) return null
+    return EntitlementTarget(providerId, jsonObj("type" to "zhipu-account", "family" to family, "planKind" to "start-plan"))
+}

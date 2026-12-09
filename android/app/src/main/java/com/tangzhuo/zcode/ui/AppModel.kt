@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.tangzhuo.zcode.ui.panel.BrowserSession
 import com.tangzhuo.zcode.ui.panel.BrowserFailure
 import com.tangzhuo.zcode.ui.panel.BrowserTools
+import com.tangzhuo.zcode.ui.panel.SessionRef
 import com.tangzhuo.zcode.ui.panel.PluginUiHost
 import com.tangzhuo.zcode.ui.panel.pluginUiHostContext
 import com.tangzhuo.zcode.data.PluginUiSession
@@ -367,6 +368,10 @@ class AppModel(private val application: Application) : ViewModel() {
         context = application,
         reveal = { openPanel(Panel.Browser) },
         localAccess = { browserLocalAccess(application) },
+        // 工具生成的中间产物（截图、录屏、PDF、文档截图）写进当前会话工作区的 `.zcode/artifacts/<会话ID>/`。
+        // store.session 在任务页上是打开的任务，在新建任务页上是预热好的草稿会话；两边都没有（还没建好草稿）就是 null，
+        // 由 BrowserCapture 退回 App 专属的外部目录。这里现问，用户切了任务，下一次截图就跟着换文件夹。
+        sessionTarget = { store.session.value?.let { SessionRef(it.workspacePath, it.sessionId) } },
         // 文档截图能读的目录：当前打开的任务/项目的工作区，加下载文件夹（和「查看」面板同一个范围）。
         // 这里不能借 FilesPane 里那个 activeWorkspace：它是 @Composable（读的是界面状态），在普通 lambda 里调不了。
         documentRoots = {

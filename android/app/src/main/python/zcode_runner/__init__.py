@@ -47,7 +47,9 @@ import stat
 import sys
 import threading
 import time
+import timeit  # noqa: F401  见下面那段注释
 import traceback
+import warnings
 import types
 import zipimport
 
@@ -55,6 +57,11 @@ OUTPUT_LIMIT = 100 * 1024
 # 一次运行的输出最多在内存里留多少（超出的只丢不计）
 OUTPUT_KEEP = 8 * 1024 * 1024
 
+# timeit 和上面那批不是一回事，它要抢在封存之前加载，原因是它自己的开头就写着 `import gc`：
+# 封存之后 gc 导不进，连带要用 timeit 的库也导不进——fontTools 的 loggingTools 在模块顶部 `import timeit`，
+# 存 PDF / EPS 要经过它（2026-12-09 在电脑上用真的护栏跑 matplotlib 时踩到）。
+# 封存之前加载好，之后再用就是直接从内存拿，不会再去碰 gc；`import gc` 照旧被拒（tools/test-python-guard.py 钉着）。
+#
 # 不让 import 的模块（顶层名）：能绕开护栏的（java 一家、ctypes）、能枚举进程里所有对象的（gc）、
 # 能开子解释器的（_xxsubinterpreters）。别的都放行——第三方库自己要 import subprocess、posix、fcntl 这些，
 # 拦了库就坏了；它们能碰到的东西都受审计钩子管（起进程、读写文件都会触发）。2026-12-06 在 P26 上踩到：
@@ -82,6 +89,11 @@ STANDINS = {
 NATIVE_BLOCKED = ()
 
 SEALED = False
+# 项目级 Python 包（zc_dep_install py-data）的扫描函数、要插在 sys.path 哪一段、importlib 的缓存失效函数：
+# boot 时取好存下来（run 里还要用）。它们都是封存前取到的函数引用，用户代码改 os / importlib 影响不到。
+_SCAN_SITES = None
+_SITE_DIR = None
+_INVALIDATE_CACHES = None
 
 
 def _javaish(name):
@@ -130,9 +142,10 @@ def _gc_stand_in(get_referents):
 
 # ── 护栏：审计钩子 ───────────────────────────────────────────────────────────
 
-def _make_hook(rules, blocked, ext_dirs, ext_blocked):
+def _make_hook(rules, blocked, ext_dirs, ext_blocked, load_dirs=()):
     """做审计钩子。它用到的一切都在这个函数的闭包里：规则是不可变的元组，函数和类是装钩子那一刻取到的。
-    这样之后用户代码怎么改 os、改 builtins 都影响不到它（改 os.path.realpath 让护栏看错路径，是最容易想到的绕法）。"""
+    这样之后用户代码怎么改 os、改 builtins 都影响不到它（改 os.path.realpath 让护栏看错路径，是最容易想到的绕法）。
+    [load_dirs] 是额外允许加载原生模块的目录（项目级 Python 包所在的根，也不预加载），和 [ext_dirs] 一样要 realpath 过。"""
     abspath, realpath, dirname, basename, join, isabs, readlink, fsdecode, pathsep = (
         os.path.abspath, os.path.realpath, os.path.dirname, os.path.basename, os.path.join, os.path.isabs,
         os.readlink, os.fsdecode, os.pathsep,
@@ -213,9 +226,14 @@ def _make_hook(rules, blocked, ext_dirs, ext_blocked):
                 raise ImportError(f"[文件访问范围] 这个环境里不能 import {name}")
             filename = args[1]
             if isinstance_(filename, str_) and filename.endswith(".so"):
-                # 原生模块只许从 Python 自己的目录里加载，而且不能是被禁掉的那几个。
+                # 原生模块只许从 Python 自己的目录（nativeDirs）和项目级包的根（nativeLoadRoots）里加载，
+                # 而且不能是被禁掉的那几个。路径两种写法（/data/user/0 ↔ /data/data）都按 realpath 比过再判。
                 base = basename(filename).split(".")[0]
-                if base in ext_blocked or not any(filename.startswith(folder + "/") for folder in ext_dirs):
+                inside = any(filename.startswith(folder + "/") for folder in ext_dirs) or any(filename.startswith(folder + "/") for folder in load_dirs)
+                if not inside:
+                    resolved = real(filename)
+                    inside = any(resolved.startswith(folder + "/") for folder in ext_dirs) or any(resolved.startswith(folder + "/") for folder in load_dirs)
+                if base in ext_blocked or not inside:
                     raise import_error(f"[文件访问范围] 不能加载这个原生模块：{filename}")
             return
         if event == "open":
@@ -267,6 +285,43 @@ def _remap(path, roots):
         if path == old or path.startswith(old + "/"):
             return new + path[len(old):]
     return path
+
+
+def _make_site_scan(listdir, isdir, join, realpath, roots):
+    """做一个「扫项目级 site-packages」的函数：<根>/*/deps/py-data/site-packages（py-data 的约定）。
+    用传进来的函数引用（boot 时取好的），用户之后改 os.listdir / os.path 也影响不到扫描。"""
+    resolved = [realpath(root) for root in roots]
+
+    def scan():
+        found = []
+        for root in resolved:
+            try:
+                names = sorted(listdir(root))
+            except OSError:
+                continue
+            for name in names:
+                candidate = join(root, name, "deps", "py-data", "site-packages")
+                if isdir(candidate):
+                    found.append(realpath(candidate))
+        return found
+
+    return scan
+
+
+def _insert_sites(paths, found, site):
+    """把 [found] 里还没有的目录插在随包 site 的后面（随包的 numpy / pandas 优先于项目里的同名包），返回新加进去的。"""
+    added = []
+    try:
+        at = paths.index(site) + 1
+    except ValueError:
+        at = len(paths)
+    for path in found:
+        if path in paths:
+            continue
+        paths.insert(at, path)
+        at += 1
+        added.append(path)
+    return added
 
 
 def _bad_value(value):
@@ -343,9 +398,24 @@ def _containers():
 
 def boot(config_json):
     """启动时调一次（在跑任何用户代码之前）。返回一份报告的 JSON。"""
-    global SEALED
+    global SEALED, _SCAN_SITES, _SITE_DIR, _INVALIDATE_CACHES
     began = time.monotonic()
     config = json.loads(config_json)
+    # matplotlib 3.8.2 这一组钉死的版本会刷一屏无害的 DeprecationWarning（它自己用了 numpy 1.25 起要弃用的
+    # 数组转换写法、pyparsing 3.x 里 parseString 改名后的旧名字）。这两类只从 matplotlib 那边冒出来，
+    # 按“来源模块”和“消息”精确静音；别的弃用警告照常显示（库真出问题时还要看得到）。
+    warnings.filterwarnings("ignore", category=DeprecationWarning, module=r"matplotlib(\..*)?$")
+    warnings.filterwarnings("ignore", category=DeprecationWarning, message=r".*parseString.*")
+    # matplotlib：没有显示、也不能开窗口，后端只能 Agg；配置目录默认在 $HOME/.config（护栏不让写），Kotlin 指到 App 目录里。
+    # 这两条要在导入 matplotlib 之前设好——用户脚本随时可能第一次 import，所以放在 boot 的最前面。
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    mpl_config = config.get("mplConfigDir")
+    if mpl_config:
+        try:
+            os.makedirs(mpl_config, exist_ok=True)
+        except OSError:
+            pass
+        os.environ["MPLCONFIGDIR"] = mpl_config
     # 安卓上 App 的目录有两种写法：/data/user/0/<包名> 是指向 /data/data/<包名> 的符号链接。
     # sys.path 里、模块的来源里用的是后一种，Kotlin 传进来的是前一种：先都解析成同一种再比。
     chaquopy = os.path.realpath(config["chaquopyDir"])
@@ -410,6 +480,13 @@ def boot(config_json):
         else:
             new_path.append(entry)
     sys.path[:] = new_path
+    # 2b. 项目级 Python 包（zc_dep_install py-data）：扫 <siteRoots>/*/deps/py-data/site-packages，插在随包 site 的后面
+    # （随包的 numpy / pandas 优先，项目里的同名包顶不掉）。扫描和插入的函数引用在这里取好：run() 每次还会用，
+    # 而且要不受用户改 os 影响。这一步在装导入拦截之前做，刚装好的包 boot 之后就能 import。
+    _SITE_DIR = site
+    _SCAN_SITES = _make_site_scan(os.listdir, os.path.isdir, os.path.join, os.path.realpath, config.get("siteRoots") or [])
+    _INVALIDATE_CACHES = importlib.invalidate_caches
+    report["site_packages"] = _insert_sites(sys.path, _SCAN_SITES(), site)
     archives = {}
     rewritten = 0
     for name, module in list(sys.modules.items()):
@@ -561,7 +638,16 @@ def boot(config_json):
     rules = tuple(sorted(((os.path.realpath(rule["path"]).rstrip("/"), rule["mode"]) for rule in config["rules"]), key=lambda item: -len(item[0])))
     # 允许加载原生模块的目录也先解析成真实路径（/data/user/0 → /data/data）：Kotlin 传进来的是前一种写法，审计钩子里
     # 模块来源是后一种，不对齐的话 pip 包里的扩展模块会被误拦（规则表那一处早就这么做了，这一处原来漏了，2026-12-07 补）。
-    sys.addaudithook(_make_hook(rules, frozenset(BLOCKED_MODULES), tuple(os.path.realpath(p) for p in config["nativeDirs"]), frozenset(NATIVE_BLOCKED)))
+    # nativeLoadRoots 是项目级包的根（py-data）：只允许从这里加载，不预加载（boot 第 1 步不会碰它）。
+    sys.addaudithook(
+        _make_hook(
+            rules,
+            frozenset(BLOCKED_MODULES),
+            tuple(os.path.realpath(p) for p in config["nativeDirs"]),
+            frozenset(NATIVE_BLOCKED),
+            tuple(os.path.realpath(p) for p in (config.get("nativeLoadRoots") or [])),
+        )
+    )
     SEALED = True
     report["bootMs"] = int((time.monotonic() - began) * 1000)
     report["nativeMs"] = int((native_done - began) * 1000)
@@ -624,6 +710,12 @@ def run(request_json):
     """跑一段脚本。[request]：{ code?, path?, args?, cwd?, stdin? }。超时和内存由 Kotlin 那边的看门狗管。"""
     began = time.monotonic()
     request = json.loads(request_json)
+    # 每次跑之前重新扫一遍项目级包的目录：刚用 zc_dep_install py-data 装好的包，下一次 python_run 就能 import，
+    # 不用重启引擎（也不用重启 :python 进程）。扫描函数和失效函数都是 boot 时存下的引用，用户改 os 影响不到。
+    if _SCAN_SITES is not None:
+        _insert_sites(sys.path, _SCAN_SITES(), _SITE_DIR)
+        if _INVALIDATE_CACHES is not None:
+            _INVALIDATE_CACHES()
     result = {"stdout": "", "stderr": "", "exitCode": 0, "durationMs": 0}
     out = _Buffer(OUTPUT_KEEP)
     err = _Buffer(OUTPUT_KEEP)

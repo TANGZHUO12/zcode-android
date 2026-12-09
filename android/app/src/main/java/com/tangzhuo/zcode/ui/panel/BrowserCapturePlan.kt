@@ -157,7 +157,7 @@ internal object BrowserCapturePlan {
         )
     }
 
-    /** 给人看的路径：公共存储里的文件写成 Download/…，别照搬一长串 /storage/emulated/0。 */
+    /** 给人看的路径：公共存储里的文件写成 Download/…，别照搬一长串 /storage/emulated/0；会话产物在 App 私有目录里，原样显示。 */
     fun displayPath(path: String): String = path.removePrefix("/storage/emulated/0/")
 
     // ── 给模型的截图（browser_screenshot，竖屏版加的）─────────────────────────

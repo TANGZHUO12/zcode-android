@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.DoodleIconButton
@@ -128,13 +129,20 @@ internal fun browserLocalAccess(context: Context): Pair<List<String>, Boolean> {
 fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val session = model.browser
-    // 面板第一次打开：给用户备一个标签（用户自己的；模型的标签归模型）。
+    // 面板第一次打开：给用户备一个标签（用户自己的；模型的标签归模型）。两个槽都被模型占着时，
+    // 这里什么都不新建，下面先显示最近用过的那个（见 BrowserSession.userTab）。
     remember { session.userTab() }
     val tabs = session.tabs
     val activeId = session.activeTabId
     // 还没有显示的标签（刚打开面板、刚才那个被关掉了）：显示用户的标签，没有就显示最近用过的那个。
     LaunchedEffect(tabs.size, activeId) {
-        if (tabs.none { it.id == activeId }) session.activate(tabs.firstOrNull { it.owner == BrowserTab.Owner.User } ?: tabs.first())
+        if (tabs.none { it.id == activeId }) {
+            val tab = tabs.firstOrNull { it.owner == BrowserTab.Owner.User }
+                ?: session.recentTab
+                ?: tabs.firstOrNull()
+                ?: return@LaunchedEffect
+            session.activate(tab)
+        }
     }
     // 不管从哪个线程调都回到主线程再弹：安卓只许在主线程上弹提示（FileActions 那边在后台线程上弹过，一点就崩）。
     fun toast(text: String) = androidx.core.content.ContextCompat.getMainExecutor(context).execute { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
@@ -143,8 +151,13 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
     LaunchedEffect(pendingUrl) {
         pendingUrl?.let { url ->
             val tab = session.userTab()
-            session.activate(tab)
-            tab.controller.load(url)
+            if (tab.owner == BrowserTab.Owner.User) {
+                session.activate(tab)
+                tab.controller.load(url)
+            } else {
+                // 两个槽都被模型占着：用户的标签建不出来，也不把模型的页面换掉。提示先关一个（标签栏上就能关）。
+                model.store.notify(Notice.Message(Texts.BROWSER_TAB_LIMIT.replace("{count}", BrowserSession.MAX_TABS.toString())))
+            }
             session.consumePendingUrl()
         }
     }
@@ -162,7 +175,14 @@ fun BrowserPane(model: AppModel, modifier: Modifier = Modifier) {
                 }
                 ZIconButton(
                     ZIcons.Plus,
-                    onClick = { try { session.activate(session.newUserTab()) } catch (full: BrowserFailure) { toast(Texts.BROWSER_TAB_LIMIT.replace("{count}", BrowserSession.MAX_TABS.toString())) } },
+                    onClick = {
+                        try {
+                            session.activate(session.newUserTab())
+                        } catch (_: BrowserFailure) {
+                            // 满的时候按钮是灰的，这里兜住状态没跟上的一拍：开标签失败不能崩。
+                            model.store.notify(Notice.Message(Texts.BROWSER_TAB_LIMIT.replace("{count}", BrowserSession.MAX_TABS.toString())))
+                        }
+                    },
                     enabled = tabs.size < BrowserSession.MAX_TABS,
                     size = 28.dp,
                     iconSize = 16.dp,
@@ -304,6 +324,7 @@ private fun RecordingClock(since: Long) {
  * 持有 WebView，在主线程上执行打开、读、点、输、滚、转 PDF、截图（命令的分发在 [BrowserSession]），
  * 以及用户按「截图」「录屏」时做的事（见 [BrowserCapture]）。
  * @param localAccess 浏览器能看的本地文件范围（见 [browserLocalAccess]），每次现问：用户随时会在系统设置里改权限。
+ * @param sessionTarget 当前会话的工作区 + 会话 ID：截图、录屏、转 PDF 写进它的 `.zcode/artifacts/<会话ID>/`（见 [BrowserOutputDir]）。
  * @param onShownChanged WebView 被放进窗口 / 从窗口里拿出来了。
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -311,6 +332,8 @@ class BrowserController(
     /** 建 WebView 用的上下文。名字不叫 context：在下面 WebView 的 apply 块里，context 指的是 WebView 自己的 getContext()。 */
     private val appContext: Context,
     private val localAccess: () -> Pair<List<String>, Boolean>,
+    /** 当前会话的产物写在哪，每次现问（用户随时会切任务）；没有会话时返回 null。 */
+    private val sessionTarget: () -> SessionRef?,
     /** 录屏的循环跑在它上面（由 [BrowserSession] 给，比面板活得久）。 */
     private val scope: CoroutineScope,
     private val onShownChanged: (Boolean) -> Unit,
@@ -343,7 +366,7 @@ class BrowserController(
     /** 截图、录屏、转 PDF（实现在 BrowserCapture），跟着当前的 WebView 走。 */
     private var capture: BrowserCapture = newCapture()
 
-    private fun newCapture(): BrowserCapture = BrowserCapture(webView.context, webView, scope, evaluate = { script -> evaluate(script) })
+    private fun newCapture(): BrowserCapture = BrowserCapture(webView.context, webView, scope, evaluate = { script -> evaluate(script) }, sessionTarget = sessionTarget)
 
     private fun buildWebView(): WebView = WebView(appContext).apply {
         // 只在自己 bounds 里画（理由见 BrowserPane）。「裁剪到自身范围」那个开关不是公开接口，所以跟着布局把裁剪区域设成自己的大小。

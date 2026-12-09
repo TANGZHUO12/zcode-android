@@ -72,7 +72,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 3. **写**：Word / PPT 用 Write 工具写 `.cjs` 脚本；Excel 直接用 `python_run` 写 Python。
 4. **跑**：Word / PPT 用 Bash 执行 `node 脚本.cjs`；Excel 用 `python_run`。看输出和退出码，报错就改脚本重跑，不要手改产物。
 5. **自检**：`mcp__zcode_documents__docx_lint` / `xlsx_lint` / `pptx_lint`，参数 `path`（工作区相对路径或绝对路径）。结果分「必须改」和「建议改」，带数量；**先把「必须改」清零**，再挑「建议改」。
-6. **看版面**：`mcp__zcode_browser__document_screenshot`，参数 `path`（可选 `page`：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏，不给就是第一页）。一次画一页，图直接给你看；篇幅长的挑关键页多点几次。
+6. **看版面**：`mcp__zcode_browser__document_screenshot`，参数 `path`（可选 `page`：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏，不给就是第一页）。一次画一页，图直接给你看，存下来的 PNG 在 `.zcode/artifacts/<本次会话ID>/` 里；篇幅长的挑关键页多点几次。
 7. **回读核对**：`read_document` 再读一遍产物，核对标题层级、章节顺序、表格行数、关键数字、占位符有没有漏。lint 查结构，回读查内容，截图查观感，三样都要。
 8. **交付**：一句话说清文件名、几页/几张表/几张幻灯片、哪些是占位符要用户填、有没有需要用户手动做的（比如更新目录页码）。
 

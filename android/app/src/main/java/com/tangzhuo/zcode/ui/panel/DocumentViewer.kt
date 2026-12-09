@@ -204,11 +204,10 @@ internal object DocumentViewer {
     }
 
     /**
-     * 把一张图存成 PNG（和浏览器截图放同一个目录，用户在文件管理里看得到）。[label] 是文件名的开头
-     * （「文档首屏-名字」「文档第 N 页-名字」「图片-名字」）。返回文件。
+     * 把一张图存成 PNG，放在调用方给的 [dir] 里（[BrowserSession] 给的是本次会话的产物文件夹，见 [BrowserOutputDir]）。
+     * [label] 是文件名的开头（「文档首屏-名字」「文档第 N 页-名字」「图片-名字」）。返回文件。
      */
-    internal fun savePng(context: Context, bitmap: android.graphics.Bitmap, label: String): File {
-        val dir = BrowserOutputDir(context).resolve()
+    internal fun savePng(dir: File, bitmap: android.graphics.Bitmap, label: String): File {
         val file = File(dir, "${BrowserCapturePlan.safeName(label)}-${BrowserCapturePlan.timeStamp()}.png")
         java.io.FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         return file

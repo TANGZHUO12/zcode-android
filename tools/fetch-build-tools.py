@@ -68,6 +68,8 @@ PATCHES = [("libc++_shared.so", "libzcxx.so"), ("libz.so.1", "libz.so"), ("libex
 #    文件护栏完全接不到，而且要靠打一处二进制补丁（原来的 tools/patch-bash.py）才能在这台手机的系统调用过滤下活下来；
 #    动态版两样都不用。模型跑命令和终端共用它。
 #  - tcc（1.5.8）：TinyCC，给 C 工程用的编译器。它的程序名叫 tcc、库叫 libtcc.so，所以程序这里改叫 libtccbin.so。
+#  - 7zip（1.6.1）：7-Zip。包里 7z 要配 libexec/zip/7z.so 才能跑、7za 能认的格式少，只有 7zz 是独立的一个程序、
+#    格式也最全（rar、zstd 这些都能解），所以只带 bin/7zz，另外两个不带。
 PROGRAMS = {
     "bash": ("libbash.so", ["bin/bash"]),
     "tcc": ("libtccbin.so", ["bin/tcc"]),
@@ -77,6 +79,7 @@ PROGRAMS = {
     "zip": ("libzipbin.so", ["bin/zip"]),
     "xz-utils": ("libxzbin.so", ["bin/xz"]),
     "jq": ("libjqbin.so", ["bin/jq"]),
+    "7zip": ("lib7zz.so", ["bin/7zz"]),
 }
 # 这几个库的名字（编译时依赖上面那些库，包名和库名不是一回事）。名字按 Termux 的实际情况写。
 NEW_RENAMES = {

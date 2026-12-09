@@ -33,37 +33,53 @@ data class EntitlementState(
  * 权益快照（上游 `useUsageEntitlement.ts` + `useCodingPlanEntitlements.ts`）：查询身份由服务商目录
  * 和账号设置算出来（见 [usageEntitlementTarget]），身份一变就重新读；面板打开这类访问刷新共享一分钟窗口，
  * 免得反复打开面板把额度接口打爆。
+ *
+ * 付费套餐和体验套餐各查各的：体验套餐的身份不是「当前连接方式」推出来的（见
+ * [startPlanEntitlementTarget]），快照里是它自己的余额白名单和过期标记，不能拿付费套餐那份顶替。
+ * 体验套餐那一行由界面通过 [selectStartPlan] 指定，只有它被看到时才查。
  */
 class ProviderStore(
     private val scope: CoroutineScope,
     /** 服务商配置变了：模型目录要重读。 */
     private val onChanged: () -> Unit,
 ) {
+    /** 一份权益查询：查询身份、快照、刷新任务。付费套餐和体验套餐各一份，互不影响。 */
+    private class EntitlementSlot {
+        val target = MutableStateFlow<EntitlementTarget?>(null)
+        val state = MutableStateFlow(EntitlementState())
+        var job: Job? = null
+    }
+
     private var services: ZCodeServices? = null
     private val jobs = ArrayList<Job>()
-    private var entitlementJob: Job? = null
+    private val paid = EntitlementSlot()
+    private val startPlan = EntitlementSlot()
 
     private val _view = MutableStateFlow<JsonObject?>(null)
 
     /** 服务商设置的完整视图：`{ revision, providerTemplates, providerOrder, providers }`；null 表示还没读到。 */
     val view: StateFlow<JsonObject?> = _view.asStateFlow()
 
-    private val _entitlement = MutableStateFlow(EntitlementState())
+    /** 当前连接的付费套餐的权益快照。没连接套餐时一直是初始状态。 */
+    val entitlement: StateFlow<EntitlementState> = paid.state.asStateFlow()
 
-    /** 当前连接的套餐的权益快照。没连接套餐时一直是初始状态。 */
-    val entitlement: StateFlow<EntitlementState> = _entitlement.asStateFlow()
+    /** 当前连接的付费套餐对应的查询身份；没连接套餐是 null。 */
+    val target: StateFlow<EntitlementTarget?> = paid.target.asStateFlow()
 
-    private val _target = MutableStateFlow<EntitlementTarget?>(null)
+    /** 体验套餐的权益快照：详情页当前看的那一行（[selectStartPlan] 指定的）。 */
+    val startPlanEntitlement: StateFlow<EntitlementState> = startPlan.state.asStateFlow()
 
-    /** 当前连接的套餐对应的查询身份；没连接套餐是 null。 */
-    val target: StateFlow<EntitlementTarget?> = _target.asStateFlow()
+    /** 体验套餐那一行的查询身份；没在看体验套餐、或这一家不可查时是 null。 */
+    val startPlanTarget: StateFlow<EntitlementTarget?> = startPlan.target.asStateFlow()
+
+    private val _startPlanProvider = MutableStateFlow<String?>(null)
 
     private val _families = MutableStateFlow<List<String>>(emptyList())
 
     /** 当前账号能用的服务商区域（zai / bigmodel）。模型设置页决定「体验套餐」列不列出来时要用。 */
     val families: StateFlow<List<String>> = _families.asStateFlow()
 
-    /** 连上服务端：读视图、监听变化。[settings] 是账号相关的设置（区域、连接方式），它决定权益问哪一家。 */
+    /** 连上服务端：读视图、监听变化。[settings] 是账号相关的设置（区域、连接方式），它决定付费套餐问哪一家。 */
     fun bind(services: ZCodeServices, settings: StateFlow<JsonObject?>) {
         unbind()
         this.services = services
@@ -81,27 +97,30 @@ class ProviderStore(
             combine(view, settings) { current, account -> usageEntitlementTarget(current, account) }
                 // JsonObject 按内容比较；身份（含服务商目录里那家账号服务商的访问状态）变了才往下走。
                 .distinctUntilChanged()
-                .collect { target ->
-                    _target.value = target
-                    if (target == null) {
-                        entitlementJob?.cancel()
-                        _entitlement.value = EntitlementState()
-                    } else {
-                        refreshEntitlement(force = true)
-                    }
-                }
+                .collect { applyTarget(paid, it) }
+        }
+        // 体验套餐的身份只看这一家的配置和账号状态，跟账号设置里的「连接方式」无关。
+        jobs += scope.launch {
+            combine(view, _startPlanProvider) { current, providerId ->
+                providerId?.let { startPlanEntitlementTarget(current, it) }
+            }.distinctUntilChanged().collect { applyTarget(startPlan, it) }
         }
     }
 
     fun unbind() {
         jobs.forEach { it.cancel() }
         jobs.clear()
-        entitlementJob?.cancel()
+        resetSlot(paid)
+        resetSlot(startPlan)
+        _startPlanProvider.value = null
         services = null
         _view.value = null
-        _target.value = null
         _families.value = emptyList()
-        _entitlement.value = EntitlementState()
+    }
+
+    /** 让体验套餐那一行改查 [providerId] 的权益（详情页进入时指定）；null 表示不再查。 */
+    fun selectStartPlan(providerId: String?) {
+        _startPlanProvider.value = providerId
     }
 
     private fun publish(view: JsonObject) {
@@ -122,28 +141,49 @@ class ProviderStore(
     }
 
     /**
-     * 读一次当前套餐的权益。[force] 为 false 时，已经有一次读取在进行、或者一分钟内读成功过，就直接沿用。
+     * 读一次当前付费套餐的权益。[force] 为 false 时，已经有一次读取在进行、或者一分钟内读成功过，就直接沿用。
      */
-    fun refreshEntitlement(force: Boolean = false) {
+    fun refreshEntitlement(force: Boolean = false) = refreshSlot(paid, force)
+
+    /**
+     * 读一次体验套餐的权益（刷新按钮、重试之后用）。规矩同 [refreshEntitlement]：
+     * 没有在看体验套餐（身份是 null）时什么都不做，状态保持空的。
+     */
+    fun refreshStartPlanEntitlement(force: Boolean = false) = refreshSlot(startPlan, force)
+
+    private fun applyTarget(slot: EntitlementSlot, target: EntitlementTarget?) {
+        slot.target.value = target
+        if (target == null) resetSlot(slot) else refreshSlot(slot, force = true)
+    }
+
+    private fun resetSlot(slot: EntitlementSlot) {
+        slot.job?.cancel()
+        slot.job = null
+        slot.target.value = null
+        slot.state.value = EntitlementState()
+    }
+
+    private fun refreshSlot(slot: EntitlementSlot, force: Boolean) {
         val s = services
-        val target = _target.value
+        val target = slot.target.value
         if (s == null || target == null) {
-            _entitlement.value = EntitlementState()
+            resetSlot(slot)
             return
         }
-        if (!force && entitlementJob?.isActive == true) return
-        if (!force && !_entitlement.value.failed && System.currentTimeMillis() - _entitlement.value.fetchedAt < ACCESS_REFRESH_MS) return
-        entitlementJob?.cancel()
-        entitlementJob = scope.launch {
-            _entitlement.update { it.copy(loading = true) }
+        if (!force && slot.job?.isActive == true) return
+        if (!force && !slot.state.value.failed && System.currentTimeMillis() - slot.state.value.fetchedAt < ACCESS_REFRESH_MS) return
+        slot.job?.cancel()
+        // 先标成查询中：详情页刚换到体验套餐时，不会先闪一下上一份（或者空的）快照得出的状态。
+        slot.state.update { it.copy(loading = true) }
+        slot.job = scope.launch {
             try {
                 val snapshot = s.entitlementSnapshot(target.providerId, target.accountAccess)
-                _entitlement.value = EntitlementState(snapshot = snapshot, fetchedAt = System.currentTimeMillis())
+                slot.state.value = EntitlementState(snapshot = snapshot, fetchedAt = System.currentTimeMillis())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 Log.w(TAG, "entitlement refresh failed", error)
-                _entitlement.update { it.copy(loading = false, failed = true) }
+                slot.state.update { it.copy(loading = false, failed = true) }
             }
         }
     }

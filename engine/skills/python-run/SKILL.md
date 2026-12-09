@@ -24,7 +24,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 
 - **asyncio 不可用**（Chaquopy 没带 `_contextvars`）。
 - **没有 lxml**：所以 `python-docx`、`python-pptx` 这类依赖 lxml 的包用不了（它们读写文件时连护栏都看不见，是有意不加的）。写 Word / PPT 用 documents 技能里的 `docx` / `pptxgenjs`，不用走 Python。
-- **没有 `pip`**：手机上装不了包，随 App 带的就上面这些。`matplotlib`、`scipy` 也没有。
+- **没有 `pip`**：手机上不跑 pip、也不做依赖解析。能加的包只有 App 清单里钉死的那一组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度）；`scipy` 这类不在清单里的仍然没有。
 - **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP。要小体积就用 JPEG 调质量，或者 PNG。
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
 - **不能用 ctypes、gc、multiprocessing、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
@@ -72,6 +72,43 @@ print(isort.code(src))
 # 调试：让输出别被截断
 print(len(long_text))  # 只打印长度，不要 print 整个大对象
 ```
+
+### 画图（matplotlib）
+
+第一次用先装这个项目的包（一个项目装一次，之后直接 import）：
+
+    zc_dep_ensure py-data         # 没装才下载（约 9 MB，有进度）；装完不用重启引擎
+
+```python
+import matplotlib
+matplotlib.use("Agg")            # 只能 Agg：手机上没有交互窗口，不要用 plt.show()
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots(figsize=(8, 5), dpi=120)   # 内存只有 512 MB，别开太大的图
+ax.plot([1, 2, 3], [2, 4, 3])
+ax.set_title("示例")
+fig.savefig(".zcode/artifacts/<会话ID>/chart.png", bbox_inches="tight")
+plt.close(fig)                   # 每张图用完就关，连续画多张时尤其要
+```
+
+- **产物放工作区**：`.zcode/artifacts/<会话ID>/`（会话 ID 从上下文里拿；没有就放工作区下的普通文件），不要写下载目录。
+- **后端只能用 Agg，只能 `savefig`**：交互窗口、`plt.show()` 都没有；PDF / SVG 也能存，但最常用的是 PNG。
+- **中文**：默认字体里没有汉字，直接画会是一串方框。要先从 `/system/fonts` 里找字体文件登记（机型不同、文件名不同，
+  先 `os.listdir("/system/fonts")` 找 `NotoSansCJK*` / `NotoSerifCJK*` / `DroidSansFallback*`），再按字体名设：
+
+```python
+import os
+from matplotlib import font_manager
+names = [n for n in os.listdir("/system/fonts") if "CJK" in n or "DroidSansFallback" in n]
+if names:
+    font_file = os.path.join("/system/fonts", names[0])
+    font_manager.fontManager.addfont(font_file)
+    plt.rcParams["font.sans-serif"] = [font_manager.FontProperties(fname=font_file).get_name()]
+    plt.rcParams["axes.unicode_minus"] = False
+```
+
+- **内存**：导入 pyplot 加一张普通图约几十 MB；20×15 英寸、100 dpi 的大图峰值能到 160 MB 以上，接近 512 MB 的上限。
+  大图先缩小尺寸 / dpi，画完 `plt.close(fig)`。
 
 ## 出错了怎么办
 

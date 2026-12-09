@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.ui.panel
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,5 +39,18 @@ class BrowserSessionTest {
     fun `tab cap stays small`() {
         // 手机上一块屏：两三个 WebView 就到内存上限了。桌面版的 32 不照搬。
         assertEquals(2, BrowserSession.MAX_TABS)
+    }
+
+    @Test
+    fun `when both slots are the model's the user tab falls back to the most recently used`() {
+        val usedAt = mapOf("first" to 10L, "second" to 30L)
+        val modelTabs = usedAt.keys.toList()
+        // 还有空位：返回 null，调用方新建一个用户的标签。
+        assertNull(BrowserSession.userTabOrRecent(modelTabs, isUser = { false }, canCreate = true) { usedAt.getValue(it) })
+        // 两个槽都被模型占着：不新建、也不关模型的页面，显示最近用过的那个（"second" 活跃得最晚）。
+        assertEquals("second", BrowserSession.userTabOrRecent(modelTabs, isUser = { false }, canCreate = false) { usedAt.getValue(it) })
+        // 有用户的标签就一直用它，和有没有空位无关。
+        val mixed = listOf("user", "second")
+        assertEquals("user", BrowserSession.userTabOrRecent(mixed, isUser = { it == "user" }, canCreate = false) { usedAt[it] ?: 0L })
     }
 }

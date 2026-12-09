@@ -1,20 +1,23 @@
 #!/usr/bin/env node
-// 验证「项目级依赖」（1.6.0）：JDK / Kotlin / Gradle 按项目下载、校验、安装，和模型命令里的 java / javac / kotlinc / gradle。
+// 验证「项目级依赖」（1.6.0 / 1.6.1）：JDK / Kotlin / Gradle / py-data（matplotlib 那一组 wheel）按项目下载、校验、安装。
 //
 //   node tools/test-project-deps.mjs
 //
 // 全部在开发机上跑：本机起一个假的下载服务器，现场造几个 zip 包，不需要手机、不需要外网。
 // 钉住的是：
 //   1. 清单：每个包的版本、大小、sha256 都填了（`__TBD__` 的占位不许上线）；**只用公开外源**
-//      （JDK 是 Termux 官方仓库的 .deb，Kotlin 是 JetBrains 官方，Gradle 是官方 + 腾讯镜像）；
-//      清单里不许再出现 tuyaos-update（咱们自己的服务器）。
+//      （JDK 是 Termux 官方仓库的 .deb，Kotlin 是 JetBrains 官方，Gradle 是官方 + 腾讯镜像，
+//      py-data 是 Chaquopy 官方 + 阿里云 / PyPI）；清单里不许再出现 tuyaos-update（咱们自己的服务器）。
 //   2. zip 解压：store / deflate、目录条目、中文文件名、相对符号链接、strip 顶层目录；CRC 不对、「..」、绝对路径、
 //      指向别处的符号链接、不支持的压缩方式都拒绝（这些包是从网上下的，不能信任）。
 //   3. JDK 的 Termux .deb 转换：ar/xz/tar 解包、白名单、RUNPATH 原地改写、cacerts 换真实文件、
 //      libandroid-spawn 换 16KB 对齐版；有本机缓存时跑完整转换（不联网），没有就明确打印「跳过」。
 //   4. 安装：下载 → 校验 → 解到旁边再整体改名；第二次直接给目录、不再下载；校验值不对不装、不留半成品；
 //      来源按顺序回退，全不行时说清每个来源为什么、下一步能做什么；慢源/卡住的源自动换下一个；
+//      只剩一个慢源但它支持 Range 时改成 16 段并发（某一段一直失败就整组不装并说清第几段）；
 //      `--url` 可以指定任意镜像（校验值仍要一致）；本地文件一样要过校验；不同的项目各装各的。
+//   4b. py-data：多个 wheel 解到同一个 site-packages，同名文件冲突报错，.so 只读，.data/scripts 不落地；
+//      `--source` 可以是目录或单个同名 wheel。
 //   5. 命令行和 shell 函数：java 先确保 JDK 装了再交给启动器；kotlinc / gradle 走 java -cp，不用守护进程。
 //   6. 打包和接线：引擎包里有这两个文件，main.mjs 会调到。
 import assert from "node:assert/strict";
@@ -23,7 +26,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 import { DEPS, depDir, depsRoot, ensureDep, entryPath, extractZip, isInstalled, listInstalled, readZipEntries, repoBaseFromUrl } from "../engine/project-deps.mjs";
 import { checkTarEntries, convertTermuxDeb, elfMachine, patchRunpath, readLoadAligns, readRunpath } from "../engine/deps/termux-deb.mjs";
@@ -165,6 +168,31 @@ const server = createServer((request, response) => {
     response.writeHead(404).end("not found");
     return;
   }
+  // HEAD：只回头。分段下载先用它问大小、支不支持 Range（不支持时再发 Range: 0-0）。
+  if (request.method === "HEAD") {
+    const headers = { "content-length": String(entry.body.length) };
+    if (entry.ranges) headers["accept-ranges"] = "bytes";
+    response.writeHead(entry.status ?? 200, headers).end();
+    return;
+  }
+  const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range || "");
+  // 支持 Range 的条目按段回 206（分段并发下载用）；[failRange] 让某一段一直失败。
+  if (entry.ranges && range) {
+    const start = Number(range[1]);
+    const end = Math.min(Number(range[2]), entry.body.length - 1);
+    if (entry.failRange && entry.failRange(start)) {
+      response.writeHead(500).end("range failed");
+      return;
+    }
+    const body = entry.body.subarray(start, end + 1);
+    response.writeHead(206, {
+      "content-length": String(body.length),
+      "content-range": `bytes ${start}-${end}/${entry.body.length}`,
+      "accept-ranges": "bytes",
+    });
+    response.end(body);
+    return;
+  }
   if (entry.delayMs) {
     setTimeout(() => {
       response.writeHead(200, { "content-length": String(entry.body.length) });
@@ -188,18 +216,32 @@ const realDeps = DEPS.slice();
 
 try {
   // ── 1. 清单 ───────────────────────────────────────────────────────────────
-  await test("清单：校验值齐全，只用公开外源（JDK=Termux .deb，Kotlin=JetBrains，Gradle=官方+腾讯），没有 tuyaos-update", () => {
+  await test("清单：校验值齐全，只用公开外源（JDK=Termux .deb，Kotlin=JetBrains，Gradle=官方+腾讯，py-data=Chaquopy+PyPI），没有 tuyaos-update", () => {
     for (const dep of DEPS) {
       assert.match(dep.version, /^\d/, `${dep.id}：version`);
-      assert.match(dep.sha256, /^[0-9a-f]{64}$/, `${dep.id}：sha256 还没填（现在是「${dep.sha256}」）。填法：对官方包算 shasum -a 256`);
-      assert.ok(dep.bytes > 0, `${dep.id}：bytes 还没填`);
+      if (dep.kind === "python-wheels") {
+        // 它的身份是每个 wheel 的 sha256，没有顶层 sha256 / bytes（ensureDep 按 kind 分开判）。
+        assert.ok(Array.isArray(dep.wheels) && dep.wheels.length > 0, `${dep.id}：wheels 不能空`);
+        for (const wheel of dep.wheels) {
+          assert.match(wheel.sha256, /^[0-9a-f]{64}$/, `${wheel.file}：sha256 还没填`);
+          assert.ok(wheel.bytes > 0, `${wheel.file}：bytes 还没填`);
+          assert.ok(wheel.sources.length >= 1, `${wheel.file}：至少一个来源`);
+          for (const source of wheel.sources) {
+            assert.match(source.url, /^https:\/\//, `${wheel.file}：来源必须是 https（${source.url}）`);
+            assert.doesNotMatch(source.url, /tuyaos-update/, `${wheel.file}：不许再用咱们自己的更新服务器（${source.url}）`);
+          }
+        }
+      } else {
+        assert.match(dep.sha256, /^[0-9a-f]{64}$/, `${dep.id}：sha256 还没填（现在是「${dep.sha256}」）。填法：对官方包算 shasum -a 256`);
+        assert.ok(dep.bytes > 0, `${dep.id}：bytes 还没填`);
+      }
       assert.ok(dep.sources.length >= 1, `${dep.id}：至少一个来源`);
       for (const source of dep.sources) {
         assert.match(source.url, /^https:\/\//, `${dep.id}：来源必须是 https（${source.url}）`);
         assert.doesNotMatch(source.url, /tuyaos-update/, `${dep.id}：不许再用咱们自己的更新服务器（${source.url}）`);
       }
     }
-    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle"]);
+    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data"]);
 
     const jdk = DEPS.find((dep) => dep.id === "jdk");
     assert.equal(jdk.kind, "termux-deb", "JDK 是从 Termux 的 .deb 转换出来的");
@@ -239,6 +281,37 @@ try {
     assert.doesNotMatch(JSON.stringify(DEPS), /tuyaos-update/, "清单里任何地方都不许出现 tuyaos-update");
     // --url 给主包的完整地址时，靠 /pool/main/ 推出同一个仓库的根，依赖包还从同一个镜像下。
     assert.equal(repoBaseFromUrl("https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/pool/main/o/openjdk-17/openjdk-17_17.0.21.1_aarch64.deb"), "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/");
+
+    // py-data：7 个文件，哈希和大小是下载后算出来的，逐个钉住（改清单就要一起改这里）。
+    const pyData = DEPS.find((dep) => dep.id === "py-data");
+    assert.equal(pyData.kind, "python-wheels", "py-data 是一组 wheel");
+    assert.equal(pyData.sitePackages, "site-packages");
+    assert.equal(pyData.wheels.length, 7);
+    const pinned = new Map([
+      ["matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl", ["d08fc52cd612b93bf44af5d5b52be4e4e1dd92ed6cfa1a4d80eeb36b04550cd9", 7187487]],
+      ["contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl", ["312327c963b91664151e7112f1363f88eb0aca360e4a7726c55e0c0d765f06cc", 219366]],
+      ["kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl", ["e43cbc346404ca19718c8968b25e8bb0c70bb764aaf6ae04dc88507005a45d8b", 70355]],
+      ["chaquopy_libpng-1.6.34-1-py3-none-android_21_arm64_v8a.whl", ["e85448712d56821f5f4aa6909d1a79d2323e6c2038032fe4581dad3739afb551", 175790]],
+      ["fonttools-4.69.1-py3-none-any.whl", ["20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835", 1301769]],
+      ["cycler-0.12.1-py3-none-any.whl", ["85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30", 8321]],
+      ["pyparsing-3.3.3-py3-none-any.whl", ["ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4", 126420]],
+    ]);
+    for (const wheel of pyData.wheels) {
+      const expected = pinned.get(wheel.file);
+      assert.ok(expected, `清单里多了一个没核过的文件：${wheel.file}`);
+      assert.equal(wheel.sha256, expected[0], `${wheel.file} 的 sha256 不对`);
+      assert.equal(wheel.bytes, expected[1], `${wheel.file} 的大小不对`);
+    }
+    // App 里已经有的（numpy / pandas / Pillow / dateutil / packaging / freetype）不要重复装。
+    for (const forbidden of ["numpy-", "pandas-", "pillow-", "python_dateutil-", "packaging-", "chaquopy_freetype-"]) {
+      assert.ok(!pyData.wheels.some((wheel) => wheel.file.toLowerCase().startsWith(forbidden)), `py-data 里不该有 ${forbidden}（App 里已经有）`);
+    }
+    // 纯 Python 的三个要能从 PyPI（或镜像）下：阿里云优先、PyPI 官方兜底。
+    for (const name of ["fonttools", "cycler", "pyparsing"]) {
+      const wheel = pyData.wheels.find((item) => item.name === name);
+      assert.ok(wheel.sources.some((source) => /mirrors\.aliyun\.com/.test(source.url)), `${name}：阿里云镜像`);
+      assert.ok(wheel.sources.some((source) => /files\.pythonhosted\.org/.test(source.url)), `${name}：PyPI 官方兜底`);
+    }
   });
 
   // ── 2. zip 解压（纯函数）──────────────────────────────────────────────────
@@ -400,6 +473,8 @@ try {
     assert.equal(marker.files, 4);
     assert.equal(isInstalled("alpha", options), true);
     assert.equal(listInstalled(options).length, 1);
+    // 这个缓存属于哪个项目：zc_dep_install 不经过 zc_project_cache，ensureDep 自己补写（不然项目管理里认不出）。
+    assert.equal(readFileSync(join(dirname(depsRoot(options)), "project"), "utf8").trim(), "/projects/甲");
     assert.ok(!existsSync(join(depsRoot(options), ".tmp", "alpha-" + process.pid)), "工作目录里的东西用完要清");
     hits.length = 0;
     const second = await ensureDep({ id: "alpha", ...options });
@@ -491,6 +566,119 @@ try {
       assert.match(error.message, /\/stall\.zip/);
       return true;
     });
+  });
+
+  await test("只剩一个慢源但支持 Range：分段并发下完同一个地址，整包校验通过", async () => {
+    served.set("/range-slow.zip", { body: goodZip, ranges: true, stall: true });
+    useDeps([pkg("ranged", { sources: [{ url: `${base}/range-slow.zip`, note: "慢但支持 Range 的唯一来源" }] })]);
+    const options = fakeHome("/projects/分段");
+    // 普通连接只要 100 字节就停住（200ms 判卡住），分段请求是正常的。
+    const env = { ...options.env, ZCODE_DEP_STALL_MS: "200", ZCODE_DEP_MIN_BYTES_PER_SEC: "100000000", ZCODE_DEP_SEGMENTS: "4" };
+    const logs = [];
+    hits.length = 0;
+    const start = Date.now();
+    const result = await ensureDep({ id: "ranged", ...options, env, log: (line) => logs.push(line) });
+    assert.equal(result.installed, true, logs.join("\n"));
+    assert.equal(result.from, `${base}/range-slow.zip`);
+    assert.ok(Date.now() - start < 10_000, `不该真等 15 秒（用了 ${Date.now() - start}ms）`);
+    assert.ok(logs.some((line) => /分段并发|段并发下载/.test(line)), `日志里要说明改成了分段：\n${logs.join("\n")}`);
+    assert.equal(hits.filter((url) => url === "/range-slow.zip").length, 6, `1 次普通请求失败 + 1 次 HEAD + 4 段 Range：${hits.join(", ")}`);
+    assert.equal(readFileSync(join(result.dir, "release"), "utf8"), "JAVA_VERSION=\"17.0.21.1\"\n", "拼起来的文件要能正常解压");
+    assert.equal(readMarker(result.dir).sha256, sha(goodZip), "登记的是整包的校验值（分段下完照常校验整个文件）");
+  });
+
+  await test("分段里有一段一直失败：整组不装，报错说清是第几段", async () => {
+    const chunk = Math.ceil(goodZip.length / 4);
+    served.set("/range-broken.zip", { body: goodZip, ranges: true, stall: true, failRange: (start) => start >= chunk && start < chunk * 2 });
+    useDeps([pkg("rangebroken", { sources: [{ url: `${base}/range-broken.zip`, note: "第二段一直坏" }] })]);
+    const options = fakeHome("/projects/分段坏");
+    const env = { ...options.env, ZCODE_DEP_STALL_MS: "200", ZCODE_DEP_MIN_BYTES_PER_SEC: "100000000", ZCODE_DEP_SEGMENTS: "4", ZCODE_DEP_RANGE_RETRIES: "1" };
+    await assert.rejects(() => ensureDep({ id: "rangebroken", ...options, env }), (error) => {
+      assert.match(error.message, /没装成/);
+      assert.match(error.message, /第 2\/4 段/, "要说清是第几段失败");
+      assert.match(error.message, /range-broken\.zip/);
+      assert.match(error.message, /HTTP 500/);
+      return true;
+    });
+    assert.equal(isInstalled("rangebroken", options), false);
+    assert.ok(!existsSync(depDir("rangebroken", options)), "一段没下全就不该留下半成品");
+  });
+
+  // ── 3.6 py-data 的 wheel 组（解包规则）──────────────────────────────────────
+  const wheelA = makeZip([
+    { name: "pkg/", dir: true },
+    { name: "pkg/__init__.py", data: "VALUE = 1\n" },
+    { name: "pkg/common.py", data: "SHARED = 'a'\n" },
+    { name: "pkg/_fast.so", data: Buffer.from("not really an elf") },
+    { name: "alpha-1.0.data/scripts/alpha-tool", data: "#!/bin/sh\necho hi\n" },
+  ]);
+  const wheelB = makeZip([{ name: "pkg/other.py", data: "OTHER = 2\n" }]);
+  const wheelC = makeZip([{ name: "pkg/common.py", data: "SHARED = 'c'\n" }]);
+  const wheelFile = (name, body) => ({ name: name.split("-")[0], file: name, sha256: sha(body), bytes: body.length, sources: [{ url: `${base}/never-used.whl`, note: "测试来源" }] });
+  const wheelDep = (wheels) => ({
+    id: "wheels",
+    label: "测试 wheel 组",
+    version: "1.0",
+    kind: "python-wheels",
+    sitePackages: "site-packages",
+    wheels,
+    bytesHint: "很小",
+    sources: wheels.map((wheel) => wheel.sources[0]),
+  });
+
+  await test("wheel 组：解到 site-packages、.so 只读、.data/scripts 不落地；--source 目录不联网", async () => {
+    const a = wheelFile("alpha-1.0-py3-none-any.whl", wheelA);
+    const b = wheelFile("beta-1.0-py3-none-any.whl", wheelB);
+    useDeps([wheelDep([a, b])]);
+    const dir = join(scratch, "wheels-a");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, a.file), wheelA);
+    writeFileSync(join(dir, b.file), wheelB);
+    const options = fakeHome("/projects/wheel-目录");
+    hits.length = 0;
+    const result = await ensureDep({ id: "wheels", source: dir, ...options });
+    assert.equal(result.installed, true);
+    assert.equal(hits.length, 0, "两个 wheel 都在目录里，不该联网");
+    const site = join(result.dir, "site-packages");
+    assert.equal(readFileSync(join(site, "pkg", "common.py"), "utf8"), "SHARED = 'a'\n");
+    assert.equal(readFileSync(join(site, "pkg", "other.py"), "utf8"), "OTHER = 2\n");
+    assert.equal(statSync(join(site, "pkg", "_fast.so")).mode & 0o777, 0o444, "解出来的 .so 必须只读（安卓 14 起可写的 dlopen 不了）");
+    assert.ok(!existsSync(join(site, "alpha-1.0.data")), ".data/scripts 里的东西不落地");
+    const marker = readMarker(result.dir);
+    assert.equal(marker.wheels.length, 2);
+    assert.ok(marker.wheels.every((item) => item.file.endsWith(".whl") && /^[0-9a-f]{64}$/.test(item.sha256) && item.from), "登记里每个 wheel 要有 file / sha256 / from");
+    assert.equal(isInstalled("wheels", options), true);
+  });
+
+  await test("wheel 组：单文件只覆盖同名那一个，其余按清单下载；两个 wheel 写同一个文件时报错", async () => {
+    const a = wheelFile("alpha-1.0-py3-none-any.whl", wheelA);
+    const b = wheelFile("beta-1.0-py3-none-any.whl", wheelB);
+    served.set(`/wheels/${b.file}`, { body: wheelB });
+    useDeps([wheelDep([a, { ...b, sources: [{ url: `${base}/wheels/${b.file}`, note: "测试来源" }] }])]);
+    const local = join(scratch, "wheels-one");
+    mkdirSync(local, { recursive: true });
+    writeFileSync(join(local, a.file), wheelA);
+    const options = fakeHome("/projects/wheel-单个");
+    hits.length = 0;
+    const result = await ensureDep({ id: "wheels", source: join(local, a.file), ...options });
+    assert.equal(result.installed, true);
+    assert.deepEqual(hits, [`/wheels/${b.file}`], "本地只给了 alpha，beta 仍按清单下载");
+    assert.equal(readFileSync(join(result.dir, "site-packages", "pkg", "other.py"), "utf8"), "OTHER = 2\n");
+    // 两个 wheel 都写 pkg/common.py：不能猜哪个赢，整组不装。
+    const c = wheelFile("gamma-1.0-py3-none-any.whl", wheelC);
+    useDeps([wheelDep([a, c])]);
+    const clash = join(scratch, "wheels-clash");
+    mkdirSync(clash, { recursive: true });
+    writeFileSync(join(clash, a.file), wheelA);
+    writeFileSync(join(clash, c.file), wheelC);
+    const other = fakeHome("/projects/wheel-冲突");
+    await assert.rejects(() => ensureDep({ id: "wheels", source: clash, ...other }), (error) => {
+      assert.match(error.message, /两个 wheel 都要写同一个文件/);
+      assert.match(error.message, /pkg\/common\.py/);
+      return true;
+    });
+    assert.equal(isInstalled("wheels", other), false);
+    assert.ok(!existsSync(depDir("wheels", other)), "冲突时不留下半成品");
   });
 
   await test("本地文件：一样要过校验值——对得上的装，对不上的拒绝", async () => {
@@ -725,6 +913,23 @@ try {
     const usage = await runCli([], env);
     assert.equal(usage.status, 2);
     assert.equal((await runCli(["home", "nope"], env)).status, 1);
+  });
+
+  await test("命令行：sources py-data 列出 7 个 wheel、大小、sha256 和每个的来源", async () => {
+    const pyData = realDeps.find((dep) => dep.id === "py-data");
+    useDeps([pyData]);
+    const env = { HOME: join(scratch, "no-such-home"), ZCODE_PROJECT_DIR: "/projects/py-data-sources" };
+    hits.length = 0;
+    const sources = await runCli(["sources", "py-data"], env);
+    assert.equal(sources.status, 0, sources.stderr);
+    for (const wheel of pyData.wheels) {
+      assert.ok(sources.stdout.includes(wheel.file), `sources 里要列出 ${wheel.file}`);
+      assert.ok(sources.stdout.includes(wheel.sha256), `${wheel.file} 的 sha256`);
+      assert.ok(sources.stdout.includes(String(wheel.bytes)), `${wheel.file} 的大小`);
+      for (const source of wheel.sources) assert.ok(sources.stdout.includes(source.url), `${wheel.file} 的来源 ${source.url}`);
+    }
+    assert.match(sources.stdout, /--source <目录>/, "要告诉模型 --source 可以给目录");
+    assert.equal(hits.length, 0, "sources 不下载");
   });
 
   await test("命令行：ensure 没装就装、装了直接给目录（同一行输出，方便 shell 取）", async () => {

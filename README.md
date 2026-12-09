@@ -19,7 +19,7 @@
 - 模型自选：自己的 API Key（OpenAI 兼容 / Anthropic 等），或登录官方账号。
 
 **在手机上直接干活**
-- 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`。
+- 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，压缩解压 7z / zip 等，rar / zstd 也能解）。
 - Python：内置 CPython 3.12（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow。
 - Go：自带整套工具链（`go`、`gofmt`、交叉编译、`go vet`）。手机上不能直接运行编出来的程序，所以 `go-run` / `go-test` 把程序编成 wasm、交给 Node 的 WASI 跑。
 - 前端：内置 pnpm，能装纯 JS 的 npm 包；`vite build`、`vitest`、`tsc` 都能跑。
@@ -96,6 +96,16 @@ docs/             开发文档（不随仓库分发）
 
 ## 更新记录
 
+**1.6.1** — Python 装包：`py-data`（matplotlib 一组）做成项目级依赖，和 JDK 一个方案——固定清单、外源下载、逐文件校验、
+解到项目缓存的 `deps/py-data/site-packages`，不跑 pip；第一次 `zc_dep_install py-data`（约 9 MB）。存 PDF / EPS 修复（fontTools
+要用的 `timeit` 改在封存前预加载）。压缩解压：7-Zip 的 `7zz` 进安装包（只带这一个程序，约涨 1.2 MB），压缩解压 7z / zip / gzip /
+bzip2 / xz / tar，也能解 rar、zstd、iso、wim 这些；说明改成以 `7zz` 为主。体验套餐：修好权益显示（以前会显示「获取失败」或串成付费套餐）。**这里不能领取**——体验套餐要在官方 ZCode 桌面版 App 里领，
+领了之后在这个 App 里直接能用。顺带修两个同名 Start Plan、修平台标识漏掉的 `android-aarch64`（内置配置刷新一直 400 的原因）。
+中间产物（截图、录屏、转 PDF、文档截图）改存到当前会话自己的文件夹 `<工作区>/.zcode/artifacts/<会话ID>/`，不再写公共下载目录（图片不再进相册）。
+「目标 / 待办 / 后台活动」胶囊展开的面板限高、可滚动；修两个浏览器标签页都被模型占着时打开面板崩溃。进程：照官方那套空闲回收收紧
+（会话常驻池 8/16/10 分钟 → 2/4/5 分钟，智能体进程本身 30 分钟没请求整棵回收，插件进程 10 分钟）。Python 进程也预加载同一套原生护栏
+（这一版先 `observe` 只记录，验一轮再开拦）。
+
 **1.6.0** — 工具链：JDK / Kotlin / Gradle 做成项目级依赖（第一次用时从公开的 Termux 镜像 / 官方源下载，手机里按固定步骤转换、校验；
 默认源慢会自动测速选快的，也可以自己指定镜像）；GCC 16.2.0 进安装包，C 和 C++ 都能编（`-O2`、C17、C++17、`as`/`ld`/`ar`、
 C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做「改一行马上跑」。
@@ -138,6 +148,7 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | ncurses、libiconv、libandroid-support | Termux 的同名包（上面两个的依赖）；终端能力表取自 `ncurses` | X11 / LGPL-2.1 / Apache-2.0 |
 | C 编译器 TinyCC 0.9.28；安卓系统头 | Termux 的 `tcc`、`ndk-sysroot` 包 | LGPL-2.1 / 安卓 SDK 许可 |
 | 命令行工具（patch / make / tree / zip / xz / jq 及其库） | Termux 软件源的预编译包 | GPL-3.0 / GPL-2.0 / Info-ZIP / MIT / BSD-2 |
+| 7-Zip（`7zz`，26.06） | Termux 软件源的 `7zip` 包（只带 `bin/7zz`） | LGPL-2.1-or-later（大部分代码）；BSD-3-Clause（LZFSE / ZSTD 解压部分）；unRAR 许可（RAR 解压；不能用来重做 RAR 压缩） |
 | 原生护栏、启动器、cc 垫片、ar | 本项目自己写的（`tools/native/`，NDK 编译） | MIT |
 | 智能体与服务端 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 内置 Python | [Chaquopy](https://chaquo.com/chaquopy/) + CPython | MIT / PSF |

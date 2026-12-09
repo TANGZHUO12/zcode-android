@@ -5,15 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -125,13 +126,23 @@ fun StatusCapsules(model: AppModel, conversation: ConversationModel, session: Co
             }
         }
         if (open == "goal" && goal != null) {
-            GoalPanel(conversation, goal, session)
+            ScrollablePanel { GoalPanel(conversation, goal, session) }
         } else if (open == "todo") {
-            TodoListPanel(plan)
+            ScrollablePanel { TodoListPanel(plan) }
         } else if (open == "activity") {
-            ActivityPanel(conversation, runningWorks, runningAgents, endedWorks, session)
+            ScrollablePanel { ActivityPanel(conversation, runningWorks, runningAgents, endedWorks, session) }
         }
     }
+}
+
+/**
+ * 展开面板的位置：胶囊行先量，面板拿剩下的高度；内容再多也在面板里滚。
+ * 外层（ConversationPane 的 BoxWithConstraints）给这一列 heightIn 上限，所以 weight 在这里有界；
+ * 面板自己不要 fillMaxSize / fillMaxHeight，否则滚动容器里的高度会变成无限。
+ */
+@Composable
+private fun ColumnScope.ScrollablePanel(content: @Composable () -> Unit) {
+    Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
 }
 
 /** 展开面板的壳：卡片底色、12 的圆角、一圈边框。 */

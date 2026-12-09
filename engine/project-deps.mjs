@@ -21,13 +21,20 @@
 // `--url` 给模型用来「挑快的」：可以指定任意镜像（仓库根，以 / 结尾）或主包的完整地址；
 // 下载后照样按清单里的 sha256 / 大小校验，对不上不装。默认来源连续 15 秒没数据或平均低于
 // 50 KB/s 会自动放弃、换下一个（阈值可用 ZCODE_DEP_STALL_MS / ZCODE_DEP_MIN_BYTES_PER_SEC 调）。
+//
+// py-data（matplotlib 那一组 Python 包，1.6.1）是同一个思路的另一种包：它不是单个压缩包，而是一组钉死的 wheel
+// （现在是 7 个，清单在 engine/deps/python-wheels.json），装的时候逐个下载、逐个校验，再解到 <项目缓存>/deps/py-data/site-packages。
+// 不跑 pip、不做依赖解析。它的「身份证」是每个 wheel 的 sha256，所以顶层 sha256 那一套判定按 kind 分开做。
+// Chaquopy 的 wheel 只有单源、实测单连接 10–14 KB/s：单源慢了会沿同一个地址分段并发下（ZCODE_DEP_RANGED=0 可关，
+// ZCODE_DEP_SEGMENTS 调段数，默认 16）。
 import { createHash } from "node:crypto";
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { inflateRawSync, crc32 } from "node:zlib";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { convertTermuxDeb } from "./deps/termux-deb.mjs";
+import { installWheels, validateWheel } from "./deps/python-wheels.mjs";
 
 const TERMUX_DEBS = "https://packages.termux.dev/apt/termux-main/";
 const TERMUX_TUNA = "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/";
@@ -36,6 +43,13 @@ const TERMUX_BFSU = "https://mirrors.bfsu.edu.cn/termux/apt/termux-main/";
 const TERMUX_NJU = "https://mirrors.nju.edu.cn/termux/apt/termux-main/";
 // 阿里云的 Termux 镜像路径和别的镜像不一样：是 /termux/termux-main/（没有 apt/）。
 const TERMUX_ALIYUN = "https://mirrors.aliyun.com/termux/termux-main/";
+
+/**
+ * py-data 这一组 wheel 的清单：engine/deps/python-wheels.json 是唯一来源（纯 JSON，tools/fetch-python-wheels.py
+ * 也读它）。放在单独的 JSON 里而不是写在这个文件里，是因为下载/核对工具要能确定地读同一份东西。
+ * 每项 { name, file, sha256, bytes, sources }；改版本时改 JSON，这里不用动。
+ */
+const PY_WHEELS = JSON.parse(readFileSync(new URL("./deps/python-wheels.json", import.meta.url), "utf8"));
 
 /**
  * 清单。sha256 / bytes 是这个包的身份证：改了版本就要一起改这两项（不然谁都能往这里塞一个包）。
@@ -131,6 +145,20 @@ export const DEPS = [
       { url: "https://services.gradle.org/distributions/gradle-9.9.3-bin.zip", note: "Gradle 官方" },
     ],
   },
+  {
+    // matplotlib 那一组 Python 包（1.6.1，用户定的：和 JDK 一个方案）。没有顶层 file / sha256：
+    // 它的身份是下面每个 wheel 的 sha256（ensureDep 按 kind 分开判）。
+    id: "py-data",
+    label: "Python 数据分析（matplotlib）",
+    version: "2026.12.10",
+    kind: "python-wheels",
+    // 解出来的目录名：<项目缓存>/deps/py-data/site-packages。zcode_runner 按这个名字找包（见 PythonHost.config）。
+    sitePackages: "site-packages",
+    wheels: PY_WHEELS,
+    bytesHint: `约 ${Math.round(PY_WHEELS.reduce((sum, wheel) => sum + wheel.bytes, 0) / 1048576)} MB`,
+    // 展平出一份来源清单：sources 子命令和通用检查要能像别的包一样看到「从哪下」。
+    sources: PY_WHEELS.flatMap((wheel) => wheel.sources.map((source) => ({ url: source.url, note: `${wheel.name}：${source.note}` }))),
+  },
 ];
 
 const MARKER = ".zcode-dep.json";
@@ -144,6 +172,14 @@ const DEFAULT_STALL_MS = 15_000;
 const DEFAULT_MIN_BYTES_PER_SEC = 50 * 1024;
 /** 测速时每个源最多等多久（只取 128KB）。 */
 const SPEEDTEST_TIMEOUT_MS = 8_000;
+/** 分段并发下载（2026-12-10 加）：单源太慢、没源可换时沿同一个地址分段一起下。 */
+const DEFAULT_SEGMENTS = 16;
+const DEFAULT_RANGE_RETRIES = 5;
+const RANGE_RETRY_DELAY_MS = 500;
+/** 每段自己的「卡住」判定：60 秒没有新数据就重试这一段（分段下载不再套 50 KB/s 的单连接门限）。 */
+const RANGE_STALL_MS = 60_000;
+/** 问大小（HEAD / Range: 0-0）最多等多久。 */
+const PROBE_TIMEOUT_MS = 10_000;
 
 export function depById(id) {
   return DEPS.find((item) => item.id === id) ?? null;
@@ -209,6 +245,12 @@ async function download(url, target, { log, fetchImpl = fetch, step = PROGRESS_S
       controller.abort();
     }
   };
+  // 「太慢/卡住」要能被调用方认出来（单源时它决定要不要改成分段并发），所以单独标一个 slow。
+  const slowError = (reason) => {
+    const error = new Error(reason);
+    error.slow = true;
+    return error;
+  };
   const tickMs = Math.max(50, Math.min(1000, Math.floor(stallMs / 3)));
   const ticker = setInterval(() => {
     const now = Date.now();
@@ -234,7 +276,8 @@ async function download(url, target, { log, fetchImpl = fetch, step = PROGRESS_S
     try {
       response = await fetchImpl(url, { redirect: "follow", signal: controller.signal });
     } catch (error) {
-      throw new Error(stalled || (error && error.message ? error.message : String(error)));
+      if (stalled) throw slowError(stalled);
+      throw new Error(error && error.message ? error.message : String(error));
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const total = Number(response.headers.get("content-length")) || 0;
@@ -258,13 +301,13 @@ async function download(url, target, { log, fetchImpl = fetch, step = PROGRESS_S
         }
       } catch (error) {
         // 中止时底层抛的是 AbortError；这里换成「太慢/卡住」的原因，模型才知道为什么换源。
-        if (stalled) throw new Error(stalled);
+        if (stalled) throw slowError(stalled);
         throw error;
       }
     } finally {
       closeSync(fd);
     }
-    if (stalled) throw new Error(stalled);
+    if (stalled) throw slowError(stalled);
     return { sha256: hash.digest("hex"), bytes };
   } finally {
     clearInterval(ticker);
@@ -276,6 +319,171 @@ async function download(url, target, { log, fetchImpl = fetch, step = PROGRESS_S
 function threshold(env, name, fallback) {
   const value = Number(env && env[name]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * 问服务器这个文件多大、支不支持按段下。先 HEAD；HEAD 不说支持 Range 时再发一个 `Range: bytes=0-0`
+ * （有的服务器只在 GET 上认），从 `Content-Range: bytes 0-0/总长` 里拿总长。不支持就抛错（调用方会把
+ * 原来的「太慢/卡住」原因和这条一起报出来）。
+ */
+async function contentLength(url, { fetchImpl = fetch } = {}) {
+  const headController = new AbortController();
+  const headTimer = setTimeout(() => headController.abort(), PROBE_TIMEOUT_MS);
+  headTimer.unref?.();
+  try {
+    const head = await fetchImpl(url, { method: "HEAD", redirect: "follow", signal: headController.signal });
+    if (head.ok) {
+      const length = Number(head.headers.get("content-length")) || 0;
+      const ranges = /bytes/i.test(head.headers.get("accept-ranges") || "");
+      if (length > 0 && ranges) return length;
+    }
+  } catch {
+    // HEAD 不可用（有的服务器直接 405 / 断连接）：下面用 Range 再问一次。
+  } finally {
+    clearTimeout(headTimer);
+  }
+  const probeController = new AbortController();
+  const probeTimer = setTimeout(() => probeController.abort(), PROBE_TIMEOUT_MS);
+  probeTimer.unref?.();
+  try {
+    const response = await fetchImpl(url, { headers: { Range: "bytes=0-0" }, redirect: "follow", signal: probeController.signal });
+    const match = /\/(\d+)\s*$/.exec(response.headers.get("content-range") || "");
+    await response.body?.cancel?.().catch?.(() => {});
+    if (response.status === 206 && match) return Number(match[1]);
+    throw new Error(`服务器不支持分段下载（Accept-Ranges: bytes 没有，HTTP ${response.status}）`);
+  } catch (error) {
+    throw new Error(`拿不到文件大小，没法分段：${error && error.message ? error.message : error}`);
+  } finally {
+    clearTimeout(probeTimer);
+  }
+}
+
+/**
+ * 下其中一段：`Range: bytes=start-end` 写到 [part]，要求正好 [want] 字节。失败重试 [retries] 次，
+ * 每次卡住 [stallMs] 没新数据就中止这一段（不套单连接的速度门限——本来就是慢源才走到这里）。
+ * [signal] 是整组的中止信号：别的段失败了，这一段的 fetch 也跟着停。
+ */
+async function downloadSegment(url, part, { start, end, want, index, count, fetchImpl = fetch, retries = DEFAULT_RANGE_RETRIES, stallMs = RANGE_STALL_MS, signal = null }) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    let lastDataAt = Date.now();
+    let bytes = 0;
+    let stalled = null;
+    const tickMs = Math.max(50, Math.min(1000, Math.floor(stallMs / 3)));
+    const ticker = setInterval(() => {
+      if (!stalled && Date.now() - lastDataAt >= stallMs) {
+        stalled = `${Math.round(stallMs / 1000)} 秒没有新数据`;
+        controller.abort();
+      }
+    }, tickMs);
+    ticker.unref?.();
+    let fd = null;
+    try {
+      const response = await fetchImpl(url, { headers: { Range: `bytes=${start}-${end}` }, redirect: "follow", signal: combined });
+      if (response.status !== 206) throw new Error(`服务器没有按段返回（HTTP ${response.status}）`);
+      const body = response.body;
+      if (!body) throw new Error("服务器没有返回内容");
+      fd = openSync(part, "w");
+      for await (const chunk of body) {
+        writeSync(fd, chunk);
+        bytes += chunk.length;
+        lastDataAt = Date.now();
+        if (bytes > want) throw new Error(`这一段返回的字节比要的多（${bytes} > ${want}）`);
+      }
+      if (bytes !== want) throw new Error(`这一段只下到 ${bytes} 字节（要 ${want} 字节）`);
+      return;
+    } catch (error) {
+      lastError = stalled ? new Error(`卡住：${stalled}`) : error;
+      // 整组被别的段取消了：不用再重试，直接失败。
+      if (signal && signal.aborted) break;
+    } finally {
+      clearInterval(ticker);
+      if (fd !== null) closeSync(fd);
+    }
+    if (attempt < retries) await new Promise((done) => setTimeout(done, RANGE_RETRY_DELAY_MS));
+  }
+  const why = lastError && lastError.message ? lastError.message : String(lastError);
+  throw new Error(`第 ${index}/${count} 段（bytes=${start}-${end}）重试 ${retries} 次都没下来：${why}`);
+}
+
+/**
+ * 分段并发下载同一个地址（用户 2026-12-10 定）：Chaquopy 的 wheel 只有单源、单连接 10–14 KB/s，
+ * 但服务器支持 Range；分成 16 段一起下几乎是线性的（tools/fetch-wheel.sh 下 numpy 时就是这么下的，
+ * 这里是纯 Node 的实现，不依赖 curl）。
+ *
+ * 下完把各段按顺序拼起来，边拼边算 sha256；调用方照常按清单校验整个文件（哈希 + 大小）。
+ * 任一段失败就删掉所有中间文件、整组失败（不装半个）。
+ * 返回 { sha256, bytes }。
+ */
+async function rangedDownload(url, target, { log, fetchImpl = fetch, segments = DEFAULT_SEGMENTS, rangeRetries = DEFAULT_RANGE_RETRIES } = {}) {
+  const total = await contentLength(url, { fetchImpl });
+  const count = Math.max(2, Math.min(64, Math.floor(segments) || DEFAULT_SEGMENTS));
+  const chunk = Math.ceil(total / count);
+  log(`改成 ${count} 段并发下载同一个地址（共 ${(total / 1048576).toFixed(1)} MB）…`);
+  const controller = new AbortController();
+  const parts = [];
+  const tasks = [];
+  let rootFailure = null;
+  for (let index = 0; index < count; index += 1) {
+    const start = index * chunk;
+    const end = Math.min(total - 1, start + chunk - 1);
+    if (start > end) break;
+    // 段号补零：拼接时按数组顺序来，但文件名也一眼看得出顺序（part010 排在 part002 后面）。
+    const part = `${target}.part${String(index).padStart(3, "0")}`;
+    parts.push(part);
+    tasks.push(
+      downloadSegment(url, part, {
+        start, end, want: end - start + 1, index: index + 1, count,
+        fetchImpl, retries: rangeRetries, signal: controller.signal,
+      }).catch((error) => {
+        // 记下第一个真正的失败（它触发其他段中止；被中止的段报的是次生错误，不用它当原因）。
+        if (!rootFailure) {
+          rootFailure = error;
+          controller.abort();
+        }
+        throw error;
+      }),
+    );
+  }
+  try {
+    // allSettled：一段失败时先让其他段停下来，再统一报错（不然清理中间文件会和它们写盘抢）。
+    const settled = await Promise.allSettled(tasks);
+    if (rootFailure) throw rootFailure;
+    const failed = settled.find((item) => item.status === "rejected");
+    if (failed) throw failed.reason;
+    const hash = createHash("sha256");
+    let bytes = 0;
+    const fd = openSync(target, "w");
+    try {
+      for (const part of parts) {
+        for await (const chunk2 of createReadStream(part)) {
+          hash.update(chunk2);
+          writeSync(fd, chunk2);
+          bytes += chunk2.length;
+        }
+      }
+    } finally {
+      closeSync(fd);
+    }
+    if (bytes !== total) throw new Error(`拼起来的文件是 ${bytes} 字节，不是 ${total} 字节`);
+    log(`分段下载完成：${bytes} 字节`);
+    return { sha256: hash.digest("hex"), bytes };
+  } finally {
+    for (const part of parts) rmSync(part, { force: true });
+  }
+}
+
+/** 先按普通单连接下；失败原因是「太慢/卡住」且没关掉分段时，沿同一个地址分段重下。 */
+async function downloadBest(url, target, options) {
+  try {
+    return await download(url, target, options);
+  } catch (error) {
+    if (!error.slow || options.ranged === false) throw error;
+    options.log?.(`${error.message}；没有别的源可换，改用分段并发重下同一个地址…`);
+    return rangedDownload(url, target, options);
+  }
 }
 
 /** 从一个 URL 推出「同一个仓库的根」：Termux 的 pool 布局从 /pool/main/ 往前切；其它按目录切。 */
@@ -360,9 +568,10 @@ export function entryPath(name, strip) {
 
 /**
  * 把 zip 解到 [destDir]：边解边核对 CRC；符号链接照建（目标不许跑出解压目录）；文件权限不保留
- * （安卓本来也不让执行数据目录里的文件）。返回 { files, bytes }。
+ * （安卓本来也不让执行数据目录里的文件）。[skip] 给 wheel 用：`.data/scripts/` 里的东西不落地。
+ * 返回 { files, bytes }。
  */
-export function extractZip(buffer, destDir, { strip = 0, log = () => {} } = {}) {
+export function extractZip(buffer, destDir, { strip = 0, log = () => {}, skip = () => false } = {}) {
   const entries = readZipEntries(buffer);
   let files = 0;
   let bytes = 0;
@@ -375,7 +584,7 @@ export function extractZip(buffer, destDir, { strip = 0, log = () => {} } = {}) 
   };
   for (const entry of entries) {
     const relative = entryPath(entry.name, strip);
-    if (relative === null) continue;
+    if (relative === null || skip(relative)) continue;
     const target = join(destDir, relative);
     // 目标必须真的落在解压目录里（符号链接的名、去掉 strip 之后的路径，都不能把它带出去）。
     const real = resolve(target);
@@ -496,10 +705,135 @@ async function fetchPackageSet(dep, targets, work, options) {
   const { log } = options;
   log(`从 ${targets.main} 下载 ${dep.label} ${dep.version}（${dep.bytesHint}）…`);
   const main = join(work, `${dep.id}-main-${basename(new URL(targets.main).pathname)}`);
-  const info = await download(targets.main, main, options);
+  // rangedFallback：这是「单源太慢 / 所有源都试过」之后的第二次尝试，直接分段下，不再拿慢速单连接试一遍。
+  const info = options.rangedFallback ? await rangedDownload(targets.main, main, options) : await download(targets.main, main, options);
   verifyExpected(dep, info, targets.main);
   const extras = dep.kind === "termux-deb" ? await downloadExtras(dep, targets.base, work, options) : [];
   return { main, info, extras };
+}
+
+/**
+ * python-wheels 的清单检查：它的身份是每个 wheel 的 sha256，不是顶层 sha256，所以这一套单独做。
+ * 文件名 / 标签不对、哈希没填、没有来源，都按「App 的问题」报，不去下载。
+ */
+function checkWheelManifest(dep) {
+  if (!Array.isArray(dep.wheels) || dep.wheels.length === 0) {
+    throw new Error(`「${dep.label}」的 wheel 清单是空的，这个包现在装不了（这是 App 的问题，不是你的操作问题）。`);
+  }
+  for (const wheel of dep.wheels) {
+    try {
+      validateWheel(wheel);
+    } catch (error) {
+      throw new Error(`「${dep.label}」的清单有问题：${error.message}（这是 App 的问题，不是你的操作问题）`);
+    }
+    if (!/^[0-9a-f]{64}$/.test(wheel.sha256 || "")) {
+      throw new Error(`「${dep.label}」里 ${wheel.file} 的 sha256 还没填对，这个包现在装不了（这是 App 的问题）。`);
+    }
+    if (!(wheel.bytes > 0)) throw new Error(`「${dep.label}」里 ${wheel.file} 的大小还没填，这个包现在装不了（这是 App 的问题）。`);
+    if (!Array.isArray(wheel.sources) || wheel.sources.length === 0) {
+      throw new Error(`「${dep.label}」里 ${wheel.file} 没有来源，这个包现在装不了（这是 App 的问题）。`);
+    }
+  }
+}
+
+/** 登记文件算不算这个包的：单包看顶层 sha256；wheel 组看每个 wheel 的 file + sha256 都还在。 */
+function markerMatches(dep, marker) {
+  if (!marker || marker.version !== dep.version) return false;
+  if (dep.kind !== "python-wheels") return marker.sha256 === dep.sha256;
+  const installed = Array.isArray(marker.wheels) ? marker.wheels : [];
+  return installed.length === dep.wheels.length && dep.wheels.every((wheel) => installed.some((item) => item.file === wheel.file && item.sha256 === wheel.sha256));
+}
+
+/**
+ * py-data 的 --source：可以给一个目录（按清单里的文件名找 wheel，找到几个用几个），也可以给单个 wheel
+ * （必须是清单里同名的那个文件）。找到的照样逐个校验；没找到的仍从清单里的来源下载——整组必须齐。
+ */
+function wheelOverrides(dep, file, home, log) {
+  if (!existsSync(file)) throw new Error(`找不到你给的这个文件或目录：${file}`);
+  const chosen = new Map();
+  if (statSync(file).isDirectory()) {
+    for (const wheel of dep.wheels) {
+      const candidate = join(file, wheel.file);
+      if (existsSync(candidate)) chosen.set(wheel.file, candidate);
+    }
+    if (chosen.size === 0) {
+      throw new Error(`你给的目录里没有清单里的 wheel 文件：${file}\n清单里是：\n${dep.wheels.map((wheel) => `  - ${wheel.file}`).join("\n")}`);
+    }
+    log(`从本地目录 ${short(file, home)} 用 ${chosen.size}/${dep.wheels.length} 个 wheel，其余从清单里的来源下载`);
+    return chosen;
+  }
+  const name = basename(file);
+  if (!dep.wheels.some((wheel) => wheel.file === name)) {
+    throw new Error(`「${name}」不是「${dep.label}」里的文件。清单里是：\n${dep.wheels.map((wheel) => `  - ${wheel.file}`).join("\n")}`);
+  }
+  log(`用本地文件 ${short(file, home)} 代替 ${name}，其余从清单里的来源下载`);
+  chosen.set(name, file);
+  return chosen;
+}
+
+/** 一个 wheel 按 sources 的顺序下载；每个来源拿到的文件都要过 sha256 + 大小。返回 { path, url }。 */
+async function downloadWheel(wheel, target, options) {
+  const failures = [];
+  const slowSources = [];
+  for (const source of wheel.sources) {
+    try {
+      options.log(`从 ${source.url} 下载 ${wheel.file}（${(wheel.bytes / 1024).toFixed(0)} KB）…`);
+      // 只有一个源时，慢/卡住就直接分段（没有别的源可换）；多个源时先换下一个，全试完还不行再分段。
+      const info = wheel.sources.length === 1 ? await downloadBest(source.url, target, options) : await download(source.url, target, options);
+      verifyExpected(wheel, info, source.url, `${wheel.name}（${wheel.file}）`);
+      return { path: target, url: source.url };
+    } catch (error) {
+      const why = error && error.message ? error.message : String(error);
+      failures.push(`${source.note ? `${source.note}：` : ""}${source.url}：${why}`);
+      options.log(`这个来源不行：${why}`);
+      if (error.slow) slowSources.push(source);
+      rmSync(target, { force: true });
+    }
+  }
+  // 多个源都试过了：里面有过「太慢/卡住」的，沿第一个这样的地址分段再试一次。
+  if (slowSources.length > 0 && options.ranged) {
+    const source = slowSources[0];
+    try {
+      options.log(`所有来源都试过了；改用分段并发重下 ${source.url}…`);
+      const info = await rangedDownload(source.url, target, options);
+      verifyExpected(wheel, info, `${source.url}（分段并发）`, `${wheel.name}（${wheel.file}）`);
+      return { path: target, url: source.url };
+    } catch (error) {
+      const why = error && error.message ? error.message : String(error);
+      failures.push(`${source.url}（分段并发）：${why}`);
+      options.log(`分段并发也不行：${why}`);
+      rmSync(target, { force: true });
+    }
+  }
+  throw new Error(
+    `「${wheel.file}」没下下来（${(wheel.bytes / 1024).toFixed(0)} KB，sha256 ${wheel.sha256}）：\n` +
+      failures.map((line) => `  - ${line}`).join("\n") +
+      `\n这个文件可以自己找同一个放进一个目录，再运行：zc_dep_install py-data --source <目录>（其余文件仍会按清单下载）。`,
+  );
+}
+
+/**
+ * 在 <项目缓存> 里写 `project` 文件，记着这个缓存属于哪个项目根目录（和 zc_project_cache 的算法一样）。
+ * 不写的话，「设置 → 项目管理」会把这个缓存列成「不在项目里时产生的」——zc_dep_install 直接起 node，
+ * 不经过 zc_project_cache，所以这里补上。写不了不影响包本身，只说一声。
+ */
+function writeProjectFile({ home, env, cwd, log }) {
+  const cache = dirname(depsRoot({ home, env, cwd }));
+  const root = String(env.ZCODE_PROJECT_DIR || cwd);
+  const file = join(cache, "project");
+  try {
+    if (!existsSync(file) || readFileSync(file, "utf8").trim() !== root) writeFileSync(file, `${root}\n`);
+  } catch (error) {
+    log(`写不了 ${file}（${error.message}）：项目管理里可能认不出这个缓存属于哪个项目`);
+  }
+}
+
+/** 收尾：写登记 → 原子改名 → 报一行。装到一半断了不会留下一个看着像装好了的目录。 */
+function commitDep({ staging, dir, record, home, log, label, version, files, bytes }) {
+  writeFileSync(join(staging, MARKER), JSON.stringify(record, null, 2));
+  rmSync(dir, { recursive: true, force: true });
+  renameSync(staging, dir);
+  log(`${label} ${version} 已装到 ${short(dir, home)}（${files} 个文件，解压后 ${(bytes / 1048576).toFixed(0)} MB）`);
 }
 
 /**
@@ -509,12 +843,21 @@ async function fetchPackageSet(dep, targets, work, options) {
 export async function ensureDep({ id, source, url, home = homedir(), env = process.env, cwd = process.cwd(), log = () => {}, fetchImpl = fetch, force = false, onlyIfInstalled = false }) {
   const dep = depById(id);
   if (!dep) throw new Error(`没有叫「${id}」的包。有的：${DEPS.map((item) => item.id).join(" / ")}`);
-  if (dep.sha256 === "__TBD__" || !/^[0-9a-f]{64}$/.test(dep.sha256)) {
+  if (dep.kind === "python-wheels") {
+    // 这一组的身份是每个 wheel 的 sha256，顶层 sha256 / bytes 不适用：按 kind 分开判，别的包照旧。
+    checkWheelManifest(dep);
+    if (url) {
+      throw new Error(
+        `「${dep.label}」是 ${dep.wheels.length} 个文件，--url 对不上号。要换来源请用 --source <目录>（目录里按清单文件名找 wheel）` +
+          `或 --source <单个 wheel>（只换清单里同名的那个，其余仍下载）。`,
+      );
+    }
+  } else if (dep.sha256 === "__TBD__" || !/^[0-9a-f]{64}$/.test(dep.sha256)) {
     throw new Error(`「${dep.label}」的校验值还没填进清单，这个包现在装不了（这是 App 的问题，不是你的操作问题）。`);
   }
   const dir = depDir(id, { home, env, cwd });
   const marker = readMarker(dir);
-  if (!force && marker && marker.version === dep.version && marker.sha256 === dep.sha256) {
+  if (!force && marker && markerMatches(dep, marker)) {
     return { dir, installed: false, from: "already", dep };
   }
   if (onlyIfInstalled) return null;
@@ -533,8 +876,58 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
     speedTest: env.ZCODE_DEP_SPEEDTEST !== "0",
     stallMs: threshold(env, "ZCODE_DEP_STALL_MS", DEFAULT_STALL_MS),
     minBytesPerSec: threshold(env, "ZCODE_DEP_MIN_BYTES_PER_SEC", DEFAULT_MIN_BYTES_PER_SEC),
+    // 单源太慢时的第二次尝试：分段并发下同一个地址。ZCODE_DEP_RANGED=0 关掉；ZCODE_DEP_SEGMENTS 调段数（默认 16）。
+    ranged: env.ZCODE_DEP_RANGED !== "0",
+    segments: threshold(env, "ZCODE_DEP_SEGMENTS", DEFAULT_SEGMENTS),
+    rangeRetries: threshold(env, "ZCODE_DEP_RANGE_RETRIES", DEFAULT_RANGE_RETRIES),
   };
   try {
+    // ── py-data：一组固定的 wheel，逐个下载/校验，再解到 <stage>/site-packages ──────────────────
+    if (dep.kind === "python-wheels") {
+      const given = source ? wheelOverrides(dep, resolve(source), home, log) : new Map();
+      const wheelFiles = new Map();
+      const wheelOrigins = new Map();
+      for (const wheel of dep.wheels) {
+        const local = given.get(wheel.file);
+        if (local) {
+          log(`校验本地文件中的 ${wheel.file}…`);
+          verifyExpected(wheel, await sha256AndSize(local), `本地文件 ${local}`, `${wheel.name}（${wheel.file}）`);
+          wheelFiles.set(wheel.file, local);
+          wheelOrigins.set(wheel.file, `本地文件 ${short(local, home)}`);
+          continue;
+        }
+        const downloaded = await downloadWheel(wheel, join(work, `wheel-${wheel.file}`), options);
+        wheelFiles.set(wheel.file, downloaded.path);
+        wheelOrigins.set(wheel.file, downloaded.url);
+      }
+      mkdirSync(staging, { recursive: true });
+      log(`${dep.wheels.length} 个 wheel 都校验通过，解开到 ${dep.sitePackages}…`);
+      const stats = installWheels({
+        wheels: dep.wheels,
+        files: wheelFiles,
+        origins: wheelOrigins,
+        stageDir: staging,
+        sitePackages: dep.sitePackages || "site-packages",
+        extract: extractZip,
+        readEntries: readZipEntries,
+        entryPath,
+        log,
+      });
+      commitDep({
+        staging, dir, home, log, files: stats.files, bytes: stats.bytes, label: dep.label, version: dep.version,
+        record: {
+          id: dep.id,
+          version: dep.version,
+          wheels: stats.installed,
+          files: stats.files,
+          unpackedBytes: stats.bytes,
+          installedAt: new Date().toISOString(),
+        },
+      });
+      writeProjectFile({ home, env, cwd, log });
+      return { dir, installed: true, from: `${dep.wheels.length} 个 wheel（逐个校验）`, dep };
+    }
+
     // 拿到手的包从哪读：本地文件就直接读它，下载的先落到 .tmp 里。
     let mainPath = null;
     let mainInfo = null;
@@ -574,20 +967,46 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
       // 多个源：先测速，从最快的开始下（--url 指定的不测，直接用它）。
       if (options.speedTest && !url && candidates.length > 1) candidates = await fastestFirst(candidates, options);
       const failures = [];
+      const slowTargets = [];
+      const rangedTried = new Set();
+      const attempt = async (targets, rangedFallback) => {
+        const set = await fetchPackageSet(dep, targets, work, rangedFallback ? { ...options, rangedFallback: true } : options);
+        mainPath = set.main;
+        mainInfo = set.info;
+        extras = set.extras;
+        from = targets.main;
+      };
+      const retryRanged = async (targets) => {
+        rangedTried.add(targets.main);
+        try {
+          await attempt(targets, true);
+          return true;
+        } catch (error) {
+          const why = error && error.message ? error.message : String(error);
+          failures.push(`${targets.main}（分段并发）：${why}`);
+          log(`分段并发也不行：${why}`);
+          rmSync(join(work, `${dep.id}-main-${basename(new URL(targets.main).pathname)}`), { force: true });
+          return false;
+        }
+      };
       for (const targets of candidates) {
         try {
-          const set = await fetchPackageSet(dep, targets, work, options);
-          mainPath = set.main;
-          mainInfo = set.info;
-          extras = set.extras;
-          from = targets.main;
+          await attempt(targets, false);
           break;
         } catch (error) {
           const why = error && error.message ? error.message : String(error);
           failures.push(`${targets.main}：${why}`);
           log(`这个来源不行：${why}`);
+          if (error.slow) slowTargets.push(targets);
+          // 只有这一个源：慢 / 卡住时没有别的源可换，直接沿同一个地址分段并发重下。
+          if (error.slow && options.ranged && candidates.length === 1 && (await retryRanged(targets))) break;
           rmSync(join(work, `${dep.id}-main-${basename(new URL(targets.main).pathname)}`), { force: true });
         }
+      }
+      // 多个源、全都试过还不行：如果里面有过「太慢/卡住」的源，拿第一个还没分段试过的地址再试一次。
+      if (!mainPath && slowTargets.length > 0 && options.ranged) {
+        const untried = slowTargets.find((targets) => !rangedTried.has(targets.main));
+        if (untried) await retryRanged(untried);
       }
       if (!mainPath) {
         if (url) {
@@ -624,29 +1043,23 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
       files = unpacked.files;
       bytes = unpacked.bytes;
     }
-    writeFileSync(
-      join(staging, MARKER),
-      JSON.stringify(
-        {
-          id: dep.id,
-          version: dep.version,
-          sha256: dep.sha256,
-          bytes: mainInfo.bytes,
-          from,
-          kind: dep.kind || "zip",
-          files,
-          unpackedBytes: bytes,
-          ...(transform ? { transform } : {}),
-          installedAt: new Date().toISOString(),
-        },
-        null,
-        2,
-      ),
-    );
-    rmSync(dir, { recursive: true, force: true });
-    // 先解到旁边再整体改名：装到一半断了，不会留下一个看着像装好了的目录。
-    renameSync(staging, dir);
-    log(`${dep.label} ${dep.version} 已装到 ${short(dir, home)}（${files} 个文件，解压后 ${(bytes / 1048576).toFixed(0)} MB）`);
+    commitDep({
+      staging, dir, home, log, files, bytes, label: dep.label, version: dep.version,
+      record: {
+        id: dep.id,
+        version: dep.version,
+        sha256: dep.sha256,
+        bytes: mainInfo.bytes,
+        from,
+        kind: dep.kind || "zip",
+        files,
+        unpackedBytes: bytes,
+        ...(transform ? { transform } : {}),
+        installedAt: new Date().toISOString(),
+      },
+    });
+    // 这个缓存属于哪个项目：zc_dep_install 不经过 zc_project_cache，这里补上（不然项目管理里认不出）。
+    writeProjectFile({ home, env, cwd, log });
     return { dir, installed: true, from, dep };
   } finally {
     // 中间文件全在 <项目缓存>/deps/.tmp 下面，装完就清掉；staging 已经改名走了。
@@ -687,7 +1100,7 @@ export function listInstalled(options) {
 export function isInstalled(id, options) {
   const dep = depById(id);
   const marker = dep ? readMarker(depDir(id, options)) : null;
-  return Boolean(dep && marker && marker.version === dep.version && marker.sha256 === dep.sha256);
+  return Boolean(dep && marker && markerMatches(dep, marker));
 }
 
 /** 命令行入口。[argv] 是不含 node 和脚本名的参数。返回退出码（0 正常、2 用法、3 没装）。 */
@@ -697,6 +1110,16 @@ export async function main(argv) {
   const dep = depById(id);
   if (command === "sources") {
     if (!dep) throw new Error(`没有叫「${id}」的包`);
+    if (dep.kind === "python-wheels") {
+      process.stdout.write(`${dep.label} ${dep.version}：${dep.wheels.length} 个 wheel，下载${dep.bytesHint}（不跑 pip、不做依赖解析）。\n`);
+      for (const wheel of dep.wheels) {
+        process.stdout.write(`\n${wheel.file}\n  ${wheel.bytes} 字节，sha256 ${wheel.sha256}\n  来源（按顺序试；单源慢了会自动分段并发）：\n`);
+        for (const source of wheel.sources) process.stdout.write(`    - ${source.note}：${source.url}\n`);
+      }
+      process.stdout.write(`\n整组必须齐：可以用本地目录里的若干 wheel：zc_dep_install ${dep.id} --source <目录>（按清单文件名找，逐个校验）\n`);
+      process.stdout.write(`也可以只换其中一个：zc_dep_install ${dep.id} --source <清单里同名的 .whl>（其余仍按清单下载）\n`);
+      return 0;
+    }
     process.stdout.write(`${dep.label} ${dep.version}：文件 ${dep.file}，${dep.bytesHint}，sha256 ${dep.sha256}\n来源（按顺序试，慢了/卡住会自动换下一个）：\n`);
     for (const source of dep.sources) process.stdout.write(`  - ${source.note}：${source.url}\n`);
     if (dep.extra && dep.extra.length > 0) {
@@ -732,7 +1155,8 @@ export async function main(argv) {
   }
   stderr(
     "用法：node project-deps.mjs <ensure|home|install|status|sources> <包> [--source 文件] [--url 地址] [--force]\n" +
-      `包：${DEPS.map((item) => `${item.id}（${item.label} ${item.version}）`).join("、")}`,
+      `包：${DEPS.map((item) => `${item.id}（${item.label} ${item.version}）`).join("、")}\n` +
+      `py-data 是 ${depById("py-data")?.wheels.length ?? 0} 个 wheel 的固定清单（不跑 pip、不做依赖解析）：--source 可以给目录，也可以给清单里同名的单个 wheel。`,
   );
   return 2;
 }

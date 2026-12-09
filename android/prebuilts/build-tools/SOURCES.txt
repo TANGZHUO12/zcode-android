@@ -5,6 +5,7 @@ apksigner.jar    安卓 SDK build-tools 36.0.0 里的 apksigner.jar，用 d8 自
 android.jar       安卓 SDK platforms/android-35 的 android.jar（安卓 SDK 许可）
 
 Termux 软件源的包（版本和校验值见 termux.lock.json）：
+  7zip 26.06
   aapt2 16.0.0.4-4
   abseil-cpp 20260817.0
   attr 2.6.0

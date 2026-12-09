@@ -19,6 +19,7 @@
 """
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,9 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 RUNNER_DIR = TOOLS.parent / "android" / "app" / "src" / "main" / "python"
+# 父进程也 import 一份：下面有一组要直接检查 _insert_sites 的插入顺序（子进程里的封存不可逆，不能反复试）。
+sys.path.insert(0, str(RUNNER_DIR))
+import zcode_runner  # noqa: E402
 
 
 def child(plan_file: str) -> None:
@@ -47,7 +51,7 @@ def child(plan_file: str) -> None:
     real_stdout.write(json.dumps({"report": report, "results": results}, ensure_ascii=False) + "\n")
 
 
-def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes_first=True) -> dict:
+def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes_first=True, extra_config=None) -> dict:
     """起一个子进程：封存，然后依次跑 [cases]。返回每段脚本的结果。"""
     home = root / "app" / "files" / "home"
     work = root / "work"
@@ -68,6 +72,8 @@ def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes
             *[{"path": str(item[0]), "mode": item[1]} for item in extra_rules],
         ],
     }
+    if extra_config:
+        config.update(extra_config)
     for folder in (root / "native", root / "chaquopy", root / "site", root / "app" / "files" / "engine"):
         folder.mkdir(parents=True, exist_ok=True)
     plan = {"config": config, "cases": cases, "cwd": str(home), "loadCtypesFirst": load_ctypes_first}
@@ -80,6 +86,42 @@ def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes
     lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
     assert lines, f"子进程没有交回结果（退出码 {done.returncode}）：\n{done.stderr[-2000:]}"
     return json.loads(lines[-1])
+
+
+def build_extension(directory: Path, name: str) -> str:
+    """现编一个最小的扩展模块（answer() 返回 42），用来验证 nativeLoadRoots 里的 .so 真的能 import。
+    这台机器上必须能编：编不出来就是环境问题，直接报错（不要悄悄跳过，否则这条护栏等于没测）。"""
+    include = sysconfig.get_paths()["include"]
+    suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
+    source = directory / f"{name}.c"
+    source.write_text(
+        '#include <Python.h>\n'
+        'static PyObject *answer(PyObject *self, PyObject *args) {\n'
+        '    return PyLong_FromLong(42);\n'
+        '}\n'
+        'static PyMethodDef methods[] = {\n'
+        '    {"answer", answer, METH_NOARGS, "return 42"},\n'
+        '    {NULL, NULL, 0, NULL}\n'
+        '};\n'
+        'static struct PyModuleDef module = {\n'
+        f'    PyModuleDef_HEAD_INIT, "{name}", NULL, -1, methods\n'
+        '};\n'
+        f'PyMODINIT_FUNC PyInit_{name}(void) {{\n'
+        '    return PyModule_Create(&module);\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    compiler = shlex.split(sysconfig.get_config_var("CC") or os.environ.get("CC") or "cc")
+    output = directory / f"{name}{suffix}"
+    # macOS 的扩展是 bundle（符号在运行时从解释器里找）；别的系统是共享库。
+    flags = ["-bundle", "-undefined", "dynamic_lookup"] if sys.platform == "darwin" else ["-shared"]
+    done = subprocess.run(
+        [*compiler, *flags, "-fPIC", f"-I{include}", "-o", str(output), str(source)],
+        capture_output=True, text=True, timeout=120,
+    )
+    if done.returncode != 0:
+        raise SystemExit(f"编不出测试用的扩展模块 {name}：\n{done.stderr[-2000:]}")
+    return output.name
 
 
 class Results:
@@ -120,6 +162,14 @@ def main() -> int:
         (package / "tz.py").write_text(
             "try:\n    from dateutil_like.win import thing\nexcept ImportError:\n    thing = None\n", encoding="utf-8"
         )
+
+        # fontTools 的 loggingTools 的写法：模块顶部无条件 `import timeit`，而标准库 timeit 开头是 `import gc`。
+        # 封存之后才第一次加载 timeit 就会撞上被禁的 gc；封存之前加载好（zcode_runner 顶部 import timeit）就没事。
+        # 存 PDF / EPS 要经过这条链（matplotlib → backend_pdf → fontTools）。
+        package = home / "fonttools_like"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        (package / "logging_tools.py").write_text("import logging\nimport timeit\nready = True\n", encoding="utf-8")
 
         # 标准库设成可读，和手机上一致（手机上标准库在 App 目录里，本来就允许读）。
         rules = sealed(root, [
@@ -166,6 +216,21 @@ def main() -> int:
                 "import os, sys\nsys.path.insert(0, os.getcwd())\n"
                 "import dateutil_like.tz as tz\nprint(tz.thing)"
             )},
+            # timeit 必须在封存之前就加载好（zcode_runner 顶部）：封存之后它自己开头的 `import gc` 过不去。
+            {"name": "timeit-ready", "code": "import timeit\nprint(timeit.timeit(lambda: 1 + 1, number=10) >= 0)"},
+            {"name": "fonttools-style-chain", "code": (
+                "import os, sys\nsys.path.insert(0, os.getcwd())\n"
+                "import fonttools_like.logging_tools as tools\nprint(tools.ready)"
+            )},
+            # 用过 timeit 之后，gc 本身照旧导不进。
+            {"name": "gc-after-timeit", "code": "import gc"},
+            # matplotlib 那一组钉死的版本会刷无害的 DeprecationWarning（numpy 转换写法、pyparsing 的 parseString）。
+            # boot 里按“来源模块 / 消息”精确静音：matplotlib 来的不显示，别的照常显示。
+            {"name": "warn-matplotlib", "code": (
+                "exec('import warnings\\nwarnings.warn(\"deprecated by matplotlib\", DeprecationWarning)', {'__name__': 'matplotlib.fake'})"
+            )},
+            {"name": "warn-parsestring", "code": "import warnings\nwarnings.warn('parseString is deprecated', DeprecationWarning)"},
+            {"name": "warn-other", "code": "import warnings\nwarnings.warn('keep me visible', DeprecationWarning)"},
             {"name": "file-outside", "code": f"open({str(outside / 'secret.csv')!r}).read()"},
             {"name": "file-inside", "code": "open('inside.txt', 'w').write('x')\nprint(open('inside.txt').read())"},
             {"name": "process", "code": "import subprocess\nsubprocess.run(['true'])"},
@@ -202,6 +267,16 @@ def main() -> int:
         got.expect("file-inside", out="x")
         got.expect("process", exit_code=126, err="不能起别的进程")
         ok("把 ctypes 当「有也行、没有也行」的库（dateutil 的写法）跳得过去；文件范围和不能起进程这两条规矩没变")
+
+        got.expect("warn-matplotlib", out="")
+        got.expect("warn-parsestring", out="")
+        got.expect("warn-other", err="keep me visible")
+        ok("matplotlib 那两类弃用警告静音了；别的 DeprecationWarning 照常显示")
+
+        got.expect("timeit-ready", out="True")
+        got.expect("fonttools-style-chain", out="True")
+        got.expect("gc-after-timeit", exit_code=1, err="不能 import gc")
+        ok("timeit 在封存之前就加载好了：fontTools 那种模块顶部 import timeit 的写得过（存 PDF / EPS 要用），gc 照旧导不进")
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -271,6 +346,70 @@ def main() -> int:
             )
         finally:
             shutil.rmtree(root, ignore_errors=True)
+
+    # 项目级 Python 包（zc_dep_install py-data）：boot / 每次 run 扫 siteRoots；原生模块只许从 nativeLoadRoots 里加载。
+    root = Path(tempfile.mkdtemp(prefix="zcode-python-guard-")).resolve()
+    try:
+        home = root / "app" / "files" / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        projects = home / ".zcode" / "projects"
+        site = projects / "0123456789abcdef" / "deps" / "py-data" / "site-packages"
+        site.mkdir(parents=True, exist_ok=True)
+        (site / "zcprojmod.py").write_text("VALUE = 7\n", encoding="utf-8")
+        extension = build_extension(site, "zcprobe")
+        suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
+        # nativeLoadRoots 用符号链接写：手机上就是 /data/user/0 和 /data/data 两种写法，boot 要先 realpath 再判。
+        linked = root / "link-projects"
+        linked.symlink_to(projects, target_is_directory=True)
+        data = sealed(
+            root,
+            [
+                {"name": "project-site", "code": "import zcprojmod\nprint(zcprojmod.VALUE)"},
+                {"name": "project-native", "code": "import zcprobe\nprint(zcprobe.answer())"},
+                # matplotlib 的后端在 boot 里就设成 Agg（手机上没有交互窗口），配置目录指到可写的位置。
+                {"name": "mpl-env", "code": "import os\nprint(os.environ.get('MPLBACKEND'))"},
+                # 这一段先造一个新的项目目录；下一段能 import 到，才说明 run() 每次都会重新扫（不用重启引擎）。
+                {"name": "late-write", "code": (
+                    "import os\n"
+                    f"root = {str(projects)!r}\n"
+                    "site = os.path.join(root, 'fedcba9876543210', 'deps', 'py-data', 'site-packages')\n"
+                    "os.makedirs(site, exist_ok=True)\n"
+                    "open(os.path.join(site, 'late_mod.py'), 'w').write('VALUE = 9\\n')\n"
+                    "print('written')"
+                )},
+                {"name": "late-import", "code": "import late_mod\nprint(late_mod.VALUE)"},
+                # 名单外的 .so 照旧被拒：拷到 home（可读写，但不在 nativeDirs / nativeLoadRoots 里）。
+                {"name": "outside-native", "code": (
+                    "import os, shutil, sys\n"
+                    "os.makedirs('outside-ext', exist_ok=True)\n"
+                    f"shutil.copy({str(site / extension)!r}, 'outside-ext/zcprobe2{suffix}')\n"
+                    "sys.path.insert(0, 'outside-ext')\n"
+                    "import zcprobe2"
+                )},
+            ],
+            extra_config={
+                "siteRoots": [str(projects)],
+                "nativeLoadRoots": [str(linked)],
+                "mplConfigDir": str(root / "mplconfig"),
+            },
+        )
+        got = Results(data["results"])
+        got.expect("project-site", out="7")
+        got.expect("project-native", out="42")
+        got.expect("mpl-env", out="Agg")
+        got.expect("late-write", out="written")
+        got.expect("late-import", out="9")
+        got.expect("outside-native", exit_code=1, err="不能加载这个原生模块")
+        assert str(site) in data["report"]["site_packages"], data["report"]["site_packages"]
+        # 插入位置由 _insert_sites 决定（上面那几段是在真子进程里跑的，这里单独钉一下顺序）：
+        # 项目级包必须排在随包 site 的后面，项目里的同名包不能顶掉随包的 numpy / pandas。
+        order = ["site", "stdlib"]
+        zcode_runner._insert_sites(order, ["project-site"], "site")
+        assert order == ["site", "project-site", "stdlib"], order
+        assert (root / "mplconfig").is_dir(), "MPLCONFIGDIR 的目录要建出来"
+        ok("项目级包：boot 扫 siteRoots、run 每次重新扫；nativeLoadRoots 里的 .so 能 import，名单外的照旧被拒")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
     print(f"ok：{passed} 组全部通过")
     return 0

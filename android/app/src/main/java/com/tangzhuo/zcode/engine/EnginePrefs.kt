@@ -13,6 +13,9 @@ object EnginePrefs {
     private const val KEY_FILE_SCOPE = "file_access_scope"
     private const val KEY_BROWSER_CONTROL = "browser_control_enabled"
     private const val KEY_NATIVE_GUARD = "native_guard_enabled"
+    private const val KEY_PYTHON_GUARD_MODE = "python_guard_mode"
+    /** `:python` 原生护栏的默认模式（见 [pythonGuardMode]）：这一版先只记录不拦，测完改成 "enforce"。 */
+    private const val PYTHON_GUARD_MODE_DEFAULT = "observe"
     private const val KEY_TERMINAL = "terminal_enabled"
     private const val KEY_TERMINAL_FONT = "terminal_font_family"
     private const val KEY_TERMINAL_FONT_SIZE = "terminal_font_size_px"
@@ -105,6 +108,15 @@ object EnginePrefs {
     fun setNativeGuardEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_NATIVE_GUARD, value).commit()
     }
+
+    /**
+     * `:python` 进程原生护栏的模式（1.6.1），跟着上面的「命令行增强保护」走：关着不装；开着按这里来。
+     * 这一版默认 observe（只记录、不拦）：先让它在真机上跑一轮，确认 numpy / pandas / Pillow / matplotlib /
+     * openpyxl 这些带原生扩展的包都没被误伤，下一版再把 [PYTHON_GUARD_MODE_DEFAULT] 改成 "enforce"
+     * （照 1.5.8 把原生护栏挂到模型命令上之前的做法）。没有界面开关：测完直接改默认值。
+     */
+    fun pythonGuardMode(context: Context): String =
+        prefs(context).getString(KEY_PYTHON_GUARD_MODE, PYTHON_GUARD_MODE_DEFAULT) ?: PYTHON_GUARD_MODE_DEFAULT
 
     /** 同步写：另一个进程（引擎）启动时马上要读到新的值。 */
     fun setFileAccessScope(context: Context, scope: FileAccessScope) {

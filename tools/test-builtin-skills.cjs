@@ -75,7 +75,7 @@ try {
 
   test('涂鸦zcode使用引导：android-cli 的内容都并进来了', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build']) {
+    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
     }
     // 命令底线那一段必须把「不许绕」说死：模型换个写法去试，比不拦还糟。
@@ -126,15 +126,17 @@ try {
     assert.ok(!/常见的：[^。]*\besbuild\b/.test(npm), 'npm-packages 里还把 esbuild 列成装不了的包')
   })
 
-  test('python-run：numpy / pandas 的说法是对的（1.5.9）', () => {
+  test('python-run：numpy / pandas / matplotlib 的说法是对的（1.6.1）', () => {
     const py = byName['python-run'].content
-    for (const needed of ['Pillow', 'WebP', 'chaquopy-ext', 'numpy 1.26.2', 'pandas 2.1.3']) {
+    for (const needed of ['Pillow', 'WebP', 'chaquopy-ext', 'numpy 1.26.2', 'pandas 2.1.3', 'zc_dep_ensure py-data', 'Agg', 'fontManager.addfont']) {
       assert.ok(py.includes(needed), `python-run 里缺少「${needed}」`)
     }
-    // 这版唯一的硬冲突：以前写着「没有 numpy / pandas」，现在必须没有这句话。
+    // 这版唯一的硬冲突：以前写着「没有 numpy / pandas / matplotlib」，现在必须没有这句话。
     assert.ok(!/没有 numpy/.test(py), 'python-run 里还在说没有 numpy')
+    assert.ok(!/matplotlib[^。\n]{0,20}也没有|没有[^。\n]{0,10}matplotlib/.test(py), 'python-run 里还在说没有 matplotlib')
     // lxml 和 python-docx 确实没有，这条要继续留着。
     assert.ok(py.includes('没有 lxml') && py.includes('python-docx'), 'python-run 里要保留「没有 lxml / python-docx」的说明')
+    assert.ok(py.split('\n').length <= 350, `python-run 太长了（${py.split('\n').length} 行）`)
   })
 
   test('zcode-browser：十二个工具，含 document_screenshot（1.5.9）', () => {
@@ -145,6 +147,9 @@ try {
     assert.ok(!browser.includes('十一个'), 'zcode-browser 里还写着「十一个」工具')
     // 标签页的归属规则（只能动自己开的）要保留。
     assert.ok(browser.includes('你只能动自己开的标签'), 'zcode-browser 要把「只能动自己的标签」说清楚')
+    // 中间产物在会话自己的工作区里（2026-12-10）：写进公共下载文件夹会被相册收进去。
+    assert.ok(browser.includes('.zcode/artifacts/'), 'zcode-browser 要把产物的位置写成工作区的 .zcode/artifacts/<会话ID>/')
+    assert.ok(!browser.includes('/storage/emulated/0/Download/涂鸦zcode浏览器'), 'zcode-browser 里还写着旧位置 /storage/emulated/0/Download/涂鸦zcode浏览器')
   })
 
   test('nas：什么时候该上 NAS 是按这一版的能力分的', () => {

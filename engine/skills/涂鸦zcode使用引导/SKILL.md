@@ -11,9 +11,9 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 一句话版
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的有 App 自带的
-`bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`，C 编译器 `cc` / `tcc` / `ar`，
+`bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`，C 编译器 `cc` / `tcc` / `ar`，
 以及 1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`）。没有 `git`、`curl`、`wget`、`java`。
-下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩用 `tar` + `gzip`。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以）。
+下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩解压用 `7zz`（要压 `.zst` 用 node 的 `zlib.zstdCompressSync`）。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以）。
 做版本管理、推到 GitHub / Gitee 用 `git_` 开头的工具（没有 `git` 命令）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
 能运行的程序只有系统命令、App 自带的程序和工具，以及用 `cc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-go-projects 技能）；
 Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。下载来的二进制不能运行。脚本可以。不要用 busybox。
@@ -24,6 +24,7 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 
 - **能读写**：App 自己的目录（所有工作区都在里面，`~` 也算）和手机的 `Download` 文件夹。
 - **你做的产物放当前工作区，不要放 `Download`**：写的脚本、生成的图片、导出的表格、改过的报告，都留在你干活的那个项目目录里（相对路径就行）。`Download` 是用户的文件区——只在两种情况用它：① 用户明确说「放到我能找到的地方 / 放到下载文件夹」；② 用户给的素材本来就在那里（那只是读）。2026-12-07 用户实测发现模型把生成的图片放进了 Download，就是技能里的示例写错了路径。
+- **工具生成的中间产物在 `<工作区>/.zcode/artifacts/<会话ID>/`**（浏览器截图、录屏、转 PDF、文档截图都在这里），你自己的中间文件也放这里，别写公共下载文件夹——那里的图片会被手机相册、媒体库收进去。没有会话时工具退回 App 专属外部目录 `Android/data/…/files/Download/涂鸦zcode浏览器/`，媒体库不扫。
 - **只读**：引擎代码、自带的程序、安卓构建工具包、Go 工具链、签名密钥、运行状态、日志、内置 Python 的运行时和随包带的包——
   也就是 `files/engine`、`files/bin`、`files/build-tools`、`files/go`、`files/signing`、`files/run`、`files/logs`、`files/chaquopy`、
   `files/chaquopy-ext` 这几处。往里写会被拒；**命令里只要提到这些路径**，整条命令也不执行。
@@ -40,7 +41,7 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 1. **App 自带**：`node`（24.x）、`rg`（ripgrep）、`bash`（5.3，Termux 为安卓编译的动态版）。
 2. **安卓系统自带** `/system/bin`：toybox 提供约两百个常用命令（`ls`、`cat`、`cp`、`mv`、`rm`、`mkdir`、`head`、`tail`、`wc`、`grep`、`sed`、`find`、`sort`、`uniq`、`cut`、`tr`、`date`、`df`、`du`、`stat`、`xargs`、`tar`、`gzip`、`diff`、`base64`、`md5sum`、`strings`、`od`、`timeout`、`env`、`uname`、`which`、`realpath`、`printf`、`seq`、`file`、`vi`…），外加独立的 `awk`、`unzip`、`sh`，以及 `pm`、`settings`、`getprop`、`logcat` 这些安卓命令。
-3. **后加的**（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用）：`patch`、`make`、`tree`、`zip`、`xz`、`jq`。
+3. **后加的**（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用）：`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，1.6.1 起）。
 
 `command -v ls` 可能显示 `/bin/ls` 或 `/sbin/ls`：在安卓上这些目录都指向 `/system/bin`，是同一个程序，正常。
 上面这些命令都在 App 的进程里实测过，直接写名字就能执行。
@@ -50,7 +51,13 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
     patch -p1 < 补丁.diff
     make                       # 默认 shell 是系统的 /system/bin/sh；Makefile 里写了 SHELL 的按你的来
     tree -L 2
-    zip -r 包.zip 目录
+    7zz a 包.7z 目录            # 压缩：7z / zip / gzip / bzip2 / xz / tar 都能压
+    7zz a 包.zip 目录
+    7zz x 包.rar               # 解压：上面这些再加 rar / zstd / iso / wim 等
+    7zz x 包.zip
+    7zz x 包.tar.gz            # 先解出 包.tar，再 7zz x 包.tar
+    7zz l 包.zip               # 先看里面有什么，不解压
+    zip -r 包.zip 目录          # 简单的打包也能用 zip -r / tar -czf
     xz -d 文件.xz
     jq '.foo' 文件.json
 
@@ -65,7 +72,7 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 `zc`、`aapt2`、`javac`、`d8`、`apksigner` 这几个是 shell 函数，只在模型的命令里存在。**写进脚本文件时不能直接写**，要用完整路径调：`node "$ZCODE_BUILD_TOOLS_CLI" javac …`。Go 的 `go-run` / `go-test` 也是函数，脚本里的写法见 c-go-projects 技能。
 
 **没有**：`python3`、`git`、`curl`、`wget`、`java`、`gradle`、`adb`，也没有任何 JDK / Android SDK。
-Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩用 `tar -czf` / `tar -xzf` 或 `zip -r`；JS 脚本用 node，shell 脚本用 bash。
+Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩解压用 `7zz`（`7zz a` 压、`7zz x` 解，rar / zstd 这些也能解；`zip -r`、`tar -czf` 留着当补充）；JS 脚本用 node，shell 脚本用 bash。
 手机确实做不了的重活可以借 NAS 干（工具表里有 `nas_*` 才是连上了），什么该上 NAS、什么不该，见 nas 技能。
 
 ## 命令底线：有几类命令永远不会运行
@@ -115,7 +122,7 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 - 用内置浏览器打开网页、读内容、点击、输入、截图、转 PDF → `zcode-browser`
 - 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份（文档不能转 PDF）→ `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7、vitest、TypeScript 这些前端工具也能用；带原生模块的包不行）→ `npm-packages`
-- 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些）→ `python-run`
+- 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`）→ `python-run`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（`git_` 开头的工具；推送要先存凭据，而且每次要用户确认）→ `git`
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
 - 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）

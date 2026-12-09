@@ -1,0 +1,51 @@
+diff --git a/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts b/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts
+index c9a2bdbe..e170eedd 100644
+--- a/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts
++++ b/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts
+@@ -4,9 +4,13 @@
+ // 安全事实和去激活执行面；pool 只维护 idle TTL、LRU touch、operation lease 与
+ // deactivation gate。
+ 
+-export const DEFAULT_SESSION_RESIDENT_TARGET_COUNT = 8;
+-export const DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT = 16;
+-export const DEFAULT_SESSION_RESIDENT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
++// 涂鸦zcode（安卓）：官方桌面版是 8 / 16 / 10 分钟；手机上内存和后台清理都比电脑紧，按用户 2026-12-10 的要求
++// 「数量比官方还少」收紧到 2 / 4 / 5 分钟。判定条件一个没改（没在跑、没有待确认、没有排队、没有界面在订阅才算空闲），
++// 所以正在用的会话不会被收掉，只是用完 5 分钟就退。三个数都能用环境变量调（真机上试数值用）。
++export const DEFAULT_SESSION_RESIDENT_TARGET_COUNT = Number(process.env.ZCODE_SESSION_RESIDENT_TARGET) || 2;
++export const DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT = Number(process.env.ZCODE_SESSION_RESIDENT_HIGH_WATER) || 4;
++export const DEFAULT_SESSION_RESIDENT_IDLE_TIMEOUT_MS =
++  Number(process.env.ZCODE_SESSION_RESIDENT_IDLE_MS) || 5 * 60 * 1_000;
+ 
+ export type SessionDeactivationReason = "high_water_lru" | "idle_timeout";
+ 
+diff --git a/packages/services/src/node.ts b/packages/services/src/node.ts
+index 5b4b636f..60ac70ff 100644
+--- a/packages/services/src/node.ts
++++ b/packages/services/src/node.ts
+@@ -2408,6 +2408,11 @@ export function createLocalServices(options: {
+   const worktreeRemovalGate = createWorktreeRemovalGate();
+   const zcodeAgentService = createZCodeAgentService({
+     credentialCipherProvider,
++    // 涂鸦zcode（安卓）：智能体进程本身空闲就整棵回收（含挂在上面的工具服务子进程）。
++    // 官方桌面版不传这个值、进程永不回收；手机上每个工作区一个进程约 200MB、每个会话还挂着四个工具服务，
++    // 打开过的都留下来，一天下来就是几十个进程、一个多 G（2026-12-09 在小小米真机上量到 24 个）。
++    // 默认 30 分钟：正常任务在跑时请求不断，只有真的没人用了才会到点；可用环境变量调（真机上试数值用）。
++    idleTimeoutMs: Number(process.env.ZCODE_AGENT_IDLE_TIMEOUT_MS) || 30 * 60_000,
+     reportPluginTelemetryEvent: options?.reportPluginTelemetryEvent,
+     runSessionOperation: (target, operation) =>
+       worktreeRemovalGate.runSessionOperation(
+diff --git a/packages/services/src/zcode-agent/zcodeAgentService.ts b/packages/services/src/zcode-agent/zcodeAgentService.ts
+index 902bbb07..41d3ced4 100644
+--- a/packages/services/src/zcode-agent/zcodeAgentService.ts
++++ b/packages/services/src/zcode-agent/zcodeAgentService.ts
+@@ -1447,6 +1447,9 @@ export function createZCodeAgentService(
+     requestTimeoutMs: options?.requestTimeoutMs,
+     resolveSpawnEnv: options?.resolveSpawnEnv,
+     waitForSpawnAdmission: options?.waitForSpawnAdmission,
++    // 涂鸦zcode（安卓）：插件管理那个进程只在装/卸/查插件时用，空闲就回收（官方桌面版不回收）。
++    // 手机上它一个就占约 200MB，而且只在打开插件市场那一下用过（2026-12-09 真机实测）。
++    idleTimeoutMs: Number(process.env.ZCODE_PLUGIN_AGENT_IDLE_TIMEOUT_MS) || 10 * 60_000,
+   });
+   // 合并时误删了独立进程：mcp/list 的慢握手会堵住串行 stdio 队列，连带卡住插件卸载。
+   // 恢复专用控制面进程及空闲回收；共享 workspace 路径，不共享请求队列或 watchdog。

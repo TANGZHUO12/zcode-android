@@ -24,7 +24,7 @@ Kotlin 编译器、Gradle 同样（87 / 129MB）。
 2. 默认源慢时，**你可以自己测/选镜像**：先用 `zc_dep_sources jdk` 看清单，再用 `zc_dep_install jdk --url <镜像根地址或主包地址>` 指定你测过更快的那个；装之前校验值必须对得上（版本和 sha256 不能变）。
 3. 都不行时**你可以自己找同一个文件**（别的镜像、用户给的路径、用户已经下好的文件），放到工作区或下载文件夹，然后：
 
-       zc_dep_install jdk --source <文件路径>        # 包名：jdk、kotlin、gradle
+       zc_dep_install jdk --source <文件路径>        # 包名：jdk、kotlin、gradle、py-data（matplotlib 那套 Python 包，见 python-run）
 
    **来源可以换，校验不能省**：版本和 sha256 写死在 App 的清单里（`zc_dep_sources jdk` 能看到），对不上不会装，并会说清差在哪。
 4. 看装了什么、装在哪：`zc_dep_status`、`zc_dep_dir jdk`。

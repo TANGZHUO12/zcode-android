@@ -119,6 +119,9 @@ internal fun PlanPlaceholderCard(title: String, message: String) {
  * 标题是套餐等级（没开通时是「编程套餐」/「体验套餐」）；下面一行状态（已开通、续费时间、「管理」「解绑」，
  * 或者「未连接」「未开通」「查询中」「获取失败」）；右边是主操作（登录 / 重试 / 订阅 / 升级 / 续期）；
  * 开通之后下面还有一截用量。手机上按钮放到标题下面占满一行。
+ *
+ * [entitlement] 必须是这张卡对应的那份快照：付费套餐给付费那份，体验套餐给体验套餐那份（两者的额度
+ * 和过期标记互不相干）。
  */
 @Composable
 internal fun PlanStatusCard(
@@ -156,12 +159,17 @@ internal fun PlanStatusCard(
     val canDisconnect = !startPlan && !isDisconnected && !isChecking && !isUnavailable
     val inlineDisconnect = canDisconnect && !isPurchased
 
+    // 体验套餐的权益是单独查的那一份；重试、登录后重读、用量区的「刷新权益」都得走它。
+    fun refreshPlanEntitlement() {
+        if (startPlan) store.refreshStartPlanEntitlement(force = true) else store.refreshEntitlement(force = true)
+    }
+
     fun login() {
         focus.clearFocus()
         // 这一家已经登录的，点「连接」只是重新读一遍（上游：家族已登录时不发起新的登录）。
         if (family in store.families.value) {
             store.refresh("model-provider-plan-login")
-            store.refreshEntitlement(force = true)
+            refreshPlanEntitlement()
         } else {
             model.openLoginPage()
         }
@@ -169,7 +177,7 @@ internal fun PlanStatusCard(
 
     fun retry() {
         store.refresh("model-provider-plan-retry")
-        store.refreshEntitlement(force = true)
+        refreshPlanEntitlement()
     }
 
     val loginLabel = when {
@@ -203,6 +211,7 @@ internal fun PlanStatusCard(
             }
         }
 
+        // 体验套餐不做领取（见 1.6.1 方案 2.4b）：这里的主操作不出现。
         !startPlan && isNotPurchased && !isChecking -> {
             { ZButton(Zh.SETTINGS_MODEL_PROVIDER_CODING_PLAN_SUBSCRIBE, primary = true, large = true, modifier = Modifier.fillMaxWidth(), onClick = { model.account.openExternal(planPurchaseUrl(family)) }) }
         }

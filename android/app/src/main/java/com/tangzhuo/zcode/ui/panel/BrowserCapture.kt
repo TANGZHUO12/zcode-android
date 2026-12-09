@@ -72,11 +72,19 @@ internal class BrowserCapture(
      * 离屏渲染的那个 WebView 不在窗口里，换成从它的画面缓冲里取（见 [OffscreenPageRenderer]）。
      */
     private val frameSource: (suspend () -> Bitmap?)? = null,
+    /**
+     * 当前会话（工作区 + 会话 ID）：截图、录屏、PDF 都写进它工作区下的 `.zcode/artifacts/<会话ID>/`。
+     * 每次现问：用户随时会切任务。没有会话（或者离屏渲染那一路，它只抓画面、不写文件）返回 null，
+     * 退回 App 专属的外部目录（见 [BrowserOutputDir]）。
+     */
+    private val sessionTarget: () -> SessionRef? = { null },
 ) {
     /** 怎么抓一帧：构造时给了就用给的，没给就从 App 窗口里拷（先 PixelCopy，不行再 capturePicture）。 */
     private val grabFrame: suspend () -> Bitmap? = frameSource ?: { pixelCopy() ?: picture() }
-    private val outputDir: File by lazy { BrowserOutputDir(context).resolve() }
     private val handler = Handler(Looper.getMainLooper())
+
+    /** 这次写哪个目录：有当前会话就是它的产物文件夹（见 [BrowserOutputDir]）。每次现算，切了任务就跟着换。 */
+    private fun outputRoot(): File = BrowserOutputDir(context).resolve(sessionTarget())
 
     // ── 抓画面 ──────────────────────────────────────────────────────────────
 
@@ -256,9 +264,9 @@ internal class BrowserCapture(
         }
     }
 
-    /** 截图存到哪：和用户的截图、PDF 在同一个目录（用户在文件管理里看得到，模型也读得到）。 */
+    /** 截图存到哪：和用户的截图、PDF 在同一个目录（本次会话的产物文件夹；没有会话时是 App 专属的外部目录）。 */
     internal fun outputFile(kind: String, title: String? = null): File =
-        File(outputDir, "$kind-${BrowserCapturePlan.safeName(title)}-${BrowserCapturePlan.timeStamp()}.png")
+        File(outputRoot(), "$kind-${BrowserCapturePlan.safeName(title)}-${BrowserCapturePlan.timeStamp()}.png")
 
     /** 把一张图存成 PNG（重活在后台线程）。太长的等比缩到最长边不超过上限。返回存下来的宽、高。 */
     internal suspend fun writePng(bitmap: Bitmap, file: File): Pair<Int, Int> = withContext(Dispatchers.IO) {
@@ -322,7 +330,7 @@ internal class BrowserCapture(
     internal fun startRecording(onFinished: (Result<File>) -> Unit): RecordingHandle {
         val stopRequested = AtomicBoolean(false)
         scope.launch(Dispatchers.Main.immediate) {
-            val file = File(outputDir, "录屏-${BrowserCapturePlan.timeStamp()}.mp4")
+            val file = File(outputRoot(), "录屏-${BrowserCapturePlan.timeStamp()}.mp4")
             val encoder = FrameEncoder(file)
             val intervalMs = 1000.0 / BrowserCapturePlan.RECORD_FPS
             try {
@@ -370,7 +378,7 @@ internal class BrowserCapture(
                         ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "pages: could not read `$pages` as page numbers like \"1-3\" or \"2,5\" (the page comes to $total page(s))")
                 }
                 if (wanted != null && wanted.isEmpty()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "pages: `$pages` is outside 1..$total")
-                val file = File(outputDir, "网页-${BrowserCapturePlan.safeName(title)}-${BrowserCapturePlan.timeStamp()}.pdf")
+                val file = File(outputRoot(), "网页-${BrowserCapturePlan.safeName(title)}-${BrowserCapturePlan.timeStamp()}.pdf")
                 val written = withContext(Dispatchers.IO) { writePdf(page.bitmap, layout, wanted, file) }
                 jsonObj(
                     "path" to file.absolutePath,
@@ -435,14 +443,49 @@ internal class BrowserCapture(
     }
 }
 
-/** 截图、录屏、PDF 存到哪：优先公共的 Download/涂鸦zcode浏览器（用户在文件管理里看得到，模型也读得到——护栏放行 Download）；写不进去就退到 App 自己的外部目录。 */
+/**
+ * 当前会话的落脚点：工作区 + 会话 ID。工具生成的中间产物（截图、录屏、转 PDF、文档截图）写进
+ * `<工作区>/.zcode/artifacts/<会话ID>/`，一个会话一个文件夹（用户 2026-12-10 定）。
+ */
+data class SessionRef(val workspacePath: String, val sessionId: String)
+
+/**
+ * 截图、录屏、PDF、文档截图存到哪。
+ *
+ *  - **有当前会话**（打开着的任务，或者新建任务页上预热好的草稿会话）：`<工作区>/.zcode/artifacts/<会话ID>/`。
+ *    工作区在 App 私有目录（`files/home/.zcode/workspace/…`）里，系统媒体库根本不扫它，所以图片不会进相册。
+ *    放在 `.zcode/` 下面而不是工作区根目录：不污染项目根，也不打扰用户和模型的文件列表（文件面板读隐藏文件，照样看得到）。
+ *    按会话 ID 分文件夹：删会话、清工作区的时候一起就清掉了。
+ *  - **没有会话**（比如浏览器面板在没有任务的页面上用）：App 专属的外部目录 `Android/data/…/files/Download/涂鸦zcode浏览器/`，
+ *    媒体库同样不扫。
+ *  - **都写不进去**：App 私有目录里的同名目录，至少别把文件丢了。
+ *
+ * 以前优先写公共的 `Download/涂鸦zcode浏览器/`，那里的图片会被相册 / 媒体库收进去，把用户的相册弄乱，所以现在任何情况都不往公共下载目录写。
+ * 用户主动点「存到下载文件夹」（[FileActions]）是另一回事：那是有意的导出，不是工具自己产出的中间物。
+ */
 internal class BrowserOutputDir(private val context: Context) {
-    fun resolve(): File {
-        val preferred = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DIRECTORY_NAME)
-        if (usable(preferred)) return preferred
-        val fallback = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, DIRECTORY_NAME)
-        usable(fallback)
-        return fallback
+    fun resolve(target: SessionRef?): File {
+        sessionDir(target)?.let { if (usable(it)) return it }
+        val external = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        if (external != null) {
+            val fallback = File(external, DIRECTORY_NAME)
+            if (usable(fallback)) return fallback
+        }
+        val privateFallback = File(context.filesDir, DIRECTORY_NAME)
+        usable(privateFallback)
+        return privateFallback
+    }
+
+    /**
+     * 会话的产物文件夹。会话 ID 只拿来拼一层目录名：带路径分隔符的不认（免得写到工作区外面去）；
+     * 工作区不是现成的目录也不认（别给已经删掉的项目凭空建出一套来）。
+     */
+    private fun sessionDir(target: SessionRef?): File? {
+        if (target == null) return null
+        val id = target.sessionId.takeIf { it.isNotBlank() && '/' !in it && '\\' !in it } ?: return null
+        val workspace = File(target.workspacePath)
+        if (!workspace.isDirectory) return null
+        return File(File(File(workspace, ".zcode"), "artifacts"), id)
     }
 
     private fun usable(dir: File): Boolean = runCatching {

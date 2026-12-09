@@ -56,6 +56,8 @@ class BrowserTab internal constructor(
  *  - 用户正看着自己的页面时，模型 `browser_open` 不把面板抢过去：页面在模型的标签里照常加载。
  *    面板没开、或者面板上显示的本来就是模型的标签时，才展开面板、切过去（用户可以再关上）——
  *    照上游 `packages/ui/src/hooks/useAppPanels.ts` 的 `revealSidePaneForCurrentOwner`；
+ *  - 用户还没有自己的标签、两个槽又都被模型占着时，面板显示最近用过的那个标签：不新建，也不关模型的页面
+ *    （打开面板不能失败，见 [userTab]）；
  *  - 点、输、截图不展开面板；截图面板没显示时走离屏渲染。
  *
  * 说明见 `docs/02` 的「内置浏览器」。
@@ -68,6 +70,11 @@ class BrowserSession(
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
     /** 浏览器能看的本地文件范围（见 [browserLocalAccess]）。 */
     private val localAccess: () -> Pair<List<String>, Boolean>,
+    /**
+     * 当前会话的工作区 + 会话 ID：截图、录屏、转 PDF、文档截图都写进它下面的 `.zcode/artifacts/<会话ID>/`（见 [BrowserOutputDir]）。
+     * 每次现问：用户随时会切任务；没有会话（浏览器面板在没有任务的页面上用）返回 null，退回 App 专属的外部目录。
+     */
+    private val sessionTarget: () -> SessionRef?,
     /** `document_screenshot` 能读的目录（工作区、下载文件夹那些，见 [DocumentViewer.roots]）。 */
     private val documentRoots: () -> List<String>,
     /**
@@ -103,6 +110,10 @@ class BrowserSession(
     val activeTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == activeTabId }
 
+    /** 最近用过的那个标签：关掉当前标签之后、或者两个槽都被模型占着时，面板显示它。 */
+    val recentTab: BrowserTab?
+        get() = tabs.maxByOrNull { it.lastActiveAt }
+
     /** 哪些标签的 WebView 此刻真的在窗口里。 */
     private val shown = mutableStateListOf<String>()
 
@@ -118,9 +129,15 @@ class BrowserSession(
         if (pumping == null) pumping = scope.launch(main) { pump() }
     }
 
-    /** 用户的标签：有就用那个（地址栏、预览面板的「用内置浏览器打开」都落在它上），没有就建一个。 */
+    /**
+     * 用户的标签：有就用那个（地址栏、预览面板的「用内置浏览器打开」都落在它上）；没有、还有空位就建一个。
+     * 两个槽都被模型占着时返回最近用过的那个标签：不新建，也不去关模型正在用的页面——
+     * 打开面板这个动作不能失败（1.6.0 正式包在这里崩过一次）。
+     */
     @MainThread
-    fun userTab(): BrowserTab = tabs.firstOrNull { it.owner == BrowserTab.Owner.User } ?: addTab(BrowserTab.Owner.User, null)
+    fun userTab(): BrowserTab =
+        userTabOrRecent(tabs, isUser = { it.owner == BrowserTab.Owner.User }, canCreate = tabs.size < MAX_TABS) { it.lastActiveAt }
+            ?: addTab(BrowserTab.Owner.User, null)
 
     /** 用户按「+」：再建一个标签。开到上限了抛 [BrowserFailure]（[BrowserTools.TOO_MANY_TABS]）。 */
     @MainThread
@@ -130,7 +147,7 @@ class BrowserSession(
     private fun addTab(owner: BrowserTab.Owner, clientId: String?): BrowserTab {
         if (tabs.size >= MAX_TABS) throw BrowserFailure(BrowserTools.TOO_MANY_TABS, "at most $MAX_TABS tabs can be open at once: close one first")
         var controller: BrowserController? = null
-        val created = BrowserController(appContext, localAccess, scope) { isShown -> controller?.let { shownChanged(it, isShown) } }
+        val created = BrowserController(appContext, localAccess, sessionTarget, scope) { isShown -> controller?.let { shownChanged(it, isShown) } }
         controller = created
         val tab = BrowserTab("t${nextTabNumber++}", owner, clientId, created)
         tabs += tab
@@ -164,7 +181,7 @@ class BrowserSession(
         tabs.remove(tab)
         tab.controller.destroy()
         modelCurrent.entries.removeAll { it.value == tab.id }
-        if (activeTabId == tab.id) activeTabId = tabs.maxByOrNull { it.lastActiveAt }?.id
+        if (activeTabId == tab.id) activeTabId = recentTab?.id
     }
 
     /** 界面没了（Activity 销毁）：WebView 一起放掉，下次打开面板再建。 */
@@ -287,6 +304,12 @@ class BrowserSession(
     }
 
     /**
+     * 这次画出来的图放哪：当前会话的 `.zcode/artifacts/<会话ID>/`，没有会话时退回 App 专属的外部目录
+     * （和浏览器截图、录屏、PDF 同一套，见 [BrowserOutputDir]）。
+     */
+    private fun artifactsDir(): File = BrowserOutputDir(appContext).resolve(sessionTarget())
+
+    /**
      * `document_screenshot`：把一份文档的某一页、或者一张图片，画成图（1.5.9 只能画文档第一页；1.6.0 起可以指定页，也能看图片）。
      * 文档用查看文档的那套网页库（[DocumentViewer]）离屏渲染；**图片不走 WebView**，直接用系统解码器读——
      * 走网页那条路时页面高度会塌成 0、画出来是一张白图（2026-12-09 真机），而且照片的方向也要靠解码器按 EXIF 摆正。
@@ -326,7 +349,7 @@ class BrowserSession(
         try {
             val name = File(path).name
             val label = if (page > 1) "文档第${page}页-$name" else "文档首屏-$name"
-            val file = withContext(Dispatchers.IO) { DocumentViewer.savePng(context, shot.bitmap, label) }
+            val file = withContext(Dispatchers.IO) { DocumentViewer.savePng(artifactsDir(), shot.bitmap, label) }
             val picture = DocumentViewer.inlineJpeg(shot.bitmap)
             jsonObj(
                 "path" to file.absolutePath,
@@ -353,7 +376,7 @@ class BrowserSession(
             ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "这张图打不开（文件可能损坏，或者不是 png / jpg / webp / gif）")
         try {
             val name = File(path).name
-            val file = DocumentViewer.savePng(context, bitmap, "图片-$name")
+            val file = DocumentViewer.savePng(artifactsDir(), bitmap, "图片-$name")
             val picture = DocumentViewer.inlineJpeg(bitmap)
             jsonObj(
                 "path" to file.absolutePath,
@@ -420,6 +443,21 @@ class BrowserSession(
         /** `browser_wait` 不给时限时等多久。 */
         private const val DEFAULT_WAIT_MS = 10_000L
         private const val TIMEOUT = "timeout"
+
+        /**
+         * 没有用户标签时打开面板该用哪个：有空位就返回 null（调用方新建一个用户的）；两个槽都被模型
+         * 占着就返回最近用过的那个（不新建、也不动模型的页面）。有用户标签时直接返回它。
+         * 抽成纯函数方便单测（真的标签要 WebView，造不出来）。
+         */
+        internal fun <T> userTabOrRecent(
+            tabs: List<T>,
+            isUser: (T) -> Boolean,
+            canCreate: Boolean,
+            lastActiveAt: (T) -> Long,
+        ): T? {
+            tabs.firstOrNull(isUser)?.let { return it }
+            return if (canCreate) null else tabs.maxByOrNull(lastActiveAt)
+        }
 
         /**
          * 每条命令在界面这边的上限，比桥那边的超时短一点：到点先由这边取消（那次操作就不会在几秒后真的发生了），

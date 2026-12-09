@@ -1,4 +1,9 @@
 {
+  "7zip": {
+    "version": "26.06",
+    "filename": "pool/main/7/7zip/7zip_26.06_aarch64.deb",
+    "sha256": "9410005c7d7b626061ed4c1668f7e5b27c7a7b510d2dcd44bb41bf1e6ad5d021"
+  },
   "aapt2": {
     "version": "16.0.0.4-4",
     "filename": "pool/main/a/aapt2/aapt2_16.0.0.4-4_aarch64.deb",

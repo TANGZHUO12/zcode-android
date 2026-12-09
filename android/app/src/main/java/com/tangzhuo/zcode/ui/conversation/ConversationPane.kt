@@ -1,10 +1,14 @@
 package com.tangzhuo.zcode.ui.conversation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,9 +65,22 @@ private fun SessionPane(model: AppModel, modifier: Modifier = Modifier) {
                     },
                 )
                 val blocking = conversation.pendingInteraction != null
-                if (!blocking) StatusCapsules(model, conversation, session, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                if (!blocking && conversation.queuedItems.isNotEmpty()) QueuePanel(model, conversation, session, session.sessionId, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                if (!blocking && conversation.guideItems.isNotEmpty()) PendingGuideList(model, conversation, session)
+                val hasQueue = !blocking && conversation.queuedItems.isNotEmpty()
+                val hasGuides = !blocking && conversation.guideItems.isNotEmpty()
+                // 底部这几块都随内容长（状态胶囊、排队、等待引导）：不封顶的话，带 weight 的时间线会被挤成 0，
+                // 输入框也会被顶出屏幕。这里量出这一块最多能用多高，按比例封顶，多出来的在各自里面滚。
+                // 胶囊面板最多占六成；旁边还有排队 / 引导时让到五成，三块加起来不超过八成，时间线和输入框都留得住。
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val panelMax = maxHeight * (if (hasQueue || hasGuides) 0.5f else 0.6f)
+                    val listMax = maxHeight * 0.15f
+                    Column(Modifier.fillMaxWidth()) {
+                        if (!blocking) StatusCapsules(model, conversation, session, Modifier.heightIn(max = panelMax).padding(horizontal = 12.dp, vertical = 4.dp))
+                        if (hasQueue) QueuePanel(model, conversation, session, session.sessionId, Modifier.heightIn(max = listMax).padding(horizontal = 12.dp, vertical = 4.dp).verticalScroll(rememberScrollState()))
+                        if (hasGuides) Box(Modifier.fillMaxWidth().heightIn(max = listMax).verticalScroll(rememberScrollState())) {
+                            PendingGuideList(model, conversation, session)
+                        }
+                    }
+                }
                 PendingInteractionCard(conversation, session)
             }
         }

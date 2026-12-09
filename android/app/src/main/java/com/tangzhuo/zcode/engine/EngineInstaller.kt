@@ -110,6 +110,8 @@ object EngineInstaller {
             "zip" to "libzipbin.so",
             "xz" to "libxzbin.so",
             "jq" to "libjqbin.so",
+            // 7-Zip（1.6.1）：压缩解压 7z / zip 等，也能解 rar / zstd，只带包里的 7zz 一个程序（见 tools/fetch-build-tools.py）。
+            "7zz" to "lib7zz.so",
             // C 工程（1.5.8，tools/native/）：cc / gcc 是同一个垫片（按被叫的名字办事），ar / ranlib 同理；
             // tcc 是编译器本体；zc-run 是启动器（编出来的「程序」是导出了 main 的共享库，由它加载后调用）。
             "cc" to "libzccc.so",

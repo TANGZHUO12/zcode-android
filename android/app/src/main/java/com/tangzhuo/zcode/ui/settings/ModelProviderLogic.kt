@@ -49,12 +49,27 @@ fun codingPlanProviderId(family: String, selection: JsonObject?): String =
     if (selection?.str("kind") == "team-coding-plan") "account:$family-team-coding-plan" else "account:$family-individual-coding-plan"
 
 /**
- * 这一家的入口要不要列出来（上游 shouldShowCodingPlanForProviderDomain / shouldShowPresetProviderForActiveOAuth）：
+ * 这一家的入口要不要列出来（上游 shouldShowCodingPlanForProviderFamilyDomain / shouldShowPresetProviderForActiveOAuth）：
  * 还没定区域就都列；定了区域只列本区域的，以及这个账号还能用的那几家。
- * Z.ai、BigModel 两行和体验套餐行用的是同一条规则——用 BigModel 账号登录后，Z.ai 的入口会隐藏。
+ * Z.ai、BigModel 两行用账号设置里的区域；体验套餐行用 [startPlanFamilyDomain]——国内登录（zai_cn）
+ * 没有关联 BigModel 时区域设置可能还是空的，体验套餐仍然属于 BigModel，两行的依据不能混。
  */
 fun showsFamily(family: String, domain: String?, availableFamilies: List<String>): Boolean =
     domain == null || family == domain || family in availableFamilies
+
+/**
+ * 体验套餐属于哪一家（上游 `resolveStartPlanFamilyFromOAuthProvider`）：账号设置里已经有区域就用它，
+ * 否则按登录渠道推。国内登录（zai_cn）没有关联 BigModel 时 Start Plan 固定属于 BigModel——
+ * 它不是套餐家族，不能套用付费套餐的区域映射（那个映射对 zai_cn 返回 null，体验套餐就找不到归属）。
+ */
+fun startPlanFamilyDomain(settingsDomain: String?, loginProvider: String?): String? =
+    settingsDomain?.takeIf { it == "zai" || it == "bigmodel" }
+        ?: when (loginProvider) {
+            "zai_cn" -> "bigmodel"
+            "zai" -> "zai"
+            "bigmodel" -> "bigmodel"
+            else -> null
+        }
 
 /** 「智谱」组固定是这两家，先后不变（上游 PRESET_PROVIDER_SPECS）。 */
 val PRESET_FAMILIES: List<Pair<String, String>> = listOf("zai" to Zh.LOGIN_API_KEY_PROVIDER_ZAI, "bigmodel" to Zh.LOGIN_API_KEY_PROVIDER_BIGMODEL)
@@ -66,13 +81,18 @@ const val NODE_CUSTOM = "custom:"
 
 /**
  * 列表的两组：「智谱」（Z.ai、BigModel，加上列得出来的体验套餐）和「自定义供应商」（按用户排的先后）。
- * 自定义的顺序取 `providerOrder`。
+ * 自定义的顺序取 `providerOrder`。[startPlanDomain] 只用来过滤体验套餐那几行（见 [startPlanFamilyDomain]）。
  */
-fun modelProviderNavGroups(view: JsonObject?, settings: JsonObject?, availableFamilies: List<String>): List<Pair<String, List<Pair<String, ProviderNavItem>>>> {
+fun modelProviderNavGroups(
+    view: JsonObject?,
+    settings: JsonObject?,
+    availableFamilies: List<String>,
+    startPlanDomain: String?,
+): List<Pair<String, List<Pair<String, ProviderNavItem>>>> {
     val domain = settings?.str("providerFamilyDomain")
     val zhipu = PRESET_FAMILIES.filter { showsFamily(it.first, domain, availableFamilies) }.map { (family, label) ->
         NODE_FAMILY + family to ProviderNavItem.Family(family, label)
-    } + PRESET_FAMILIES.filter { showsFamily(it.first, domain, availableFamilies) }.map {
+    } + PRESET_FAMILIES.filter { showsFamily(it.first, startPlanDomain, availableFamilies) }.map {
         NODE_START_PLAN + "account:${it.first}-start-plan" to ProviderNavItem.StartPlan("account:${it.first}-start-plan")
     }
     val custom = view?.strings("providerOrder").orEmpty().map { NODE_CUSTOM + it to ProviderNavItem.Custom(it) }
@@ -230,13 +250,24 @@ fun quotaDisplayName(value: String): String {
     }
 }
 
-/** 状态卡上的标题：没开通写「编程套餐」/「体验套餐」，开通了写套餐等级。 */
+/**
+ * 状态卡上的标题：没开通写「编程套餐」/「体验套餐」，开通了写套餐等级。
+ * 体验套餐快照里的 `productName` 是「ZCode V3 Start Plan」这样的产品名，卡片标题仍写「体验套餐」；
+ * 它偶尔承载付费套餐的权益快照时才露出那个套餐名（上游 resolveCodingPlanStatusCardTitle）。
+ */
 fun codingPlanCardTitle(state: CodingPlanState, startPlan: Boolean): String {
     val fallback = if (startPlan) Zh.SETTINGS_MODEL_PROVIDER_PLAN_CARD_START_PLAN else Zh.SETTINGS_MODEL_PROVIDER_PLAN_CARD_CODING_PLAN
     if (state.status != CodingPlanStatus.Purchased) return fallback
     val level = state.planLevel?.trim().orEmpty()
+    if (startPlan && isStartPlanEntitlementName(level)) return fallback
     val display = if (Regex("^GLM[\\s_-]+CODING\\b", RegexOption.IGNORE_CASE).containsMatchIn(level)) quotaDisplayName(level) else level.uppercase()
     return display.ifBlank { fallback }
+}
+
+/** 上游 isStartPlanEntitlementName：「Start」「Start Plan」「… Start Plan」都是体验套餐自己的权益名。 */
+private fun isStartPlanEntitlementName(planLevel: String): Boolean {
+    val normalized = planLevel.trim().lowercase()
+    return normalized == "start" || normalized == "start plan" || normalized.endsWith(" start plan")
 }
 
 /** 订阅时间的文字：有续费时间写「续费 12月19日」，否则有到期时间写「到期 …」，都没有返回 null（当年不写年份，按 UTC 算）。 */

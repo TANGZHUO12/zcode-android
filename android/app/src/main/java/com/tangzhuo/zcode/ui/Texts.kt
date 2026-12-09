@@ -233,13 +233,14 @@ object Texts {
     const val BROWSER_CONTROL_RESTART_HINT = "修改这个开关会重启引擎，正在运行的任务会中断。"
     const val BROWSER_CONTROL_RESTART_DESC = "开关内置浏览器控制要重启引擎，正在运行的任务会中断。现在切换吗？"
     // 浏览器面板工具条上的「截图」「录屏」两个按钮（1.4.2）。只给用户用，不做成给模型的工具（用户 2026-12-06 定）。
+    // 产物写进当前会话工作区的 `.zcode/artifacts/<会话ID>/`（见 BrowserOutputDir），提示里给出完整路径。
     const val BROWSER_SCREENSHOT = "截图"
-    const val BROWSER_SCREENSHOT_SAVED = "已截图，存在 {path}"
+    const val BROWSER_SCREENSHOT_SAVED = "已截图，存在本次会话的文件夹里：{path}"
     const val BROWSER_CAPTURE_FAILED = "没截到：{reason}"
     const val BROWSER_RECORD = "录屏"
     const val BROWSER_RECORD_STOP = "结束录屏"
     const val BROWSER_RECORD_STARTED = "开始录屏，只录浏览器里的网页；再按一下结束"
-    const val BROWSER_RECORD_SAVED = "录屏已保存，存在 {path}"
+    const val BROWSER_RECORD_SAVED = "录屏已保存，存在本次会话的文件夹里：{path}"
     const val BROWSER_RECORD_FAILED = "录屏没做成：{reason}"
 
     // 项目管理里「最近活动」的相对时间：分钟和小时用上游的词条（common.minutesAgo / hoursAgo），周和月上游是用运行库现拼的，没进语言包。
