@@ -148,7 +148,7 @@ export const DEPS = [
     sha256: "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27",
     bytes: 91490731,
     strip: 1,
-    bytesHint: "约 60 MB",
+    bytesHint: "约 87 MB",
     sources: [{ url: "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip", note: "JetBrains 官方发行包" }],
   },
   {

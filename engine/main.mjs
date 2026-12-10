@@ -204,6 +204,14 @@ async function main() {
   } catch (error) {
     log("npm tools preparation failed:", error && error.stack ? error.stack : error);
   }
+  // sqlite3 命令（1.6.4）：模型命令里的 sqlite3 函数，最后落到引擎里的 sql-cli.mjs（用的是 Node 内置的 SQLite）。
+  // 同样要在服务端启动之前做——智能体第一次执行命令时生成的那份快照里就得有这个函数。
+  try {
+    const { prepareSqlTools } = await import("./sql-tools.mjs");
+    prepareSqlTools({ home, log });
+  } catch (error) {
+    log("sql tools preparation failed:", error && error.stack ? error.stack : error);
+  }
   // 「当前项目的缓存放哪」（project-tools.mjs 的 zc_project_cache，1.5.9）：go、cargo 这些按项目分缓存的函数都靠它。
   // 要在服务端启动之前做——模型的命令快照里就得有这个函数。它不属于哪个工具，所以没带 Go 的包也照装。
   try {

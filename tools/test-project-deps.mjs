@@ -32,6 +32,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 import { DEPS, depDir, depsRoot, ensureDep, entryPath, extractZip, isInstalled, listInstalled, readZipEntries, repoBaseFromUrl } from "../engine/project-deps.mjs";
+import { validateWheel } from "../engine/deps/python-wheels.mjs";
 import { checkTarEntries, convertTermuxDeb, elfMachine, patchRunpath, readLoadAligns, readRunpath } from "../engine/deps/termux-deb.mjs";
 import { prepareJavaTools } from "../engine/java-tools.mjs";
 import { prepareProjectTools } from "../engine/project-tools.mjs";
@@ -246,11 +247,25 @@ try {
         assert.doesNotMatch(source.url, /tuyaos-update/, `${dep.id}：不许再用咱们自己的更新服务器（${source.url}）`);
       }
     }
-    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data", "py-pdf"]);
+    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data", "py-pdf", "py-db"]);
 
     // wheel 清单是「按包名分段的对象」，不是数组：每段一个 DEPS 条目，id 就是包名（也是 <项目缓存>/deps/<包名> 目录名）。
     assert.ok(!Array.isArray(wheelGroups), "wheel 清单要按包名分段（对象），不再是数组");
-    assert.deepEqual(Object.keys(wheelGroups), ["py-data", "py-pdf"], "清单分段");
+    assert.deepEqual(Object.keys(wheelGroups), ["py-data", "py-pdf", "py-db"], "清单分段");
+    // 纯 Python 的 wheel 只认两种标签：py3（只支持 3）和 py2.py3（2、3 都支持，比如 py-db 里的 asn1crypto）。
+    // 别的平台、只支持 2 的、带具体解释器标签的，都拒——装上也 import 不了。
+    for (const file of ["x-1.0-py3-none-any.whl", "x-1.0-py2.py3-none-any.whl", "x-1.0-cp312-cp312-android_21_arm64_v8a.whl"]) {
+      assert.equal(validateWheel({ file }).file, file, `${file} 应当接受`);
+    }
+    for (const [file, pattern] of [
+      ["x-1.0-py2-none-any.whl", /纯 Python 的 wheel 必须是/],
+      ["x-1.0-cp312-none-any.whl", /纯 Python 的 wheel 必须是/],
+      ["x-1.0-py3-none-manylinux_2_28_aarch64.whl", /不是给这台手机的/],
+      ["x-1.0-cp312-cp312-linux_aarch64.whl", /不是给这台手机的/],
+      ["x-1.0.cp312-cp312-android_21_arm64_v8a.whl", /少了标签/],
+    ]) {
+      assert.throws(() => validateWheel({ file }), pattern, `${file} 应当拒绝`);
+    }
     const wheelDeps = DEPS.filter((dep) => dep.kind === "python-wheels");
     assert.deepEqual(wheelDeps.map((dep) => dep.id), Object.keys(wheelGroups), "每个分段正好一个包，包名和分段名一致");
     for (const dep of wheelDeps) {

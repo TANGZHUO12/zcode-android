@@ -69,7 +69,7 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 
 | 想做的事 | 用这个 |
 |---|---|
-| SQLite 数据库 | `node:sqlite`（Node 自带，不用装）或 sql.js |
+| SQLite 数据库 | 用 `sqlite3` 命令，或者 `python_run` 里的 `sqlite3`（python-run 技能）。JS 代码里非要不可时 Node 自带的 `node:sqlite` 能用，但它打开数据库文件不经过 Node 这层文件护栏，别拿它去碰工作区外的库 |
 | 处理图片 | jimp（纯 JS）；或者用 `python_run` 的 Pillow |
 | 读写 zip | fflate、yauzl、yazl |
 | 压缩、加密、哈希 | Node 自带的 zlib、crypto |

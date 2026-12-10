@@ -1,6 +1,6 @@
 ---
 name: python-run
-description: 在手机上跑 Python 3.12 脚本（读 CSV/JSON、用 numpy / pandas 算数据、处理 Excel、处理图片、格式化代码）时用。能用的库、不能做的事、超时和内存的上限都写在这里；要跑脚本、算一下、批量处理文件、做数据分析时看这一份。
+description: 在手机上跑 Python 3.12 脚本（读 CSV/JSON、用 numpy / pandas 算数据、处理 Excel、处理图片、查 SQLite 和远程数据库、格式化代码）时用。能用的库、不能做的事、超时和内存的上限都写在这里；要跑脚本、算一下、批量处理文件、做数据分析、写 SQL 查数据库时看这一份。
 ---
 
 # 跑 Python
@@ -31,6 +31,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
 - **不能用 ctypes、gc、multiprocessing、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
 - **文件只能在 App 自己的目录和 Download 里读写**，和别的工具一样：`files/engine`、`files/bin`、`files/go`、`files/logs`、`files/signing`、`files/chaquopy`、`files/chaquopy-ext`（Python 自己的运行时和包，只许读）、`~/.zcode/v2` 这些不能碰。
+- **数据库驱动只有纯 Python 的**（下面「数据库和 SQL」）：MySQL / MariaDB、PostgreSQL、Redis 能连；SQL Server、Oracle、MongoDB 的连不了。
 - 一次最多 300 秒、512 MB 内存：超了会结束 Python 进程（下次调用自动重启）。pandas 读大表很吃内存，大任务拆成几段、只读需要的列。
 
 ## 常见用法
@@ -74,6 +75,54 @@ print(isort.code(src))
 # 调试：让输出别被截断
 print(len(long_text))  # 只打印长度，不要 print 整个大对象
 ```
+
+## 数据库和 SQL
+
+### 本地 SQLite：命令行和 Python 两种写法
+
+- **命令行**：`sqlite3 库.db "SELECT …"`、`sqlite3 库.db < 建表.sql`（和电脑上一样；多条语句用分号隔开；默认显示列名，
+  最多显示 1000 行）。选项：`--json` 输出 JSON，`--limit N` 调行数，`--readonly` 只读打开。**不支持点命令**（`.tables`、`.schema` 这些），
+  看有哪些表写 `SELECT name FROM sqlite_master WHERE type='table';`，看表结构写 `PRAGMA table_info(表名);`。
+  写进脚本文件时这个命令就没了，要用 `node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`。
+- **Python**：`import sqlite3`（标准库）。要参数化查询、事务、或者把查询结果直接拿去算，用它：
+
+    import sqlite3
+    con = sqlite3.connect("shop.db")                 # 库文件放当前工作区（相对路径）
+    con.execute("CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, name TEXT, price REAL)")
+    con.executemany("INSERT INTO items(name, price) VALUES(?, ?)", [("苹果", 3.5), ("梨", 2.0)])
+    con.commit()
+    print(con.execute("SELECT name, price FROM items WHERE price > ?", (2.5,)).fetchall())
+
+- **文件和表互相倒**用 pandas 最省事：`pd.read_csv("a.csv").to_sql("t", con, if_exists="replace", index=False)`，
+  查询结果回表格用 `pd.read_sql_query("SELECT …", con)`；Excel 先 `pd.read_excel` 再同样处理。
+- 大表加 `LIMIT`、只取要的列，别把一张几十万行的表整个 `fetchall()` 进来（内存只有 512 MB）。
+
+### 远程数据库（MySQL / MariaDB、PostgreSQL、Redis）
+
+驱动是纯 Python 的，先给这个项目装一次（约 1 MB）：
+
+    zc_dep_ensure py-db
+
+    import pymysql                                   # MySQL / MariaDB
+    con = pymysql.connect(host="数据库的地址", port=3306, user="root", password=密码, database="shop", connect_timeout=10)
+    with con.cursor() as cur:
+        cur.execute("SELECT id, name FROM items LIMIT %s", (20,))
+        print(cur.fetchall())
+
+    import pg8000                                    # PostgreSQL
+    con = pg8000.dbapi.connect(host="数据库的地址", port=5432, user="postgres", password=密码, database="shop", timeout=10)
+
+    import redis                                     # Redis
+    r = redis.Redis(host="数据库的地址", port=6379, decode_responses=True)
+    print(r.get("key"))
+
+连的是别人家的服务器，规矩比本地库多：
+
+- **默认只查不改**。`SELECT` 直接做；`INSERT` / `UPDATE` / `DELETE` / `DROP`、建表改表这些，先把要执行的 SQL 和会影响多少行说给用户，
+  得到同意再执行。一次改很多数据的，提醒用户先备份。
+- **密码不落盘**：地址、账号、密码只在当次运行的代码里用，不要写进工作区的任何文件、日志或配置。要知道一点：
+  跑过的代码会留在这个任务的对话记录里，密码也算——交付时提醒用户一句；不想留记录的，让用户自己在数据库那边用临时账号。
+- **没有的**：SQL Server、Oracle、MongoDB 的驱动。用户要连这些，如实说这个环境里连不了，不要拿别的库硬凑。
 
 ### 画图（matplotlib）
 

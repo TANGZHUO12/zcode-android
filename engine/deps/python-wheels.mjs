@@ -16,7 +16,8 @@ const ANDROID_PLATFORM = "android_21_arm64_v8a";
 /**
  * wheel 文件名里的标签对不对得上这台手机。
  * 原生 wheel 是 cp312-cp312-android_21_arm64_v8a，Chaquopy 的纯数据 wheel 是 py3-none-android_21_arm64_v8a，
- * PyPI 上的纯 Python 包是 py3-none-any。别的平台（linux、manylinux、macosx、win、armv7l…）装上也 import 不了，一律拒绝。
+ * PyPI 上的纯 Python 包是 py3-none-any（也有同时支持 2 和 3 的 py2.py3-none-any，比如 asn1crypto）。
+ * 别的平台（linux、manylinux、macosx、win、armv7l…）装上也 import 不了，一律拒绝。
  */
 export function validateWheel(wheel) {
   const file = wheel && wheel.file;
@@ -29,8 +30,9 @@ export function validateWheel(wheel) {
   if (!native && platform !== "any") {
     throw new Error(`这个 wheel 不是给这台手机的：${file}（平台标签是 ${platform}，只认 ${ANDROID_PLATFORM} 或 any）`);
   }
-  if (platform === "any" && (python !== "py3" || abi !== "none")) {
-    throw new Error(`纯 Python 的 wheel 必须是 py3-none-any：${file}`);
+  // 纯 Python 的只认这两种：py3（只支持 3）和 py2.py3（2、3 都支持），abi 都是 none。别的（只支持 2 的、带具体解释器标签的）不放进来。
+  if (platform === "any" && !(abi === "none" && (python === "py3" || python === "py2.py3"))) {
+    throw new Error(`纯 Python 的 wheel 必须是 py3-none-any 或 py2.py3-none-any：${file}`);
   }
   if (native && !((python === "cp312" && abi === "cp312") || (python === "py3" && abi === "none"))) {
     throw new Error(`安卓 wheel 必须标 cp312-cp312 或 py3-none：${file}`);

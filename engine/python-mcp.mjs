@@ -25,6 +25,7 @@ const TOOL = {
     "以及 matplotlib 3.8.2（画图；第一次用先运行 `zc_dep_ensure py-data` 装这个项目的包，约 9 MB、有进度；之后本项目一直能用）。" +
     "matplotlib 只能用 Agg 后端：不要开交互窗口，用 savefig 存 PNG / SVG / PDF 到工作区（.zcode/artifacts/<会话ID>/）；中文要自己用 font_manager.addfont 登记系统字体；内存上限 512 MB，图不要太大。" +
     "处理 PDF（合并、拆分、旋转、加密）可以用 pypdf，先 `zc_dep_ensure py-pdf`。" +
+    "查 SQLite 用标准库 sqlite3；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`（纯 Python 的驱动，约 1 MB；连远程库默认只查、改之前先问用户，密码不写进文件）。" +
     "没有 lxml / python-docx（写 Word、PPT 用 documents 技能里带的库，不靠 Python）。脚本不能起子进程、不能用 ctypes/multiprocessing、不能 import java；" +
     "文件只能在 App 自己的目录和 Download 里读写（和别的工具一样）。" +
     "默认 60 秒超时（最多 300 秒），超时或内存超过 512 MB 会结束 Python 进程、下次调用自动重启。" +

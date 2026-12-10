@@ -56,9 +56,9 @@ import zipimport
 OUTPUT_LIMIT = 100 * 1024
 # 一次运行的输出最多在内存里留多少（超出的只丢不计）
 OUTPUT_KEEP = 8 * 1024 * 1024
-# 项目级 Python 包的包名：装在 <项目缓存>/deps/<包名>/site-packages（zc_dep_install py-data / py-pdf）。
+# 项目级 Python 包的包名：装在 <项目缓存>/deps/<包名>/site-packages（zc_dep_install py-data / py-pdf / py-db）。
 # boot 的配置里有 projectPackages 就用它（以后加包不用改这里），没有就用这一份（Kotlin 那边还没更新的版本也能跑）。
-PROJECT_PACKAGES = ("py-data", "py-pdf")
+PROJECT_PACKAGES = ("py-data", "py-pdf", "py-db")
 
 # timeit 和上面那批不是一回事，它要抢在封存之前加载，原因是它自己的开头就写着 `import gc`：
 # 封存之后 gc 导不进，连带要用 timeit 的库也导不进——fontTools 的 loggingTools 在模块顶部 `import timeit`，

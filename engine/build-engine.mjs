@@ -25,6 +25,7 @@
 //   git-core/ + git-tools.mjs     真 git（1.6.2）：git 自带的脚本和模板、我们写的 https 远端助手、启动时的准备和升级迁移
 //                                  （到 1.6.1 用的那套 isomorphic-git 九个 git_* 工具已经退役）
 //   npm/ + npm-tools.mjs           pnpm 的薄封装、原生包闸门，和模型命令里的 pnpm 函数
+//   sql-cli.mjs + sql-tools.mjs   sqlite3 命令（1.6.4）：模型命令里的 sqlite3 函数，和用 Node 内置 SQLite 的那个小命令行
 //   python-bridge.mjs             内置 Python 的桥：MCP 工具 python_run ↔ :python 进程（Python 本身在 APK 里）
 //   python-mcp.mjs                python_run 的 MCP 工具服务
 //   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）
@@ -271,6 +272,9 @@ async function main() {
   await cp(join(engineDir, "bashrc.mjs"), join(stageDir, "bashrc.mjs"));
   // 免确认清单的读写：浏览器、文档两个登记模块和清理旧登记的 git-tools.mjs 启动时都要它，少了引擎起不来。
   await cp(join(engineDir, "allowlist.mjs"), join(stageDir, "allowlist.mjs"));
+  // sqlite3 命令（1.6.4）：模型命令里的 sqlite3 函数，和它最后落到的 sql-cli.mjs（用的是 Node 内置的 SQLite，不另带程序）。
+  await cp(join(engineDir, "sql-tools.mjs"), join(stageDir, "sql-tools.mjs"));
+  await cp(join(engineDir, "sql-cli.mjs"), join(stageDir, "sql-cli.mjs"));
   await cp(join(engineDir, "npm-tools.mjs"), join(stageDir, "npm-tools.mjs"));
   await cp(join(engineDir, "terminal-gateway.mjs"), join(stageDir, "terminal-gateway.mjs"));
   // Go（1.5.9）：模型命令里的 go-run / go-test 函数，和把编出来的 wasm 程序交给 Node（WASI）去跑的运行器。

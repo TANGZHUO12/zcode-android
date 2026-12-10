@@ -66,8 +66,8 @@ def check_wheel(group_name, wheel):
     native = platform == ANDROID_PLATFORM
     if not native and platform != "any":
         raise SystemExit(f"{wheel['file']} 不是给这台手机的（平台 {platform}）")
-    if platform == "any" and (python, abi) != ("py3", "none"):
-        raise SystemExit(f"{wheel['file']}：纯 Python 的 wheel 必须是 py3-none-any")
+    if platform == "any" and not (abi == "none" and python in ("py3", "py2.py3")):
+        raise SystemExit(f"{wheel['file']}：纯 Python 的 wheel 必须是 py3-none-any 或 py2.py3-none-any")
     if native and (python, abi) not in (("cp312", "cp312"), ("py3", "none")):
         raise SystemExit(f"{wheel['file']}：安卓 wheel 必须标 cp312-cp312 或 py3-none")
 

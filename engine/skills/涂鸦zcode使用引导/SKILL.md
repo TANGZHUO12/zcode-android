@@ -60,6 +60,7 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
     zip -r 包.zip 目录          # 简单的打包也能用 zip -r / tar -czf
     xz -d 文件.xz
     jq '.foo' 文件.json
+    sqlite3 库.db "SELECT * FROM 表 LIMIT 10"    # 查 SQLite 数据库；建表脚本：sqlite3 库.db < 建表.sql（python-run 技能）
 
 `patch -e` 需要一个 `ed` 编辑器，那个没有，别用 `-e`。
 
@@ -69,9 +70,9 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
   `gcc` / `g++` 是 **GNU GCC 16.2**（完整 C17 / C++17、`-O2`、`as` / `ld` / `ar`，产物编成共享库用 `zc-run` 跑）。
   要标准、要优化、写 C++ 用 `gcc` / `g++`；改一行看一眼用 `cc` / `tcc`。细节见 c-go-projects 技能。
 - **Go**（1.5.9 起，整套随安装包带）：`go`、`gofmt` 在 PATH 上；`go build`（交叉编译给 `linux/amd64`、`linux/arm64`）、`gofmt`、`go vet` 直接用；`go-run <包>`、`go-test [参数]` 两个函数把程序编成 wasm、交给 App 自带的 Node 用 WASI 跑。**编出来的原生程序在手机上不能运行**，不支持 cgo。缓存（下载的依赖、编译的中间结果）是项目级的，清理在「设置 → 项目管理」。细节见 c-go-projects 技能。
-- **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install`（API 的 `aapt2`、`javac`、`d8`、`apksigner`）。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（约 53 / 87 / 129MB），一个项目装一份，在「设置 → 项目管理」里清理。细节见 java-projects 技能。
+- **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install`（API 的 `aapt2`、`javac`、`d8`、`apksigner`）。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（下载约 92 / 87 / 129MB，JDK 转换后约 148MB），一个项目装一份，在「设置 → 项目管理」里清理。细节见 java-projects 技能。
 
-`zc`、`aapt2`、`javac`、`d8`、`apksigner` 这几个是 shell 函数，只在模型的命令里存在。**写进脚本文件时不能直接写**，要用完整路径调：`node "$ZCODE_BUILD_TOOLS_CLI" javac …`。Go 的 `go-run` / `go-test` 也是函数，脚本里的写法见 c-go-projects 技能。
+`zc`、`aapt2`、`javac`、`d8`、`apksigner`、`sqlite3` 这几个是 shell 函数，只在模型的命令里存在。**写进脚本文件时不能直接写**，要用完整路径调：`node "$ZCODE_BUILD_TOOLS_CLI" javac …`、`node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`。Go 的 `go-run` / `go-test` 也是函数，脚本里的写法见 c-go-projects 技能。
 
 **没有**：`python3`、`curl`、`wget`、`ssh`、`adb`，也没有 Android SDK。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
 Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩解压用 `7zz`（`7zz a` 压、`7zz x` 解，rar / zstd 这些也能解；`zip -r`、`tar -czf` 留着当补充）；JS 脚本用 node，shell 脚本用 bash。
@@ -125,6 +126,7 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 - 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；**能转 PDF**（`document_pdf`，图片型 PDF、文字不能选中；纸型 / 横竖 / 缩放 / 页码范围都能给）；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份 → `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7、vitest、TypeScript 这些前端工具也能用；带原生模块的包不行）→ `npm-packages`
 - 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`）→ `python-run`
+- 查数据库、写 SQL（本地的用 `sqlite3` 命令或 Python 的 `sqlite3`；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`；改远程库之前先问用户）→ `python-run`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，只支持 https；推送要先告诉用户、得到同意）→ `git`
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
 - 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）
