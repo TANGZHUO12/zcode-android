@@ -127,6 +127,15 @@ try {
       }
       assert.ok(!/await import\(/.test(text), `${name} 里还有 await import(`)
     }
+    // 1.6.2 起能转 PDF、能看任意一页、能用 matplotlib 画图：这些旧话在 references / scenes 里也不许再出现。
+    const documentsFiles = markdownFiles.filter(file => path.relative(skillsRoot, file).split(path.sep)[0] === 'documents')
+    for (const file of documentsFiles) {
+      const text = fs.readFileSync(file, 'utf8')
+      const name = path.relative(skillsRoot, file)
+      for (const stale of ['不能把文档转成 PDF', '不能把文档转成图片', '不能把 Excel 转 PDF', '没有绘图库', '没装绘图库', '这台手机不能画图', '只给第一页', '看不到第二页以后', '只能看第一张表', '只能看第一页', '只能 document_screenshot 看第一', '只能 `document_screenshot` 看第一', '只看第一页']) {
+        assert.ok(!text.includes(stale), `${name} 里出现了过时的说法：「${stale}」`)
+      }
+    }
   })
 
   test('npm-packages：写文档的两个库不用装（1.5.9）', () => {
@@ -173,13 +182,25 @@ try {
     for (const stale of ['Go 只能借 NAS', 'pandas 只能', '手机上做不了 pandas']) {
       assert.ok(!nas.includes(stale), `nas 里出现了过时的说法：「${stale}」`)
     }
+    // 手机上现在有 TinyCC 和 GCC 16.2；文档截图也能用 page 看任意一页。
+    const nasFiles = markdownFiles.filter(file => path.relative(skillsRoot, file).split(path.sep)[0] === 'nas')
+    for (const file of nasFiles) {
+      const text = fs.readFileSync(file, 'utf8')
+      const name = path.relative(skillsRoot, file)
+      for (const stale of ['看第一页', '手机上装不了编译工具链']) {
+        assert.ok(!text.includes(stale), `${name} 里出现了过时的说法：「${stale}」`)
+      }
+    }
   })
 
   test('没有把过时的说法当成规矩', () => {
     const stale = ['必须写绝对路径', 'type -a 不能用', '不要用裸名 `bash`', '不要用 `type -a`', '退出码 159']
-    // 除使用引导外，一律不许出现（从上游原样复制的那份也不是我们写的规矩，不查）。
-    for (const skill of skills.filter(item => item.name !== '涂鸦zcode使用引导' && !VENDORED.includes(item.name))) {
-      for (const text of stale) assert.ok(!skill.content.includes(text), `${skill.name} 里出现了过时的说法：「${text}」`)
+    // 除使用引导的 SKILL.md 外，技能目录下所有 .md（含 references / scenes / NOTICE）都不许出现（上游那份不查）。
+    const guideSkill = path.join(skillsRoot, '涂鸦zcode使用引导', 'SKILL.md')
+    for (const file of markdownFiles.filter(file => !isVendored(file) && file !== guideSkill)) {
+      const text = fs.readFileSync(file, 'utf8')
+      const name = path.relative(skillsRoot, file)
+      for (const item of stale) assert.ok(!text.includes(item), `${name} 里出现了过时的说法：「${item}」`)
     }
     // 使用引导里有一张「以前的说法 → 现在」的对照表：旧说法只能出现在那一张表里，不能当成规矩写在别处。
     const guide = byName['涂鸦zcode使用引导'].content

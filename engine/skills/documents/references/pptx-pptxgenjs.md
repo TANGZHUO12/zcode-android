@@ -228,7 +228,7 @@ cd 拆开的 && zip -r ../旧演示_updated.pptx . -x ".*"
 
 ## 十二、做不到的
 
-- 把 PPT 转 PDF / 转图片：没有 Office 渲染器，也没有 PDF 转图工具。只能 `document_screenshot` 看第一张。
+- 转 PDF / 图片：用 `document_pdf`（图片型 PDF，每页一张图、文字不能选中）；看版面用 `document_screenshot`，`page` 填幻灯片号，任意一页都能看。要文字能选中的 PDF，只能由库直接生成，不能从 PPT 转。
 - 套用用户给的模板（克隆母版、复制页面）：没有能克隆页面的库，做不到。只能读结构后重做。
 - 动画、切换效果、SmartArt：pptxgenjs 不支持，别答应。
 - 用代码生成插画：可以用 matplotlib（`py-data`）出 PNG 再插入；简单的装饰用形状、图标字符、用户给的图片。

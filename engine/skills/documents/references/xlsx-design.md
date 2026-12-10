@@ -304,7 +304,7 @@ ws.add_chart(chart, "B12")
 
 - 多张图纵向排：每张约 15 行高 + 2 行间隔，锚点自己算，别叠在一起。
 - 单序列用主色；多序列依次用 `PRIMARY / ACCENT_POSITIVE / ACCENT_WARNING / ACCENT_NEGATIVE / NEUTRAL_600`，不超过 5 种。
-- 图表引用公式单元格时，打开 Excel/WPS 后才会算出数；我们的截图看的是第一张表，不保证看到图，别拿截图判断图表对不对。
+- 图表引用公式单元格时，打开 Excel/WPS 后才会算出数；截图能用 `page` 选到对应的工作表，但不保证图落在可见范围里，别只拿截图判断图表对不对。
 - 图表优先用 openpyxl 的原生图表（Excel 里还能改）；要 PNG 也可以用 matplotlib（`py-data`）。
 
 ## 十、自检

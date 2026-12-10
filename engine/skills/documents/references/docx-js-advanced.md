@@ -159,8 +159,8 @@ cd 拆开的 && zip -r ../原文_updated.docx . -x ".*"
 
 ## 七、做不到的（直接说，不要绕）
 
-- 转 PDF、转图片：没有渲染器。只有 `document_screenshot` 能看第一页。
+- 转 PDF、转图片：用 `document_pdf`（图片型 PDF，每页一张图、文字不能选中）；看版面用 `document_screenshot`，`page` 可以看任意一页（Word 的第几屏）。要文字能选中的 PDF，只能由库直接生成（比如 pypdf、matplotlib 存 PDF）。
 - 打开 `.doc` 旧格式：读不了，也让用户另存为 `.docx`。
 - 自动更新目录页码、自动重算字段：做不到，靠 Word/WPS。
 - 批注、修订、比较两份文档：做不到。
-- 用代码画图表插进 Word：没有绘图库。数据用表格，图留占位。
+- 用代码画图表插进 Word：可以用 matplotlib（`py-data`）出 PNG / SVG 再插入；数据简单的仍优先用表格。

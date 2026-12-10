@@ -86,12 +86,12 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 
 ### 这台手机上做不到的事
 
-- **不能把文档转成 PDF 或图片**：没有 Office 渲染器，也没有格式转换工具。用户要 PDF，就请他把文件存到下载文件夹，用手机上的 WPS/Office 打开后自己导出。
+- **转 PDF 只能出「图片型」**：用 `document_pdf` 转（Word / Excel / PPT / PDF / 图片都行，纸型 A4 / Letter、横竖、缩放、页码范围、清晰度都能指定），每一页是一张图，文字不能选中。看版面用 `document_screenshot`（`page` 可以看任意一页）。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Word / Excel / PPT 转。
 - **Excel 公式不会有人重算**：openpyxl 只写公式文本。能写值就写值；要公式的，说明「打开后由 Excel/WPS 计算」。
 - **`document_screenshot` 一次只画一页**：默认第一页，可以用 `page` 指定。页数多的别一页一页全看：挑关键的页（封面、有表格或图表的页），其余用 `read_document` 回读核对。
 - **没有修订痕迹、批注、动画**：做不了。需要评审意见就写一张「修改对照表」，需要动画就请用户在 PowerPoint 里加。
 
-用户要这些时，**直接说明做不到，并给替代方案**，不要换个说法假装能做。
+用户要修订痕迹、批注、动画，或者要能从 Office 文档转出文字可选中的 PDF 时，**直接说明做不到，并给替代方案**，不要换个说法假装能做。
 
 ### 写 Word（docx）
 
@@ -140,7 +140,7 @@ main().catch((error) => { console.error(error); process.exit(1); });
 - 配色、封面配方、表格样式 → `references/docx-design-system.md`
 - 按场景写的结构和内容要求 → `scenes/docx-scene-report.md`、`docx-scene-official.md`（公文，GB/T 9704）、`docx-scene-contract.md`、`docx-scene-resume.md`、`docx-scene-academic.md`、`docx-scene-exam.md`、`docx-scene-copywriting.md`
 
-Word 这条路上**做不到**：修订痕迹和批注；用代码画图表（数据用表格，图留占位）。要**转 PDF** 用 `document_pdf`（每一页是一张图，文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定）；要文字能选中的 PDF，就得用 `docx` 这类库直接生成 PDF（不是从 Word 转）。
+Word 这条路上**做不到**：修订痕迹和批注。图表可以先用 matplotlib（项目级包 `py-data`）画成 PNG / SVG 再插入，数据简单的仍优先用表格。要**转 PDF** 用 `document_pdf`（每一页是一张图，文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定）；要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF）；`docx` 库只能生成 `.docx`，产不出 PDF，也不是从 Word 转。
 
 ### 写 Excel（xlsx）
 
@@ -163,7 +163,7 @@ print("已写出 汇总.xlsx")
 - 公式策略、读写、pandas、CSV 转换、大文件、核对 → `references/xlsx-data.md`
 - 按场景 → `scenes/xlsx-scene-create.md`、`xlsx-scene-edit.md`、`xlsx-scene-analyze.md`、`xlsx-scene-finance.md`
 
-Excel 这条路上**做不到**：重算公式（**能写值就写值**，合计、占比、同比都用 Python 算好写数字；确实要公式的，打开后由 Excel/WPS 计算）；生成 VBA 宏；解析 PDF 表格；用 Python 画图再插进去。图表用 openpyxl 原生图表。
+Excel 这条路上**做不到**：重算公式（**能写值就写值**，合计、占比、同比都用 Python 算好写数字；确实要公式的，打开后由 Excel/WPS 计算）；生成 VBA 宏；解析 PDF 表格。图表用 openpyxl 原生图表。
 
 ### 写 PPT（pptx）
 
@@ -227,4 +227,4 @@ PPT 这条路上**做不到**：套用用户给的模板（没有能打开旧 PP
 
 ## 三、一句话总结
 
-读用 `read_document`；写就「写脚本 → 跑 → lint → 截图看第一页 → 回读 → 交付」，Word / Excel / PPT 都走这一套。规范先看 `references/common-rules.md`，剩下的按格式和场景各取一份。
+读用 `read_document`；写就「写脚本 → 跑 → lint → 截图看版面 → 回读 → 交付」，Word / Excel / PPT 都走这一套。规范先看 `references/common-rules.md`，剩下的按格式和场景各取一份。

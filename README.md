@@ -20,14 +20,20 @@
 
 **在手机上直接干活**
 - 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，压缩解压 7z / zip 等，rar / zstd 也能解）。
+- 终端：设置里开关，默认关；每行命令先过护栏。
 - Python：内置 CPython 3.12（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow。
+- Python 扩展：matplotlib（按项目装 `py-data`）能画图存 PNG / SVG / PDF；pypdf（`py-pdf`）处理 PDF。
 - Go：自带整套工具链（`go`、`gofmt`、交叉编译、`go vet`）。手机上不能直接运行编出来的程序，所以 `go-run` / `go-test` 把程序编成 wasm、交给 Node 的 WASI 跑。
+- C / C++：自带 TinyCC（`cc` / `tcc`）和 GNU GCC 16.2（`gcc` / `g++`），编出来的共享库用 `zc-run` 跑。
+- Java / Kotlin / Gradle：JDK、kotlinc、Gradle 是项目级依赖，第一次用时自动下载。
 - 前端：内置 pnpm，能装纯 JS 的 npm 包；`vite build`、`vitest`、`tsc` 都能跑。
 - Git：真的 git 命令（2.56.1，随安装包带），clone / commit / push / pull / 分支 / 合并 / 变基 / 暂存 / 子模块 / 标签都能用，只支持 https。
-- 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub；写 Word / Excel / PPT（随包带 `docx`、`pptxgenjs`，Excel 用 openpyxl 或 pandas）；写完能自检（`docx_lint` / `xlsx_lint` / `pptx_lint`），也能让模型看第一页（`document_screenshot`）。
+- 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub；写 Word / Excel / PPT（随包带 `docx`、`pptxgenjs`，Excel 用 openpyxl 或 pandas）；写完能自检（`docx_lint` / `xlsx_lint` / `pptx_lint`），能让模型看任意一页（`document_screenshot`）。
+- Office 转 PDF：`document_pdf` 把 Word / Excel / PPT / PDF / 图片转成 PDF（图片型，文字不能选中）。
 - 浏览器：内置浏览器，模型能打开网页、读内容、点击、输入、转 PDF、截图（面板没显示时走离屏渲染）。
 - 看文件：项目页「文件」标签下的「查看」面板能看 PDF / Word / Excel / PPT；对话里的产物可以点开预览、分享、存到下载文件夹。
 - **编安卓 App**：自带 aapt2、javac（项目 JDK）、d8、apksigner，能在手机上把纯 Java + XML 的工程编成 APK 并安装，也能把 `jniLibs` 里的 `.so` 一起打进包。
+- NAS 辅助：连局域网里的 NAS 工具站，把手机干不了的重活（大编译、ffmpeg、Chromium）分过去跑。
 
 **界面**
 - 六个页面：新建任务、工作流、插件市场、项目列表、设置、个人中心。
@@ -73,6 +79,8 @@ cd android && ./gradlew :app:testDebugUnitTest
 # 正式包（需要自己的签名配置，见 app/build.gradle.kts）
 tools/build-release.sh --no-engine
 ```
+
+原生部分（Node、bash、ripgrep、TinyCC / GCC、git、Go 这些）随仓库带着，平时不用重编。要重编护栏、启动器这些自己写的原生程序，需要 NDK 27.2，跑 `tools/build-native.sh`；重编 git 本体用 `tools/build-git.py`。
 
 装到设备：`tools/dev-cycle.sh --no-engine`。设备通过环境变量选：
 
@@ -151,6 +159,10 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | bash 5.3.20、readline 8.3 | Termux 的 `bash` / `readline` 包（为安卓编译的动态版，随包带着；没有打过补丁） | GPL-3.0-or-later |
 | ncurses、libiconv、libandroid-support | Termux 的同名包（上面两个的依赖）；终端能力表取自 `ncurses` | X11 / LGPL-2.1 / Apache-2.0 |
 | C 编译器 TinyCC 0.9.28；安卓系统头 | Termux 的 `tcc`、`ndk-sysroot` 包 | LGPL-2.1 / 安卓 SDK 许可 |
+| GCC 16.2 | 本项目交叉编译 | GPL-3.0（带 GCC Runtime Library Exception） |
+| git 2.56.1 | 本项目从源码编译 | GPL-2.0 |
+| Go 1.27 | 本项目从源码交叉编译 | BSD-3-Clause |
+| esbuild | npm 包 `@esbuild/android-arm64` 里的程序 | MIT |
 | 命令行工具（patch / make / tree / zip / xz / jq 及其库） | Termux 软件源的预编译包 | GPL-3.0 / GPL-2.0 / Info-ZIP / MIT / BSD-2 |
 | 7-Zip（`7zz`，26.06） | Termux 软件源的 `7zip` 包（只带 `bin/7zz`） | LGPL-2.1-or-later（大部分代码）；BSD-3-Clause（LZFSE / ZSTD 解压部分）；unRAR 许可（RAR 解压；不能用来重做 RAR 压缩） |
 | 原生护栏、启动器、cc 垫片、ar | 本项目自己写的（`tools/native/`，NDK 编译） | MIT |
