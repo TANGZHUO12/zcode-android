@@ -140,7 +140,7 @@ main().catch((error) => { console.error(error); process.exit(1); });
 - 配色、封面配方、表格样式 → `references/docx-design-system.md`
 - 按场景写的结构和内容要求 → `scenes/docx-scene-report.md`、`docx-scene-official.md`（公文，GB/T 9704）、`docx-scene-contract.md`、`docx-scene-resume.md`、`docx-scene-academic.md`、`docx-scene-exam.md`、`docx-scene-copywriting.md`
 
-Word 这条路上**做不到**：转 PDF、转图片；修订痕迹和批注；用代码画图表（数据用表格，图留占位）。用户要 PDF 就请他把文件存到下载文件夹，用手机上的 WPS/Office 自己导出。
+Word 这条路上**做不到**：修订痕迹和批注；用代码画图表（数据用表格，图留占位）。要**转 PDF** 用 `document_pdf`（每一页是一张图，文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定）；要文字能选中的 PDF，就得用 `docx` 这类库直接生成 PDF（不是从 Word 转）。
 
 ### 写 Excel（xlsx）
 
@@ -199,7 +199,7 @@ main().catch((error) => { console.error(error); process.exit(1); });
 - 配色、版面、字体、AI 味避雷 → `references/pptx-design.md`
 - 按场景 → `scenes/pptx-scene-report.md`、`pptx-scene-teaching.md`
 
-PPT 这条路上**做不到**：转 PDF / 转图片；套用用户给的模板（没有能打开旧 PPT 的库，只能读结构后重做）；动画、切换、SmartArt。
+PPT 这条路上**做不到**：套用用户给的模板（没有能打开旧 PPT 的库，只能读结构后重做）；动画、切换、SmartArt。要**转 PDF** 用 `document_pdf`（图片型，每页一张图）。
 
 ### 三种格式共同的禁令
 

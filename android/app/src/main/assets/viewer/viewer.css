@@ -372,3 +372,66 @@ html.shot .pptx-host {
 html.shot .sheet-scroll {
   overflow: hidden;
 }
+
+/* ---------------- 纸张模式（mode=paper，document_pdf 离屏渲染用） ---------------- */
+
+/*
+ * 和截图模式共用 html.shot 的「白底、无工具条、无遮罩」，另外：
+ *  - 内容从滚动区的 (0,0) 开始摆，四周不留居中用的空白（裁图按内容矩形算，见 viewer.js 的 applyPaperState）；
+ *  - 滚动区照旧是滚动容器（overflow: hidden 也能被脚本滚动），Excel 按 sx/sy 滚到要取的那一块；
+ *  - 表格用自然列宽，表头不吸顶（吸顶的表头会被画到每一块的上边，重复出现）。
+ */
+html.paper .stage {
+  padding: 0;
+}
+
+html.paper .pdf-pages,
+html.paper .docx-host,
+html.paper .pptx-host {
+  width: 100%;
+}
+
+html.paper .pdf-pages {
+  margin: 0;
+}
+
+html.paper .pdf-page {
+  margin: 0 !important;
+  border: 0;
+  box-shadow: none;
+}
+
+html.paper .docx-host .docx-wrapper {
+  margin: 0 !important;
+}
+
+html.paper .docx-host .docx-wrapper > section.docx {
+  margin: 0 !important;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Excel：外层按自然尺寸滚动（不再压进一屏），整张表的宽度由 xlsx-view.js 定死。 */
+html.paper .sheet-scroll {
+  width: auto;
+  overflow: visible;
+  padding: 0;
+}
+
+html.paper table.sheet tr:first-child td {
+  position: static;
+  z-index: auto;
+}
+
+html.paper .pptx-host {
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+html.paper .pptx-host > div {
+  margin: 0 !important;
+  box-shadow: none !important;
+}

@@ -24,7 +24,8 @@ internal object ToolDisplay {
     fun kind(toolName: String?): String {
         val name = toolName.orEmpty()
         if (name.isEmpty()) return "调用工具"
-        // MCP 工具的写法是 mcp__<服务>__<工具>：服务名就是它的种类（文档、浏览器、git、Python、NAS…）。
+        // MCP 工具的写法是 mcp__<服务>__<工具>：服务名就是它的种类（文档、浏览器、Python、NAS…）。
+        // zcode_git 是 1.6.1 及之前的版本管理工具，1.6.2 起换成了真的 git 命令；这一行留着是为了旧对话还能照原样显示。
         if (name.startsWith("mcp__")) {
             val server = name.removePrefix("mcp__").substringBefore("__")
             return when {

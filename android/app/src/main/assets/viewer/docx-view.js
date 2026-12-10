@@ -4,6 +4,7 @@
  * 普通模式：按文档里的分页信息（分节、显式分页符、Word 写入的 lastRenderedPageBreak）渲染成一页页，
  * 用 CSS zoom 缩到屏宽，底部可上一页/下一页。
  * 截图模式：只保留第一页，白底、无工具条、无滚动条，按视口宽度适配。
+ * 纸张模式（mode=paper，document_pdf 用）：只保留 page 那一页，整页等比放进视口，并标出内容元素。
  *
  * 说明：docx-preview 不会按页面高度自动排版，分页跟随 docx 里的分页标记；
  * 连续长文如果 Word 没有写入分页标记，可能是一整页，这是库本身的限制。
@@ -11,7 +12,7 @@
 
 import { renderAsync } from "./vendor/docx-preview.js";
 
-export async function render({ data, page, shot, ui }) {
+export async function render({ data, page, shot, paper, ui }) {
   const stage = ui.stage;
 
   // .docx 是 zip 包。旧版 .doc（OLE 复合文档）和损坏文件在这里就给出中文原因。
@@ -67,26 +68,34 @@ export async function render({ data, page, shot, ui }) {
   const total = sections.length;
   ui.setPages(total);
 
-  /** 页面缩放到屏宽。截图模式允许略微放大，普通模式最多 1:1。 */
+  const target = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, total));
+  const targetSection = sections[target - 1];
+  // 纸张模式：这一页的原始高度也要量（量的时候还没套 zoom），整页要装进视口高度里。
+  const pageHeight = paper ? targetSection.offsetHeight || targetSection.getBoundingClientRect().height || 1123 : 0;
+
+  /** 页面缩放到屏宽。截图模式允许略微放大，普通模式最多 1:1；纸张模式还要整页装进视口高度。 */
   const fit = () => {
-    const available = host.clientWidth || stage.clientWidth;
+    const available = paper ? stage.clientWidth || host.clientWidth : host.clientWidth || stage.clientWidth;
     if (!available || !pageWidth) return;
-    const limit = shot ? 1.5 : 1;
-    const scale = Math.min(limit, available / pageWidth);
+    const limit = shot || paper ? 1.5 : 1;
+    let scale = Math.min(limit, available / pageWidth);
+    if (paper && pageHeight && stage.clientHeight > 0) scale = Math.min(scale, stage.clientHeight / pageHeight);
     if (wrapper) wrapper.style.zoom = String(Math.max(0.2, Math.round(scale * 1000) / 1000));
   };
+
+  if (shot || paper) {
+    // 只显示 page 指定的那一页（不给就是第一页）：给它加个标记，样式里把别的页都藏起来、只放行带标记的。
+    // 页数仍然报整份文档的页数。纸张模式还要标出内容元素（viewer.js 按它算内容矩形）。
+    targetSection.classList.add("zcode-shot-page");
+    if (paper) targetSection.setAttribute("data-zcode-content", "");
+    fit();
+    return total;
+  }
+
   fit();
   if (typeof ResizeObserver === "function") {
     const observer = new ResizeObserver(() => fit());
     observer.observe(host);
-  }
-
-  const target = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, total));
-  if (shot) {
-    // 只显示 page 指定的那一页（不给就是第一页）：给它加个标记，样式里把别的页都藏起来、只放行带标记的。
-    // 页数仍然报整份文档的页数。
-    sections[target - 1].classList.add("zcode-shot-page");
-    return total;
   }
 
   if (target > 1) {

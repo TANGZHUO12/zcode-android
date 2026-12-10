@@ -1,14 +1,17 @@
 /*
  * 文档查看页的入口：解析界面侧传进来的查询参数、取文件字节、按类型加载对应渲染模块。
  *
- * 约定（界面侧靠这三个全局变量判断结果）：
+ * 约定（界面侧靠这几个全局变量判断结果）：
  *   index.html?type=pdf|docx|xlsx|pptx&src=<同源虚拟地址>&page=<从 1 开始>&mode=shot
- *   window.__zcodeViewerReady  第一屏画完为 true
- *   window.__zcodeViewerPages  页数 / 工作表数 / 幻灯片数
- *   window.__zcodeViewerError  失败原因（中文）
+ *   index.html?type=…&src=…&page=<从 1 开始>&mode=paper&sx=<CSS 像素>&sy=<CSS 像素>   （document_pdf 用）
+ *   window.__zcodeViewerReady    第一屏画完为 true
+ *   window.__zcodeViewerPages    页数 / 工作表数 / 幻灯片数
+ *   window.__zcodeViewerError    失败原因（中文）
+ *   window.__zcodeViewerContent  纸张模式的内容矩形，见 applyPaperState
  *
  * 所有资源都用相对路径，页面不发起任何外部网络请求；文件本身走同源 fetch。
- * 每个类型的渲染模块只导出 render({ data, page, shot, ui })，返回页数。
+ * 每个类型的渲染模块导出 render({ data, page, shot, paper, sx, sy, ui })，返回页数。
+ * 纸张模式下渲染模块用 data-zcode-content 标出「要画的内容」，viewer.js 按它算内容矩形、滚到 sx/sy。
  */
 
 const stage = document.getElementById("stage");
@@ -116,13 +119,63 @@ function describeError(error) {
   return message || "未知错误。";
 }
 
+/**
+ * 纸张模式（mode=paper，给 document_pdf 用）：算出「要画的内容」有多大、在哪，按 sx/sy 滚过去，
+ * 把结果写进 window.__zcodeViewerContent（CSS 像素）。必须在 __zcodeViewerReady 之前写完：
+ * 界面侧一看到 ready 就来取这一帧、按这个矩形裁图。
+ *
+ * 内容矩形是渲染模块用 data-zcode-content 标出来的元素（PDF 的页、Word 的分节、PPT 的幻灯片、Excel 的表格）的并集；
+ * 坐标换算成「滚动内容里的坐标」，scrollX/scrollY 是实际滚到的位置（滚到头了会比 sx/sy 小，界面按实际值裁）。
+ * 没标出来（旧模块、空页面）就退回整个滚动区的尺寸，至少不报错。
+ */
+function applyPaperState(sx, sy) {
+  const stageRect = stage.getBoundingClientRect();
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const element of stage.querySelectorAll("[data-zcode-content]")) {
+    const rect = element.getBoundingClientRect();
+    const width = Math.max(rect.width, element.scrollWidth || 0);
+    const height = Math.max(rect.height, element.scrollHeight || 0);
+    if (!(width > 0) || !(height > 0)) continue;
+    left = Math.min(left, rect.left);
+    top = Math.min(top, rect.top);
+    right = Math.max(right, rect.left + width);
+    bottom = Math.max(bottom, rect.top + height);
+  }
+  const content =
+    right > left && bottom > top
+      ? {
+          x: left - stageRect.left + stage.scrollLeft,
+          y: top - stageRect.top + stage.scrollTop,
+          width: right - left,
+          height: bottom - top,
+        }
+      : { x: 0, y: 0, width: Math.max(1, stage.scrollWidth), height: Math.max(1, stage.scrollHeight) };
+  const wantedX = Number.isFinite(sx) ? sx : 0;
+  const wantedY = Number.isFinite(sy) ? sy : 0;
+  const maxX = Math.max(0, stage.scrollWidth - stage.clientWidth);
+  const maxY = Math.max(0, stage.scrollHeight - stage.clientHeight);
+  stage.scrollTo({ left: Math.max(0, Math.min(wantedX, maxX)), top: Math.max(0, Math.min(wantedY, maxY)), behavior: "instant" });
+  content.scrollX = stage.scrollLeft;
+  content.scrollY = stage.scrollTop;
+  window.__zcodeViewerContent = content;
+  return content;
+}
+
 async function main() {
   const params = new URLSearchParams(location.search);
   const type = (params.get("type") || "").trim().toLowerCase();
   const src = (params.get("src") || "").trim();
-  const shot = params.get("mode") === "shot";
+  const mode = params.get("mode") || "";
+  // 截图模式（mode=shot）和纸张模式（mode=paper）都不要工具条、提示遮罩；纸张模式另外按纸张窗口排版。
+  const shot = mode === "shot";
+  const paper = mode === "paper";
   const requestedPage = Number.parseInt(params.get("page") || "1", 10);
   const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const sx = Number.parseInt(params.get("sx") || "0", 10);
+  const sy = Number.parseInt(params.get("sy") || "0", 10);
 
   if (!src) throw new ViewerError("没有给出文档地址（src 参数）。");
   if (type === "doc" || type === "xls" || type === "ppt") {
@@ -160,9 +213,11 @@ async function main() {
     throw new ViewerError(`查看器组件加载失败：${describeError(error)}`);
   }
 
-  const ui = createUi(shot);
-  const pages = await module.render({ data, page, shot, ui });
+  const ui = createUi(shot || paper);
+  const pages = await module.render({ data, page, shot: shot || paper, paper, sx, sy, ui });
   ui.setPages(pages);
+  // 纸张模式：滚到要取的那一块，把内容矩形写好（必须在 ready 之前——界面侧一看到 ready 就截图）。
+  if (paper) applyPaperState(sx, sy);
 
   // 等两帧，让 canvas / 表格 / 幻灯片真正画到屏幕上，再告诉界面侧可以截图了。
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

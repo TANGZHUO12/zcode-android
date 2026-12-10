@@ -12,9 +12,9 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的有 App 自带的
 `bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`，C 编译器 `cc` / `tcc` / `ar`，
-以及 1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`）。没有 `git`、`curl`、`wget`、`java`。
+以及 1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`）、1.6.2 起的真 `git`。没有 `curl`、`wget`、`ssh`。
 下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩解压用 `7zz`（要压 `.zst` 用 node 的 `zlib.zstdCompressSync`）。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以）。
-做版本管理、推到 GitHub / Gitee 用 `git_` 开头的工具（没有 `git` 命令）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
+做版本管理、推到 GitHub / Gitee 直接用 `git` 命令（1.6.2 起是真的 git；1.6.1 那套 `git_` 工具已经退役）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
 能运行的程序只有系统命令、App 自带的程序和工具，以及用 `cc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-go-projects 技能）；
 Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。下载来的二进制不能运行。脚本可以。不要用 busybox。
 用户可能同时开着界面里的「终端」，你们在同一个工作区里动文件时要留意（他敲的命令你看不到；你改的文件他可能正看着）。
@@ -71,7 +71,7 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 `zc`、`aapt2`、`javac`、`d8`、`apksigner` 这几个是 shell 函数，只在模型的命令里存在。**写进脚本文件时不能直接写**，要用完整路径调：`node "$ZCODE_BUILD_TOOLS_CLI" javac …`。Go 的 `go-run` / `go-test` 也是函数，脚本里的写法见 c-go-projects 技能。
 
-**没有**：`python3`、`git`、`curl`、`wget`、`java`、`gradle`、`adb`，也没有任何 JDK / Android SDK。
+**没有**：`python3`、`curl`、`wget`、`ssh`、`adb`，也没有 Android SDK。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
 Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩解压用 `7zz`（`7zz a` 压、`7zz x` 解，rar / zstd 这些也能解；`zip -r`、`tar -czf` 留着当补充）；JS 脚本用 node，shell 脚本用 bash。
 手机确实做不了的重活可以借 NAS 干（工具表里有 `nas_*` 才是连上了），什么该上 NAS、什么不该，见 nas 技能。
 
@@ -120,10 +120,10 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 - 写 Java / Kotlin、用 Gradle，或者在手机上编安卓 App（`java`、`javac`、`kotlinc`、`gradle`、`zc init` / `zc build` / `zc install`）→ `java-projects`
 - 写 C 程序（`cc` / `make` / 静态库），用 Go 工具链（`go build` 交叉编译、`gofmt`、`go vet`、`go-run` / `go-test` 跑 wasm）→ `c-go-projects`
 - 用内置浏览器打开网页、读内容、点击、输入、截图、转 PDF → `zcode-browser`
-- 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份（文档不能转 PDF）→ `documents`
+- 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；**能转 PDF**（`document_pdf`，图片型 PDF、文字不能选中；纸型 / 横竖 / 缩放 / 页码范围都能给）；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份 → `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7、vitest、TypeScript 这些前端工具也能用；带原生模块的包不行）→ `npm-packages`
 - 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`）→ `python-run`
-- 做版本管理、和 GitHub / Gitee 上的仓库同步（`git_` 开头的工具；推送要先存凭据，而且每次要用户确认）→ `git`
+- 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，只支持 https；推送要先告诉用户、得到同意）→ `git`
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
 - 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）
 
@@ -163,7 +163,7 @@ args:
 | `command not found` | 真的没有这个程序 | 对照上面「程序：PATH 上有什么」 |
 | `Permission denied`，退出码 126 | 执行了不能执行的文件，或者护栏拒绝 | 看 stderr 里有没有「文件访问范围」；Go 编出来的原生程序不能跑，改用 `go-run` |
 | 输出里有「命令底线」，退出码 126 | 这类命令永远不会运行 | 不要绕；告诉用户，提出更小范围的做法（见上面「命令底线」） |
-| 写了 `git …`、`npm …` 提示找不到 | 这台手机上没有这些命令 | 用 `git_` 开头的工具；装包用 `pnpm` |
+| 写了 `npm …`、`npx …` 提示找不到 | 这台手机上没有这两个命令 | 装包用 `pnpm`（见 npm-packages 技能）；git 有真命令，照 `git` 技能写 |
 | 有输出但结果不对 | toybox 的参数比 GNU 的少 | 看 stderr 和退出码，换一种写法 |
 | 读 `/proc/version` 这类内核文件被拒 | 正常，系统不让读 | 不是命令坏了 |
 | 工具报错说 `needs the "dynamic-workflows" skill loaded`（错误码 428） | 还没读技能就调了工作流工具 | 先用技能工具读 `dynamic-workflows`，再调一次 |

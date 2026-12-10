@@ -23,7 +23,8 @@ const TOOL = {
     "在手机上真的跑一段 Python 3.12 脚本，回标准输出、标准错误和退出码。" +
     "能用的第三方库：numpy、pandas（数据分析）、openpyxl（Excel）、python-dateutil、Pillow（处理图片；不支持 WebP）、requests（联网）、PyYAML、black（格式化）、isort（整理 import）、pyflakes / pycodestyle（检查），" +
     "以及 matplotlib 3.8.2（画图；第一次用先运行 `zc_dep_ensure py-data` 装这个项目的包，约 9 MB、有进度；之后本项目一直能用）。" +
-    "matplotlib 只能用 Agg 后端：不要开交互窗口，用 savefig 存 PNG 到工作区（.zcode/artifacts/<会话ID>/）；中文要自己用 font_manager.addfont 登记系统字体；内存上限 512 MB，图不要太大。" +
+    "matplotlib 只能用 Agg 后端：不要开交互窗口，用 savefig 存 PNG / SVG / PDF 到工作区（.zcode/artifacts/<会话ID>/）；中文要自己用 font_manager.addfont 登记系统字体；内存上限 512 MB，图不要太大。" +
+    "处理 PDF（合并、拆分、旋转、加密）可以用 pypdf，先 `zc_dep_ensure py-pdf`。" +
     "没有 lxml / python-docx（写 Word、PPT 用 documents 技能里带的库，不靠 Python）。脚本不能起子进程、不能用 ctypes/multiprocessing、不能 import java；" +
     "文件只能在 App 自己的目录和 Download 里读写（和别的工具一样）。" +
     "默认 60 秒超时（最多 300 秒），超时或内存超过 512 MB 会结束 Python 进程、下次调用自动重启。" +

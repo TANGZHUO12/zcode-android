@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// 内置浏览器的工具服务：一个 stdio 的 MCP 服务器，十一个工具。
+// 内置浏览器的工具服务：一个 stdio 的 MCP 服务器，十三个工具。
 //   browser_open / browser_read / browser_click / browser_type / browser_scroll / browser_state：从 1.0 起就有
 //   browser_pdf：1.4.2 加的，把当前页面转成 PDF 文件。参数照 Chrome 的打印框（format / landscape / scale / pages / margins）。
 //   browser_screenshot：竖屏版（1.5.3）加的，把当前页面画成一张图给模型看（面板没显示时走离屏渲染，见下面）。
 //   browser_navigate / browser_wait / browser_tabs：1.5.8 加的——后退前进刷新、等页面里的元素、标签页。
+//   document_screenshot：1.5.9 加的、1.6.0 扩到任意页和图片——把文档的一页画成图给模型看。
+//   document_pdf：1.6.1 加的——把一份文档（PDF / Word / Excel / PPT）或一张图片转成 PDF 文件。
 //
 // 标签页（1.5.8，用户 2026-12-08 提的「总是重复加载、会被占用」）：浏览器里最多同时开两个标签，用户开的是用户的，
 // 模型开的是模型的。这个进程启动时生成一个 clientId（任务里每个 MCP 进程各一个），随每条命令带给界面：
@@ -29,8 +31,8 @@ import { createConnection } from "node:net";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 
-/** 每个工具最多等多久：桥那边有自己的超时（比这里短），这里再留出回传的余量。转 PDF、整页截图要先把整页滚一遍截下来，单独放宽。 */
-const TOOL_TIMEOUT_MS = { browser_pdf: 90_000, browser_screenshot: 65_000, browser_wait: 75_000 };
+/** 每个工具最多等多久：桥那边有自己的超时（比这里短），这里再留出回传的余量。转 PDF、整页截图要先把整页滚一遍截下来，转文档要一页一页画，单独放宽。 */
+const TOOL_TIMEOUT_MS = { browser_pdf: 90_000, browser_screenshot: 65_000, browser_wait: 75_000, document_pdf: 185_000 };
 const DEFAULT_TOOL_TIMEOUT_MS = 40_000;
 
 const TOOLS = [
@@ -159,6 +161,28 @@ const TOOLS = [
         path: { type: "string", description: "文档或图片的绝对路径（工作区或下载文件夹里）" },
         page: { type: "integer", description: "看第几页（从 1 起）：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏；不给就是第一页" },
         width: { type: "number", description: "画面宽度（CSS 像素），默认 960，范围 240–960；窄屏文档用 393 更像手机上看到的" },
+      },
+      required: ["path"],
+    },
+  },
+  // 1.6.1：把一份文档（或一张图片）转成 PDF 文件。和 document_screenshot 一样借这条桥，但不碰网页和标签页。
+  {
+    name: "document_pdf",
+    description:
+      "把一份文档转成 PDF 文件存下来：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx），也能把图片（png / jpg / webp / gif）转成一页 PDF。" +
+      "整份文档按纸张一页一页排好，回文件路径、页数、总页数。写完文档要交付 PDF、把扫描件或图片打包、要打印时用它。" +
+      "PDF 的每一页是一张画面：版面和「查看」面板里看到的一样，但文字不能选中、也不能搜索（要文字用 read_document）。" +
+      "一次最多转 200 页，超过就用 pages 分几段转；旧版 Office 格式（.doc / .xls / .ppt）转不了，先让用户另存为新格式。" +
+      "产物存在当前会话的 .zcode/artifacts/<会话ID>/ 里（没有会话时在 App 专属的下载目录）。只读工作区和下载文件夹里的文件。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "文档或图片的绝对路径（工作区或下载文件夹里）" },
+        paper: { type: "string", enum: ["a4", "letter"], description: "纸张，默认 a4（不认识的当 a4）" },
+        landscape: { type: "boolean", description: "横版，默认竖版" },
+        scale: { type: "number", description: "缩放，默认 1（0.5–2）：小于 1 一页装更多内容（Excel 列多时有用），大于 1 放大、页数变多" },
+        pages: { type: "string", description: "只转哪几页，写法和 Chrome 一样：「1-3」「2」「1,3,5-7」；不给是全部" },
+        quality: { type: "number", description: "画面清晰度 1–3，默认 2：越大越清楚、也越慢" },
       },
       required: ["path"],
     },

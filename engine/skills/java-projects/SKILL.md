@@ -45,7 +45,7 @@ Kotlin 编译器、Gradle 同样（87 / 129MB）。
     zc install demo/build/<应用名>.apk --launch      安装：系统会弹确认框，要用户自己点「安装」
 
 工程结构：`zc.json`（包名、应用名、minSdk、targetSdk、版本）、`AndroidManifest.xml`、`src/<包名路径>/*.java`、
-`res/`（strings、layout、drawable…，R 类自动生成）、`assets/`（原样打包）、`libs/`（纯 Java 的 jar）、`build/`（中间产物）。
+`res/`（strings、layout、drawable…，R 类自动生成）、`assets/`（原样打包）、`libs/`（纯 Java 的 jar）、`jniLibs/arm64-v8a/*.so`（C/C++ 编出来的原生库，名字必须 `lib` 开头；`zc build` 会把它们放进 APK 的 `lib/arm64-v8a/`，不压缩、按 16 KB 对齐，安卓装上之后 `System.loadLibrary("名字")` 就能加载——GCC / TinyCC 编的 .so 直接能用）、`build/`（中间产物）。
 
 | 命令 | 做什么 |
 |---|---|
@@ -72,7 +72,7 @@ Kotlin 编译器、Gradle 同样（87 / 129MB）。
    要说「请在弹出的窗口里点安装」；之后用 `zc install-status` 确认。
 5. 退出码 3 表示用户没开「安装应用」权限：到「设置 → 权限 → 安装自己编出来的 App」里打开，**不要反复重试**。
 6. 签名用的是这台手机自己的本地密钥（相当于 debug.keystore），编出来的 App 只适合自己装；同一个 App 再次安装是覆盖，数据不丢。
-7. `zc build` 出来的 App 只能是 Java + XML + 安卓系统 API（minSdk 默认 24）；**不支持的**：Kotlin、Compose、AndroidX、
+7. `zc build` 出来的 App 是 Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的 `.so`（C/C++ 用本机的 GCC / TinyCC 编，见 c-go-projects）；**不支持的**：Kotlin、Compose、AndroidX、
    Gradle 工程、注解处理器、`.so`、多模块。要用这些就写 Gradle 工程、用 `gradle build`（JVM 那套），打包 APK 仍可交给 `zc` 的工具。
 8. 应用图标放 `res/mipmap-*/ic_launcher.png`，清单里写 `android:icon="@mipmap/ic_launcher"`。
 9. 界面用系统自带控件（LinearLayout、TextView、Button…），主题用 `@android:style/Theme.Material.Light` 这类系统的，没有 AppCompat。

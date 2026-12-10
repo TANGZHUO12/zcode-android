@@ -199,6 +199,26 @@ try {
   assert.match(read('xlsx-view.js'), /let current = target;/, 'xlsx-view.js 的截图分支没有画指定的工作表')
   passed += 1
 
+  // 4d. 纸张模式（mode=paper，1.6.1 的 document_pdf 用）：index.html 认这个模式；viewer.js 在 ready 之前
+  //     按 data-zcode-content 写内容矩形、按 sx/sy 滚动；四个渲染器都要支持（标出内容元素、Excel 用自然列宽）。
+  assert.match(index, /mode === "paper"/, 'index.html 没有识别 mode=paper')
+  assert.match(index, /classList\.add\("paper"\)/, 'index.html 没有给纸张模式加类')
+  assert.match(index, /window\.__zcodeViewerContent\s*=\s*null/, 'index.html 没有先建好 __zcodeViewerContent')
+  assert.match(viewerJs, /window\.__zcodeViewerContent\s*=\s*content/, 'viewer.js 纸张模式没有写内容矩形')
+  assert.match(viewerJs, /data-zcode-content/, 'viewer.js 没有按标记算内容矩形')
+  assert.match(viewerJs, /stage\.scrollTo\(\{ left:/, 'viewer.js 纸张模式没有按 sx/sy 滚动')
+  assert.match(viewerJs, /if \(paper\) applyPaperState\(sx, sy\);/, 'viewer.js 没有在 ready 之前应用纸张状态')
+  for (const name of ['pdf-view.js', 'docx-view.js', 'pptx-view.js', 'xlsx-view.js']) {
+    assert.match(read(name), /data-zcode-content/, `${name} 纸张模式没有标出内容元素`)
+    assert.match(read(name), /shot \|\| paper|\bpaper\b/, `${name} 没有纸张模式`)
+  }
+  // Excel：paper 用自然列宽（不按 16 字符封顶、不按百分比压进一屏），表头不吸顶。
+  assert.match(read('xlsx-view.js'), /shot && !paper \? Math\.min\(characterWidth, 16\)/, 'xlsx-view.js 纸张模式还在压缩列宽')
+  assert.match(read('xlsx-view.js'), /table\.style\.width = `\$\{totalWidth\}px`/, 'xlsx-view.js 纸张模式没有按自然宽度定表格宽度')
+  assert.match(css, /html\.paper table\.sheet tr:first-child td \{\s*position:\s*static;/, 'viewer.css 纸张模式没有取消吸顶表头')
+  assert.match(css, /html\.paper \.sheet-scroll \{\s*width:\s*auto;\s*overflow:\s*visible;/, 'viewer.css 纸张模式的 Excel 没有交给外层滚动')
+  passed += 1
+
   // 5. pdf.js 的 worker、cmaps、字体、wasm 路径都写对了，文件也在。
   const pdfView = read('pdf-view.js')
   assert.match(pdfView, /GlobalWorkerOptions\.workerSrc\s*=/, 'pdf-view.js 没有设置 pdf.js 的 workerSrc')

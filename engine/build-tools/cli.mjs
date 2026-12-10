@@ -202,11 +202,35 @@ function readProject(dir) {
   return config;
 }
 
+/**
+ * 工程里的 native 库：jniLibs/<架构>/*.so → APK 里的 lib/<架构>/<文件名>，不压缩（apkzip 会按 16 KB 对齐）。
+ * 安卓只认 lib 开头、放在 lib/<架构>/ 下的 .so；名字或位置不对就在这里说清楚，别等装到手机上才发现。
+ * 没有 jniLibs/ 时返回空数组（老工程照旧）。
+ */
+export function nativeLibraries(dir) {
+  const libs = [];
+  for (const entry of walk(join(dir, "jniLibs"), "", (n) => n.endsWith(".so"))) {
+    const rel = `jniLibs/${entry.name}`;
+    const parts = entry.name.split("/");
+    const file = parts[parts.length - 1];
+    if (parts.length !== 2) {
+      die(`${rel} 放错地方了：.so 要直接放在 jniLibs/<架构>/ 里（比如 jniLibs/arm64-v8a/${file}），不能放在 jniLibs 根下或更深的目录里。`);
+    }
+    if (!file.startsWith("lib")) {
+      die(`${rel} 名字不对：安卓只认 lib 开头的库名，应该叫 lib${file.slice(0, -".so".length)}.so`);
+    }
+    libs.push({ name: `lib/${parts[0]}/${file}`, from: entry.from, compress: false });
+  }
+  return libs;
+}
+
 /** 编译：资源 → Java → dex → 打包 → 签名。返回 APK 的路径。 */
 export function build(dir, t, runners = realRunners, { quiet = false } = {}) {
   const config = readProject(dir);
   const buildDir = join(dir, "build");
   mkdirSync(buildDir, { recursive: true });
+  // 先查 jniLibs：名字/位置不对的话，别等几步编译都做完了才报。
+  const nativeLibs = nativeLibraries(dir);
   const androidJar = join(t.jars, "android.jar");
   const say = (step) => { if (!quiet) note(`zc：${step}`); };
 
@@ -256,15 +280,18 @@ export function build(dir, t, runners = realRunners, { quiet = false } = {}) {
     die("转 dex 失败，看上面的输出。");
   }
 
-  // 4. 打包：以 base.apk 为底，加进 dex 和 assets/
+  // 4. 打包：以 base.apk 为底，加进 dex、assets/ 和 jniLibs 里的 native 库（放进 APK 的 lib/<架构>/）。
+  //    .so 不压缩、按 16 KB 对齐——安卓直接从 APK 里映射，清单里不用写 extractNativeLibs（默认就不抽出来），
+  //    用户自己的清单一个字也不改。
   say("打包");
+  if (nativeLibs.length) say(`native 库 ${nativeLibs.length} 个（不压缩，16 KB 对齐）`);
   const dexFiles = readdirSync(dex).filter((n) => /^classes\d*\.dex$/.test(n)).sort();
   const unsigned = join(buildDir, "unsigned.apk");
   pack({
     out: unsigned,
     base: baseApk,
     drop: ["META-INF/*"],
-    add: dexFiles.map((n) => ({ name: n, from: join(dex, n), compress: true })),
+    add: [...dexFiles.map((n) => ({ name: n, from: join(dex, n), compress: true })), ...nativeLibs],
     addDir: [{ from: join(dir, "assets"), prefix: "assets" }],
   });
 

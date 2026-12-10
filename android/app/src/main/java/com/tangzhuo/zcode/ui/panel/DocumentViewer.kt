@@ -59,10 +59,18 @@ internal object DocumentViewer {
 
     fun isImage(path: String): Boolean = extension(path) in IMAGE_EXTENSIONS
 
-    /** 打开一个文档的地址。[page] 从 1 起；[shot] 为 true 是给模型截图的模式：只画 page 那一页、不带工具条。 */
-    fun url(path: String, page: Int = 1, shot: Boolean = false): String {
+    /**
+     * 打开一个文档的地址。[page] 从 1 起；[shot] 为 true 是给模型截图的模式：只画 page 那一页、不带工具条。
+     * [paper] 是 `document_pdf` 的纸张模式（1.6.1）：按纸张窗口排版那一页，并滚到 [sx]、[sy]（CSS 像素，
+     * Excel 分块时用），页面把内容矩形写进 `window.__zcodeViewerContent`（见 [PAPER_STATE_SCRIPT]）。
+     */
+    fun url(path: String, page: Int = 1, shot: Boolean = false, paper: Boolean = false, sx: Int = 0, sy: Int = 0): String {
         val file = "$FILE_PATH?path=${percentEncode(path)}"
-        val mode = if (shot) "&mode=shot" else ""
+        val mode = when {
+            paper -> "&mode=paper&sx=${sx.coerceAtLeast(0)}&sy=${sy.coerceAtLeast(0)}"
+            shot -> "&mode=shot"
+            else -> ""
+        }
         return "https://$HOST${ASSET_PREFIX}index.html?type=${extension(path)}&src=${percentEncode(file)}&page=${page.coerceAtLeast(1)}$mode"
     }
 
@@ -191,15 +199,26 @@ internal object DocumentViewer {
     internal const val READY_SCRIPT = "(window.__zcodeViewerReady === true || !!window.__zcodeViewerError)"
 
     /**
+     * 纸张模式（`mode=paper`）的状态：页面画好了没有、失败原因、这份文档几页、内容在哪（CSS 像素）。
+     * 和 [STATE_SCRIPT] 一样交回一段 JSON 文字；`content` 就是页面写进 `window.__zcodeViewerContent` 的那个矩形
+     * （`x` / `y` / `width` / `height` / `scrollX` / `scrollY`，见 viewer.js 的 applyPaperState）。
+     */
+    internal const val PAPER_STATE_SCRIPT =
+        "(function(){var c=window.__zcodeViewerContent||null;return JSON.stringify({" +
+            "ready:window.__zcodeViewerReady===true,error:window.__zcodeViewerError||''," +
+            "pages:window.__zcodeViewerPages||0,content:c})})()"
+
+    /**
      * 离屏渲染器拦到请求时用这个：和 [createWebView] 里那套一样，只给页面资源和允许目录里的文档，别的都不给。
      * （离屏渲染器自己建的 WebView 只做这一层，所以要单独给一次。）
+     * 不认识的地址回空的 404（[none]）而不是 null：返回 null 会让 WebView 自己去请求（可能就出网了）。
      */
     internal fun serve(request: WebResourceRequest, context: Context, roots: List<String>): WebResourceResponse? {
-        val url = runCatching { Uri.parse(request.url.toString()) }.getOrNull() ?: return null
+        val url = runCatching { Uri.parse(request.url.toString()) }.getOrNull() ?: return none()
         return when {
             url.host == HOST && url.path == FILE_PATH -> serveFile(url.getQueryParameter("path"), roots)
             url.host == HOST && url.path?.startsWith(ASSET_PREFIX) == true -> serveAsset(context, url.path!!.removePrefix(ASSET_PREFIX))
-            else -> null
+            else -> none()
         }
     }
 

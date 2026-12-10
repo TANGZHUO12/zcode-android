@@ -4,6 +4,8 @@
  * 普通模式：底部下拉框切换工作表；列宽按内容估算，数字右对齐、日期右对齐，
  * 合并单元格用 rowspan/colspan 还原；第一行钉在顶上。
  * 截图模式：只画第一张工作表，白底、无工具条、无滚动条，表格按视口宽度压缩显示。
+ * 纸张模式（mode=paper，document_pdf 用）：只画 page 指定的那张工作表，列宽按内容自然算（不压缩、不吸顶），
+ * 表格标成内容元素；界面侧按纸张窗口把它切成一块一块（见 DocumentPdfPlan.sheetLayout）。
  *
  * 为了避免手机内存被超大表拖死，每张表最多渲染 2000 行、64 列，超出部分只显示中文提示。
  */
@@ -63,8 +65,8 @@ function cellKind(cell) {
   return "text";
 }
 
-/** 把一张工作表画成 <table>。 */
-function buildSheetTable(worksheet, shot) {
+/** 把一张工作表画成 <table>。[paper] 是纸张模式：列宽按内容自然算，整张表交给外层滚动区（分块截图用）。 */
+function buildSheetTable(worksheet, shot, paper) {
   const range = XLSX.utils.decode_range(worksheet["!ref"] || "A1");
   const rowCount = Math.min(range.e.r - range.s.r + 1, MAX_ROWS);
   const colCount = Math.min(range.e.c - range.s.c + 1, MAX_COLS);
@@ -106,20 +108,23 @@ function buildSheetTable(worksheet, shot) {
   }
   const colWidths = widths.map((chars, index) => {
     const declared = worksheet["!cols"]?.[range.s.c + index]?.w;
-    // 截图模式要把整张表压进一屏，长文本列不能把数字列挤没，按 16 个字符封顶。
+    // 截图模式要把整张表压进一屏，长文本列不能把数字列挤没，按 16 个字符封顶；
+    // 纸张模式要的是「表格原本的宽度」（一页装不下就切到下一块），所以按自然列宽算。
     const characterWidth = Math.max(chars + 2, Number.isFinite(declared) ? declared : 0, 6);
-    const capped = shot ? Math.min(characterWidth, 16) : characterWidth;
+    const capped = shot && !paper ? Math.min(characterWidth, 16) : characterWidth;
     return Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, Math.round(capped * 7.2 + 10)));
   });
   const totalWidth = colWidths.reduce((sum, width) => sum + width, 0);
 
   const table = document.createElement("table");
-  table.className = shot ? "sheet shot" : "sheet";
+  table.className = paper ? "sheet paper" : shot ? "sheet shot" : "sheet";
+  // 纸张模式要按自然宽度排版：表格自己定死宽度（列宽是像素），否则固定表格布局会按容器宽度把列挤回来。
+  if (paper) table.style.width = `${totalWidth}px`;
 
   const colgroup = document.createElement("colgroup");
   for (const width of colWidths) {
     const col = document.createElement("col");
-    if (shot && totalWidth > 0) col.style.width = `${((width / totalWidth) * 100).toFixed(3)}%`;
+    if (shot && !paper && totalWidth > 0) col.style.width = `${((width / totalWidth) * 100).toFixed(3)}%`;
     else col.style.width = `${width}px`;
     colgroup.append(col);
   }
@@ -162,7 +167,7 @@ function buildSheetTable(worksheet, shot) {
   return { table, truncated: rowCount < range.e.r - range.s.r + 1 || colCount < range.e.c - range.s.c + 1 };
 }
 
-export async function render({ data, page, shot, ui }) {
+export async function render({ data, page, shot, paper, ui }) {
   const stage = ui.stage;
 
   // .xlsx 是 zip 包。SheetJS 会把任意文本当成 CSV 读进来，所以先按文件头挡掉不是 xlsx 的文件，
@@ -214,7 +219,8 @@ export async function render({ data, page, shot, ui }) {
       if (showToolbar) showToolbar();
       return;
     }
-    const { table, truncated } = buildSheetTable(worksheet, shot);
+    const { table, truncated } = buildSheetTable(worksheet, shot, paper);
+    if (paper) table.setAttribute("data-zcode-content", "");
     host.append(table);
     if (truncated) {
       ui.setNotice(`表格较大，只显示前 ${MAX_ROWS} 行、${MAX_COLS} 列。`);

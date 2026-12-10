@@ -29,8 +29,8 @@ import { dirname, join } from "node:path";
 
 const HOST = "127.0.0.1";
 const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
-/** 比较慢的工具等多久：整页转 PDF 要先把整页滚一遍截下来。要比 browser-mcp.mjs 那边的超时短一点。 */
-const COMMAND_TIMEOUT_MS = { browser_pdf: 85_000, browser_screenshot: 60_000, browser_wait: 70_000 };
+/** 比较慢的工具等多久：整页转 PDF 要先把整页滚一遍截下来；转文档要一页一页地开离屏 WebView。要比 browser-mcp.mjs 那边的超时短一点。 */
+const COMMAND_TIMEOUT_MS = { browser_pdf: 85_000, browser_screenshot: 60_000, browser_wait: 70_000, document_pdf: 180_000 };
 export const MCP_SERVER_NAME = "zcode_browser";
 export const BROWSER_TOOLS = [
   "browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_state",
@@ -42,12 +42,14 @@ export const BROWSER_TOOLS = [
   "browser_navigate", "browser_wait", "browser_tabs",
   // 1.5.9：把一份文档（PDF、Word、Excel、PPT）的第一页画成图给模型看。借这条桥，但不碰网页和标签页。
   "document_screenshot",
+  // 1.6.1：把一份文档（PDF / Word / Excel / PPT）或图片转成 PDF 文件（实现在 DocumentPdfExport.kt）。同样不碰网页和标签页。
+  "document_pdf",
 ];
 /** ZCode 调这个 MCP 服务器的工具时最多等多久：要大于上面最慢的那个，否则 ZCode 那边先放弃，白等一场。 */
-export const MCP_SERVER_TIMEOUT_MS = 90_000;
+export const MCP_SERVER_TIMEOUT_MS = 190_000;
 
-/** 每个工具在 ZCode 里的超时。 */
-function commandTimeoutMs(tool) {
+/** 每个工具在 ZCode 里的超时（转文档是 180 秒：一页一页地画，文档大的时候慢）。 */
+export function commandTimeoutMs(tool) {
   return COMMAND_TIMEOUT_MS[tool] ?? DEFAULT_COMMAND_TIMEOUT_MS;
 }
 

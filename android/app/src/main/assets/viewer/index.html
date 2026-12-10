@@ -6,17 +6,20 @@
 <title>文档查看</title>
 <script>
 /*
- * 界面侧约定（三个全局变量是判断渲染完成的唯一依据）：
- *   window.__zcodeViewerReady  第一屏真正画出来之后为 true
- *   window.__zcodeViewerPages  页数 / 工作表数 / 幻灯片数，不知道时为 0
- *   window.__zcodeViewerError  失败原因（中文）；失败时必须设置，不能一直转圈
- * 这段脚本放在样式和模块之前：先把三个变量建好，再按 mode=shot 给 <html> 加类，
- * 这样截图模式不会闪一下加载遮罩或工具条。模块本身由 viewer.js 加载。
+ * 界面侧约定（四个全局变量是判断渲染完成的唯一依据）：
+ *   window.__zcodeViewerReady    第一屏真正画出来之后为 true
+ *   window.__zcodeViewerPages    页数 / 工作表数 / 幻灯片数，不知道时为 0
+ *   window.__zcodeViewerError    失败原因（中文）；失败时必须设置，不能一直转圈
+ *   window.__zcodeViewerContent  纸张模式（mode=paper）下的内容矩形 {x,y,width,height,scrollX,scrollY}（CSS 像素），
+ *                                由 viewer.js 在 ready 之前写好，给 document_pdf 裁图用；别的模式一直是 null
+ * 这段脚本放在样式和模块之前：先把这几个变量建好，再按 mode=shot / mode=paper 给 <html> 加类，
+ * 这样截图、转 PDF 时不会闪一下加载遮罩或工具条。模块本身由 viewer.js 加载。
  */
 (function () {
   window.__zcodeViewerReady = false;
   window.__zcodeViewerPages = 0;
   window.__zcodeViewerError = "";
+  window.__zcodeViewerContent = null;
 
   var errorBox = null;
 
@@ -41,8 +44,13 @@
   window.__zcodeShowError = showError;
 
   try {
-    if (new URLSearchParams(location.search).get("mode") === "shot") {
+    var mode = new URLSearchParams(location.search).get("mode");
+    if (mode === "shot") {
       document.documentElement.classList.add("shot");
+    } else if (mode === "paper") {
+      // 纸张模式（document_pdf）：和截图模式一样不要工具条和遮罩，另外按纸张窗口排版（见 viewer.css 的 html.paper）。
+      document.documentElement.classList.add("shot");
+      document.documentElement.classList.add("paper");
     }
   } catch (error) {
     showError("无法解析打开参数：" + (error && error.message ? error.message : error));

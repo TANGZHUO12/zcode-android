@@ -101,7 +101,10 @@ const readme = (id, name) => `# ${name}
 - \`zc run\`：编 + 装 + 打开
 
 目录：\`src/\` Java 源码（按包名 ${id} 分目录）、\`res/\` 资源（strings、layout、drawable…）、\`assets/\` 原样打包的文件、
-\`libs/\` 第三方的纯 Java jar（可选）。包名、应用名、版本号在 \`zc.json\` 里改。
+\`libs/\` 第三方的纯 Java jar、\`jniLibs/\` native 库（后两个可选，不用就不建）。包名、应用名、版本号在 \`zc.json\` 里改。
+
+\`jniLibs/\` 放 native 库（\`.so\`）：只支持 \`arm64-v8a\`，按架构建目录（\`jniLibs/arm64-v8a/\`），文件名必须 \`lib\` 开头。
+\`zc build\` 会把它们打进 APK 的 \`lib/arm64-v8a/\`；这个目录模板不会建，要用时自己建。
 `;
 
 /**

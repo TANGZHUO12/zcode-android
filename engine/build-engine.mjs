@@ -22,13 +22,14 @@
 //   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
 //   builtin-skills.mjs             内置技能的安装：把 skills/ 下的每一份装到用户的技能目录
 //   documents/                     文档读取（MCP 服务 read_document）：docx/xlsx/pptx/pdf/rtf/odt/epub + GBK 文本
-//   git/                           git 工具（MCP 服务，九个 git_* 工具；实现在 index.mjs，基于 isomorphic-git）
+//   git-core/ + git-tools.mjs     真 git（1.6.2）：git 自带的脚本和模板、我们写的 https 远端助手、启动时的准备和升级迁移
+//                                  （到 1.6.1 用的那套 isomorphic-git 九个 git_* 工具已经退役）
 //   npm/ + npm-tools.mjs           pnpm 的薄封装、原生包闸门，和模型命令里的 pnpm 函数
 //   python-bridge.mjs             内置 Python 的桥：MCP 工具 python_run ↔ :python 进程（Python 本身在 APK 里）
 //   python-mcp.mjs                python_run 的 MCP 工具服务
-//   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、isomorphic-git（vendor/isomorphic-git）
+//   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
-//   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档、git 三个登记模块共用）
+//   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档两个登记模块和 git-tools.mjs 共用）
 //   skills/<名字>/SKILL.md         内置技能的正文，十份（见 builtin-skills.mjs）
 //
 // 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
@@ -49,7 +50,6 @@ import assert from "node:assert";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { verifyPnpmVendor } from "../tools/fetch-pnpm.mjs";
-import { verifyIsogitBundle } from "../tools/build-isogit-bundle.mjs";
 import { verifyEsbuildBinary } from "../tools/fetch-esbuild.mjs";
 
 const engineDir = resolve(import.meta.dirname);
@@ -269,7 +269,7 @@ async function main() {
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
   await cp(join(engineDir, "bashrc.mjs"), join(stageDir, "bashrc.mjs"));
-  // 免确认清单的读写：浏览器、文档、git 三个登记模块启动时都要它，少了引擎起不来。
+  // 免确认清单的读写：浏览器、文档两个登记模块和清理旧登记的 git-tools.mjs 启动时都要它，少了引擎起不来。
   await cp(join(engineDir, "allowlist.mjs"), join(stageDir, "allowlist.mjs"));
   await cp(join(engineDir, "npm-tools.mjs"), join(stageDir, "npm-tools.mjs"));
   await cp(join(engineDir, "terminal-gateway.mjs"), join(stageDir, "terminal-gateway.mjs"));
@@ -292,11 +292,13 @@ async function main() {
   if (pnpmProblem) throw new Error(pnpmProblem);
   await cp(join(engineDir, "vendor"), join(stageDir, "vendor"), { recursive: true });
   await cp(join(engineDir, "npm"), join(stageDir, "npm"), { recursive: true });
-  // git：isomorphic-git 的单文件（engine/vendor/isomorphic-git，tools/build-isogit-bundle.mjs 生成，上面已经整个拷过来）
-  // 和包着它的 MCP 服务（engine/git）。单文件的 sha256 是钉死的，对不上就不出包。
-  const bundleProblem = verifyIsogitBundle();
-  if (bundleProblem) throw new Error(bundleProblem);
-  await cp(join(engineDir, "git"), join(stageDir, "git"), { recursive: true });
+  // git（1.6.2）：git-core/ 里是 git 自带的脚本和模板（tools/build-git.py 生成）和我们写的 https 远端助手；
+  // git-tools.mjs 是启动时的准备和升级迁移（清掉旧版本的 MCP 登记、迁令牌、补默认配置）。少了哪个都不出包。
+  for (const needed of ["git-remote-https", "git-remote-http", "git-remote-https.mjs", "git-submodule", "git-sh-setup", "git-sh-i18n", "templates/hooks", "no-hooks", "SOURCES.txt"]) {
+    await assertFile(join(engineDir, "git-core", needed), `git 的 ${needed}（先跑 python3 -I tools/build-git.py）`);
+  }
+  await cp(join(engineDir, "git-core"), join(stageDir, "git-core"), { recursive: true });
+  await cp(join(engineDir, "git-tools.mjs"), join(stageDir, "git-tools.mjs"));
   // 文档读取服务：server + 各格式解析 + 随包带的 pdfjs 最小集（vendor/pdfjs，约 4 MB）。
   await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
   // 内置技能（九份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。

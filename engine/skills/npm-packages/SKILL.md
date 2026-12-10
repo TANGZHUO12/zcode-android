@@ -88,7 +88,8 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 
 ## 不支持的
 
-- 不支持从 git 地址安装（`git+https://`、GitHub 地址）：pnpm 要靠 git 命令，这台手机上没有。
+- 从 git 地址安装（`git+https://`、GitHub 地址）**可以**了：1.6.2 起这台手机上有真的 `git` 命令（只支持 https，没有 ssh）。
+  私有仓库要先按 `git` 技能里的办法把令牌存好。
 - 不支持需要安装时编译的包，和带 `.node` 动态库的包。
 - `pnpm exec`、`pnpm dlx` 用不了（见上面「`.bin/` 里的命令直接运行不了」）。要临时用一个包：`pnpm add -D <包名>` 装进项目，再用 `node node_modules/<包名>/bin/xxx.js` 运行，用完 `pnpm remove <包名>`。
 - 调用系统 Python、调用桌面包管理器的包自然也不行。

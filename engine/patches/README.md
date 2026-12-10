@@ -4,10 +4,10 @@
 
 - `engine/build-engine.mjs` 开头的 `applyUpstreamPatches()`：按文件名顺序逐个 `git apply`；
   已经打过的（`git apply --reverse --check` 能过）跳过；两边都对不上就报错，不带着半套改动去构建。
-- 补丁只改少量、集中的文件。现在有三个：
+- 补丁只改少量、集中的文件。现在有两个：
   - `0001-toolset-order-and-probe.patch`：工具清单稳定排序、指纹探针、可选会话冻结（见 `docs/02` 的「工具清单与缓存」）。
-  - `0002-git-snapshot-isomorphic-git.patch`：智能体写进模型环境信息的 git 快照，在没有 git 程序的机器上用引擎带的
-    isomorphic-git 来答（环境变量 `ZCODE_GIT_BUNDLE` 指着单文件时才生效；`tools/test-git-snapshot.mjs`）。
+  - （`0002-git-snapshot-isomorphic-git.patch` 在 1.6.2 退役：手机上有了真的 git 命令，上游本来就会用 git 取快照，不需要退路。
+    从上游源码里撤掉的办法：`git apply --reverse` 那份补丁；已经撤过了。）
   - `0003-agent-and-session-idle-reclaim.patch`（1.6.1）：照官方那套空闲回收改，数值比官方收紧——会话常驻池
     8/16/10 分钟 → 2/4/5 分钟；智能体进程本身 30 分钟没请求整棵回收（官方永不回收）；插件管理那个进程 10 分钟。
     判定条件一个没改（没在跑、没有待确认、没有排队、没有界面在订阅才算空闲），所以正在用的不会被收。

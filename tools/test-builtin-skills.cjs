@@ -59,16 +59,28 @@ try {
     }
   })
 
-  test('dynamic-workflows：是上游原样复制的那份，没人动过（和 NOTICE.md 里记的哈希一致）', () => {
+  test('dynamic-workflows：正文是上游原样复制的那份、没被改过；文件头的说明是中文', () => {
     const dir = path.join(skillsRoot, 'dynamic-workflows')
     const notice = fs.readFileSync(path.join(dir, 'NOTICE.md'), 'utf8')
     const pinned = [...notice.matchAll(/^([0-9a-f]{64})  (\S+\.md)$/gm)]
     assert.equal(pinned.length, 3, 'NOTICE.md 里应当记着三个文件的哈希')
     for (const [, digest, name] of pinned) {
-      assert.equal(sha256(path.join(dir, name)), digest, `${name} 和上游那份不一样了：要么是不小心改了，要么是升级了上游——后者要把 NOTICE.md 里的来源版本和哈希一起更新`)
+      assert.equal(sha256(path.join(dir, name)), digest, `${name} 和 NOTICE.md 里记的不一样了：要么是不小心改了，要么是升级了上游——后者要把 NOTICE.md 里的来源版本和哈希一起更新`)
+    }
+    const content = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')
+    // 文件头的两行说明是我们译成中文的（设置页「技能」显示的就是 description），可以改；文件头以下的正文必须和上游一字不差。
+    const body = content.slice(content.indexOf('\n---\n', 4) + 5)
+    const bodyDigest = notice.match(/^正文（文件头以下）的 sha256：`([0-9a-f]{64})`$/m)
+    assert.ok(bodyDigest, 'NOTICE.md 里要记着 SKILL.md 正文的哈希')
+    assert.equal(crypto.createHash('sha256').update(body, 'utf8').digest('hex'), bodyDigest[1], 'SKILL.md 的正文被改过：这一份要保持和上游一样')
+    const head = content.match(/^---\n([\s\S]*?)\n---\n/)[1]
+    for (const key of ['description', 'when_to_use']) {
+      const line = head.split('\n').find((text) => text.startsWith(`${key}:`)) ?? ''
+      assert.match(line, /[一-龥]{4,}/, `${key} 要是中文（其余九份内置技能的说明都是中文）`)
+      assert.match(line, new RegExp(`^${key}: ".*"$`), `${key} 要保持单行的双引号串（上游按「每行一个键」读文件头）`)
     }
     // 那些工作流工具的「技能门」点名的就是这个名字，名字错了工具就永远不肯接受脚本。
-    assert.match(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), /^---\nname: dynamic-workflows\n/)
+    assert.match(content, /^---\nname: dynamic-workflows\n/)
     // 手机上没有定时自动化（docs/01 的 A47），上游这份说明里也不该让模型以为有。
     for (const [, , name] of pinned) assert.ok(!/cron|schedule/i.test(fs.readFileSync(path.join(dir, name), 'utf8')), `${name} 里出现了定时 / cron 的说法，和「手机上没有自动化」冲突，要来核对`)
   })

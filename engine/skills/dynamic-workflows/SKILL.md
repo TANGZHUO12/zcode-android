@@ -1,7 +1,7 @@
 ---
 name: dynamic-workflows
-description: "Use when writing, debugging, or resubmitting a dynamic-workflow script for the CreateWorkflow tool: choosing subagent topology, typing subagent results, fanning out over files or git, gating loops on world.run commands, testing pieces with EvalWorkflowSnippet, planner-reviewer loops, confirming findings before reporting them, report() salvage, the report shape a run returns, publishing artifacts the user opens, leaving typed holes to fill mid-run, and handling a backgrounded run."
-when_to_use: "Only for CreateWorkflow scripts. A single delegation or a few independent lookups belong to the Agent tool instead."
+description: "写、调试或重新提交 CreateWorkflow 工具的动态工作流（dynamic-workflow）脚本时用：怎么编排子智能体、给子智能体交回的结果定类型、按文件或 git 并行铺开（fan-out）、用 world.run 命令给循环设关卡、用 EvalWorkflowSnippet 先测片段、规划者加审查者的循环、报告结论前先独立核实、用 report() 抢救结果、一次运行返回的报告长什么样、发布给用户打开的产物、留出带类型的空洞到运行中途再填、处理转后台的运行。"
+when_to_use: "只用于 CreateWorkflow 的脚本。只把一件事交给一个子智能体、或者做几个互不相干的查询，用 Agent 工具。"
 ---
 
 # Writing dynamic workflows

@@ -246,6 +246,8 @@ class BrowserSession(
         }
         // 文档的第一页：不碰网页、不碰标签页，直接离屏画一份文档。所以在找标签之前就处理掉。
         if (tool == BrowserTools.DOCUMENT_SCREENSHOT) return documentScreenshot(args)
+        // 文档转 PDF：同样不碰网页和标签页（1.6.1）。文件范围校验和 document_screenshot 是同一段。
+        if (tool == BrowserTools.DOCUMENT_PDF) return documentPdf(args)
         val clientId = command.str("clientId")?.takeIf { it.isNotBlank() }
         if (tool == BrowserTools.TABS) return tabsCommand(clientId, args)
 
@@ -308,6 +310,33 @@ class BrowserSession(
      * （和浏览器截图、录屏、PDF 同一套，见 [BrowserOutputDir]）。
      */
     private fun artifactsDir(): File = BrowserOutputDir(appContext).resolve(sessionTarget())
+
+    /**
+     * `document_pdf`（1.6.1）：把一份文档（PDF / Word / Excel / PPT）或一张图片转成 PDF 文件。
+     *
+     * 文件范围校验和 [documentScreenshot] 是**同一段**：只读 [documentRoots] 里的文件，范围外回 NAVIGATION_BLOCKED，
+     * 话术也一模一样。真正的渲染和写文件在 [DocumentPdfExport]（离屏 WebView 画每一页 + 系统的 PdfDocument）；
+     * 输出只写进本次会话的产物目录（[artifactsDir]，也就是 `.zcode/artifacts/<会话ID>/`）。
+     */
+    private suspend fun documentPdf(args: JsonObject): JsonObject = withContext(main) {
+        val path = args.str("path")?.trim().orEmpty()
+        if (path.isEmpty()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "缺少 path 参数：要看的文档的绝对路径")
+        if (!File(path).isFile) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "找不到这个文件：$path")
+        if (DocumentViewer.isLegacy(path)) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "旧版 Office 格式（.doc / .xls / .ppt）画不出来：先在电脑上另存为新格式")
+        }
+        val image = DocumentViewer.isImage(path)
+        if (!image && !DocumentViewer.isDocument(path)) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "这个工具只画 PDF、Word、Excel、PPT 和图片（png / jpg / webp / gif）")
+        }
+        val real = runCatching { File(path).canonicalPath }.getOrNull()
+            ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "路径看不懂：$path")
+        val roots = documentRoots()
+        if (roots.none { real == it || real.startsWith(it.trimEnd('/') + "/") }) {
+            throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "只画工作区和下载文件夹里的文档：$path")
+        }
+        DocumentPdfExport(context, scope, roots, artifactsDir()).export(real, args)
+    }
 
     /**
      * `document_screenshot`：把一份文档的某一页、或者一张图片，画成图（1.5.9 只能画文档第一页；1.6.0 起可以指定页，也能看图片）。
@@ -466,6 +495,8 @@ class BrowserSession(
         internal fun timeoutFor(tool: String?): Long = when (tool) {
             BrowserTools.SCREENSHOT -> 55_000L
             BrowserTools.PDF -> 80_000L
+            // 转文档要一页一页地开离屏 WebView（见 DocumentPdfExport），比整页转 PDF 还慢；桥那边是 180 秒。
+            BrowserTools.DOCUMENT_PDF -> 175_000L
             BrowserTools.WAIT -> 65_000L
             else -> 25_000L
         }

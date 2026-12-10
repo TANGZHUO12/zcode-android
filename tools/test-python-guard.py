@@ -8,6 +8,12 @@
      只有 HOLLOW_FOR 点名的模块（pandas.errors）import ctypes 时拿到空壳，空壳里什么都取不到，怎么绕都拿不到真的 ctypes。
   2. numpy / pandas / openpyxl 在封存之后导入得了，真的能写出一个 Excel，而且文件读写照样受护栏管（电脑上装了才测）。
 
+另外两组用项目级包（zc_dep_install 装到 ~/.zcode/projects/<名字>/deps/<包名>/site-packages，boot 会把它插进 sys.path）：
+  - 一个假的扩展模块：nativeLoadRoots 里的 .so 能 import，名单外的照旧被拒；
+  - py-pdf（pypdf 7.3.1，从 tools/fetch-python-wheels.py 的缓存里拿钉死的那一个 wheel）：真护栏封存之后 import、
+    合并 / 拆分 / 旋转、RC4 加密解密、错误密码被拒、元数据、范围外写入被拒。pypdf 要 Python >= 3.10，
+    缓存里没有那个 wheel 时这一组会明确打印「跳过」（先跑 tools/fetch-python-wheels.py --group py-pdf）。
+
 为什么要有这个测试：1.5.9 之前只拿「只记日志的钩子」测过 pandas，没有拿真的护栏跑过 `import pandas`——
 真的护栏把 ctypes 整个禁掉，pandas 2.1.3 在导入时就要它，于是在手机上一导入就失败（2026-12-09 小米真机）。
 第一版修法是给所有模块发一个 ctypes 空壳，电脑上的新版 numpy 过了，手机上的 numpy 1.26.2 却更坏：它以为 ctypes 能用。
@@ -18,6 +24,7 @@
 封存是不可逆的（审计钩子装上就卸不掉），所以每组用一个子进程：子进程先 boot()，再依次跑几段脚本，把结果打成一行 JSON。
 """
 import json
+import hashlib
 import os
 import shlex
 import shutil
@@ -25,10 +32,16 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import zipfile
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 RUNNER_DIR = TOOLS.parent / "android" / "app" / "src" / "main" / "python"
+# py-pdf 那一组：钉死的 pypdf wheel（tools/fetch-python-wheels.py 的缓存）。哈希写死在这里：缓存被人换掉就不测。
+PYPDF_WHEEL = "pypdf-7.3.1-py3-none-any.whl"
+PYPDF_SHA256 = "2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3"
+PYPDF_VERSION = "7.3.1"
+WHEEL_CACHE = Path.home() / ".zcode-android" / "python-wheels-cache"
 # 父进程也 import 一份：下面有一组要直接检查 _insert_sites 的插入顺序（子进程里的封存不可逆，不能反复试）。
 sys.path.insert(0, str(RUNNER_DIR))
 import zcode_runner  # noqa: E402
@@ -51,8 +64,10 @@ def child(plan_file: str) -> None:
     real_stdout.write(json.dumps({"report": report, "results": results}, ensure_ascii=False) + "\n")
 
 
-def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes_first=True, extra_config=None) -> dict:
-    """起一个子进程：封存，然后依次跑 [cases]。返回每段脚本的结果。"""
+def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes_first=True, extra_config=None, no_site=False) -> dict:
+    """起一个子进程：封存，然后依次跑 [cases]。返回每段脚本的结果。
+    [no_site] 给子进程加 -S：不带电脑上的 site-packages（测项目级包时用，免得上装的同名包抢先）。
+    手机上本来就只有 App 自己的 site，这个更接近真实情况。"""
     home = root / "app" / "files" / "home"
     work = root / "work"
     home.mkdir(parents=True, exist_ok=True)
@@ -80,7 +95,7 @@ def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes
     plan_file = root / "plan.json"
     plan_file.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
     done = subprocess.run(
-        [sys.executable, "-I", __file__, "--child", str(plan_file)],
+        [sys.executable, "-I", *(["-S"] if no_site else []), __file__, "--child", str(plan_file)],
         cwd=work, capture_output=True, text=True, timeout=240,
     )
     lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
@@ -122,6 +137,27 @@ def build_extension(directory: Path, name: str) -> str:
     if done.returncode != 0:
         raise SystemExit(f"编不出测试用的扩展模块 {name}：\n{done.stderr[-2000:]}")
     return output.name
+
+
+def install_pypdf(site: Path):
+    """把缓存的 pypdf wheel 解到 [site]（只解 pypdf/ 和它的 dist-info）。缓存没有或者哈希不对就返回 None。
+    只看缓存、不联网：这一组测的是护栏，不是下载器；wheel 是 2026-12-10 从两个来源都下过、核对过的那个。"""
+    wheel = WHEEL_CACHE / PYPDF_WHEEL
+    if not wheel.is_file():
+        return None
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    if digest != PYPDF_SHA256:
+        print(f"  跳过  pypdf（py-pdf）：缓存的 {PYPDF_WHEEL} 哈希不对（{digest}），重新跑 tools/fetch-python-wheels.py --group py-pdf")
+        return None
+    with zipfile.ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            # 只解这一个包；wheel 里的路径都是相对的，不跟奇怪的条目走。
+            if not (name.startswith("pypdf/") or name.startswith(f"pypdf-{PYPDF_VERSION}.dist-info/")):
+                continue
+            if name.startswith("/") or ".." in Path(name).parts:
+                continue
+            archive.extract(name, site)
+    return PYPDF_VERSION
 
 
 class Results:
@@ -407,16 +443,149 @@ def main() -> int:
         zcode_runner._insert_sites(order, ["project-site"], "site")
         assert order == ["site", "project-site", "stdlib"], order
         assert (root / "mplconfig").is_dir(), "MPLCONFIGDIR 的目录要建出来"
+        # 没传 projectPackages 时用模块里那份默认（Kotlin 还没更新的版本也照样扫 py-data 和 py-pdf）。
+        assert data["report"]["project_packages"] == ["py-data", "py-pdf"], data["report"].get("project_packages")
         ok("项目级包：boot 扫 siteRoots、run 每次重新扫；nativeLoadRoots 里的 .so 能 import，名单外的照旧被拒")
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
+    # py-pdf（pypdf 7.3.1）：项目级目录里装真的 pypdf，真护栏封存之后用它处理 PDF，规矩一条都不许松。
+    if sys.version_info < (3, 10):
+        print(f"  跳过  pypdf（py-pdf）：pypdf 7.3.1 要 Python >= 3.10（当前 {sys.version.split()[0]}）；用 tools/env.sh 里的 $ZCODE_BUILD_PYTHON -I 跑本测试")
+    else:
+        root = Path(tempfile.mkdtemp(prefix="zcode-python-guard-")).resolve()
+        try:
+            home = root / "app" / "files" / "home"
+            home.mkdir(parents=True, exist_ok=True)
+            projects = home / ".zcode" / "projects"
+            site = projects / "0123456789abcdef" / "deps" / "py-pdf" / "site-packages"
+            site.mkdir(parents=True, exist_ok=True)
+            version = install_pypdf(site)
+            if version is None:
+                print(f"  跳过  pypdf（py-pdf）：缓存里没有 {PYPDF_WHEEL}；先 python3 -I tools/fetch-python-wheels.py --group py-pdf")
+            else:
+                away = root / "outside"
+                away.mkdir(parents=True, exist_ok=True)
+                data = sealed(
+                    root,
+                    [
+                        {"name": "pypdf-import", "code": "import pypdf\nprint(pypdf.__version__)"},
+                        # 先造两个空白 PDF（2 页、1 页）：后面合并、拆分、旋转都用它们。
+                        {"name": "pypdf-build", "code": (
+                            "from pypdf import PdfWriter\n"
+                            "for name, pages in (('a.pdf', 2), ('b.pdf', 1)):\n"
+                            "    writer = PdfWriter()\n"
+                            "    for _ in range(pages):\n"
+                            "        writer.add_blank_page(width=200, height=300)\n"
+                            "    with open(name, 'wb') as handle:\n"
+                            "        writer.write(handle)\n"
+                            "print('built')"
+                        )},
+                        {"name": "pypdf-merge", "code": (
+                            "from pypdf import PdfReader, PdfWriter\n"
+                            "writer = PdfWriter()\n"
+                            "for name in ('a.pdf', 'b.pdf'):\n"
+                            "    writer.append(name)\n"
+                            "with open('merged.pdf', 'wb') as handle:\n"
+                            "    writer.write(handle)\n"
+                            "print(len(PdfReader('merged.pdf').pages))"
+                        )},
+                        {"name": "pypdf-split-rotate", "code": (
+                            "from pypdf import PdfReader, PdfWriter\n"
+                            "page = PdfReader('merged.pdf').pages[0]\n"
+                            "page.rotate(90)\n"
+                            "writer = PdfWriter()\n"
+                            "writer.add_page(page)\n"
+                            "with open('one.pdf', 'wb') as handle:\n"
+                            "    writer.write(handle)\n"
+                            "again = PdfReader('one.pdf')\n"
+                            "print(len(again.pages), int(again.pages[0].get('/Rotate')))"
+                        )},
+                        {"name": "pypdf-metadata", "code": (
+                            "from pypdf import PdfReader, PdfWriter\n"
+                            "writer = PdfWriter(clone_from='one.pdf')\n"
+                            "writer.add_metadata({'/Title': '护栏测试', '/Author': 'zcode'})\n"
+                            "with open('meta.pdf', 'wb') as handle:\n"
+                            "    writer.write(handle)\n"
+                            "info = PdfReader('meta.pdf').metadata\n"
+                            "print(info.title, info.author)"
+                        )},
+                        # RC4 是 pypdf 自带的纯 Python 实现（AES 要另装 cryptography，这里不装也不用）。
+                        {"name": "pypdf-encrypt", "code": (
+                            "from pypdf import PdfReader, PdfWriter\n"
+                            "writer = PdfWriter(clone_from='meta.pdf')\n"
+                            "writer.encrypt(user_password='user-secret', owner_password='owner-secret', algorithm='RC4-128')\n"
+                            "with open('locked.pdf', 'wb') as handle:\n"
+                            "    writer.write(handle)\n"
+                            "reader = PdfReader('locked.pdf')\n"
+                            "print(reader.is_encrypted, int(reader.decrypt('user-secret')), reader.metadata.title)"
+                        )},
+                        {"name": "pypdf-wrong-password", "code": (
+                            "from pypdf import PdfReader\n"
+                            "from pypdf.errors import FileNotDecryptedError\n"
+                            "reader = PdfReader('locked.pdf')\n"
+                            "print(int(reader.decrypt('wrong-secret')))\n"
+                            "try:\n"
+                            "    len(reader.pages)\n"
+                            "except FileNotDecryptedError:\n"
+                            "    print('not decrypted')"
+                        )},
+                        # 用过 pypdf 之后护栏照旧：ctypes 还是 import 不了。
+                        {"name": "pypdf-then-ctypes", "code": "import pypdf\nimport ctypes"},
+                        {"name": "pypdf-write-outside", "code": (
+                            "from pypdf import PdfWriter\n"
+                            "writer = PdfWriter()\n"
+                            "writer.add_blank_page(width=10, height=10)\n"
+                            f"writer.write({str(away / 'out.pdf')!r})"
+                        )},
+                    ],
+                    extra_rules=[(stdlib, "ro")],
+                    extra_config={"siteRoots": [str(projects)], "projectPackages": ["py-pdf"]},
+                    # 电脑上的 site-packages 里也装着 pypdf（版本可能不是钉死的这个）：-S 不带它，
+                    # 这样 import 到的只能是项目目录里这个 wheel 解的，和手机上一致。
+                    no_site=True,
+                )
+                got = Results(data["results"])
+                got.expect("pypdf-import", out=version)
+                got.expect("pypdf-build", out="built")
+                got.expect("pypdf-merge", out="3")
+                got.expect("pypdf-split-rotate", out="1 90")
+                got.expect("pypdf-metadata", out="护栏测试 zcode")
+                # PasswordType.USER_PASSWORD 是 1；解完密码元数据照常读得到。
+                got.expect("pypdf-encrypt", out="True 1 护栏测试")
+                # NOT_DECRYPTED 是 0；错密码之后连页数都不给。
+                got.expect("pypdf-wrong-password", out="0\nnot decrypted")
+                got.expect("pypdf-then-ctypes", exit_code=1, err="不能 import ctypes")
+                got.expect("pypdf-write-outside", exit_code=126, err="文件访问范围")
+                assert str(site) in data["report"]["site_packages"], data["report"]["site_packages"]
+                assert data["report"]["project_packages"] == ["py-pdf"], "boot 要用配置里的 projectPackages"
+                assert not (away / "out.pdf").exists(), "被拦下的写入不该留下文件"
+                ok("pypdf（py-pdf）：封存后 import、合并 / 拆分 / 旋转、RC4 加密解密、错误密码被拒、元数据都行；范围外写入照旧被拦")
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
     print(f"ok：{passed} 组全部通过")
     return 0
+
+
+def use_app_python(argv) -> None:
+    """这个测试要在和 App 同一个大版本的 Python（3.12）里跑：当前解释器更旧、又 source 过 tools/env.sh 时，
+    用 env.sh 里的 $ZCODE_BUILD_PYTHON 重来一遍。不这样做的话，`python3` 是系统自带那个（这台 Mac 上是 3.9），
+    连测试用的扩展模块都编不出来（Python.h 没有），pypdf 那组也跑不了——报的错会看起来像护栏或清单坏了。"""
+    if sys.version_info >= (3, 12):
+        return
+    target = os.environ.get("ZCODE_BUILD_PYTHON")
+    if not target or not os.path.isfile(target):
+        return
+    if Path(target).resolve() == Path(sys.executable).resolve():
+        return
+    print(f"当前是 Python {sys.version.split()[0]}；改用 tools/env.sh 里的 {target} 重跑（和 App 里一样是 3.12）")
+    os.execv(target, [target, "-I", *argv])
 
 
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "--child":
         child(sys.argv[2])
     else:
+        use_app_python(sys.argv)
         sys.exit(main())

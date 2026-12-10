@@ -398,6 +398,30 @@ test("登记进 ZCode 配置：一个服务器、一个工具在免确认清单�
   assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
 });
 
+// 1.6.1：浏览器的 document_pdf 和文档服务登记在同一个清单里。登记文档服务只能「并进去」，
+// 不能把浏览器已经登记的工具（包括 document_pdf）冲掉，否则那些工具又会变成每次都要用户点确认。
+test("登记文档服务时不冲掉已经登记的浏览器工具（含 document_pdf）", () => {
+  const home = join(root, "home-merge");
+  const file = join(home, ".zcode", "cli", "config.json");
+  mkdirSync(join(home, ".zcode", "cli"), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      mcp: { servers: { zcode_browser: { enabled: true, timeoutMs: 190000 } } },
+      permission: { allowedTools: ["mcp__zcode_browser__browser_open", "mcp__zcode_browser__document_pdf"] },
+    }),
+  );
+  registerDocumentsServer({ home, nodeBin: process.execPath, engineDir, log: () => {} });
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_browser__browser_open"));
+
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_browser__document_pdf"), "登记文档服务不能把 document_pdf 从免确认清单里冲掉");
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__read_document"));
+  // 浏览器那条服务器配置本身也原样留着。
+  assert.deepEqual(config.mcp.servers.zcode_browser, { enabled: true, timeoutMs: 190000 });
+  assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
+});
+
 // ── MCP 服务 ────────────────────────────────────────────────────────────────
 await new Promise((resolveDone, reject) => {
   const child = spawn(process.execPath, [join(engineDir, "documents", "server.mjs")], { stdio: ["pipe", "pipe", "pipe"] });

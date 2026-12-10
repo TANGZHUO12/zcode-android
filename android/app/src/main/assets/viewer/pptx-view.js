@@ -4,12 +4,13 @@
  * 它是上游桌面界面渲染 PPT 用的同一个库，输出 HTML/SVG DOM，不依赖 React。
  * 普通模式：一屏一张，按 16:9 / 4:3 的原始比例缩放到屏宽，底部上一张/下一张，左右滑动也能翻。
  * 截图模式：只画第一张幻灯片，白底、无工具条、无滚动条。
+ * 纸张模式（mode=paper，document_pdf 用）：只画 page 指定的那一张，标出内容元素（尺寸由渲染器按容器宽度算）。
  * pdfjs: false —— 不启用 EMF 里嵌 PDF 的兜底预览，避免任何额外的文件请求。
  */
 
 import { PptxViewer, RECOMMENDED_ZIP_LIMITS } from "./vendor/pptx-renderer.js";
 
-export async function render({ data, page, shot, ui }) {
+export async function render({ data, page, shot, paper, ui }) {
   const stage = ui.stage;
 
   // .pptx 是 zip 包。旧版 .ppt（OLE 复合文档）和损坏文件先在这里给中文原因。
@@ -66,10 +67,12 @@ export async function render({ data, page, shot, ui }) {
     ui.setStatus(`第 ${current} / ${total} 张`);
   };
 
-  if (shot) {
-    // 截图模式画 page 指定的那一张（不给就是已经画好的第一张）；页数仍然报整份 PPT 的幻灯片数。
+  if (shot || paper) {
+    // 截图 / 纸张模式画 page 指定的那一张（不给就是已经画好的第一张）；页数仍然报整份 PPT 的幻灯片数。
     const wanted = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, total));
     if (wanted > 1) await show(wanted);
+    // 纸张模式还要标出内容元素：这一张幻灯片就是纸上的一页（尺寸由渲染器按容器宽度算，见 viewer.css 的 html.paper）。
+    if (paper) host.setAttribute("data-zcode-content", "");
     return total;
   }
 

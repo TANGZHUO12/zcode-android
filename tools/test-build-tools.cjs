@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 验证「在手机上编安卓 App」的工具里，在电脑上能测的部分（engine/build-tools/*.mjs、engine/build-tools.mjs）：
-// 打包对齐、自签名密钥、工程模板、javac → ECJ 的参数翻译、zc build 的流程、写进 ~/.bashrc 的 shell 函数。
+// 打包对齐、自签名密钥、工程模板、javac → ECJ 的参数翻译、zc build 的流程（含 jniLibs 里的 .so）、写进 ~/.bashrc 的 shell 函数。
 // 真正干活的程序（aapt2、系统自带的 Java 运行时）只能在手机上跑，这里用假的顶替，只核对「拿什么参数调了谁」。
 //
 //   node tools/test-build-tools.cjs
@@ -90,6 +90,25 @@ async function main() {
   const { scaffold, isValidPackageId } = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'scaffold.mjs')).href)
   const cli = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'cli.mjs')).href)
   const shell = await import(pathToFileURL(path.join(engineDir, 'build-tools.mjs')).href)
+
+  /** 一个能走到「打包」这一步的工程：aapt2 link 把底包复制出来，javac / d8 造假产物；真正干活的是 fakeRunners。 */
+  function demoProject(tag) {
+    const dir = path.join(root, 'proj', tag)
+    scaffold(dir, { name: 'Demo' })
+    const env = fakeEnv(path.join(root, `env-${tag}`))
+    const base = path.join(root, `base-${tag}.apk`)
+    write(path.join(root, `m-${tag}.xml`), 'm')
+    pack({ out: base, add: [{ name: 'AndroidManifest.xml', from: path.join(root, `m-${tag}.xml`) }, { name: 'resources.arsc', from: path.join(root, `m-${tag}.xml`) }] })
+    const { runners } = fakeRunners({
+      aapt2: (args) => {
+        if (args[0] !== 'link') return 0
+        fs.copyFileSync(base, args[2])
+        write(path.join(args[args.indexOf('--java') + 1], 'com', 'example', 'R.java'), 'class R {}')
+        return 0
+      },
+    })
+    return { dir, t: cli.locate(env), runners, output: path.join(dir, 'build', 'Demo.apk') }
+  }
 
   await test('apkzip：打包、覆盖、对齐、校验和', () => {
     const dir = path.join(root, 'zip')
@@ -289,6 +308,54 @@ async function main() {
     assert.throws(() => cli.build(dir, t, failing.runners, { quiet: true }), /编译 Java 失败/)
     assert.ok(!failing.calls.some((c) => c[1] === 'd8.jar'), '编译失败后不该继续转 dex')
     assert.ok(!exists(path.join(dir, 'build', 'Demo.apk')))
+  })
+
+  await test('zc build：jniLibs 里的 .so 进 APK 的 lib/<架构>/，不压缩、16 KB 对齐、内容逐字节一致', () => {
+    const { dir, t, runners, output } = demoProject('native-libs')
+    // 内容里零和各种值都有：错位、截断、被当成文本处理都看得出来。
+    const content = Buffer.alloc(4099)
+    for (let i = 0; i < content.length; i++) content[i] = (i * 31 + (i >> 3)) % 256
+    write(path.join(dir, 'jniLibs', 'arm64-v8a', 'libhello.so'), content)
+    const apk = cli.build(dir, t, runners, { quiet: true })
+    assert.equal(apk, output)
+    const entries = readZip(apk)
+    const lib = entries.find((e) => e.name === 'lib/arm64-v8a/libhello.so')
+    assert.ok(lib, `APK 里要有 lib/arm64-v8a/libhello.so，实际条目：${entries.map((e) => e.name).join(' ')}`)
+    assert.equal(lib.method, 0, '.so 不压缩（安卓直接从 APK 里映射，不用解压）')
+    assert.deepEqual(lib.data, content, '.so 原样进 APK，一个字节都不差')
+    // 数据起点按 16 KB 对齐：在文件里找本地文件头，算数据偏移。
+    const buf = fs.readFileSync(apk)
+    const at = buf.indexOf(Buffer.from('lib/arm64-v8a/libhello.so'))
+    const local = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), at)
+    const dataAt = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28)
+    assert.equal(dataAt % 16384, 0, `lib/arm64-v8a/libhello.so 的数据起点 ${dataAt} 没有按 16 KB 对齐`)
+    // 不压缩 + 对齐，安卓本来就认，清单里不用加 extractNativeLibs：用户自己的清单一个字没动。
+    assert.ok(!/extractNativeLibs/.test(read(path.join(dir, 'AndroidManifest.xml'))), '不该改用户的清单')
+  })
+
+  await test('zc build：没有 jniLibs 时 APK 里没有 lib/ 条目（行为不变），模板也不建空目录', () => {
+    const { dir, t, runners } = demoProject('plain-app')
+    assert.ok(!exists(path.join(dir, 'jniLibs')), 'zc init 不建空的 jniLibs/')
+    const names = readZip(cli.build(dir, t, runners, { quiet: true })).map((e) => e.name)
+    assert.ok(!names.some((n) => n.startsWith('lib/')), `不该有 lib/ 条目：${names.join(' ')}`)
+    assert.deepEqual(names, ['AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/说明.txt'])
+  })
+
+  await test('zc build：jniLibs 里的 .so 名字不对、放错地方，中文报错并点名文件', () => {
+    const bad = demoProject('bad-lib-name')
+    write(path.join(bad.dir, 'jniLibs', 'arm64-v8a', 'hello.so'), 'so')
+    assert.throws(() => cli.build(bad.dir, bad.t, bad.runners, { quiet: true }), (error) => {
+      assert.match(error.message, /jniLibs\/arm64-v8a\/hello\.so 名字不对/, '报错里要有文件的相对路径')
+      assert.match(error.message, /应该叫 libhello\.so/, '要给出应叫的名字')
+      return true
+    })
+    assert.ok(!exists(bad.output), '名字不对就不该出 APK')
+    const misplaced = demoProject('bad-lib-dir')
+    write(path.join(misplaced.dir, 'jniLibs', 'hello.so'), 'so')
+    assert.throws(
+      () => cli.build(misplaced.dir, misplaced.t, misplaced.runners, { quiet: true }),
+      /jniLibs\/hello\.so 放错地方了[\s\S]*jniLibs\/arm64-v8a\/hello\.so/,
+    )
   })
 
   await test('zc：命令行入口', () => {

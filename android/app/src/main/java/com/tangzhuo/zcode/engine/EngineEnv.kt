@@ -113,9 +113,16 @@ object EngineEnv {
         vars["ESBUILD_BINARY_PATH"] = File(nativeDir, "libesbuild.so").path
         vars["ZCODE_ENGINE_DIR"] = engineDir.path
         vars["ZCODE_STATUS_FILE"] = EnginePaths.statusFile(context).path
-        // git 快照的退路：智能体每次会话会把分支、状态、最近提交写进模型的环境信息，手机上没有 git 程序，
-        // 有这个变量它就用引擎带的 isomorphic-git 来答（engine/patches/0002）。没有这个变量时上游的行为不变。
-        vars["ZCODE_GIT_BUNDLE"] = File(engineDir, "vendor/isomorphic-git/isomorphic-git.bundle.mjs").path
+        // git（1.6.2）：GIT_EXEC_PATH 是 git 找它自己的脚本和远端助手的地方（我们写的 https 助手、它自带的 git-submodule
+        // 都在引擎目录的 git-core/ 里）；GIT_TEMPLATE_DIR 是 git init 用的模板——不给的话它去编进去的路径找，找不到就只警告一句、
+        // 而且 .git/hooks/ 这个目录都不会建。两个路径都随引擎版本变，所以每次启动在这里给。
+        // git 本体在 PATH 上（files/bin/git，EngineInstaller 建的链接）。证书不用给：https 走 Node，用的是 Node 自己的证书。
+        // GIT_EXEC_PATH 指 files/bin：git 在那里找远端助手和 git-子命令，而那几个名字是安装库目录里的 ELF 启动器
+        // （安卓不让直接执行 #! 脚本，scripts 在数据目录，execve 会被拒）。git-sh-setup 这类被 `. ` 读进来的脚本也在那里。
+        vars["GIT_EXEC_PATH"] = EnginePaths.binDir(context).path
+        vars["GIT_TEMPLATE_DIR"] = File(engineDir, "git-core/templates").path
+        // git 的启动器（libzcgitremote.so）转交时用的 bash。
+        vars["ZCODE_BASH"] = File(EnginePaths.binDir(context), "bash").path
         // 缓存探针：files/home/.zcode/cache-debug.flag 存在时打开（排「为什么缓存命中率掉了」用，正式包也能开）。
         // 打开后智能体每轮把工具集指纹记进日志，变了才记一行；不开不产生任何日志。
         if (File(home, ".zcode/cache-debug.flag").exists()) vars["ZCODE_CACHE_DEBUG"] = "1"

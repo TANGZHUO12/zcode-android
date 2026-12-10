@@ -61,11 +61,28 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
         intercept: ((WebResourceRequest) -> WebResourceResponse?)? = null,
         /** 等页面里的这段脚本返回真（页面自己报告「画完了」）再取图；不给就按页面加载完算。 */
         waitFor: String? = null,
+        /** 视口多高（CSS 像素）。不给按常见竖屏手机的 [BrowserCapturePlan.OFFSCREEN_ASPECT] 倍宽度（转文档时按纸张给）。 */
+        cssHeight: Int? = null,
+        /** 1 个 CSS 像素画成几个图像像素（虚拟显示的密度是它 × 160）。默认和浏览器截图一样是 2。 */
+        pixelRatio: Int = BrowserCapturePlan.OFFSCREEN_DPR,
+        /** 页面报告画完、取图之前要做的事（转文档时读页面报的内容矩形，见 DocumentPdfExport）。 */
+        afterReady: (suspend (WebView) -> Unit)? = null,
+        /** 这个离屏 WebView 能不能直接读 `file://`。转文档时传 false：文档字节只经 [intercept] 的白名单。 */
+        allowFileAccess: Boolean = true,
     ): BrowserCapture.Shot =
         withContext(Dispatchers.Main.immediate) {
             val uri = runCatching { android.net.Uri.parse(url) }.getOrNull()
             if (uri == null || !isLoadable(uri)) throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "only http, https pages and local files inside the allowed folders can be rendered: $url")
-            val (width, height) = BrowserCapturePlan.offscreenPixelSize(cssWidth)
+            val ratio = pixelRatio.coerceIn(1, MAX_PIXEL_RATIO)
+            // 尺寸按「CSS 像素 × 清晰度」算：不给 cssHeight 时和浏览器截图的老算法一模一样（省得改动那条路的行为）。
+            val (width, height) = if (cssHeight == null && ratio == BrowserCapturePlan.OFFSCREEN_DPR) {
+                BrowserCapturePlan.offscreenPixelSize(cssWidth)
+            } else {
+                val boxWidth = cssWidth.coerceAtLeast(1)
+                val boxHeight = cssHeight?.takeIf { it > 0 }
+                    ?: (boxWidth * BrowserCapturePlan.OFFSCREEN_ASPECT).toInt().coerceAtLeast(1)
+                (boxWidth * ratio) to (boxHeight * ratio)
+            }
             val handler = Handler(Looper.getMainLooper())
             val manager = context.getSystemService(DisplayManager::class.java)
                 ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "this device cannot create a virtual display")
@@ -94,7 +111,7 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
             try {
                 manager.registerDisplayListener(listener, handler)
                 display = manager.createVirtualDisplay(
-                    DISPLAY_NAME, width, height, BrowserCapturePlan.offscreenDensityDpi(), reader.surface,
+                    DISPLAY_NAME, width, height, ratio * 160, reader.surface,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
                 ) ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the offscreen display could not be created")
                 withTimeoutOrNull(DISPLAY_TIMEOUT_MS) { added.await() }
@@ -107,7 +124,7 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
                 val view = WebView(context).also { web = it }
                 view.settings.javaScriptEnabled = true
                 view.settings.domStorageEnabled = true
-                view.settings.allowFileAccess = true
+                view.settings.allowFileAccess = allowFileAccess
                 view.settings.allowContentAccess = false
                 view.settings.setSupportMultipleWindows(false)
                 view.settings.setGeolocationEnabled(false)
@@ -152,6 +169,8 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
                 }
                 // 然后主动让它画一次：App 在后台时没有人催 WebView 重画，光等的话不一定有新的一帧，
                 // 取到的会是加载过程中留下的那一帧空白（2026-12-07 模拟器上实测）。画完再稍等一拍。
+                // 转文档时先让页面自己报内容矩形（afterReady）：它要在这一帧之前读，不然拿到的可能是滚错位置的旧状态。
+                afterReady?.invoke(view)
                 val before = frames.value
                 view.postInvalidate()
                 withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) { frames.first { it > before } }
@@ -209,6 +228,8 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
     private companion object {
         const val TAG = "OffscreenPage"
         const val DISPLAY_NAME = "zcode-offscreen"
+        /** 一个 CSS 像素最多画成几个图像像素（和 pdf.js 那边的 dpr 上限一样，再大图像缓冲装不下）。 */
+        const val MAX_PIXEL_RATIO = 3
         /** 画面缓冲里同时留几帧。 */
         const val MAX_IMAGES = 3
         const val DISPLAY_TIMEOUT_MS = 3_000L

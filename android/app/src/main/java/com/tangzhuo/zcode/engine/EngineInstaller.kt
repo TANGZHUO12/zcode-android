@@ -31,6 +31,8 @@ object EngineInstaller {
     fun install(context: Context): File {
         val dir = installAssetZip(context, "engine", EnginePaths.engineRoot(context), "engine")
         linkTools(context)
+        // git 自己带的脚本和我们的 https 远端助手（1.6.2）：链接指向引擎目录里的 git-core/。
+        linkGitTools(context, dir)
         // 在手机上编安卓 App 的工具包（d8、apksigner 的 jar 等），见 BuildToolsInstaller。
         BuildToolsInstaller.install(context)
         // Go 工具链的标准库源码和工具链接，见 GoToolchain。安装包里没带 Go 时什么也不做。
@@ -131,6 +133,17 @@ object EngineInstaller {
             "jar" to "libzcjava.so",
             "keytool" to "libzcjava.so",
             "jshell" to "libzcjava.so",
+            // git（1.6.2，tools/build-git.py）：本体是 libzcgit.so。git 按「自己被叫什么名字」办事——叫 git 是主程序，
+            // 叫 git-upload-pack 这些就只干那一件事，所以后三个名字链到同一个文件；本地克隆、本地推送要靠它们。
+            "git" to "libzcgit.so",
+            "git-upload-pack" to "libzcgit.so",
+            "git-receive-pack" to "libzcgit.so",
+            "git-upload-archive" to "libzcgit.so",
+            // 远端助手和 git 自带的脚本（1.6.2）：安卓不让直接执行以 #! 开头的脚本，所以这三个名字必须是 ELF 启动器
+            // （libzcgitremote.so，按名字转给 node 或 bash，见 tools/native/gitremote.c）。
+            "git-remote-https" to "libzcgitremote.so",
+            "git-remote-http" to "libzcgitremote.so",
+            "git-submodule" to "libzcgitremote.so",
         ).forEach { (name, lib) ->
             val link = File(bin, name)
             val target = File(nativeDir, lib)
@@ -144,6 +157,38 @@ object EngineInstaller {
         }
         Log.i(TAG, "tools linked (removed $removed stale links)")
         cleanShellWorkarounds(context)
+    }
+
+    /**
+     * git 的脚本（1.6.2）：git 自己带的三个（子模块要用）和我们写的 https / http 远端助手。它们是引擎目录 git-core/ 里的
+     * 脚本，不是安装库目录里的程序——脚本是「被读」的，放数据目录没关系。在 files/bin 里建裸名链接有两个用处：
+     * git 找远端助手和 `git-子命令` 时会先看 GIT_EXEC_PATH、再看 PATH；脚本里那句 `. git-sh-setup` 只认 PATH。
+     * 脚本的执行位由引擎启动时的 engine/git-tools.mjs 补（引擎目录里的文件解出来是只读的 0644）。
+     * 老版本的引擎包没有 git-core/：那就什么都不建。
+     */
+    private fun linkGitTools(context: Context, engineDir: File) {
+        val core = File(engineDir, "git-core")
+        if (!core.isDirectory) return
+        val bin = EnginePaths.binDir(context)
+        var linked = 0
+        // 这两个只是被 `. git-sh-setup` 这样「读进来」的，不执行，链接到脚本就行。
+        for (name in listOf("git-sh-setup", "git-sh-i18n")) {
+            val target = File(core, name)
+            if (!target.isFile) {
+                Log.w(TAG, "git-core/$name missing")
+                continue
+            }
+            val link = File(bin, name)
+            // 先看链接在不在、指得对不对。读一个不存在的链接会抛 ENOENT——那不代表出错，只是还没建过。
+            val current = runCatching { Os.readlink(link.path) }.getOrNull()
+            if (current == target.path) continue
+            runCatching {
+                link.delete()
+                Os.symlink(target.path, link.path)
+                linked++
+            }.onFailure { Log.w(TAG, "linking $name failed", it) }
+        }
+        Log.i(TAG, "git scripts linked ($linked)")
     }
 
     /**

@@ -1,98 +1,128 @@
-[
-  {
-    "name": "matplotlib",
-    "file": "matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl",
-    "sha256": "d08fc52cd612b93bf44af5d5b52be4e4e1dd92ed6cfa1a4d80eeb36b04550cd9",
-    "bytes": 7187487,
-    "sources": [
+{
+  "py-data": {
+    "label": "Python 数据分析（matplotlib）",
+    "version": "2026.12.10",
+    "note": "matplotlib 3.8.2 那一组。7 个 wheel 的 sha256 / 字节数是 2026-12-09 下载后算出来的；App 里已经有的 numpy / pandas / Pillow / dateutil / packaging / freetype 不重复装。",
+    "wheels": [
       {
-        "url": "https://chaquo.com/pypi-13.1/matplotlib/matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl",
-        "note": "Chaquopy 官方仓库（唯一来源；单连接只有 10–14 KB/s，慢了会自动分段并发）"
-      }
-    ]
-  },
-  {
-    "name": "contourpy",
-    "file": "contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl",
-    "sha256": "312327c963b91664151e7112f1363f88eb0aca360e4a7726c55e0c0d765f06cc",
-    "bytes": 219366,
-    "sources": [
-      {
-        "url": "https://chaquo.com/pypi-13.1/contourpy/contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl",
-        "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
-      }
-    ]
-  },
-  {
-    "name": "kiwisolver",
-    "file": "kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl",
-    "sha256": "e43cbc346404ca19718c8968b25e8bb0c70bb764aaf6ae04dc88507005a45d8b",
-    "bytes": 70355,
-    "sources": [
-      {
-        "url": "https://chaquo.com/pypi-13.1/kiwisolver/kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl",
-        "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
-      }
-    ]
-  },
-  {
-    "name": "chaquopy-libpng",
-    "file": "chaquopy_libpng-1.6.34-1-py3-none-android_21_arm64_v8a.whl",
-    "sha256": "e85448712d56821f5f4aa6909d1a79d2323e6c2038032fe4581dad3739afb551",
-    "bytes": 175790,
-    "sources": [
-      {
-        "url": "https://chaquo.com/pypi-13.1/chaquopy-libpng/chaquopy_libpng-1.6.34-1-py3-none-android_21_arm64_v8a.whl",
-        "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
-      }
-    ]
-  },
-  {
-    "name": "fonttools",
-    "file": "fonttools-4.69.1-py3-none-any.whl",
-    "sha256": "20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835",
-    "bytes": 1301769,
-    "sources": [
-      {
-        "url": "https://mirrors.aliyun.com/pypi/packages/43/ef/3575cacafe63d7d78b639e815bb3637cd0a66c6365efc5aed636a92cdb12/fonttools-4.69.1-py3-none-any.whl",
-        "note": "阿里云 PyPI 镜像（大小和 sha256 已核对）"
+        "name": "matplotlib",
+        "file": "matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl",
+        "sha256": "d08fc52cd612b93bf44af5d5b52be4e4e1dd92ed6cfa1a4d80eeb36b04550cd9",
+        "bytes": 7187487,
+        "sources": [
+          {
+            "url": "https://chaquo.com/pypi-13.1/matplotlib/matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl",
+            "note": "Chaquopy 官方仓库（唯一来源；单连接只有 10–14 KB/s，慢了会自动分段并发）"
+          }
+        ]
       },
       {
-        "url": "https://files.pythonhosted.org/packages/43/ef/3575cacafe63d7d78b639e815bb3637cd0a66c6365efc5aed636a92cdb12/fonttools-4.69.1-py3-none-any.whl",
-        "note": "PyPI 官方文件地址（备用）"
+        "name": "contourpy",
+        "file": "contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl",
+        "sha256": "312327c963b91664151e7112f1363f88eb0aca360e4a7726c55e0c0d765f06cc",
+        "bytes": 219366,
+        "sources": [
+          {
+            "url": "https://chaquo.com/pypi-13.1/contourpy/contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl",
+            "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
+          }
+        ]
+      },
+      {
+        "name": "kiwisolver",
+        "file": "kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl",
+        "sha256": "e43cbc346404ca19718c8968b25e8bb0c70bb764aaf6ae04dc88507005a45d8b",
+        "bytes": 70355,
+        "sources": [
+          {
+            "url": "https://chaquo.com/pypi-13.1/kiwisolver/kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl",
+            "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
+          }
+        ]
+      },
+      {
+        "name": "chaquopy-libpng",
+        "file": "chaquopy_libpng-1.6.34-1-py3-none-android_21_arm64_v8a.whl",
+        "sha256": "e85448712d56821f5f4aa6909d1a79d2323e6c2038032fe4581dad3739afb551",
+        "bytes": 175790,
+        "sources": [
+          {
+            "url": "https://chaquo.com/pypi-13.1/chaquopy-libpng/chaquopy_libpng-1.6.34-1-py3-none-android_21_arm64_v8a.whl",
+            "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
+          }
+        ]
+      },
+      {
+        "name": "fonttools",
+        "file": "fonttools-4.69.1-py3-none-any.whl",
+        "sha256": "20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835",
+        "bytes": 1301769,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/43/ef/3575cacafe63d7d78b639e815bb3637cd0a66c6365efc5aed636a92cdb12/fonttools-4.69.1-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（大小和 sha256 已核对）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/43/ef/3575cacafe63d7d78b639e815bb3637cd0a66c6365efc5aed636a92cdb12/fonttools-4.69.1-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（备用）"
+          }
+        ]
+      },
+      {
+        "name": "cycler",
+        "file": "cycler-0.12.1-py3-none-any.whl",
+        "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+        "bytes": 8321,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（大小和 sha256 已核对）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（备用）"
+          }
+        ]
+      },
+      {
+        "name": "pyparsing",
+        "file": "pyparsing-3.3.3-py3-none-any.whl",
+        "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
+        "bytes": 126420,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（大小和 sha256 已核对）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（备用）"
+          }
+        ]
       }
     ]
   },
-  {
-    "name": "cycler",
-    "file": "cycler-0.12.1-py3-none-any.whl",
-    "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
-    "bytes": 8321,
-    "sources": [
+  "py-pdf": {
+    "label": "Python 处理 PDF（pypdf）",
+    "version": "7.3.1",
+    "note": "2026-12-10 核对：从下面两个来源各下载一次，都是 437,077 字节、sha256 2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3，和 https://pypi.org/pypi/pypdf/7.3.1/json 的元数据（size 437077、sha256 2068a8…91c3）一致；两个文件逐字节相同。纯 Python（wheel 里没有 .so/.pyd），Python 3.10 起可用，3.12 不需要 typing_extensions；RC4 加密/解密用 pypdf 自带的纯 Python 实现，AES 要另装 cryptography（不装，用不着）。",
+    "wheels": [
       {
-        "url": "https://mirrors.aliyun.com/pypi/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
-        "note": "阿里云 PyPI 镜像（大小和 sha256 已核对）"
-      },
-      {
-        "url": "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
-        "note": "PyPI 官方文件地址（备用）"
-      }
-    ]
-  },
-  {
-    "name": "pyparsing",
-    "file": "pyparsing-3.3.3-py3-none-any.whl",
-    "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
-    "bytes": 126420,
-    "sources": [
-      {
-        "url": "https://mirrors.aliyun.com/pypi/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
-        "note": "阿里云 PyPI 镜像（大小和 sha256 已核对）"
-      },
-      {
-        "url": "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
-        "note": "PyPI 官方文件地址（备用）"
+        "name": "pypdf",
+        "file": "pypdf-7.3.1-py3-none-any.whl",
+        "sha256": "2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3",
+        "bytes": 437077,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/0c/27/855f823c6d03844599493065fe6128070150f623bd009eb1cb6c5aa9f7b3/pypdf-7.3.1-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（2026-12-10 下载核对：437077 字节、sha256 与 PyPI 元数据一致）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/0c/27/855f823c6d03844599493065fe6128070150f623bd009eb1cb6c5aa9f7b3/pypdf-7.3.1-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（2026-12-10 下载核对：同样 437077 字节、sha256 一致，和镜像逐字节相同；备用）"
+          }
+        ]
       }
     ]
   }
-]
+}

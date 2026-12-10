@@ -27,6 +27,11 @@ object BrowserTools {
      * 它借浏览器的这条桥（界面进程才有 WebView），但不碰网页也不碰标签页：用查看文档的那套网页库离屏渲染（见 DocumentViewer）。
      */
     const val DOCUMENT_SCREENSHOT = "document_screenshot"
+    /**
+     * 1.6.1 加的：把一份文档（PDF / Word / Excel / PPT）或一张图片转成 PDF 文件。
+     * 和 [DOCUMENT_SCREENSHOT] 一样借这条桥（只有界面进程才有离屏 WebView），不碰网页也不碰标签页。
+     */
+    const val DOCUMENT_PDF = "document_pdf"
 
     /** 桥上的错误码（和上游的九个对齐，这里只会用到这几个）。 */
     const val RENDERER_UNREACHABLE = "renderer_unreachable"

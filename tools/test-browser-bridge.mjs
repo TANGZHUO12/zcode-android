@@ -13,7 +13,7 @@ import { createConnection } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { startBrowserBridge, browserToolNames, MCP_SERVER_TIMEOUT_MS } from "../engine/browser-bridge.mjs";
+import { startBrowserBridge, browserToolNames, commandTimeoutMs, MCP_SERVER_TIMEOUT_MS } from "../engine/browser-bridge.mjs";
 
 const engineDir = resolve(import.meta.dirname, "..", "engine");
 const home = mkdtempSync(join(tmpdir(), "zcode-p26-bridge-"));
@@ -72,10 +72,15 @@ try {
     "mcp__zcode_browser__browser_navigate", "mcp__zcode_browser__browser_wait", "mcp__zcode_browser__browser_tabs",
     // 1.5.9：文档第一页的截图（借这条桥，但不碰网页和标签页）。
     "mcp__zcode_browser__document_screenshot",
+    // 1.6.1：文档（或图片）转 PDF（同样借这条桥，不碰网页和标签页）。
+    "mcp__zcode_browser__document_pdf",
   ]);
-  // ZCode 调 MCP 工具默认 30 秒就放弃；录屏、整页转 PDF 赶不上，所以服务器级超时要放宽。
+  // ZCode 调 MCP 工具默认 30 秒就放弃；录屏、整页转 PDF、转文档赶不上，所以服务器级超时要放宽。
   assert.equal(server.timeoutMs, MCP_SERVER_TIMEOUT_MS);
-  assert.ok(MCP_SERVER_TIMEOUT_MS >= 60_000, "服务器超时要放得下最慢的工具");
+  assert.equal(MCP_SERVER_TIMEOUT_MS, 190_000, "服务器超时要放得下最慢的 document_pdf（桥 180 秒）");
+  // 转文档在桥那边的超时是 180 秒（界面侧 175 秒先动手）；别的工具照旧。
+  assert.equal(commandTimeoutMs("document_pdf"), 180_000);
+  assert.equal(commandTimeoutMs("browser_open"), 30_000);
   assert.match(readFileSync(join(home, ".zcode", "skills", "zcode-browser", "SKILL.md"), "utf8"), /browser_open/);
 
   // 2. 令牌不对的连接被拒。
@@ -128,6 +133,14 @@ try {
   assert.deepEqual(Object.keys(properties("document_screenshot")).sort(), ["page", "path", "width"]);
   assert.deepEqual(tools.document_screenshot.inputSchema.required, ["path"]);
   assert.match(tools.document_screenshot.description, /一次只画一页/);
+  // 1.6.1：document_pdf 的参数都登记了模型才看得见；说明里要讲清楚能转什么、图片型 PDF 的文字不能选中、
+  // 一次 200 页上限、产物写在 .zcode/artifacts/<会话ID>/ 里。
+  assert.deepEqual(Object.keys(properties("document_pdf")).sort(), ["landscape", "pages", "paper", "path", "quality", "scale"]);
+  assert.deepEqual(tools.document_pdf.inputSchema.required, ["path"]);
+  assert.deepEqual(properties("document_pdf").paper.enum, ["a4", "letter"]);
+  assert.match(tools.document_pdf.description, /不能选中/);
+  assert.match(tools.document_pdf.description, /200 页/);
+  assert.match(tools.document_pdf.description, /\.zcode\/artifacts\/<会话ID>\//);
   // 1.5.8 加的三个工具和 browser_open 的 newTab：标签页是「谁的」要在说明里讲清楚（模型关不掉、切不了用户的页面）。
   assert.deepEqual(Object.keys(properties("browser_open")).sort(), ["newTab", "url"]);
   assert.deepEqual(properties("browser_navigate").action.enum, ["back", "forward", "reload"]);
@@ -213,6 +226,27 @@ try {
   const badShotReply = (await callBadShot).result;
   assert.equal(badShotReply.isError, true);
   assert.match(badShotReply.content[0].text, /renderer_unreachable.*offscreen display did not come up/);
+  passed++;
+
+  // 4d. 转文档（1.6.1）：参数原样送到界面进程，结果（文件路径、页数）原路回去；失败也说中文原因。
+  const callDocPdf = request({ id: 41, method: "tools/call", params: { name: "document_pdf", arguments: { path: "/w/report.docx", pages: "1-2", paper: "letter" } } });
+  const docPdf = await ui.next();
+  const { clientId: docPdfClientId, ...docPdfRest } = docPdf;
+  assert.deepEqual(docPdfRest, { kind: "cmd", id: docPdf.id, tool: "document_pdf", args: { path: "/w/report.docx", pages: "1-2", paper: "letter" } });
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: docPdf.id, ok: true, result: { path: "/w/.zcode/artifacts/s1/文档-report-20261210.pdf", pages: 2, bytes: 4096, totalPages: 9, kind: "image", mode: "offscreen" } })}\n`);
+  const docPdfReply = (await callDocPdf).result;
+  assert.equal(docPdfReply.isError, false);
+  const savedPdf = JSON.parse(docPdfReply.content[0].text);
+  assert.match(savedPdf.path, /\.zcode\/artifacts\/s1\//);
+  assert.equal(savedPdf.pages, 2);
+  assert.equal(savedPdf.totalPages, 9);
+  assert.equal(savedPdf.kind, "image", "每一页是一张画面：文字不能选中");
+  const callBadDocPdf = request({ id: 42, method: "tools/call", params: { name: "document_pdf", arguments: { path: "/sdcard/secret.pdf" } } });
+  const badDocPdf = await ui.next();
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: badDocPdf.id, ok: false, error: { code: "navigation_blocked", message: "只画工作区和下载文件夹里的文档：/sdcard/secret.pdf" } })}\n`);
+  const badDocPdfReply = (await callBadDocPdf).result;
+  assert.equal(badDocPdfReply.isError, true);
+  assert.match(badDocPdfReply.content[0].text, /navigation_blocked.*只画工作区和下载文件夹里的文档/);
   passed++;
 
   // 5. 界面断开：在途的命令和之后的命令都回 renderer_unreachable。

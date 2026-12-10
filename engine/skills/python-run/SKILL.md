@@ -18,6 +18,8 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 
 - 标准库基本齐全：`json`、`csv`、`re`、`datetime`、`sqlite3`、`zipfile`、`gzip`、`lzma`、`bz2`、`xml`、`urllib`、`ssl`、`hashlib`、`base64`、`pathlib`、`collections`、`itertools`、`functools`、`decimal`、`fractions`、`statistics`、`random`、`struct`、`textwrap`、`tomllib`、`uuid`、`zoneinfo`、`logging`、`unittest`、`subprocess`（只能 import，起不了进程）。
 - 第三方：`requests`（联网）、`yaml`（PyYAML）、`openpyxl`（Excel）、`numpy 1.26.2`、`pandas 2.1.3`（数据分析、读写 CSV / Excel）、`dateutil`（各种日期写法）、`PIL`（Pillow 11.0.0，处理图片：打开、缩放、旋转、裁剪、滤镜，按质量存 JPEG、存 PNG）、`black`（格式化）、`isort`（整理 import）、`pyflakes` + `pycodestyle` + `mccabe`（检查；**flake8 本身没有**，用这三个）。
+- 按项目装的：`matplotlib`（画图，`zc_dep_ensure py-data`）、`pypdf`（处理 PDF：合并、拆分、旋转、加密去密、水印、提图、改元数据，`zc_dep_ensure py-pdf`）。
+  pypdf 的加密只支持 RC4（AES 要 `cryptography`，这个环境里没有）；它的「压缩」只是去重复对象、不能重压图片。
 - `tzdata` 已内置，`zoneinfo.ZoneInfo("Asia/Shanghai")` 可用。
 
 ## 不能做的
@@ -92,7 +94,7 @@ plt.close(fig)                   # 每张图用完就关，连续画多张时尤
 ```
 
 - **产物放工作区**：`.zcode/artifacts/<会话ID>/`（会话 ID 从上下文里拿；没有就放工作区下的普通文件），不要写下载目录。
-- **后端只能用 Agg，只能 `savefig`**：交互窗口、`plt.show()` 都没有；PDF / SVG 也能存，但最常用的是 PNG。
+- **后端只能用 Agg，只能 `savefig`**：交互窗口、`plt.show()` 都没有；PNG / SVG / PDF 都能存，最常用的是 PNG。
 - **中文**：默认字体里没有汉字，直接画会是一串方框。要先从 `/system/fonts` 里找字体文件登记（机型不同、文件名不同，
   先 `os.listdir("/system/fonts")` 找 `NotoSansCJK*` / `NotoSerifCJK*` / `DroidSansFallback*`），再按字体名设：
 

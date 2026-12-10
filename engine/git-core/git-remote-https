@@ -1,0 +1,7 @@
+#!/system/bin/sh
+# git 的 https / http 远端助手的入口：git 执行这个脚本（https:// 的地址叫 git-remote-https，http:// 的叫 git-remote-http，
+# 两个文件内容一样），它用 App 自带的 Node 跑同目录的 git-remote-https.mjs。
+# 为什么不用 git 自带的 git-remote-http：那份要 libcurl 和 openssl，我们没带（见 git-remote-https.mjs 的文件头）。
+# 解释器写 /system/bin/sh：安卓没有 /bin/sh。
+# --use-env-proxy：系统设了代理的话跟着环境变量走（和引擎主进程一个做法）。
+exec "${ZCODE_NODE_BIN:-node}" --use-env-proxy "$(dirname "$0")/git-remote-https.mjs" "$@"

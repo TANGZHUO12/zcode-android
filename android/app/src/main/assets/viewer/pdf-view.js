@@ -3,6 +3,8 @@
  *
  * 普通模式：按屏宽把每一页画到 canvas，页面懒渲染，底部有上一页/下一页和缩放。
  * 截图模式（mode=shot）：只画第一页，白底、无工具条、无滚动条，按视口宽度适配。
+ * 纸张模式（mode=paper，document_pdf 用）：只画 page 指定的那一页，整页等比放进视口（纸张窗口），并标出内容元素；
+ * 视口大小、清晰度由界面侧的离屏渲染给定（见 DocumentPdfExport）。
  *
  * pdf.js 的 worker、中文字体映射（cmaps）和标准字体都用相对本模块的绝对地址，
  * 这样在 WebViewAssetLoader 的虚拟源下也能取到，且不会碰外部网络。
@@ -45,7 +47,7 @@ async function renderPageInto(doc, holder, pageNumber, widthCss, dpr) {
   holder.querySelector(".pdf-page-error")?.remove();
 }
 
-export async function render({ data, page, shot, ui }) {
+export async function render({ data, page, shot, paper, ui }) {
   const stage = ui.stage;
 
   // 先看文件头。不是 PDF 的直接给中文原因，不要等 pdf.js 抛英文的 Invalid PDF structure。
@@ -117,6 +119,26 @@ export async function render({ data, page, shot, ui }) {
   const target = Math.max(1, Math.min(Number.isFinite(page) ? page : 1, total));
   if (!shot && page > total) ui.setNotice(`文档只有 ${total} 页，已定位到最后一页。`);
   else if (!shot && target > 1) ui.setNotice(`正在定位到第 ${target} 页。`);
+
+  // 纸张模式（document_pdf）：只画 page 指定的这一页，整页等比放进离屏视口，并标出内容元素。
+  // 视口就是纸张窗口（见 DocumentPdfPlan），所以整页都落在画面里、不会被裁掉；页面自己画多大由这里算。
+  if (paper) {
+    const paperPage = await doc.getPage(target);
+    const paperViewport = paperPage.getViewport({ scale: 1 });
+    const aspect = paperViewport.height / paperViewport.width;
+    const holder = document.createElement("div");
+    holder.className = "pdf-page";
+    holder.dataset.page = String(target);
+    holder.dataset.ratio = String(aspect);
+    holder.setAttribute("data-zcode-content", "");
+    pagesElement.append(holder);
+    const availableWidth = Math.max(120, stage.clientWidth || pagesElement.clientWidth);
+    const availableHeight = Math.max(120, stage.clientHeight);
+    // 整页装下（contain）：宽和高都不能超，缩放交给纸张那一侧（DocumentPdfPlan.placement）再去适配。
+    const width = Math.max(1, Math.min(availableWidth, availableHeight / aspect));
+    await renderPageInto(doc, holder, target, width, dpr);
+    return total;
+  }
 
   // 截图模式只建要画的那一页（page 指定的，不给就是第一页；1.6.0 起可以看任意一页），页数仍然是整份文档的页数；
   // 普通模式按 1..N 的顺序建占位，但先渲染 page 参数指定的那一页（不能把目标页插到最前面，否则滚动顺序就乱了）。
@@ -206,7 +228,7 @@ export async function render({ data, page, shot, ui }) {
     const updateStatus = () => {
       statusFrame = 0;
       const stageTop = stage.getBoundingClientRect().top + 8;
-      let current = firstIndex;
+      let current = target;
       let nearest = Infinity;
       for (const [index, holder] of holders) {
         const rect = holder.getBoundingClientRect();
@@ -238,7 +260,7 @@ export async function render({ data, page, shot, ui }) {
     };
 
     ui.setToolbar([
-      { status: `第 ${firstIndex} / ${total} 页` },
+      { status: `第 ${target} / ${total} 页` },
       { spacer: true },
       { button: true, label: "上一页", onClick: () => goTo(currentPage() - 1) },
       { button: true, label: "下一页", onClick: () => goTo(currentPage() + 1) },
@@ -248,7 +270,7 @@ export async function render({ data, page, shot, ui }) {
 
     const currentPage = () => {
       const stageTop = stage.getBoundingClientRect().top + 8;
-      let current = firstIndex;
+      let current = target;
       for (const [index, holder] of holders) {
         const rect = holder.getBoundingClientRect();
         if (rect.top <= stageTop && rect.bottom > stageTop) return index;
@@ -266,13 +288,13 @@ export async function render({ data, page, shot, ui }) {
     };
 
     // 定位到 page 参数指定的页（第一页已经在上面画过）。
-    if (firstIndex > 1) {
-      const holder = holders.get(firstIndex);
+    if (target > 1) {
+      const holder = holders.get(target);
       const top = holder.getBoundingClientRect().top - stage.getBoundingClientRect().top + stage.scrollTop;
       stage.scrollTop = Math.max(0, top - 6);
     }
     updateStatus();
-    if (firstIndex > 1) setTimeout(() => ui.clearNotice(), 2000);
+    if (target > 1) setTimeout(() => ui.clearNotice(), 2000);
   }
 
   return total;

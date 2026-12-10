@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// 验证「项目级依赖」（1.6.0 / 1.6.1）：JDK / Kotlin / Gradle / py-data（matplotlib 那一组 wheel）按项目下载、校验、安装。
+// 验证「项目级依赖」（1.6.0 / 1.6.1）：JDK / Kotlin / Gradle / py-data（matplotlib 那一组 wheel）/ py-pdf（pypdf）
+// 按项目下载、校验、安装。
 //
 //   node tools/test-project-deps.mjs
 //
@@ -7,7 +8,8 @@
 // 钉住的是：
 //   1. 清单：每个包的版本、大小、sha256 都填了（`__TBD__` 的占位不许上线）；**只用公开外源**
 //      （JDK 是 Termux 官方仓库的 .deb，Kotlin 是 JetBrains 官方，Gradle 是官方 + 腾讯镜像，
-//      py-data 是 Chaquopy 官方 + 阿里云 / PyPI）；清单里不许再出现 tuyaos-update（咱们自己的服务器）。
+//      py-data 是 Chaquopy 官方 + 阿里云 / PyPI，py-pdf 是阿里云 / PyPI）；清单里不许再出现 tuyaos-update（咱们自己的服务器）。
+//      wheel 清单从「一个数组」改成「按包名分段的对象」：每段一个 DEPS 条目，id 就是包名 / 目录名。
 //   2. zip 解压：store / deflate、目录条目、中文文件名、相对符号链接、strip 顶层目录；CRC 不对、「..」、绝对路径、
 //      指向别处的符号链接、不支持的压缩方式都拒绝（这些包是从网上下的，不能信任）。
 //   3. JDK 的 Termux .deb 转换：ar/xz/tar 解包、白名单、RUNPATH 原地改写、cacerts 换真实文件、
@@ -17,7 +19,8 @@
 //      只剩一个慢源但它支持 Range 时改成 16 段并发（某一段一直失败就整组不装并说清第几段）；
 //      `--url` 可以指定任意镜像（校验值仍要一致）；本地文件一样要过校验；不同的项目各装各的。
 //   4b. py-data：多个 wheel 解到同一个 site-packages，同名文件冲突报错，.so 只读，.data/scripts 不落地；
-//      `--source` 可以是目录或单个同名 wheel。
+//      `--source` 可以是目录或单个同名 wheel。py-pdf：一个 wheel 装到 deps/py-pdf；下载失败的提示里用包名（不写死 py-data）。
+//      老用户升级（登记文件里已经是同一版 py-data）不重装、不下载。
 //   5. 命令行和 shell 函数：java 先确保 JDK 装了再交给启动器；kotlinc / gradle 走 java -cp，不用守护进程。
 //   6. 打包和接线：引擎包里有这两个文件，main.mjs 会调到。
 import assert from "node:assert/strict";
@@ -213,6 +216,8 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}`;
 // 在 finally 里要还原真清单，所以声明放在 try 外面（块里的 const 在 finally 里看不见）。
 const realDeps = DEPS.slice();
+// 清单文件本身：验证「按包名分段的对象」这件事要从文件读，不能只看展开后的 DEPS（展开正确不代表文件形状对）。
+const wheelGroups = JSON.parse(readFileSync(join(engineDir, "deps", "python-wheels.json"), "utf8"));
 
 try {
   // ── 1. 清单 ───────────────────────────────────────────────────────────────
@@ -241,7 +246,27 @@ try {
         assert.doesNotMatch(source.url, /tuyaos-update/, `${dep.id}：不许再用咱们自己的更新服务器（${source.url}）`);
       }
     }
-    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data"]);
+    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data", "py-pdf"]);
+
+    // wheel 清单是「按包名分段的对象」，不是数组：每段一个 DEPS 条目，id 就是包名（也是 <项目缓存>/deps/<包名> 目录名）。
+    assert.ok(!Array.isArray(wheelGroups), "wheel 清单要按包名分段（对象），不再是数组");
+    assert.deepEqual(Object.keys(wheelGroups), ["py-data", "py-pdf"], "清单分段");
+    const wheelDeps = DEPS.filter((dep) => dep.kind === "python-wheels");
+    assert.deepEqual(wheelDeps.map((dep) => dep.id), Object.keys(wheelGroups), "每个分段正好一个包，包名和分段名一致");
+    for (const dep of wheelDeps) {
+      const group = wheelGroups[dep.id];
+      assert.ok(group, `${dep.id}：清单里要有同名分段`);
+      assert.equal(typeof group.label, "string", `${dep.id}：label`);
+      assert.ok(group.label.length > 0, `${dep.id}：label 不能空`);
+      assert.match(group.version, /^\d/, `${dep.id}：version`);
+      assert.equal(dep.version, group.version, `${dep.id}：DEPS 的版本就是清单那一段的`);
+      assert.equal(dep.label, group.label, `${dep.id}：DEPS 的名字就是清单那一段的`);
+      assert.equal(dep.sitePackages, "site-packages");
+      assert.deepEqual(dep.wheels, group.wheels, `${dep.id}：DEPS 里就是清单那一段的 wheel`);
+      assert.match(dep.bytesHint, /^约 [\d.]+ MB$/, `${dep.id}：大小提示`);
+      // 装到哪由 id 决定：deps/<包名>。Python 侧按同一份包名扫（zcode_runner 的 PROJECT_PACKAGES）。
+      assert.ok(depDir(dep.id, { home: "/tmp/不管", env: { ZCODE_PROJECT_DIR: "/项目" }, cwd: "/项目" }).endsWith(`/deps/${dep.id}`), `${dep.id}：目录名`);
+    }
 
     const jdk = DEPS.find((dep) => dep.id === "jdk");
     assert.equal(jdk.kind, "termux-deb", "JDK 是从 Termux 的 .deb 转换出来的");
@@ -312,6 +337,27 @@ try {
       assert.ok(wheel.sources.some((source) => /mirrors\.aliyun\.com/.test(source.url)), `${name}：阿里云镜像`);
       assert.ok(wheel.sources.some((source) => /files\.pythonhosted\.org/.test(source.url)), `${name}：PyPI 官方兜底`);
     }
+    // 版本和 7 个 wheel 没动：老用户装过的登记文件（版本 + 每个 wheel 的 file/sha256）还认得出来，升级不重装。
+    assert.equal(pyData.version, "2026.12.10");
+
+    // py-pdf：pypdf 7.3.1，纯 Python 一个 wheel。大小 / sha256 是 2026-12-10 从两个来源各下载一次核对的。
+    const pyPdf = DEPS.find((dep) => dep.id === "py-pdf");
+    assert.equal(pyPdf.kind, "python-wheels");
+    assert.equal(pyPdf.version, "7.3.1");
+    assert.equal(pyPdf.wheels.length, 1, "pypdf 是纯 Python 的单 wheel，不用拆成多个");
+    const pypdfWheel = pyPdf.wheels[0];
+    assert.equal(pypdfWheel.name, "pypdf", "发行名是 pypdf；包名 / 目录名是 py-pdf");
+    assert.equal(pypdfWheel.file, "pypdf-7.3.1-py3-none-any.whl");
+    assert.equal(pypdfWheel.sha256, "2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3");
+    assert.equal(pypdfWheel.bytes, 437077);
+    assert.deepEqual(pypdfWheel.sources.map((source) => source.url), [
+      "https://mirrors.aliyun.com/pypi/packages/0c/27/855f823c6d03844599493065fe6128070150f623bd009eb1cb6c5aa9f7b3/pypdf-7.3.1-py3-none-any.whl",
+      "https://files.pythonhosted.org/packages/0c/27/855f823c6d03844599493065fe6128070150f623bd009eb1cb6c5aa9f7b3/pypdf-7.3.1-py3-none-any.whl",
+    ]);
+    // 核对结论要留在清单的 note 里（对着 PyPI 的 JSON 元数据核的）。
+    assert.match(wheelGroups["py-pdf"].note, /437,?077/, "note 里要有核对过的字节数");
+    assert.match(wheelGroups["py-pdf"].note, /2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3/, "note 里要有核对过的 sha256");
+    assert.match(wheelGroups["py-pdf"].note, /pypi\.org\/pypi\/pypdf\/7\.3\.1\/json/, "note 里要写对着哪份元数据核的");
   });
 
   // ── 2. zip 解压（纯函数）──────────────────────────────────────────────────
@@ -615,15 +661,16 @@ try {
   const wheelB = makeZip([{ name: "pkg/other.py", data: "OTHER = 2\n" }]);
   const wheelC = makeZip([{ name: "pkg/common.py", data: "SHARED = 'c'\n" }]);
   const wheelFile = (name, body) => ({ name: name.split("-")[0], file: name, sha256: sha(body), bytes: body.length, sources: [{ url: `${base}/never-used.whl`, note: "测试来源" }] });
-  const wheelDep = (wheels) => ({
-    id: "wheels",
-    label: "测试 wheel 组",
+  const wheelDep = (wheels, id = "wheels", extra = {}) => ({
+    id,
+    label: `测试 wheel 组 ${id}`,
     version: "1.0",
     kind: "python-wheels",
     sitePackages: "site-packages",
     wheels,
     bytesHint: "很小",
     sources: wheels.map((wheel) => wheel.sources[0]),
+    ...extra,
   });
 
   await test("wheel 组：解到 site-packages、.so 只读、.data/scripts 不落地；--source 目录不联网", async () => {
@@ -679,6 +726,78 @@ try {
     });
     assert.equal(isInstalled("wheels", other), false);
     assert.ok(!existsSync(depDir("wheels", other)), "冲突时不留下半成品");
+  });
+
+  await test("py-pdf：假服务器下载 pypdf 的 wheel，解到 deps/py-pdf/site-packages；下载失败的提示用包名", async () => {
+    const pypdfWheel = makeZip([
+      { name: "pypdf/", dir: true },
+      { name: "pypdf/__init__.py", data: "__version__ = '7.3.1'\n" },
+    ]);
+    const file = "pypdf-7.3.1-py3-none-any.whl";
+    served.set(`/pypdf/${file}`, { body: pypdfWheel });
+    const wheel = { name: "pypdf", file, sha256: sha(pypdfWheel), bytes: pypdfWheel.length, sources: [{ url: `${base}/pypdf/${file}`, note: "假服务器" }] };
+    useDeps([wheelDep([wheel], "py-pdf", { label: "Python 处理 PDF（pypdf）", version: "7.3.1" })]);
+    const options = fakeHome("/projects/py-pdf");
+    hits.length = 0;
+    const result = await ensureDep({ id: "py-pdf", ...options });
+    assert.equal(result.installed, true);
+    assert.equal(result.dir, depDir("py-pdf", options));
+    assert.ok(result.dir.endsWith("/deps/py-pdf"), `要装到 deps/py-pdf：${result.dir}`);
+    assert.equal(result.from, "1 个 wheel（逐个校验）");
+    assert.deepEqual(hits, [`/pypdf/${file}`], "一个 wheel 只下一次");
+    assert.equal(readFileSync(join(result.dir, "site-packages", "pypdf", "__init__.py"), "utf8"), "__version__ = '7.3.1'\n");
+    const marker = readMarker(result.dir);
+    assert.equal(marker.id, "py-pdf");
+    assert.equal(marker.version, "7.3.1");
+    assert.equal(marker.wheels.length, 1);
+    assert.equal(marker.wheels[0].file, file);
+    assert.equal(isInstalled("py-pdf", options), true);
+    // 第二次直接给目录。
+    hits.length = 0;
+    const again = await ensureDep({ id: "py-pdf", ...options });
+    assert.equal(again.installed, false);
+    assert.equal(again.from, "already");
+    assert.equal(hits.length, 0);
+
+    // 校验值对不上时的提示要带这个包的 id（不能还写着 py-data）。
+    const broken = { ...wheel, sha256: "f".repeat(64) };
+    useDeps([wheelDep([broken], "py-pdf", { label: "Python 处理 PDF（pypdf）", version: "7.3.1" })]);
+    const wrong = fakeHome("/projects/py-pdf-坏");
+    await assert.rejects(() => ensureDep({ id: "py-pdf", ...wrong }), (error) => {
+      assert.match(error.message, /pypdf-7\.3\.1-py3-none-any\.whl/);
+      assert.match(error.message, /zc_dep_install py-pdf --source/);
+      assert.doesNotMatch(error.message, /zc_dep_install py-data --source/);
+      return true;
+    });
+    assert.equal(isInstalled("py-pdf", wrong), false);
+    assert.ok(!existsSync(depDir("py-pdf", wrong)), "没装成不留半成品");
+  });
+
+  await test("老用户升级：已经装好的 py-data（版本和 7 个 wheel 都对得上）不重装、不下载", async () => {
+    const pyData = realDeps.find((dep) => dep.id === "py-data");
+    useDeps([pyData]);
+    const options = fakeHome("/projects/老用户");
+    // 「升级前就装着」的样子：登记文件里是同一个版本、同样的 7 个 wheel（内容和 sha256 都一样）。
+    const dir = depDir("py-data", options);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, ".zcode-dep.json"),
+      JSON.stringify({
+        id: "py-data",
+        version: pyData.version,
+        wheels: pyData.wheels.map((wheel) => ({ file: wheel.file, sha256: wheel.sha256, bytes: wheel.bytes, from: "升级前装的" })),
+        files: 1234,
+        unpackedBytes: 1,
+        installedAt: "2026-12-10T00:00:00.000Z",
+      }),
+    );
+    hits.length = 0;
+    const again = await ensureDep({ id: "py-data", ...options });
+    assert.equal(again.installed, false, "老用户升级后不该重装 py-data");
+    assert.equal(again.from, "already");
+    assert.equal(again.dir, dir);
+    assert.equal(hits.length, 0, "不该为了 py-data 再下载任何 wheel");
+    assert.equal(isInstalled("py-data", options), true);
   });
 
   await test("本地文件：一样要过校验值——对得上的装，对不上的拒绝", async () => {
@@ -929,6 +1048,24 @@ try {
       for (const source of wheel.sources) assert.ok(sources.stdout.includes(source.url), `${wheel.file} 的来源 ${source.url}`);
     }
     assert.match(sources.stdout, /--source <目录>/, "要告诉模型 --source 可以给目录");
+    assert.equal(hits.length, 0, "sources 不下载");
+  });
+
+  await test("命令行：sources py-pdf 列出 pypdf 的 wheel、大小、sha256 和两个来源", async () => {
+    const pyPdf = realDeps.find((dep) => dep.id === "py-pdf");
+    useDeps([pyPdf]);
+    const env = { HOME: join(scratch, "no-such-home"), ZCODE_PROJECT_DIR: "/projects/py-pdf-sources" };
+    hits.length = 0;
+    const sources = await runCli(["sources", "py-pdf"], env);
+    assert.equal(sources.status, 0, sources.stderr);
+    assert.match(sources.stdout, /1 个 wheel/, "要说清这是 1 个 wheel 的固定清单");
+    for (const wheel of pyPdf.wheels) {
+      assert.ok(sources.stdout.includes(wheel.file), `sources 里要列出 ${wheel.file}`);
+      assert.ok(sources.stdout.includes(wheel.sha256), `${wheel.file} 的 sha256`);
+      assert.ok(sources.stdout.includes(String(wheel.bytes)), `${wheel.file} 的大小`);
+      for (const source of wheel.sources) assert.ok(sources.stdout.includes(source.url), `${wheel.file} 的来源 ${source.url}`);
+    }
+    assert.match(sources.stdout, /zc_dep_install py-pdf --source <目录>/, "提示里要用包名 py-pdf");
     assert.equal(hits.length, 0, "sources 不下载");
   });
 

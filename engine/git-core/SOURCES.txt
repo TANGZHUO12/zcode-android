@@ -1,0 +1,38 @@
+# 这一版 git 是哪来的、怎么编的（由 tools/build-git.py 生成，不要手改）
+
+- 源码：git 2.56.1，git-2.56.1.tar.xz，sha256 f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+  （kernel.org 公布的 sha256sums.asc 里的那一行；下载后核对过）
+- 许可证：GPL-2.0-only（git 自己的许可证；只提供二进制的话要附上源码的获取方式，就是上面这个地址和校验值）
+- 编译：NDK 27.2.12479018 的 clang（aarch64-linux-android29），-Os，载入段按 16KB 对齐（-Wl,-z,max-page-size=16384）
+- 关掉的：openssl、curl、perl、python、tcl/tk、gettext、iconv、rust、unix socket、pcre（所以 git grep -P 用不了）
+- 默认 shell：/system/bin/sh；默认编辑器 vi、默认分页器 cat（安卓上没有 /bin/sh、没有 less）
+- 随机数：系统自带的 arc4random（不编 openssl，所以不用它的）
+- 补丁只有一处：run-command.c 里两处「线程取消」的调用包在 #ifndef __ANDROID__ 里（安卓的 libc 没有这组函数）
+- 这个目录里 git-remote-https、git-remote-http（两个入口脚本）和 git-remote-https.mjs（实现）是本项目自己写的，不由脚本生成
+
+产物的 sha256：
+a8e125f22f87455783cc64a335cc7625a58a533152a9ca3318e43bf7fd4fde7d  engine/git-core/git-submodule
+244859e01dd806f848fbdcc0d8c72858856c0a050ad00c83b06f923cf66e7bc5  engine/git-core/git-sh-setup
+67f165bff20846f67cd0d3a3705a32c376e8f45a6879ee7b983e2bafe96be077  engine/git-core/git-sh-i18n
+85288a07bf6154f4b737f36f94a202953c50cb3f9c16c25eed13767ff6eb24a6  engine/git-core/templates/.gitignore
+8858c3bdff7658c0ec7b59e2229e487715fb2a018fbfecbac805ac62563eb11b  engine/git-core/templates/Makefile
+85ab6c163d43a17ea9cf7788308bca1466f1b0a8d1cc92e26e9bf63da4062aee  engine/git-core/templates/description
+8bd74b1c99804348aaf0481dd5a32ab14797a93c8121b609ab9272bbf5f8a3e9  engine/git-core/templates/hooks/applypatch-msg.sample
+61ae1e7d9d91ff5b43d2b93d6d8cb18f8812995d9dd17a98da41592e90e75d97  engine/git-core/templates/hooks/commit-msg.sample
+9159720099ad5595b8e66645cbfd47763c1e920f46e0b50ae75e642bbec57ef0  engine/git-core/templates/hooks/fsmonitor-watchman.sample
+7b21b44272df55662cb69f16caf9de90c7b549aeacbb959d91a410ca1e5a424e  engine/git-core/templates/hooks/meson.build
+f07dce3a743a9451f1b7bdcb22fd64d761803724d67e2c540bd2bc29082f3644  engine/git-core/templates/hooks/post-update.sample
+9a9bc6d6a5733ea4c5c470d38e4e25afcd97c00d18a36c904e0e75606c6aad07  engine/git-core/templates/hooks/pre-applypatch.sample
+a0b04031323a636338fa9f0aab80f9098751e3684885ab99721d3a60c5415009  engine/git-core/templates/hooks/pre-commit.sample
+c9143acf28e44adbd526d2b00c0dccabb46c6d378e2aceb4e412477651594af1  engine/git-core/templates/hooks/pre-merge-commit.sample
+be0ea53dcece1fb66c222ddc53139ea38541a585ca7cec8867697ba0e5e0369b  engine/git-core/templates/hooks/pre-push.sample
+35bec4f7497ac1a53cba5fbd090a8f3bd6e82f609b57090254746fa5860a201b  engine/git-core/templates/hooks/pre-rebase.sample
+66b761406eae8de0a21b4922f1f9617768aca6290a489397b37b9193355741f2  engine/git-core/templates/hooks/pre-receive.sample
+22a09f7c3d5ea84f913bb115ad4006fa02e17a44ba666b2790d0a77f42a5a600  engine/git-core/templates/hooks/prepare-commit-msg.sample
+a2dee3052f3f0377587fac9345e58b6fb047e0483a8633a202dba36a0d2717a1  engine/git-core/templates/hooks/push-to-checkout.sample
+b6265b4d337b20ed8f3a0f4266ba018b64807a81f527ca5fbf09b89540bfc4b3  engine/git-core/templates/hooks/sendemail-validate.sample
+a2ed896d96405134f2a26ff14c9a3e7f46a5f6c5e9cb3cac35310b08a81f8004  engine/git-core/templates/hooks/update.sample
+6671fe83b7a07c8932ee89164d1f2793b2318058eb8b98dc5c06ee0a5a3b0ec1  engine/git-core/templates/info/exclude
+42d8ffff0184e483d8edd7169929c1d7ebf21ccbd36348ea47ac500c63c5bf60  engine/git-core/templates/info/meson.build
+2eaa1126914d583f4ff232bdf3d8d037679e788a3ab1bec10a835483b844c803  engine/git-core/templates/meson.build
+ae6bf40404bd0f619889e6d05eaa0f63bdfe90d52c2a87f40bb6ee6640543b85  android/prebuilts/jniLibs/arm64-v8a/libzcgit.so

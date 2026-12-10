@@ -245,12 +245,13 @@ async function main() {
   } catch (error) {
     log("documents registration failed:", error && error.stack ? error.stack : error);
   }
-  // git（isomorphic-git，纯 JS 的 git 子集）：登记成一个 MCP 服务，九个工具；git_push 不免确认（推到远端要用户确认）。
+  // git（1.6.2 起是真的 git 命令，不再是 MCP 工具）：补脚本的执行位、清掉旧版本登记的 zcode_git MCP 服务、
+  // 把旧工具存的令牌迁过来、补默认配置和默认提交者身份。要在服务端启动之前做——服务端一起来就会读 MCP 配置、智能体一起来就可能跑 git。
   try {
-    const { registerGitServer } = await import("./git/register.mjs");
-    registerGitServer({ home, nodeBin, engineDir, log });
+    const { prepareGitTools } = await import("./git-tools.mjs");
+    prepareGitTools({ home, engineDir, log });
   } catch (error) {
-    log("git registration failed:", error && error.stack ? error.stack : error);
+    log("git tools preparation failed:", error && error.stack ? error.stack : error);
   }
 
   log(`starting ZCode server (engine ${process.env.ZCODE_P26_ENGINE_VERSION || "dev"}, pid ${process.pid})`);

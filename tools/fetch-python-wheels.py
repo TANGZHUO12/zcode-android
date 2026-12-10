@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-# 把「py-data」这一组固定 wheel 抓到开发机缓存里并按清单核对（1.6.1）。
+# 把「py-data」「py-pdf」这些包组的固定 wheel 抓到开发机缓存里并按清单核对（1.6.1）。
 #
-#   python3 -I tools/fetch-python-wheels.py             下载清单里缺的 wheel，逐个核对大小和 sha256（缓存：~/.zcode-android/python-wheels-cache/）
-#   python3 -I tools/fetch-python-wheels.py --check     只核对：本地缓存有的算一遍哈希；没有的对远端 HEAD / Range 拿大小，不下载
+#   python3 -I tools/fetch-python-wheels.py                     下载清单里所有包组缺的 wheel，逐个核对大小和 sha256（缓存：~/.zcode-android/python-wheels-cache/）
+#   python3 -I tools/fetch-python-wheels.py --group py-pdf      只抓一个包组（可以给多次）
+#   python3 -I tools/fetch-python-wheels.py --check             只核对：本地缓存有的算一遍哈希；没有的对远端 HEAD / Range 拿大小，不下载
 #   python3 -I tools/fetch-python-wheels.py --segments 24
 #
-# 清单的唯一来源是 engine/deps/python-wheels.json（project-deps.mjs 也读它）：名字、文件名、sha256、大小、来源都在那里。
-# 这个脚本只把文件抓到缓存里核对，不把 wheel 提交进仓库——wheel 是运行时按需下载的项目级依赖，不进安装包。
+# 清单的唯一来源是 engine/deps/python-wheels.json（project-deps.mjs 也读它）：按包名分段，每段是
+# { label, version, note?, wheels: [{ name, file, sha256, bytes, sources }] }；包名就是安装目录名（deps/<包名>）
+# 和 zc_dep_install 的参数。这个脚本只把文件抓到缓存里核对，不把 wheel 提交进仓库——wheel 是运行时按需下载的项目级
+# 依赖，不进安装包。
 #
 # 为什么自己写分段下载：Chaquopy 的仓库（chaquo.com）只有单源，单连接实测 10–14 KB/s，但它支持 Range 请求；
 # 分 16 段并发几乎是线性的（tools/fetch-wheel.sh 下 numpy 时也是这么下的）。这里不依赖 curl，只用标准库。
@@ -43,35 +46,62 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def load_manifest():
-    """读清单并做基本检查。tags 也要对：错平台的 wheel 下下来也 import 不了，早报比晚报好。"""
-    wheels = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    if not isinstance(wheels, list) or not wheels:
-        raise SystemExit(f"清单是空的：{MANIFEST}")
-    for wheel in wheels:
-        for key in ("name", "file", "sha256", "bytes", "sources"):
-            if key not in wheel:
-                raise SystemExit(f"清单里 {wheel.get('file', '?')} 缺少 {key}")
-        if not wheel["file"].endswith(".whl"):
-            raise SystemExit(f"不是 wheel：{wheel['file']}")
-        if len(wheel["sha256"]) != 64 or any(ch not in "0123456789abcdef" for ch in wheel["sha256"]):
-            raise SystemExit(f"{wheel['file']} 的 sha256 不是 64 位十六进制")
-        if not isinstance(wheel["bytes"], int) or wheel["bytes"] <= 0:
-            raise SystemExit(f"{wheel['file']} 的大小没填")
-        if not wheel["sources"] or not all(source.get("url", "").startswith("https://") for source in wheel["sources"]):
-            raise SystemExit(f"{wheel['file']} 的来源必须是 https")
-        parts = wheel["file"][: -len(".whl")].split("-")
-        if len(parts) < 5:
-            raise SystemExit(f"{wheel['file']} 的文件名少了标签")
-        python, abi, platform = parts[-3:]
-        native = platform == ANDROID_PLATFORM
-        if not native and platform != "any":
-            raise SystemExit(f"{wheel['file']} 不是给这台手机的（平台 {platform}）")
-        if platform == "any" and (python, abi) != ("py3", "none"):
-            raise SystemExit(f"{wheel['file']}：纯 Python 的 wheel 必须是 py3-none-any")
-        if native and (python, abi) not in (("cp312", "cp312"), ("py3", "none")):
-            raise SystemExit(f"{wheel['file']}：安卓 wheel 必须标 cp312-cp312 或 py3-none")
-    return wheels
+def check_wheel(group_name, wheel):
+    """一个 wheel 的清单项要齐全、标签要对、来源要用 https。tags 也要对：错平台的 wheel 下下来也 import 不了，早报比晚报好。"""
+    for key in ("name", "file", "sha256", "bytes", "sources"):
+        if key not in wheel:
+            raise SystemExit(f"清单 {group_name} 里 {wheel.get('file', '?')} 缺少 {key}")
+    if not wheel["file"].endswith(".whl"):
+        raise SystemExit(f"不是 wheel：{wheel['file']}")
+    if len(wheel["sha256"]) != 64 or any(ch not in "0123456789abcdef" for ch in wheel["sha256"]):
+        raise SystemExit(f"{wheel['file']} 的 sha256 不是 64 位十六进制")
+    if not isinstance(wheel["bytes"], int) or wheel["bytes"] <= 0:
+        raise SystemExit(f"{wheel['file']} 的大小没填")
+    if not wheel["sources"] or not all(source.get("url", "").startswith("https://") for source in wheel["sources"]):
+        raise SystemExit(f"{wheel['file']} 的来源必须是 https")
+    parts = wheel["file"][: -len(".whl")].split("-")
+    if len(parts) < 5:
+        raise SystemExit(f"{wheel['file']} 的文件名少了标签")
+    python, abi, platform = parts[-3:]
+    native = platform == ANDROID_PLATFORM
+    if not native and platform != "any":
+        raise SystemExit(f"{wheel['file']} 不是给这台手机的（平台 {platform}）")
+    if platform == "any" and (python, abi) != ("py3", "none"):
+        raise SystemExit(f"{wheel['file']}：纯 Python 的 wheel 必须是 py3-none-any")
+    if native and (python, abi) not in (("cp312", "cp312"), ("py3", "none")):
+        raise SystemExit(f"{wheel['file']}：安卓 wheel 必须标 cp312-cp312 或 py3-none")
+
+
+def load_manifest(groups):
+    """读清单（按包名分段的对象），返回选中的 [(包名, 分段)]。文件名全局不许重名：缓存是按文件名放的。"""
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not data:
+        raise SystemExit(f"清单是空的或者不是「按包名分段的对象」：{MANIFEST}")
+    if groups:
+        missing = [name for name in groups if name not in data]
+        if missing:
+            raise SystemExit(f"清单里没有这些包组：{', '.join(missing)}；有：{', '.join(data)}")
+    picked = []
+    files = {}
+    for name, group in data.items():
+        if not isinstance(name, str) or not name or "/" in name or name in (".", ".."):
+            raise SystemExit(f"包名不合法（它会用作目录名）：{name!r}")
+        if not isinstance(group, dict):
+            raise SystemExit(f"清单 {name} 这一段不是对象")
+        for key in ("label", "version", "wheels"):
+            if key not in group:
+                raise SystemExit(f"清单 {name} 缺少 {key}")
+        if not isinstance(group["wheels"], list) or not group["wheels"]:
+            raise SystemExit(f"清单 {name} 的 wheels 是空的")
+        for wheel in group["wheels"]:
+            check_wheel(name, wheel)
+            previous = files.get(wheel["file"])
+            if previous:
+                raise SystemExit(f"{wheel['file']} 在 {previous} 和 {name} 里都有：缓存按文件名放，不能重名")
+            files[wheel["file"]] = name
+        if not groups or name in groups:
+            picked.append((name, group))
+    return picked
 
 
 def probe(url):
@@ -221,19 +251,26 @@ def check(wheel):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="抓取并核对 py-data 的固定 wheel 清单")
+    parser = argparse.ArgumentParser(description="抓取并核对项目级 Python 包（py-data / py-pdf）的固定 wheel 清单")
+    parser.add_argument("--group", action="append", default=[], metavar="包名", help="只处理这些包组（默认全部；可以给多次，例如 --group py-pdf）")
     parser.add_argument("--check", action="store_true", help="只核对本地缓存 / 远端大小，不下载")
     parser.add_argument("--segments", type=int, default=16, help="分段下载的段数（默认 16）")
     args = parser.parse_args()
-    wheels = load_manifest()
-    log(f"清单：{len(wheels)} 个 wheel，共 {sum(wheel['bytes'] for wheel in wheels)} 字节；缓存 {CACHE}")
+    groups = load_manifest(args.group)
+    wheels = [(name, wheel) for name, group in groups for wheel in group["wheels"]]
+    log(f"清单：{len(groups)} 个包组、{len(wheels)} 个 wheel，共 {sum(wheel['bytes'] for _, wheel in wheels)} 字节；缓存 {CACHE}")
+    for name, group in groups:
+        log(f"  {name} {group['version']}：{len(group['wheels'])} 个 wheel")
+        # note 里是核对结论（大小 / sha256 对过哪个元数据）：只在 --check 时打出来，正常下载不刷屏。
+        if args.check and group.get("note"):
+            log(f"    {group['note']}")
     if args.check:
-        failed = [wheel["file"] for wheel in wheels if not check(wheel)]
+        failed = [wheel["file"] for _, wheel in wheels if not check(wheel)]
         if failed:
             raise SystemExit(f"核对不过：{len(failed)} 个文件（{', '.join(failed)}）")
         log(f"ok：{len(wheels)} 个文件全部核对通过")
         return 0
-    for wheel in wheels:
+    for _, wheel in wheels:
         fetch(wheel, args.segments)
     log(f"ok：{len(wheels)} 个文件都在缓存里且核对通过")
     return 0

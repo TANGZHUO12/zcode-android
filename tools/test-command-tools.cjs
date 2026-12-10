@@ -5,6 +5,7 @@
 //   1.5.8 加的：bash（换成 Termux 的动态版）、tcc（C 编译器）、cc / gcc 垫片、ar / ranlib、启动器 zc-run
 //   1.5.9 加的：Go 工具链（tools/fetch-go-toolchain.py）——PATH 上的 go、gofmt，和摆在 GOROOT 里的 compile / link / asm / vet
 //   1.6.1 加的：7zz（7-Zip，压缩解压 7z / zip，也能解 rar / zstd 等）
+//   1.6.2 加的：git（tools/build-git.py 从源码编的最小版，只依赖系统自带的库）
 // 另外查几件只对这些工具成立的事：make 的默认 shell 已经改成系统的（写死的 Termux 路径在这台手机上不存在）、
 // bash 是动态链接的（静态版它自己做的重定向护栏接不到）、护栏和启动器把门口的包装导出了（编出来的程序要绑到它们上）、
 // 7zz 的 libc++ 依赖名已经改成 libzcxx.so（和 App 自带的那份重名但 ABI 不同）。
@@ -73,6 +74,8 @@ try {
     cc: 'libzccc.so', gcc: 'libzccc.so', ar: 'libzcar.so', ranlib: 'libzcar.so', 'zc-run': 'libzcrun.so',
     // Go 的两个入口（1.5.9）。它们是为安卓编并链接了系统库的 PIE，只依赖系统自带的库，不需要 RUNPATH。
     go: 'libzcgo.so', gofmt: 'libzcgofmt.so',
+    // git（1.6.2，tools/build-git.py）：同上，只依赖系统自带的库，不需要 RUNPATH。
+    git: 'libzcgit.so',
   }
   // Go 的另外四个工具不放在 PATH 上（Go 有个工具就叫 link，会遮住系统的 link），由 GoToolchain.kt 用符号链接摆进 GOROOT。
   const goTools = { compile: 'libzcgo_compile.so', link: 'libzcgo_link.so', asm: 'libzcgo_asm.so', vet: 'libzcgo_vet.so' }
@@ -86,7 +89,7 @@ try {
   const gccLibraries = ['libestdc++.so', 'libegcc.so']
   const libraries = ['libjq.so', 'libonig.so', 'libbz2.so', 'liblzma.so', 'libandroid-support.so', 'libreadline.so', 'libncursesw.so', 'libiconv.so', 'libtcc.so', 'libzcguard.so']
   // 我们自己编的这几个只依赖系统自带的库，不需要 RUNPATH（有也只认 $ORIGIN）。
-  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so', 'libzcgo.so', 'libzcgofmt.so', ...Object.values(goTools), ...Object.values(gccPrograms), ...gccLibraries])
+  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so', 'libzcgo.so', 'libzcgofmt.so', 'libzcgit.so', ...Object.values(goTools), ...Object.values(gccPrograms), ...gccLibraries])
   let passed = 0
   for (const [name, file] of [...Object.entries(programs), ...libraries.map((l) => [l, l])]) {
     const full = path.join(jni, file)
@@ -101,6 +104,19 @@ try {
     }
     passed++
   }
+  // git（1.6.2）：git 按「自己被叫什么名字」办事，本地克隆、本地推送、取归档要靠这三个名字链到同一个文件。
+  for (const name of ['git-upload-pack', 'git-receive-pack', 'git-upload-archive']) {
+    assert.match(installer, new RegExp(`"${name}"\\s+to\\s+"libzcgit\\.so"`), `EngineInstaller.kt 里没有 ${name} → libzcgit.so 的链接`)
+  }
+  passed++
+  // git 的远端助手 / 自带脚本的启动器（1.6.2）：安卓不让直接执行 #! 脚本，这三个名字要链到 ELF 启动器。
+  const remote = fs.readFileSync(path.join(jni, 'libzcgitremote.so'))
+  const remoteElf = elfInfo(remote)
+  assert.ok(Math.min(...remoteElf.aligns) >= 0x4000, 'libzcgitremote.so 的对齐不到 16KB')
+  for (const name of ['git-remote-https', 'git-remote-http', 'git-submodule']) {
+    assert.match(installer, new RegExp(`"${name}"\\s+to\\s+"libzcgitremote\\.so"`), `EngineInstaller.kt 里没有 ${name} → libzcgitremote.so 的链接`)
+  }
+  passed++
   // Go 的四个工具：在包里、对齐 16KB、是带系统加载器的可执行文件；GoToolchain.kt 里有对应的符号链接。
   const goInstaller = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'GoToolchain.kt'), 'utf8')
   for (const [tool, file] of Object.entries(goTools)) {

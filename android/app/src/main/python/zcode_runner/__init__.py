@@ -56,6 +56,9 @@ import zipimport
 OUTPUT_LIMIT = 100 * 1024
 # 一次运行的输出最多在内存里留多少（超出的只丢不计）
 OUTPUT_KEEP = 8 * 1024 * 1024
+# 项目级 Python 包的包名：装在 <项目缓存>/deps/<包名>/site-packages（zc_dep_install py-data / py-pdf）。
+# boot 的配置里有 projectPackages 就用它（以后加包不用改这里），没有就用这一份（Kotlin 那边还没更新的版本也能跑）。
+PROJECT_PACKAGES = ("py-data", "py-pdf")
 
 # timeit 和上面那批不是一回事，它要抢在封存之前加载，原因是它自己的开头就写着 `import gc`：
 # 封存之后 gc 导不进，连带要用 timeit 的库也导不进——fontTools 的 loggingTools 在模块顶部 `import timeit`，
@@ -89,7 +92,7 @@ STANDINS = {
 NATIVE_BLOCKED = ()
 
 SEALED = False
-# 项目级 Python 包（zc_dep_install py-data）的扫描函数、要插在 sys.path 哪一段、importlib 的缓存失效函数：
+# 项目级 Python 包（zc_dep_install py-data / py-pdf）的扫描函数、要插在 sys.path 哪一段、importlib 的缓存失效函数：
 # boot 时取好存下来（run 里还要用）。它们都是封存前取到的函数引用，用户代码改 os / importlib 影响不到。
 _SCAN_SITES = None
 _SITE_DIR = None
@@ -287,22 +290,24 @@ def _remap(path, roots):
     return path
 
 
-def _make_site_scan(listdir, isdir, join, realpath, roots):
-    """做一个「扫项目级 site-packages」的函数：<根>/*/deps/py-data/site-packages（py-data 的约定）。
-    用传进来的函数引用（boot 时取好的），用户之后改 os.listdir / os.path 也影响不到扫描。"""
+def _make_site_scan(listdir, isdir, join, realpath, roots, packages):
+    """做一个「扫项目级 site-packages」的函数：<根>/*/deps/<包名>/site-packages（py-data、py-pdf 的约定）。
+    两层循环：项目目录 × 包名。用传进来的函数引用（boot 时取好的），用户之后改 os.listdir / os.path 也影响不到扫描。"""
     resolved = [realpath(root) for root in roots]
+    names = tuple(packages)
 
     def scan():
         found = []
         for root in resolved:
             try:
-                names = sorted(listdir(root))
+                projects = sorted(listdir(root))
             except OSError:
                 continue
-            for name in names:
-                candidate = join(root, name, "deps", "py-data", "site-packages")
-                if isdir(candidate):
-                    found.append(realpath(candidate))
+            for project in projects:
+                for name in names:
+                    candidate = join(root, project, "deps", name, "site-packages")
+                    if isdir(candidate):
+                        found.append(realpath(candidate))
         return found
 
     return scan
@@ -480,13 +485,16 @@ def boot(config_json):
         else:
             new_path.append(entry)
     sys.path[:] = new_path
-    # 2b. 项目级 Python 包（zc_dep_install py-data）：扫 <siteRoots>/*/deps/py-data/site-packages，插在随包 site 的后面
+    # 2b. 项目级 Python 包（zc_dep_install py-data / py-pdf）：扫 <siteRoots>/*/deps/<包名>/site-packages，插在随包 site 的后面
     # （随包的 numpy / pandas 优先，项目里的同名包顶不掉）。扫描和插入的函数引用在这里取好：run() 每次还会用，
     # 而且要不受用户改 os 影响。这一步在装导入拦截之前做，刚装好的包 boot 之后就能 import。
+    # 包名表：Kotlin 传了 projectPackages 就用它（以后加包只改 Kotlin），没传就用模块里的 PROJECT_PACKAGES。
+    project_packages = tuple(config.get("projectPackages") or PROJECT_PACKAGES)
     _SITE_DIR = site
-    _SCAN_SITES = _make_site_scan(os.listdir, os.path.isdir, os.path.join, os.path.realpath, config.get("siteRoots") or [])
+    _SCAN_SITES = _make_site_scan(os.listdir, os.path.isdir, os.path.join, os.path.realpath, config.get("siteRoots") or [], project_packages)
     _INVALIDATE_CACHES = importlib.invalidate_caches
     report["site_packages"] = _insert_sites(sys.path, _SCAN_SITES(), site)
+    report["project_packages"] = list(project_packages)
     archives = {}
     rewritten = 0
     for name, module in list(sys.modules.items()):
@@ -710,7 +718,7 @@ def run(request_json):
     """跑一段脚本。[request]：{ code?, path?, args?, cwd?, stdin? }。超时和内存由 Kotlin 那边的看门狗管。"""
     began = time.monotonic()
     request = json.loads(request_json)
-    # 每次跑之前重新扫一遍项目级包的目录：刚用 zc_dep_install py-data 装好的包，下一次 python_run 就能 import，
+    # 每次跑之前重新扫一遍项目级包的目录：刚用 zc_dep_install py-data / py-pdf 装好的包，下一次 python_run 就能 import，
     # 不用重启引擎（也不用重启 :python 进程）。扫描函数和失效函数都是 boot 时存下的引用，用户改 os 影响不到。
     if _SCAN_SITES is not None:
         _insert_sites(sys.path, _SCAN_SITES(), _SITE_DIR)

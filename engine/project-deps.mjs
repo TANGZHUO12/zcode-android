@@ -22,9 +22,10 @@
 // 下载后照样按清单里的 sha256 / 大小校验，对不上不装。默认来源连续 15 秒没数据或平均低于
 // 50 KB/s 会自动放弃、换下一个（阈值可用 ZCODE_DEP_STALL_MS / ZCODE_DEP_MIN_BYTES_PER_SEC 调）。
 //
-// py-data（matplotlib 那一组 Python 包，1.6.1）是同一个思路的另一种包：它不是单个压缩包，而是一组钉死的 wheel
-// （现在是 7 个，清单在 engine/deps/python-wheels.json），装的时候逐个下载、逐个校验，再解到 <项目缓存>/deps/py-data/site-packages。
-// 不跑 pip、不做依赖解析。它的「身份证」是每个 wheel 的 sha256，所以顶层 sha256 那一套判定按 kind 分开做。
+// 「Python 包组」（py-data = matplotlib 那一组，py-pdf = pypdf；1.6.1）是同一个思路的另一种包：它不是单个压缩包，而是一组
+// 钉死的 wheel（清单在 engine/deps/python-wheels.json，按包名分段），装的时候逐个下载、逐个校验，再解到
+// <项目缓存>/deps/<包名>/site-packages。不跑 pip、不做依赖解析。它的「身份证」是每个 wheel 的 sha256，
+// 所以顶层 sha256 那一套判定按 kind 分开做。
 // Chaquopy 的 wheel 只有单源、实测单连接 10–14 KB/s：单源慢了会沿同一个地址分段并发下（ZCODE_DEP_RANGED=0 可关，
 // ZCODE_DEP_SEGMENTS 调段数，默认 16）。
 import { createHash } from "node:crypto";
@@ -45,11 +46,30 @@ const TERMUX_NJU = "https://mirrors.nju.edu.cn/termux/apt/termux-main/";
 const TERMUX_ALIYUN = "https://mirrors.aliyun.com/termux/termux-main/";
 
 /**
- * py-data 这一组 wheel 的清单：engine/deps/python-wheels.json 是唯一来源（纯 JSON，tools/fetch-python-wheels.py
+ * 项目级 Python 包的 wheel 清单：engine/deps/python-wheels.json 是唯一来源（纯 JSON，tools/fetch-python-wheels.py
  * 也读它）。放在单独的 JSON 里而不是写在这个文件里，是因为下载/核对工具要能确定地读同一份东西。
- * 每项 { name, file, sha256, bytes, sources }；改版本时改 JSON，这里不用动。
+ * 清单是**按包名分段的对象**：{ "<包名>": { label, version, note?, wheels: [{ name, file, sha256, bytes, sources }] } }。
+ * 包名就是安装目录名（<项目缓存>/deps/<包名>）和 zc_dep_install 的参数。每段展开成一个 kind: "python-wheels" 的
+ * DEPS 条目；加一组包只改 JSON，这里不用动。
  */
 const PY_WHEELS = JSON.parse(readFileSync(new URL("./deps/python-wheels.json", import.meta.url), "utf8"));
+
+/** 清单里的一个分段 → 一个 DEPS 条目。[id] 是包名（也是 <项目缓存>/deps/<包名> 那个目录名）。 */
+function wheelDep(id, group) {
+  const megabytes = group.wheels.reduce((sum, wheel) => sum + wheel.bytes, 0) / 1048576;
+  return {
+    id,
+    label: group.label,
+    version: group.version,
+    kind: "python-wheels",
+    // 解出来的目录名：<项目缓存>/deps/<包名>/site-packages。zcode_runner 按包名找（见它的 PROJECT_PACKAGES）。
+    sitePackages: "site-packages",
+    wheels: group.wheels,
+    bytesHint: `约 ${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`,
+    // 展平出一份来源清单：sources 子命令和通用检查要能像别的包一样看到「从哪下」。
+    sources: group.wheels.flatMap((wheel) => wheel.sources.map((source) => ({ url: source.url, note: `${wheel.name}：${source.note}` }))),
+  };
+}
 
 /**
  * 清单。sha256 / bytes 是这个包的身份证：改了版本就要一起改这两项（不然谁都能往这里塞一个包）。
@@ -145,20 +165,10 @@ export const DEPS = [
       { url: "https://services.gradle.org/distributions/gradle-9.9.3-bin.zip", note: "Gradle 官方" },
     ],
   },
-  {
-    // matplotlib 那一组 Python 包（1.6.1，用户定的：和 JDK 一个方案）。没有顶层 file / sha256：
-    // 它的身份是下面每个 wheel 的 sha256（ensureDep 按 kind 分开判）。
-    id: "py-data",
-    label: "Python 数据分析（matplotlib）",
-    version: "2026.12.10",
-    kind: "python-wheels",
-    // 解出来的目录名：<项目缓存>/deps/py-data/site-packages。zcode_runner 按这个名字找包（见 PythonHost.config）。
-    sitePackages: "site-packages",
-    wheels: PY_WHEELS,
-    bytesHint: `约 ${Math.round(PY_WHEELS.reduce((sum, wheel) => sum + wheel.bytes, 0) / 1048576)} MB`,
-    // 展平出一份来源清单：sources 子命令和通用检查要能像别的包一样看到「从哪下」。
-    sources: PY_WHEELS.flatMap((wheel) => wheel.sources.map((source) => ({ url: source.url, note: `${wheel.name}：${source.note}` }))),
-  },
+  // 项目级 Python 包组（1.6.1，用户定的：和 JDK 一个方案）：清单里每个分段一个包，id 就是包名 / 目录名
+  // （py-data = matplotlib 那一组，py-pdf = pypdf）。没有顶层 file / sha256：身份是每个 wheel 的 sha256
+  // （ensureDep 按 kind 分开判）。
+  ...Object.entries(PY_WHEELS).map(([id, group]) => wheelDep(id, group)),
 ];
 
 const MARKER = ".zcode-dep.json";
@@ -745,8 +755,8 @@ function markerMatches(dep, marker) {
 }
 
 /**
- * py-data 的 --source：可以给一个目录（按清单里的文件名找 wheel，找到几个用几个），也可以给单个 wheel
- * （必须是清单里同名的那个文件）。找到的照样逐个校验；没找到的仍从清单里的来源下载——整组必须齐。
+ * python-wheels 包的 --source（py-data / py-pdf）：可以给一个目录（按清单里的文件名找 wheel，找到几个用几个），
+ * 也可以给单个 wheel（必须是清单里同名的那个文件）。找到的照样逐个校验；没找到的仍从清单里的来源下载——整组必须齐。
  */
 function wheelOverrides(dep, file, home, log) {
   if (!existsSync(file)) throw new Error(`找不到你给的这个文件或目录：${file}`);
@@ -772,7 +782,7 @@ function wheelOverrides(dep, file, home, log) {
 }
 
 /** 一个 wheel 按 sources 的顺序下载；每个来源拿到的文件都要过 sha256 + 大小。返回 { path, url }。 */
-async function downloadWheel(wheel, target, options) {
+async function downloadWheel(dep, wheel, target, options) {
   const failures = [];
   const slowSources = [];
   for (const source of wheel.sources) {
@@ -808,7 +818,7 @@ async function downloadWheel(wheel, target, options) {
   throw new Error(
     `「${wheel.file}」没下下来（${(wheel.bytes / 1024).toFixed(0)} KB，sha256 ${wheel.sha256}）：\n` +
       failures.map((line) => `  - ${line}`).join("\n") +
-      `\n这个文件可以自己找同一个放进一个目录，再运行：zc_dep_install py-data --source <目录>（其余文件仍会按清单下载）。`,
+      `\n这个文件可以自己找同一个放进一个目录，再运行：zc_dep_install ${dep.id} --source <目录>（其余文件仍会按清单下载）。`,
   );
 }
 
@@ -882,7 +892,7 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
     rangeRetries: threshold(env, "ZCODE_DEP_RANGE_RETRIES", DEFAULT_RANGE_RETRIES),
   };
   try {
-    // ── py-data：一组固定的 wheel，逐个下载/校验，再解到 <stage>/site-packages ──────────────────
+    // ── python-wheels 包组（py-data / py-pdf）：一组固定的 wheel，逐个下载/校验，再解到 <stage>/site-packages ──
     if (dep.kind === "python-wheels") {
       const given = source ? wheelOverrides(dep, resolve(source), home, log) : new Map();
       const wheelFiles = new Map();
@@ -896,7 +906,7 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
           wheelOrigins.set(wheel.file, `本地文件 ${short(local, home)}`);
           continue;
         }
-        const downloaded = await downloadWheel(wheel, join(work, `wheel-${wheel.file}`), options);
+        const downloaded = await downloadWheel(dep, wheel, join(work, `wheel-${wheel.file}`), options);
         wheelFiles.set(wheel.file, downloaded.path);
         wheelOrigins.set(wheel.file, downloaded.url);
       }
@@ -1156,7 +1166,7 @@ export async function main(argv) {
   stderr(
     "用法：node project-deps.mjs <ensure|home|install|status|sources> <包> [--source 文件] [--url 地址] [--force]\n" +
       `包：${DEPS.map((item) => `${item.id}（${item.label} ${item.version}）`).join("、")}\n` +
-      `py-data 是 ${depById("py-data")?.wheels.length ?? 0} 个 wheel 的固定清单（不跑 pip、不做依赖解析）：--source 可以给目录，也可以给清单里同名的单个 wheel。`,
+      `python-wheels 包（py-data / py-pdf）是固定的 wheel 清单（不跑 pip、不做依赖解析）：--source 可以给目录，也可以给清单里同名的单个 wheel。`,
   );
   return 2;
 }
