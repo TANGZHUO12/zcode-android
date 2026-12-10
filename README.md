@@ -96,7 +96,7 @@ docs/             开发文档（不随仓库分发）
 
 ## 更新记录
 
-**1.6.2** — 版本管理换成**真的 git 命令**（2.56.1，随安装包带、只依赖系统库）：`clone / commit / push / pull / branch / merge / rebase / stash / submodule / tag` 都能用，脚本里也能用；只支持 https 仓库（不带 ssh）、不带 git-lfs。旧的那套 `git_*` 工具整套退役（老配置里的登记启动时自动清掉、旧令牌自动迁移）。安卓不允许直接执行 `#!` 脚本，所以 git 的远端助手和自带脚本用一个很小的 ELF 启动器转交（https 走 App 自带的 Node，不额外带 curl / openssl）。钩子按「项目钩子要信任」的口径**默认不跑**，要用的仓库由用户自己打开。顺手：Office 文档转 PDF（`document_pdf`，图片型 PDF）、PDF 工具箱（`pypdf`，项目级依赖 `py-pdf`）、`zc build` 支持把 `jniLibs` 里的 `.so` 打进 APK（不压缩、16 KB 对齐）。`dynamic-workflows` 技能的说明译成中文。体积只涨约 1.75 MB。
+**1.6.2** — 版本管理换成**真的 git 命令**（2.56.1，随安装包带、只依赖系统库）：`clone / commit / push / pull / branch / merge / rebase / stash / submodule / tag` 都能用，脚本里也能用；只支持 https 仓库（不带 ssh）、不带 git-lfs。旧的那套 `git_*` 工具整套退役（老配置里的登记启动时自动清掉、旧令牌自动迁移）。安卓不允许直接执行 `#!` 脚本，所以 git 的远端助手和自带脚本用一个很小的 ELF 启动器转交（https 走 App 自带的 Node，不额外带 curl / openssl）。钩子按「项目钩子要信任」的口径**默认不跑**，要用的仓库由用户自己打开。顺手：Office 文档转 PDF（`document_pdf`，图片型 PDF）、PDF 工具箱（`pypdf`，项目级依赖 `py-pdf`）、`zc build` 支持把 `jniLibs` 里的 `.so` 打进 APK（不压缩、16 KB 对齐）。`dynamic-workflows` 技能的说明译成中文。**完成平板适配**（宽屏自动用左侧 dock 布局，已在平板上实测可用）。体积只涨约 1.75 MB。
 
 **1.6.1** — Python 装包：`py-data`（matplotlib 一组）做成项目级依赖，和 JDK 一个方案——固定清单、外源下载、逐文件校验、
 解到项目缓存的 `deps/py-data/site-packages`，不跑 pip；第一次 `zc_dep_install py-data`（约 9 MB）。存 PDF / EPS 修复（fontTools
