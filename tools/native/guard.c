@@ -9,6 +9,9 @@
 // 它做四件事：
 //   1. 文件访问按真实路径判：允许的范围内可写、系统的东西只读、别处不许碰、App 目录里受保护的几处只许读。
 //      规则不在代码里：读 files/run/guard-rules.json（由引擎用 file-guard.cjs 同一个判定函数算出来），两边永远一致。
+//      libc 门口既有普通的 open / openat / fopen / readlink，也有它们的「加固版本」（__open_2、__openat_2、__readlink_chk、
+//      __readlinkat_chk）：加固版本在 libc 里另走一条路，不经过普通的那几个，1.6.4 之前没拦（随包的 git、patch 都用到了；
+//      验证见 tools/test-native-guard-on-device.cjs）。
 //   2. 启动别的程序时过一遍「命令底线」里按动作判的那部分（重启、关机、格式化、卸载系统应用、删系统设置）。
 //      这一层不看命令文本，所以变量拼出来的（r=reboot; $r）、套了几层 shell 的，到最后那一下都跑不掉。
 //   3. 子进程的环境里必须有这一层：env -i、exec -c 把它去掉的，exec 的时候补回去；unset LD_PRELOAD 无效。
@@ -323,6 +326,8 @@ DEFINE_REAL(int, open, (const char *, int, ...));
 DEFINE_REAL(int, openat, (int, const char *, int, ...));
 DEFINE_REAL(int, open64, (const char *, int, ...));
 DEFINE_REAL(int, openat64, (int, const char *, int, ...));
+DEFINE_REAL(int, __open_2, (const char *, int));
+DEFINE_REAL(int, __openat_2, (int, const char *, int));
 DEFINE_REAL(int, creat, (const char *, mode_t));
 DEFINE_REAL(int, creat64, (const char *, mode_t));
 DEFINE_REAL(FILE *, fopen, (const char *, const char *));
@@ -337,6 +342,8 @@ DEFINE_REAL(int, access, (const char *, int));
 DEFINE_REAL(int, faccessat, (int, const char *, int, int));
 DEFINE_REAL(ssize_t, readlink, (const char *, char *, size_t));
 DEFINE_REAL(ssize_t, readlinkat, (int, const char *, char *, size_t));
+DEFINE_REAL(ssize_t, __readlink_chk, (const char *, char *, size_t, size_t));
+DEFINE_REAL(ssize_t, __readlinkat_chk, (int, const char *, char *, size_t, size_t));
 DEFINE_REAL(char *, realpath, (const char *, char *));
 DEFINE_REAL(int, unlink, (const char *));
 DEFINE_REAL(int, unlinkat, (int, const char *, int));
@@ -424,6 +431,24 @@ VIS BEGIN(int, creat64, (const char *path, mode_t mode))
     int refused = judge(AT_FDCWD, path, WRITE, 0);
     if (refused) DENY(refused);
     return REAL(creat64)(path, mode);
+}
+
+/*
+ * 加固版本的打开（1.6.4）。编译器开着检查（_FORTIFY_SOURCE）时，只带两个参数的 open / openat 会被换成这两个函数，
+ * 而 libc 里的这两个函数不走上面拦着的 open / openat：2026-12-10 在模拟器上实测，只拦 open / openat / fopen 时，
+ * 经它们打开文件护栏毫无察觉。随包的 git 和 patch 都引用了它们。
+ * 它们的参数里没有 mode，按约定 flags 不可能带 O_CREAT，所以一律按读取判。判定和 open 一模一样，规则还是同一份。
+ */
+VIS BEGIN(int, __open_2, (const char *path, int flags))
+    int refused = judge(AT_FDCWD, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    if (refused) DENY(refused);
+    return REAL(__open_2)(path, flags);
+}
+
+VIS BEGIN(int, __openat_2, (int dirfd, const char *path, int flags))
+    int refused = judge(dirfd, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    if (refused) DENY(refused);
+    return REAL(__openat_2)(dirfd, path, flags);
 }
 
 VIS BEGIN(FILE *, fopen, (const char *path, const char *mode))
@@ -524,6 +549,19 @@ VIS BEGIN(ssize_t, readlinkat, (int dirfd, const char *path, char *buffer, size_
     int refused = judge(dirfd, path, READ, DIRS_OK | AS_MISSING);
     if (refused) DENY(refused);
     return REAL(readlinkat)(dirfd, path, buffer, capacity);
+}
+
+/* 读符号链接的加固版本（多一个参数：缓冲区的大小）。和上面两个同一回事：libc 里它们不走 readlink / readlinkat。 */
+VIS BEGIN(ssize_t, __readlink_chk, (const char *path, char *buffer, size_t capacity, size_t buffer_size))
+    int refused = judge(AT_FDCWD, path, READ, DIRS_OK | AS_MISSING);
+    if (refused) DENY(refused);
+    return REAL(__readlink_chk)(path, buffer, capacity, buffer_size);
+}
+
+VIS BEGIN(ssize_t, __readlinkat_chk, (int dirfd, const char *path, char *buffer, size_t capacity, size_t buffer_size))
+    int refused = judge(dirfd, path, READ, DIRS_OK | AS_MISSING);
+    if (refused) DENY(refused);
+    return REAL(__readlinkat_chk)(dirfd, path, buffer, capacity, buffer_size);
 }
 
 VIS BEGIN(char *, realpath, (const char *path, char *resolved))
