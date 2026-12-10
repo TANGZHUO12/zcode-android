@@ -1,11 +1,11 @@
 ---
 name: zcode-browser
-description: 用 App 内置的浏览器打开网页、读页面内容、点击、输入和滚动，把网页转成 PDF，把页面画成图给自己看（browser_screenshot）、管理自己的标签页（browser_tabs），把一份文档的某一页或图片画成图看效果（document_screenshot）；要录一段操作过程时，可以请用户按浏览器里的「录屏」按钮，再读存下来的文件。要看网页、查资料、操作网页上的东西、检查页面或文档长什么样、把网页存下来时用这一组工具（12 个）。
+description: 用 App 内置的浏览器打开网页、读页面内容、点击、输入和滚动，把网页转成 PDF，把页面画成图给自己看（browser_screenshot）、管理自己的标签页（browser_tabs），把文档画成图或转成 PDF（document_screenshot / document_pdf）；要录一段操作过程时，可以请用户按浏览器里的「录屏」按钮，再读存下来的文件。要看网页、查资料、操作网页上的东西、检查页面或文档长什么样、存成 PDF 时用这一组工具（13 个）。
 ---
 
 # 内置浏览器
 
-这个 App 的内置浏览器是界面里的一个面板，由下面十二个工具操作（`document_screenshot` 只是借这条桥画文档，不碰网页和标签页）：
+这个 App 的内置浏览器是界面里的一个面板，由下面十三个工具操作（`document_screenshot`、`document_pdf` 只是借这条桥画/转文档，不碰网页和标签页）：
 
 | 工具 | 做什么 | 参数 |
 |---|---|---|
@@ -20,6 +20,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 | `browser_navigate` | 在当前标签里后退、前进、刷新 | `action`（back / forward / reload） |
 | `browser_wait` | 等页面上出现某个元素或某段文字；到时间没等到回 `ok: false`，不报错 | `selector`、`text`（至少给一个）、`timeoutMs`（默认 10000，最长 60000） |
 | `browser_tabs` | 标签页：列出、新开、关掉、切换自己当前用的 | `action`（list / new / close / activate）、`tabId` |
+| `document_pdf` | 把文档（Word / Excel / PPT / PDF）或图片转成一份 PDF（每一页是一张图，文字不能选中；纸型 A4/Letter、横竖、缩放、页码范围、清晰度都能给）。产物在 `.zcode/artifacts/<本次会话ID>/` | `path`、`paper`、`landscape`、`scale`、`pages`、`quality` |
 | `document_screenshot` | 把一份文档（PDF / Word / Excel / PPT）的**某一页**、或者一张图片，画成图给模型看，和在「查看」面板里看到的一样 | `path`（文档或图片的绝对路径，只能是工作区或 Download 里的）、`page`（可选：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏；不给是第一页）、`width`（可选，240–960，默认 960） |
 
 ## 基本做法
@@ -42,7 +43,8 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 ## 看本地开发服务器（做网页、Vite 项目时）
 
 - 先在命令里把开发服务器起在回环地址上（`node node_modules/vite/bin/vite.js --host 127.0.0.1`），再 `browser_open` 打开
-  `http://127.0.0.1:<端口>`。**http 只对 `127.0.0.1` 和 `localhost` 放行**，别的地址必须是 https。
+  `http://127.0.0.1:<端口>`。这台手机的网络配置**对明文 http 整体放行**（家里 NAS 的工具站只有 http），
+  所以 `http://` 的地址技术上也能开；但公网上的网站优先用 https，明文不加密。
 - 开发服务器是前台进程：用 `nohup … > 日志 2>&1 &` 放到后台，从日志里读出端口。
 - 直接用 `file://` 打开带 `import` 的本地 HTML 会被浏览器按跨域拦掉，所以要走开发服务器。
 - 改了代码页面会自动刷新；要确认效果就 `browser_read`，要看画面就 `browser_screenshot`。

@@ -65,7 +65,9 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 ### 三套工具链
 
-- **C**（1.5.8 起）：`cc` / `gcc`（同一个编译器，背后是 TinyCC）、`tcc`、`ar` / `ranlib`、启动器 `zc-run`。编出来的程序直接 `./程序名` 就能跑（它是共享库，由启动器接管）。只能编 C，不能编 C++、不能编汇编。细节见 c-go-projects 技能。
+- **C / C++**（1.5.8 起，1.6.0 补齐）：`cc` / `tcc` 是 TinyCC（秒级编译，编出来的程序直接 `./程序名` 就能跑，由启动器接管）；
+  `gcc` / `g++` 是 **GNU GCC 16.2**（完整 C17 / C++17、`-O2`、`as` / `ld` / `ar`，产物编成共享库用 `zc-run` 跑）。
+  要标准、要优化、写 C++ 用 `gcc` / `g++`；改一行看一眼用 `cc` / `tcc`。细节见 c-go-projects 技能。
 - **Go**（1.5.9 起，整套随安装包带）：`go`、`gofmt` 在 PATH 上；`go build`（交叉编译给 `linux/amd64`、`linux/arm64`）、`gofmt`、`go vet` 直接用；`go-run <包>`、`go-test [参数]` 两个函数把程序编成 wasm、交给 App 自带的 Node 用 WASI 跑。**编出来的原生程序在手机上不能运行**，不支持 cgo。缓存（下载的依赖、编译的中间结果）是项目级的，清理在「设置 → 项目管理」。细节见 c-go-projects 技能。
 - **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install`（API 的 `aapt2`、`javac`、`d8`、`apksigner`）。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（约 53 / 87 / 129MB），一个项目装一份，在「设置 → 项目管理」里清理。细节见 java-projects 技能。
 

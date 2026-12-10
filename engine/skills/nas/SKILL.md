@@ -29,7 +29,8 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 - **真正需要 cgo 的 Go 工程**：手机上的 Go 不支持 cgo。
 - **Chromium / Playwright / Puppeteer**：要跑完整浏览器、要渲染真实网页的活。
 - **ffmpeg 和各类音视频处理**：转码、抽帧、合流。
-- **Kotlin / Java / Gradle 编译**：手机只能编纯 Java 8 的安卓 App，没有 kotlinc、没有 JDK，大型安卓工程编不了。
+- **Kotlin / Java / Gradle 编译**：手机上已经有 JDK / kotlinc / Gradle（项目级依赖，第一次用自动下载，见 java-projects 技能），
+  普通的 Kotlin / Java 编译、Gradle 构建在手机上就能做；只有大型多模块安卓工程（AGP + AndroidX）编不了，那种才值得上 NAS。
 - **需要 libc / 系统库的 native 工具**：`apt-get` 里装的那种（数据库服务、系统级工具）。
 - **特别大的编译、特别大的数据**：手机一次只有 300 秒 / 512MB，慢到不现实的就上 NAS。
 

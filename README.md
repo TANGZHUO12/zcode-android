@@ -23,11 +23,11 @@
 - Python：内置 CPython 3.12（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow。
 - Go：自带整套工具链（`go`、`gofmt`、交叉编译、`go vet`）。手机上不能直接运行编出来的程序，所以 `go-run` / `go-test` 把程序编成 wasm、交给 Node 的 WASI 跑。
 - 前端：内置 pnpm，能装纯 JS 的 npm 包；`vite build`、`vitest`、`tsc` 都能跑。
-- Git：9 个 `git_` 工具（isomorphic-git），支持本地提交和 HTTPS 远端。
+- Git：真的 git 命令（2.56.1，随安装包带），clone / commit / push / pull / 分支 / 合并 / 变基 / 暂存 / 子模块 / 标签都能用，只支持 https。
 - 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub；写 Word / Excel / PPT（随包带 `docx`、`pptxgenjs`，Excel 用 openpyxl 或 pandas）；写完能自检（`docx_lint` / `xlsx_lint` / `pptx_lint`），也能让模型看第一页（`document_screenshot`）。
 - 浏览器：内置浏览器，模型能打开网页、读内容、点击、输入、转 PDF、截图（面板没显示时走离屏渲染）。
 - 看文件：项目页「文件」标签下的「查看」面板能看 PDF / Word / Excel / PPT；对话里的产物可以点开预览、分享、存到下载文件夹。
-- **编安卓 App**：自带 aapt2、javac（ECJ）、d8、apksigner，能在手机上把纯 Java + XML 的工程编成 APK 并安装。
+- **编安卓 App**：自带 aapt2、javac（项目 JDK）、d8、apksigner，能在手机上把纯 Java + XML 的工程编成 APK 并安装，也能把 `jniLibs` 里的 `.so` 一起打进包。
 
 **界面**
 - 六个页面：新建任务、工作流、插件市场、项目列表、设置、个人中心。
@@ -95,6 +95,8 @@ docs/             开发文档（不随仓库分发）
 ```
 
 ## 更新记录
+
+**1.6.3** — 只修内置技能里过时的说明（没有功能改动）：`git` 不再是九个 `git_` 工具、`gcc` / `g++` 是 GNU GCC 而不是 TinyCC、内置浏览器是 13 个工具（含 `document_pdf`）且明文 http 整体放行、文档技能里「不能转 PDF / 没有绘图库 / 只能看第一页」的残留说法、`zc build` 支持 `jniLibs` 里的 `.so`、以及 NAS 技能里「手机没有 JDK / kotlinc」的旧说法。README 的能力段也同步改准。
 
 **1.6.2** — 版本管理换成**真的 git 命令**（2.56.1，随安装包带、只依赖系统库）：`clone / commit / push / pull / branch / merge / rebase / stash / submodule / tag` 都能用，脚本里也能用；只支持 https 仓库（不带 ssh）、不带 git-lfs。旧的那套 `git_*` 工具整套退役（老配置里的登记启动时自动清掉、旧令牌自动迁移）。安卓不允许直接执行 `#!` 脚本，所以 git 的远端助手和自带脚本用一个很小的 ELF 启动器转交（https 走 App 自带的 Node，不额外带 curl / openssl）。钩子按「项目钩子要信任」的口径**默认不跑**，要用的仓库由用户自己打开。顺手：Office 文档转 PDF（`document_pdf`，图片型 PDF）、PDF 工具箱（`pypdf`，项目级依赖 `py-pdf`）、`zc build` 支持把 `jniLibs` 里的 `.so` 打进 APK（不压缩、16 KB 对齐）。`dynamic-workflows` 技能的说明译成中文。**完成平板适配**（宽屏自动用左侧 dock 布局，已在平板上实测可用）。体积只涨约 1.75 MB。
 

@@ -153,7 +153,7 @@ try {
 
   test('zcode-browser：十二个工具，含 document_screenshot（1.5.9）', () => {
     const browser = byName['zcode-browser'].content
-    for (const needed of ['document_screenshot', '十二个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', '第一页']) {
+    for (const needed of ['document_screenshot', '十三个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', '第一页']) {
       assert.ok(browser.includes(needed), `zcode-browser 里缺少「${needed}」`)
     }
     assert.ok(!browser.includes('十一个'), 'zcode-browser 里还写着「十一个」工具')

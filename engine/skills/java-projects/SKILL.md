@@ -73,7 +73,7 @@ Kotlin 编译器、Gradle 同样（87 / 129MB）。
 5. 退出码 3 表示用户没开「安装应用」权限：到「设置 → 权限 → 安装自己编出来的 App」里打开，**不要反复重试**。
 6. 签名用的是这台手机自己的本地密钥（相当于 debug.keystore），编出来的 App 只适合自己装；同一个 App 再次安装是覆盖，数据不丢。
 7. `zc build` 出来的 App 是 Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的 `.so`（C/C++ 用本机的 GCC / TinyCC 编，见 c-go-projects）；**不支持的**：Kotlin、Compose、AndroidX、
-   Gradle 工程、注解处理器、`.so`、多模块。要用这些就写 Gradle 工程、用 `gradle build`（JVM 那套），打包 APK 仍可交给 `zc` 的工具。
+   Gradle 工程、注解处理器、多模块（`.so` 是支持的，见上一段）。要用这些就写 Gradle 工程、用 `gradle build`（JVM 那套），打包 APK 仍可交给 `zc` 的工具。
 8. 应用图标放 `res/mipmap-*/ic_launcher.png`，清单里写 `android:icon="@mipmap/ic_launcher"`。
 9. 界面用系统自带控件（LinearLayout、TextView、Button…），主题用 `@android:style/Theme.Material.Light` 这类系统的，没有 AppCompat。
 10. 清理：JDK / Kotlin / Gradle 和依赖都在「设置 → 项目管理」里按项目清；不用的项目清掉能省几百 MB。
