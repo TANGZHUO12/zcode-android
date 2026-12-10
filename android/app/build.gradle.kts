@@ -31,7 +31,7 @@ android {
         // 1.6.1：Python 装包（py-data，和 JDK 一个方案，matplotlib 一组）、PDF 导出修复、7zz 压缩解压、
         //        体验套餐（权益查询 + 个人中心领取）、中间产物按会话存、状态胶囊面板可滚、浏览器标签页崩溃、
         //        进程空闲回收照官方收紧（补丁 0003）、Python 进程也预加载原生护栏（先 observe）。
-        versionName = "1.6.3"
+        versionName = "1.6.4"
         ndk { abiFilters += "arm64-v8a" }
     }
 

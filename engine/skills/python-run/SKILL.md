@@ -25,7 +25,10 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 ## 不能做的
 
 - **asyncio 不可用**（Chaquopy 没带 `_contextvars`）。
-- **没有 lxml**：所以 `python-docx`、`python-pptx` 这类依赖 lxml 的包用不了（它们读写文件时连护栏都看不见，是有意不加的）。写 Word / PPT 用 documents 技能里的 `docx` / `pptxgenjs`，不用走 Python。
+- **改已有的 Word / PPT 用 Python**：`zc_dep_ensure py-office` 装一组包（lxml + python-docx + python-pptx，约 3 MB），
+  之后 `from docx import Document`、`from pptx import Presentation` 改文字、换图、调页序、复制模板页都行，版式保留得比重新生成好。
+  **前提是原生护栏开着**（设置 → 权限 → 命令行增强保护，默认开）：lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒——
+  这是有意的。另外 lxml 的几个本地依赖是 4 KB 对齐，16 KB 内存页的手机上用不了（技能里如实写）。
 - **没有 `pip`**：手机上不跑 pip、也不做依赖解析。能加的包只有 App 清单里钉死的那一组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度）；`scipy` 这类不在清单里的仍然没有。
 - **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP。要小体积就用 JPEG 调质量，或者 PNG。
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
@@ -160,6 +163,17 @@ if names:
 
 - **内存**：导入 pyplot 加一张普通图约几十 MB；20×15 英寸、100 dpi 的大图峰值能到 160 MB 以上，接近 512 MB 的上限。
   大图先缩小尺寸 / dpi，画完 `plt.close(fig)`。
+- **存 PDF 时中文变方框**：手机上的中文字体常常是 `.ttc`（一个文件里装好几套字），matplotlib 存 PDF 时对它做子集化会失败，
+  字形全变方框（存 PNG 不受影响）。先把它拆成 `.ttf` 再登记（`fonttools` 随 `py-data` 一起装了）：
+
+      from fontTools.ttLib import TTFont
+      font = TTFont("/system/fonts/NotoSansCJK-Regular.ttc", fontNumber=0)   # 第 0 套
+      font.save(os.path.join("$TMPDIR", "cjk.ttf"))                          # 用变量拼真实路径
+      font_manager.fontManager.addfont(os.path.join("$TMPDIR", "cjk.ttf"))
+      plt.rcParams["font.sans-serif"] = [font_manager.FontProperties(fname=os.path.join("$TMPDIR", "cjk.ttf")).get_name()]
+      plt.rcParams["axes.unicode_minus"] = False
+
+  还不行就把中文先画成图片（Pillow 生成 PNG）再放进 PDF，或者只交 PNG。
 
 ## 出错了怎么办
 

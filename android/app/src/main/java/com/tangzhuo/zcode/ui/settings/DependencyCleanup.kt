@@ -183,7 +183,7 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
         is Target.Project -> {
             val parts = buildList {
                 target.project.deps.takeIf { it > 0 }?.let { add("依赖（node_modules，${formatBytes(it)}）") }
-                target.project.caches.takeIf { it > 0 }?.let { add("工具缓存（下载的依赖和编译缓存，${formatBytes(it)}）") }
+                target.project.caches.takeIf { it > 0 }?.let { add("工具缓存和项目级依赖（下载的 Python 包、JDK / Kotlin / Gradle、编译缓存，${formatBytes(it)}）") }
             }
             ConfirmDialog(
                 title = "清理这个项目的依赖？",

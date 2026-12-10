@@ -247,11 +247,11 @@ try {
         assert.doesNotMatch(source.url, /tuyaos-update/, `${dep.id}：不许再用咱们自己的更新服务器（${source.url}）`);
       }
     }
-    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data", "py-pdf", "py-db"]);
+    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data", "py-pdf", "py-db", "py-office"]);
 
     // wheel 清单是「按包名分段的对象」，不是数组：每段一个 DEPS 条目，id 就是包名（也是 <项目缓存>/deps/<包名> 目录名）。
     assert.ok(!Array.isArray(wheelGroups), "wheel 清单要按包名分段（对象），不再是数组");
-    assert.deepEqual(Object.keys(wheelGroups), ["py-data", "py-pdf", "py-db"], "清单分段");
+    assert.deepEqual(Object.keys(wheelGroups), ["py-data", "py-pdf", "py-db", "py-office"], "清单分段");
     // 纯 Python 的 wheel 只认两种标签：py3（只支持 3）和 py2.py3（2、3 都支持，比如 py-db 里的 asn1crypto）。
     // 别的平台、只支持 2 的、带具体解释器标签的，都拒——装上也 import 不了。
     for (const file of ["x-1.0-py3-none-any.whl", "x-1.0-py2.py3-none-any.whl", "x-1.0-cp312-cp312-android_21_arm64_v8a.whl"]) {

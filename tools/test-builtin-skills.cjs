@@ -156,7 +156,8 @@ try {
     assert.ok(!/没有 numpy/.test(py), 'python-run 里还在说没有 numpy')
     assert.ok(!/matplotlib[^。\n]{0,20}也没有|没有[^。\n]{0,10}matplotlib/.test(py), 'python-run 里还在说没有 matplotlib')
     // lxml 和 python-docx 确实没有，这条要继续留着。
-    assert.ok(py.includes('没有 lxml') && py.includes('python-docx'), 'python-run 里要保留「没有 lxml / python-docx」的说明')
+    // 1.6.4 起 lxml / python-docx 可以通过 py-office 装（护栏开着时可用），技能里要讲清新的前提。
+    assert.ok(py.includes('py-office') && py.includes('python-docx'), 'python-run 里要写 py-office（lxml / python-docx / python-pptx）的用法和前提')
     assert.ok(py.split('\n').length <= 350, `python-run 太长了（${py.split('\n').length} 行）`)
   })
 

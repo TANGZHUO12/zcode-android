@@ -26,7 +26,8 @@ export function validateWheel(wheel) {
   const parts = file.slice(0, -4).split("-");
   if (parts.length < 5) throw new Error(`wheel 的文件名少了标签（要 name-version-python-abi-platform）：${file}`);
   const [python, abi, platform] = parts.slice(-3);
-  const native = platform === ANDROID_PLATFORM;
+  // 安卓 arm64 的包，API 级别可能不同（android_21、android_24…）：只要平台是 Android arm64 就行。
+  const native = /^android_\d+_arm64_v8a$/.test(platform);
   if (!native && platform !== "any") {
     throw new Error(`这个 wheel 不是给这台手机的：${file}（平台标签是 ${platform}，只认 ${ANDROID_PLATFORM} 或 any）`);
   }

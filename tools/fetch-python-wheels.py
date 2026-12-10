@@ -18,6 +18,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import urllib.error
@@ -63,7 +64,7 @@ def check_wheel(group_name, wheel):
     if len(parts) < 5:
         raise SystemExit(f"{wheel['file']} 的文件名少了标签")
     python, abi, platform = parts[-3:]
-    native = platform == ANDROID_PLATFORM
+    native = re.fullmatch(r"android_\d+_arm64_v8a", platform) is not None
     if not native and platform != "any":
         raise SystemExit(f"{wheel['file']} 不是给这台手机的（平台 {platform}）")
     if platform == "any" and not (abi == "none" and python in ("py3", "py2.py3")):

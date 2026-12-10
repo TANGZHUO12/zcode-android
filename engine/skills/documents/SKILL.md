@@ -93,6 +93,23 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 
 用户要修订痕迹、批注、动画，或者要能从 Office 文档转出文字可选中的 PDF 时，**直接说明做不到，并给替代方案**，不要换个说法假装能做。
 
+### 改已有的 Word / PPT（比重新生成好）
+
+用户给的是现成的 `.docx` / `.pptx`，要改里面的文字、换图、调页序、拿一页当模板：用 `python_run` 里的
+`python-docx` / `python-pptx`，不要重新生成一份（版式、样式会丢），也不要用「解压替换文字」（Word 会把一个词拆到几个文字块里）。
+
+    zc_dep_ensure py-office      # 第一次用：装 lxml + python-docx + python-pptx（约 3 MB，一个项目装一次）
+
+    from docx import Document
+    doc = Document("原文档.docx")
+    for p in doc.paragraphs:
+        if "旧文字" in p.text:
+            p.text = p.text.replace("旧文字", "新文字")   # 段落里的 run 样式会保留一部分；要精细改按 run 改
+    doc.save("原文档_updated.docx")
+
+PPT 同理：`Presentation("模板.pptx")`、按 `slide.shapes` / `placeholders` 改文字、`slides.add_slide(...)` 复制版式，保存。
+做不到的：修订痕迹、批注、动画（和新建一样）。旧格式 `.doc` / `.ppt` 先让用户另存为新格式。
+
 ### 写 Word（docx）
 
 库是随 App 带的 `docx` 9.16.2。脚本用 CommonJS 写，后缀 `.cjs`（项目里没有 `"type": "module"` 时 `.js` 也行）。

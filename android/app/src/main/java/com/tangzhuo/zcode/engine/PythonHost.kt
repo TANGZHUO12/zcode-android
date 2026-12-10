@@ -103,7 +103,13 @@ object PythonHost {
             env["PATH"] = "${EnginePaths.binDir(context).path}:/system/bin:/system/xbin"
             // libpython 和扩展模块（math、zlib、_sqlite3…）都在安装库目录里；Pillow 自己的库在 site/chaquopy/lib，
             // 由 zcode_runner 在封存前用全局可见的方式加载。这里把安装库目录显式放进搜索路径，免得扩展模块找不到 libpython。
-            env["LD_LIBRARY_PATH"] = listOf(nativeDir, File(context.filesDir, "chaquopy-ext/site/chaquopy/lib").path).joinToString(":")
+            env["LD_LIBRARY_PATH"] = listOf(
+                nativeDir,
+                File(context.filesDir, "chaquopy-ext/site/chaquopy/lib").path,
+                // 项目级包里自带的库（lxml 的 libxml2 / libxslt）：worker 启动时把它们链接到这里，
+                // 扩展模块按名字找库时靠这条路径（不依赖「预加载那一步有没有成功」）。
+                File(EnginePaths.homeDir(context), ".zcode/python-libs").apply { mkdirs() }.path,
+            ).joinToString(":")
             env["PYTHONPATH"] = pythonPath(context)
             env["ZCODE_PY_CONFIG"] = configFile.path
             env["ZCODE_PY_BRIDGE_PORT"] = currentPort.toString()
@@ -283,6 +289,9 @@ object PythonHost {
             // matplotlib 的配置目录（字体缓存之类）默认会去 $HOME/.config，那个位置护栏不让写，所以指到 App 目录里。
             .put("mplConfigDir", File(home, ".zcode/mplconfig").apply { mkdirs() }.path)
             .put("rules", JSONArray(rules))
+            // lxml 的开关跟着原生护栏：护栏真拦着才放它进来（zcode_runner 里检查）。
+            .put("nativeGuard", EnginePrefs.nativeGuardEnabled(context) && EnginePrefs.fileAccessScope(context) != FileAccessScope.Storage
+                && EnginePrefs.pythonGuardMode(context) == "enforce")
             .toString()
     }
 }

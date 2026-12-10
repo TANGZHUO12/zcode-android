@@ -30,6 +30,7 @@
 import { createConnection } from "node:net";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
+import { isAbsolute, resolve } from "node:path";
 
 /** 每个工具最多等多久：桥那边有自己的超时（比这里短），这里再留出回传的余量。转 PDF、整页截图要先把整页滚一遍截下来，转文档要一页一页画，单独放宽。 */
 const TOOL_TIMEOUT_MS = { browser_pdf: 90_000, browser_screenshot: 65_000, browser_wait: 75_000, document_pdf: 185_000 };
@@ -158,7 +159,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "文档或图片的绝对路径（工作区或下载文件夹里）" },
+        path: { type: "string", description: "文档或图片的路径：工作区里的文件可以用相对路径（和 read_document 一样），下载文件夹里的写绝对路径" },
         page: { type: "integer", description: "看第几页（从 1 起）：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏；不给就是第一页" },
         width: { type: "number", description: "画面宽度（CSS 像素），默认 960，范围 240–960；窄屏文档用 393 更像手机上看到的" },
       },
@@ -177,7 +178,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "文档或图片的绝对路径（工作区或下载文件夹里）" },
+        path: { type: "string", description: "文档或图片的路径：工作区里的文件可以用相对路径（和 read_document 一样），下载文件夹里的写绝对路径" },
         paper: { type: "string", enum: ["a4", "letter"], description: "纸张，默认 a4（不认识的当 a4）" },
         landscape: { type: "boolean", description: "横版，默认竖版" },
         scale: { type: "number", description: "缩放，默认 1（0.5–2）：小于 1 一页装更多内容（Excel 列多时有用），大于 1 放大、页数变多" },
@@ -264,6 +265,11 @@ function connect() {
 /** 把一个工具调用交给桥，等界面进程的结果。 */
 async function call(tool, args) {
   if (!socket || socket.destroyed) await connect();
+  // 文档工具的相对路径按当前项目目录解析——和 read_document 一样（它用 resolve()，相对当前工作目录）。
+  // 以前这两个工具只认绝对路径：同一个文件 read_document 能读、document_screenshot 却说找不到（2026-12-11 用户实测）。
+  if ((tool === "document_screenshot" || tool === "document_pdf") && typeof args.path === "string" && args.path.trim() && !isAbsolute(args.path.trim())) {
+    args.path = resolve(process.cwd(), args.path.trim());
+  }
   const id = randomUUID();
   const timeoutMs = TOOL_TIMEOUT_MS[tool] ?? DEFAULT_TOOL_TIMEOUT_MS;
   return new Promise((resolve, reject) => {

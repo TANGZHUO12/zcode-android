@@ -58,7 +58,7 @@ OUTPUT_LIMIT = 100 * 1024
 OUTPUT_KEEP = 8 * 1024 * 1024
 # 项目级 Python 包的包名：装在 <项目缓存>/deps/<包名>/site-packages（zc_dep_install py-data / py-pdf / py-db）。
 # boot 的配置里有 projectPackages 就用它（以后加包不用改这里），没有就用这一份（Kotlin 那边还没更新的版本也能跑）。
-PROJECT_PACKAGES = ("py-data", "py-pdf", "py-db")
+PROJECT_PACKAGES = ("py-data", "py-pdf", "py-db", "py-office")
 
 # timeit 和上面那批不是一回事，它要抢在封存之前加载，原因是它自己的开头就写着 `import gc`：
 # 封存之后 gc 导不进，连带要用 timeit 的库也导不进——fontTools 的 loggingTools 在模块顶部 `import timeit`，
@@ -69,6 +69,9 @@ PROJECT_PACKAGES = ("py-data", "py-pdf", "py-db")
 # 能开子解释器的（_xxsubinterpreters）。别的都放行——第三方库自己要 import subprocess、posix、fcntl 这些，
 # 拦了库就坏了；它们能碰到的东西都受审计钩子管（起进程、读写文件都会触发）。2026-12-06 在 P26 上踩到：
 # requests 的依赖链里就有一个 settings.py 要 import subprocess。
+# 原生护栏是不是「真拦」模式。lxml 的可用性和它绑在一起：护栏没开（或只记录）时不让 import lxml。
+_NATIVE_GUARD = False
+
 BLOCKED_MODULES = (
     "java", "chaquopy_java", "ctypes", "_ctypes",
     "gc", "_xxsubinterpreters",
@@ -227,6 +230,11 @@ def _make_hook(rules, blocked, ext_dirs, ext_blocked, load_dirs=()):
             name = args[0]
             if name and name.split(".")[0] in blocked:
                 raise ImportError(f"[文件访问范围] 这个环境里不能 import {name}")
+            # lxml 最里面是 C 代码（libxml2），只有原生护栏真拦着时才放它进来；护栏关着就如实拒绝。
+            if name and name.split(".")[0] == "lxml" and not _NATIVE_GUARD:
+                raise ImportError(
+                    "[文件访问范围] lxml 要原生护栏开着才能真正拦住它的文件访问；请在「设置 → 权限 → 命令行增强保护」里打开后重试"
+                )
             filename = args[1]
             if isinstance_(filename, str_) and filename.endswith(".so"):
                 # 原生模块只许从 Python 自己的目录（nativeDirs）和项目级包的根（nativeLoadRoots）里加载，
@@ -423,6 +431,8 @@ def boot(config_json):
         os.environ["MPLCONFIGDIR"] = mpl_config
     # 安卓上 App 的目录有两种写法：/data/user/0/<包名> 是指向 /data/data/<包名> 的符号链接。
     # sys.path 里、模块的来源里用的是后一种，Kotlin 传进来的是前一种：先都解析成同一种再比。
+    global _NATIVE_GUARD
+    _NATIVE_GUARD = bool(config.get("nativeGuard"))
     chaquopy = os.path.realpath(config["chaquopyDir"])
     site, appdir = os.path.realpath(config["siteDir"]), os.path.realpath(config["appDir"])
     virtual = os.path.join(chaquopy, "AssetFinder")

@@ -26,7 +26,7 @@ const TOOL = {
     "matplotlib 只能用 Agg 后端：不要开交互窗口，用 savefig 存 PNG / SVG / PDF 到工作区（.zcode/artifacts/<会话ID>/）；中文要自己用 font_manager.addfont 登记系统字体；内存上限 512 MB，图不要太大。" +
     "处理 PDF（合并、拆分、旋转、加密）可以用 pypdf，先 `zc_dep_ensure py-pdf`。" +
     "查 SQLite 用标准库 sqlite3；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`（纯 Python 的驱动，约 1 MB；连远程库默认只查、改之前先问用户，密码不写进文件）。" +
-    "没有 lxml / python-docx（写 Word、PPT 用 documents 技能里带的库，不靠 Python）。脚本不能起子进程、不能用 ctypes/multiprocessing、不能 import java；" +
+    "改已有的 Word / PPT：先 `zc_dep_ensure py-office`（lxml + python-docx + python-pptx），之后用 docx / pptx 库改，版式保留；lxml 只在原生护栏开着时可用（默认开）。新建 Word / PPT 仍可用 documents 技能里随包的 docx / pptxgenjs。脚本不能起子进程、不能用 ctypes/multiprocessing、不能 import java；" +
     "文件只能在 App 自己的目录和 Download 里读写（和别的工具一样）。" +
     "默认 60 秒超时（最多 300 秒），超时或内存超过 512 MB 会结束 Python 进程、下次调用自动重启。" +
     "asyncio 不可用（没有 _contextvars）。",

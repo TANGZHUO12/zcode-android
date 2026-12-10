@@ -211,5 +211,112 @@
         ]
       }
     ]
+  },
+  "py-office": {
+    "label": "Python 读写 Office 文档（lxml / python-docx / python-pptx）",
+    "version": "2026.12.11",
+    "note": "改已有的 Word / PPT 用的。lxml 和它的两个原生依赖来自 Chaquopy 仓库（唯一来源），另外四个是 PyPI 上的纯 Python 包。lxml 的可用和原生护栏绑在一起：护栏没开（或只记录）时 import lxml 会被拒（zcode_runner 里检查）。三个原生库的加载段是 4KB 对齐：16KB 内存页的手机上用不了，技能里如实写。",
+    "wheels": [
+      {
+        "name": "lxml",
+        "file": "lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl",
+        "sha256": "a04dc532ea6bcee18051034797f91e72fcf36a18bd01a95728dcba371bcc73a1",
+        "bytes": 1439441,
+        "sources": [
+          {
+            "url": "https://chaquo.com/pypi-13.1/lxml/lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl",
+            "note": "Chaquopy 官方仓库（唯一来源）"
+          }
+        ]
+      },
+      {
+        "name": "chaquopy-libxml2",
+        "file": "chaquopy_libxml2-2.9.8-2-py3-none-android_21_arm64_v8a.whl",
+        "sha256": "f8a7adf4f565e4cec6add811a9886be2191e8214913987dce24a3bb522dcb4e3",
+        "bytes": 773411,
+        "sources": [
+          {
+            "url": "https://chaquo.com/pypi-13.1/chaquopy-libxml2/chaquopy_libxml2-2.9.8-2-py3-none-android_21_arm64_v8a.whl",
+            "note": "Chaquopy 官方仓库（唯一来源）"
+          }
+        ]
+      },
+      {
+        "name": "chaquopy-libxslt",
+        "file": "chaquopy_libxslt-1.1.32-2-py3-none-android_21_arm64_v8a.whl",
+        "sha256": "0526c414fc0af6f02b9e922042c79e3aa0e3c28fe093de3a38d834755ffc2a27",
+        "bytes": 178118,
+        "sources": [
+          {
+            "url": "https://chaquo.com/pypi-13.1/chaquopy-libxslt/chaquopy_libxslt-1.1.32-2-py3-none-android_21_arm64_v8a.whl",
+            "note": "Chaquopy 官方仓库（唯一来源）"
+          }
+        ]
+      },
+      {
+        "name": "python-docx",
+        "file": "python_docx-1.2.0-py3-none-any.whl",
+        "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+        "bytes": 252987,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（2026-12-11 下载核对：大小和 sha256 与 PyPI 元数据一致）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（备用）"
+          }
+        ]
+      },
+      {
+        "name": "python-pptx",
+        "file": "python_pptx-1.0.2-py3-none-any.whl",
+        "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
+        "bytes": 472788,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（2026-12-11 下载核对：大小和 sha256 与 PyPI 元数据一致）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（备用）"
+          }
+        ]
+      },
+      {
+        "name": "typing_extensions",
+        "file": "typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "bytes": 45571,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（2026-12-11 下载核对：大小和 sha256 与 PyPI 元数据一致）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（备用）"
+          }
+        ]
+      },
+      {
+        "name": "XlsxWriter",
+        "file": "xlsxwriter-3.3.5-py3-none-any.whl",
+        "sha256": "655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
+        "bytes": 192819,
+        "sources": [
+          {
+            "url": "https://mirrors.aliyun.com/pypi/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
+            "note": "阿里云 PyPI 镜像（2026-12-11 下载核对：大小和 sha256 与 PyPI 元数据一致）"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
+            "note": "PyPI 官方文件地址（备用）"
+          }
+        ]
+      }
+    ]
   }
 }

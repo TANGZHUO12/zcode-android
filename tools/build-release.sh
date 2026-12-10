@@ -25,6 +25,7 @@ if [ "${1:-}" != "--no-engine" ]; then
   node engine/build-engine.mjs
 fi
 # 自带的 esbuild 程序（Vite、vitest 要用）：文件、钉死的版本和校验值对不上就不出包（见 tools/fetch-esbuild.mjs）。
+python3 -I tools/patch-node-global.py --check
 node tools/fetch-esbuild.mjs --check
 # 内部版本号：今天的日期加两位序号（2026120401），同一天再出一次就加一。只在构建成功之后才记下来。
 state="$HOME/.zcode-android/last-version-code"

@@ -85,6 +85,40 @@ def rss_kb():
     return 0
 
 
+def preload_project_libs():
+    """把 <HOME>/.zcode/projects/*/deps/*/site-packages/chaquopy/lib 下的共享库逐个以全局可见方式加载。"""
+    import ctypes
+    import glob
+    pattern = os.path.join(os.environ.get("HOME", ""), ".zcode", "projects", "*", "deps", "*", "site-packages", "chaquopy", "lib", "*.so")
+    # 先把库链接到一个固定目录（LD_LIBRARY_PATH 里有它）：扩展模块按名字 NEEDED 这些库时，动态加载器去那里找，
+    # 不依赖下面的预加载是否成功、也不依赖各库的加载顺序。
+    libs_dir = os.path.join(os.environ.get("HOME", ""), ".zcode", "python-libs")
+    os.makedirs(libs_dir, exist_ok=True)
+    pending = sorted(glob.glob(pattern))
+    for path in pending:
+        link = os.path.join(libs_dir, os.path.basename(path))
+        try:
+            if not os.path.exists(link):
+                os.symlink(path, link)
+        except OSError:
+            pass
+    loaded = []
+    # 库之间有依赖（libexslt 依赖 libxslt）：按字母序一次加载会失败，多转几轮，直到都装上或者一轮没有任何进展。
+    for _ in range(len(pending) + 1):
+        failed = []
+        for path in pending:
+            try:
+                ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+                loaded.append(os.path.basename(path))
+            except OSError:
+                failed.append(path)
+        if not failed or len(failed) == len(pending):
+            break
+        pending = failed
+    if loaded:
+        log(f"预加载项目包共享库 {len(loaded)} 个：{', '.join(loaded[:8])}")
+
+
 def main():
     config_path = os.environ.get("ZCODE_PY_CONFIG")
     port = int(os.environ.get("ZCODE_PY_BRIDGE_PORT", "0") or 0)
@@ -97,8 +131,16 @@ def main():
         config_json = handle.read()
     log("导入 zcode_runner")
     import zcode_runner
+    # 项目级包自带的共享库要在封存之前以全局可见的方式加载好：lxml 的 libxml2 / libxslt 在项目包里，
+    # 而封存之后 ctypes 就不能用了（封存只替换引用，已经加载进进程的库不受影响）。
+    preload_project_libs()
     began = time.time()
-    report = zcode_runner.boot(config_json)
+    try:
+        report = zcode_runner.boot(config_json)
+    except BaseException as error:
+        # boot 会把 sys.stderr 换成自己的缓冲，之后的 traceback 看不见，所以这里直接写文件描述符。
+        log(f"boot 失败 {type(error).__name__}: {error}")
+        raise
     log(f"boot 完成，{int((time.time() - began) * 1000)} ms：{report[:400]}")
 
     bridge = Bridge(port, token)
