@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -63,6 +64,8 @@ class ConversationSession(
     val projectId: String?,
     private val scope: CoroutineScope,
     private val onActivity: () -> Unit = {},
+    /** 等一条命令的回执最多多久（[dispatch]）。测试里调短。 */
+    private val commandTimeoutMs: Long = COMMAND_TIMEOUT_MS,
 ) {
     private val reducer = ConversationReducer()
     private var services: ZCodeServices? = null
@@ -210,6 +213,10 @@ class ConversationSession(
     /**
      * 发一条会话命令并返回结果。需要带版本号的命令（服务端用它判断这条命令是否已经过期）
      * 在这里带上；行定位命令还要带日志纪元。
+     *
+     * 等回执有时限：服务端不回（忙不过来、那条请求丢了）的时候不能让调用方一直等——发消息的那条协程一挂起，
+     * 「正在提交」就一直是真，发送按钮一直点不动，直到输入框离开屏幕才随协程取消而复位
+     * （长任务里偶发的「按了发送没反应，切个页面回来才能发」，2026-12-10 用户反馈）。
      */
     suspend fun dispatch(
         type: String,
@@ -221,12 +228,17 @@ class ConversationSession(
         val services = services ?: return CommandOutcome.Failed("还没连上服务端")
         val envelope = services.envelope(type, payload, targetSessionId, baseRevision, baseLogEpoch)
         val ack = try {
-            services.sendCommand(workspacePath, envelope, projectId)
+            withTimeoutOrNull(commandTimeoutMs) { services.sendCommand(workspacePath, envelope, projectId) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             Log.w(TAG, "command $type failed", error)
             return CommandOutcome.Failed(error.message ?: "命令发送失败")
+        }
+        if (ack == null) {
+            Log.w(TAG, "command $type: no acknowledgement within $commandTimeoutMs ms")
+            // 超时不等于没生效：命令可能已经到了服务端，只是回执没回来。所以让用户先看一眼，别直接重发。
+            return CommandOutcome.Failed("服务端 ${commandTimeoutMs / 1000} 秒内没有确认这条命令，它可能已经生效了——先看一眼对话里有没有它，没有的话再发一次。")
         }
         val status = ack.str("status") ?: "failed"
         return when (status) {
@@ -425,5 +437,11 @@ class ConversationSession(
          * 重建次数只有每帧一次的 1/2~1/5（buildModel 要重建所有行的包装对象，长会话里一次十几毫秒）。
          */
         const val MODEL_COALESCE_MS = 50L
+
+        /**
+         * 等一条命令的回执最多多久。和「等订阅就绪」的上限一样（AppStore 的 SUBSCRIBE_TIMEOUT）：平时回执是毫秒级的，
+         * 智能体忙着跑工具时会慢一些；过了这个时间界面按「没发出去」处理并说明原因，不让用户干等。
+         */
+        const val COMMAND_TIMEOUT_MS = 15_000L
     }
 }

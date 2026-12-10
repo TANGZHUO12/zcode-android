@@ -338,8 +338,8 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
         composer.editing?.let { if (composer.editInvalid != null) finishEdit(model, scopeKey) }
         composer.editing?.let { submitEdit(it, text, refs); return }
         val attachmentCount = attachments.items.size
-        scope.launch {
-            when (val result = store.submit(AppStore.Submission(text, refs, requestedDelivery, heldQueueDisposition, expectedQueueIds))) {
+        store.launchSubmit(AppStore.Submission(text, refs, requestedDelivery, heldQueueDisposition, expectedQueueIds)) { result ->
+            when (result) {
                 AppStore.SubmitResult.Sent ->
                     // 等回执的这段时间里用户没有再改草稿，才清空。
                     if (draft.markdown.trim() == text && attachments.items.size == attachmentCount) {
@@ -349,7 +349,9 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
 
                 AppStore.SubmitResult.NeedsQueueChoice -> queueChoice = session?.model?.value?.queuedItems?.mapNotNull { it.str("queueItemId") }.orEmpty()
 
-                is AppStore.SubmitResult.Blocked -> Unit
+                // 没发出去（连接断了、会话没就绪、服务端拒了、等不到确认）：草稿还在输入框里，这里必须把原因告诉用户。
+                // 以前这里什么都不做，用户看到的只是「按了发送没反应」。
+                is AppStore.SubmitResult.Blocked -> result.notice?.let { model.store.notify(it) }
             }
         }
     }

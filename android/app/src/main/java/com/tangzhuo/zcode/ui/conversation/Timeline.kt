@@ -1,7 +1,6 @@
 package com.tangzhuo.zcode.ui.conversation
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,8 +107,8 @@ import com.tangzhuo.zcode.ui.components.zClickable
  * 贴着底部看的时候自动跟随新内容（上游的 following / stickToBottom）：内容一变，就把超出视口底部的部分滚进来。
  * 这里是瞬时滚动、不播动画：`animateScrollToItem` 会先把目标那一组对齐到视口顶部再动画，流式输出时会闪一下，
  * 而且对高过一屏的那一轮会卡在它的开头，看不到最新的文字。
- * 跟随只由下面一处驱动（免得两个滚动互相打断）。用户往上翻就停止跟随，时间线底部出现「滚动到底部」按钮；
- * 滚回底部（或点它）再恢复。打开一个任务时直接落在最新的消息上（赶路期间先不画，免得闪一下历史开头）。
+ * 跟随只由下面一处驱动（免得两个滚动互相打断）。用户的滚动（手指拖动、鼠标滚轮、触控板、键盘翻页都算）一开始就停止跟随，
+ * 时间线底部出现「滚动到底部」按钮；滚回底部（或点它）再恢复。打开一个任务时直接落在最新的消息上（赶路期间先不画，免得闪一下历史开头）。
  */
 @Composable
 fun Timeline(
@@ -127,8 +126,6 @@ fun Timeline(
     val showTodos = AgentBehaviorSettings.showTodos(settings)
     // 是不是贴着底部跟随新内容。
     var following by remember { mutableStateOf(true) }
-    // 用户的手指在拖、或者松手后的惯性还没停。这段时间跟随不插手；停稳之后先判定还跟不跟，再轮到跟随。
-    var userScrolling by remember { mutableStateOf(false) }
     // 打开任务后有没有落到过底部。
     var settled by remember { mutableStateOf(false) }
 
@@ -152,36 +149,32 @@ fun Timeline(
         settled = true
     }
 
-    // 用户一次滚动停下来之后看一眼（上游 resolveFollowingAfterScroll：只有用户的滚动能改变跟随状态）：
-    // 落在底部就继续跟随，不在底部就不打扰。
+    // 滚动的判定和跟随放在同一个协程里，按固定的顺序处理（上游 resolveFollowingAfterScroll：只有用户的滚动能改变跟随状态）。
+    // 「用户的滚动」是任何不是跟随自己发起的滚动：手指拖动、鼠标滚轮、触控板、键盘翻页都算。只认 DragInteraction 是不够的——
+    // 滚轮不产生它，于是滚轮滚动时跟随不插手，一停下却被「布局变了」唤醒，把人拉回底部
+    // （平板连着鼠标时滚不上去，2026-12-10 用户实测）。顺序是：滚动开始 → 先停止跟随（用户正要离开底部，不等它停下）；
+    // 滚动停下 → 落在底部就恢复，不在就不打扰；之后才轮到跟随。三步在同一条协程里顺序执行，
+    // 所以没有「两个监听同时醒、谁先谁后」的空档，也不需要一个提前置位的标记。
     LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is DragInteraction.Start -> userScrolling = true
-                is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    snapshotFlow { listState.isScrollInProgress }.first { !it }
-                    following = !listState.canScrollForward
-                    userScrolling = false
-                }
-
-                else -> Unit
+        var wasBusy = false
+        snapshotFlow { Triple(listState.isScrollInProgress, listState.layoutInfo, following) }.collect { (busy, _, _) ->
+            if (busy) {
+                if (!wasBusy) following = false
+                wasBusy = true
+                return@collect
             }
-        }
-    }
-
-    // 跟随：布局一变就算出离贴底还差多少，一直滚到贴底为止。不能只滚一次再等布局变化来触发：
-    // 整屏赶路时每次算出的距离可能相同，监听不会再次触发。
-    LaunchedEffect(listState, following) {
-        if (!following) return@LaunchedEffect
-        snapshotFlow { Triple(listState.isScrollInProgress, userScrolling, listState.layoutInfo) }.collect { (busy, byUser, _) ->
-            // following 要现读：用户滚动的判定可能刚把它改成 false，而这个协程要等到下一帧重组才被取消。
-            if (busy || byUser || !following) return@collect
+            val stopped = wasBusy
+            wasBusy = false
+            if (stopped) following = !listState.canScrollForward
+            if (!following) return@collect
+            // 布局一变就算出离贴底还差多少，一直滚到贴底为止。不能只滚一次再等布局变化来触发：
+            // 整屏赶路时每次算出的距离可能相同，监听不会再次触发。
             var distance = distanceToBottom(listState)
             while (distance != 0) {
                 try {
                     listState.scrollBy(distance.toFloat())
                 } catch (interrupted: CancellationException) {
-                    // 被用户的手指打断，不算这个协程被取消；真被取消了（换了任务、停止跟随）就把异常抛出去。
+                    // 被用户的滚动打断，不算这个协程被取消；真被取消了（换了任务）就把异常抛出去。
                     if (!coroutineContext.isActive) throw interrupted
                     return@collect
                 }

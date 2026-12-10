@@ -98,7 +98,12 @@ class RpcClient(private val transport: RpcTransport, private val scope: Coroutin
         }
         // 发出去的那一刻连接正好结束：应答不会来了，别让调用方干等。
         if (ended) pending.remove(id)?.completeExceptionally(RpcException("ConnectionClosed", "connection closed"))
-        return waiter.await()
+        try {
+            return waiter.await()
+        } finally {
+            // 调用方不等了（比如等回执超时）：把自己从待应答的表里摘掉，不留一条永远没人收的记录。
+            pending.remove(id)
+        }
     }
 
     /**

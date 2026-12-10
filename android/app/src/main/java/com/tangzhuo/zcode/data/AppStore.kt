@@ -654,6 +654,15 @@ class AppStore(
     // ── 发送 ────────────────────────────────────────────────────────────────
 
     /**
+     * 界面用它提交，结果经 [onDone] 回来（主线程）。提交跑在数据层的作用域里，不挂在输入框那一屏上：
+     * 以前它挂在界面的协程里，一次提交要是卡住，要等到输入框离开屏幕、协程被取消才收场。
+     * 结果里「没发出去」的那几种都带着一条给用户看的提示，界面要显示出来，不要悄悄吞掉。
+     */
+    fun launchSubmit(submission: Submission, onDone: (SubmitResult) -> Unit) {
+        scope.launch { onDone(submit(submission)) }
+    }
+
+    /**
      * 提交一条消息，流程照上游（ConversationComposer.submit → SessionPane.dispatchSendTextAfterConfig）：
      * 确认有可用模型 → 会话就绪 → 队列停着消息时先要用户的选择 → 正文是界面自己消费的命令就走命令分发，
      * 否则作为普通消息发出。没发出去时草稿留在输入框里。
