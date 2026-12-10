@@ -6,7 +6,8 @@
 #   libzccc.so      cc / gcc / tcc 的垫片
 #   libzcar.so      ar / ranlib
 #   libzcjava.so    项目 JDK 的启动器：dlopen JDK 的 lib/libjli.so，调 JLI_Launch（java/javac/jar/keytool/jshell）
-#   libzcpreload.so `:python` 进程的预加载器：把同一个 libzcguard.so 以 RTLD_GLOBAL dlopen 进来
+#   libzcpython.so  Python 的启动器：执行时带着 LD_PRELOAD 的护栏，再打开 libpython（1.6.4 起；
+#                   原来那个「在 :python 进程里 dlopen 护栏」的预加载器不管用，已退役）
 #   libzcgitremote.so git 的远端助手 / 自带脚本的启动器（安卓不让直接执行 #! 脚本，见 gitremote.c 文件头）
 #
 #   tools/build-native.sh            编
@@ -21,7 +22,7 @@ compiler="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android2
 out="$root/android/prebuilts/jniLibs/arm64-v8a"
 src="$root/tools/native"
 if [ "${1:-}" = "--check" ]; then
-  for name in zcguard zcrun zccc zcar zcjava zcpreload zcgitremote; do
+  for name in zcguard zcrun zccc zcar zcjava zcpython zcgitremote; do
     wanted=$(cat "$src/$name.fp" 2>/dev/null || echo missing)
     got=$(strings -a "$out/lib$name.so" | grep -m1 -o 'zc-native-fp: [0-9a-f]*' | cut -d' ' -f2 || true)
     [ -n "$got" ] && [ "$got" = "$wanted" ] || { echo "lib$name.so 和源码对不上（指纹 ${got}，应为 ${wanted}）：跑一次 tools/build-native.sh" >&2; exit 1; }
@@ -50,10 +51,11 @@ stamp() {  # $1 = 名字，其余 = 源码：把指纹记到 <名字>.fp，并�
 "$compiler" "${flags[@]}" "$(stamp zcar "$src/ar.c")" -fPIE -pie "$src/ar.c" -o "$out/libzcar.so"
 # 4. 项目 JDK 的启动器（可执行文件；只 dlopen JDK 的 libjli.so，自己不链 JDK 的任何东西）
 "$compiler" "${flags[@]}" "$(stamp zcjava "$src/java.c")" -fPIE -pie "$src/java.c" -o "$out/libzcjava.so" -ldl
-# 5. `:python` 进程的预加载器（共享库：Kotlin 用 System.loadLibrary 加载，再 dlopen 护栏。没有 main，不能编成 PIE）
-"$compiler" "${flags[@]}" "$(stamp zcpreload "$src/preload.c")" -shared "$src/preload.c" -o "$out/libzcpreload.so" -ldl
+# 5. Python 的启动器（可执行文件；运行时不链接 libpython，dlopen 安装库目录里的那份再调 Py_BytesMain）。
+#    1.6.4 起 Python 由 App 自己执行（带 LD_PRELOAD 的护栏），不再在 :python 进程里用 JNI 起解释器。
+"$compiler" "${flags[@]}" "$(stamp zcpython "$src/python-launcher.c")" -fPIE -pie "$src/python-launcher.c" -o "$out/libzcpython.so" -ldl
 # 6. git 的远端助手 / 自带脚本的启动器（可执行文件；安卓不让 exec #!，所以这些名字必须是 ELF）
 "$compiler" "${flags[@]}" "$(stamp zcgitremote "$src/gitremote.c")" -fPIE -pie "$src/gitremote.c" -o "$out/libzcgitremote.so"
-chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpreload.so "$out"/libzcgitremote.so
-ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpreload.so "$out"/libzcgitremote.so | awk '{print $5, $9}'
+chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so
+ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so | awk '{print $5, $9}'
 echo "完成。"

@@ -203,9 +203,32 @@ static int make_absolute(int dirfd, const char *path, char *out, size_t capacity
  * 真实路径：从完整路径往上找到第一个存在的目录，把它解析掉符号链接，再接上余下的部分。
  * 目标还不存在（要新建的文件）时也能算对；工作区里一个指向别处的符号链接骗不过去。
  */
+/**
+ * 同一个目录的几种写法，先换成规范的那一种再解析。
+ * `/data/user/0/<包名>` 就是 `/data/data/<包名>`（同 inode，引擎的命令底线也是这么归一的）；
+ * 但 App 进程里用前一种写法时 realpath() 可能走不通（系统策略不让读那一层链接），
+ * 于是「列目录」这类不走「目标是目录就放行」的调用会被误判成范围外。不换的话 Python 用 $HOME 下的路径就会踩到。
+ */
+static int canonical_alias(const char *in, char *out, size_t capacity) {
+    static const struct { const char *from; const char *to; } table[] = {
+        {"/data/user/0", "/data/data"},
+        {"/storage/self/primary", "/storage/emulated/0"},
+    };
+    for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
+        size_t length = strlen(table[i].from);
+        if (strncmp(in, table[i].from, length) == 0 && (in[length] == '/' || in[length] == 0)) {
+            int written = snprintf(out, capacity, "%s%s", table[i].to, in + length);
+            return written > 0 && (size_t)written < capacity;
+        }
+    }
+    return 0;
+}
+
 static void resolve_real(const char *absolute, char *out, size_t capacity) {
     char current[PATH_MAX];
-    snprintf(current, sizeof current, "%s", absolute);
+    char mapped[PATH_MAX];
+    if (canonical_alias(absolute, mapped, sizeof mapped)) snprintf(current, sizeof current, "%s", mapped);
+    else snprintf(current, sizeof current, "%s", absolute);
     const char *tail[96];
     int count = 0;
     t_inside = 1;

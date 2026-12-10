@@ -480,8 +480,8 @@ def boot(config_json):
             new_path.append(appdir)
         elif resolved == virtual + "/stdlib-arm64-v8a":
             new_path.append(native_stdlib)
-        elif resolved.startswith(os.path.join(chaquopy, "bootstrap")):
-            continue  # Java 互调的包和它的原生模块：不要了
+        elif resolved == virtual + "/bootstrap" or resolved.startswith(virtual + "/bootstrap/"):
+            continue  # Java 互调的包：不要了（bootstrap-native 里的 math / zlib 还要用，不能一起跳过）
         else:
             new_path.append(entry)
     sys.path[:] = new_path

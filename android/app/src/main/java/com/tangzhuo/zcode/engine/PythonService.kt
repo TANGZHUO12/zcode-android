@@ -28,6 +28,12 @@ class PythonService : Service() {
         return START_NOT_STICKY
     }
 
+    /** 服务销毁（进程要退出）时把 Python 子进程收掉，不留孤儿。 */
+    override fun onDestroy() {
+        PythonHost.stop()
+        super.onDestroy()
+    }
+
     private fun bridgeOf(intent: Intent?): Pair<Int, String>? {
         val port = intent?.getIntExtra(EXTRA_PORT, 0) ?: 0
         return if (port > 0) port to (intent?.getStringExtra(EXTRA_TOKEN) ?: "") else null

@@ -266,6 +266,8 @@ async function main() {
   // 内置 Python 的桥和工具服务（Python 本身在 APK 里，由 Chaquopy 加载；引擎这边只有这条通道）。
   await cp(join(engineDir, "python-bridge.mjs"), join(stageDir, "python-bridge.mjs"));
   await cp(join(engineDir, "python-mcp.mjs"), join(stageDir, "python-mcp.mjs"));
+  // Python 子进程的入口（1.6.4）：由 App 执行的启动器带着护栏跑它。
+  await cp(join(engineDir, "python-worker.py"), join(stageDir, "python-worker.py"));
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));

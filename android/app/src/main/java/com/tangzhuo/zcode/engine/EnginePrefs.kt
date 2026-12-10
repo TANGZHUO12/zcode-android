@@ -14,8 +14,11 @@ object EnginePrefs {
     private const val KEY_BROWSER_CONTROL = "browser_control_enabled"
     private const val KEY_NATIVE_GUARD = "native_guard_enabled"
     private const val KEY_PYTHON_GUARD_MODE = "python_guard_mode"
-    /** `:python` 原生护栏的默认模式（见 [pythonGuardMode]）：这一版先只记录不拦，测完改成 "enforce"。 */
-    private const val PYTHON_GUARD_MODE_DEFAULT = "observe"
+    /**
+     * `:python` 原生护栏的模式（见 [pythonGuardMode]）。1.6.4 起默认 "enforce"：Python 改成子进程执行、
+     * 护栏在启动时预加载，拦得住带原生代码的库（SQLite、ssl、以后的 lxml）；只在记录模式跑过一轮且没有误伤。
+     */
+    private const val PYTHON_GUARD_MODE_DEFAULT = "enforce"
     private const val KEY_TERMINAL = "terminal_enabled"
     private const val KEY_TERMINAL_FONT = "terminal_font_family"
     private const val KEY_TERMINAL_FONT_SIZE = "terminal_font_size_px"
