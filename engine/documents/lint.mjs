@@ -246,11 +246,8 @@ function lintDocx(zip, report) {
   }
   if (fonts.length > 0) report.should.push(`用了多数电脑上没有的字体：${fonts.join("、")}——打开时会被换成别的，版面跟着变。换成宋体、微软雅黑、仿宋、Calibri 这类常见的`);
 
-  const spacing = [...document.matchAll(/<w:spacing\b([^>]*)>/g)].filter((match) => /\bw:line="(\d+)"/.test(match[1]) && !/\bw:lineRule=/.test(match[1]));
-  if (spacing.length > 0) {
-    report.checked.push("行距");
-    report.should.push(`有 ${spacing.length} 处行距写了 w:line 却没写 w:lineRule：会被当成「多少倍行距」而不是固定值（比如 560 不是 28 磅，是 2.33 倍）。固定值要写 w:lineRule="exact"`);
-  }
+  // 行距不检查：docx 库里 w:line 不写 w:lineRule 就是「倍数行距」（Word 默认的 auto，240 = 1 倍，312 = 1.3 倍），
+  // 这是正常的写法。以前这里会报「没写 lineRule」，照它改反而会把倍数行距改坏成固定磅值（2026-12-12 发现并删掉）。
 
   let run = 0;
   let longest = 0;
@@ -326,7 +323,7 @@ function lintXlsx(zip, report) {
   }
   if (errors > 0) report.must.push(`有 ${errors} 个错误值（#REF!、#VALUE!、#DIV/0! 这些）：公式引用的位置不对，或者用了这里算不出来的函数`);
   if (overlapping > 0) report.must.push(`有 ${overlapping} 对合并单元格互相重叠：打开会提示需要修复`);
-  if (formulas > 0) report.should.push(`有 ${formulas} 个公式。这里不做重算：文件里存的还是上次算出来的值，只有真正需要公式时才用公式，其余直接写值`);
+  if (formulas > 0) report.should.push(`有 ${formulas} 个公式。这里不做重算：新写的公式没有算好的结果（read_document 读到的是公式文本，Excel 打开才算），只有真正需要活表时才用公式，其余直接写算好的值`);
   if (noColumns > 0) report.should.push(`有 ${noColumns} 张工作表没设列宽：打开时是默认宽度，长内容会被截断或挤在一起`);
   if (noFreeze > 0) report.should.push(`有 ${noFreeze} 张超过 10 行的工作表没冻结表头：往下翻就看不到列名了`);
   const fonts = unsafeFonts([...styles.matchAll(/<name\b[^>]*\bval="([^"]+)"/g)].map((match) => match[1]));
@@ -335,7 +332,12 @@ function lintXlsx(zip, report) {
     report.should.push(`用了多数电脑上没有的字体：${fonts.join("、")}——打开时会被换成别的`);
   }
   report.checked.push("占位符");
-  const placeholders = placeholderFindings(textOf(zip.readText("xl/sharedStrings.xml") ?? ""));
+  // 共享字符串之外，openpyxl 写的 inlineStr / str 单元格也在工作表里（以前只看 sharedStrings.xml，那两种会漏）。
+  const textParts = [textOf(zip.readText("xl/sharedStrings.xml") ?? "")];
+  for (const name of zip.names.filter((entry) => /^xl\/worksheets\/sheet\d+\.xml$/.test(entry))) {
+    textParts.push(...[...(zip.readText(name) ?? "").matchAll(/<t\b[^>]*>([^<]*)<\/t>/g)].map((match) => match[1]));
+  }
+  const placeholders = placeholderFindings(textParts.join("\n"));
   if (placeholders.length > 0) report.should.push(`单元格里有像占位符的文字：${placeholders.join("、")}`);
 }
 
@@ -386,7 +388,12 @@ function lintPptx(zip, report) {
     if (placeholders.length > 0) report.should.push(`第 ${index + 1} 页有像占位符的文字：${placeholders.join("、")}`);
   });
   if (missingEastAsia) report.should.push("有中文，但没有声明东亚字体（a:ea typeface）：中文会用主题里的默认字体，和英文不是一套");
-  const fonts = unsafeFonts([...(zip.readText("ppt/slides/slide1.xml") ?? "").matchAll(/\btypeface="([^"]+)"/g)].map((match) => match[1]));
+  // 字体要扫所有页（以前只扫第 1 页，第 2 页以后用了坏字体不报）。
+  const slideFonts = [];
+  for (const name of zip.names.filter((entry) => /^ppt\/slides\/slide\d+\.xml$/.test(entry))) {
+    slideFonts.push(...[...(zip.readText(name) ?? "").matchAll(/\btypeface="([^"]+)"/g)].map((match) => match[1]));
+  }
+  const fonts = unsafeFonts(slideFonts);
   if (fonts.length > 0) report.should.push(`用了多数电脑上没有的字体：${fonts.join("、")}——放映时会被换成别的`);
 }
 

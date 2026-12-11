@@ -15,12 +15,12 @@ System.loadLibrary / 普通 NEEDED 进来的，只在局部符号组里；.node 
 import argparse
 import hashlib
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "android" / "prebuilts" / "jniLibs" / "arm64-v8a" / "libnode.so"
-SUMS = ROOT / "android" / "prebuilts" / "jniLibs" / "SHA256SUMS.txt"
 
 # 原版（DSH-Android 带过来的 libnode.so，82,049,240 字节）的 sha256：换 Node 版本时一起改这里。
 ORIGINAL = "8d440bc2d34b852d7386db11c1fb2c534aba7d1024737e8fdd671f00aa308bc1"
@@ -90,12 +90,8 @@ def main() -> int:
     LIB.write_bytes(data)
     after = sha256(LIB)
     print(f"已改：DT_FLAGS_1 0x{flags:x} → 0x{flags | DF_1_GLOBAL:x}，大小不变（{len(data)} 字节），sha256 {after}")
-    # 校验清单里 libnode 那一行跟着改（清单由 tools/fetch-*.py 维护，这里只替换这一行）。
-    if SUMS.exists():
-        lines = SUMS.read_text().splitlines()
-        lines = [f"{after}  libnode.so" if line.endswith("  libnode.so") else line for line in lines]
-        SUMS.write_text("\n".join(lines) + "\n")
-        print(f"已更新 {SUMS.relative_to(ROOT)} 里 libnode.so 那一行")
+    # libnode.so 变了，校验清单跟着重算。清单只有一份、只有一个地方写（tools/jni-manifest.py）。
+    subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "jni-manifest.py")], check=True)
     print("把上面这个 sha256 填进脚本的 PATCHED，之后 --check 就能核对")
     return 0
 

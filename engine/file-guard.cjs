@@ -20,6 +20,7 @@
 // 启动 shell 之前还多一道「命令底线」（hardline.cjs，2026-12-07 加）：少数几类灾难性的命令（递归删整个存储、删光工作区、
 // 格式化、重启、恢复出厂……）不执行，用户同意也不执行。它和文件访问范围是两回事：范围说的是「文件能碰哪里」，
 // 底线说的是「什么命令永远不跑」。两种范围档位下都装。
+// 起子进程的每个入口（spawn、exec、execFile 和它们的同步版）都过这同一套检查，fork 补原生护栏的环境（2026-12-11）。
 //
 // 环境变量：
 //   ZCODE_P26_FILE_SCOPE       downloads（默认，也是没写时的取值）或 storage。storage 不装范围护栏（命令底线照装）。
@@ -70,9 +71,59 @@ const host = (() => {
   }
 })()
 
+/**
+ * App 目录里只许读的部分（相对 App 目录的路径）。**名单只有这一份**：命令底线（hardline.cjs）要用的时候到这里来借。
+ * 以前两边各抄一份，files/gcc、files/certs 两边都漏了（2026-12-11 核对时发现）：模型能改 GCC 的头文件
+ * （以后每次编译都带上它塞进去的东西），也能往给 Node 用的证书清单里加一张证书（之后所有 https 连接都可能被中间人解密）。
+ * Python 那一侧的规则写在 Kotlin 里（PythonHost.kt），引用不了这里，由 tools/test-file-guard.cjs 钉着两边一致。
+ * 加新目录的时候：这里加一行，到 PythonHost.kt 的规则里加一条，再往 test-file-guard.cjs 的用例里加断言。
+ */
+const APP_PROTECTED_ROOTS = Object.freeze([
+  // 引擎自己的代码和预载脚本：改了它们下次启动就没有护栏了
+  'files/engine',
+  // 自带程序的链接（bash、node、rg、git…）：改了链接就能换成别的程序
+  'files/bin',
+  // 服务端写的运行状态：原生护栏的规则文件、引擎状态、安装状态
+  'files/run',
+  // 拦截记录：模型不能把自己的拦截记录抹掉
+  'files/logs',
+  // 在手机上编安卓 App 的工具包：改了 jar 就能冒充工具
+  'files/build-tools',
+  // Go 的标准库源码和工具链接（1.5.9）：模型往里写一个源文件，下次编出来的程序就是它改过的
+  'files/go',
+  // GCC 的头文件、启动文件、运行库（1.6.0）：同一个理由。要执行的编译程序在安装库目录里，本来就写不了
+  'files/gcc',
+  // 签名密钥：apksigner 自己读它签名不受影响
+  'files/signing',
+  // 给 Node 用的证书信任清单（引擎启动时从系统证书库导出的）：加一张证书，之后所有 https 连接都可能被中间人解密
+  'files/certs',
+  // 内置 Python 的运行时和随包带的包（Pillow 这些）：往里写一个 .py / .so，Python 下次 import 的就是它（2026-12-07 补）。
+  // 两个目录只由 PythonHost 解包时写，不经过这里
+  'files/chaquopy',
+  'files/chaquopy-ext',
+  // 对外无线调试的本机钥匙和配对记录（1.6.5）：钥匙等于那台设备的调试权限，模型不能复制走、不能换掉
+  'files/adbw',
+  // 界面进程的偏好和数据库
+  'shared_prefs',
+  'databases',
+  // App 自己的库目录
+  'lib',
+])
+
+/**
+ * 受保护目录里「连读都不许」的那几处（相对 App 目录）：界面偏好（API Key、令牌）、数据库、对外无线调试的私钥、
+ * 签名密钥、证书信任清单。**名单也只有这一份**：原生护栏的规则（guard-rules.cjs 写 guard-rules.json）从这里取。
+ *
+ * 为什么单独列：受保护目录里别的几处（引擎、自带的程序、Python 的运行时和包）**要能读**——Node 和 Python 自己要从
+ * 那儿加载代码和库。只有这几处是「读了就泄露」的，所以读也要拒。
+ * 2026-12-12 之前「受保护」只拦写：用变量拼路径的 `cat` 实测读到了 shared_prefs 里的假密钥；模型的 Read 工具
+ * （agent 进程里直接 fs.readFile）同样能读——原生护栏和 Node 这一层都是这次一起补上的。
+ */
+const SECRET_ROOTS = Object.freeze(['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs'])
+
 // 真正的安装在文件末尾（它要用到下面定义的表）。这里只是要拿判定函数做测试（DRY）：什么都不包装。
 const installLater = guardEnv.ZCODE_P26_FILE_GUARD_DRY !== '1'
-module.exports = installLater ? null : { scope, create: createGuard }
+module.exports = installLater ? null : { scope, create: createGuard, APP_PROTECTED_ROOTS, SECRET_ROOTS }
 
 /** 判定规则（纯函数，不碰全局）：允许的范围、真实路径、命令文本检查。 */
 function createGuard(options) {
@@ -110,18 +161,10 @@ function createGuard(options) {
   const roRoots = ['/system', '/vendor', '/product', '/odm', '/oem', '/apex', '/data/app', '/proc'].map(canonical)
   if (currentScope === 'downloads') rwRoots.push(downloads)
   if (currentScope === 'storage') rwRoots.push(canonical('/storage/emulated/0'))
-  // App 目录里只许读的部分：引擎自己的代码和预载脚本（改了它们下次启动就没有护栏了）、自带的 bash 和 rg、
-  // 服务端写的运行状态、界面进程的偏好和数据库；在手机上编安卓 App 的工具包（改了 jar 就能冒充工具）和签名密钥
-  // （私钥不能让模型复制走；apksigner 自己读它签名不受影响）。
-  // files/chaquopy、files/chaquopy-ext 是内置 Python 的运行时和随包带的包（Pillow 这些）：Python 那一侧的护栏对它们是只读，
-  // 这边也一样（2026-12-07 补）——不然模型可以把一个 .py / .so 写进去，Python 下次 import 的就是它。
-  // 两个目录只由 PythonHost 解包时写，不经过这里。
-  // files/go 是 Go 的标准库源码和工具链接（1.5.9，GoToolchain.kt 解的包）：go 命令每次编译都读它，模型往里写一个源文件，
-  // 下次编出来的程序就是它改过的——所以同样只许读。要执行的六个程序在安装库目录里，本来就写不了。
-  const protectedRoots = [path.join(appDir, 'files', 'engine'), path.join(appDir, 'files', 'bin'), path.join(appDir, 'files', 'run'),
-    path.join(appDir, 'shared_prefs'), path.join(appDir, 'databases'), path.join(appDir, 'lib'), path.join(appDir, 'files', 'logs'),
-    path.join(appDir, 'files', 'build-tools'), path.join(appDir, 'files', 'go'), path.join(appDir, 'files', 'signing'),
-    path.join(appDir, 'files', 'chaquopy'), path.join(appDir, 'files', 'chaquopy-ext')]
+  // App 目录里只许读的部分：名单在上面（APP_PROTECTED_ROOTS），每一处为什么受保护写在那里。
+  const protectedRoots = APP_PROTECTED_ROOTS.map(name => path.join(appDir, name))
+  // 连读都不许的那几处（名单在上面 SECRET_ROOTS）：也要解析成真实路径（安卓上 appDir 可能是 /data/user/0 写法）。
+  const secretRoots = SECRET_ROOTS.map(name => path.join(appDir, name))
 
   /** 这条真实路径是不是一个存在的目录。 */
   function isDirectory(candidate) {
@@ -162,6 +205,11 @@ function createGuard(options) {
   /** App 目录里受保护的那几处（引擎、自带的程序、运行状态、偏好和数据库）。 */
   function isProtected(candidate) {
     return protectedRoots.some(root => under(candidate, root))
+  }
+
+  /** 「连读都不许」的那几处（绝对路径）。 */
+  function isSecret(candidate) {
+    return secretRoots.some(root => under(candidate, root))
   }
 
   /** 路径参数（字符串、Buffer、URL）→ 绝对规范路径；数字是文件描述符，返回 null 表示不用检查。 */
@@ -284,7 +332,8 @@ function createGuard(options) {
     if (candidate === null) return
     const real = realPath(candidate)
     const grade = classify(real, syscall)
-    if (grade === 'none' || (needed === 'rw' && (grade === 'ro' || isProtected(real)))) {
+    // 读：范围外不行，秘密目录（偏好、数据库、私钥、签名、证书）也不行——它们在 rw 范围里，但读了就泄露。
+    if (grade === 'none' || (needed === 'ro' && isSecret(real)) || (needed === 'rw' && (grade === 'ro' || isProtected(real)))) {
       if (toolProcess && grade === 'none' && needed === 'ro' && METADATA_PROBES.has(syscall)) throw missing(candidate, syscall)
       throw denied(candidate, syscall)
     }
@@ -406,7 +455,7 @@ function createGuard(options) {
     return null
   }
 
-  return { scope: currentScope, appDir, downloads, rwRoots, roRoots, protectedRoots, toolProcess, classify, isProtected, realPath, check, denied, note, offendingPath }
+  return { scope: currentScope, appDir, downloads, rwRoots, roRoots, protectedRoots, secretRoots, toolProcess, classify, isProtected, isSecret, realPath, check, denied, note, offendingPath }
 }
 
 // ── 安装：包装 fs 和 child_process ─────────────────────────────────────────
@@ -610,8 +659,10 @@ function install() {
     return "'" + text.replace(/'/g, "'\\''") + "'"
   }
 
-  /** 把一条命令换成「只往标准错误里写原因、退出码 126」的命令（stdio、cwd、env、输出编码都用调用方原来给的）。 */
-  const explainAndExit = text => ['-c', `printf '%s' ${quote(text)} >&2; exit 126`]
+  /** 只往标准错误里写原因、然后以 126 退出的那条命令（交给 shell 的 -c 去）。 */
+  const explainCommand = text => `printf '%s' ${quote(text)} >&2; exit 126`
+  /** 把一条命令换成上面那条（stdio、cwd、env、输出编码都用调用方原来给的）。 */
+  const explainAndExit = text => ['-c', explainCommand(text)]
 
   /**
    * 读一份脚本给命令底线看（不超过 256 KB 的文本文件）。经范围护栏：范围外或受保护的文件护栏会拒，
@@ -628,19 +679,18 @@ function install() {
     }
   }
 
-  /** 这条 shell 命令该不该换成「只写原因、退出码 126」的命令：该就返回那组参数，不该返回 null。 */
-  function refusedArgs(file, args, options) {
-    if (!isShell(file) || !Array.isArray(args)) return null
-    const command = shellCommand(args)
-    if (command === null) return null
-    const base = (options && options.cwd) || cwd()
+  /**
+   * 一段命令文本该不该被拒：该就返回要给模型看的那段说明，不该返回 null。先过命令底线，再查文本里的路径。
+   * 所有起子进程的入口（spawn、exec、execFile 和它们的同步版）最后都走到这里，规矩只有一套。
+   */
+  function refusalFor(command, base) {
     if (floor) {
       try {
         const verdict = floor.checkCommand(command, { cwd: base, env: guardEnv, readFile: readScript })
         if (verdict !== undefined) {
           log(`file-guard: command floor blocked ${verdict.rule}\n`)
           if (noteFloor) noteFloor(`hardline ${verdict.rule}: ${String(verdict.segment).replace(/\s+/g, ' ').slice(0, 300)}`)
-          return explainAndExit(floor.refusalText(verdict))
+          return floor.refusalText(verdict)
         }
       } catch (error) {
         // 底线自己出错不能连带把命令放过去或把进程弄坏：记下来，按没有底线处理，范围护栏照查。
@@ -651,9 +701,35 @@ function install() {
     if (bad) {
       log(`file-guard: refused a shell command touching ${bad}\n`)
       if (rules.note) rules.note('shell', `command touching ${bad}: ${command.replace(/\s+/g, ' ').slice(0, 300)}`)
-      return explainAndExit(refusal(bad))
+      return refusal(bad)
     }
     return null
+  }
+
+  /** 直接起一个程序（spawn / execFile）：只有「起的是 shell、而且带 -c」的时候才有命令文本可查。
+   * 该拒就返回那组「只写原因、退出码 126」的参数，不该返回 null。 */
+  function refusedArgs(file, args, options) {
+    if (!isShell(file) || !Array.isArray(args)) return null
+    const command = shellCommand(args)
+    if (command === null) return null
+    const text = refusalFor(command, (options && options.cwd) || cwd())
+    return text === null ? null : explainAndExit(text)
+  }
+  /** exec / execSync 的第二、三个参数可以是 options、callback，也可以省。 */
+  function execArguments(a, b) {
+    return {
+      options: [a, b].find(arg => arg !== null && typeof arg === 'object') || undefined,
+      callback: [a, b].find(arg => typeof arg === 'function') || undefined,
+    }
+  }
+  /** execFile / execFileSync 的 args 可以省，options、callback 的位置跟着变。 */
+  function execFileArguments(a, b, c) {
+    const rest = Array.isArray(a) ? [b, c] : [a, b]
+    return {
+      args: Array.isArray(a) ? a : [],
+      options: rest.find(arg => arg !== null && typeof arg === 'object') || undefined,
+      callback: rest.find(arg => typeof arg === 'function') || undefined,
+    }
   }
   // ── 原生护栏（1.5.8，用户：「护栏是红线……可以再加一层护栏」）────────────────
   // 上面那道检查只看命令文本，而且只对 `bash -c` 生效：子进程里真正碰文件它管不到（变量拼出来的路径、cd 出去再用相对路径、
@@ -682,12 +758,54 @@ function install() {
     const refused = refusedArgs(file, args, options)
     return realSpawnSync.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options))
   }
+  // exec、execFile（和它们的同步版）、fork 在 Node 内部直接用自己的 spawn，不经过导出的 childProcess.spawn：
+  // 上面两个包装对它们不生效（2026-12-11 用探针在 Node 24 上证实：包装函数一次都没被调用）。
+  // 经这些入口起的子进程，以前既不过命令底线、也拿不到原生护栏的环境。这里补上，规矩和 spawn 一模一样。
+  // 装进手机的引擎代码里用到这几个入口的地方查过（上游生成 shell 快照那一处最要紧），都是范围内的操作。
+  const realExec = childProcess.exec
+  const realExecFile = childProcess.execFile
+  const realExecSync = childProcess.execSync
+  const realExecFileSync = childProcess.execFileSync
+  const realFork = childProcess.fork
+  childProcess.exec = function (command, a, b) {
+    const { options, callback } = execArguments(a, b)
+    const text = refusalFor(command, (options && options.cwd) || cwd())
+    // 被拒时不另起炉灶：把命令文本换成「只写原因、退出码 126」的那一条，shell、cwd、环境照调用方给的。
+    return realExec.call(childProcess, text === null ? command : explainCommand(text), text === null ? withNativeGuard(options) : options, callback)
+  }
+  childProcess.execSync = function (command, options) {
+    const text = refusalFor(command, (options && options.cwd) || cwd())
+    return realExecSync.call(childProcess, text === null ? command : explainCommand(text), text === null ? withNativeGuard(options) : options)
+  }
+  childProcess.execFile = function (file, a, b, c) {
+    const { args, options, callback } = execFileArguments(a, b, c)
+    const refused = refusedArgs(file, args, options)
+    return realExecFile.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options), callback)
+  }
+  childProcess.execFileSync = function (file, a, b, c) {
+    const { args, options } = execFileArguments(a, b, c)
+    const refused = refusedArgs(file, args, options)
+    return realExecFileSync.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options))
+  }
+  // fork 出来的是 Node，它自己会带着 NODE_OPTIONS 里的护栏；这里只补原生护栏的环境，让它里面的原生代码也受管。
+  childProcess.fork = function (modulePath, args, options) {
+    return realFork.call(childProcess, modulePath, args, withNativeGuard(options))
+  }
+  // util.promisify 认的是挂在函数上的自定义标记（它是「这个函数 promise 化之后返回什么」的说明）。换了个函数，
+  // 标记要搬过来，不然 promisify(execFile) 的返回值跟不装护栏时不一样。
+  for (const [real, wrapped] of [[realExec, childProcess.exec], [realExecFile, childProcess.execFile]]) {
+    for (const key of [...Object.getOwnPropertyNames(real), ...Object.getOwnPropertySymbols(real)]) {
+      if (key === 'length' || key === 'name' || key === 'prototype') continue
+      const descriptor = Object.getOwnPropertyDescriptor(real, key)
+      try { Object.defineProperty(wrapped, key, descriptor) } catch { /* 只读的搬不过去：promisify 会退回默认写法，功能不受影响 */ }
+    }
+  }
   syncBuiltinESMExports()
 
   // create（判定函数）在装好之后也交出来：护栏已经被 NODE_OPTIONS 预载进进程的那些地方（模型命令、终端里起的 Node）
   // 没法「再借一次」，只能从已经装好的这份上拿。它只是个算规则的纯函数，交出来不增加任何权限。
   // （2026-12-09 小米真机踩到：不交出来的话 go-wasi.mjs 借不到判定函数，go-run / go-test 一次都跑不起来。）
-  const installed = { ...rules, isShell, shellCommand, host, hardline: floor, create: createGuard }
+  const installed = { ...rules, protectedNames: APP_PROTECTED_ROOTS, isShell, shellCommand, host, hardline: floor, create: createGuard }
   Object.defineProperty(globalThis, Symbol.for('zcode.p26.fileGuard'), { value: { rules: installed }, configurable: true })
   log(`file-guard: installed (scope ${scope}${scoped ? '' : ', no path limits'}, host ${host}, command floor ${floor ? 'on' : 'OFF'})\n`)
   return installed

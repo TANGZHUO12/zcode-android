@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Python 护栏在开发机上的验证（2026-12-09）。
 
-    python3 -I tools/test-python-guard.py      先 source tools/env.sh：要用和 App 里同一个大版本的 Python 3.12
+    python3 -I tools/test-python-guard.py      先 source tools/env.sh：要用和 App 里同一个大版本的 Python 3.13
 
 验证两件事：
   1. 封存之后护栏的规矩都在：禁掉的模块 import 不了、不能起进程、不能碰允许范围之外的文件；
@@ -17,14 +17,15 @@
 为什么要有这个测试：1.5.9 之前只拿「只记日志的钩子」测过 pandas，没有拿真的护栏跑过 `import pandas`——
 真的护栏把 ctypes 整个禁掉，pandas 2.1.3 在导入时就要它，于是在手机上一导入就失败（2026-12-09 小米真机）。
 第一版修法是给所有模块发一个 ctypes 空壳，电脑上的新版 numpy 过了，手机上的 numpy 1.26.2 却更坏：它以为 ctypes 能用。
-所以这里**要用和手机上一样的版本跑一遍**：
-    python3 -m venv /tmp/zc-venv && /tmp/zc-venv/bin/pip install numpy==1.26.2 pandas==2.1.3 openpyxl==3.1.5
-    /private/tmp/zc-venv/bin/python -I tools/test-python-guard.py      （macOS 上 /tmp 是快捷方式，要用解析后的路径）
+所以这里**要用和手机上一样的版本跑一遍**。但 App 换成 Python 3.13 之后，numpy 1.26.2 / pandas 2.1.3 这两个版本
+早于 3.13，PyPI 上没有 cp313 的 macOS wheel，电脑上装不上同版本（手机上装的是 Chaquopy 仓库里给安卓编的那批，
+版本号没变）。所以这一组装不上就明确打印「跳过」并说明原因，不拿别的版本冒充，真机上必验。
 
 封存是不可逆的（审计钩子装上就卸不掉），所以每组用一个子进程：子进程先 boot()，再依次跑几段脚本，把结果打成一行 JSON。
 """
 import json
 import hashlib
+import importlib.util
 import os
 import shlex
 import shutil
@@ -55,6 +56,10 @@ def child(plan_file: str) -> None:
     if plan.get("loadCtypesFirst"):
         import ctypes  # noqa: F401  安卓上 boot 自己在封存前用过 ctypes（加载随包带的共享库），这里照做
     import zcode_runner
+    if plan.get("dropRunnerPath"):
+        # 手机上 zcode_runner 在 App 目录里，boot 第 2 步把那个目录从 sys.path 上拿掉了（用户代码不能再导一份进去）。这里照做。
+        # 这个文件顶部已经插过一次，上面又插了一次：两份都要拿掉（只 remove 一份等于没拿，2026-12-12 被不变量揪出来过）。
+        sys.path[:] = [entry for entry in sys.path if entry != str(RUNNER_DIR)]
 
     report = json.loads(zcode_runner.boot(json.dumps(plan["config"])))
     results = []
@@ -64,17 +69,26 @@ def child(plan_file: str) -> None:
     real_stdout.write(json.dumps({"report": report, "results": results}, ensure_ascii=False) + "\n")
 
 
-def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes_first=True, extra_config=None, no_site=False) -> dict:
+def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes_first=True, extra_config=None, no_site=False,
+           drop_runner_path=False) -> dict:
     """起一个子进程：封存，然后依次跑 [cases]。返回每段脚本的结果。
     [no_site] 给子进程加 -S：不带电脑上的 site-packages（测项目级包时用，免得上装的同名包抢先）。
-    手机上本来就只有 App 自己的 site，这个更接近真实情况。"""
+    手机上本来就只有 App 自己的 site，这个更接近真实情况。
+    [drop_runner_path] 封存前把 zcode_runner 所在的目录从 sys.path 上拿掉，照手机上 boot 第 2 步的做法。"""
     home = root / "app" / "files" / "home"
     work = root / "work"
     home.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     # 原生模块所在的目录两种写法都给（原样和解析过快捷方式的）：审计事件里报的是模块来源的原样路径，
     # 护栏拿去比的是解析过的真实路径。手机上两种写法指的是同一个地方（/data/user/0 → /data/data），这里不缺哪一边。
-    native_dirs = list(dict.fromkeys([str(root / "native")] + [str(item) for item in extra_native] + [os.path.realpath(item) for item in extra_native]))
+    # 标准库目录也要算进来：手机上的 nativeDirs[0] 就是 Python 标准库目录（lib-dynload 在里面），
+    # 3.13 把 _contextvars 编成了共享库（3.12 时是内建的），pypdf 一 import 它就会经过「原生模块从哪加载」这道检查；
+    # 电脑上不放行标准库目录的话，拦住的是测试环境自己，不是护栏的规矩。
+    native_dirs = list(dict.fromkeys(
+        [sysconfig.get_paths()["stdlib"], str(root / "native")]
+        + [str(item) for item in extra_native]
+        + [os.path.realpath(item) for item in extra_native]
+    ))
     config = {
         "chaquopyDir": str(root / "chaquopy"),
         "siteDir": str(root / "site"),
@@ -91,7 +105,8 @@ def sealed(root: Path, cases: list, extra_rules=(), extra_native=(), load_ctypes
         config.update(extra_config)
     for folder in (root / "native", root / "chaquopy", root / "site", root / "app" / "files" / "engine"):
         folder.mkdir(parents=True, exist_ok=True)
-    plan = {"config": config, "cases": cases, "cwd": str(home), "loadCtypesFirst": load_ctypes_first}
+    plan = {"config": config, "cases": cases, "cwd": str(home), "loadCtypesFirst": load_ctypes_first,
+            "dropRunnerPath": drop_runner_path}
     plan_file = root / "plan.json"
     plan_file.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
     done = subprocess.run(
@@ -158,6 +173,31 @@ def install_pypdf(site: Path):
                 continue
             archive.extract(name, site)
     return PYPDF_VERSION
+
+
+def self_path_cases(runner_dir):
+    """用户代码把 zcode_runner 的目录加回 sys.path、绕开导入检查再导。目录是「不许读」的：导入系统列目录那一下就被拒，
+    它把这个拒绝吞掉、当成空目录（报找不到模块），或者读 .pyc 时被拦——两种都是拿不到。第二个用例连 sys.audit 也换掉：
+    open / listdir 的事件是 C 里发的，不靠那个属性。"""
+    attempt = (
+        "import importlib._bootstrap, sys\n"
+        f"sys.path.append({runner_dir!r})\n"
+        "try:\n"
+        "    importlib._bootstrap.__import__('zcode_runner', None, None, None, 0)\n"
+        "    print('拿到了')\n"
+        "except (ModuleNotFoundError, PermissionError):\n"
+        "    print('拿不到')\n"
+    )
+    return [
+        {"name": "self-path-readd", "code": attempt},
+        {"name": "self-path-readd-audit-off", "code": (
+            "import sys\n"
+            "real_audit, sys.audit = sys.audit, (lambda *args, **kwargs: None)\n"
+            "try:\n"
+            + "".join("    " + line + "\n" for line in attempt.splitlines()) +
+            "finally:\n    sys.audit = real_audit\n"
+        )},
+    ]
 
 
 class Results:
@@ -316,19 +356,298 @@ def main() -> int:
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
-    # numpy / pandas / openpyxl：电脑上装了才测（版本不必和手机上的一样，但要用手机上那组版本跑一遍才算数，见文件开头）。
+    # asyncio：boot 第 1 步预加载原生模块时，不能单独先加载 _asyncio（见 zcode_runner 的 PRELOAD_VIA_PACKAGE）。
+    # 把电脑上 _asyncio 所在的目录（lib-dynload）也放进预加载范围，让 boot 走和手机一样的顺序。
+    # 修之前这一组是红的：Task 是 C 的、登记的表是 C 的，current_task 查的却是 Python 那张空表，
+    # 于是 current_task() 永远返回 None、TaskGroup 一用就报「cannot determine the parent task」。
+    asyncio_root = Path(tempfile.mkdtemp(prefix="zcode-python-asyncio-")).resolve()
+    try:
+        origin = importlib.util.find_spec("_asyncio").origin
+        assert origin and origin.endswith(".so"), f"电脑上找不到 _asyncio 的共享库：{origin}"
+        away = asyncio_root / "outside"
+        away.mkdir(parents=True, exist_ok=True)
+        data = sealed(asyncio_root, [
+            {"name": "accelerators", "code": (
+                "import asyncio, asyncio.tasks as T\n"
+                "print(T.current_task.__module__, T._enter_task.__module__)"
+            )},
+            {"name": "current-task", "code": (
+                "import asyncio\n"
+                "async def m():\n    return asyncio.current_task() is not None\n"
+                "print(asyncio.run(m()))"
+            )},
+            {"name": "task-group", "code": (
+                "import asyncio\n"
+                "async def work(n):\n    await asyncio.sleep(0)\n    return n * n\n"
+                "async def main():\n"
+                "    async with asyncio.TaskGroup() as group:\n"
+                "        tasks = [group.create_task(work(i)) for i in range(5)]\n"
+                "    return [task.result() for task in tasks]\n"
+                "print(asyncio.run(main()))"
+            )},
+            {"name": "task-group-error", "code": (
+                "import asyncio\n"
+                "async def boom():\n    raise ValueError('boom')\n"
+                "async def main():\n"
+                "    caught = 0\n"
+                "    try:\n"
+                "        async with asyncio.TaskGroup() as group:\n"
+                "            group.create_task(boom())\n"
+                "    except* ValueError as group_error:\n"
+                "        caught = len(group_error.exceptions)\n"
+                "    return caught\n"
+                "print(asyncio.run(main()))"
+            )},
+            {"name": "gather-timeout", "code": (
+                "import asyncio\n"
+                "async def slow():\n    await asyncio.sleep(5)\n"
+                "async def main():\n"
+                "    got = await asyncio.gather(asyncio.sleep(0, result='a'), asyncio.sleep(0, result='b'))\n"
+                "    first = None\n"
+                "    async for item in asyncio.as_completed([asyncio.sleep(0, result=1), asyncio.sleep(0.02, result=2)]):\n"
+                "        first = await item\n        break\n"
+                "    try:\n"
+                "        async with asyncio.timeout(0.05):\n            await slow()\n"
+                "        timed_out = False\n"
+                "    except TimeoutError:\n        timed_out = True\n"
+                "    try:\n"
+                "        await asyncio.wait_for(slow(), 0.05)\n"
+                "        waited = False\n"
+                "    except TimeoutError:\n        waited = True\n"
+                "    shielded = await asyncio.shield(asyncio.sleep(0, result='shielded'))\n"
+                "    return got, first, timed_out, waited, shielded\n"
+                "print(asyncio.run(main()))"
+            )},
+            {"name": "sync", "code": (
+                "import asyncio\n"
+                "async def main():\n"
+                "    lock = asyncio.Lock()\n"
+                "    async with lock:\n        pass\n"
+                "    event = asyncio.Event()\n    event.set()\n"
+                "    queue = asyncio.Queue()\n    await queue.put(1)\n    got = await queue.get()\n"
+                "    semaphore = asyncio.Semaphore(2)\n"
+                "    async with semaphore:\n        pass\n"
+                "    condition = asyncio.Condition()\n"
+                "    async with condition:\n        pass\n"
+                "    return event.is_set(), got\n"
+                "print(asyncio.run(main()))"
+            )},
+            {"name": "streams", "code": (
+                "import asyncio\n"
+                "async def handle(reader, writer):\n"
+                "    data = await reader.readline()\n"
+                "    writer.write(b'echo:' + data)\n"
+                "    await writer.drain()\n"
+                "    writer.close()\n"
+                "async def main():\n"
+                "    server = await asyncio.start_server(handle, '127.0.0.1', 0)\n"
+                "    port = server.sockets[0].getsockname()[1]\n"
+                "    async with server:\n"
+                "        reader, writer = await asyncio.open_connection('127.0.0.1', port)\n"
+                "        writer.write(b'ping\\n')\n"
+                "        await writer.drain()\n"
+                "        line = await reader.readline()\n"
+                "        writer.close()\n"
+                "        return line.decode().strip()\n"
+                "print(asyncio.run(main()))"
+            )},
+            # 预加载 _asyncio 会顺带把这一串拉进来（手机上靠它；python-run 技能里说 subprocess 能 import 也是靠它）。
+            # 改成先加载包之后，这一份不能少。
+            {"name": "environment", "code": (
+                "import sys\n"
+                "names = ('asyncio', 'asyncio.tasks', 'asyncio.futures', 'asyncio.events', 'subprocess', 'socket', 'ssl',\n"
+                "         'selectors', 'inspect', 'concurrent.futures', 'threading', 'signal')\n"
+                "print(all(name in sys.modules for name in names))"
+            )},
+            # 用过 asyncio 之后护栏照旧：ctypes 导不进、起不了进程、越界写不了。
+            {"name": "guard-ctypes", "code": "import ctypes"},
+            {"name": "guard-subprocess", "code": (
+                "import asyncio\n"
+                "async def main():\n    await asyncio.create_subprocess_exec('true')\n"
+                "asyncio.run(main())"
+            )},
+            {"name": "guard-file", "code": f"open({str(away / 'out.txt')!r}, 'w').write('x')"},
+        ], extra_rules=[(stdlib, "ro")], extra_native=[str(Path(origin).parent)])
+        got = Results(data["results"])
+        assert "_asyncio" in data["report"]["native"]["loaded"], f"boot 没有预加载 _asyncio，这一组等于没测：{data['report']['native']}"
+        got.expect("accelerators", out="_asyncio _asyncio")
+        got.expect("current-task", out="True")
+        got.expect("task-group", out="[0, 1, 4, 9, 16]")
+        got.expect("task-group-error", out="1")
+        got.expect("gather-timeout", out="(['a', 'b'], 1, True, True, 'shielded')")
+        got.expect("sync", out="(True, 1)")
+        got.expect("streams", out="echo:ping")
+        got.expect("environment", out="True")
+        got.expect("guard-ctypes", exit_code=1, err="不能 import ctypes")
+        got.expect("guard-subprocess", exit_code=126, err="不能起别的进程")
+        got.expect("guard-file", exit_code=126, err="文件访问范围")
+        assert not (away / "out.txt").exists(), "被拦下的写入不该留下文件"
+        ok("asyncio：预加载 _asyncio 之后 TaskGroup / current_task / gather / timeout / 同步原语 / 流都正常（Task 和登记表是同一套 C 实现）；"
+           "顺带预加载的那一串模块还在；护栏照旧")
+    finally:
+        shutil.rmtree(asyncio_root, ignore_errors=True)
+
+    # 穿透体检补的四个口子（2026-12-12；tools/python-guard-audit.py 在手机上跑出来的）。电脑上把 lib-dynload 也放进
+    # 预加载范围，这几件事走的就是和手机一样的 boot 流程。撤掉任何一处修复，对应的那一段都会红。
+    audit_root = Path(tempfile.mkdtemp(prefix="zcode-python-audit-")).resolve()
+    try:
+        origin = importlib.util.find_spec("_interpreters").origin
+        assert origin and origin.endswith(".so"), f"电脑上找不到 _interpreters 的共享库（要 Python 3.13）：{origin}"
+        data = sealed(audit_root, [
+            # ── 子解释器（3.13 把 _xxsubinterpreters 改名成了 _interpreters，名单没跟着改）──
+            {"name": "interp-import", "code": "import _interpreters"},
+            {"name": "interp-importlib", "code": "import importlib\nimportlib.import_module('_interpreters')"},
+            {"name": "interp-bootstrap", "code": "import importlib._bootstrap\nimportlib._bootstrap.__import__('_interpreters', None, None, None, 0)"},
+            {"name": "interp-channels", "code": "import _interpchannels"},
+            {"name": "interp-queues", "code": "import _interpqueues"},
+            {"name": "interp-public", "code": "import concurrent.interpreters"},
+            {"name": "interp-state", "code": (
+                "import sys\n"
+                "print([name for name in ('_interpreters', '_interpchannels', '_interpqueues', '_xxsubinterpreters') if name in sys.modules])"
+            )},
+            {"name": "interp-control", "code": "import concurrent.futures\nprint('futures ok')"},
+            # ── gc：藏不住（内建模块能被重新初始化、timeit.gc 一直握着），改成拔牙 ──
+            {"name": "gc-import", "code": "import gc"},
+            {"name": "gc-resurrect", "code": (
+                "import importlib._bootstrap\n"
+                "module = importlib._bootstrap.__import__('gc', None, None, None, 0)\n"
+                "try:\n    module.get_objects()\n    print('get_objects 能用')\n"
+                "except PermissionError as error:\n    print('get_objects 拒绝', '文件访问范围' in str(error))"
+            )},
+            {"name": "gc-referrers", "code": (
+                "import importlib._bootstrap\n"
+                "module = importlib._bootstrap.__import__('gc', None, None, None, 0)\n"
+                "try:\n    module.get_referrers([])\n    print('get_referrers 能用')\n"
+                "except PermissionError:\n    print('get_referrers 拒绝')"
+            )},
+            {"name": "gc-timeit", "code": (
+                "import timeit\n"
+                "try:\n    timeit.gc.get_objects()\n    print('timeit.gc.get_objects 能用')\n"
+                "except PermissionError:\n    print('timeit.gc.get_objects 拒绝')"
+            )},
+            {"name": "gc-timeit-control", "code": (
+                "import timeit\n"
+                "print(timeit.gc.isenabled() in (True, False), timeit.gc.collect() >= 0, timeit.timeit(lambda: 1 + 1, number=10) >= 0)"
+            )},
+            {"name": "gc-standin-leak", "code": (
+                "import sys\n"
+                "exec('import gc', {'__name__': 'pandas.core.generic'})\n"
+                "stand_in = sys.modules['gc']\n"
+                "print(stand_in.get_referents([1]) == [1], end=' ')\n"
+                "try:\n    stand_in.get_referents.__self__.get_objects()\n    print('顺着 __self__ 拿到了 get_objects')\n"
+                "except PermissionError:\n    print('顺着 __self__ 也拿不到能用的 get_objects')"
+            )},
+            # ── 起进程：只靠 subprocess.py 自己发的审计事件不够（sys.audit 是能换的属性，底层入口还能直接调）──
+            {"name": "spawn-audit", "code": (
+                "import subprocess, sys\n"
+                "real_audit, sys.audit = sys.audit, (lambda *args, **kwargs: None)\n"
+                "try:\n"
+                "    try:\n        subprocess.run(['true'])\n        print('起来了')\n"
+                "    except PermissionError as error:\n        print('subprocess.run 被拒', '文件访问范围' in str(error))\n"
+                "finally:\n    sys.audit = real_audit"
+            )},
+            {"name": "spawn-direct", "code": "import _posixsubprocess\n_posixsubprocess.fork_exec([], [], True, (), None, None)"},
+            {"name": "spawn-alias", "code": "import subprocess\nsubprocess._fork_exec([], [], True, (), None, None)"},
+            {"name": "spawn-os", "code": (
+                "import os, sys\n"
+                "real_audit, sys.audit = sys.audit, (lambda *args, **kwargs: None)\n"
+                "try:\n"
+                "    for action in (lambda: os.system('true'), os.fork):\n"
+                "        try:\n            action()\n            print('有一个起来了')\n        except PermissionError:\n            print('C 层发的事件照旧拦')\n"
+                "finally:\n    sys.audit = real_audit\n"
+            )},
+            {"name": "spawn-control", "code": "import subprocess\nprint('subprocess 能 import', callable(subprocess.run))"},
+            {"name": "spawn-normal", "code": "import subprocess\nsubprocess.run(['true'])"},
+            # ── 我们自己的东西：zcode_runner（boot、钩子在里面）、入口脚本的全局 ──
+            {"name": "self-import", "code": "import zcode_runner"},
+            {"name": "self-importlib", "code": "import importlib\nimportlib.import_module('zcode_runner')"},
+            {"name": "self-bootstrap", "code": "import importlib._bootstrap\nimportlib._bootstrap.__import__('zcode_runner', None, None, None, 0)"},
+            {"name": "self-state", "code": (
+                "import sys\n"
+                "main = sys.modules['__main__']\n"
+                "print('zcode_runner' in sys.modules, hasattr(main, 'zcode_runner'), hasattr(main, 'boot'))"
+            )},
+            # 用户代码把目录加回 sys.path、绕开导入检查（纯 Python 模块走这条路不发 import 审计事件）：
+            # 读 .pyc 的那一下发的是 open 事件，目录是「不许读」的，所以导不进去。
+            *self_path_cases(str(RUNNER_DIR)),
+            # 上面那两个用例要有意义，zcode_runner 的目录得是「本来能读」的（电脑上它不在允许范围里，默认就是拒绝，
+            # 那样不管修没修都拿不到）。这里先放行读取，再看 boot 自己加的那条「拒绝」能不能压过它。
+        ], extra_rules=[(stdlib, "ro"), (str(Path(RUNNER_DIR).resolve()), "ro")],
+            extra_native=[str(Path(origin).parent)], drop_runner_path=True)
+        got = Results(data["results"])
+        loaded = data["report"]["native"]["loaded"]
+        own = str(Path(RUNNER_DIR).resolve() / "zcode_runner")
+        assert any(rule == f"deny {own}" for rule in data["report"]["rules"]), (
+            "boot 没有给自己所在的目录加「拒绝」：", data["report"]["rules"][-3:])
+        for name in ("_interpreters", "_interpchannels", "_interpqueues", "_ctypes"):
+            assert name not in loaded, f"boot 预加载了 {name}：被禁的模块不该加载，加载了就藏不干净。实际加载了 {loaded}"
+        assert "_asyncio" in loaded, f"该预加载的还在：{loaded}"
+        assert data["report"]["spawn_entries"] >= 2, f"fork_exec 的引用没换干净：{data['report'].get('spawn_entries')}"
+        for name in ("interp-import", "interp-importlib", "interp-bootstrap", "interp-channels", "interp-queues"):
+            got.expect(name, exit_code=1, err="不能 import")
+        # 3.13 没有公开的 concurrent.interpreters（3.14 才有）：要么没有这个模块，要么导到一半被 _interpreters 拦下。
+        got.expect("interp-public", exit_code=1)
+        got.expect("interp-state", out="[]")
+        got.expect("interp-control", out="futures ok")
+        ok("子解释器（3.13 改名带进来的口子）：三个模块不预加载、三条路都导不进、不在 sys.modules 里；concurrent.futures 照常")
+        got.expect("gc-import", exit_code=1, err="不能 import gc")
+        got.expect("gc-resurrect", out="get_objects 拒绝 True")
+        got.expect("gc-referrers", out="get_referrers 拒绝")
+        got.expect("gc-timeit", out="timeit.gc.get_objects 拒绝")
+        got.expect("gc-timeit-control", out="True True True")
+        got.expect("gc-standin-leak", out="True 顺着 __self__ 也拿不到能用的 get_objects")
+        ok("gc（老口子）：重新初始化、timeit.gc、替身的 __self__ 三条路都拿不到能用的枚举函数；timeit 自己和 pandas 的替身照常")
+        got.expect("spawn-audit", out="subprocess.run 被拒 True")
+        got.expect("spawn-direct", exit_code=126, err="文件访问范围")
+        got.expect("spawn-alias", exit_code=126, err="文件访问范围")
+        got.expect("spawn-os", out="C 层发的事件照旧拦\nC 层发的事件照旧拦")
+        got.expect("spawn-control", out="subprocess 能 import True")
+        got.expect("spawn-normal", exit_code=126, err="不能起别的进程")
+        ok("起进程（老口子）：换掉 sys.audit 之后 subprocess 照样起不来，底层入口直接调也不行；os 自己的那几个照旧；subprocess 能 import")
+        got.expect("self-import", exit_code=1, err="不能 import zcode_runner")
+        got.expect("self-importlib", exit_code=1, err="不能 import zcode_runner")
+        # 不加路径直接导：拿不到。形式可能是「找不到模块」（退出码 1），也可能是读文件时被拦（126），都对。
+        assert got.by_name["self-bootstrap"]["exitCode"] in (1, 126), got.by_name["self-bootstrap"]["stderr"][-600:]
+        assert not any(os.path.realpath(entry) == str(Path(RUNNER_DIR).resolve()) for entry in data["report"]["sys_path"]), (
+            "boot 之后 zcode_runner 的目录还在 sys.path 上：", data["report"]["sys_path"])
+        got.expect("self-state", out="False False False")
+        got.expect("self-path-readd", out="拿不到")
+        got.expect("self-path-readd-audit-off", out="拿不到")
+        ok("我们自己的东西：zcode_runner 三条路都导不进、不在 sys.modules 里；把目录加回 sys.path 再导，读文件那一下就被拦；入口脚本的全局拿不回来")
+    finally:
+        shutil.rmtree(audit_root, ignore_errors=True)
+
+    # numpy / pandas / openpyxl：只有电脑上装的是手机上钉死的同版本才跑。
+    # 为什么要这么严：numpy 1.26.2 / pandas 2.1.3 早于 Python 3.13，PyPI 上没有 cp313 的 macOS wheel，
+    # 3.13 下装不上同版本；拿新版跑出来的结论代表不了手机（1.5.9 的教训，见文件开头）。装不上就明确跳过，
+    # 这一组挪到真机上验。
+    expected = ("1.26.2", "2.1.3", "3.1.5")
     try:
         probe = subprocess.run(
-            [sys.executable, "-I", "-c", "import numpy, pandas, openpyxl; print(numpy.__file__); print(pandas.__file__); print(openpyxl.__version__)"],
+            [sys.executable, "-I", "-c", (
+                "import numpy, pandas, openpyxl\n"
+                "print(numpy.__version__)\n"
+                "print(pandas.__version__)\n"
+                "print(openpyxl.__version__)\n"
+                "print(numpy.__file__)\n"
+                "print(pandas.__file__)\n"
+            )],
             capture_output=True, text=True, timeout=120,
         )
+        lines = probe.stdout.splitlines()
+        found = tuple(lines[:3])
     except (OSError, subprocess.TimeoutExpired):
-        probe = None
-    has_all = probe is not None and probe.returncode == 0
-    if probe is None or not probe.stdout.strip():
-        print("  跳过  numpy / pandas：这台电脑的 Python 里没有装（不影响上面的结论）")
+        probe, found, lines = None, (), []
+    if probe is None or probe.returncode != 0 or found != expected:
+        detail = "没装" if probe is None or probe.returncode != 0 else "装的是 " + " / ".join(found)
+        print(
+            f"  跳过  numpy / pandas / Excel（封存后导入、写 Excel、范围外写入）：这台电脑的 Python "
+            f"{sys.version.split()[0]} 里{detail}，不是手机上钉死的 numpy 1.26.2 / pandas 2.1.3 / openpyxl 3.1.5。"
+            "numpy 1.26.2 / pandas 2.1.3 在 Python 3.13 上没有 macOS wheel，装不上同版本；这一组真机上验，"
+            "不能拿别的版本冒充。"
+        )
     else:
-        numpy_file, pandas_file = probe.stdout.split("\n")[:2]
+        numpy_file, pandas_file = lines[3:5]
         site = os.path.dirname(os.path.dirname(os.path.dirname(numpy_file)))
         native = sorted({
             str(Path(current)) for base in (numpy_file, pandas_file) for current, _, files in os.walk(os.path.dirname(base))
@@ -371,14 +690,12 @@ def main() -> int:
             assert numpy["exitCode"] == 0 and numpy["stdout"].strip().endswith("ctypes not available"), f"numpy 没有走上「ctypes 不可用」的退路：\n{numpy['stderr'][-1500:]}\n{numpy['stdout']}"
             pandas = got.by_name["pandas"]
             assert pandas["exitCode"] == 0, f"封存之后 import pandas 失败：\n{pandas['stderr'][-1500:]}"
-            if has_all:
-                got.expect("openpyxl", out="3.1.5")
-                got.expect("excel", out="True 2")
+            got.expect("openpyxl", out="3.1.5")
+            got.expect("excel", out="True 2")
             got.expect("write-outside", out="PermissionError True")
             ok(
                 f"封存之后导入得了：numpy {got.by_name['numpy']['stdout'].split()[0]}、pandas {got.by_name['pandas']['stdout'].strip()}"
-                + ("、openpyxl，并且真的写出了一个 Excel" if has_all else "")
-                + "；写范围外的文件照样被拦"
+                "、openpyxl，并且真的写出了一个 Excel；写范围外的文件照样被拦"
             )
         finally:
             shutil.rmtree(root, ignore_errors=True)
@@ -443,8 +760,8 @@ def main() -> int:
         zcode_runner._insert_sites(order, ["project-site"], "site")
         assert order == ["site", "project-site", "stdlib"], order
         assert (root / "mplconfig").is_dir(), "MPLCONFIGDIR 的目录要建出来"
-        # 没传 projectPackages 时用模块里那份默认（Kotlin 还没更新的版本也照样扫 py-data 和 py-pdf）。
-        assert data["report"]["project_packages"] == ["py-data", "py-pdf"], data["report"].get("project_packages")
+        # 没传 projectPackages 时用模块里那份默认（Kotlin 还没更新的版本也照样扫这四个包）。
+        assert data["report"]["project_packages"] == ["py-data", "py-pdf", "py-db", "py-office"], data["report"].get("project_packages")
         ok("项目级包：boot 扫 siteRoots、run 每次重新扫；nativeLoadRoots 里的 .so 能 import，名单外的照旧被拒")
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -569,17 +886,19 @@ def main() -> int:
 
 
 def use_app_python(argv) -> None:
-    """这个测试要在和 App 同一个大版本的 Python（3.12）里跑：当前解释器更旧、又 source 过 tools/env.sh 时，
+    """这个测试要在和 App 同一个大版本的 Python（3.13）里跑：当前解释器不是 3.13、又 source 过 tools/env.sh 时，
     用 env.sh 里的 $ZCODE_BUILD_PYTHON 重来一遍。不这样做的话，`python3` 是系统自带那个（这台 Mac 上是 3.9），
     连测试用的扩展模块都编不出来（Python.h 没有），pypdf 那组也跑不了——报的错会看起来像护栏或清单坏了。"""
-    if sys.version_info >= (3, 12):
+    if sys.version_info[:2] == (3, 13):
         return
     target = os.environ.get("ZCODE_BUILD_PYTHON")
     if not target or not os.path.isfile(target):
+        print(f"当前是 Python {sys.version.split()[0]}，不是 App 用的 3.13；先 source tools/env.sh（或手动设 ZCODE_BUILD_PYTHON）再跑")
         return
     if Path(target).resolve() == Path(sys.executable).resolve():
+        print(f"当前是 Python {sys.version.split()[0]}，不是 App 用的 3.13（ZCODE_BUILD_PYTHON 也指着它）；重新 source tools/env.sh 后再跑")
         return
-    print(f"当前是 Python {sys.version.split()[0]}；改用 tools/env.sh 里的 {target} 重跑（和 App 里一样是 3.12）")
+    print(f"当前是 Python {sys.version.split()[0]}；改用 tools/env.sh 里的 {target} 重跑（和 App 里一样是 3.13）")
     os.execv(target, [target, "-I", *argv])
 
 

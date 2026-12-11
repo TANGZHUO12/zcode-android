@@ -2,40 +2,40 @@
   "py-data": {
     "label": "Python 数据分析（matplotlib）",
     "version": "2026.12.10",
-    "note": "matplotlib 3.8.2 那一组。7 个 wheel 的 sha256 / 字节数是 2026-12-09 下载后算出来的；App 里已经有的 numpy / pandas / Pillow / dateutil / packaging / freetype 不重复装。",
+    "note": "matplotlib 3.8.4 那一组（给 Python 3.13 编的：3.12 那批原生库的加载段是 4KB 对齐，16KB 内存页的手机加载不了）。7 个 wheel 的 sha256 / 字节数是 2026-12-11 下载后算出来的；App 里已经有的 numpy / pandas / Pillow / dateutil / packaging / freetype 不重复装。",
     "wheels": [
       {
         "name": "matplotlib",
-        "file": "matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl",
-        "sha256": "d08fc52cd612b93bf44af5d5b52be4e4e1dd92ed6cfa1a4d80eeb36b04550cd9",
-        "bytes": 7187487,
+        "file": "matplotlib-3.8.4-0-cp313-cp313-android_24_arm64_v8a.whl",
+        "sha256": "fd5818625e4bb374d06dc46c74f4a51f00fa137f657fb3e9c39ad3776787bcb4",
+        "bytes": 7465513,
         "sources": [
           {
-            "url": "https://chaquo.com/pypi-13.1/matplotlib/matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl",
+            "url": "https://chaquo.com/pypi-13.1/matplotlib/matplotlib-3.8.4-0-cp313-cp313-android_24_arm64_v8a.whl",
             "note": "Chaquopy 官方仓库（唯一来源；单连接只有 10–14 KB/s，慢了会自动分段并发）"
           }
         ]
       },
       {
         "name": "contourpy",
-        "file": "contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl",
-        "sha256": "312327c963b91664151e7112f1363f88eb0aca360e4a7726c55e0c0d765f06cc",
-        "bytes": 219366,
+        "file": "contourpy-1.0.7-0-cp313-cp313-android_24_arm64_v8a.whl",
+        "sha256": "71a55c6d586e853b8e330908554d4cd2333aa9897dd726c3ddc8536f02c42b53",
+        "bytes": 390305,
         "sources": [
           {
-            "url": "https://chaquo.com/pypi-13.1/contourpy/contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl",
+            "url": "https://chaquo.com/pypi-13.1/contourpy/contourpy-1.0.7-0-cp313-cp313-android_24_arm64_v8a.whl",
             "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
           }
         ]
       },
       {
         "name": "kiwisolver",
-        "file": "kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl",
-        "sha256": "e43cbc346404ca19718c8968b25e8bb0c70bb764aaf6ae04dc88507005a45d8b",
-        "bytes": 70355,
+        "file": "kiwisolver-1.4.7-0-cp313-cp313-android_24_arm64_v8a.whl",
+        "sha256": "cfe1f8f1b9dc50ebc518bce249571d0b6cd374bad2dd788230f269984aaf4750",
+        "bytes": 133255,
         "sources": [
           {
-            "url": "https://chaquo.com/pypi-13.1/kiwisolver/kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl",
+            "url": "https://chaquo.com/pypi-13.1/kiwisolver/kiwisolver-1.4.7-0-cp313-cp313-android_24_arm64_v8a.whl",
             "note": "Chaquopy 官方仓库（唯一来源，来源慢时会自动分段并发）"
           }
         ]
@@ -105,7 +105,7 @@
   "py-pdf": {
     "label": "Python 处理 PDF（pypdf）",
     "version": "7.3.1",
-    "note": "2026-12-10 核对：从下面两个来源各下载一次，都是 437,077 字节、sha256 2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3，和 https://pypi.org/pypi/pypdf/7.3.1/json 的元数据（size 437077、sha256 2068a8…91c3）一致；两个文件逐字节相同。纯 Python（wheel 里没有 .so/.pyd），Python 3.10 起可用，3.12 不需要 typing_extensions；RC4 加密/解密用 pypdf 自带的纯 Python 实现，AES 要另装 cryptography（不装，用不着）。",
+    "note": "2026-12-10 核对：从下面两个来源各下载一次，都是 437,077 字节、sha256 2068a8b29c28e498eb1c1fe531c53ef8f9be323252cb42fb9b3d1d3190ea91c3，和 https://pypi.org/pypi/pypdf/7.3.1/json 的元数据（size 437077、sha256 2068a8…91c3）一致；两个文件逐字节相同。纯 Python（wheel 里没有 .so/.pyd），Python 3.10 起可用，3.13 不需要 typing_extensions；RC4 加密/解密用 pypdf 自带的纯 Python 实现，AES 要另装 cryptography（不装，用不着）。",
     "wheels": [
       {
         "name": "pypdf",
@@ -128,7 +128,7 @@
   "py-db": {
     "label": "Python 连数据库（MySQL / PostgreSQL / Redis 的纯 Python 驱动）",
     "version": "2026.12.11",
-    "note": "2026-12-11 核对：5 个 wheel 都从阿里云镜像下载过，大小和 sha256 与 https://pypi.org/pypi/<包>/<版本>/json 的元数据一致；都是纯 Python（wheel 里没有 .so/.pyd）。pg8000（PostgreSQL）依赖 scramp，scramp 依赖 asn1crypto；dateutil 随包已经有了。redis 依赖的 async-timeout 只在 Python < 3.11.3 才要，这里是 3.12。pymysql 的 cryptography 只是 MySQL 的 RSA 密码认证才用的可选部分，不装。MongoDB 的驱动（pymongo）新版只发带原生代码的包，没有纯 Python 版，所以不在这一组里。",
+    "note": "2026-12-11 核对：5 个 wheel 都从阿里云镜像下载过，大小和 sha256 与 https://pypi.org/pypi/<包>/<版本>/json 的元数据一致；都是纯 Python（wheel 里没有 .so/.pyd）。pg8000（PostgreSQL）依赖 scramp，scramp 依赖 asn1crypto；dateutil 随包已经有了。redis 依赖的 async-timeout 只在 Python < 3.11.3 才要，这里是 3.13。pymysql 的 cryptography 只是 MySQL 的 RSA 密码认证才用的可选部分，不装。MongoDB 的驱动（pymongo）新版只发带原生代码的包，没有纯 Python 版，所以不在这一组里。",
     "wheels": [
       {
         "name": "pymysql",
@@ -214,44 +214,36 @@
   },
   "py-office": {
     "label": "Python 读写 Office 文档（lxml / python-docx / python-pptx）",
-    "version": "2026.12.11",
-    "note": "改已有的 Word / PPT 用的。lxml 和它的两个原生依赖来自 Chaquopy 仓库（唯一来源），另外四个是 PyPI 上的纯 Python 包。lxml 的可用和原生护栏绑在一起：护栏没开（或只记录）时 import lxml 会被拒（zcode_runner 里检查）。三个原生库的加载段是 4KB 对齐：16KB 内存页的手机上用不了，技能里如实写。",
+    "version": "2026.12.11b",
+    "note": "改已有的 Word / PPT 用的。lxml 来自 Chaquopy 仓库；它的两个原生依赖（libxml2、libxslt）是涂鸦zcode 从同一个版本的源码重编的 16KB 对齐版，随安装包带。另外四个是 PyPI 上的纯 Python 包。lxml 的可用和原生护栏绑在一起：护栏没开（或只记录）时import lxml 会被拒（zcode_runner 里检查）。",
     "wheels": [
       {
         "name": "lxml",
-        "file": "lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl",
-        "sha256": "a04dc532ea6bcee18051034797f91e72fcf36a18bd01a95728dcba371bcc73a1",
-        "bytes": 1439441,
+        "file": "lxml-5.3.0-0-cp313-cp313-android_24_arm64_v8a.whl",
+        "sha256": "d509c438f9907e40afdf7a634abacd3b1750f58683b32dac2217ff9b48578e48",
+        "bytes": 1433581,
         "sources": [
           {
-            "url": "https://chaquo.com/pypi-13.1/lxml/lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl",
+            "url": "https://chaquo.com/pypi-13.1/lxml/lxml-5.3.0-0-cp313-cp313-android_24_arm64_v8a.whl",
             "note": "Chaquopy 官方仓库（唯一来源）"
           }
         ]
       },
       {
         "name": "chaquopy-libxml2",
-        "file": "chaquopy_libxml2-2.9.8-2-py3-none-android_21_arm64_v8a.whl",
-        "sha256": "f8a7adf4f565e4cec6add811a9886be2191e8214913987dce24a3bb522dcb4e3",
-        "bytes": 773411,
-        "sources": [
-          {
-            "url": "https://chaquo.com/pypi-13.1/chaquopy-libxml2/chaquopy_libxml2-2.9.8-2-py3-none-android_21_arm64_v8a.whl",
-            "note": "Chaquopy 官方仓库（唯一来源）"
-          }
-        ]
+        "file": "chaquopy_libxml2-2.9.8-3-py3-none-android_24_arm64_v8a.whl",
+        "sha256": "5dbce039087370e8db1ba4acbbeda2945018742173b673b3e86c4e5cc4fca9bc",
+        "bytes": 732803,
+        "bundled": "python-libs/chaquopy_libxml2-2.9.8-3-py3-none-android_24_arm64_v8a.whl",
+        "note": "涂鸦zcode 从同版本源码重编的 16KB 对齐版（官方那份是 4KB，16KB 页的手机上加载不了）；随安装包带，不用下载"
       },
       {
         "name": "chaquopy-libxslt",
-        "file": "chaquopy_libxslt-1.1.32-2-py3-none-android_21_arm64_v8a.whl",
-        "sha256": "0526c414fc0af6f02b9e922042c79e3aa0e3c28fe093de3a38d834755ffc2a27",
-        "bytes": 178118,
-        "sources": [
-          {
-            "url": "https://chaquo.com/pypi-13.1/chaquopy-libxslt/chaquopy_libxslt-1.1.32-2-py3-none-android_21_arm64_v8a.whl",
-            "note": "Chaquopy 官方仓库（唯一来源）"
-          }
-        ]
+        "file": "chaquopy_libxslt-1.1.32-3-py3-none-android_24_arm64_v8a.whl",
+        "sha256": "e1e8b7b9e71f3b61dd0cc348afd6a886ea6b96bdd44ec81da91591828df76a99",
+        "bytes": 171038,
+        "bundled": "python-libs/chaquopy_libxslt-1.1.32-3-py3-none-android_24_arm64_v8a.whl",
+        "note": "涂鸦zcode 从同版本源码重编的 16KB 对齐版（官方那份是 4KB，16KB 页的手机上加载不了）；随安装包带，不用下载"
       },
       {
         "name": "python-docx",

@@ -54,6 +54,10 @@ try {
     assert.deepEqual(written.rw, [...rules.rwRoots, '/dev'])
     assert.deepEqual(written.ro, rules.roRoots)
     assert.deepEqual(written.protected, rules.protectedRoots)
+    // 秘密目录：受保护里头的这几处连读都拦（偏好、数据库、无线调试私钥、签名、证书）。
+    assert.deepEqual(written.secret.map(item => item.slice(appDir.length + 1)),
+      ['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs'])
+    for (const item of written.secret) assert.ok(written.protected.includes(item), `${item} 应当在受保护名单里`)
     assert.equal(written.scope, 'downloads')
     assert.equal(written.log, path.join(appDir, 'files', 'logs', 'zcguard.log'))
     // 工作区在可写的范围里；引擎目录在受保护的名单里（只许读）。
@@ -135,6 +139,62 @@ try {
     const [line, tail] = result.stdout.split('\n')
     assert.deepEqual(JSON.parse(line), { preload: fakeGuard, own: 'kept' })
     assert.deepEqual(JSON.parse(tail), { untouched: ['PATH', 'MY_OWN'] })
+  })
+
+  test('exec、execFile（和同步版）、fork 起的子进程也带上护栏库和规则文件', () => {
+    // 这几个入口在 Node 内部不走导出的 child_process.spawn，以前拿不到（2026-12-11 用探针证实）。
+    // 每个入口起一个子进程，让它把自己的环境打印出来；fork 要一个真正的脚本文件，写在护栏允许的主目录里。
+    const viaExecFamily = `
+      const childProcess = require('node:child_process')
+      const fs = require('node:fs'), path = require('node:path')
+      const assert = require('node:assert/strict')
+      const probe = path.join(process.env.HOME, 'zc-exec-probe-' + process.pid + '.cjs')   // 写在主目录里：这个用例的临时目录在允许范围之外
+      fs.writeFileSync(probe, 'console.log(JSON.stringify({ preload: process.env.LD_PRELOAD || null, rules: process.env.ZCODE_GUARD_RULES || null }))')
+      // exec / execSync 的命令文本里不能出现 node 的路径（开发机上它在允许范围之外，命令文本检查会拒）：
+      // 用一个主目录里的小脚本转一下，node 的路径通过环境变量给它。
+      const launcher = path.join(process.env.HOME, 'zc-exec-probe.sh')
+      fs.writeFileSync(launcher, '#!/bin/sh\\nexec "$ZC_NODE" "$ZC_PROBE"\\n', { mode: 0o755 })
+      const withNode = { env: { ...process.env, ZC_NODE: process.execPath, ZC_PROBE: probe } }
+      const expected = JSON.stringify({ preload: ${JSON.stringify(fakeGuard)}, rules: '/x/run/guard-rules.json' }) + '\\n'
+      const callback = fn => new Promise((resolve, reject) => fn((error, stdout) => error ? reject(error) : resolve(stdout)))
+      ;(async () => {
+        assert.equal(await callback(done => childProcess.execFile(process.execPath, [probe], done)), expected)
+        assert.equal(await callback(done => childProcess.execFile(process.execPath, [probe], { cwd: process.env.HOME }, done)), expected)   // 带上调用方自己的选项
+        assert.equal(await callback(done => childProcess.exec(launcher, withNode, done)), expected)
+        assert.equal(String(childProcess.execFileSync(process.execPath, [probe])), expected)
+        assert.equal(String(childProcess.execSync(launcher, withNode)), expected)
+        const forked = await new Promise((resolve, reject) => {
+          const child = childProcess.fork(probe, [], { silent: true })   // fork 默认让子进程继承输出，想读到要显式要管道
+          let text = ''
+          child.stdout.on('data', chunk => { text += chunk })
+          child.on('error', reject)
+          child.on('close', () => resolve(text))
+        })
+        assert.equal(forked, expected)
+        fs.rmSync(probe, { force: true })
+        fs.rmSync(launcher, { force: true })
+        console.log('exec family ok')
+      })().catch(error => { console.error(error); process.exit(1) })
+    `
+    // 父进程要从脚本文件启动，不能用 -e：fork 会把启动参数（-e 和整段脚本）原样带给子进程。
+    const parent = path.join(home, 'exec-family.cjs')
+    fs.writeFileSync(parent, viaExecFamily)
+    const result = spawnSync(process.execPath, ['--require', path.join(engineDir, 'file-guard.cjs'), parent], { encoding: 'utf8', env: envWith({ ZCODE_NATIVE_GUARD: '1' }) })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /exec family ok/)
+    // 开关关着：这几个入口也不放（和 spawn 一样）。
+    fs.writeFileSync(parent, viaExecFamily.replace(JSON.stringify(fakeGuard), 'null'))   // 模板已经展开过了，替换展开后的那个路径
+    const off = spawnSync(process.execPath, ['--require', path.join(engineDir, 'file-guard.cjs'), parent], { encoding: 'utf8', env: envWith({ ZCODE_NATIVE_GUARD: '0' }) })
+    assert.equal(off.status, 0, off.stderr)
+    assert.match(off.stdout, /exec family ok/)
+  })
+
+  test('原生库目录的校验清单和目录里的文件对得上（tools/jni-manifest.py --check）', () => {
+    // 这份清单以前没人核对：1.6.4 发出去的那份就有 3 行对不上、1 个没登记（2026-12-11 查明）。
+    // 现在只有一个地方写它，出包前和这里各核对一遍。
+    const check = spawnSync('python3', ['-I', path.resolve(__dirname, 'jni-manifest.py'), '--check'], { encoding: 'utf8' })
+    assert.equal(check.status, 0, check.stderr || check.stdout)
+    assert.match(check.stdout, /都在清单里，sha256 全部一致/)
   })
 
   test('编出来的四个原生程序和源码对得上', () => {

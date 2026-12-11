@@ -6,6 +6,7 @@
 #   emu-q25   模拟器（720×720、232dpi，端口 5558）
 #   emu-p26   模拟器（1440×1440、416dpi，端口 5556）
 #   emu-portrait  模拟器（1080×2396、450dpi、顶部挖孔、软键盘，端口 5560）：竖屏布局在这上面验
+#   emu-16k   16KB 内存页的模拟器（AVD zcode-ps16k，端口 5562）：验证 16KB 页的库能不能加载，见 docs/1.6.5
 # 不指定（auto）时：设置过序列号的真机里只连着哪台就用哪台；都没设或都没连，用 P26 的序列号（同样要设）。
 # 例：ZCODE_DEVICE=q25 tools/dev-cycle.sh --no-engine
 #
@@ -32,6 +33,7 @@ case "${ZCODE_DEVICE:-auto}" in
   emu-q25) serial=emulator-5558 ;;
   emu-p26) serial=emulator-5556 ;;
   emu-portrait) serial=emulator-5560 ;;
+  emu-16k) serial=emulator-5562 ;;
   auto)
     present=$("$ADB" devices 2>/dev/null | awk '$2 == "device" {print $1}')
     has_p26=no; has_q25=no

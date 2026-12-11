@@ -58,4 +58,6 @@ stamp() {  # $1 = 名字，其余 = 源码：把指纹记到 <名字>.fp，并�
 "$compiler" "${flags[@]}" "$(stamp zcgitremote "$src/gitremote.c")" -fPIE -pie "$src/gitremote.c" -o "$out/libzcgitremote.so"
 chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so
 ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so | awk '{print $5, $9}'
+# 校验清单（android/prebuilts/jniLibs/SHA256SUMS.txt）：编出来的文件变了，清单跟着重算。清单只有一份、只有一个地方写。
+python3 -I "$root/tools/jni-manifest.py"
 echo "完成。"

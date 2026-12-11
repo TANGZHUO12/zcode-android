@@ -38,12 +38,12 @@
 
 | 元素 | 字体 | 字号 |
 |---|---|---|
-| 姓名 | `SimHei` | 24–32pt，加粗 |
-| 模块标题 | `SimHei` | 11pt，加粗，可中英双行（「工作经历 WORK EXPERIENCE」） |
-| 公司/学校 | `Microsoft YaHei` | 11pt，加粗 |
-| 职位 | `Microsoft YaHei` | 10pt，主色 |
-| 时间 | `Microsoft YaHei` | 8.5pt，灰色 |
-| 描述 | `Microsoft YaHei` | 9.5pt，正文色 |
+| 姓名 | `黑体` | 24–32pt，加粗 |
+| 模块标题 | `黑体` | 11pt，加粗，可中英双行（「工作经历 WORK EXPERIENCE」） |
+| 公司/学校 | `微软雅黑` | 11pt，加粗 |
+| 职位 | `微软雅黑` | 10pt，主色 |
+| 时间 | `微软雅黑` | 8.5pt，灰色 |
+| 描述 | `微软雅黑` | 9.5pt，正文色 |
 
 - 行距 1.15 倍（`line: 276`），比正文紧。
 - 正文颜色暖黑 `37352F`，不要纯黑压得过重。
@@ -60,35 +60,35 @@ const noBorders = { top: NB, bottom: NB, left: NB, right: NB };
 
 const name = new Paragraph({ spacing: { after: 60 },
   children: [new TextRun({ text: "张三", bold: true, size: 48, color: P.title,
-    font: { ascii: "Calibri", eastAsia: "SimHei" } })] });
+    font: { ascii: "Calibri", eastAsia: "黑体" } })] });
 
 const contact = new Paragraph({ spacing: { after: 160 },
   children: [new TextRun({ text: "138-0000-0000 ｜ 上海 ｜ zhangsan@example.com ｜ 求职：产品经理",
-    size: 19, color: P.sec, font: { ascii: "Calibri", eastAsia: "Microsoft YaHei" } })] });
+    size: 19, color: P.sec, font: { ascii: "Calibri", eastAsia: "微软雅黑" } })] });
 
 function section(title) {
   return new Paragraph({
     spacing: { before: 200, after: 80 },
     border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: P.accent, space: 4 } },
     children: [new TextRun({ text: title, bold: true, size: 22, color: P.title,
-      font: { ascii: "Calibri", eastAsia: "SimHei" } })],
+      font: { ascii: "Calibri", eastAsia: "黑体" } })],
   });
 }
 
 function job(company, role, period, bullets) {
   const out = [new Paragraph({ spacing: { before: 100, after: 20 }, children: [
     new TextRun({ text: company, bold: true, size: 22, color: P.title,
-      font: { eastAsia: "Microsoft YaHei" } }),
+      font: { eastAsia: "微软雅黑" } }),
     new TextRun({ text: `　${period}`, size: 17, color: P.sec,
-      font: { eastAsia: "Microsoft YaHei" } }),
+      font: { eastAsia: "微软雅黑" } }),
   ] })];
   out.push(new Paragraph({ spacing: { after: 60 }, children: [
-    new TextRun({ text: role, size: 20, color: P.accent, font: { eastAsia: "Microsoft YaHei" } }),
+    new TextRun({ text: role, size: 20, color: P.accent, font: { eastAsia: "微软雅黑" } }),
   ] }));
   for (const b of bullets) {
     out.push(new Paragraph({ spacing: { after: 20, line: 276 }, indent: { left: 240, hanging: 140 },
       children: [new TextRun({ text: `▸ ${b}`, size: 19, color: P.body,
-        font: { eastAsia: "Microsoft YaHei" } })] }));
+        font: { eastAsia: "微软雅黑" } })] }));
   }
   return out;
 }

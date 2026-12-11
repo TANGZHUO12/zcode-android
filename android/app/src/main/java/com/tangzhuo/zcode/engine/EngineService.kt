@@ -14,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import android.os.PowerManager
+import android.system.Os
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -34,6 +35,10 @@ class EngineService : Service() {
 
     @Volatile
     private var started = false
+
+    /** 无线调试私钥的保险箱通道（见 AdbwKeyVault）：Node 启动之前起好，停引擎时收掉。 */
+    @Volatile
+    private var keyVault: AdbwKeyVault.Server? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -102,7 +107,14 @@ class EngineService : Service() {
             // 引擎的堆上限按这台设备的内存算（内存的 15%，见 EngineEnv.heapMbFor）。
             val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
             val heapMb = EngineEnv.heapMbFor(memory.totalMem)
+            // 无线调试的私钥要用系统密钥库加密，而密钥库只有这一侧调得到：先把给 Node 用的通道起好（AdbwKeyVault），
+            // 再把套接字的路径告诉它。通道起不来就不给路径——引擎那一侧发现没有通道，宁可不让无线调试启动，
+            // 也不把私钥明文存盘。
+            keyVault = runCatching { AdbwKeyVault.Server(EnginePaths.adbwKeyVaultName(this)) }
+                .onFailure { Log.w(TAG, "adbw keyvault unavailable; wireless debugging will stay off", it) }
+                .getOrNull()
             val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb)
+            keyVault?.let { Os.setenv("ZCODE_ADBW_KEYVAULT", it.name, true) }
             val log = rotateLogs()
             val logFd = ParcelFileDescriptor.open(
                 log,
@@ -154,6 +166,8 @@ class EngineService : Service() {
 
     /** Node 跑在独立线程里，没法优雅中断，停止引擎就是结束本进程。 */
     private fun shutdown() {
+        keyVault?.close()
+        keyVault = null
         stopSelf()
         Process.killProcess(Process.myPid())
     }

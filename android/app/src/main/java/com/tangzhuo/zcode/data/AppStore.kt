@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -220,6 +221,8 @@ class AppStore(
                     is View.Task -> _session.value?.let { reopen(it, view) }
                     View.NewTask -> startNewTask()
                 }
+                // 「有人在看」的标记也在新连接上重报一次（服务端那边可能什么都没记）。
+                reapplyWatch()
                 return
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -527,6 +530,7 @@ class AppStore(
         _config.value = SubmissionConfig(selection = null, mode = MODE_BUILD, planEnabled = false)
         sessionErrorsJob?.cancel()
         sessionErrorsJob = scope.launch { session.errors.collect { _notices.emit(Notice.Message(it)) } }
+        syncWatch()
         listenToWorkspaceEvents(session.workspacePath, generation)
         refreshSlashCommands(session.workspacePath, generation)
         configJob?.cancel()
@@ -551,9 +555,51 @@ class AppStore(
         configJob?.cancel()
         val current = _session.value ?: return
         _session.value = null
+        syncWatch()
         val isUnusedDraft = current === draftSession && !draftPromoted
         current.close()
         if (isUnusedDraft) scope.launch { current.dispatch("deleteSession", jsonObj()) }
+    }
+
+    // ── 有人在看（1.6.5）──────────────────────────────────────────────────────
+
+    /**
+     * 现在正被看着的工作区（App 在前台、界面开着这个任务）。告诉服务端之后，那个工作区的智能体进程到空闲回收的点
+     * 不会回收（页面停久了再发消息也不会报 proto.sessionNotFound）；退到后台或者换了任务就说没人看了，照常回收。
+     *
+     * 为什么要这个：1.6.1 的空闲回收只数在飞的请求（见 patch 0003），界面开着看一个任务不产生请求，所以停久了
+     * 照样被收掉。用户 2026-12-11 的要求是「后台那些还是现在这样，但是前台是不是可以调整一下」。
+     */
+    private var watchedWorkspace: String? = null
+    private var foreground = true
+
+    /** 界面进前台 / 退后台时调用（MainActivity 的 onStart / onStop）。 */
+    fun setForeground(value: Boolean) {
+        if (foreground == value) return
+        foreground = value
+        syncWatch()
+    }
+
+    /** 重新连上之后要把标记在新连接上再报一次（服务端可能连的是新进程，什么都没记）。 */
+    private fun reapplyWatch() {
+        watchedWorkspace = null
+        syncWatch()
+    }
+
+    private fun syncWatch() {
+        // 只有「任务页 + 真的打开着一个任务」才算有人在看；新建任务页的草稿会话没有后台，不用管。
+        val desired = if (foreground && _view.value is View.Task) _session.value?.workspacePath else null
+        if (desired == watchedWorkspace) return
+        val previous = watchedWorkspace
+        watchedWorkspace = desired
+        val s = services ?: return
+        scope.launch {
+            // 失败不打扰用户：这只是省一次回收，报不出来就算了（老服务端本来就没有这个方法）。
+            if (previous != null) runCatching { s.setWorkspaceWatch(previous, false) }
+                .onFailure { Log.w(TAG, "setWorkspaceWatch(false) $previous failed", it) }
+            if (desired != null) runCatching { s.setWorkspaceWatch(desired, true) }
+                .onFailure { Log.w(TAG, "setWorkspaceWatch(true) $desired failed", it) }
+        }
     }
 
     private fun startNewTask() {
@@ -685,8 +731,14 @@ class AppStore(
             val session = _session.value ?: awaitDraftSession() ?: return SubmitResult.Blocked(Notice.SessionNotReady)
             try {
                 withTimeout(SUBSCRIBE_TIMEOUT) { session.awaitSubscribed() }
-            } catch (error: CancellationException) {
-                throw error
+            } catch (timeout: TimeoutCancellationException) {
+                // 等订阅就绪超时**不是**「这次提交被取消」。它同样是 `CancellationException` 的子类，以前原样抛出去，
+                // 界面的 onDone 永远收不到结果：没提示、草稿还在，用户看到的就是「按了没反应」（2026-12-11 查明）。
+                // 按「没发出去」处理，并说清原因。
+                Log.w(TAG, "the session did not become ready within $SUBSCRIBE_TIMEOUT ms")
+                return SubmitResult.Blocked(Notice.Message("这个任务的连接还没就绪（等了 ${SUBSCRIBE_TIMEOUT / 1000} 秒）。稍等一下再发；一直这样就把这个任务重新打开一次。"))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 Log.w(TAG, "the session is not ready", error)
                 return SubmitResult.Blocked(Notice.SessionNotReady)
@@ -708,10 +760,7 @@ class AppStore(
             val outcome = if (consumed != null) {
                 session.dispatchSlashCommand(consumed, config, supportsIndependentPlan, heldQueueDisposition, heldItemIds)
             } else {
-                session.sendText(
-                    text, submission.attachments, config, supportsIndependentPlan,
-                    submission.requestedDelivery, submission.heldQueueDisposition, submission.expectedHeldQueueItemIds,
-                )
+                sendTextWithRecovery(session, text, submission, config)
             }
             return when (outcome) {
                 is CommandOutcome.Accepted -> {
@@ -730,11 +779,41 @@ class AppStore(
         }
     }
 
+    /**
+     * 发一条消息；如果服务端说「找不到这个会话」（`proto.sessionNotFound`），先把会话重新拉起来再发一次。
+     *
+     * 什么时候会这样：页面停久了、App 在后台待久了，那个任务的后台进程已经被空闲回收（1.6.1 的 30 分钟规则，
+     * 界面开着看并不产生请求）。界面手里的订阅还是「成功过」的状态，发出去的命令到服务端就找不到会话了——
+     * 用户看到的是「页面不动了、发消息报 Session not found」（2026-12-11 用户反馈）。
+     *
+     * 为什么可以重发：被拒（`rejected`）意味着服务端**没有执行**这条命令（会话不在宿主注册表里，那条命令连队都没进），
+     * 所以重新订阅、把任务拉起来之后，用一条新命令再发一次是安全的（命令 ID 每次新生成，不影响别的命令去重）。
+     * 只对「找不到会话」这一种原因这么做；超时那种不重试（它可能已经生效了，见 ConversationSession.dispatch）。
+     */
+    private suspend fun sendTextWithRecovery(
+        session: ConversationSession,
+        text: String,
+        submission: Submission,
+        config: SubmissionConfig?,
+    ): CommandOutcome = sendWithSessionRecovery(
+        subscribeTimeoutMs = SUBSCRIBE_TIMEOUT,
+        send = {
+            session.sendText(
+                text, submission.attachments, config, supportsIndependentPlan,
+                submission.requestedDelivery, submission.heldQueueDisposition, submission.expectedHeldQueueItemIds,
+            )
+        },
+        resubscribe = { session.resubscribe() },
+        awaitSubscribed = { session.awaitSubscribed() },
+        log = { message, error -> if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error) },
+    )
+
     /** 草稿会话收到了第一条消息，从此它是一个任务。 */
     private fun promoteDraft(session: ConversationSession) {
         if (_view.value != View.NewTask || session !== draftSession || draftPromoted) return
         draftPromoted = true
         _view.value = View.Task(session.sessionId)
+        syncWatch()
         refreshTasks()
     }
 
@@ -824,6 +903,59 @@ class AppStore(
 
     }
 }
+
+/**
+ * 发一条消息；服务端说「找不到这个会话」（`proto.sessionNotFound`）时，先把会话重新拉起来再发一次。
+ * 抽出来是为了能单测（[AppStore.sendTextWithRecovery] 只负责把真实的会话接进来）。
+ *
+ * 什么时候会这样：页面停久了、App 在后台待久了，那个任务的后台进程已经被空闲回收（1.6.1 的 30 分钟规则，
+ * 界面开着看并不产生请求）。界面手里的订阅还是「成功过」的状态，发出去的命令到服务端就找不到会话了——
+ * 用户看到的是「页面不动了、发消息报 Session not found」（2026-12-11 用户反馈）。
+ *
+ * 为什么可以重发：被拒（`rejected`）意味着服务端**没有执行**这条命令（会话不在宿主注册表里，那条命令连队都没进），
+ * 所以重新订阅、把任务拉起来之后，再发一次是安全的（命令 ID 每次新生成，不影响别的命令去重）。
+ * 只对「找不到会话」这一种原因这么做；超时那种不重试（它可能已经生效了，见 [ConversationSession.dispatch]）。
+ */
+internal suspend fun sendWithSessionRecovery(
+    subscribeTimeoutMs: Long,
+    send: suspend () -> CommandOutcome,
+    resubscribe: suspend () -> Unit,
+    awaitSubscribed: suspend () -> Unit,
+    log: (String, Throwable?) -> Unit,
+): CommandOutcome {
+    val first = send()
+    if (first !is CommandOutcome.Rejected || first.reasonCode != SESSION_GONE) return first
+    log("the session is gone (likely reclaimed while idle); resubscribing and sending again", null)
+    try {
+        resubscribe()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        // 重新订阅本身就没成（比如连接这时候断了）：不能让它冒出去把这次提交弄崩，按「没发出去」说清楚。
+        log("resubscribing after the session was gone failed", error)
+        return CommandOutcome.Failed(GONE_MESSAGE)
+    }
+    val ready = try {
+        withTimeout(subscribeTimeoutMs) { awaitSubscribed() }
+        true
+    } catch (timeout: TimeoutCancellationException) {
+        log("resubscribing after the session was gone timed out", timeout)
+        false
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        log("resubscribing after the session was gone failed", error)
+        false
+    }
+    if (!ready) return CommandOutcome.Failed(GONE_MESSAGE)
+    return send()
+}
+
+/** 会话被回收、重新连也没成功时给用户看的话（说清怎么办，不让他反复按）。 */
+internal const val GONE_MESSAGE = "这个任务的后台已经被回收，重新连它也没成功。把这个任务重新打开一次再发。"
+
+/** 服务端「找不到这个会话」的稳定原因码（见上游 command-inbox 的 decide）。 */
+internal const val SESSION_GONE = "proto.sessionNotFound"
 
 /** 给用户看的一条提示。数据层只说明是哪种情况，具体文字由界面层按语言给。 */
 sealed interface Notice {

@@ -37,12 +37,15 @@ export const KEEP = {
     "conf/sdp/sdp.conf.template",
   ],
   confTrees: ["conf/security/policy"],
+  // libinstrument 是 -javaagent 用的 instrument 代理：Gradle 的每个构建 JVM 都要它（gradle-instrumentation-agent.jar），
+  // 1.6.4 以前漏了它，Gradle 一起步就报 "Could not find agent library instrument"（2026-12-11 查清）。
   libSo: [
     "libattach",
     "libawt",
     "libawt_headless",
     "libdt_socket",
     "libextnet",
+    "libinstrument",
     "libj2gss",
     "libj2pkcs11",
     "libjaas",
@@ -90,6 +93,24 @@ export const RUNPATH = {
 const TERMUX_LIBS = new Set(["libz.so.1", "libandroid-shmem.so", "libandroid-spawn.so"]);
 /** 必须从这个包的真实文件换掉（源包里它是指向 Termux 前缀的绝对符号链接）。 */
 export const CACERTS = { target: "lib/security/cacerts", magic: 0xfeedfeed, minBytes: 100_000 };
+
+/**
+ * 1.6.5 起 JDK 多带的这一件：Gradle 的构建 JVM 起步就要加载 instrument 代理。
+ *
+ * 1.6.4 装过的 JDK 里没有它，而重装 JDK 要再下 92MB。所以 repairFiles 里记着它的包内路径、大小和两个 sha256：
+ * 缺了就只从同一个 .deb 里解出这一个文件、按转换流程改完 RUNPATH 补进现有 JDK（见 project-deps.mjs 的
+ * repairDependencyFiles）。两个哈希的分工：
+ *   memberSha256  包里的原文件（解出来先核这个，确认拿到的是同一份）
+ *   sha256        改完 RUNPATH 之后（JDK 里应该是这个；大小不变，原地改写）
+ */
+export const INSTRUMENT = {
+  target: "lib/libinstrument.so",
+  member: "lib/libinstrument.so",
+  bytes: 43808,
+  memberSha256: "5111c60f4731afc31bfd0ea6e9106d8bf67dcc05764de60ae27b0f6b0dc6d649",
+  sha256: "cbc2afb457349b4a81aff7424625ef6cfce30a1849bd1705a9e24d2df76d98ec",
+  runpath: RUNPATH.jdkLib,
+};
 
 // ── ELF：只读文件头和程序头，找到 dynamic 段里的 RUNPATH/RPATH ─────────────────
 
@@ -376,6 +397,46 @@ export function unpackDeb(debPath, workDir) {
   return root;
 }
 
+/**
+ * 只从 .deb 里解出**一个**文件（老项目补 lib/libinstrument.so 用的）：解 data.tar.xz → 列出条目 → 只解那一条。
+ * 整条 xz 流还是要过一遍（xz 不能随机访问），但只往盘上写这一个文件；调用方负责删掉 [workDir]。
+ * [wanted] 是包内路径的后半段（比如 lib/libinstrument.so），条目名带 ./ 前缀也认。
+ */
+export function extractDebMember(debPath, wanted, target, workDir) {
+  mkdirSync(workDir, { recursive: true });
+  const dataTar = join(workDir, "data.tar.xz");
+  extractArMember(debPath, "data.tar.xz", dataTar);
+  let archive = dataTar;
+  let listing;
+  try {
+    listing = runTool("tar", ["-tJf", archive]);
+  } catch {
+    const plain = `${archive}.plain`;
+    xzToFile(archive, plain);
+    archive = plain;
+    listing = runTool("tar", ["-tf", archive]);
+  }
+  checkTarEntries(listing, `${debPath} 的 data.tar.xz`);
+  const entry = listing
+    .split("\n")
+    .map((line) => line.trim().split(" -> ")[0])
+    .find((name) => {
+      const clean = name.replace(/^\.\//, "");
+      return clean === wanted || clean.endsWith(`/${wanted}`);
+    });
+  if (!entry) throw new Error(`${debPath} 里没有 ${wanted}`);
+  const out = join(workDir, "one");
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  // 条目名原样交给 tar：它可能带 ./ 前缀，去掉就匹配不上了。
+  runTool("tar", [archive.endsWith(".plain") ? "-xf" : "-xJf", archive, "-C", out, entry]);
+  const extracted = join(out, entry.replace(/^\.\//, ""));
+  if (!existsSync(extracted)) throw new Error(`${debPath} 里的 ${wanted} 没解出来（tar 的写法变了？）`);
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(extracted, target);
+  return target;
+}
+
 // ── 白名单：只把需要的文件拷进 staging ──────────────────────────────────────
 
 function inside(root, path, where) {
@@ -531,7 +592,6 @@ const FORBIDDEN_FILES = [
   "lib/libc++_shared.so",
   "lib/jexec",
   "lib/libjsig.so",
-  "lib/libinstrument.so",
   "lib/libjdwp.so",
   "lib/libjavajpeg.so",
   "lib/liblcms.so",
@@ -552,7 +612,7 @@ export function checkConverted(stage) {
   };
   walk(stage);
   const names = new Set(files);
-  for (const required of ["release", "legal/java.base/LICENSE", "lib/security/cacerts", "lib/modules", "lib/server/libjvm.so", "conf/security/java.security", "lib/libandroid-spawn.so"]) {
+  for (const required of ["release", "legal/java.base/LICENSE", "lib/security/cacerts", "lib/modules", "lib/server/libjvm.so", "conf/security/java.security", "lib/libandroid-spawn.so", "lib/libinstrument.so"]) {
     if (!names.has(required)) throw new Error(`转换出来的 JDK 缺少 ${required}`);
   }
   for (const name of FORBIDDEN) {

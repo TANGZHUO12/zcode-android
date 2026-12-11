@@ -16,8 +16,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { verifyPnpmVendor } from "./fetch-pnpm.mjs";
-import { commandOf, explain, projectRoot, registryConfigured, withWorkspaceKeys, workspaceKeys } from "../engine/npm/launch.mjs";
-import { changedPackages, findBinary, installedPackages, scanInstall } from "../engine/npm/scan.mjs";
+import { commandOf, explain, projectRoot, registryConfigured, reportBinaries, withWorkspaceKeys, workspaceKeys } from "../engine/npm/launch.mjs";
+import { ALLOWED_NATIVE, allowedNativeFileProblem, allowedNativeRule, allowedNativeRuleForFile, changedPackages, elfProblem, findBinary, installedPackages, nativeFileProblem, scanInstall, verifyAllowedNative } from "../engine/npm/scan.mjs";
 import { prepareNpmTools } from "../engine/npm-tools.mjs";
 import { prepareBuildTools } from "../engine/build-tools.mjs";
 
@@ -34,6 +34,55 @@ const test = async (name, body) => {
 const freshGate = () => {
   delete require.cache[require.resolve(gateFile)];
   return require(gateFile);
+};
+
+/**
+ * 造一个最小的 AArch64 ELF64 共享库：只有 LOAD 和 DYNAMIC 两个段，动态段里放 NEEDED 和字符串表。
+ * 只用来测「ELF 属性核对」这一层，不是能运行的文件。
+ */
+const makeElf = ({ align = 0x4000, needed = ["libc.so", "libm.so", "libdl.so"], type = 3, machine = 183 } = {}) => {
+  const strings = Buffer.from("\0" + needed.map((name) => `${name}\0`).join(""), "latin1");
+  const strOff = 64 + 56 * 2;
+  const dynOff = strOff + strings.length;
+  const dynSize = 16 * (needed.length + 2);
+  const total = dynOff + dynSize;
+  const bytes = Buffer.alloc(total);
+  bytes.write("\u007fELF", 0, "latin1");
+  bytes[4] = 2; bytes[5] = 1; bytes[6] = 1;
+  bytes.writeUInt16LE(type, 16);
+  bytes.writeUInt16LE(machine, 18);
+  bytes.writeUInt32LE(1, 20);
+  bytes.writeBigUInt64LE(64n, 32);         // e_phoff
+  bytes.writeUInt16LE(64, 52);             // e_ehsize
+  bytes.writeUInt16LE(56, 54);             // e_phentsize
+  bytes.writeUInt16LE(2, 56);              // e_phnum
+  bytes.writeUInt32LE(1, 64);              // PT_LOAD，覆盖整个文件
+  bytes.writeBigUInt64LE(0n, 72);
+  bytes.writeBigUInt64LE(0n, 80);
+  bytes.writeBigUInt64LE(BigInt(total), 96);
+  bytes.writeBigUInt64LE(BigInt(total), 104);
+  bytes.writeBigUInt64LE(BigInt(align), 112);
+  const second = 64 + 56;
+  bytes.writeUInt32LE(2, second);          // PT_DYNAMIC
+  bytes.writeBigUInt64LE(BigInt(dynOff), second + 8);
+  bytes.writeBigUInt64LE(BigInt(dynOff), second + 16);
+  bytes.writeBigUInt64LE(BigInt(dynSize), second + 32);
+  bytes.writeBigUInt64LE(BigInt(dynSize), second + 40);
+  bytes.writeBigUInt64LE(8n, second + 48);
+  let at = dynOff;
+  let nameAt = 1;
+  for (const name of needed) {
+    bytes.writeBigUInt64LE(1n, at);                    // DT_NEEDED
+    bytes.writeBigUInt64LE(BigInt(nameAt), at + 8);
+    at += 16;
+    nameAt += name.length + 1;
+  }
+  bytes.writeBigUInt64LE(5n, at);                      // DT_STRTAB（虚拟地址 = 文件偏移，LOAD 从 0 开始）
+  bytes.writeBigUInt64LE(BigInt(strOff), at + 8);
+  at += 16;
+  bytes.writeBigUInt64LE(0n, at);                      // DT_NULL
+  strings.copy(bytes, strOff);
+  return bytes;
 };
 
 try {
@@ -118,10 +167,152 @@ try {
     assert.deepEqual(dev, { devDependencies: { typescript: gate.TYPESCRIPT_JS, esbuild: gate.BUILTIN_ESBUILD, vite: "^7.3.8" }, optionalDependencies: { rollup: gate.ROLLUP_WASM } });
     for (const spec of ["latest", "*", "", "7", "^7.0.0", "~7.0.0", ">=7", "next", "beta", "7.0.0-beta.1", ">=5", ">6.0.0", "<8", "<=7", "5 - 7", "6 || 7", "^6 || >=7"]) assert.equal(gate.wantsNativeTypeScript(spec), true, spec);
     for (const spec of ["^5.4.0", "6.0.3", "~6.1.0", "<7", "<=6", "^4.9.0", ">=5 <7", ">6.0.0 <7.5", "5 - 6", "^5 || ^6", "https://example.com/typescript.tgz", "github:Microsoft/TypeScript#v7.0.2"]) assert.equal(gate.wantsNativeTypeScript(spec), false, spec);
-    // 换不了的照旧拒：.node 动态库（lightningcss、@swc/core）和带原生扩展的 sharp。Vite 8 依赖 lightningcss，所以还是装不了。
-    assert.throws(() => gate.readPackage({ name: "vite", version: "8.4.1", dependencies: { rolldown: "~1.3.4", lightningcss: "^1.33.0" } }), /ZCODE_NATIVE vite@8\.4\.1 native-addon depends on lightningcss/);
+    // Vite 8 依赖的 lightningcss、rolldown 现在在白名单里（1.6.5）：不再拒，依赖写法钉到核对过的版本。
+    // 详细行为见下面「白名单原生包」一组。
+    const vite8 = { name: "vite", version: "8.4.1", dependencies: { rolldown: "~1.3.4", lightningcss: "^1.33.0" } };
+    gate.readPackage(vite8);
+    assert.deepEqual(vite8.dependencies, { rolldown: "1.4.0", lightningcss: "1.33.0" });
+    // 换不了的照旧拒：@swc/core 没有安卓版，sharp 带原生扩展。
     assert.throws(() => gate.readPackage({ name: "@swc/core", version: "1.16.30", dependencies: {} }), /ZCODE_NATIVE @swc\/core@1\.16\.30 native-addon/);
-    assert.throws(() => gate.readPackage({ name: "lightningcss", version: "1.33.0", dependencies: {} }), /ZCODE_NATIVE lightningcss@1\.33\.0 native-addon/);
+    assert.throws(() => gate.readPackage({ name: "sharp", version: "0.34", dependencies: {} }), /ZCODE_NATIVE sharp@0\.34 native-addon/);
+  });
+
+  await test("白名单原生包：名单里的版本放行、依赖写法钉死、平台包只留安卓 arm64", () => {
+    const gate = freshGate();
+    // 名单数据齐全：包名 + 精确版本 + 平台包 + 平台包版本 + 原生文件摘要 / 字节数。
+    assert.equal(gate.ALLOWED_NATIVE.length, 3);
+    for (const rule of gate.ALLOWED_NATIVE) {
+      assert.match(rule.nativeFile, /\.node$/);
+      assert.match(rule.sha256, /^[0-9a-f]{64}$/);
+      assert.ok(Number.isInteger(rule.bytes) && rule.bytes > 0, rule.name);
+      assert.notEqual(rule.name, rule.platformPackage);
+    }
+    // lightningcss：包装包放行；可选依赖里安卓 arm64 留下（版本钉住），别的平台照旧删。
+    const lc = { name: "lightningcss", version: "1.33.0", dependencies: { "detect-libc": "^2.0.3" }, optionalDependencies: { "lightningcss-android-arm64": "^1.33.0", "lightningcss-darwin-arm64": "1.33.0", "lightningcss-linux-x64-gnu": "1.33.0" } };
+    assert.equal(gate.readPackage(lc), lc);
+    assert.deepEqual(lc.optionalDependencies, { "lightningcss-android-arm64": "1.33.0" });
+    // @tailwindcss/oxide、rolldown 同样放行，平台包留下。
+    const oxide = { name: "@tailwindcss/oxide", version: "4.3.5", optionalDependencies: { "@tailwindcss/oxide-android-arm64": "4.3.5", "@tailwindcss/oxide-darwin-x64": "4.3.5" } };
+    assert.equal(gate.readPackage(oxide), oxide);
+    assert.deepEqual(oxide.optionalDependencies, { "@tailwindcss/oxide-android-arm64": "4.3.5" });
+    const rolldown = { name: "rolldown", version: "1.4.0", dependencies: {}, optionalDependencies: { "@rolldown/binding-android-arm64": "1.4.0", "@rolldown/binding-linux-x64-gnu": "1.4.0" } };
+    assert.equal(gate.readPackage(rolldown), rolldown);
+    assert.deepEqual(rolldown.optionalDependencies, { "@rolldown/binding-android-arm64": "1.4.0" });
+    // 上游包（Vite 8）依赖它们不再被拒，写法钉死到名单版本。
+    const vite = { name: "vite", version: "8.4.1", dependencies: { rolldown: "~1.3.4", lightningcss: "^1.33.0" } };
+    gate.readPackage(vite);
+    assert.deepEqual(vite.dependencies, { rolldown: "1.4.0", lightningcss: "1.33.0" });
+    // 项目自己的清单也钉：用户 `pnpm add lightningcss` 写进来的是 ^1.33.0。
+    const project = { dependencies: { lightningcss: "^1.33.0", rolldown: "~1.3.4", "@tailwindcss/oxide": "^4.3.5" } };
+    gate.readPackage(project);
+    assert.deepEqual(project.dependencies, { lightningcss: "1.33.0", rolldown: "1.4.0", "@tailwindcss/oxide": "4.3.5" });
+    // 本地 / 别名写法看不出版本，不动（装到的包会由它自己的清单核对）。
+    const local = { name: "x", version: "1.0.0", dependencies: { lightningcss: "file:../lc", rolldown: "npm:other@1" } };
+    gate.readPackage(local);
+    assert.deepEqual(local.dependencies, { lightningcss: "file:../lc", rolldown: "npm:other@1" });
+  });
+
+  await test("白名单原生包：版本不在名单里照旧拒（宁可拒绝，不默认信任以后的版本）", () => {
+    const gate = freshGate();
+    assert.throws(() => gate.readPackage({ name: "lightningcss", version: "1.34.0", dependencies: {} }), /ZCODE_NATIVE lightningcss@1\.34\.0 native-version .*1\.33\.0/);
+    assert.throws(() => gate.readPackage({ name: "@tailwindcss/oxide", version: "4.4.0", dependencies: {} }), /ZCODE_NATIVE @tailwindcss\/oxide@4\.4\.0 native-version .*4\.3\.5/);
+    assert.throws(() => gate.readPackage({ name: "rolldown", version: "1.5.0", dependencies: {} }), /ZCODE_NATIVE rolldown@1\.5\.0 native-version .*1\.4\.0/);
+    // 平台包版本不一样也拒——即使它只在可选依赖里出现过：悄悄跳过等于默认信任了别的版本。
+    assert.equal(gate.readPackage({ name: "tailwind-like", version: "1.0.0", optionalDependencies: { "@tailwindcss/oxide-android-arm64": "4.3.5" } }).optionalDependencies["@tailwindcss/oxide-android-arm64"], "4.3.5");
+    assert.throws(() => gate.readPackage({ name: "@tailwindcss/oxide-android-arm64", version: "4.4.0" }), /native-version .*4\.3\.5/);
+    // 没进名单的原生包照旧拒。
+    assert.throws(() => gate.readPackage({ name: "@swc/core", version: "1.16.30", dependencies: {} }), /native-addon/);
+    assert.throws(() => gate.readPackage({ name: "sharp", version: "0.34.1", dependencies: {} }), /native-addon/);
+    assert.throws(() => gate.readPackage({ name: "lightningcss-darwin-arm64", version: "1.34.0", gypfile: true }), /native-addon gypfile/);
+  });
+
+  await test("白名单原生包的 ELF 核对：AArch64 共享库、LOAD 段 16 KB 对齐、只依赖系统库", () => {
+    const good = makeElf();
+    assert.equal(elfProblem(good), null);
+    assert.match(elfProblem(makeElf({ align: 0x1000 })), /LOAD 段对齐是 0x1000/);
+    assert.match(elfProblem(makeElf({ needed: ["libc.so", "libextra.so"] })), /名单外的库：libextra\.so/);
+    assert.match(elfProblem(makeElf({ machine: 62 })), /机器类型是 62/);
+    assert.match(elfProblem(makeElf({ type: 2 })), /ELF 类型是 2/);
+    assert.equal(elfProblem(Buffer.from("不是 ELF")), "不是 ELF 文件");
+    assert.match(elfProblem(Buffer.concat([good.subarray(0, 4), Buffer.from([1]), good.subarray(5)])), /64 位小端/);
+    // 加载时要用的两个入口：一个 .node 路径 → 名单条目 → 摘要核对。
+    assert.equal(allowedNativeRuleForFile("/x/y/lightningcss.android-arm64.node"), ALLOWED_NATIVE.find((rule) => rule.name === "lightningcss"));
+    assert.equal(allowedNativeRuleForFile("/x/y/not-in-list.node"), undefined);
+    assert.equal(allowedNativeRule("rolldown", "1.4.0")?.nativeFile, "rolldown-binding.android-arm64.node");
+    assert.equal(allowedNativeRule("@rolldown/binding-android-arm64", "1.4.0")?.name, "rolldown", "平台包也认得出来");
+    assert.equal(allowedNativeRule("rolldown", "1.5.0"), undefined);
+  });
+
+  await test("白名单原生包：字节数 / sha256 对不上就报出来，装完对不上就删掉那个包", () => {
+    const modules = join(root, "allowed-modules");
+    const elf = makeElf();
+    const rule = { name: "demo-native", version: "1.0.0", platformPackage: "demo-native-android-arm64", platformVersion: "1.0.0", nativeFile: "demo.node", bytes: elf.length, sha256: createHash("sha256").update(elf).digest("hex") };
+    const put = (wrapperVersion, platformVersion, content) => {
+      mkdirSync(join(modules, "demo-native"), { recursive: true });
+      writeFileSync(join(modules, "demo-native", "package.json"), JSON.stringify({ name: "demo-native", version: wrapperVersion }));
+      const dir = join(modules, "demo-native-android-arm64");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "demo-native-android-arm64", version: platformVersion }));
+      writeFileSync(join(dir, "demo.node"), content);
+    };
+    put("1.0.0", "1.0.0", elf);
+    assert.equal(allowedNativeRule("demo-native", "1.0.0", [rule]), rule);
+    assert.equal(allowedNativeRule("demo-native-android-arm64", "1.0.0", [rule]), rule);
+    assert.equal(allowedNativeRule("demo-native", "1.1.0", [rule]), undefined);
+    assert.equal(allowedNativeRuleForFile("/x/demo.node", [rule]), rule);
+    assert.deepEqual(verifyAllowedNative(modules, [rule]), []);
+    assert.equal(existsSync(join(modules, "demo-native-android-arm64", "demo.node")), true, "对得上的要留着");
+    const file = join(modules, "demo-native-android-arm64", "demo.node");
+    assert.equal(nativeFileProblem(file, rule), null);
+    // 加载时的一步到位入口（主会话包 process.dlopen 时用这个）。
+    assert.equal(allowedNativeFileProblem(file, [rule]), null);
+    assert.equal(allowedNativeFileProblem("/x/not-in-list.node", [rule]), "不在名单里");
+    assert.match(allowedNativeFileProblem(join(modules, "gone.node"), [rule]), /不在名单里|文件不在/);
+    assert.match(nativeFileProblem(file, { ...rule, bytes: rule.bytes + 1 }), /大小是 \d+ 字节，名单里是 \d+ 字节/);
+    assert.match(nativeFileProblem(file, { ...rule, sha256: "0".repeat(64) }), /sha256 是 [0-9a-f]{64}/);
+    assert.match(nativeFileProblem(join(modules, "no-such.node"), rule), /文件不在/);
+    // 改一个字节（长度不变）：sha256 对不上 → 删掉平台包。
+    const broken = Buffer.from(elf);
+    broken[broken.length - 1] ^= 1;
+    put("1.0.0", "1.0.0", broken);
+    const problems = verifyAllowedNative(modules, [rule]);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0].reason, /和名单对不上：sha256/);
+    assert.equal(problems[0].removed, true);
+    assert.equal(existsSync(join(modules, "demo-native-android-arm64")), false, "对不上的平台包应该被删掉");
+    assert.equal(existsSync(join(modules, "demo-native")), true, "包装包本身对得上，留着");
+    // 平台包版本对不上：删掉。
+    put("1.0.0", "1.1.0", elf);
+    const versions = verifyAllowedNative(modules, [rule]);
+    assert.equal(versions.length, 1);
+    assert.match(versions[0].reason, /版本不在名单里（名单里是 1\.0\.0）/);
+    assert.equal(versions[0].removed, true);
+    assert.equal(existsSync(join(modules, "demo-native-android-arm64")), false);
+    // 包装包版本对不上：删掉包装包。
+    put("1.0.0", "1.0.0", elf);
+    writeFileSync(join(modules, "demo-native", "package.json"), JSON.stringify({ name: "demo-native", version: "1.2.0" }));
+    const wrapper = verifyAllowedNative(modules, [rule]);
+    assert.equal(wrapper.length, 1);
+    assert.match(wrapper[0].reason, /版本不在名单里/);
+    assert.equal(existsSync(join(modules, "demo-native")), false);
+  });
+
+  await test("装完的提示：白名单里的安卓 arm64 平台包不再说「加载不了」，别的包照旧提示", () => {
+    const base = join(root, "report");
+    const modules = join(base, "node_modules");
+    const put = (name, version, rel) => {
+      const dir = join(modules, name);
+      mkdirSync(join(dir, rel, ".."), { recursive: true });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version }));
+      writeFileSync(join(dir, rel), makeElf());
+    };
+    put("@tailwindcss/oxide-android-arm64", "4.3.5", "tailwindcss-oxide.android-arm64.node");
+    put("some-addon", "2.0.0", "build/Release/addon.node");
+    const lines = reportBinaries(base, new Map());
+    assert.equal(lines.length, 1, lines.join("\n"));
+    assert.match(lines[0], /「some-addon」里带有预编译的二进制/);
+    assert.match(lines[0], /在手机上加载不了/);
+    assert.doesNotMatch(lines.join("\n"), /oxide-android-arm64/, "白名单里的平台包不该再提示加载不了");
   });
 
   await test("自带的 esbuild 程序：在、是预期的程序，版本和闸门钉的一致", async () => {
@@ -192,6 +383,11 @@ try {
     assert.match(native[0], /^涂鸦zcode 说明：「better-sqlite3@13\.2\.0」装不了.*没有下载任何文件/);
     assert.match(native[1], /node:sqlite/);
     assert.deepEqual(said(1, "ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  ZCODE_NATIVE puppeteer@24.1.0 needs-desktop-browser drives a desktop browser").slice(0, 1), ["涂鸦zcode 说明：「puppeteer@24.1.0」装不了：它要操控电脑上的浏览器，手机上没有。没有下载任何文件，别换版本重试。"]);
+    // 白名单里的包名、版本却不在名单里：说清名单里是哪一版，也不再建议换纯 JS 实现。
+    const version = said(1, "ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  ZCODE_NATIVE lightningcss@1.34.0 native-version version 1.34.0 is not in the allowed list (1.33.0)");
+    assert.equal(version.length, 1);
+    assert.match(version[0], /^涂鸦zcode 说明：「lightningcss@1\.34\.0」装不了：.*名单里是 1\.33\.0/);
+    assert.match(version[0], /别换版本重试/);
     assert.match(said(1, "ERR_PNPM_404 GET 404 Not Found")[0], /--registry https:\/\/registry\.npmjs\.org\//);
     assert.match(said(1, "ERR_PNPM_FETCH_404")[0], /下载源上没有这个包或这个版本/);
     assert.match(said(1, "ERR_PNPM_FETCH_503 ETIMEDOUT")[0], /连不上下载源/);
@@ -305,10 +501,44 @@ try {
       for (const platform of ["@rollup/rollup-android-arm64", "@typescript/typescript-linux-arm64"]) {
         assert.equal(existsSync(join(web, "node_modules", platform)), false, `${platform} 不应该被装上`);
       }
-      // vite 8 依赖 lightningcss（.node，换不了）：照旧拒，并说明原因。
+      // vite 8 依赖 lightningcss + rolldown，两者都在白名单里（1.6.5）：现在能装；依赖写法钉到核对过的版本。
+      // （平台包在电脑上的清单里写着 os: ["android"]，pnpm 在这台机器上会跳过它们——真机上才会装，
+      //   下面 Tailwind 那一组用 supportedArchitectures 把安卓平台包也装上，核对摘要。）
       const vite8 = run(["add", "vite@8.4.1"], web);
-      assert.notEqual(vite8.status, 0);
-      assert.match(vite8.stdout + vite8.stderr, /ZCODE_NATIVE vite@8\.4\.1 native-addon depends on lightningcss/);
+      assert.equal(vite8.status, 0, vite8.stdout + vite8.stderr);
+      assert.equal(pkg("vite").version, "8.4.1");
+      assert.equal(pkg("lightningcss").version, "1.33.0");
+      assert.equal(pkg("rolldown").version, "1.4.0");
+      assert.doesNotMatch(vite8.stdout + vite8.stderr, /ZCODE_NATIVE|涂鸦zcode 说明/);
+
+      // lightningcss + Tailwind v4 真装一遍（1.6.5）：为了让电脑上也装 os: ["android"] 的平台包，
+      // 这个工程预先写了 pnpm 的 supportedArchitectures（跨平台安装选项；真机上的默认值本来就是 android-arm64）。
+      const tailwind = join(root, "tailwind");
+      mkdirSync(tailwind, { recursive: true });
+      writeFileSync(join(tailwind, "package.json"), JSON.stringify({ name: "tailwind-demo", private: true }));
+      writeFileSync(join(tailwind, "pnpm-workspace.yaml"), "supportedArchitectures:\n  os:\n    - android\n  cpu:\n    - arm64\n");
+      const tw = run(["add", "lightningcss@1.33.0", "tailwindcss@4.3.5", "@tailwindcss/postcss@4.3.5"], tailwind);
+      assert.equal(tw.status, 0, tw.stdout + tw.stderr);
+      assert.doesNotMatch(tw.stdout + tw.stderr, /ZCODE_NATIVE|和名单对不上|在手机上加载不了/);
+      const twPkg = (name) => JSON.parse(readFileSync(join(tailwind, "node_modules", name, "package.json"), "utf8"));
+      assert.equal(twPkg("lightningcss").version, "1.33.0");
+      assert.equal(twPkg("lightningcss-android-arm64").version, "1.33.0");
+      assert.equal(twPkg("@tailwindcss/oxide").version, "4.3.5");
+      assert.equal(twPkg("@tailwindcss/oxide-android-arm64").version, "4.3.5");
+      // 装到的原生文件和名单里记的摘要一致（launch 的装完核对已经跑过，这里再直接核一次）。
+      for (const rule of ALLOWED_NATIVE.filter((one) => one.name !== "rolldown")) {
+        assert.equal(nativeFileProblem(join(tailwind, "node_modules", rule.platformPackage, rule.nativeFile), rule), null, rule.name);
+      }
+      // 改掉一个字节，再跑一次 pnpm install：装完核对要把那个包删掉，并以非 0 退出。
+      const lcFile = join(tailwind, "node_modules", "lightningcss-android-arm64", "lightningcss.android-arm64.node");
+      const tampered = readFileSync(lcFile);
+      tampered[tampered.length - 1] ^= 1;
+      writeFileSync(lcFile, tampered);
+      const after = run(["install"], tailwind);
+      assert.notEqual(after.status, 0, after.stdout + after.stderr);
+      assert.match(after.stderr, /和名单对不上/);
+      assert.match(after.stderr, /文件/);
+      assert.equal(existsSync(join(tailwind, "node_modules", "lightningcss-android-arm64")), false, "对不上的平台包应该被删掉");
     });
   } else {
     console.log("（ZCODE_TEST_NETWORK=1 时会再多跑一组真的装包的用例）");

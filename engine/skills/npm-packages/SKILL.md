@@ -1,6 +1,6 @@
 ---
 name: npm-packages
-description: 在这台手机上给项目装 npm 包（第三方 JS 库）时用。这里没有 npm / npx / yarn，用的是随 App 自带的 pnpm。前端工具链（Vite 7、vitest 3、TypeScript、esbuild）能用了；带原生模块的包（.node 动态库）还是装不了，说明里有替代品和出错时的做法。
+description: 在这台手机上给项目装 npm 包（第三方 JS 库）时用。这里没有 npm / npx / yarn，用的是随 App 自带的 pnpm。前端工具链（Vite 7 / 8、vitest 3、TypeScript、esbuild）能用了；带原生模块的包（.node 动态库）只有名单里核对过的那几个（lightningcss、@tailwindcss/oxide、rolldown）能装，说明里有替代品和出错时的做法。
 ---
 
 # 装 npm 包
@@ -30,16 +30,17 @@ pnpm install            # 按 package.json 和锁文件重装
 ## 装完怎么用
 
 - 装出来的包是扁平的，直接用：`require('lodash')` 或 `import lodash from 'lodash'`。
-- **`node_modules/.bin/` 里的命令直接运行不了**：系统不让运行 App 数据目录里的普通可执行文件（会报 `bad interpreter: Permission denied`，退出码 126）。`pnpm exec`、`pnpm dlx` 也一样跑不了，原因相同（用 `cc` 编出来的 C 程序是例外，见 c-go-projects 技能）。要运行包自带的命令行工具，写成 `node node_modules/<包名>/bin/xxx.js 参数`。
+- **`node_modules/.bin/` 里的命令直接运行不了**：系统不让运行 App 数据目录里的普通可执行文件（会报 `bad interpreter: Permission denied`，退出码 126）。`pnpm exec`、`pnpm dlx` 也一样跑不了，原因相同。要运行包自带的命令行工具，写成 `node node_modules/<包名>/bin/xxx.js 参数`。
 - `package.json` 里自己写的脚本（`"test": "node test.js"`）用 `pnpm run test` 能跑；脚本里如果调用了 `.bin/` 里的命令，同样会失败。
-- **esbuild、rollup、TypeScript 会自动换成这台手机上能用的版本**：不管哪个包依赖它们，装出来的都是 esbuild 0.28.2（和 App 自带的程序同一个版本）、rollup 的 wasm 版、TypeScript 6.x。pnpm 可能打一行 `[WARN] Ignoring "typescript@latest": …`，是它如实报告这件事，**不是错误**，不用处理。
+- **esbuild、rollup、TypeScript 会自动换成这台手机上能用的版本**：不管哪个包依赖它们，装出来的都是 esbuild 0.28.2（和 App 自带的程序同一个版本）、rollup 的 wasm 版、TypeScript 6.0.3。TypeScript 是**只在依赖写法够得到 7 的时候**才换成 6.0.3（`^7`、`>=6`、`latest` 这类）；本来就锁在 5 / 6 的不动。pnpm 可能打一行 `[WARN] Ignoring "typescript@latest": …`，是它如实报告这件事，**不是错误**，不用处理。
 
 ## 前端工具链
 
 esbuild 的程序由 App 自带，rollup 换成了纯 wasm 的版本，TypeScript 用纯 JS 的 6.x——所以 Vite、vitest、tsc 都能跑了。
+Vite 8 也能装：它依赖的 lightningcss 和 rolldown 在 1.6.5 的白名单里（版本钉死，见下面「1.6.5 起放行的原生包」）。
 
 ```bash
-pnpm add vite@7 vitest@3 esbuild     # 版本要写：最新的 Vite 8、vitest 5 还起不来（见下面「什么包装不了」）
+pnpm add vite@7 vitest@3 esbuild     # vitest 5 还起不来，写 vitest@3；Vite 7 / 8 都行
 pnpm add -D typescript               # 自动装成 6.x（最新的 7.x 是原生程序，手机上跑不起来）
 
 node node_modules/vite/bin/vite.js build                # 生产构建
@@ -61,11 +62,15 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 
 ## 什么包装不了
 
-带原生模块的包——依赖 `.node` 动态库的。这个 App 的启动器加载 Node 引擎的方式没有把接口开放给外部模块，所以 `.node` 在手机上加载不了。常见的：better-sqlite3、sqlite3、canvas、@swc/core、lightningcss、sharp、puppeteer、playwright、onnxruntime-node、tree-sitter、node-pty。
+带原生模块的包——依赖 `.node` 动态库的。1.6.4 给 `libnode.so` 加了全局符号标志（`DF_1_GLOBAL`）之后，安卓的 `.node` 在底层已经能加载了；
+现在拦着的是**闸门**：只有逐个核对过的那几个原生包（见下面「1.6.5 起放行的原生包」）能装、能加载，别的照样拒。
+常见的：better-sqlite3、sqlite3、canvas、@swc/core、sharp、puppeteer、playwright、onnxruntime-node、tree-sitter、node-pty。
 
-**Vite 8 和最新的 vitest 也在这里**（它们依赖 lightningcss / rolldown）：`pnpm add vite` 不写版本，装的是最新的 8.x，会被拒。写 `vite@7`、`vitest@3`。
+**最新的 vitest 也在这里**：`pnpm add vitest` 不写版本会装 5.x，它依赖的原生包没进白名单，会被拒。写 `vitest@3`。
+（Vite 8 不在此列了：它依赖的 lightningcss 和 rolldown 1.6.5 起按版本放行。）
 
-被拒了，命令的输出里会有一句「涂鸦zcode 说明」，告诉你卡在哪个包。这时**没有下载任何文件**，换版本、重试都没用，要换纯 JS 的实现：
+被拒了，命令的输出里会有一句「涂鸦zcode 说明」，告诉你卡在哪个包。这时**没有下载任何文件**，换版本大多没用
+（vitest 例外：换低一个大版本就行，用 `vitest@3`），实在不行就换纯 JS 的实现：
 
 | 想做的事 | 用这个 |
 |---|---|
@@ -74,7 +79,25 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 | 读写 zip | fflate、yauzl、yazl |
 | 压缩、加密、哈希 | Node 自带的 zlib、crypto |
 
-装完如果看到「涂鸦zcode 提示：某个包里带有预编译的二进制」，说明闸门漏掉了一个：那个包在手机上加载不了，脚本里 `require` 它会失败，同样要找替代包。
+装完如果看到「涂鸦zcode 提示：某个包里带有预编译的二进制」，说明闸门漏掉了一个：**先看那个二进制是不是安卓 arm64 的**——
+不是（linux-x64、darwin-arm64 这些别的平台的）就加载不了，脚本里 `require` 它会失败，同样要找替代包。
+
+**可选依赖里的原生包、别的平台的包会被静默去掉**（上游本来就为「这个平台没有」留了退路），这不是失败，也不用去装回来。
+
+## 1.6.5 起放行的原生包
+
+按「包名 + 精确版本 + 平台包」放行了一小批，它们的安卓 arm64 版在手机上能加载：
+
+| 包 | 版本 | 平台包 |
+|---|---|---|
+| `lightningcss` | 1.33.0 | `lightningcss-android-arm64` |
+| `@tailwindcss/oxide` | 4.3.5 | `@tailwindcss/oxide-android-arm64` |
+| `rolldown` | 1.4.0 | `@rolldown/binding-android-arm64` |
+
+- 版本**不在名单里照旧拒**（不默认信任以后的版本）；装 Vite 8、Tailwind 4 时会用到它们。
+- 装完会核对原生文件的 sha256，加载时还会再核一次；对不上就删掉并说清原因。
+- `@swc/core`、`sharp` 没有安卓产物，不开。
+- 想要名单里加新包，那是改 App 的事：告诉用户，不要自己试版本。
 
 ## 出错怎么办
 
@@ -82,17 +105,17 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 |---|---|
 | 连不上下载源、校验没过 | 检查网络；或者在命令后面加 `--registry https://registry.npmjs.org/` 换官方源 |
 | 下载源上没有这个包 | 检查包名；刚发布的版本镜像可能还没同步，过一会儿再试或换官方源 |
-| `ZCODE_NATIVE vite@8…` 这类被拒 | 它依赖装不了的包，换低一个大版本（Vite 用 7、vitest 用 3） |
+| `ZCODE_NATIVE vite@8…` 这类被拒 | 它依赖的原生包版本不在名单里；换低一个大版本（vitest 用 3），或者看看是不是名单里那个包的版本写错了 |
 | 这个项目的 node_modules 不是 pnpm 装的 | 先把 node_modules 删掉，再 `pnpm install` |
 | `是项目自己的脚本运行时出错了` | pnpm 只是转发了脚本的退出码，看上面的输出；脚本里只能用 node 和系统自带的命令 |
 
 ## 不支持的
 
-- 从 git 地址安装（`git+https://`、GitHub 地址）**可以**了：1.6.2 起这台手机上有真的 `git` 命令（只支持 https，没有 ssh）。
-  私有仓库要先按 `git` 技能里的办法把令牌存好。
-- 不支持需要安装时编译的包，和带 `.node` 动态库的包。
+- 不支持需要安装时编译的包，和名单外带 `.node` 动态库的包（名单见上面「1.6.5 起放行的原生包」）。
 - `pnpm exec`、`pnpm dlx` 用不了（见上面「`.bin/` 里的命令直接运行不了」）。要临时用一个包：`pnpm add -D <包名>` 装进项目，再用 `node node_modules/<包名>/bin/xxx.js` 运行，用完 `pnpm remove <包名>`。
 - 调用系统 Python、调用桌面包管理器的包自然也不行。
+- **反过来，这个能用**：从 git 地址安装（`git+https://`、GitHub 地址）1.6.2 起可以了——这台手机上有真的 `git` 命令（http / https 都行，没有 ssh）。
+  私有仓库要先按 `git` 技能里的办法把令牌存好。
 
 ## 脚本文件里
 

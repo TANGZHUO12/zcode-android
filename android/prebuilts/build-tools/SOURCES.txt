@@ -3,6 +3,8 @@
 d8.jar           安卓 SDK build-tools 36.0.0 里的 d8.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）
 apksigner.jar    安卓 SDK build-tools 36.0.0 里的 apksigner.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）
 android.jar       安卓 SDK platforms/android-35 的 android.jar（安卓 SDK 许可）
+core-lambda-stubs.jar        安卓 SDK build-tools 36.0.0 的 core-lambda-stubs.jar（安卓 SDK 许可）
+core-for-system-modules.jar  安卓 SDK platforms/android-35 的 core-for-system-modules.jar（安卓 SDK 许可）
 
 Termux 软件源的包（版本和校验值见 termux.lock.json）：
   7zip 26.06

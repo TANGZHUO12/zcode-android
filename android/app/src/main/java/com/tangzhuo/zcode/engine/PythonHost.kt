@@ -269,7 +269,13 @@ object PythonHost {
             rule(File(app, "files/logs").path, "deny"),
             rule(File(app, "files/build-tools").path, "deny"),
             rule(File(app, "files/go").path, "deny"),
+            // 2026-12-11 补：GCC 的头文件和运行库、给 Node 用的证书清单。名单只有一份（engine/file-guard.cjs 的
+            // APP_PROTECTED_ROOTS），这里必须跟着它——tools/test-file-guard.cjs 对着这段源码钉着两边一致。
+            rule(File(app, "files/gcc").path, "deny"),
+            rule(File(app, "files/certs").path, "deny"),
             rule(File(app, "files/signing").path, "deny"),
+            // 对外无线调试的本机钥匙和配对记录（1.6.5）：和签名密钥一个待遇，Python 里也碰不到。
+            rule(File(app, "files/adbw").path, "deny"),
             rule(File(home, ".zcode/v2").path, "deny"),
             rule(File(app, "shared_prefs").path, "deny"),
             rule(File(app, "databases").path, "deny"),

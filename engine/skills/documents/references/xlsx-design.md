@@ -52,7 +52,7 @@ NEUTRAL_0 = "FFFFFF"
 
 ## 三、字体
 
-openpyxl 的 `Font(name=...)` 只能写一个字体名，不会像浏览器那样逐级回退。**写系统自带的中文名**，由 Excel/WPS 自己解析：
+openpyxl 的 `Font(name=...)` 只能写一个字体名，不会像浏览器那样逐级回退。**写白名单里的中文名**，由 Excel/WPS 自己解析：
 
 | 场景 | 字体名 |
 |---|---|
@@ -60,7 +60,7 @@ openpyxl 的 `Font(name=...)` 只能写一个字体名，不会像浏览器那�
 | 更传统的报表 | `宋体` |
 | 追求现代感 | `等线` |
 
-英文和数字跟着中文字体走就行（中文字体都带拉丁字形）。不要把 `Noto Sans SC`、`Source Han Sans` 写进去——用户的手机/电脑上不一定有。
+英文和数字跟着中文字体走就行（中文字体都带拉丁字形）。不要把 `苹方` 写进去（不在 lint 白名单里）；`Noto Sans SC`、`Source Han Sans` 虽然在白名单里，用户的手机/电脑上不一定有，能不用就不用。最稳的是 `微软雅黑`、`宋体`、`等线`。
 
 层级：
 
@@ -92,13 +92,14 @@ openpyxl 的 `Font(name=...)` 只能写一个字体名，不会像浏览器那�
 - 第 3 行高度 8，做标题和表头之间的呼吸。
 - 表头在第 4 行，高 28。
 - 数据行高 22 起，换行的行自动加高。
-- 列宽参考：序号 8、中文名 16、英文名 22、说明 32、金额 14、百分比 12、日期 14、状态 12；最小 8，最大 40。
+- 列宽参考：序号 8、中文名 16、英文名 22、说明 32、金额 14、百分比 12、日期 14、状态 12；最小 8。`auto_fit_columns` 默认上限 28，要更宽就传 `max_width=32` 这类值。
 
 ## 五、可以直接粘的样式函数
 
 ```python
 import math
 import unicodedata
+from datetime import date, datetime
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
@@ -139,7 +140,8 @@ def style_data_row(ws, row, c1, c2, row_index=0):
         c.font = Font(name=FONT, size=11, color=NEUTRAL_900)
         is_num = (isinstance(c.value, (int, float)) and not isinstance(c.value, bool)) \
                  or (isinstance(c.value, str) and c.value.startswith("="))
-        c.alignment = Alignment(horizontal="right" if is_num else "left",
+        is_date = isinstance(c.value, (date, datetime))
+        c.alignment = Alignment(horizontal="center" if is_date else "right" if is_num else "left",
                                 vertical="center", wrap_text=True)
         # 不画边框
 
@@ -199,12 +201,13 @@ for i, h in enumerate(headers, start=2):
     ws.cell(row=4, column=i, value=h)
 style_header_row(ws, 4, 2, last_col)
 
-rows = [("A 产品", 1200, 1350, None), ("B 产品", 980, 1100, None)]
+rows = [("A 产品", 1200, 1350), ("B 产品", 980, 1100)]
 for idx, row in enumerate(rows):
     r = 5 + idx
     for i, v in enumerate(row, start=2):
         ws.cell(row=r, column=i, value=v)
-    ws.cell(row=r, column=last_col, value=f"=SUM(C{r}:D{r})")
+    # 合计用 Python 算好写数字（公式不会有人重算，见 xlsx-data.md 的「先算后写」）
+    ws.cell(row=r, column=last_col, value=row[1] + row[2])
     style_data_row(ws, r, 2, last_col, idx)
 
 total = 5 + len(rows)
@@ -261,7 +264,7 @@ ws.conditional_formatting.add("E5:E100", DataBarRule(
     start_type="min", end_type="max", color=PRIMARY, showValue=True))
 ```
 
-图标集 openpyxl 支持得不好，用色块代替。
+图标集也能做（`IconSetRule`），但不同 Excel / WPS 版本的图标样式不完全一致；求稳就用色块。
 
 ## 八、数字格式
 

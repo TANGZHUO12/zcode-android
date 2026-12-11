@@ -1,0 +1,20 @@
+GFORTRAN_C99_1.0 {
+  global:
+    cabs;
+    cabsf;
+    cexp;
+    cexpf;
+    csin;
+    csinf;
+    csqrt;
+    csqrtf;
+};
+
+GFORTRAN_1.0 {
+  global:
+    _gfortran_etime;
+    _gfortran_concat_string;
+    _gfortran_compare_string;
+  local:
+    *;
+};

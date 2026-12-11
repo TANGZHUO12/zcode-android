@@ -4,6 +4,9 @@
 #   android/prebuilts/jniLibs/arm64-v8a/   aapt2（改名 libaapt2.so）和它依赖的共享库
 #   android/prebuilts/build-tools/jars/    d8.jar、apksigner.jar（都是 dex 形式的 jar）、android.jar
 #                                          （1.6.0 起不再带 ECJ：编 Java 用项目级 JDK，见 A75）
+#   android/prebuilts/build-tools/         安卓 SDK 骨架要的两个真文件（1.6.5）：core-lambda-stubs.jar（17KB）、
+#                                          core-for-system-modules.jar（1.4MB）。它们和 jar 一起随安装包带，
+#                                          由 project-deps.mjs 拼「安卓 SDK 骨架」时拷进项目；同样登记进 MANIFEST。
 #   android/prebuilts/build-tools/MANIFEST.sha256   上面这些 jar 的校验值（engine/build-engine.mjs 打包前会核对）
 #   android/prebuilts/build-tools/SOURCES.txt       每个文件从哪来、什么版本
 #
@@ -18,6 +21,9 @@
 #     其中 libc++_shared.so 和我们自带的（node 用的）重名、ABI 还不一样（__ndk1 对 __1），所以改名成 libzcxx.so，
 #     再把所有依赖它的文件里的依赖名原地改掉（新名字不长于旧名字，补 \\0，文件大小不变）。libz.so.1、libexpat.so.1
 #     同理改成 libz.so（系统的）和 libexpat.so。
+#   - aapt2 和它依赖的库的 RUNPATH 写的是 Termux 的绝对路径（/data/data/com.termux/files/usr/lib），这台手机上不存在。
+#     安卓插件（Gradle）是直接调它的，没人替它设 LD_LIBRARY_PATH，所以打包时像 patch / make 那样**原地改成 `$ORIGIN`**：
+#     它和 node 一样在自己那个目录里找库（2026-12-11 小米上验过：不设环境变量也能跑）。
 #   - d8、apksigner 是 Java 写的，借系统自带的运行时（app_process）跑，而它只认 dex：两个都要先用
 #     d8 自己转一遍（这一步在电脑上做，需要 JDK 和安卓 SDK 的 build-tools）。
 #   - 下载来的东西全部按锁文件里的校验值核对；生成出来的 jar 全部记进 MANIFEST.sha256。这些文件会被系统直接加载。
@@ -441,6 +447,7 @@ def build_aapt2(lock):
 
     依赖按「库文件名」一级一级追（读 ELF 的 DT_NEEDED），每到一个库就去锁文件里的包找是谁带着它——
     包名和库文件名不是一回事（提供 libc++_shared.so 的包叫 libc++），锁文件按包之间的 Depends 记，范围只会大不会小。
+    每个文件（包括 aapt2 自己）的 RUNPATH 都原地改成 `$ORIGIN`：安卓插件直接执行它，不设 LD_LIBRARY_PATH。
     """
     JNIBS.mkdir(parents=True, exist_ok=True)
     packages = {name: load_deb(name, info) for name, info in lock.items()}
@@ -477,6 +484,9 @@ def build_aapt2(lock):
     total = 0
     for out_name in sorted(outputs):
         data, changed = patch_needed(outputs[out_name])
+        # 库搜索路径改成「跟着自己所在的目录找」：Gradle 直接调 aapt2，没人替它设环境变量（见文件头）。
+        data, runpath = patch_runpath(data)
+        changed += runpath
         target = JNIBS / out_name
         target.write_bytes(data)
         os.chmod(target, 0o755)
@@ -541,9 +551,28 @@ def build_jars(lock, build_tools_dir, android_jar, work):
     (jars / "android.jar").write_bytes(android_jar.read_bytes())
     sources.append(f"android.jar       安卓 SDK platforms/android-{android_jar.parent.name.replace('android-', '')} 的 android.jar（安卓 SDK 许可）")
 
+    # 安卓 SDK 骨架要的两个「真的」小文件（1.6.5）：拼骨架时由 project-deps.mjs 拷进项目。
+    #   core-lambda-stubs.jar：生成脱糖代码那一步会读，空文件会报错；build-tools 的每个版本目录都要一份。
+    #   core-for-system-modules.jar：目标是 Java 9 以上的工程会读（1.4MB，用户定了随安装包带）。
+    small = [
+        (build_tools_dir / "core-lambda-stubs.jar", "core-lambda-stubs.jar", f"安卓 SDK build-tools {build_tools_dir.name} 的 core-lambda-stubs.jar（安卓 SDK 许可）"),
+        (android_jar.parent / "core-for-system-modules.jar", "core-for-system-modules.jar", f"安卓 SDK {android_jar.parent.name} 的 core-for-system-modules.jar（安卓 SDK 许可）"),
+    ]
+    for origin, name, note in small:
+        if not origin.exists():
+            sys.exit(f"找不到 {origin}（安卓 SDK 里应该有；先用 sdkmanager 装上）")
+        data = origin.read_bytes()
+        # 这两个是真 jar（zip），不是空文件：空文件在 Gradle 的脱糖那一步会报错。
+        if not zipfile.is_zipfile(io.BytesIO(data)):
+            sys.exit(f"{origin} 不像 jar（不是 zip）")
+        (TOOLS / name).write_bytes(data)
+        sources.append(f"{name:28s} {note}")
+
     lines = []
     for jar in sorted(jars.glob("*.jar")):
         lines.append(f"{sha256(jar.read_bytes())}  jars/{jar.name}")
+    for name in sorted(name for _origin, name, _note in small):
+        lines.append(f"{sha256((TOOLS / name).read_bytes())}  {name}")
     MANIFEST.write_text("\n".join(lines) + "\n")
     (TOOLS / "SOURCES.txt").write_text(
         "在手机上编安卓 App 的工具包里都有什么、从哪来（由 tools/fetch-build-tools.py 生成）：\n\n"
@@ -552,6 +581,8 @@ def build_jars(lock, build_tools_dir, android_jar, work):
     )
     for jar in sorted(jars.glob("*.jar")):
         print(f"  jars/{jar.name:22s} {jar.stat().st_size // 1024:7d} KB")
+    for _origin, name, _note in small:
+        print(f"  {name:28s} {(TOOLS / name).stat().st_size // 1024:7d} KB")
 
 
 def refresh_jni_manifest():

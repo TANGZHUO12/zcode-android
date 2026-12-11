@@ -54,7 +54,11 @@ if (wantZone !== '') {
   }
 }
 
-if (!gated) return
+if (!gated) {
+  // 环境变量不用恢复（Node 本来就认），但原生模块的加载核对和它无关，照样要装。
+  installNativeModuleGuard()
+  return
+}
 
 const restored = []
 
@@ -195,3 +199,63 @@ if (isMainThread) note(`Node ignores the environment (AT_SECURE); restored ${res
     note('file-guard.cjs is missing: agent processes are NOT restricted to the workspace, and the command floor is OFF')
   }
 }
+
+// 8. 原生模块（.node）的加载核对（1.6.5）。定义在文件末尾的 installNativeModuleGuard()，两条路径都会调用它。
+// 1.6.4 给 libnode.so 加上了全局符号标志，npm 里带原生代码的包在底层就能加载了；从这一版起，npm 的闸门按
+// 「包名 + 精确版本 + 原生文件的 sha256」放行了一小批（lightningcss、@tailwindcss/oxide、rolldown，见
+// engine/npm/native-rules.json）。装完核对过一次还不够：node_modules 是可写的，装完之后有人换掉那个 .node，
+// 装完的那次核对就管不到了。所以在这里把 process.dlopen 包一层，加载的那一刻再核一次。
+//
+// 放行两种：引擎目录里的原生库（随安装包发、只读，node-pty 的 pty.node 就在那儿），和名单里摘要对得上的那一份。
+// 别的原生模块一律拒绝并说清原因——包括模型自己编译出来的 .node，它不是随包发的，也不是名单里核对过的那一份。
+// 这一层在三个地方都生效：服务端进程（argv 里就带了这个预载）、智能体进程、模型命令起的 Node 子进程（NODE_OPTIONS 继承）。
+function installNativeModuleGuard() {
+    const path = require('node:path')
+    const engine = path.resolve(env.ZCODE_ENGINE_DIR || __dirname)
+    const symbol = Symbol.for('zcode.p26.dlopenGuard')
+    // Worker 线程会再跑一遍这个预载：已经装过就不重复包（process 对象是同一个）。
+    if (!globalThis[symbol]) {
+      let check = null
+      try {
+        const scan = require(path.join(engine, 'npm', 'scan.mjs'))
+        if (typeof scan.allowedNativeFileProblem === 'function') check = scan.allowedNativeFileProblem
+      } catch (error) {
+        note(`native module check unavailable: ${error && error.message}`)
+      }
+      if (check) {
+        const real = process.dlopen
+        const inside = (root, file) => {
+          const real2 = value => { try { return fs.realpathSync(value) } catch { return value } }
+          const target = real2(file)
+          for (const base of new Set([root, real2(root)])) {
+            if (target === base || target.startsWith(base + '/')) return true
+          }
+          return false
+        }
+        // 同一个文件反复 require（node_modules 里同一个包里被多个模块引用）只算一次哈希：按「路径 + 大小 + 修改时间」记。
+        const seen = new Map()
+        const problemFor = file => {
+          if (inside(engine, file)) return null
+          let info
+          try { info = fs.statSync(file) } catch { return '文件不在（没有装上？）' }
+          const key = `${file}\0${info.size}\0${info.mtimeMs}`
+          if (seen.has(key)) return seen.get(key)
+          const problem = check(file)
+          seen.set(key, problem)
+          return problem
+        }
+        process.dlopen = function dlopenWithCheck(module, filename, flags) {
+          const file = String(filename)
+          const problem = problemFor(file)
+          if (problem !== null) {
+            note(`refused to load a native module: ${file} (${problem})`)
+            throw new Error(`[文件访问范围] 这个原生模块不能加载：${file}（${problem}）`)
+          }
+          return real.call(this, module, filename, flags)
+        }
+        globalThis[symbol] = true
+        if (isMainThread) note('native modules (.node) are checked against the allowlist when loaded')
+      }
+    }
+}
+installNativeModuleGuard()

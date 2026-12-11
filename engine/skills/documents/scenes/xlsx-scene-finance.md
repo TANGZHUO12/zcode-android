@@ -32,8 +32,8 @@ ws.cell(row=total, column=3, value=sum_budget)
 ws.cell(row=total, column=4, value=sum_actual)
 ws.cell(row=total, column=5, value=sum_actual - sum_budget)
 
-# 要活表时：
-# ws.cell(row=total, column=4, value=f"=SUM(D5:D{total-1})")
+# 要活表时（合计仍建议写 Python 算好的值）：
+# ws.cell(row=total, column=4, value="=D5+D6")
 ```
 
 交付时说清楚：「合计是算好的数值；表里的差异率公式会在你用 Excel/WPS 打开时计算」。
@@ -94,7 +94,7 @@ dv.add("H5:H100")
 ## 七、做不到的
 
 - 复杂财务模型（DCF、LBO、三表联动、敏感性分析）：公式链太长，这台手机不重算，也没法验证，建议在电脑上做。可以先给表结构和公式清单。
-- 公式结果预览：看不到。`document_screenshot` 能用 `page` 切到任意一张表，但公式单元格在渲染器里可能显示空。
+- 公式结果预览：看不到。`document_screenshot` 能用 `page` 切到任意一张表（只截第一屏），但公式单元格在渲染器里可能显示空。
 - 宏：不能生成 VBA。
 
 ## 八、交付前自检

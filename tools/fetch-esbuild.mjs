@@ -34,6 +34,8 @@ const TARBALLS = [
 export const JNIBS = join(projectRoot, "android", "prebuilts", "jniLibs", "arm64-v8a");
 export const BINARY = join(JNIBS, "libesbuild.so");
 const SUMS = join(JNIBS, "..", "SHA256SUMS.txt");
+/** 重写校验清单。清单只有一份、只有一个地方写（tools/jni-manifest.py）：目录里现在有哪些 .so，由它按实际文件重算。 */
+const rewriteManifest = () => spawnSync("python3", ["-I", join(projectRoot, "tools", "jni-manifest.py")], { stdio: ["ignore", "ignore", "inherit"] });
 
 const log = (message) => console.log(`[fetch-esbuild] ${message}`);
 
@@ -150,13 +152,9 @@ async function fetchEsbuild() {
     await mkdir(JNIBS, { recursive: true });
     await writeFile(BINARY, bytes, { mode: 0o755 });
     await chmod(BINARY, 0o755); // 文件已经在时 writeFile 不改权限
-    // 校验清单：每行「sha256  文件名」，按文件名排序——和 tools/fetch-build-tools.py 的 refresh_jni_manifest 同一种写法。
-    const lines = (await readFile(SUMS, "utf8").catch(() => ""))
-      .split("\n")
-      .filter((line) => line.trim() !== "" && !/^[0-9a-f]{64}  libesbuild\.so$/.test(line));
-    lines.push(`${digest}  libesbuild.so`);
-    lines.sort((left, right) => (left.slice(66) < right.slice(66) ? -1 : left.slice(66) > right.slice(66) ? 1 : 0));
-    await writeFile(SUMS, lines.join("\n") + "\n");
+    // 校验清单：装完让它按目录里现在的文件整份重算。
+    const manifest = rewriteManifest();
+    if (manifest.status !== 0) throw new Error(`重写 ${relative(projectRoot, SUMS)} 失败（退出码 ${manifest.status}）`);
     log(`android/prebuilts/jniLibs/arm64-v8a/libesbuild.so：${(bytes.length / 1e6).toFixed(1)} MB，sha256 ${digest.slice(0, 16)}；已登记进 SHA256SUMS.txt`);
   } finally {
     await rm(work, { force: true, recursive: true });

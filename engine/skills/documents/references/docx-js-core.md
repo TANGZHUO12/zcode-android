@@ -10,7 +10,7 @@
 const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell } = require("docx");
 ```
 
-其余要用的东西也从同一个包取：`WidthType`、`BorderStyle`、`ShadingType`、`AlignmentType`、`SectionType`、`Header`、`Footer`、`PageNumber`、`NumberFormat`、`TableOfContents`、`PageBreak`、`ImageRun`、`LevelFormat`、`TableLayoutType`、`HeightRule`、`UnderlineType`、`VerticalAlign`、`FootnoteReferenceRun`、`ExternalHyperlink`、`Bookmark`、`InternalHyperlink`、`TabStopType`、`TabStopPosition`。
+其余要用的东西也从同一个包取：`WidthType`、`BorderStyle`、`ShadingType`、`AlignmentType`、`SectionType`、`Header`、`Footer`、`PageNumber`、`NumberFormat`、`TableOfContents`、`PageBreak`、`ImageRun`、`LevelFormat`、`TableLayoutType`、`HeightRule`、`UnderlineType`、`VerticalAlign`、`FootnoteReferenceRun`、`ExternalHyperlink`、`Bookmark`、`InternalHyperlink`、`TabStopType`、`TabStopPosition`；批注和修订用 `CommentRangeStart`、`CommentRangeEnd`、`CommentReference`、`Comment`、`InsertedTextRun`、`DeletedTextRun`（写法见 `docx-js-advanced.md`）。
 
 **脚本后缀用 `.cjs`**（CommonJS；项目里没有 `"type": "module"` 时 `.js` 也行），用 Write 工具写在当前工作区，然后：
 
@@ -30,7 +30,7 @@ const doc = new Document({
   styles: {
     default: {
       document: {
-        run: { font: { ascii: "Times New Roman", eastAsia: "SimSun" }, size: 24, color: "000000" },
+        run: { font: { ascii: "Times New Roman", eastAsia: "宋体" }, size: 24, color: "000000" },
         paragraph: { spacing: { line: 312 } },
       },
     },
@@ -48,13 +48,13 @@ const doc = new Document({
         alignment: AlignmentType.CENTER,
         spacing: { before: 240, after: 240 },
         children: [new TextRun({ text: "第一章 项目背景", bold: true, size: 32,
-          font: { ascii: "Times New Roman", eastAsia: "SimHei" } })],
+          font: { ascii: "Times New Roman", eastAsia: "黑体" } })],
       }),
       new Paragraph({
         alignment: AlignmentType.JUSTIFIED,
         indent: { firstLine: 480 },
         spacing: { line: 312 },
-        children: [new TextRun({ text: "这里是正文。需要引号时按第十节的办法转义。" })],
+        children: [new TextRun({ text: "这里是正文。中文引号可以直接写，见第十节。" })],
       }),
     ],
   }],
@@ -69,6 +69,8 @@ main().catch((error) => { console.error(error); process.exit(1); });
 ```
 
 `Packer.toBuffer` 是异步的，别忘了 `await`（CommonJS 里没有顶层 `await`，所以放进 `async` 函数）；`fs.writeFileSync` 用相对路径就落在当前工作区。
+
+`new Document({ title: "报告标题", creator: "作者" })` 会写进 `docProps/core.xml`；不写 `title`，`docx_lint` 会提一条「没有写文档标题」。
 
 ## 三、段落与文字
 
@@ -87,7 +89,7 @@ new Paragraph({
       bold: true,
       size: 24,                             // 12pt
       color: "000000",
-      font: { ascii: "Times New Roman", eastAsia: "SimSun" },  // 英文 / 中文分开指定
+      font: { ascii: "Times New Roman", eastAsia: "宋体" },  // 英文 / 中文分开指定
     }),
     new TextRun({ text: "斜体", italics: true }),
     new TextRun({ text: "下划线", underline: { type: UnderlineType.SINGLE } }),
@@ -110,26 +112,26 @@ new Paragraph({
 styles: {
   default: {
     document: {
-      run: { font: { ascii: "Times New Roman", eastAsia: "SimSun" }, size: 24, color: "000000" },
+      run: { font: { ascii: "Times New Roman", eastAsia: "宋体" }, size: 24, color: "000000" },
       paragraph: { spacing: { line: 312 } },
     },
     heading1: {
-      run: { font: { ascii: "Times New Roman", eastAsia: "SimHei" }, size: 32, bold: true, color: "000000" },
+      run: { font: { ascii: "Times New Roman", eastAsia: "黑体" }, size: 32, bold: true, color: "000000" },
       paragraph: { spacing: { before: 360, after: 160, line: 312 }, keepNext: true },
     },
     heading2: {
-      run: { font: { ascii: "Times New Roman", eastAsia: "SimHei" }, size: 28, bold: true, color: "000000" },
+      run: { font: { ascii: "Times New Roman", eastAsia: "黑体" }, size: 28, bold: true, color: "000000" },
       paragraph: { spacing: { before: 240, after: 120, line: 312 }, keepNext: true },
     },
     heading3: {
-      run: { font: { ascii: "Times New Roman", eastAsia: "SimHei" }, size: 24, bold: true, color: "000000" },
+      run: { font: { ascii: "Times New Roman", eastAsia: "黑体" }, size: 24, bold: true, color: "000000" },
       paragraph: { spacing: { before: 200, after: 100, line: 312 }, keepNext: true },
     },
   },
 }
 ```
 
-即使写了默认样式，`TextRun` 上也建议显式带 `font`——lint 会检查「东亚字体是否声明」。
+即使写了默认样式，`TextRun` 上也建议显式带 `font`——lint 会检查「东亚字体是否声明」。只写 `font: { ascii: … }` 不写 `eastAsia` 的 run 会被提一条；要么整套继承默认样式（不写 `font`），要么两个都写。
 
 ## 五、表格
 
@@ -158,7 +160,7 @@ new Table({
           margins: { top: 60, bottom: 60, left: 120, right: 120 }, // 一定要有
           children: [new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text, bold: true, size: 21, font: { eastAsia: "SimHei" } })],
+            children: [new TextRun({ text, bold: true, size: 21, font: { eastAsia: "黑体" } })],
           })],
         })
       ),
@@ -221,6 +223,11 @@ new Paragraph({
 ```
 
 图题用 `keepNext: true` 贴在图上，图题格式「图 1 ×××」。
+
+- **插 SVG 时必须同时给 `fallback`**（一张位图，PNG / JPEG / GIF / BMP 都行，给不支持 SVG 的软件用）：`docx` 的 `ImageRun` 没有 `fallback` 会直接抛错。
+  写法：`new ImageRun({ data: svg, type: "svg", fallback: { data: png, type: "png" }, transformation: {...} })`。
+  一般还是先用 matplotlib 出 PNG 更省事。
+- 上面这个 `imageSize` 只认 PNG / JPEG；WebP、GIF、BMP、SVG 读不出尺寸，要先转成 PNG，或者自己按已知宽高算。
 
 ## 七、分页、分节、页眉页脚、页码
 
@@ -295,23 +302,23 @@ new Paragraph({ children: [new InternalHyperlink({
 })] })
 ```
 
-## 十、中文引号：最容易出事的一行
+## 十、引号：中文弯引号可以直接写
 
-中文弯引号 `“ ” ‘ ’` 直接写在 JS 字符串里**会破坏语法**，脚本跑不起来。全部换成 Unicode 转义：
-
-| 字符 | 写成 |
-|---|---|
-| `“` | `\u201c` |
-| `”` | `\u201d` |
-| `‘` | `\u2018` |
-| `’` | `\u2019` |
+中文弯引号 `“ ” ‘ ’` 是普通 Unicode 字符，**直接写在 JS 字符串里没问题**，不需要转义。真正会报错的是双引号字符串里又出现没转义的 ASCII 双引号 `"`：
 
 ```js
-// 错：new TextRun({ text: "他说“你好”" })
-new TextRun({ text: "他说\u201c你好\u201d" })
+// 对：中文弯引号直接写
+new TextRun({ text: "他说“你好”" })
+
+// 错：里面的 ASCII 双引号把字符串提前结束了
+new TextRun({ text: "他说"你好"" })
+
+// 对：转义里面的 ASCII 双引号，或外层换单引号 / 反引号
+new TextRun({ text: "他说\"你好\"" })
+new TextRun({ text: '他说"你好"' })
 ```
 
-直引号 `"` 用 `\"`，或者外层用单引号 / 反引号包起来。
+中文标点（`，。、；：！？`）同理，都可以直接写。
 
 ## 十一、常量和枚举速记
 

@@ -286,10 +286,9 @@ def install(out, outputs):
     target = JNIBS / "libzcgit.so"
     shutil.copyfile(out, target)
     os.chmod(target, 0o755)
-    # 安装库目录的校验清单（android/prebuilts/jniLibs/SHA256SUMS.txt）：照另外两个取工具的脚本的做法，
-    # 把目录里现有的每一个 .so 都重新记一遍（它们每次都是整份重写，所以这里也整份写，谁后跑谁补全）。
-    lines = [f"{file_sha256(path)}  {path.name}" for path in sorted(JNIBS.glob("*.so"))]
-    (JNIBS.parent / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # 安装库目录的校验清单（android/prebuilts/jniLibs/SHA256SUMS.txt）：清单只有一份、只有一个地方写
+    # （tools/jni-manifest.py），目录里现在有哪些 .so 由它按实际文件重算。
+    subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "jni-manifest.py")], check=True)
     return target
 
 

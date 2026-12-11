@@ -28,7 +28,7 @@ const installer = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main
 // GCC（1.6.0）：链接表在 GccToolchain.kt，由 EngineInstaller 调用（老包没有 libzcgcc.so 时它直接返回）。
 const gccToolchain = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'GccToolchain.kt'), 'utf8')
 
-/** 一个 ELF64 的 (动态段里的 RUNPATH/RPATH, 加载段对齐)。 */
+/** 一个 ELF64 的 (动态段里的 RUNPATH/RPATH, 加载段对齐, DT_NEEDED)。 */
 function elfInfo(data) {
   assert.equal(data.readUInt8(4), 2, '不是 64 位 ELF')
   const phoff = Number(data.readBigUInt64LE(0x20))
@@ -49,20 +49,23 @@ function elfInfo(data) {
   }
   const dynamic = sections.find((s) => s.type === 6)
   const runpaths = []
+  const needed = []
   if (dynamic) {
     const strtab = sections[dynamic.link]
     for (let off = dynamic.offset; off < dynamic.offset + dynamic.size; off += 16) {
       const tag = data.readBigInt64LE(off)
       if (tag === 0n) break
-      if (tag === 15n || tag === 29n) {
+      if (tag === 1n || tag === 15n || tag === 29n) {
         const value = Number(data.readBigUInt64LE(off + 8))
         const start = strtab.offset + value
         const end = data.indexOf(0, start)
-        runpaths.push(data.subarray(start, end).toString())
+        const text = data.subarray(start, end).toString()
+        if (tag === 1n) needed.push(text)
+        else runpaths.push(text)
       }
     }
   }
-  return { aligns, runpaths }
+  return { aligns, runpaths, needed }
 }
 
 try {
@@ -163,6 +166,25 @@ try {
   }
   assert.match(installer, /GccToolchain\.install\(context\)/, 'EngineInstaller.kt 没有调用 GccToolchain.install')
   assert.ok(!Object.values(gccPrograms).includes('libzcar.so'), 'GCC 的程序不能覆盖 TinyCC 的 ar（libzcar.so）')
+  passed++
+
+  // aapt2（1.6.5）：安卓插件是直接执行 <安装库目录>/libaapt2.so 的，没人替它设 LD_LIBRARY_PATH。
+  // 所以它和它依赖的那些库的 RUNPATH 都必须是 $ORIGIN（打包脚本 tools/fetch-build-tools.py 的 patch_runpath 也得管它）。
+  const aapt2File = path.join(jni, 'libaapt2.so')
+  const aapt2 = elfInfo(fs.readFileSync(aapt2File))
+  assert.ok(aapt2.aligns.length > 0 && Math.min(...aapt2.aligns) >= 0x4000, 'libaapt2.so 的加载段对齐不到 16KB（16KB 页的手机上装不上）')
+  assert.deepEqual(aapt2.runpaths, ['$ORIGIN'], `libaapt2.so 的 RUNPATH 是 ${JSON.stringify(aapt2.runpaths)}：Gradle 直接调它，要自己能找到依赖库`)
+  // 系统自带的（打包脚本 SYSTEM_LIBS 里那几个）：不随安装包带，由系统链接器找。
+  const systemLibs = new Set(['libc.so', 'libm.so', 'libdl.so', 'liblog.so', 'libz.so', 'libandroid.so'])
+  for (const lib of aapt2.needed) {
+    if (systemLibs.has(lib)) continue
+    const dep = path.join(jni, lib)
+    assert.ok(fs.existsSync(dep), `aapt2 依赖 ${lib}，但 jniLibs 里没有它`)
+    const info = elfInfo(fs.readFileSync(dep))
+    assert.ok(info.aligns.length > 0 && Math.min(...info.aligns) >= 0x4000, `${lib} 的加载段对齐不到 16KB`)
+    // 有的库（libzcxx.so）只依赖系统库、本来就没有 RUNPATH；有的话只能是 $ORIGIN，不能是 Termux 的绝对路径。
+    assert.ok(info.runpaths.every((value) => value === '$ORIGIN'), `${lib} 的 RUNPATH 是 ${JSON.stringify(info.runpaths)}：aapt2 靠 $ORIGIN 找它`)
+  }
   passed++
 
   // 安装时建链接：名字必须和 programs 对上。

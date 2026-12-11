@@ -135,7 +135,7 @@ function buildCoverR1(config, P) {
       indent: { left: padL, right: padR }, spacing: { after: 500 },
       border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: P.accent, space: 8 } },
       children: [new TextRun({ text: config.englishLabel.split("").join(" "),
-        size: 18, color: P.accent, font: { ascii: "Arial", eastAsia: "SimHei" }, characterSpacing: 40 })],
+        size: 18, color: P.accent, font: { ascii: "Arial", eastAsia: "黑体" }, characterSpacing: 40 })],
     }));
   }
 
@@ -144,14 +144,14 @@ function buildCoverR1(config, P) {
     spacing: { after: i < titleLines.length - 1 ? 100 : 300,
       line: Math.ceil(titlePt * 23), lineRule: "atLeast" },
     children: [new TextRun({ text: line, size: titlePt * 2, bold: true,
-      color: P.titleColor, font: { ascii: "Arial", eastAsia: "SimHei" } })],
+      color: P.titleColor, font: { ascii: "Arial", eastAsia: "黑体" } })],
   })));
 
   if (config.subtitle) {
     children.push(new Paragraph({
       indent: { left: padL }, spacing: { after: 800 },
       children: [new TextRun({ text: config.subtitle, size: 24, color: P.subtitleColor,
-        font: { ascii: "Arial", eastAsia: "Microsoft YaHei" } })],
+        font: { ascii: "Arial", eastAsia: "微软雅黑" } })],
     }));
   }
 
@@ -160,7 +160,7 @@ function buildCoverR1(config, P) {
       indent: { left: padL + 200 }, spacing: { after: 80 },
       border: { left: { style: BorderStyle.SINGLE, size: 8, color: P.accent, space: 12 } },
       children: [new TextRun({ text: line, size: 24, color: P.metaColor,
-        font: { ascii: "Arial", eastAsia: "Microsoft YaHei" } })],
+        font: { ascii: "Arial", eastAsia: "微软雅黑" } })],
     }));
   }
 
@@ -212,14 +212,14 @@ function buildCoverR2(config, P) {
     spacing: { after: i < titleLines.length - 1 ? 80 : 300,
       line: Math.ceil(titlePt * 23), lineRule: "atLeast" },
     children: [new TextRun({ text: line, size: titlePt * 2, bold: true,
-      color: P.titleColor, font: { ascii: "Arial", eastAsia: "SimHei" } })],
+      color: P.titleColor, font: { ascii: "Arial", eastAsia: "黑体" } })],
   })));
 
   if (config.subtitle) {
     children.push(new Paragraph({
       alignment: AlignmentType.CENTER, spacing: { after: 400 },
       children: [new TextRun({ text: config.subtitle, size: 24, color: P.subtitleColor,
-        font: { ascii: "Arial", eastAsia: "Microsoft YaHei" } })],
+        font: { ascii: "Arial", eastAsia: "微软雅黑" } })],
     }));
   }
 
@@ -230,7 +230,7 @@ function buildCoverR2(config, P) {
       alignment: AlignmentType.CENTER, spacing: { after: 100,
         line: Math.ceil(18 * 23), lineRule: "atLeast" },
       children: [new TextRun({ text: line, size: 36, color: P.metaColor,
-        font: { ascii: "Arial", eastAsia: "Microsoft YaHei" } })],
+        font: { ascii: "Arial", eastAsia: "微软雅黑" } })],
     }));
   }
 
@@ -334,4 +334,4 @@ Word 里做不了原生图表（`docx` 库没有这个能力），但可以先�
 - [ ] 没有连续空段落、没有字符画横线
 - [ ] 编号列表每组一个 `reference`
 - [ ] 占位符统一用 `【】`，没有「待定」「略」
-- [ ] 中文引号都转义了
+- [ ] 字符串里的 ASCII 双引号都转义了（中文弯引号可以直接写）

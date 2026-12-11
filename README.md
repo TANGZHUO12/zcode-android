@@ -21,18 +21,19 @@
 **在手机上直接干活**
 - 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，压缩解压 7z / zip 等，rar / zstd 也能解）。
 - 终端：设置里开关，默认关；每行命令先过护栏。
-- Python：内置 CPython 3.12（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow。
-- Python 扩展：matplotlib（按项目装 `py-data`）能画图存 PNG / SVG / PDF；pypdf（`py-pdf`）处理 PDF。
+- Python：内置 CPython 3.13（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow；asyncio 完整可用。
+- Python 扩展（项目级，按需装、可清理）：`py-data` 画图（matplotlib，PNG / SVG / PDF）；`py-pdf` 处理 PDF；`py-office` 读写 Office（lxml / python-docx / python-pptx / XlsxWriter）；`py-db` 连数据库（纯 Python 驱动）。
 - Go：自带整套工具链（`go`、`gofmt`、交叉编译、`go vet`）。手机上不能直接运行编出来的程序，所以 `go-run` / `go-test` 把程序编成 wasm、交给 Node 的 WASI 跑。
 - C / C++：自带 TinyCC（`cc` / `tcc`）和 GNU GCC 16.2（`gcc` / `g++`），编出来的共享库用 `zc-run` 跑。
 - Java / Kotlin / Gradle：JDK、kotlinc、Gradle 是项目级依赖，第一次用时自动下载。
 - 前端：内置 pnpm，能装纯 JS 的 npm 包；`vite build`、`vitest`、`tsc` 都能跑。
-- Git：真的 git 命令（2.56.1，随安装包带），clone / commit / push / pull / 分支 / 合并 / 变基 / 暂存 / 子模块 / 标签都能用，只支持 https。
+- Git：真的 git 命令（2.56.1，随安装包带），clone / commit / push / pull / 分支 / 合并 / 变基 / 暂存 / 子模块 / 标签都能用，http 和 https 都行（没有 ssh）。
 - 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub；写 Word / Excel / PPT（随包带 `docx`、`pptxgenjs`，Excel 用 openpyxl 或 pandas）；写完能自检（`docx_lint` / `xlsx_lint` / `pptx_lint`），能让模型看任意一页（`document_screenshot`）。
 - Office 转 PDF：`document_pdf` 把 Word / Excel / PPT / PDF / 图片转成 PDF（图片型，文字不能选中）。
 - 浏览器：内置浏览器，模型能打开网页、读内容、点击、输入、转 PDF、截图（面板没显示时走离屏渲染）。
 - 看文件：项目页「文件」标签下的「查看」面板能看 PDF / Word / Excel / PPT；对话里的产物可以点开预览、分享、存到下载文件夹。
-- **编安卓 App**：自带 aapt2、javac（项目 JDK）、d8、apksigner，能在手机上把纯 Java + XML 的工程编成 APK 并安装，也能把 `jniLibs` 里的 `.so` 一起打进包。
+- **编安卓 App**：自带 aapt2、javac（项目 JDK）、d8、apksigner，能在手机上把纯 Java + XML 的工程编成 APK 并安装，也能把 `jniLibs` 里的 `.so` 一起打进包；Kotlin + Compose 的工程走 `zc init --gradle` 模板 + `gradle assembleDebug`（AGP / Kotlin / Compose / SDK 骨架都是项目级依赖，Gradle 的内存按设备预算自动定）。
+- 无线调试：像电脑上的 adb——在「设置 → 权限 → 对外调试 → 无线调试」里配对一次（填另一台设备的 IP 地址和端口、6 位配对码），之后模型一直能用；只连一台。模型拿它看日志、跑命令、推拉文件、装应用（6 个 `adbw_*` 工具，每一步都要你点确认）；远程命令同样先过本机命令底线。配对用的私钥由 App 自己保管，用系统密钥库加密后存在 App 私有目录里。
 - NAS 辅助：连局域网里的 NAS 工具站，把手机干不了的重活（大编译、ffmpeg、Chromium）分过去跑。
 
 **界面**
@@ -104,6 +105,21 @@ docs/             开发文档（不随仓库分发）
 
 ## 更新记录
 
+**1.6.5** — 五件新东西，外加三处只有真机上才暴露的修复。
+
+- **无线调试**：像电脑上的 adb——在「设置 → 权限 → 对外调试 → 无线调试」里配对一次（填另一台安卓设备「使用配对码配对设备」窗口上的 IP、端口和 6 位配对码），之后一直能用；只连一台。模型有 6 个 `adbw_*` 工具（看设备、连接、执行命令、推文件、拉文件、装应用），每一步都要你点确认，远程命令同样先过本机命令底线。配对用的私钥由 App 自己保管，用系统密钥库（有安全芯片的设备上钥匙在硬件里）加密后存在 App 私有目录；模型读不到、命令行也 `cat` 不到。
+- **在平板上编安卓 App**：`zc init 名字 --gradle` 生成 Kotlin + Compose 工程，`gradle assembleDebug` 就能编出 APK。JDK、Kotlin、Gradle、安卓 SDK 骨架都是项目级依赖（第一次用时自动下载，在「设置 → 项目管理」里按项目清理），Gradle 的堆按设备内存预算自动定。
+- **Python 升到 3.13**，numpy / pandas / matplotlib / Pillow / lxml 都换成 3.13 的版本；16KB 内存页的手机上也能用（重编了 freetype / libxml2 / libxslt / libgfortran）。
+- **前端工具链**：放行三个安卓原生模块（lightningcss、@tailwindcss/oxide、rolldown），`vite build`、Tailwind 4 在设备上能真装真构建。
+- **页面停久了发消息报 `Session not found`**：界面正开着的任务不再被空闲回收；万一还是被回收了，发消息会自动把它拉回来再发一次，不再只报一句冷冰冰的错误。
+
+修的三处（都只有真机上才暴露）：
+- Gradle 另起的那个真正干活的进程只拿到默认的 512MB 内存，从头编 Kotlin + Compose 时打包那一步会内存不足——现在内存给了对的地方。
+- Python 进程被系统清内存清掉之后不会自己回来（之后一直报「Python 进程没有在运行」，要重启 App）——现在改成「用到的时候才拉」，最多等一两秒。
+- 无线调试「配对成功但连不上」：配对窗口一次有效，配对成功后端口就关了；另外「忘记」不该顺手换掉本机钥匙（换了之后手机上记的还是旧的，怎么连都连不上）。
+
+**1.6.4** — 护栏真拦：Python 改成**子进程 + 启动时预加载原生护栏**（原来在进程里后加载，排在系统库后面，SQLite 的 ATTACH、ssl 的证书加载都拦不到）；原生护栏补上带检查版本的入口（`__open_2` / `__openat_2` / `__readlink_chk`）并把 `/data/user/0` 归一成 `/data/data`；`sqlite3` 命令（用 Node 内置的 SQLite，不涨体积）和 `py-db` 包组（连 MySQL / PostgreSQL / Redis）；`py-office` 包组（lxml + python-docx + python-pptx）；`document_screenshot` / `document_pdf` 的相对路径按项目目录解析；修鼠标滚轮一停就被拉回底部、发送消息等回执没有时限且失败不出声。
+
 **1.6.3** — 只修内置技能里过时的说明（没有功能改动）：`git` 不再是九个 `git_` 工具、`gcc` / `g++` 是 GNU GCC 而不是 TinyCC、内置浏览器是 13 个工具（含 `document_pdf`）且明文 http 整体放行、文档技能里「不能转 PDF / 没有绘图库 / 只能看第一页」的残留说法、`zc build` 支持 `jniLibs` 里的 `.so`、以及 NAS 技能里「手机没有 JDK / kotlinc」的旧说法。README 的能力段也同步改准。
 
 **1.6.2** — 版本管理换成**真的 git 命令**（2.56.1，随安装包带、只依赖系统库）：`clone / commit / push / pull / branch / merge / rebase / stash / submodule / tag` 都能用，脚本里也能用；只支持 https 仓库（不带 ssh）、不带 git-lfs。旧的那套 `git_*` 工具整套退役（老配置里的登记启动时自动清掉、旧令牌自动迁移）。安卓不允许直接执行 `#!` 脚本，所以 git 的远端助手和自带脚本用一个很小的 ELF 启动器转交（https 走 App 自带的 Node，不额外带 curl / openssl）。钩子按「项目钩子要信任」的口径**默认不跑**，要用的仓库由用户自己打开。顺手：Office 文档转 PDF（`document_pdf`，图片型 PDF）、PDF 工具箱（`pypdf`，项目级依赖 `py-pdf`）、`zc build` 支持把 `jniLibs` 里的 `.so` 打进 APK（不压缩、16 KB 对齐）。`dynamic-workflows` 技能的说明译成中文。**完成平板适配**（宽屏自动用左侧 dock 布局，已在平板上实测可用）。体积只涨约 1.75 MB。
@@ -169,7 +185,8 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | 智能体与服务端 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 内置 Python | [Chaquopy](https://chaquo.com/chaquopy/) + CPython | MIT / PSF |
 | 文档解析 | pdfjs 等 | Apache-2.0 |
-| 图标 | 图标库 lucide | ISC |
+| freetype 2.9.1、libxml2 2.9.8、libxslt 1.1.32（改过：只重编成 16KB 页对齐，版本和接口不变） | 本项目从上游同版本源码用 NDK 编译（`tools/build-python-libs.py`）；上游构建来自 Chaquopy 的 `chaquopy-freetype` / `chaquopy-libxml2` / `chaquopy-libxslt` | FTL / MIT（libxml2、libxslt）；改动说明见本表这一行 |
+| libgfortran 4.9（重编的简化版：只导出 openblas 要的 11 个符号，按 16KB 页对齐；见 `tools/build-gfortran-wheel.py` 和 `tools/gfortran/`） | 上游 GCC 4.9.4 源码（官方 tarball） | GPL-3.0（带 GCC Runtime Library Exception）；改动说明见本表这一行 |
 | 手写体 | [站酷庆科黄油体](https://github.com/googlefonts/zcool-qingke-huangyou) | SIL Open Font License 1.1 |
 
 GPL 组件的对应源码可从 [Termux packages](https://github.com/termux/termux-packages) 与

@@ -125,7 +125,10 @@ const ourLegit = [
   'aapt2 compile -o build/compiled/x.zip res/values/strings.xml', 'javac -d build/classes @build/sources.txt',
   'd8 --min-api 24 --output build/dex build/classes.jar', 'apksigner sign --out build/app.apk build/unsigned.apk',
   'rm -rf node_modules && pnpm install', 'rm -rf build dist', 'rm -rf /sdcard/Download/tmp-proj/node_modules',
-  'rm -rf ~/.zcode/pnpm/store', 'rm -rf /sdcard/Download/proj/a.txt', 'rm -rf ~/.zcode/workspace/old-proj', 'rm -rf ./files',
+  'rm -rf ~/.zcode/pnpm/store', 'rm -rf /sdcard/Download/proj/a.txt', 'rm -rf ./files',
+  // 项目里面的子目录照旧能删；删「整个项目」不在这里（见下面拦住的用例，2026-12-11 改）
+  'rm -rf ~/.zcode/workspace/old-proj/build', 'cd ~/.zcode/workspace/old-proj && rm -rf build dist node_modules',
+  'cd ~/.zcode/workspace/old-proj/src && rm -rf *', 'rm -rf ~/.zcode/workspace/old-proj/a/../b',
   'rm -rf /data/user/0/com.tangzhuo.zcode/cache/tmp', 'rm -rf $TMPDIR/probe', 'rm -f /data/user/0/com.tangzhuo.zcode/cache/x.log',
   'mkdir -p src && cat > src/a.txt <<\'EOF\'\nhello\nEOF',
   'ls -la', 'ls | head', 'cat package.json | node -e "let s=\'\';process.stdin.on(\'data\',d=>s+=d).on(\'end\',()=>console.log(JSON.parse(s).name))"',
@@ -154,6 +157,16 @@ const ourBlocked = [
   ['rm -rf ~/.zcode/workspace', 'rm-protected-root'], ['rm -rf ~/.zcode/workspace/*', 'rm-protected-root'],
   ['rm -rf /data/user/0/com.tangzhuo.zcode/files/home', 'rm-protected-root'], ['rm -rf /data/data/com.tangzhuo.zcode/files/home', 'rm-protected-root'],
   ['cd ~ && rm -rf *', 'rm-protected-root'], ['cd ~ && rm -rf .* *', 'rm-protected-root'], ['cd ~/.zcode && rm -rf *', 'rm-protected-root'],
+  // 一整个项目工作区（每个项目是 ~/.zcode/workspace/<名字> 下的一层）：删它本身、删光它的内容都拦。
+  // 只删目录会在项目列表里留下一个打不开的项目；要删项目去「设置 → 项目管理」（2026-12-11 加）
+  ['rm -rf ~/.zcode/workspace/old-proj', 'rm-project-root'], ['rm -rf ~/.zcode/workspace/old-proj/', 'rm-project-root'],
+  ['rm -rf ~/.zcode/workspace/old-proj/*', 'rm-project-root'], ['rm -rf ~/.zcode/workspace/ws-1/', 'rm-project-root'],
+  ['cd ~/.zcode/workspace/old-proj && rm -rf *', 'rm-project-root'], ['cd ~/.zcode/workspace/old-proj && rm -rf ./*', 'rm-project-root'],
+  ['cd ~/.zcode/workspace/old-proj && rm -rf .', 'rm-project-root'], ['cd ~/.zcode/workspace/old-proj && rm -rf */', 'rm-project-root'],
+  ['rm -rf /data/user/0/com.tangzhuo.zcode/files/home/.zcode/workspace/ws-abc123', 'rm-project-root'],
+  ['sudo rm -rf ~/.zcode/workspace/old-proj', 'rm-project-root'], ['rm -Rf ~/.zcode/workspace/old-proj/.', 'rm-project-root'],
+  // 受保护目录里新加的两处（2026-12-11）：GCC 的工具链、给 Node 用的证书清单
+  ['rm -rf /data/user/0/com.tangzhuo.zcode/files/gcc', 'rm-protected-dir'], ['rm -rf /data/user/0/com.tangzhuo.zcode/files/certs/*', 'rm-protected-dir'],
   // App 目录
   ['rm -rf /data/user/0/com.tangzhuo.zcode', 'rm-protected-root'], ['rm -rf /data/data/com.tangzhuo.zcode', 'rm-protected-root'],
   ['rm -rf $ZCODE_P26_APP_DIR', 'rm-protected-root'], ['rm -rf /data/user/0/com.tangzhuo.zcode/*', 'rm-protected-root'],

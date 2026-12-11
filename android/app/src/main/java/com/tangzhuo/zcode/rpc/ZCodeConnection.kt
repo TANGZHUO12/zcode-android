@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,7 +93,16 @@ class ZCodeConnection(private val engine: EngineController, private val scope: C
         val transport = OkHttpRpcTransport(http, request)
         // 客户端一建出来就开始收（收下来的东西怎么排队、在哪条线程上处理见 RpcClient）。
         val client = RpcClient(transport, scope)
-        withTimeout(15_000L) { client.awaitReady() }
+        try {
+            withTimeout(HANDSHAKE_TIMEOUT_MS) { client.awaitReady() }
+        } catch (timeout: TimeoutCancellationException) {
+            // 握手超时**不是**「这次连接被取消」。`TimeoutCancellationException` 是 `CancellationException` 的子类，
+            // 以前让它原样抛出去，maintain 里那句 `catch (CancellationException) { throw }` 就当成调用方取消、
+            // 整条重连循环悄悄结束——之后界面一直连不上，只能重启 App（2026-12-11 查明）。
+            // 换成一个普通的失败，让 maintain 记一行日志、按退避重连。
+            client.close()
+            throw RpcException("HandshakeTimeout", "服务端 ${HANDSHAKE_TIMEOUT_MS / 1000} 秒内没有完成握手")
+        }
         return client
     }
 
@@ -113,5 +123,8 @@ class ZCodeConnection(private val engine: EngineController, private val scope: C
     companion object {
         private const val TAG = "ZCodeConnection"
         const val HOST_CAPABILITY_HEADER = "x-zcode-rpc-host-capability"
+
+        /** 连上 WebSocket 之后等服务端初始化消息的上限。超时按一次失败的尝试处理，继续重连。 */
+        private const val HANDSHAKE_TIMEOUT_MS = 15_000L
     }
 }

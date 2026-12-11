@@ -19,7 +19,7 @@
 
 ## 主要改动
 
-1. 删除了上游对桌面环境的依赖：外部 Office 渲染器、文档格式转换工具、Python 文档处理库、包管理器、外部绘图库，以及上游自带的检查脚本、安装脚本和字体清单。
+1. 删除了上游对桌面环境的依赖：外部 Office 渲染器、文档格式转换工具、Python 文档处理库、包管理器、外部绘图库，以及上游自带的检查脚本、安装脚本和字体清单。（1.6.4 起可用项目级 `py-office`（python-docx / python-pptx）改已有的 Office 文件，不需要桌面环境。）
 2. 上游「必须跑自检脚本」「必须渲染成图片验收」的步骤，改成这里的 `docx_lint` / `xlsx_lint` / `pptx_lint`（结构、中文排版、占位符）和 `document_screenshot`（可以用 `page` 看任意一页）。
 3. 示例代码改成这台手机上可用的导入方式（`docx` 与 `pptxgenjs` 随 App 携带），Excel 示例改成 `python_run` 里的 openpyxl / pandas。
 4. 删掉了用子智能体/外部视觉模型做验收、VBA 生成、模板克隆等在这台手机上做不到的能力，并补充了如实说明。文档转 PDF 后来由 `document_pdf` 补上（图片型 PDF，文字不能选中）。

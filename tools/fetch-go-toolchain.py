@@ -261,8 +261,8 @@ def write_sources(outputs, count):
 
 
 def refresh_jni_manifest():
-    lines = [f"{file_sha256(p)}  {p.name}" for p in sorted(JNIBS.glob("*.so"))]
-    (JNIBS.parent / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # 清单只有一份、只有一个地方写（tools/jni-manifest.py）：目录里现在有哪些 .so，由它按实际文件重算。
+    subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "jni-manifest.py")], check=True)
 
 
 def install():

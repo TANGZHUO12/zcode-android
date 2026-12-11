@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "engine" / "deps" / "python-wheels.json"
 CACHE = Path.home() / ".zcode-android" / "python-wheels-cache"
 ANDROID_PLATFORM = "android_21_arm64_v8a"
+# 内置 Python 的版本标签（1.6.5 起是 3.13）：带原生代码的安卓 wheel 的 ABI 标签必须和它一致。
+# 换 Python 版本时和 engine/deps/python-wheels.mjs 的 PYTHON_TAG 一起改。
+PYTHON_TAG = "cp313"
 # 小文件不值得分段（Chaquopy 的 libpng / kiwisolver 只有一两百 KB）；大文件分段。
 SEGMENT_MIN_BYTES = 256 * 1024
 TIMEOUT = 60
@@ -69,8 +72,8 @@ def check_wheel(group_name, wheel):
         raise SystemExit(f"{wheel['file']} 不是给这台手机的（平台 {platform}）")
     if platform == "any" and not (abi == "none" and python in ("py3", "py2.py3")):
         raise SystemExit(f"{wheel['file']}：纯 Python 的 wheel 必须是 py3-none-any 或 py2.py3-none-any")
-    if native and (python, abi) not in (("cp312", "cp312"), ("py3", "none")):
-        raise SystemExit(f"{wheel['file']}：安卓 wheel 必须标 cp312-cp312 或 py3-none")
+    if native and (python, abi) not in ((PYTHON_TAG, PYTHON_TAG), ("py3", "none")):
+        raise SystemExit(f"{wheel['file']}：安卓 wheel 必须标 {PYTHON_TAG}-{PYTHON_TAG} 或 py3-none")
 
 
 def load_manifest(groups):

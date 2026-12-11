@@ -262,6 +262,15 @@ class ZCodeServices(val rpc: RpcClient, private val appVersion: String) : Plugin
     /** 智能体进程意外退出的事件（内存不足等）。参数是原因，例如 native_out_of_memory。 */
     fun runtimeExited(): Flow<JsonElement?> = rpc.events(Channels.ZCodeAgent, "onAgentRuntimeExited")
 
+    /**
+     * 告诉服务端「这个工作区现在有没有人正看着」（App 在前台、界面开着这个任务）。
+     * 有人在看的，到空闲回收的点不回收、重新计时；退到后台或换了任务就说没人看了，按原来的规矩回收
+     * （服务端见 zcodeAgentProcessManager 的 watchedWorkspaceKeys）。老服务端没有这个方法，调用失败不影响别的。
+     */
+    suspend fun setWorkspaceWatch(workspacePath: String, watched: Boolean) {
+        rpc.call(Channels.ZCodeAgent, "setWorkspaceWatch", jsonObj("workspacePath" to workspacePath, "watched" to watched))
+    }
+
     // ── 模型 ────────────────────────────────────────────────────────────────
 
     /**

@@ -1,0 +1,31 @@
+// zcode-mirrors v1
+// 由涂鸦zcode 生成（gradle 命令每次用之前会把它放到这个项目的 GRADLE_USER_HOME/init.d/ 下）。
+//
+// 为什么要有它：Gradle 默认从谷歌的仓库（dl.google.com / maven.google.com / Maven Central / Gradle 插件仓库）
+// 下安卓插件和依赖，国内连不上或很慢。这里**只改写地址、不新增仓库**，所以不会和工程自己的仓库设置冲突；
+// 用户改过这个文件（第一行的标记还在）就不会被覆盖。删掉它（或清这个项目的缓存）就回到默认地址。
+//
+// 地址对照（2026-12-11 按方案附录 F 定）：
+//   谷歌的安卓仓库  → 阿里云 google
+//   Maven Central   → 阿里云 public
+//   Gradle 插件仓库 → 阿里云 gradle-plugin
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+def redirect = { handler ->
+    handler.withType(MavenArtifactRepository).configureEach { repo ->
+        def u = repo.url.toString().replaceAll('/+$', '')
+        switch (u) {
+            case 'https://dl.google.com/dl/android/maven2':
+            case 'https://maven.google.com':
+                repo.url = new URI('https://maven.aliyun.com/repository/google'); break
+            case 'https://repo.maven.apache.org/maven2':
+            case 'https://repo1.maven.org/maven2':
+                repo.url = new URI('https://maven.aliyun.com/repository/public'); break
+            case 'https://plugins.gradle.org/m2':
+                repo.url = new URI('https://maven.aliyun.com/repository/gradle-plugin'); break
+        }
+    }
+}
+beforeSettings { settings ->
+    redirect(settings.pluginManagement.repositories)
+    redirect(settings.dependencyResolutionManagement.repositories)
+}

@@ -1,4 +1,4 @@
-// 项目 JDK 的启动器（编出来叫 libzcjava.so，命令名 java / javac / jar / keytool / jshell）。1.5.8。
+// 项目 JDK 的启动器（编出来叫 libzcjava.so，命令名 java / javac / jar / keytool / jshell / jmod / jlink）。1.5.8。
 //
 // 为什么要有它：安卓不让 App 执行自己数据目录里的文件（SELinux 对 app_data_file 不给 execute），
 // 所以项目里下载的 JDK 的 bin/java、bin/javac 一个都跑不起来。能执行的只有安装库目录
@@ -11,18 +11,26 @@
 // 工具名看 argv[0] 的最后一段（App 用 files/bin/ 里同名的符号链接调到这里，和正式 App 里的做法一样），
 // 环境变量 ZCODE_JAVA_TOOL 给了就以它为准；认不出来（比如名字是 libzcjava.so）就当 java。
 //
+// jmod / jlink（1.6.5）：目标是 Java 9 以上的安卓工程，安卓的构建插件会直接执行 <JDK>/bin/jmod 和 <JDK>/bin/jlink
+// （JdkImageTransform：先用 jmod 把 android.jar 打成模块，再用 jlink 连成一个 jdk 镜像）。它们都在 jdk.jlink 模块里，
+// 用 -m 启动（17.0.21.1 上验过能出版本号）。JDK 目录 bin/ 里那两个名字是指向本启动器的链接（engine/java-tools.mjs 刷新）。
+//
 // 启动前它要补三样东西（都是因为 JDK 的默认值是 Termux 的路径 / 整机内存的比例）：
 //   1. JVM 参数：java.home、java.io.tmpdir、user.home、UTF-8 编码、headless、关掉 PerfData。
 //      用户在参数里已经给了同一个 -D 键的就不重复加。
 //   2. 堆上限：用户没给 -Xmx / -XX:MaxRAMPercentage / -XX:MaxRAM 时按工具补一个
-//      （javac/jar/keytool/jshell 512m，java 1024m），ZCODE_JAVA_XMX 可以改这个数。
+//      （javac/jar/keytool/jshell/jmod/jlink 512m，java 1024m），ZCODE_JAVA_XMX 可以改这个数。
+//      **ZCODE_JAVA_XMX=auto** 是给 Gradle 用的：按下面的内存预算在 1024–1536MB 之间自己定（放不下 1024 就拒绝启动）。
 //   3. 内存预算：App 自己的全部进程（和 getuid() 同一个有效 uid）的 VmRSS 加起来，加上这次要用的
 //      （堆 + 它的 25% + 64MB），不能超过设备内存的 45%（ZCODE_JAVA_BUDGET_MB 可以直接给一个上限，测试用）。
 //      超了就不启动，往标准错误用中文说清楚为什么，退出码 126。任何一步读不到、算不出来就不拦——宁可漏拦。
 //
+// ZCODE_JAVA_CHECK=1：只按上面的规则算一遍（跟 auto 一起用），把结果打到标准输出、退出码 0；放不下时照样 126。
+// zc doctor 的「内存预算」那一项就是这么问的——预算怎么算只有这一个地方，别处不重写。
+//
 // 环境变量：ZCODE_JDK_HOME（必需，JDK 根目录）、ZCODE_JAVA_TOOL（覆盖工具名）、ZCODE_JDK_TMP（临时目录，
-// 默认 TMPDIR，再没有就是 <JDK>/../tmp）、HOME（家目录，默认 <JDK>/../home）、ZCODE_JAVA_XMX（默认堆）、
-// ZCODE_JAVA_BUDGET_MB（内存总上限，测试用，不给才按设备内存的 45% 算）。
+// 默认 TMPDIR，再没有就是 <JDK>/../tmp）、HOME（家目录，默认 <JDK>/../home）、ZCODE_JAVA_XMX（默认堆，或 auto）、
+// ZCODE_JAVA_BUDGET_MB（内存总上限，测试用，不给才按设备内存的 45% 算）、ZCODE_JAVA_CHECK（只算不启动）。
 //
 // 退出码：126 拒绝启动 / 加载 libjli 失败；127 找不到 JDK 或 lib/libjli.so。
 #define _GNU_SOURCE
@@ -53,7 +61,15 @@ typedef int (*JLI_Launch_t)(int argc, char **argv, int jargc, const char **jargv
 
 static const char *program = "zcjava";
 
-static const char *const known_tools[] = {"java", "javac", "jar", "keytool", "jshell", NULL};
+static const char *const known_tools[] = {"java", "javac", "jar", "keytool", "jshell", "jmod", "jlink", NULL};
+
+/* Gradle 的堆：按内存预算在 [下限, 上限] 之间自己定（ZCODE_JAVA_XMX=auto）。两档就够了，也不容易算错。 */
+#define HEAP_MIN_MB 1024L
+#define HEAP_MAX_MB 1536L
+/* 预算里给堆以外的开销留的余量：堆的 25% + 64MB（和下面的 need 算法一致）。 */
+static long heap_need_mb(long heap_mb) {
+    return heap_mb + (heap_mb + 3) / 4 + 64;
+}
 
 static int join_path(char *out, size_t size, const char *dir, const char *name) {
     int length = snprintf(out, size, "%s/%s", dir, name);
@@ -383,15 +399,19 @@ int main(int argc, char **argv) {
 
     char xmx_text[64] = "1024m";
     if (strcmp(tool, "javac") == 0 || strcmp(tool, "jar") == 0 || strcmp(tool, "keytool") == 0 ||
-        strcmp(tool, "jshell") == 0) {
+        strcmp(tool, "jshell") == 0 || strcmp(tool, "jmod") == 0 || strcmp(tool, "jlink") == 0) {
         snprintf(xmx_text, sizeof xmx_text, "512m");
     }
     long default_heap_mb = 0;
     if (!parse_size_mb(xmx_text, &default_heap_mb)) default_heap_mb = 1024;
+    /* ZCODE_JAVA_XMX=auto：堆不写死，按下面的预算自己定（Gradle 用；policy 就这一处，别处不重复算）。 */
+    int heap_auto = 0;
     const char *xmx_environment = getenv("ZCODE_JAVA_XMX");
     if (xmx_environment && *xmx_environment) {
         long parsed = 0;
-        if (parse_size_mb(xmx_environment, &parsed)) {
+        if (strcmp(xmx_environment, "auto") == 0) {
+            heap_auto = 1;
+        } else if (parse_size_mb(xmx_environment, &parsed)) {
             snprintf(xmx_text, sizeof xmx_text, "%s", xmx_environment);
             default_heap_mb = parsed;
         } else {
@@ -415,21 +435,66 @@ int main(int argc, char **argv) {
         long memory_kb = mem_total_kb();
         if (memory_kb > 0) budget_mb = memory_kb * 45 / 100 / 1024;
     }
-    if (budget_mb > 0) {
+    long used_mb = 0;
+    int used_known = 0;
+    /* ZCODE_JAVA_USED_MB：测试用——直接给「App 后台进程已经用了多少 MB」，不真去扫 /proc
+     * （电脑上没有 /proc，测不了两档堆的选择和拒绝；和 ZCODE_JAVA_BUDGET_MB 一样只在测试里给）。 */
+    const char *used_environment = getenv("ZCODE_JAVA_USED_MB");
+    if (used_environment && *used_environment) {
+        long parsed = 0;
+        if (parse_budget_mb(used_environment, &parsed)) {
+            used_mb = parsed;
+            used_known = 1;
+        }
+    } else if (budget_mb > 0) {
         long used_kb = 0;
         if (processes_rss_kb(&used_kb)) {
-            long used_mb = (used_kb + 1023) / 1024;
-            long need_mb = budget_heap_mb + (budget_heap_mb + 3) / 4 + 64;
-            if (used_mb + need_mb > budget_mb) {
-                fprintf(stderr,
-                        "内存预算不够，没有启动 Java：这个 App 的后台进程现在一共用 %ld MB，再开一个最多要 %ld "
-                        "MB 的 Java，会超过总上限 %ld MB（%s）。关掉其它正在跑的任务再试，或者用 -Xmx 给 Java "
-                        "一个更小的堆。\n",
-                        used_mb, need_mb, budget_mb,
-                        budget_from_environment ? "ZCODE_JAVA_BUDGET_MB 指定的" : "设备内存的 45%");
-                return 126;
-            }
+            used_mb = (used_kb + 1023) / 1024;
+            used_known = 1;
         }
+    }
+    const char *budget_where = budget_from_environment ? "ZCODE_JAVA_BUDGET_MB 指定的" : "设备内存的 45%";
+
+    if (heap_auto && !heap_given && !ratio_given) {
+        if (budget_mb > 0 && used_known) {
+            if (used_mb + heap_need_mb(HEAP_MAX_MB) <= budget_mb) {
+                budget_heap_mb = HEAP_MAX_MB;
+            } else if (used_mb + heap_need_mb(HEAP_MIN_MB) <= budget_mb) {
+                budget_heap_mb = HEAP_MIN_MB;
+            } else {
+                budget_heap_mb = -1;
+            }
+        } else {
+            /* 设备内存或进程占用读不到：不拦（宁可漏拦），按上限来——和以前写死的 1536 一样。 */
+            budget_heap_mb = HEAP_MAX_MB;
+        }
+    }
+    if (budget_mb > 0 && used_known) {
+        if (budget_heap_mb < 0) {
+            fprintf(stderr,
+                    "内存不够，没有启动 Gradle：这个 App 的后台进程现在一共用 %ld MB，给 Gradle 最少要 %ld MB 的堆"
+                    "（连它的临时开销一共 %ld MB），加起来会超过总上限 %ld MB（%s）。关掉别的任务（别的对话、"
+                    "后台应用）再试。\n",
+                    used_mb, HEAP_MIN_MB, heap_need_mb(HEAP_MIN_MB), budget_mb, budget_where);
+            return 126;
+        }
+        long need_mb = heap_need_mb(budget_heap_mb);
+        if (used_mb + need_mb > budget_mb) {
+            fprintf(stderr,
+                    "内存预算不够，没有启动 Java：这个 App 的后台进程现在一共用 %ld MB，再开一个最多要 %ld "
+                    "MB 的 Java，会超过总上限 %ld MB（%s）。关掉其它正在跑的任务再试，或者用 -Xmx 给 Java "
+                    "一个更小的堆。\n",
+                    used_mb, need_mb, budget_mb, budget_where);
+            return 126;
+        }
+    }
+    if (heap_auto && !heap_given && !ratio_given) snprintf(xmx_text, sizeof xmx_text, "%ldm", budget_heap_mb);
+
+    /* ZCODE_JAVA_CHECK=1：只按上面的规则算一遍，不启动 JVM（zc doctor 用它报内存预算，规则不重复写一份）。 */
+    const char *check_environment = getenv("ZCODE_JAVA_CHECK");
+    if (check_environment && *check_environment) {
+        printf("heap=%ld budget=%ld used=%ld\n", budget_heap_mb, budget_mb, used_known ? used_mb : -1);
+        return 0;
     }
 
     /* 拼参数：java 的名字 → 我们补的 -D 和堆 → 工具自己的入口 → 用户原样的参数。 */
@@ -475,6 +540,14 @@ int main(int argc, char **argv) {
     } else if (strcmp(tool, "jshell") == 0) {
         launch_argv[count++] = (char *)"-m";
         launch_argv[count++] = (char *)"jdk.jshell/jdk.internal.jshell.tool.JShellToolProvider";
+    } else if (strcmp(tool, "jmod") == 0) {
+        /* 安卓构建插件的 JdkImageTransform 用它把 android.jar 打成模块（jdk.jlink 模块里）。 */
+        launch_argv[count++] = (char *)"-m";
+        launch_argv[count++] = (char *)"jdk.jlink/jdk.tools.jmod.Main";
+    } else if (strcmp(tool, "jlink") == 0) {
+        /* 紧接着用 jlink 把那个模块连成一个 jdk 镜像（同样是 jdk.jlink 模块）。 */
+        launch_argv[count++] = (char *)"-m";
+        launch_argv[count++] = (char *)"jdk.jlink/jdk.tools.jlink.internal.Main";
     }
     for (int i = 1; i < argc; i++) launch_argv[count++] = argv[i];
 

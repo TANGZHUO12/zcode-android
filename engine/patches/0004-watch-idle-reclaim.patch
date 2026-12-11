@@ -1,0 +1,98 @@
+diff --git a/packages/services/src/zcode-agent/zcodeAgent.ts b/packages/services/src/zcode-agent/zcodeAgent.ts
+index 01027943..8876f466 100644
+--- a/packages/services/src/zcode-agent/zcodeAgent.ts
++++ b/packages/services/src/zcode-agent/zcodeAgent.ts
+@@ -1197,6 +1197,11 @@ export interface IZCodeAgentService {
+   ) => IDisposable;
+   /** 当前 runtime 进程意外退出；界面据此提示原因并提供重新连接。 */
+   onAgentRuntimeExited?: (listener: (event: ZCodeAgentRuntimeExitedEvent) => void) => IDisposable;
++  /**
++   * 涂鸦zcode（安卓，1.6.5）：这个工作区现在有没有人正看着（App 在前台、这个任务开着）。
++   * 有人在看的，到空闲回收的点不回收；退到后台按原来的规矩回收。可选：老客户端不调，行为就是 1.6.4。
++   */
++  setWorkspaceWatch?(params: ZCodeAgentWorkspaceTarget & { watched: boolean }): void;
+   /** 当前 desktop-local CUA turn 是否仍在执行，用于 Helper recovery 避免中途回收 Agent。 */
+   hasActiveCuaOperationTurn(): boolean;
+   disposeWorkspace(
+diff --git a/packages/services/src/zcode-agent/zcodeAgentProcessManager.ts b/packages/services/src/zcode-agent/zcodeAgentProcessManager.ts
+index 4256b274..96a6d185 100644
+--- a/packages/services/src/zcode-agent/zcodeAgentProcessManager.ts
++++ b/packages/services/src/zcode-agent/zcodeAgentProcessManager.ts
+@@ -582,6 +582,15 @@ export class ZCodeAgentProcessManager {
+   private readonly spawnFallbackCwd: string | undefined;
+   private readonly lane: string | undefined;
+   private readonly idleTimeoutMs: number | undefined;
++  /**
++   * 涂鸦zcode（安卓，1.6.5）：界面正开着、App 在前台的那些工作区。到点回收的时候看到它就不收，重新计时。
++   *
++   * 为什么要它：官方桌面版不按空闲回收智能体进程，所以从来不需要区分「有人在看」。我们为了手机上省内存加了 30 分钟
++   * 空闲回收（见 patch 0003），但那条规则只数在飞的请求——界面一直开着看一个任务并不产生请求，于是停久了照样被收掉，
++   * 界面手里留着旧订阅、发消息就拿到 proto.sessionNotFound（2026-12-11 用户反馈「页面停久了就不动了」）。
++   * 上游自己的会话常驻池看的是「有没有界面在订阅」（hasConversationSubscribers），这里补上同样的口径。
++   */
++  private readonly watchedWorkspaceKeys = new Set<string>();
+   private readonly runtimeRestartedEmitter = new Emitter<ZCodeAgentRuntimeRestartedEvent>();
+   private readonly runtimeLifecycleEmitter = new Emitter<ZCodeAgentRuntimeLifecycleEvent>();
+   private readonly runtimeExitedEmitter = new Emitter<ZCodeAgentRuntimeExitedEvent>();
+@@ -672,6 +681,24 @@ export class ZCodeAgentProcessManager {
+       .map((entry) => entry.workspace);
+   }
+ 
++  /**
++   * 涂鸦zcode（安卓，1.6.5）：告诉进程管理器「这个工作区现在有没有人正看着」（App 在前台、界面开着这个任务）。
++   * 有人在看的到点不回收、重新计时；没人看了立刻按空闲回收的规矩继续。见 watchedWorkspaceKeys。
++   * 只影响按空闲回收这一条，别的判定（有请求在飞、存储还没就绪、进程换代）一个字没改。
++   */
++  setWorkspaceWatched(params: RuntimeWorkspace & { watched: boolean }): void {
++    const key = this.processKey(params);
++    if (params.watched) {
++      this.watchedWorkspaceKeys.add(key);
++      // 已经排着的那次回收到点会被它挡住；这里不用动计时器。
++      return;
++    }
++    this.watchedWorkspaceKeys.delete(key);
++    // 刚没人看：按空闲回收的规矩把计时重新排上（可能早就到过点了，被「有人在看」挡住了一直没动）。
++    const managed = this.processesByWorkspaceKey.get(key);
++    if (managed && !managed.exited) this.scheduleIdleReclaim(key, managed);
++  }
++
+   private publishAvailable(managed: ManagedZCodeAgentProcess, binding: RuntimeBinding): void {
+     if (!managed.spawned || managed.exited || managed.client.isDisposed) return;
+     const workspaceKey = resolveWorkspaceKey(binding.workspace);
+@@ -741,6 +768,12 @@ export class ZCodeAgentProcessManager {
+       ) {
+         return;
+       }
++      // 涂鸦zcode（安卓，1.6.5）：界面正开着这个工作区、App 在前台——那就是有人在看，重新计时，不回收。
++      // 界面退到后台或者换了任务时会把标记去掉，之后照常按空闲回收（后台行为和以前一样）。
++      if (this.watchedWorkspaceKeys.has(workspaceKey)) {
++        this.scheduleIdleReclaim(workspaceKey, managed);
++        return;
++      }
+       log("ZCode agent process idle timeout; reclaiming", {
+         workspaceKey,
+         pid: managed.runtimePid,
+diff --git a/packages/services/src/zcode-agent/zcodeAgentService.ts b/packages/services/src/zcode-agent/zcodeAgentService.ts
+index 902bbb07..556f5286 100644
+--- a/packages/services/src/zcode-agent/zcodeAgentService.ts
++++ b/packages/services/src/zcode-agent/zcodeAgentService.ts
+@@ -7946,6 +7949,19 @@ export function createZCodeAgentService(
+       return processManager.onRuntimeLifecycle(listener);
+     },
+ 
++    /**
++     * 涂鸦zcode（安卓，1.6.5）：界面告诉我们「这个工作区现在有没有人正看着」（App 在前台、这个任务开着）。
++     * 有人在看的，到空闲回收的点不回收、重新计时；退到后台或换了任务就说没人看了，按原来的规矩回收。
++     * 只影响「按空闲回收整棵进程」这一条，见 zcodeAgentProcessManager 的 watchedWorkspaceKeys。
++     */
++    setWorkspaceWatch(params: ZCodeAgentWorkspaceTarget & { watched: boolean }): void {
++      processManager.setWorkspaceWatched({
++        workspacePath: params.workspacePath,
++        ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
++        watched: params.watched === true,
++      });
++    },
++
+     onAgentRuntimeExited(listener: (event: ZCodeAgentRuntimeExitedEvent) => void) {
+       return processManager.onRuntimeExited(listener);
+     },

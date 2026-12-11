@@ -46,6 +46,7 @@ import com.tangzhuo.zcode.engine.EnginePrefs
 import com.tangzhuo.zcode.engine.FileAccessScope
 import com.tangzhuo.zcode.engine.EnginePaths
 import com.tangzhuo.zcode.engine.EngineState
+import com.tangzhuo.zcode.engine.PythonBridgeClient
 import com.tangzhuo.zcode.notify.LoginNotifier
 import com.tangzhuo.zcode.notify.TaskNotifier
 import com.tangzhuo.zcode.notify.isRunning
@@ -142,6 +143,9 @@ class AppModel(private val application: Application) : ViewModel() {
     val connection = ZCodeConnection(engine, viewModelScope)
     val store = AppStore(engine, connection, EnginePaths.homeDir(application).path, viewModelScope)
 
+    /** 「设置 → 权限 → 对外调试 → 无线调试」（1.6.5）：配对那一台设备、看状态。引擎就绪后由 init 里接上。 */
+    val adbw = com.tangzhuo.zcode.engine.AdbwSetup(viewModelScope)
+
     /** 输入框面板要用的候选数据（技能、插件、子智能体目录，文件搜索）。 */
     val catalog = ComposerCatalog(store, viewModelScope)
 
@@ -157,29 +161,44 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 检查更新（设置 → 通用最底下）：读 COS 上的清单、下载、交给系统安装器。和引擎无关，纯界面这一侧的事。 */
     val updates = com.tangzhuo.zcode.data.UpdateStore(application)
 
-    /** 内置 Python 的服务（:python 进程）：引擎就绪后绑上，桥的地址随 Intent 带过去。 */
+    /**
+     * 内置 Python 的服务（:python 进程）：引擎就绪后绑上，桥的地址随 Intent 带过去。
+     *
+     * 这个进程被系统清掉之后**不自己保活**（用户 2026-12-11 定：平时不管，用到时才拉）。小米的系统清内存时会把
+     * 「退到后台的应用」的这个进程清掉（2026-12-11 平板实测），以前赌「界面进程绑着它、系统会帮忙拉起来」，
+     * 那种清法并不会——之后一个多小时里 Python 都报「没有在运行」。现在：模型要用 Python 时，引擎经 [pythonBridge]
+     * 发来「start」，这里才把它重新拉起来。
+     */
     private var pythonBound = false
+    private var pythonBridgeAddress: Pair<Int, String>? = null
+    private val pythonBridge = PythonBridgeClient(viewModelScope) { pythonBridgeAddress?.let { (port, token) -> startPythonService(port, token) } }
     private val pythonConnection = object : android.content.ServiceConnection {
         override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) = Unit
         override fun onServiceDisconnected(name: android.content.ComponentName?) {
-            // :python 进程被杀（超时、内存超限）之后系统会重新拉起来；这里只管记一笔。
+            // :python 进程没了。把这份已经断掉的绑定收掉；要不要重新拉由引擎说了算（用到时才拉）。
             pythonBound = false
+            runCatching { application.unbindService(this) }
         }
     }
 
-    /** 绑上 :python 服务（BIND_AUTO_CREATE：进程没起来就拉起来）。引擎重启后桥的端口变了，用新地址再绑一次。 */
-    private fun bindPythonService(port: Int, token: String) {
+    /**
+     * 拉起 :python 服务并把桥的地址带过去（BIND_AUTO_CREATE：进程没起来就拉起来）。引擎重启后桥的端口变了，用新地址再来一次。
+     * 两步分开保护：App 退到后台时 startService 会被系统拒绝，但 bindService 照样能把它拉起来（onBind 也会带地址）。
+     */
+    private fun startPythonService(port: Int, token: String) {
         if (port <= 0) return
-        runCatching {
-            val intent = android.content.Intent(application, com.tangzhuo.zcode.engine.PythonService::class.java)
-                .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_PORT, port)
-                .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_TOKEN, token)
-            // 已经绑着就重新传一次地址（服务那边的 start() 发现端口变了会重连桥）。
-            application.startService(intent)
-            if (!pythonBound) {
-                pythonBound = application.bindService(intent, pythonConnection, Application.BIND_AUTO_CREATE)
-            }
-        }.onFailure { Log.w("AppModel", "cannot start the python service", it) }
+        pythonBridgeAddress = port to token
+        val intent = android.content.Intent(application, com.tangzhuo.zcode.engine.PythonService::class.java)
+            .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_PORT, port)
+            .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_TOKEN, token)
+        // 已经绑着就再 startService 一次把地址送过去（服务那边的 start() 发现端口变了会重连桥）。
+        runCatching { application.startService(intent) }
+            .onFailure { Log.w("AppModel", "cannot start the python service", it) }
+        if (!pythonBound) {
+            pythonBound = runCatching { application.bindService(intent, pythonConnection, Application.BIND_AUTO_CREATE) }
+                .onFailure { Log.w("AppModel", "cannot bind the python service", it) }
+                .getOrDefault(false)
+        }
     }
 
     /** 账号：登录态和登录流程。登录地址用系统浏览器打开；账号变了之后重读模型目录。 */
@@ -430,11 +449,19 @@ class AppModel(private val application: Application) : ViewModel() {
         // 插件装了、卸了、启停了：新建任务页上干净的草稿会话换成新的，让新的插件、技能马上能用（上游 invalidateDraftRuntime）。
         viewModelScope.launch { plugins.revision.drop(1).debounce(300).collect { store.rebuildPristineDraft() } }
         // 引擎就绪了就去连内置浏览器的那条桥；面板关着也连着（见 BrowserSession）。
+        // Python 的服务、无线调试的接口同理；引擎不在了（启动中、停了）就把无线调试那一栏置回「配不了」。
         viewModelScope.launch {
             engine.state.collect { state ->
-                (state as? EngineState.Ready)?.let { ready ->
+                val ready = state as? EngineState.Ready
+                if (ready != null) {
                     if (ready.browserPort > 0) browser.connect(ready.browserPort, ready.browserToken)
-                    if (ready.pythonPort > 0) bindPythonService(ready.pythonPort, ready.pythonToken)
+                    if (ready.pythonPort > 0) {
+                        startPythonService(ready.pythonPort, ready.pythonToken)
+                        pythonBridge.start(ready.pythonPort, ready.pythonToken)
+                    }
+                    if (ready.adbwPort > 0) adbw.attach(ready.adbwPort, ready.adbwToken) else adbw.detach()
+                } else {
+                    adbw.detach()
                 }
             }
         }
@@ -568,6 +595,8 @@ class AppModel(private val application: Application) : ViewModel() {
 
     fun setInForeground(value: Boolean) {
         _inForeground.value = value
+        // 前台开着任务时，告诉服务端「有人在看」：那个工作的后台不会被空闲回收（见 AppStore.syncWatch）。
+        store.setForeground(value)
     }
 
     /** 点了任务通知：回到项目列表页，三个标签页停在那个任务的对话上。 */

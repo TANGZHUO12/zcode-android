@@ -1,6 +1,6 @@
 ---
 name: nas
-description: description: 用 NAS（家里那台常年开机的机器）帮这台手机干活。NAS 上有一台完整的 Linux，缺什么工具现场装，很多活它比手机强得多：大批量数据处理、JDK/Kotlin/Gradle 编译、ffmpeg 音视频、大型编译和要跑很久的任务。NAS 明显更强的活，直接在 NAS 上做；两边差不多的仍在手机上做。做法是把要处理的文件传上去、在 NAS 上跑、再把成果传回手机的工作区。
+description: 用 NAS（家里那台常年开机的机器）帮这台手机干活。NAS 上有一台完整的 Linux，缺什么工具现场装，很多活它比手机强得多：大批量数据处理、ffmpeg 音视频、Chromium / Playwright、要装 scipy 这类手机装不上的包、大型多模块或要求更高 compileSdk 的安卓工程、要跑很久的批处理。NAS 明显更强的活直接在 NAS 上做；两边差不多的仍在手机上做。做法是把要处理的文件传上去、在 NAS 上跑、再把成果传回手机的工作区。
 ---
 
 # NAS 辅助
@@ -9,10 +9,10 @@ description: description: 用 NAS（家里那台常年开机的机器）帮这�
 
 ## 什么时候用 NAS（现在这一档：强配合）
 
-先比一比两边谁强。**NAS 明显更强，就直接在 NAS 上做**，哪怕手机上也有能凑合的轻量工具：
+先比一比两边谁强。**NAS 明显更强，就直接在 NAS 上做**，哪怕手机上也有能凑合的轻量工具。手机现在也能跑 Python（numpy / pandas / matplotlib）、C（`cc` / `gcc`）、Go、Kotlin / Gradle、文档读写，别按老印象把手机上已经能做的活推给 NAS：
 
 - 数据处理：手机上的 Python 已经带着 pandas 和 numpy，几万到几十万行在手机上做更快；真正大批量（几百万行以上）、要装 scipy 之类手机上没有的包时，再上 NAS
-- Java / Kotlin / Gradle 工程：手机上没有 kotlinc，也没有完整的 Android 构建链
+- Java / Kotlin / Gradle 工程：手机能编普通的 Java / Kotlin、以及单模块的 Kotlin + Compose / AndroidX 安卓工程（模板钉死 compileSdk 35、AGP 8.7.3）；工程要求更高的 compileSdk（36/37）、插件版本超出手机这套，或者特别大的多模块工程、编译要跑很久时，上 NAS
 - 音视频处理：ffmpeg
 - 大型编译、要跑很久的批处理
 
@@ -48,7 +48,7 @@ NAS 性能有限，同时最多跑 2 个任务，别的任务（包括你自己�
 - 装过的**工具**会留着，但最后一次使用 24 小时后自动清空（`nas_info` 会告诉你上次装过什么，一条命令能装回来）。
 - 它平时还要放电影、存照片，所以处处让着它：同时最多 2 个任务，抢 CPU 时排最后，手机 60 分钟不来联系，后台任务会被停掉。
 
-## 七个工具
+## 八个工具
 
 | 工具 | 做什么 |
 |---|---|

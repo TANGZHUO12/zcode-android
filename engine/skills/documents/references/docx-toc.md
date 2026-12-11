@@ -15,7 +15,7 @@ new Paragraph({
   alignment: AlignmentType.CENTER,
   spacing: { before: 480, after: 360 },
   children: [new TextRun({ text: "目　录", bold: true, size: 32,
-    font: { ascii: "Times New Roman", eastAsia: "SimHei" } })],
+    font: { ascii: "Times New Roman", eastAsia: "黑体" } })],
 }),
 
 // 2. 目录域
@@ -114,7 +114,7 @@ WPS 对罗马数字格式的支持不如 Word 稳。如果用户主要在 WPS �
 
 - 目录**初始是空的**：docx 库只能写域结构，不能算页码。用户在 Word 里更新一次域才有内容。
 - `document_screenshot` 可以给 `page` 参数看后面的分节（Word 的「页」是渲染器按分页标记切的，不一定等于 Word 里的真实页码）。核对目录还是优先用 `read_document` 回读标题层级，截图只用来确认版面。
-- `docx_lint` 会检查「有没有目录标题却没有目录域」「目录域后面有没有断页」。它不改文件，只报问题。
+- `docx_lint` 会检查「有 3 个以上标题却没有目录域」「有目录域但 settings.xml 里没写 `w:updateFields`（打开时目录是空的）」；它**不查**目录域后面有没有断页（那条要自己看）。它不改文件，只报问题。
 
 ## 七、自检清单
 

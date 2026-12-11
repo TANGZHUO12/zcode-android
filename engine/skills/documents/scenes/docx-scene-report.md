@@ -41,7 +41,7 @@
 
 ## 四、排版
 
-- 字体：正文宋体小四（`SimSun` / `size: 24`），标题黑体（`SimHei`），英文 Times New Roman。
+- 字体：正文宋体小四（`宋体` / `size: 24`），标题黑体（`黑体`），英文 Times New Roman。
 - 行距 1.3 倍（`line: 312`）；正文两端对齐、首行缩进 480。
 - 标题：H1 三号（32）、H2 四号（28）、H3 小四加粗（24）。
 - 表格：横线表或斑马纹；表题在上方「表 1 ×××」，`keepNext: true`。
@@ -61,15 +61,15 @@ const c = (hex) => hex.replace("#", "");
 const h1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, keepNext: true,
   spacing: { before: 360, after: 160, line: 312 },
   children: [new TextRun({ text: t, bold: true, size: 32, color: c(P.primary),
-    font: { ascii: "Times New Roman", eastAsia: "SimHei" } })] });
+    font: { ascii: "Times New Roman", eastAsia: "黑体" } })] });
 
 const p = (t) => new Paragraph({ alignment: AlignmentType.JUSTIFIED,
   indent: { firstLine: 480 }, spacing: { line: 312 },
   children: [new TextRun({ text: t, size: 24, color: c(P.body),
-    font: { ascii: "Times New Roman", eastAsia: "SimSun" } })] });
+    font: { ascii: "Times New Roman", eastAsia: "宋体" } })] });
 
 const doc = new Document({ styles: { default: { document: {
-  run: { font: { ascii: "Times New Roman", eastAsia: "SimSun" }, size: 24, color: "000000" },
+  run: { font: { ascii: "Times New Roman", eastAsia: "宋体" }, size: 24, color: "000000" },
   paragraph: { spacing: { line: 312 } } } } },
   sections: [
     { properties: { page: { size: { width: 11906, height: 16838 },

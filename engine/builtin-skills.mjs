@@ -10,12 +10,15 @@
 //   c-go-projects        怎么写 C 程序（cc / tcc / make）、怎么用 Go 工具链（go build / gofmt / go-run / go-test）
 //   documents            怎么读文档，怎么用随 App 带的 docx / pptxgenjs 写文档并自检
 //   dynamic-workflows    上游 ZCode 自带的、原样复制的：教模型写工作流脚本（1.6.0 加；很长，模型用到时才读；见它目录里的 NOTICE.md）
-//   git                  九个 git_ 工具
+//   git                  真 git 命令怎么用（1.6.2 起；那套 git_ 工具已经退役）
 //   nas                  什么时候该借 NAS、什么时候手机自己就能干
 //   npm-packages         用 pnpm 装包，前端工具链怎么用（写文档的两个库已经随 App 带，不用装）
-//   python-run           用 python_run 跑 Python（含 numpy / pandas）
-//   zcode-browser        怎么用内置浏览器（十二个工具，含看文档第一页）
+//   python-run           用 python_run 跑 Python（含 numpy / pandas / matplotlib 和 py-* 项目级包组）
+//   zcode-browser        怎么用内置浏览器（十三个工具，含看文档的任意一页）
 //   涂鸦zcode使用引导     在这个 App 里工作的基本规矩：文件范围、PATH 上有什么、命令底线、踩过的坑（入口性质，另外几份管各自的那一块）
+//
+// 无线调试（1.6.5）没有单独的一份：用法和规矩写在六个 adbw_ 工具自己的说明里（模型每次都看得到），
+// 配对在「设置 → 权限 → 对外调试」里做。
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -24,7 +27,8 @@ import { dirname, join } from "node:path";
 // c-projects 改名成 c-go-projects，两个旧的都还在列表里；1.6.0：android-build 并进了 java-projects）。
 // 所以每次启动把它们从用户的技能目录里删掉。这些目录一直是「引擎装的、引擎管的」（用户改了会被还原，见下），
 // 删它们不算动用户自己的东西。以后再退役一份，往这里加名字。
-export const RETIRED_SKILLS = ["android-cli", "c-projects", "android-build"];
+// 「无线调试」是 1.6.5 开发期间装到过测试设备上的（没发布过）：后来改成工具固定存在、说明并进工具自己，那一份退役。
+export const RETIRED_SKILLS = ["android-cli", "c-projects", "android-build", "无线调试"];
 
 /** 项目里有哪些内置技能：[{ name, file, content }]，按名字排序（名字就是目录名）。 */
 export function builtinSkills(engineDir = import.meta.dirname) {

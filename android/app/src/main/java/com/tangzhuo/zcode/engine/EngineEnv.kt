@@ -126,12 +126,26 @@ object EngineEnv {
         // 缓存探针：files/home/.zcode/cache-debug.flag 存在时打开（排「为什么缓存命中率掉了」用，正式包也能开）。
         // 打开后智能体每轮把工具集指纹记进日志，变了才记一行；不开不产生任何日志。
         if (File(home, ".zcode/cache-debug.flag").exists()) vars["ZCODE_CACHE_DEBUG"] = "1"
+        // 智能体进程空闲回收的时限（补丁 0003 的默认 30 分钟）在这里可以被一个调试文件覆盖：
+        // 可调试的包（诊断包）上，files/run/agent-idle-ms 里写一个毫秒数就按它来。只给验证「有人在看就不回收」用，
+        // 正式包的 applicationInfo.flags 里没有 FLAG_DEBUGGABLE，读不到也不认，行为固定 30 分钟。
+        val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable) {
+            runCatching { File(context.filesDir, "run/agent-idle-ms").readText().trim().toLong() }
+                .getOrNull()?.takeIf { it in 5_000L..30L * 60_000L }
+                ?.let { vars["ZCODE_AGENT_IDLE_TIMEOUT_MS"] = it.toString() }
+        }
         // 文件访问范围：预载脚本据此把护栏（engine/file-guard.cjs）装进每个智能体进程。范围在引擎启动时定下，
         // 所以换范围要重启引擎。
         vars["ZCODE_P26_FILE_SCOPE"] = EnginePrefs.fileAccessScope(context).key
         vars["ZCODE_P26_APP_DIR"] = context.applicationInfo.dataDir
         // 内置浏览器控制的开关：引擎启动时据此把浏览器工具登记成启用或停用（engine/browser-bridge.mjs）。
         vars["ZCODE_P26_BROWSER_ENABLED"] = if (EnginePrefs.browserControlEnabled(context)) "1" else "0"
+        // 对外无线调试（1.6.5）：状态目录（本机钥匙和配对记录）在 App 私有目录里，由三道护栏当受保护目录管（files/adbw）：
+        // 钥匙等于那台设备的调试权限，模型不能读、不能改、不能删。工具一直在、在引擎进程里跑，配没配对设备每次调用时才看，
+        // 所以这里**没有开关**（用户 2026-12-11 定：配一次以后一直用）。私钥加密用的系统密钥库通道
+        // （ZCODE_ADBW_KEYVAULT）由 EngineService 起好通道之后自己设。
+        vars["ZCODE_ADBW_HOME"] = File(context.filesDir, "adbw").apply { mkdirs() }.path
         // 原生护栏（1.5.8）：模型跑的命令、它们起的子进程、编出来的 C 程序外面再套一层（tools/native/guard.c）。
         // 引擎护栏（engine/file-guard.cjs）起子进程时读到它，把护栏库放进子进程的环境。启动时定下，改了要重启引擎。
         vars["ZCODE_NATIVE_GUARD"] = if (EnginePrefs.nativeGuardEnabled(context)) "1" else "0"

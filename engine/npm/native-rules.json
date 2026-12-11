@@ -13,5 +13,36 @@
     "node-llama-cpp", "@xenova/transformers", "@huggingface/transformers", "puppeteer-core-chromium"
   ],
   "desktopBrowser": ["puppeteer", "playwright", "playwright-chromium", "playwright-firefox", "playwright-webkit", "@playwright/test", "chromedriver", "selenium-webdriver"],
-  "platformBinary": "[-/](linux|darwin|win32|freebsd|android|openbsd|sunos|aix)-(x64|arm64|ia32|arm|riscv64|ppc64|s390x|loong64)(-(gnu|musl|gnueabihf|msvc|eabi))?$"
+  "platformBinary": "[-/](linux|darwin|win32|freebsd|android|openbsd|sunos|aix)-(x64|arm64|ia32|arm|riscv64|ppc64|s390x|loong64)(-(gnu|musl|gnueabihf|msvc|eabi))?$",
+  "//allowedNative": "原生包白名单（1.6.5）：只放行这里逐条核对过的「包名 + 精确版本 + 平台包 + 平台包版本」。nativeFile 是平台包里那个原生文件的相对路径，bytes 是它的字节数、sha256 是它的摘要——都直接取自 2026-12-11 从 npm 镜像下载的 tarball（安装包的 sha512 也和镜像元数据核对过），并用 NDK 的 llvm-readelf 核对过：AArch64 的 ELF64、LOAD 段对齐 0x4000、NEEDED 只有 libc.so / libm.so / libdl.so。装完之后 scan.mjs 按这几项再核一遍，对不上就删掉；加载时主会话也按同一份核对。版本不一致一律拒（宁可拒绝，不默认信任以后的版本）。",
+  "//allowedNativeHow": "加新条目：下载平台包 tarball → 解出原生文件 → 核对 ELF（~/Library/Android/sdk/ndk/<版本>/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf -h -l -d）→ 把文件名、字节数、sha256 填进来。别只抄版本号就放行。",
+  "allowedNative": [
+    {
+      "name": "lightningcss",
+      "version": "1.33.0",
+      "platformPackage": "lightningcss-android-arm64",
+      "platformVersion": "1.33.0",
+      "nativeFile": "lightningcss.android-arm64.node",
+      "bytes": 8911128,
+      "sha256": "d754cdc0af391caa283f435b53d1b11f9d1933b6b611c4b7d45e2e23d2104ec6"
+    },
+    {
+      "name": "@tailwindcss/oxide",
+      "version": "4.3.5",
+      "platformPackage": "@tailwindcss/oxide-android-arm64",
+      "platformVersion": "4.3.5",
+      "nativeFile": "tailwindcss-oxide.android-arm64.node",
+      "bytes": 2703840,
+      "sha256": "2dc5d456a26dc331ec0bd624312b5d86822c246d136836bb2a5e5bd42f83d00d"
+    },
+    {
+      "name": "rolldown",
+      "version": "1.4.0",
+      "platformPackage": "@rolldown/binding-android-arm64",
+      "platformVersion": "1.4.0",
+      "nativeFile": "rolldown-binding.android-arm64.node",
+      "bytes": 21115224,
+      "sha256": "65be3db4335fc55519e25c3635ccf466a535edc0a60655e6fa15844a17a67606"
+    }
+  ]
 }

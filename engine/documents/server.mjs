@@ -15,16 +15,16 @@ import { lintDocument } from "./lint.mjs";
 const READ_TOOL = {
   name: "read_document",
   description:
-    "读文档正文并转成文字：docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK/GB18030 编码的 txt、csv 等纯文本（md、json、jsonl、ini、srt、vtt 也行）。" +
+    "读文档正文并转成文字：docx / xlsx / pptx / pdf / rtf / odt / epub，以及 GBK/GB18030 编码的 txt、csv 等纯文本（md / markdown、json、jsonl、ini / conf、htm、srt、vtt 也行）。" +
     "读普通文本用 Read；要读这些格式、或 Read 读出来是乱码时用这个。" +
     "大文档先 mode=outline 看结构，再用 pages / sheet / slide / range 分页读。" +
-    "图片文件（png / jpg / webp / gif）：小的把图随结果一起发给你；太大的会提示改用 document_screenshot。" +
+    "图片文件（png / jpg / jpeg / webp / gif / bmp）：小的把图随结果一起发给你；太大的会提示改用 document_screenshot。" +
     "PDF 里没有文字层的页（扫描页、纯图片）会在第一行列出页码：那些页读不出字（这里没有 OCR），能看图的模型用 document_screenshot 的 page 参数逐页看。",
   inputSchema: {
     type: "object",
     properties: {
       path: { type: "string", description: "文件的绝对路径（工作区或 Download 里）" },
-      pages: { type: "string", description: "PDF 页码范围，如 \"1-10\"；默认前 10 页" },
+      pages: { type: "string", description: "页码范围，如 \"1-10\"：PDF、epub 的页/章都认；默认前 10 页" },
       sheet: { type: "string", description: "xlsx：工作表名或序号（从 1 起）。不给就读第一张，并列出所有表名" },
       slide: { type: "string", description: "pptx：幻灯片范围，如 \"1-10\"；默认前 10 页" },
       range: { type: "string", description: "txt/csv/rtf 行范围（\"100-200\"）；xlsx 单元格范围（\"A1:H50\"）" },
@@ -53,8 +53,8 @@ function lintTool(kind, label, checks) {
 
 const TOOLS = [
   READ_TOOL,
-  lintTool("docx", "Word", "（表格和图片超出页宽、行距写错、空段落、目录、中文字体、占位符）"),
-  lintTool("xlsx", "Excel", "（错误值、合并单元格重叠、列宽、冻结表头、字体、占位符）"),
+  lintTool("docx", "Word", "（表格和图片超出页宽、空段落、目录、中文字体、占位符）"),
+  lintTool("xlsx", "Excel", "（错误值、合并单元格重叠、列宽、冻结表头、字体、占位符、公式）"),
   lintTool("pptx", "PPT", "（占位符没替换、文字溢出文本框、页面比例、中文字体、空页）"),
 ];
 

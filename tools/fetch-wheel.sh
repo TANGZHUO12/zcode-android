@@ -2,8 +2,8 @@
 # 分段并发下载 Chaquopy 仓库里的安卓 wheel（numpy、pandas 这类带原生扩展的包，PyPI 和国内镜像上都没有安卓版）。
 #
 #   tools/fetch-wheel.sh <仓库里的路径> <输出文件> [段数]
-#   例：tools/fetch-wheel.sh numpy/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl \
-#         android/app/wheels/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl
+#   例：tools/fetch-wheel.sh numpy/numpy-1.26.2-0-cp313-cp313-android_24_arm64_v8a.whl \
+#         android/app/wheels/numpy-1.26.2-0-cp313-cp313-android_24_arm64_v8a.whl
 #
 # 为什么要分段：那台仓库（chaquo.com）单连接只有约 10KB/s，而且经常中途断流（pip 自己重试会反复退步）；
 # 但它支持 Range 请求，分段并发能线性加速（16 段大约快 10 倍）。下完会核对总大小和 zip 完整性。

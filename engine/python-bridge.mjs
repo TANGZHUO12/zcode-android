@@ -11,8 +11,15 @@
 // 消息一行一个 JSON：
 //   python 进程连上： {"kind":"hello","role":"python","token":"…"} → {"kind":"welcome"}
 //   MCP 连上：       {"kind":"hello","role":"mcp","token":"…"}    → {"kind":"welcome"}
+//   界面连上：       {"kind":"hello","role":"ui","token":"…"}     → {"kind":"welcome"}
 //   MCP → python：   {"kind":"cmd","id":"…","tool":"python_run","args":{…}}
 //   python → MCP：   {"kind":"result","id":"…","ok":true,"result":{…}}
+//   桥 → 界面：      {"kind":"start"}   请界面把 :python 服务拉起来
+//
+// Python 不在了怎么办（用户 2026-12-11 定：平时不管，用到时才拉）：:python 进程被系统清内存清掉之后不自己保活。
+// 模型要用 Python、而 Python 没连着的时候，桥经界面连接发一个 start，这条（以及跟着来的几条）命令先记着，
+// 最多等 START_TIMEOUT_MS；Python 连上来就把它们发过去。等不到才回 python_unreachable。
+// 界面也没连着（App 的界面进程不在）就只能照旧说「Python 进程没有在运行」。
 //
 // 超时：MCP 那边有自己的超时（比这里长一点）；这里到点先给 MCP 回一个超时结果。
 import { createServer } from "node:net";
@@ -28,6 +35,8 @@ export const PYTHON_TOOLS = ["python_run"];
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
 const TIMEOUT_MARGIN_MS = 30_000;
+/** 请界面拉起 Python 之后最多等它多久（进程起来、连上桥，一般一两秒）。 */
+export const START_TIMEOUT_MS = 10_000;
 /** ZCode 调 MCP 工具默认 30 秒就放弃：要盖过最长的那个（300 秒 + 余量）。 */
 export const MCP_SERVER_TIMEOUT_MS = 360_000;
 
@@ -100,16 +109,46 @@ function commandTimeoutMs(tool, args) {
 /**
  * 起桥。返回 `{ port, token, close }`：连接信息写进状态文件给界面进程，close 只给验证脚本用。
  */
-export function startPythonBridge({ home, nodeBin, engineDir, log }) {
+export function startPythonBridge({ home, nodeBin, engineDir, log, startTimeoutMs = START_TIMEOUT_MS }) {
   const token = randomBytes(32).toString("hex");
   /** python 进程的连接；同一时刻只留一个。 */
   let python = null;
+  /** 界面进程的连接（通常一个；AppModel 起来时连上）。发 start 用。 */
+  const uis = new Set();
+  /** 在途的命令：id → { socket, timer, tool, args, sent }。sent 为 false 的是在等 Python 连上来。 */
   const pending = new Map();
 
   const send = (socket, message) => {
     if (socket.destroyed) return;
     socket.write(`${JSON.stringify(message)}\n`);
   };
+
+  /** 一次命令的时限从「发给 Python」那一刻起算。 */
+  function armCommandTimeout(id, entry, tool, args) {
+    entry.sent = true;
+    const timeoutMs = commandTimeoutMs(tool, args);
+    entry.timer = setTimeout(() => {
+      pending.delete(id);
+      send(entry.socket, { kind: "result", id, ok: false, error: { code: "timeout", message: `${tool} 超过 ${Math.round(timeoutMs / 1000)} 秒没有结果`, sideEffect: "uncertain" } });
+    }, timeoutMs);
+  }
+
+  /** Python 没连着：能请界面拉就等着；界面也不在就只能说没在运行。 */
+  function holdUntilPythonStarts(message, socket) {
+    if (uis.size === 0) {
+      send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: "Python 进程没有在运行（App 要开着）" } });
+      return;
+    }
+    const alreadyWaiting = [...pending.values()].some((entry) => !entry.sent);
+    const entry = { socket, timer: null, tool: message.tool, args: message.args ?? {}, sent: false };
+    pending.set(message.id, entry);
+    entry.timer = setTimeout(() => {
+      pending.delete(message.id);
+      send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: `Python 没能启动（等了 ${Math.round(startTimeoutMs / 1000)} 秒没连上）。把 App 关掉重新打开一次；还不行就重启引擎。` } });
+    }, startTimeoutMs);
+    // 一串命令只用请一次：前一条还在等就不再催界面。
+    if (!alreadyWaiting) for (const ui of uis) send(ui, { kind: "start" });
+  }
 
   function reply(socket, id, message) {
     const entry = pending.get(id);
@@ -145,7 +184,7 @@ export function startPythonBridge({ home, nodeBin, engineDir, log }) {
           continue;
         }
         if (role === null) {
-          if (message.kind !== "hello" || !sameToken(message.token, token) || !["python", "mcp"].includes(message.role)) {
+          if (message.kind !== "hello" || !sameToken(message.token, token) || !["python", "mcp", "ui"].includes(message.role)) {
             log(`python bridge: rejected a connection (${message.kind}/${message.role})`);
             socket.destroy();
             return;
@@ -154,26 +193,34 @@ export function startPythonBridge({ home, nodeBin, engineDir, log }) {
           if (role === "python") {
             if (python && python !== socket) python.destroy();
             python = socket;
+          } else if (role === "ui") {
+            uis.add(socket);
           }
           send(socket, { kind: "welcome" });
-          return;
+          // 先欢迎、再发命令：一直在等 Python 的那些命令现在发过去。
+          if (role === "python") {
+            for (const [id, entry] of pending) {
+              if (entry.sent) continue;
+              clearTimeout(entry.timer);
+              armCommandTimeout(id, entry, entry.tool, entry.args);
+              send(socket, { kind: "cmd", id, tool: entry.tool, args: entry.args });
+            }
+          }
+          // 这里和下面都用 continue、不用 return：一段数据里可能有好几条消息，return 会把剩下的留到下一次
+          // 有数据进来才处理（两条命令一起发，第二条就一直没回）。
+          continue;
         }
         if (role === "mcp" && message.kind === "cmd" && typeof message.id === "string") {
-          if (!python || python.destroyed) {
-            send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: "Python 进程没有在运行（App 要开着）" } });
-            return;
-          }
           if (pending.has(message.id)) continue;
-          const timeoutMs = commandTimeoutMs(message.tool, message.args);
-          pending.set(message.id, {
-            socket,
-            timer: setTimeout(() => {
-              pending.delete(message.id);
-              send(socket, { kind: "result", id: message.id, ok: false, error: { code: "timeout", message: `${message.tool} 超过 ${Math.round(timeoutMs / 1000)} 秒没有结果`, sideEffect: "uncertain" } });
-            }, timeoutMs),
-          });
-          send(python, { kind: "cmd", id: message.id, tool: message.tool, args: message.args ?? {} });
-          return;
+          if (!python || python.destroyed) {
+            holdUntilPythonStarts(message, socket);
+            continue;
+          }
+          const entry = { socket, timer: null, tool: message.tool, args: message.args ?? {}, sent: false };
+          pending.set(message.id, entry);
+          armCommandTimeout(message.id, entry, message.tool, entry.args);
+          send(python, { kind: "cmd", id: message.id, tool: message.tool, args: entry.args });
+          continue;
         }
         if (role === "python" && message.kind === "result" && typeof message.id === "string") {
           const entry = pending.get(message.id);
@@ -189,6 +236,8 @@ export function startPythonBridge({ home, nodeBin, engineDir, log }) {
       if (role === "python") {
         if (python === socket) python = null;
         failAll("Python 进程断开了（可能被杀掉或者 App 关了）");
+      } else if (role === "ui") {
+        uis.delete(socket);
       } else if (role === "mcp") {
         for (const [id, entry] of pending) {
           if (entry.socket !== socket) continue;
@@ -218,6 +267,7 @@ export function startPythonBridge({ home, nodeBin, engineDir, log }) {
         token,
         close: () => {
           if (python) python.destroy();
+          for (const ui of uis) ui.destroy();
           for (const entry of pending.values()) clearTimeout(entry.timer);
           pending.clear();
           server.close();

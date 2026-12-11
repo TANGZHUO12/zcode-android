@@ -9,26 +9,30 @@ description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc 秒�
 
 - **GCC 16.2.0**（`gcc`、`g++`）：GNU 的正式编译器，C17、C++17、`-O2`、as/ld/ar 全套，随安装包带。
   **编出来的程序不能直接执行**（安卓不让 App 执行数据目录里的文件），要编成共享库用 `zc-run` 跑。
-- **TinyCC**（`cc`、`tcc`）：秒级编译，编出来的程序**直接就能跑**。适合小 C 程序、改一下看一眼。
+- **TinyCC**（`cc`、`tcc`）：秒级编译，适合小 C 程序、改一下看一眼。**写 `cc`**：它是垫片，编出来的「程序」是导出了 `main` 的共享库，
+  `./程序` 由 `zc-run` 接管。**直接叫 `tcc` 时是原样转给 TinyCC 本体**，链接出来的是普通可执行文件，手机上跑不了——
+  `tcc` 只适合 `-c`（编目标文件）。
   `gcc` 这个名字 1.6.0 起属于 GNU GCC，不再是 TinyCC 的别名。
 - **Go**（`go`、`gofmt`）：能编、能格式化、能做静态检查；原生程序跑不了，要看运行就编 wasm 用 `go-run` / `go-test`。
 
-选哪套：C++ 或要 `-O2` / 严格 C17 → `gcc` / `g++`；小 C 程序想 `./程序` 直接跑 → `cc` / `tcc`；
+选哪套：C++ 或要 `-O2` / 严格 C17 → `gcc` / `g++`；小 C 程序想 `./程序` 直接跑 → `cc`（不是 `tcc`，见下面）；
 C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物。
 
 ## 一、GCC / G++：正式编译
 
 ### 有什么
 
-- `gcc`、`g++` 是 shell 函数，自动带 5 个路径参数（数据在 `files/gcc/<版本>/`，不在 PATH 上）。**直接写名字，别手写 -B / --sysroot**：
+- `gcc`、`g++` 是 shell 函数，自动带 5 个路径参数（数据在 `files/gcc/<sha 前 16 位>/`，不在 PATH 上；目录名是工具包内容的 sha256，
+  不是版本号）。**直接写名字，别手写 -B / --sysroot**：
 
       gcc -O2 -Wall hello.c -c              # 目标文件
       gcc -O2 -Wall a.c b.c -lm -o 程序      # 链接（产物是普通可执行文件，手机上不能直接跑）
       g++ -std=c++17 -O2 -pthread main.cpp -c
       g++ --version                          # gcc (GCC) 16.2.0
 
-- 编译耗时（真机实测，同一份 hello）：C 一次约 **0.2 秒**；C++ 一次约 **2.3 秒**，峰值内存约 **170 MB**（cc1plus）。
-  C 很轻；C++ 一个文件 2 秒起，工程大就按分钟算。长编译在 App 的前台服务里跑（引擎本来就是），不用管。
+- 编译耗时和峰值内存这台手机没有记录，**要自己量**：`time gcc …` 看耗时；编的时候另开一条命令读 `/proc/<pid>/status` 的 `VmHWM`
+  （pid 是 cc1 / cc1plus 的进程号，用 `ps -A` 找）。C 很轻；C++ 慢一些，工程大就按分钟算。
+  长编译在 App 的前台服务里跑（引擎本来就是），不用管。
 - 产物是 arm64 的安卓程序，只能给这台手机（或同架构手机）用；不能给电脑编。
 
 ### 一定要编成共享库才能在手机上跑
@@ -36,7 +40,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 普通 `gcc hello.c -o 程序` 链接出来的可执行文件在数据目录里执行会被系统拒绝。要给 `zc-run` 跑，用这一段
 （`-shared -fPIC -nostartfiles -Wl,-e,main`；`zc-run` 加载后调用 `main`，参数 / 退出码 / 中文输出都正常）：
 
-    # C：-lgcc -lc 显式带上（别写 -legcc：它会要一个安装库目录里没有的运行库）
+    # C：-lgcc -lc 就够（别写 -legcc：它会引入对 libegcc.so 的运行时依赖，要靠 zc-run 的 LD_LIBRARY_PATH 才找得到）
     gcc -shared -fPIC -nostartfiles -Wl,-e,main hello.c -o hello.so -lgcc -lc
     zc-run ./hello.so 参数1 参数2
 
@@ -68,14 +72,15 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 
 ### 静态库、汇编、查看产物
 
-    ar rcs libfoo.a a.o b.o      # TinyCC 工程自带的 ar（GNU 归档格式），GCC 编的 .o 能用
-    gcc-ar rcs libbar.a c.o      # 想用 binutils 的 ar 时（ranlib 是 gcc-ranlib）
+    ar rcs libfoo.a a.o b.o      # 自带的最小版 ar（tools/native/ar.c，GNU 归档格式），GCC 编的 .o 能用
+    gcc-ar rcs libbar.a c.o      # 想用 binutils 的 ar 时（binutils 的 ranlib 叫 gcc-ranlib）
     gcc -S hello.c               # 汇编
     gcc -c hello.s -o hello.o    # .s / .S 都能编（TinyCC 不行）
     nm hello.o                   # 看符号
     strip hello.so               # 去调试信息
 
-`ar` 和 `gcc-ar` 二选一即可，别把同一个库混着改。
+`ar` 和 `gcc-ar` 二选一即可，别把同一个库混着改。`ranlib` 是自带 ar 的另一个名字，对已经建好的库是**空操作**
+（`rcs` 里的 `s` 已经写好符号索引了）；要 binutils 版的用 `gcc-ranlib`。
 
 ### 不能做什么
 
@@ -88,16 +93,20 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 
 ## 二、TinyCC：小 C 程序直接跑
 
-`cc`（= `tcc`）编出来的「程序」是一个导出了 `main` 的共享库，护栏会把它交给 `zc-run` 加载，所以 `./程序` 看着和普通程序一样：
+**写 `cc`**：它是垫片（`libzccc.so`，`tools/native/cc.c`），把 gcc 风格的调用翻成 tcc 能懂的，链接时套上
+`-shared -fPIC -nostartfiles`，编出来的「程序」是导出了 `main` 的共享库，护栏会把它交给 `zc-run` 加载，所以 `./程序`
+看着和普通程序一样：
 
     cc -c a.c
     cc -o 程序 a.o b.o -lm
     ./程序
     ar rcs libfoo.a a.o          # 同一套 ar
 
+- **`tcc` 不要拿来出可执行程序**：直接叫 `tcc` 时，垫片只是把参数原样转给 TinyCC 本体（`libtccbin.so`），
+  链接出来的是普通可执行文件，手机上跑不了（`Permission denied`）。`tcc` 只适合 `-c`（编目标文件）这类用法。
 - 支持 C99（大部分 C11）、多文件、头文件、`math.h`、静态库、Makefile。
 - **不能编 C++**、不能编汇编；不做优化（`-O2` 被忽略），产物比 GCC 慢。
-- 报 `Permission denied` 时（「命令行增强保护」被关了）用 `zc-run ./程序`。
+- 报 `Permission denied` 时（「命令行增强保护」被关了，`./` 没有被接管）用 `zc-run ./程序`。
 
 ## 三、Go：能编、能查、能跑 wasm
 
@@ -131,7 +140,8 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 
 ### 依赖和缓存
 
-- 下载的依赖和编译的中间结果**按项目分开**：`~/.zcode/projects/<项目>/go`。清理在「设置 → 项目管理」。
+- 下载的依赖和编译的中间结果**按项目分开**：`~/.zcode/projects/<项目>/go`，`<项目>` 是**项目根目录路径的 sha256 前 16 位**
+  （不是项目名；子目录里的 `project` 文件记着它属于哪个项目）。清理在「设置 → 项目管理」。
 - 不要自己删 `~/.zcode/projects`。
 - `go.mod` 里的 go 版本比自带的工具链新会报错：把 `go` 那一行改低（比如 `go 1.27`），别让它下载工具链。
 
@@ -143,7 +153,8 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 
 ### 写进脚本文件时
 
-`go-run` / `go-test`、`gcc` / `g++`、`zc-run` 都是 shell 函数，只在模型的命令里有，脚本里这样写：
+`go-run` / `go-test`、`gcc` / `g++` 是 shell 函数，只在模型的命令里有；`zc-run` 是自带程序，脚本里照写名字就行
+（函数只是替它把安装库目录加进 `LD_LIBRARY_PATH`）。脚本里这样写：
 
     GOOS=wasip1 GOARCH=wasm go build -o "$TMPDIR/程序.wasm" .
     node "$ZCODE_ENGINE_DIR/go-wasi.mjs" "$TMPDIR/程序.wasm" 参数
@@ -161,7 +172,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 
 | 现象 | 多半是什么 | 怎么做 |
 |---|---|---|
-| `gcc: command not found`、`g++: command not found` | 这个安装包里没带 GCC | 说明这台手机没有 GNU 工具链，别去下载；C 用 `cc` / `tcc` |
+| `gcc：这个安装包里没带 GCC（files/bin/gcc 不存在）`、`g++：这个安装包里没带 GCC（files/bin/g++ 不存在）` | 这个安装包里没带 GCC | 这台手机没有 GNU 工具链，别去下载；C 用 `cc`（`gcc` 是函数，不会出现 `gcc: command not found`） |
 | `gcc：没有找到 GCC 工具链` | 数据没解出来（安装包里没带或解压失败） | 重启引擎；还不行就说明这台手机没有 GCC |
 | `undefined reference to '__dso_handle'` | 编共享库时少了 `-Wl,--defsym,__dso_handle=0` | 补上（见上） |
 | `library "libestdc++.so" not found` | C++ 产物动态链接，运行库没找到 | 加 `-static-libstdc++ -static-libgcc` 重编 |

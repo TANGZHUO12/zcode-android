@@ -20,6 +20,7 @@ const engineDir = path.resolve(__dirname, '..', 'engine')
 const skillsRoot = path.join(engineDir, 'skills')
 const { builtinSkills, installBuiltinSkills } = require(path.join(engineDir, 'builtin-skills.mjs'))
 
+// 无线调试没有单独的一份（1.6.5 开发期间有过，后来退役）：规矩写在六个 adbw_ 工具自己的说明里。
 const EXPECTED = ['c-go-projects', 'java-projects', 'documents', 'dynamic-workflows', 'git', 'nas', 'npm-packages', 'python-run', 'zcode-browser', '涂鸦zcode使用引导']
 // 原样从上游复制来的技能（1.6.0 的 dynamic-workflows）：它很长、文件头比我们的多一项，是上游教模型写工作流的完整说明。
 // 不按「我们自己写的技能」的规矩查它，只钉住「没人动过」——哈希记在它目录里的 NOTICE.md。
@@ -76,7 +77,7 @@ try {
     const head = content.match(/^---\n([\s\S]*?)\n---\n/)[1]
     for (const key of ['description', 'when_to_use']) {
       const line = head.split('\n').find((text) => text.startsWith(`${key}:`)) ?? ''
-      assert.match(line, /[一-龥]{4,}/, `${key} 要是中文（其余九份内置技能的说明都是中文）`)
+      assert.match(line, /[一-龥]{4,}/, `${key} 要是中文（其余几份内置技能的说明都是中文）`)
       assert.match(line, new RegExp(`^${key}: ".*"$`), `${key} 要保持单行的双引号串（上游按「每行一个键」读文件头）`)
     }
     // 那些工作流工具的「技能门」点名的就是这个名字，名字错了工具就永远不肯接受脚本。
@@ -161,7 +162,7 @@ try {
     assert.ok(py.split('\n').length <= 350, `python-run 太长了（${py.split('\n').length} 行）`)
   })
 
-  test('zcode-browser：十二个工具，含 document_screenshot（1.5.9）', () => {
+  test('zcode-browser：十三个工具，含 document_screenshot（1.5.9）', () => {
     const browser = byName['zcode-browser'].content
     for (const needed of ['document_screenshot', '十三个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', '第一页']) {
       assert.ok(browser.includes(needed), `zcode-browser 里缺少「${needed}」`)
@@ -276,16 +277,22 @@ try {
     fs.mkdirSync(path.join(stale, 'references'), { recursive: true })
     fs.writeFileSync(path.join(stale, 'SKILL.md'), '---\nname: android-cli\ndescription: 旧的内置技能\n')
     fs.writeFileSync(path.join(stale, 'references', 'old.md'), '旧资料')
+    // 「无线调试」那份在 1.6.5 的测试包里装到过设备上：升级之后也要清掉。
+    const staleAdbw = path.join(home, '.zcode', 'skills', '无线调试')
+    fs.mkdirSync(staleAdbw, { recursive: true })
+    fs.writeFileSync(path.join(staleAdbw, 'SKILL.md'), '---\nname: 无线调试\ndescription: 旧的一份\n')
     const mine = path.join(home, '.zcode', 'skills', 'my-own')
     fs.mkdirSync(mine, { recursive: true })
     fs.writeFileSync(path.join(mine, 'SKILL.md'), 'mine')
     // 只补装某一份的时候不碰别的目录（浏览器桥、Python 桥就是这么调的）。
     installBuiltinSkills({ home, engineDir, names: ['git'] })
     assert.ok(fs.existsSync(stale), '只装指定的技能时不该顺手删东西')
+    assert.ok(fs.existsSync(staleAdbw), '只装指定的技能时不该顺手删东西')
     installBuiltinSkills({ home, engineDir, log: () => {} })
     assert.ok(!fs.existsSync(stale), '退役的 android-cli 还留在用户的技能目录里')
+    assert.ok(!fs.existsSync(staleAdbw), '退役的「无线调试」还留在用户的技能目录里')
     assert.ok(fs.existsSync(path.join(mine, 'SKILL.md')), '用户自己的技能不该被动')
-    for (const name of ['android-cli', 'c-projects']) {
+    for (const name of ['android-cli', 'c-projects', '无线调试']) {
       assert.ok(!builtinSkills(engineDir).some(skill => skill.name === name), `${name} 还在内置技能里，不该列在退役名单里`)
     }
   })

@@ -21,19 +21,21 @@
 //   4b. py-data：多个 wheel 解到同一个 site-packages，同名文件冲突报错，.so 只读，.data/scripts 不落地；
 //      `--source` 可以是目录或单个同名 wheel。py-pdf：一个 wheel 装到 deps/py-pdf；下载失败的提示里用包名（不写死 py-data）。
 //      老用户升级（登记文件里已经是同一版 py-data）不重装、不下载。
-//   5. 命令行和 shell 函数：java 先确保 JDK 装了再交给启动器；kotlinc / gradle 走 java -cp，不用守护进程。
+//   5. 命令行和 shell 函数：java 先确保 JDK 装了再交给启动器；kotlinc / gradle 走 java -cp（gradle 不用常驻守护进程，
+//      真正干活的那个 java 的内存参数经 org.gradle.jvmargs 交给 Gradle，堆由启动器按预算定）。
 //   6. 打包和接线：引擎包里有这两个文件，main.mjs 会调到。
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
 import { DEPS, depDir, depsRoot, ensureDep, entryPath, extractZip, isInstalled, listInstalled, readZipEntries, repoBaseFromUrl } from "../engine/project-deps.mjs";
 import { validateWheel } from "../engine/deps/python-wheels.mjs";
-import { checkTarEntries, convertTermuxDeb, elfMachine, patchRunpath, readLoadAligns, readRunpath } from "../engine/deps/termux-deb.mjs";
+import { checkTarEntries, convertTermuxDeb, elfMachine, fileSha256Sync, patchRunpath, readLoadAligns, readRunpath } from "../engine/deps/termux-deb.mjs";
 import { prepareJavaTools } from "../engine/java-tools.mjs";
 import { prepareProjectTools } from "../engine/project-tools.mjs";
 
@@ -99,6 +101,24 @@ function makeZip(entries) {
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
+}
+
+/** 造一个 ar 归档（.deb 的外壳）：成员名 ≤ 15 字符，内容原样（不压缩）。 */
+function makeArArchive(members) {
+  const parts = [Buffer.from("!<arch>\n")];
+  for (const { name, data } of members) {
+    const header = Buffer.alloc(60, 0x20);
+    header.write(name.padEnd(16, " ").slice(0, 16), 0, "latin1");
+    header.write(String(1_700_000_000).padEnd(12, " "), 16, "latin1");
+    header.write("0".padEnd(6, " "), 28, "latin1");
+    header.write("0".padEnd(6, " "), 34, "latin1");
+    header.write("100644".padEnd(8, " "), 40, "latin1");
+    header.write(String(data.length).padEnd(10, " "), 48, "latin1");
+    header.write("`\n", 58, "latin1");
+    parts.push(header, data);
+    if (data.length % 2 === 1) parts.push(Buffer.from("\n"));
+  }
+  return Buffer.concat(parts);
 }
 
 const GOOD_FILES = [
@@ -231,38 +251,51 @@ try {
         for (const wheel of dep.wheels) {
           assert.match(wheel.sha256, /^[0-9a-f]{64}$/, `${wheel.file}：sha256 还没填`);
           assert.ok(wheel.bytes > 0, `${wheel.file}：bytes 还没填`);
+          // 随安装包带的（我们自己从源码重编的 16KB 版）：没有下载来源，文件在引擎包里，单独核它的大小和哈希。
+          if (wheel.bundled !== undefined) {
+            assert.match(wheel.bundled, /^python-libs\/\S+\.whl$/, `${wheel.file}：bundled 指向 engine/python-libs/`);
+            const file = resolve(dirname(fileURLToPath(import.meta.url)), "..", "engine", wheel.bundled);
+            assert.ok(existsSync(file), `随包带的 ${wheel.bundled} 不在仓库里`);
+            assert.equal(statSync(file).size, wheel.bytes, `${wheel.bundled}：大小和清单对不上`);
+            assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), wheel.sha256, `${wheel.bundled}：sha256 和清单对不上`);
+            continue;
+          }
           assert.ok(wheel.sources.length >= 1, `${wheel.file}：至少一个来源`);
           for (const source of wheel.sources) {
             assert.match(source.url, /^https:\/\//, `${wheel.file}：来源必须是 https（${source.url}）`);
             assert.doesNotMatch(source.url, /tuyaos-update/, `${wheel.file}：不许再用咱们自己的更新服务器（${source.url}）`);
           }
         }
+      } else if (dep.kind === "sdk-skeleton") {
+        // 骨架不下载：没有顶层 sha256，来源为空；真文件逐个钉了大小和 sha256（下面单独核）。
+        assert.equal(dep.sources.length, 0, `${dep.id}：按模板拼的，不该有下载来源`);
+        assert.ok(dep.layout && dep.layout.buildTools.length >= 1, `${dep.id}：要有布局`);
       } else {
         assert.match(dep.sha256, /^[0-9a-f]{64}$/, `${dep.id}：sha256 还没填（现在是「${dep.sha256}」）。填法：对官方包算 shasum -a 256`);
         assert.ok(dep.bytes > 0, `${dep.id}：bytes 还没填`);
       }
-      assert.ok(dep.sources.length >= 1, `${dep.id}：至少一个来源`);
-      for (const source of dep.sources) {
+      if (dep.kind !== "sdk-skeleton") assert.ok(dep.sources.length >= 1, `${dep.id}：至少一个来源`);
+      for (const source of dep.sources.filter((one) => one.bundled !== true)) {
         assert.match(source.url, /^https:\/\//, `${dep.id}：来源必须是 https（${source.url}）`);
         assert.doesNotMatch(source.url, /tuyaos-update/, `${dep.id}：不许再用咱们自己的更新服务器（${source.url}）`);
       }
     }
-    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "kotlin", "gradle", "py-data", "py-pdf", "py-db", "py-office"]);
+    assert.deepEqual([...new Set(DEPS.map((dep) => dep.id))], ["jdk", "android-sdk", "kotlin", "gradle", "py-data", "py-pdf", "py-db", "py-office"]);
 
     // wheel 清单是「按包名分段的对象」，不是数组：每段一个 DEPS 条目，id 就是包名（也是 <项目缓存>/deps/<包名> 目录名）。
     assert.ok(!Array.isArray(wheelGroups), "wheel 清单要按包名分段（对象），不再是数组");
     assert.deepEqual(Object.keys(wheelGroups), ["py-data", "py-pdf", "py-db", "py-office"], "清单分段");
     // 纯 Python 的 wheel 只认两种标签：py3（只支持 3）和 py2.py3（2、3 都支持，比如 py-db 里的 asn1crypto）。
     // 别的平台、只支持 2 的、带具体解释器标签的，都拒——装上也 import 不了。
-    for (const file of ["x-1.0-py3-none-any.whl", "x-1.0-py2.py3-none-any.whl", "x-1.0-cp312-cp312-android_21_arm64_v8a.whl"]) {
+    for (const file of ["x-1.0-py3-none-any.whl", "x-1.0-py2.py3-none-any.whl", "x-1.0-cp313-cp313-android_24_arm64_v8a.whl"]) {
       assert.equal(validateWheel({ file }).file, file, `${file} 应当接受`);
     }
     for (const [file, pattern] of [
       ["x-1.0-py2-none-any.whl", /纯 Python 的 wheel 必须是/],
-      ["x-1.0-cp312-none-any.whl", /纯 Python 的 wheel 必须是/],
+      ["x-1.0-cp313-none-any.whl", /纯 Python 的 wheel 必须是/],
       ["x-1.0-py3-none-manylinux_2_28_aarch64.whl", /不是给这台手机的/],
-      ["x-1.0-cp312-cp312-linux_aarch64.whl", /不是给这台手机的/],
-      ["x-1.0.cp312-cp312-android_21_arm64_v8a.whl", /少了标签/],
+      ["x-1.0-cp313-cp313-linux_aarch64.whl", /不是给这台手机的/],
+      ["x-1.0.cp313-cp313-android_24_arm64_v8a.whl", /少了标签/],
     ]) {
       assert.throws(() => validateWheel({ file }), pattern, `${file} 应当拒绝`);
     }
@@ -308,6 +341,32 @@ try {
       assert.ok(extra.path.startsWith("pool/main/"), `${extra.name}：和 openjdk 在同一个池子里`);
     }
 
+    // 1.6.5：1.6.4 装的 JDK 少了 lib/libinstrument.so（Gradle 起步必用）。这一条钉住「补哪个文件、多大、两个哈希」：
+    // 包里的原文件（解出来先核 memberSha256）和改完 RUNPATH 之后的（JDK 里应该是 sha256）。
+    assert.equal(jdk.repairFiles.length, 1, "JDK 的补文件清单");
+    const instrument = jdk.repairFiles[0];
+    assert.equal(instrument.target, "lib/libinstrument.so");
+    assert.equal(instrument.member, "lib/libinstrument.so");
+    assert.equal(instrument.bytes, 43808);
+    assert.equal(instrument.memberSha256, "5111c60f4731afc31bfd0ea6e9106d8bf67dcc05764de60ae27b0f6b0dc6d649");
+    assert.equal(instrument.sha256, "cbc2afb457349b4a81aff7424625ef6cfce30a1849bd1705a9e24d2df76d98ec");
+    assert.equal(instrument.runpath, "$ORIGIN:$ORIGIN/server", "补进来时按转换流程改 RUNPATH（lib/ 下的库都在 lib/ 和 lib/server/ 里找）");
+
+    // 安卓 SDK 骨架（1.6.5）：按附录 B 的布局拼；两个随包带的真文件逐个钉大小和 sha256。
+    const sdk = DEPS.find((dep) => dep.id === "android-sdk");
+    assert.equal(sdk.kind, "sdk-skeleton");
+    assert.equal(sdk.layout.platform.api, 35);
+    assert.equal(sdk.layout.platform.release, "15");
+    assert.deepEqual(sdk.layout.buildTools, ["34.0.0", "35.0.0", "36.0.0"], "安卓插件 8.7 / 8.8–8.13 / 9.x 各找一份");
+    assert.deepEqual(sdk.layout.placeholders, ["aapt", "aidl", "dexdump", "zipalign", "split-select", "aapt2"], "每个 build-tools 目录里的空占位");
+    assert.deepEqual(
+      sdk.bundled.map((file) => [file.name, file.where, file.bytes, file.sha256]),
+      [
+        ["core-lambda-stubs.jar", "build-tools", 17103, "2feb8df434cae3218ed9ffe9bae01ddec101d1dc5e12824c4209f61e283e0d3d"],
+        ["core-for-system-modules.jar", "platform", 1450603, "4279b723c69c851cea46a36d75ffd294649ec041176c0b786bafe62d1d1af1a6"],
+      ],
+    );
+
     const kotlin = DEPS.find((dep) => dep.id === "kotlin");
     assert.equal(kotlin.sources.length, 1, "Kotlin 只留 JetBrains 官方");
     assert.equal(kotlin.sources[0].url, "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip");
@@ -328,9 +387,9 @@ try {
     assert.equal(pyData.sitePackages, "site-packages");
     assert.equal(pyData.wheels.length, 7);
     const pinned = new Map([
-      ["matplotlib-3.8.2-0-cp312-cp312-android_21_arm64_v8a.whl", ["d08fc52cd612b93bf44af5d5b52be4e4e1dd92ed6cfa1a4d80eeb36b04550cd9", 7187487]],
-      ["contourpy-1.0.7-0-cp312-cp312-android_21_arm64_v8a.whl", ["312327c963b91664151e7112f1363f88eb0aca360e4a7726c55e0c0d765f06cc", 219366]],
-      ["kiwisolver-1.4.5-0-cp312-cp312-android_21_arm64_v8a.whl", ["e43cbc346404ca19718c8968b25e8bb0c70bb764aaf6ae04dc88507005a45d8b", 70355]],
+      ["matplotlib-3.8.4-0-cp313-cp313-android_24_arm64_v8a.whl", ["fd5818625e4bb374d06dc46c74f4a51f00fa137f657fb3e9c39ad3776787bcb4", 7465513]],
+      ["contourpy-1.0.7-0-cp313-cp313-android_24_arm64_v8a.whl", ["71a55c6d586e853b8e330908554d4cd2333aa9897dd726c3ddc8536f02c42b53", 390305]],
+      ["kiwisolver-1.4.7-0-cp313-cp313-android_24_arm64_v8a.whl", ["cfe1f8f1b9dc50ebc518bce249571d0b6cd374bad2dd788230f269984aaf4750", 133255]],
       ["chaquopy_libpng-1.6.34-1-py3-none-android_21_arm64_v8a.whl", ["e85448712d56821f5f4aa6909d1a79d2323e6c2038032fe4581dad3739afb551", 175790]],
       ["fonttools-4.69.1-py3-none-any.whl", ["20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835", 1301769]],
       ["cycler-0.12.1-py3-none-any.whl", ["85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30", 8321]],
@@ -873,6 +932,140 @@ try {
     assert.equal((await ensureDep({ id: "alpha", ...options })).installed, true, "清单里没写大小（0）就不比大小");
   });
 
+  // ── 3.4 安卓 SDK 骨架（1.6.5）：不下载，按附录 B 的模板拼 ─────────────────────
+  await test("安卓 SDK 骨架：链接、build.prop、source.properties、三个 build-tools、两个真文件都核对过", async () => {
+    const sdk = realDeps.find((dep) => dep.id === "android-sdk");
+    useDeps([sdk]);
+    const options = fakeHome("/projects/sdk-骨架");
+    const logs = [];
+    const first = await ensureDep({ id: "android-sdk", ...options, log: (line) => logs.push(line) });
+    assert.equal(first.installed, true);
+    assert.equal(first.from, "按模板拼的（随安装包带）");
+    const dir = first.dir;
+    assert.ok(dir.endsWith("/deps/android-sdk"), dir);
+    const prebuilt = join(root, "android", "prebuilts");
+    const platform = join(dir, "platforms", "android-35");
+    // 两个链接：android.jar 指向安装包里的那份（27MB 不重复占地方）；aapt2 指向安装库目录里的 libaapt2.so，
+    // 而且名字必须正好叫 aapt2（安卓插件按这个名字认可执行文件）。
+    assert.equal(readlinkSync(join(platform, "android.jar")), join(prebuilt, "build-tools", "jars", "android.jar"));
+    assert.equal(readlinkSync(join(dir, "aapt2")), join(prebuilt, "jniLibs", "arm64-v8a", "libaapt2.so"));
+    assert.equal(readFileSync(join(platform, "build.prop"), "utf8"), "ro.build.version.sdk=35\nro.build.version.codename=REL\nro.build.version.release=15\n");
+    const properties = readFileSync(join(platform, "source.properties"), "utf8");
+    assert.match(properties, /Pkg\.Revision=2/);
+    assert.match(properties, /AndroidVersion\.ApiLevel=35/);
+    // 两个真文件都是真的（随安装包带的那一份，哈希和清单对得上）。
+    assert.equal(fileSha256Sync(join(platform, "core-for-system-modules.jar")), "4279b723c69c851cea46a36d75ffd294649ec041176c0b786bafe62d1d1af1a6");
+    for (const version of ["34.0.0", "35.0.0", "36.0.0"]) {
+      const buildTools = join(dir, "build-tools", version);
+      assert.equal(readFileSync(join(buildTools, "source.properties"), "utf8"), `Pkg.UserSrc=false\nPkg.Revision=${version}\n`);
+      assert.equal(fileSha256Sync(join(buildTools, "core-lambda-stubs.jar")), "2feb8df434cae3218ed9ffe9bae01ddec101d1dc5e12824c4209f61e283e0d3d");
+      for (const name of ["aapt", "aidl", "dexdump", "zipalign", "split-select", "aapt2"]) {
+        assert.equal(statSync(join(buildTools, name)).size, 0, `${version}/${name} 应该是空占位`);
+      }
+    }
+    const marker = readMarker(dir);
+    assert.equal(marker.kind, "sdk-skeleton");
+    assert.equal(marker.layout, "android-35|34.0.0,35.0.0,36.0.0|aapt,aidl,dexdump,zipalign,split-select,aapt2", "布局指纹：改布局就要重拼");
+    assert.equal(marker.links.aapt2, join(prebuilt, "jniLibs", "arm64-v8a", "libaapt2.so"));
+    assert.ok(marker.unpackedBytes > 1_500_000 && marker.unpackedBytes < 1_600_000, `骨架里真的字节约 1.5MB（现在 ${marker.unpackedBytes}）`);
+    // 第二次：直接给目录，不重拼（链接照样核对）。
+    const second = await ensureDep({ id: "android-sdk", ...options });
+    assert.equal(second.installed, false);
+    assert.equal(second.from, "already");
+    // 覆盖安装换了安装库目录：aapt2 的链接重指到新的那个，内容不用重拼。
+    const otherNative = join(scratch, "sdk-native-2");
+    mkdirSync(otherNative, { recursive: true });
+    writeFileSync(join(otherNative, "libaapt2.so"), "aapt2");
+    const moved = await ensureDep({ id: "android-sdk", ...options, env: { ...options.env, ZCODE_NATIVE_DIR: otherNative } });
+    assert.equal(moved.installed, false);
+    assert.equal(readlinkSync(join(dir, "aapt2")), join(otherNative, "libaapt2.so"));
+    // 链接被弄断了：下次 ensure 重指。
+    rmSync(join(dir, "aapt2"));
+    await ensureDep({ id: "android-sdk", ...options, env: { ...options.env, ZCODE_NATIVE_DIR: otherNative } });
+    assert.equal(readlinkSync(join(dir, "aapt2")), join(otherNative, "libaapt2.so"));
+    // --url / --source 对它不适用（它是拼出来的，没有下载来源）。
+    await assert.rejects(() => ensureDep({ id: "android-sdk", url: `${base}/x.zip`, ...options }), /从安装包当场拼/);
+    await assert.rejects(() => ensureDep({ id: "android-sdk", source: join(scratch, "nope.zip"), ...options }), /从安装包当场拼/);
+    // 安装包里带的文件被换过了：核对不过就不拼（校验不能省）。
+    const fakeTools = join(scratch, "sdk-bad-tools");
+    mkdirSync(join(fakeTools, "jars"), { recursive: true });
+    writeFileSync(join(fakeTools, "jars", "android.jar"), "wrong");
+    writeFileSync(join(fakeTools, "core-lambda-stubs.jar"), "wrong");
+    writeFileSync(join(fakeTools, "core-for-system-modules.jar"), "wrong");
+    await assert.rejects(
+      () => ensureDep({ id: "android-sdk", ...options, env: { ...options.env, ZCODE_BUILD_TOOLS_DIR: fakeTools }, force: true }),
+      /和清单对不上/,
+    );
+  });
+
+  // ── 3.45 老 JDK 补 libinstrument（1.6.5，不重装、不重复下载整包）────────────────
+  await test("老 JDK 补 lib/libinstrument.so：只补这一个文件、别的文件不动，补下来的存进共用缓存", async () => {
+    // 造一个假的 .deb：ar 里一个 data.tar.xz，里面只有一个 lib/libinstrument.so（带 Termux RUNPATH 的小 ELF）。
+    const raw = makeElfWithRunpath("/data/data/com.termux/files/usr/lib");
+    const patched = patchRunpath(raw, "$ORIGIN:$ORIGIN/server").data;
+    const member = "data/data/com.termux/files/usr/lib/jvm/java-17-openjdk/lib/libinstrument.so";
+    const staging = join(scratch, "fake-deb-files");
+    mkdirSync(join(staging, "data", "data", "com.termux", "files", "usr", "lib", "jvm", "java-17-openjdk", "lib"), { recursive: true });
+    writeFileSync(join(staging, member), raw);
+    const dataTar = join(scratch, "fake-data.tar.xz");
+    const tarred = spawnSync("tar", ["-cJf", dataTar, "-C", staging, "data"]);
+    assert.equal(tarred.status, 0, `造不出 data.tar.xz（tar 不支持 -J？）：${tarred.stderr}`);
+    const deb = makeArArchive([
+      { name: "debian-binary", data: Buffer.from("2.0\n") },
+      { name: "data.tar.xz", data: readFileSync(dataTar) },
+    ]);
+    served.set("/fake-jdk.deb", { body: deb });
+    const dep = {
+      id: "old-jdk",
+      label: "老 JDK",
+      version: "1",
+      kind: "termux-deb",
+      file: "fake-jdk.deb",
+      sha256: sha(deb),
+      bytes: deb.length,
+      strip: 0,
+      bytesHint: "很小",
+      sources: [{ url: `${base}/fake-jdk.deb`, note: "测试服务器" }],
+      repairFiles: [
+        { target: "lib/libinstrument.so", member: "lib/libinstrument.so", bytes: raw.length, memberSha256: sha(raw), sha256: sha(patched), runpath: "$ORIGIN:$ORIGIN/server", why: "测试用" },
+      ],
+    };
+    useDeps([dep]);
+    const options = fakeHome("/projects/老-JDK");
+    const dir = depDir("old-jdk", options);
+    mkdirSync(join(dir, "lib"), { recursive: true });
+    writeFileSync(join(dir, ".zcode-dep.json"), JSON.stringify({ id: "old-jdk", version: "1", sha256: sha(deb) }));
+    writeFileSync(join(dir, "lib", "libjava.so"), "don't touch me");
+    hits.length = 0;
+    const result = await ensureDep({ id: "old-jdk", ...options });
+    assert.equal(result.installed, false);
+    assert.equal(result.from, "repaired");
+    assert.equal(hits.filter((url) => url === "/fake-jdk.deb").length, 1, "整包只下一次（只为了解这一个文件）");
+    // 补进来的是按转换流程改过 RUNPATH 的那一份（和 JDK 里别的库一致）。
+    assert.deepEqual(readFileSync(join(dir, "lib", "libinstrument.so")), patched);
+    assert.equal(readFileSync(join(dir, "lib", "libjava.so"), "utf8"), "don't touch me", "JDK 里别的文件一个都不动");
+    assert.equal(readMarker(dir).repaired[0].target, "lib/libinstrument.so");
+    // 补下来的文件存了一份在共用缓存里：别的老项目直接用，不用再下整包。
+    const cached = join(options.home, ".zcode-android", "deps-cache", "jdk-repair", `libinstrument.so-${sha(patched).slice(0, 12)}`);
+    assert.deepEqual(readFileSync(cached), patched);
+    // 另一个老项目：同一个家目录（共用缓存就在那里），不同的项目缓存。
+    const other = { ...options, env: { ...options.env, ZCODE_PROJECT_DIR: "/projects/老-JDK-2" } };
+    const otherDir = depDir("old-jdk", other);
+    mkdirSync(join(otherDir, "lib"), { recursive: true });
+    writeFileSync(join(otherDir, ".zcode-dep.json"), JSON.stringify({ id: "old-jdk", version: "1", sha256: sha(deb) }));
+    hits.length = 0;
+    const second = await ensureDep({ id: "old-jdk", ...other });
+    assert.equal(second.from, "repaired");
+    assert.equal(hits.length, 0, "共用缓存命中时不该再下载");
+    assert.deepEqual(readFileSync(join(otherDir, "lib", "libinstrument.so")), patched);
+    // 已经补过的：直接给目录，不再下载。
+    hits.length = 0;
+    const again = await ensureDep({ id: "old-jdk", ...options });
+    assert.equal(again.installed, false);
+    assert.equal(again.from, "already");
+    assert.equal(hits.length, 0);
+  });
+
   // ── 3.5 Termux .deb → JDK 的固定转换（有缓存就不联网）───────────────────────
   const cacheDirs = [
     join(homedir(), ".zcode-android", "deps-cache"),
@@ -935,6 +1128,9 @@ try {
     assert.equal(libjvmChange.new, "$ORIGIN:$ORIGIN/..");
     assert.deepEqual(readRunpath(readFileSync(join(stage, "lib/server/libjvm.so"))), ["$ORIGIN:$ORIGIN/.."], "改完的 libjvm.so 里不能再有 Termux 路径");
     assert.deepEqual(readRunpath(readFileSync(join(stage, "lib/libjava.so"))), ["$ORIGIN:$ORIGIN/server"]);
+    // 1.6.5：1.6.4 的精简清单漏了 lib/libinstrument.so（Gradle 的构建 JVM 起步就要加载它）。
+    assert.equal(statSync(join(stage, "lib/libinstrument.so")).size, 43808, "JDK 里要有 libinstrument（43KB）");
+    assert.deepEqual(readRunpath(readFileSync(join(stage, "lib/libinstrument.so"))), ["$ORIGIN:$ORIGIN/server"], "它的 RUNPATH 也要改成 $ORIGIN");
     assert.equal(existsSync(join(stage, "lib/libandroid-spawn.so")), true);
     assert.equal(readFileSync(join(stage, "lib/libandroid-spawn.so")).length, 10672, "Termux 那个 4KB 对齐的库必须被换掉");
     assert.equal(readFileSync(join(stage, "lib/security/cacerts")).readUInt32BE(0), 0xfeedfeed);
@@ -1121,7 +1317,7 @@ try {
     assert.equal(second.bashrcChanged, false);
   });
 
-  await test("java / javac：先确保这个项目装了 JDK，再把目录交给启动器；装着的时候不去问安装器", () => {
+  await test("java / javac：先确保这个项目装了 JDK，再把目录交给启动器；JDK 的 bin/ 里刷出 javac / jmod / jlink 三个链接", () => {
     const home = join(scratch, "bash-home");
     // 真实环境里 project-tools.sh 和 java-tools.sh 都由引擎启动时写好；这里补上前者（zc_project_cache 的来源）。
     prepareProjectTools({ home, log: quiet });
@@ -1132,23 +1328,66 @@ try {
       writeFileSync(join(bin, tool), "#!/bin/sh\nprintf 'tool=%s home=%s args=%s\\n' \"$(basename \"$0\")\" \"$ZCODE_JDK_HOME\" \"$*\"\n");
       chmodSync(join(bin, tool), 0o755);
     }
+    // 两个「安装库目录」：覆盖安装会换一个，链接要跟着换。
+    const native1 = join(scratch, "native-1");
+    const native2 = join(scratch, "native-2");
+    for (const dir of [native1, native2]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "libzcjava.so"), "launcher");
+    }
     const cache = join(scratch, "cache");
-    mkdirSync(join(cache, "deps", "jdk"), { recursive: true });
-    writeFileSync(join(cache, "deps", "jdk", ".zcode-dep.json"), "{}");
-    const run = (line) =>
+    const jdkDir = join(cache, "deps", "jdk");
+    // 安装器给的「装好了的 JDK」：bin/ 要在（java-tools 每次用之前会刷里面那三个链接）。
+    const installerJdk = join(scratch, "installer-jdk");
+    mkdirSync(join(installerJdk, "bin"), { recursive: true });
+    // 1.6.5 装出来的 JDK：登记文件、bin/、libinstrument（Gradle 要用）。
+    mkdirSync(join(jdkDir, "bin"), { recursive: true });
+    mkdirSync(join(jdkDir, "lib"), { recursive: true });
+    writeFileSync(join(jdkDir, ".zcode-dep.json"), "{}");
+    writeFileSync(join(jdkDir, "lib", "libinstrument.so"), "instrument");
+    const run = (line, extra = {}) =>
       spawnSync("bash", ["-c", `. ${join(home, ".zcode", "project-tools.sh")}; . ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${cache}'; }; ${line}`], {
         encoding: "utf8",
-        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home },
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, ZCODE_NATIVE_DIR: native1, ...extra },
       });
     const java = run("java -version");
     assert.equal(java.status, 0, java.stderr);
     assert.equal(java.stdout, `tool=java home=${cache}/deps/jdk args=-version\n`);
     assert.equal(run("javac -encoding UTF-8 Hello.java").stdout, `tool=javac home=${cache}/deps/jdk args=-encoding UTF-8 Hello.java\n`);
     assert.equal(run("keytool -list").stdout, `tool=keytool home=${cache}/deps/jdk args=-list\n`);
+    // 1.6.5：JDK 目录 bin/ 里这三个名字是指向安装库目录启动器的链接（安卓插件直接执行它们）。
+    for (const tool of ["javac", "jmod", "jlink"]) {
+      assert.equal(readlinkSync(join(jdkDir, "bin", tool)), join(native1, "libzcjava.so"), `${tool} 的链接`);
+    }
+    // 覆盖安装换了安装库目录：下次用之前链接跟着重指。
+    run("java -version", { ZCODE_NATIVE_DIR: native2 });
+    for (const tool of ["javac", "jmod", "jlink"]) {
+      assert.equal(readlinkSync(join(jdkDir, "bin", tool)), join(native2, "libzcjava.so"), `换目录后 ${tool} 的链接要重指`);
+    }
+    // JDK 目录里没有 bin/（装坏了）：说清楚，不瞎建目录。
+    const brokenJdk = join(cache, "deps", "broken-jdk");
+    mkdirSync(join(brokenJdk, "lib"), { recursive: true });
+    writeFileSync(join(brokenJdk, ".zcode-dep.json"), "{}");
+    writeFileSync(join(brokenJdk, "lib", "libinstrument.so"), "instrument");
+    const broken = run(`mv '${jdkDir}' '${jdkDir}.saved'; mv '${brokenJdk}' '${jdkDir}'; java -version; rc=$?; mv '${jdkDir}' '${brokenJdk}'; mv '${jdkDir}.saved' '${jdkDir}'; exit $rc`);
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /JDK 里没有 bin\//);
+    // 1.6.4 装的 JDK 少了 lib/libinstrument.so：zc_dep_ensure 不能走快路，要交给安装器补。
+    const instrument = join(jdkDir, "lib", "libinstrument.so");
+    const savedInstrument = join(scratch, "instrument.saved");
+    renameSync(instrument, savedInstrument);
+    const repaired = run(`zc_dep_node() { echo "asked:$*" >&2; printf "%s\\n" "${installerJdk}"; }; java X`);
+    assert.equal(repaired.stderr, "asked:ensure jdk\n", "缺 libinstrument 时要问安装器");
+    assert.equal(repaired.stdout, `tool=java home=${installerJdk} args=X\n`);
+    renameSync(savedInstrument, instrument);
+    // 有 libinstrument 的时候走快路，不问安装器。
+    const fast = run("java X");
+    assert.equal(fast.stderr, "");
+    assert.equal(fast.stdout, `tool=java home=${cache}/deps/jdk args=X\n`);
     // 没装：zc_dep_ensure 去问安装器（这里换成桩，记下被问了几次）。
     rmSync(join(cache, "deps", "jdk"), { recursive: true, force: true });
-    const asked = run('zc_dep_node() { echo "asked:$*" >&2; printf "%s\\n" "/from/installer"; }; java X');
-    assert.equal(asked.stdout, "tool=java home=/from/installer args=X\n");
+    const asked = run(`zc_dep_node() { echo "asked:$*" >&2; printf "%s\\n" "${installerJdk}"; }; java X`);
+    assert.equal(asked.stdout, `tool=java home=${installerJdk} args=X\n`);
     assert.equal(asked.stderr, "asked:ensure jdk\n");
     // 安装器失败：不启动 java，退出码原样带回。
     const failed = run('zc_dep_node() { echo "装不上" >&2; return 4; }; java X');
@@ -1158,7 +1397,7 @@ try {
     // 不排掉的话测不到「没有启动器」这一支）。目录和登记文件在 JS 里先建好，函数里只用 bash 内建命令。
     const emptyBin = join(scratch, "empty-bin");
     mkdirSync(emptyBin, { recursive: true });
-    mkdirSync(join(scratch, "cache", "deps", "jdk"), { recursive: true });
+    mkdirSync(join(scratch, "cache", "deps", "jdk", "bin"), { recursive: true });
     writeFileSync(join(scratch, "cache", "deps", "jdk", ".zcode-dep.json"), "{}");
     // PATH 空着的时候 node 自己也找不到 bash，所以这里用绝对路径起 bash。
     const missing = spawnSync("/bin/bash", ["-c", `. ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${join(scratch, "cache")}'; }; java -version`], {
@@ -1172,29 +1411,84 @@ try {
     assert.equal(outside.status, 127);
     assert.match(outside.stderr, /不在这个 App 的工具环境里/);
   });
-
-  await test("kotlinc / gradle：走 java -cp，不用它们自带的脚本和守护进程；Gradle 的缓存放项目名下", () => {
+  await test("kotlinc / gradle：走 java -cp；Gradle 传 SDK 和 aapt2 位置、放改道脚本；内存参数交给 Gradle，堆由启动器按预算定", () => {
     const home = join(scratch, "bash-home");
     const bin = join(scratch, "fake-bin");
     const cache = join(scratch, "cache");
-    for (const id of ["jdk", "kotlin", "gradle"]) {
+    const nativeDir = join(scratch, "native-1");
+    for (const id of ["jdk", "kotlin", "gradle", "android-sdk"]) {
       mkdirSync(join(cache, "deps", id), { recursive: true });
       writeFileSync(join(cache, "deps", id, ".zcode-dep.json"), "{}");
     }
-    writeFileSync(join(bin, "java"), '#!/bin/sh\nprintf "tool=java home=%s gradle_home=%s args=%s\\n" "$ZCODE_JDK_HOME" "$GRADLE_USER_HOME" "$*"\n');
+    mkdirSync(join(cache, "deps", "jdk", "bin"), { recursive: true });
+    mkdirSync(join(cache, "deps", "jdk", "lib"), { recursive: true });
+    mkdirSync(join(cache, "deps", "gradle", "lib"), { recursive: true });
+    writeFileSync(join(cache, "deps", "jdk", "lib", "libinstrument.so"), "instrument");
+    writeFileSync(join(cache, "deps", "gradle", "lib", "gradle-launcher-9.9.3.jar"), "jar");
+    writeFileSync(join(cache, "deps", "android-sdk", "aapt2"), "aapt2");
+    writeFileSync(bin + "/java", '#!/bin/sh\nprintf "tool=java jdk=%s gradle_home=%s android_home=%s sdk_root=%s xmx=%s args=%s\\n" "$ZCODE_JDK_HOME" "$GRADLE_USER_HOME" "$ANDROID_HOME" "$ANDROID_SDK_ROOT" "$ZCODE_JAVA_XMX" "$*"\n');
     chmodSync(join(bin, "java"), 0o755);
-    const run = (line) =>
-      spawnSync("bash", ["-c", `. ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${cache}'; }; ${line}`], {
+    // gradle 的 SDK 包每次都问安装器（链接要核对）；这里用桩给目录，顺便记下被问了什么。
+    const askedFile = join(scratch, "asked-sdk.txt");
+    const run = (line, extra = {}) =>
+      spawnSync("bash", ["-c", `. ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${cache}'; }; zc_dep_node() { printf '%s\\n' "$*" >> '${askedFile}'; if [ "$1" = ensure ] && [ "$2" = android-sdk ]; then printf '%s\\n' '${cache}/deps/android-sdk'; return 0; fi; printf '%s\\n' "/from/installer"; }; ${line}`], {
         encoding: "utf8",
-        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home },
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, ZCODE_NATIVE_DIR: nativeDir, ZCODE_ENGINE_DIR: engineDir, ...extra },
       });
     const kotlin = run("kotlinc hello.kt -d out");
     assert.equal(kotlin.status, 0, kotlin.stderr);
-    assert.equal(kotlin.stdout, `tool=java home=${cache}/deps/jdk gradle_home= args=-Xmx1024m -cp ${cache}/deps/kotlin/lib/* org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -kotlin-home ${cache}/deps/kotlin hello.kt -d out\n`);
+    assert.equal(kotlin.stdout, `tool=java jdk=${cache}/deps/jdk gradle_home= android_home= sdk_root= xmx= args=-Xmx1024m -cp ${cache}/deps/kotlin/lib/* org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -kotlin-home ${cache}/deps/kotlin hello.kt -d out\n`);
     const gradle = run("gradle build --offline");
     assert.equal(gradle.status, 0, gradle.stderr);
-    assert.match(gradle.stdout, /args=-Xmx1536m -XX:MaxMetaspaceSize=512m -cp .*\/deps\/gradle\/lib\/gradle-launcher-.*\.jar org\.gradle\.launcher\.GradleMain --no-daemon build --offline/);
-    assert.match(gradle.stdout, /gradle_home=.*\/cache\/gradle-home/);
+    // 每次都用安装器核对 SDK 骨架的两个链接（覆盖安装后会断）。
+    assert.equal(readFileSync(askedFile, "utf8").trim(), "ensure android-sdk");
+    const line = gradle.stdout.trim();
+    assert.match(line, /gradle_home=.*\/cache\/gradle-home/, line);
+    assert.match(line, new RegExp(`android_home=${cache}/deps/android-sdk`), line);
+    assert.match(line, new RegExp(`sdk_root=${cache}/deps/android-sdk`), line);
+    assert.equal(/xmx=(\S+)/.exec(line)[1], "auto", "堆交给启动器按预算定：ZCODE_JAVA_XMX=auto");
+    assert.doesNotMatch(line, /-Xmx/, "gradle 自己不再写死 -Xmx（交给启动器按预算定）");
+    for (const needed of [
+      // 真正编工程的是 Gradle 另起的那个 java（Gradle 9 即使 --no-daemon 也另起「单次守护进程」），它的参数只能走
+      // org.gradle.jvmargs。不告诉它就是 Gradle 的默认值：堆 512MB，从头编 Kotlin + Compose 工程时打包那一步内存不够
+      // （2026-12-11 平板实测 OutOfMemoryError）。里面不写堆：那个 java 没带 -Xmx，启动器才会按预算给它定。
+      "-Dorg.gradle.jvmargs=-XX:MaxMetaspaceSize=512m",
+      `-cp ${cache}/deps/gradle/lib/gradle-launcher-9.9.3.jar`,
+      "org.gradle.launcher.GradleMain",
+      "--no-daemon",
+      "--no-watch-fs",
+      "--max-workers=2",
+      "-Pkotlin.compiler.execution.strategy=in-process",
+      `-Pandroid.aapt2FromMavenOverride=${cache}/deps/android-sdk/aapt2`,
+      "-Pandroid.builder.sdkDownload=false",
+      "build --offline",
+    ]) {
+      assert.ok(line.includes(needed), `gradle 的参数里缺 ${needed}：${line}`);
+    }
+    assert.doesNotMatch(line, /-Dorg\.gradle\.jvmargs=\S*-Xm[xs]/, "org.gradle.jvmargs 里不写堆：写了启动器就照它来，不再按预算定");
+    assert.doesNotMatch(line, /java -XX:MaxMetaspaceSize=512m -cp /, "元空间要写给干活的那个 java（-Dorg.gradle.jvmargs），不是只写给启动的这个");
+    // 改道脚本：每个项目一份，放在这个项目的 Gradle 缓存里；内容是引擎包里那份（阿里云镜像）。
+    const init = join(cache, "gradle-home", "init.d", "zcode-mirrors.gradle");
+    assert.ok(existsSync(init), "没有放改道脚本");
+    const mirrors = readFileSync(init, "utf8");
+    assert.match(mirrors, /^\/\/ zcode-mirrors v1$/m);
+    for (const url of ["maven.aliyun.com/repository/google", "maven.aliyun.com/repository/public", "maven.aliyun.com/repository/gradle-plugin"]) {
+      assert.ok(mirrors.includes(url), `改道脚本里缺 ${url}`);
+    }
+    assert.equal(mirrors, readFileSync(join(engineDir, "build-tools", "gradle-mirrors.gradle"), "utf8"), "放的就是引擎包里那份");
+    // 用户改过（标记还在）：不覆盖。
+    writeFileSync(init, "// zcode-mirrors v1\n// 我自己改的\n");
+    const again = run("gradle build");
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(readFileSync(init, "utf8"), /我自己改的/);
+    // 引擎包里没有改道脚本、项目里也还没有：gradle 直接拒绝（不然会卡在谷歌的仓库上）。
+    // （项目里已经有一份的话照常用——Gradle 读的是项目里那份，引擎包少了不影响这次构建。）
+    rmSync(init, { force: true });
+    const noEngine = join(scratch, "no-engine");
+    mkdirSync(noEngine, { recursive: true });
+    const missing = run("gradle build", { ZCODE_ENGINE_DIR: noEngine });
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /改道镜像的脚本/);
   });
 
   // ── 6. 打包和接线 ─────────────────────────────────────────────────────────

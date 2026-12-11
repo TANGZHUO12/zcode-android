@@ -108,7 +108,6 @@ const TOOLS = [
       type: "object",
       properties: {
         fullPage: { type: "boolean", description: "截整页（从上到下的长图），默认只截看得见的一屏。长图会切成几片发给你，只发前 3 片，整张在文件里" },
-        tabId: { type: "string", description: "截哪个标签（默认你当前用的那个）" },
         width: { type: "number", description: "只在后台重新加载画的时候有用：视口多宽（CSS 像素），默认 393，范围 320–960" },
       },
     },
@@ -151,16 +150,16 @@ const TOOLS = [
   {
     name: "document_screenshot",
     description:
-      "把一份文档的一页画成图，直接发给你看：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx），也能看图片文件（png / jpg / webp / gif）。" +
+      "把一份文档的一页画成图，直接发给你看：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx），也能看图片文件（png / jpg / jpeg / webp / gif / bmp）。" +
       "写完文档、想确认版面对不对时用；read_document 说哪几页「没有文字层」时，用 page 逐页看那些页；read_document 说图片太大时，也用它看。" +
-      "page：PDF 是页码、PPT 是第几张幻灯片、Excel 是第几张工作表、Word 是第几屏；不给就是第一页。一次只画一页，要看几页就多调几次。" +
+      "page：PDF 是页码、PPT 是第几张幻灯片、Excel 是第几张工作表、Word 是第几页（按文档里的分页标记切，和 Word 里显示的页码可能不同）；不给就是第一页。一次只画一页，要看几页就多调几次。" +
       "旧版 Office 格式（.doc / .xls / .ppt）画不出来，先让用户另存为新格式。" +
       "图存成 PNG（path），同一张图随结果给你看。只读工作区和下载文件夹里的文件。",
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "文档或图片的路径：工作区里的文件可以用相对路径（和 read_document 一样），下载文件夹里的写绝对路径" },
-        page: { type: "integer", description: "看第几页（从 1 起）：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏；不给就是第一页" },
+        page: { type: "integer", description: "看第几页（从 1 起）：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页（按分页标记切）；不给就是第一页" },
         width: { type: "number", description: "画面宽度（CSS 像素），默认 960，范围 240–960；窄屏文档用 393 更像手机上看到的" },
       },
       required: ["path"],
@@ -170,10 +169,11 @@ const TOOLS = [
   {
     name: "document_pdf",
     description:
-      "把一份文档转成 PDF 文件存下来：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx），也能把图片（png / jpg / webp / gif）转成一页 PDF。" +
+      "把一份文档转成 PDF 文件存下来：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx），也能把图片（png / jpg / jpeg / webp / gif / bmp）转成一页 PDF。" +
       "整份文档按纸张一页一页排好，回文件路径、页数、总页数。写完文档要交付 PDF、把扫描件或图片打包、要打印时用它。" +
       "PDF 的每一页是一张画面：版面和「查看」面板里看到的一样，但文字不能选中、也不能搜索（要文字用 read_document）。" +
-      "一次最多转 200 页，超过就用 pages 分几段转；旧版 Office 格式（.doc / .xls / .ppt）转不了，先让用户另存为新格式。" +
+      "一次最多转 200 页，超过就用 pages 分几段转。Excel 每张表只转前 2000 行 × 64 列（再多会截断），Word 按文档里的分页标记分页（没有分页标记的长文可能整篇算一页）。" +
+      "旧版 Office 格式（.doc / .xls / .ppt）转不了，先让用户另存为新格式。" +
       "产物存在当前会话的 .zcode/artifacts/<会话ID>/ 里（没有会话时在 App 专属的下载目录）。只读工作区和下载文件夹里的文件。",
     inputSchema: {
       type: "object",

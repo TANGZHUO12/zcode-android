@@ -12,10 +12,15 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ANDROID_PLATFORM = "android_21_arm64_v8a";
+/**
+ * 内置 Python 是 3.13（1.6.5 起；3.12 时是 cp312）：带原生代码的安卓 wheel 的 ABI 标签必须和它一致，
+ * 否则解出来的 .so 名字对不上、import 不进来。换 Python 版本时改这一处（tools/fetch-python-wheels.py 里也有一份）。
+ */
+const PYTHON_TAG = "cp313";
 
 /**
  * wheel 文件名里的标签对不对得上这台手机。
- * 原生 wheel 是 cp312-cp312-android_21_arm64_v8a，Chaquopy 的纯数据 wheel 是 py3-none-android_21_arm64_v8a，
+ * 原生 wheel 是 cp313-cp313-android_24_arm64_v8a（3.12 时是 cp312/android_21），Chaquopy 的纯数据 wheel 是 py3-none-android_*_arm64_v8a，
  * PyPI 上的纯 Python 包是 py3-none-any（也有同时支持 2 和 3 的 py2.py3-none-any，比如 asn1crypto）。
  * 别的平台（linux、manylinux、macosx、win、armv7l…）装上也 import 不了，一律拒绝。
  */
@@ -35,8 +40,8 @@ export function validateWheel(wheel) {
   if (platform === "any" && !(abi === "none" && (python === "py3" || python === "py2.py3"))) {
     throw new Error(`纯 Python 的 wheel 必须是 py3-none-any 或 py2.py3-none-any：${file}`);
   }
-  if (native && !((python === "cp312" && abi === "cp312") || (python === "py3" && abi === "none"))) {
-    throw new Error(`安卓 wheel 必须标 cp312-cp312 或 py3-none：${file}`);
+  if (native && !((python === PYTHON_TAG && abi === PYTHON_TAG) || (python === "py3" && abi === "none"))) {
+    throw new Error(`安卓 wheel 必须标 ${PYTHON_TAG}-${PYTHON_TAG} 或 py3-none：${file}`);
   }
   return wheel;
 }

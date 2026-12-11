@@ -27,6 +27,14 @@ fi
 # 自带的 esbuild 程序（Vite、vitest 要用）：文件、钉死的版本和校验值对不上就不出包（见 tools/fetch-esbuild.mjs）。
 python3 -I tools/patch-node-global.py --check
 node tools/fetch-esbuild.mjs --check
+# 安装库目录的校验清单：目录里每个 .so 都要在清单里、sha256 都对得上，对不上就不出包（见 tools/jni-manifest.py）。
+python3 -I tools/jni-manifest.py --check
+# numpy / pandas 依赖的 libgfortran：仓库里那一份是从 GCC 4.9.4 源码重编的 16KB 版（上游原版在 16KB 页的手机上
+# 一加载就崩）；被换掉、或者符号少了 openblas 要的，就不出包（见 tools/build-gfortran-wheel.py）。
+python3 -I tools/build-gfortran-wheel.py --check
+# 给设备用的两份 Python 自检脚本（护栏穿透体检、全量功能自检）自身没坏：拼起来语法对、检查名字不重复。
+# 要用构建机那个 3.13（脚本里有 match、类型参数这些语法，系统自带的 3.9 解析不了）。
+"${ZCODE_BUILD_PYTHON:-python3}" -I tools/check-selfchecks.py
 # 内部版本号：今天的日期加两位序号（2026120401），同一天再出一次就加一。只在构建成功之后才记下来。
 state="$HOME/.zcode-android/last-version-code"
 today=$(date +%Y%m%d)

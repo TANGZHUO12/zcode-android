@@ -158,8 +158,32 @@ async function main() {
     log("python bridge failed:", error && error.stack ? error.stack : error);
   }
 
+  // 对外无线调试（1.6.5）：工具在**引擎进程**里跑（钥匙不离开这个进程），模型经一条回环上的 MCP 接口调用
+  // （engine/adbwifi/http.mjs）。接口和登记一直在：配没配对设备每次调用时才看（没配对就告诉用户去设置里配），
+  // 所以在设置里配完马上能用、不用重启引擎。私钥用系统密钥库加密后存（adbwifi/keyvault.mjs，通道由 EngineService 给）。
+  // 要在服务端启动之前登记——服务端一起来就读 MCP 配置。起不来就跳过（不影响 ZCode 本身启动），那时不登记。
+  let adbwService = { port: 0, token: "" };
+  try {
+    if (process.env.ZCODE_ADBW_HOME) {
+      const { createAdbwServer } = await import("./adbwifi/server.mjs");
+      const { keyVaultFromEnv } = await import("./adbwifi/keyvault.mjs");
+      const { startAdbwHttp } = await import("./adbwifi/http.mjs");
+      const { registerAdbwServer } = await import("./adbwifi/register.mjs");
+      const token = randomBytes(32).toString("hex");
+      const service = await startAdbwHttp({
+        server: createAdbwServer({ home: process.env.ZCODE_ADBW_HOME, vault: keyVaultFromEnv(), log }),
+        token,
+        log,
+      });
+      registerAdbwServer({ home, url: service.url, token, log });
+      adbwService = { port: service.port, token };
+    }
+  } catch (error) {
+    log("adbw service failed:", error && error.stack ? error.stack : error);
+  }
+
   // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。
-  // 现在有九份（名单见 builtin-skills.mjs）。
+  // 现在有十份（名单见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");
@@ -293,6 +317,8 @@ async function main() {
     browserBridge: { port: browserBridge.port, token: browserBridge.token },
     // 内置 Python 的桥（说明见 python-bridge.mjs）：界面进程拿它去绑 :python 服务。
     pythonBridge: { port: pythonBridge.port, token: pythonBridge.token },
+    // 无线调试在引擎里的接口（说明见 adbwifi/http.mjs）：设置页拿它去配对、忘记、看状态（/adbw/*）。
+    adbw: { port: adbwService.port, token: adbwService.token },
     // 终端网关（说明见 terminal-gateway.mjs）：终端页拿它去连。
     terminalGateway: { port: terminalGateway.port, token: terminalGateway.token },
   });

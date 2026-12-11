@@ -13,7 +13,8 @@
 // 按涂鸦zcode 改的地方（2026-12-07；代码里都标了「涂鸦zcode」）：
 //   1. 受保护的根多了我们自己的目录：HOME（工作区、配置、凭据都在里面）、~/.zcode、~/.zcode/workspace、App 目录、Download 文件夹；
 //      「碰一下都不行」的多了引擎代码、自带程序、构建工具、签名密钥、运行状态、日志、偏好、数据库、凭据目录、
-//      内置 Python 的运行时和随包带的包（files/chaquopy、files/chaquopy-ext）。
+//      内置 Python 的运行时和随包带的包（files/chaquopy、files/chaquopy-ext）。这份名单只有一份，写在 file-guard.cjs（appNoTouch）。
+//      另加：递归删掉「一整个项目工作区」（~/.zcode/workspace/<名字> 的根，或删光它的内容）也拦，要删项目去「设置 → 项目管理」（2026-12-11）。
 //   2. 共享存储的几种写法和 App 目录的两种写法先归一（/sdcard、/storage/self/primary … → /storage/emulated/0；/data/user/0 → /data/data），
 //      和 file-guard.cjs 判范围时用的是同一套写法。
 //   3. 「下载的内容直接喂给 shell」「解码之后直接喂给 shell」只认命令位置上的 curl / wget / base64 -d 这些。
@@ -55,8 +56,32 @@ const CONSTANT_SYSTEM_DIRS = [
   '/data/misc', '/data/app', '/efs', '/firmware',
 ]
 
-/** 涂鸦zcode：App 目录里「碰一下都不行」的地方，和 file-guard.cjs 的受保护目录是同一份名单。files/go 是 Go 的标准库源码（1.5.9）。 */
-const APP_NO_TOUCH = ['files/engine', 'files/bin', 'files/build-tools', 'files/go', 'files/signing', 'files/run', 'files/logs', 'files/chaquopy', 'files/chaquopy-ext', 'shared_prefs', 'databases', 'lib']
+/**
+ * 涂鸦zcode：App 目录里「碰一下都不行」的地方。名单只有一份，写在 file-guard.cjs（文件护栏的受保护目录），
+ * 这里要用的时候去借——以前两边各抄一份，files/gcc、files/certs 两边都漏了（2026-12-11 核对时发现）。
+ * 护栏已经装进本进程的（模型命令、终端里起的 Node）从装好的那份上拿；没装过的（服务端进程里的终端网关）
+ * 只在「只导出判定函数」的方式下加载它一次，不把护栏装进本进程（和 guard-rules.cjs 借判定函数是同一个办法）。
+ * 借不到就当没有这份名单：那时范围护栏也不在，只能如实（这种事只在引擎包缺了文件时才会发生）。
+ */
+let appNoTouchCache = null
+function appNoTouch() {
+  if (appNoTouchCache) return appNoTouchCache
+  let resolved
+  try { resolved = require.resolve(path.join(__dirname, 'file-guard.cjs')) } catch { return [] }
+  const loaded = require.cache[resolved]
+  const names = loaded && loaded.exports && (loaded.exports.protectedNames || loaded.exports.APP_PROTECTED_ROOTS)
+  if (Array.isArray(names)) return (appNoTouchCache = names)
+  const previous = process.env.ZCODE_P26_FILE_GUARD_DRY
+  process.env.ZCODE_P26_FILE_GUARD_DRY = '1'
+  try {
+    const list = require(resolved)?.APP_PROTECTED_ROOTS
+    if (Array.isArray(list)) appNoTouchCache = list
+  } catch { /* 借不到就算了 */ } finally {
+    if (previous === undefined) delete process.env.ZCODE_P26_FILE_GUARD_DRY
+    else process.env.ZCODE_P26_FILE_GUARD_DRY = previous
+  }
+  return appNoTouchCache || []
+}
 
 const SHELLS = new Set(['sh', 'bash', 'mksh', 'zsh', 'dash', 'ash', 'ksh', 'busybox-sh', 'su'])
 const PREFIX_COMMANDS = new Set(['sudo', 'command', 'exec', 'nohup', 'time', 'nice', 'ionice', 'stdbuf', 'chroot', 'doas', 'setsid', 'unbuffer', 'builtin', 'then', 'do', 'else', 'elif', '!'])
@@ -117,9 +142,9 @@ function dirsFor(env) {
   }
   if (app) {
     roots.add(app)
-    for (const name of APP_NO_TOUCH) noTouch.add(app + '/' + name)
+    for (const name of appNoTouch()) noTouch.add(app + '/' + name)
   }
-  return { roots: [...roots], noTouch: [...noTouch], system: [...system], app }
+  return { roots: [...roots], noTouch: [...noTouch], system: [...system], app, workspaces: home ? home + '/.zcode/workspace' : '' }
 }
 
 /** Shell-ish tokenizer：把一段命令拆成几条简单命令，每条是词的数组加上重定向的目标。 */
@@ -267,6 +292,10 @@ function argvOf(command, env) {
   return unwrap(command.words.map(w => expandVars(w, env)))
 }
 
+/** [candidate] 是不是 [parent] 直接下面的一个目录（不再往下的那一层）。parent 可能是空串（认不出主目录时）。 */
+const directChildOf = (parent, candidate) =>
+  typeof candidate === 'string' && parent !== '' && candidate !== parent && isUnder(candidate, parent) && !candidate.slice(parent.length + 1).includes('/')
+
 /** Normalize a path operand; returns { full, wildcardParent } where wildcardParent is set for `<dir>/<glob>`. */
 function normalizeTarget(target, cwd) {
   if (target === '' || target === '--') return undefined
@@ -316,6 +345,11 @@ function checkRm(argv, ctx, dirs, segment) {
     }
     // A glob in the first segment (e.g. /s*) could match any root.
     if (t.wildcardParent === '/') return verdict('rm-protected-root', `递归删除根目录下匹配 ${t.full} 的东西`, segment)
+    // 涂鸦zcode：递归删掉「一个项目工作区」本身，或者删光它的内容。每个项目是 ~/.zcode/workspace/<名字> 下的一层；
+    // 以前只保护它们上面那一层（整个 workspace 目录），在项目里 rm -rf * 真的会把用户的源码删光（2026-12-11 用这里的判定函数证实）。
+    // 要删项目请到「设置 → 项目管理」里删，那里有确认框。项目里面的子目录照旧可以删（rm -rf ./build 是常事）。
+    const project = [t.full, t.wildcardParent].find(candidate => directChildOf(dirs.workspaces, candidate))
+    if (project !== undefined) return verdict('rm-project-root', `递归删除整个项目工作区 ${project}（要删项目请到「设置 → 项目管理」里删，那里有确认）`, segment)
     // 涂鸦zcode：/data/data 下不是我们自己的目录 = 别家 App 的数据。应用没有权限动它们，但也没有理由让模型去试。
     if (isUnder(t.full, '/data/data') && !(dirs.app && isUnder(t.full, dirs.app))) {
       return verdict('rm-protected-root', `递归删除别家 App 的数据目录 ${t.full}`, segment)

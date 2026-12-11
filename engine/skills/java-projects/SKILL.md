@@ -1,43 +1,45 @@
 ---
 name: java-projects
-description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradle，以及直接编出安卓 App（APK）。JDK、Kotlin 编译器、Gradle 是项目级依赖：第一次用时自动下载（JDK 约 148MB、Kotlin 约 87MB、Gradle 约 129MB），之后这个项目一直用它。用户要编 Java、跑 javac/jar/keytool、编 Kotlin、用 Gradle，或者做安卓 App、写 Activity、改 APK、在本机安装自己编的程序时用这一份。
+description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradle，也能直接编出安卓 App（APK）。JDK、Kotlin、Gradle、安卓 SDK 骨架是项目级依赖，第一次用时自动装好。纯 Java + XML 用 zc build；Kotlin / Compose / AndroidX 用 zc init --gradle 再 gradle assembleDebug。要编 Java、跑 javac、编 Kotlin、做安卓 App 时看这一份。
 ---
 
 # Java / Kotlin / Gradle / 安卓 App
 
-这台手机上的涂鸦zcode 带一个很小的 Java 启动器（`java`、`javac`、`jar`、`keytool`、`jshell` 都是它）。**JDK 本身不在安装包里**：
+这台手机上的涂鸦zcode 带一个很小的 Java 启动器（`java`、`javac`、`jar`、`keytool`、`jshell`，以及 Gradle 会直接执行的
+`jmod` / `jlink`，都是它）。**JDK 本身不在安装包里**：
 它是「项目级依赖」，每个项目第一次用到时各下载一份（下载约 92MB，转换后约 148MB），放在这个项目的缓存目录下
-（`~/.zcode/projects/<名字>/deps/jdk`），和这个项目的 `node_modules` 一样，在「设置 → 项目管理」里一起看大小、一起清理。
-Kotlin 编译器、Gradle 同样（87 / 129MB）。
+（`~/.zcode/projects/<名字>/deps/jdk`，`<名字>` 是项目根目录路径的 sha256 前 16 位），和这个项目的 `node_modules` 一样，
+在「设置 → 项目管理」里一起看大小、一起清理。Kotlin 编译器、Gradle、安卓 SDK 骨架同样（87 / 129MB / 约 1.5MB）。
 
     java -version                 # 第一次会自动下载 JDK，要等一会儿（有进度）
     javac -encoding UTF-8 -d out Hello.java
     java -cp out Hello
     kotlinc Hello.kt                # 编 Kotlin（第一次自动下载 Kotlin 编译器）
-    gradle build --offline           # Gradle（第一次自动下载；不用守护进程）
+    gradle assembleDebug            # 编安卓工程（第一次自动下载 Gradle 和 SDK 骨架）
 
 > 这里说的是 **Java / Kotlin / 安卓 App**。写 C 程序、用 Go 工具链看 `c-go-projects` 技能（`cc` / `make`、`go build`），那是另外几套。
 
+## 两条路：先分清用户要哪种 App
+
+| 用户要的 | 用什么 | 为什么 |
+|---|---|---|
+| 纯 Java + XML 资源的小 App | `zc init 名字` → 改 `src/`、`res/` → `zc build 名字` | 自带的 aapt2 / d8 / apksigner / javac 一条龙，最省事 |
+| Kotlin / Compose / AndroidX、或者现成的 Gradle 工程 | `zc init 名字 --gradle`（新建）或直接用用户的工程 → `gradle assembleDebug` | 这些要靠安卓 Gradle 插件处理资源、依赖、Kotlin 编译，`zc build` 做不了 |
+
+**`zc build` 对 Gradle 工程会直接拒绝**，并让你 `cd 进去跑 gradle assembleDebug`——别改 `zc.json` 硬塞，也不要自己写一套编译脚本。
+
 ## 依赖从哪来、装不上怎么办
 
-1. 默认从公开外源下载（JDK 是 Termux 官方仓库的 openjdk-17 原始包，下载后在项目缓存里按固定步骤转换；Kotlin / Gradle 是 JetBrains / Gradle 官方，Gradle 还有腾讯镜像）。某个源连续 15 秒没数据或太慢会自动换下一个。
+1. 默认从公开外源下载（JDK 是 Termux 仓库的 openjdk-17 原始包，从国内镜像下，下载后在项目缓存里按固定步骤转换；Kotlin / Gradle 是 JetBrains / Gradle 官方，Gradle 还有腾讯镜像）。某个源连续 15 秒没数据或太慢会自动换下一个。
 2. 默认源慢时，**你可以自己测/选镜像**：先用 `zc_dep_sources jdk` 看清单，再用 `zc_dep_install jdk --url <镜像根地址或主包地址>` 指定你测过更快的那个；装之前校验值必须对得上（版本和 sha256 不能变）。
 3. 都不行时**你可以自己找同一个文件**（别的镜像、用户给的路径、用户已经下好的文件），放到工作区或下载文件夹，然后：
 
-       zc_dep_install jdk --source <文件路径>        # 包名：jdk、kotlin、gradle；Python 的包组 py-data（画图）、py-pdf（PDF）、py-db（连数据库）、py-office（改 Word / PPT），见 python-run
+       zc_dep_install jdk --source <文件路径>        # 包名：jdk、kotlin、gradle、android-sdk；Python 的包组 py-data（画图）、py-pdf（PDF）、py-db（连数据库）、py-office（改 Word / PPT），见 python-run
 
    **来源可以换，校验不能省**：版本和 sha256 写死在 App 的清单里（`zc_dep_sources jdk` 能看到），对不上不会装，并会说清差在哪。
 4. 看装了什么、装在哪：`zc_dep_status`、`zc_dep_dir jdk`。
 
-## 能做什么
-
-- **Java**：完整的 Java 17（官方 javac、jar、keytool、jshell）。中文、emoji 的文件名和输出都正常，文件编码默认 UTF-8。
-- **Kotlin**：K2JVMCompiler（2.5.0），可以编 Kotlin / Compose 源码（Compose 的库要自己用 Gradle 拉）。
-- **Gradle**：9.9.3，在**当前进程**里跑（`--no-daemon` 已经替你加上），`GRADLE_USER_HOME` 在这个项目名下。
-  第一次跑要联网拉依赖；国内慢的话在 `settings.gradle` 里换镜像。
-- **安卓 App（Java + XML）**：`zc` 那套工具仍然在，但 `javac` 现在用的是上面这个 JDK（不再是 ECJ，Java 8 那套已经退役）。
-
-## 安卓 App：`zc` 那套工具
+## 安卓 App 一：纯 Java + XML（`zc` 那套）
 
     zc init demo            建一个最小工程
     （改 src/ 和 res/ 里的代码）
@@ -49,31 +51,100 @@ Kotlin 编译器、Gradle 同样（87 / 129MB）。
 
 | 命令 | 做什么 |
 |---|---|
-| `zc init [目录] [--id 包名] [--name 应用名]` | 新建工程（已经有清单就拒绝，确实要覆盖加 `--force`） |
-| `zc build [目录]` | 编出 APK。出错时 javac 的 `ERROR in <文件> (at line N)` 行就是原因 |
+| `zc init [目录] [--id 包名] [--name 应用名]` | 新建纯 Java 工程（已经有清单就拒绝，确实要覆盖加 `--force`） |
+| `zc init [目录] --gradle` | 新建 **Kotlin + Compose** 工程（用 `gradle` 编，见下一节） |
+| `zc build [目录]` | 编出 APK（只对纯 Java 工程）。出错时看 javac 的 `文件.java:行: 错误: …`，那几行就是原因 |
 | `zc install <apk> [--launch]` | 请系统安装。**退出码 3** = 用户还没给涂鸦zcode「安装应用」的权限 |
-| `zc install-status` | 上一次安装的结果（`success` / `failure` + 原因） |
-| `zc run [目录]` | 编 + 装 + 装完打开 |
+| `zc install-status` | 上一次安装的结果：`pending`（弹窗还开着）/ `success` / `failure` + 原因 |
+| `zc run [目录]` | 编 + 装 + 装完打开（只对纯 Java 工程） |
 | `zc key` | 这台手机的签名密钥 |
-| `zc doctor` | 检查工具都在不在、能不能跑 |
-| `aapt2`、`d8`、`apksigner` | 单步工具，用法和官方的一样（`javac` 是上面那个 JDK 的 javac；单独编安卓代码时把 android.jar 放进类路径：`javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …`） |
+| `zc doctor` | 体检：工具、JDK 链接、SDK 骨架、aapt2、改道镜像、内存预算 |
+| `aapt2`、`d8`、`apksigner` | 单步工具，用法和官方的一样（`javac` 是项目 JDK 的 javac；单独编安卓代码时把 android.jar 放进类路径：`javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …`） |
 
-这几个是 shell 函数，只在模型的命令里存在。**写进脚本文件时不能直接写 `javac`**，要写
-`node "$ZCODE_BUILD_TOOLS_CLI" javac …`；Java 本身写进脚本也一样，用 `java` 的绝对路径或 `$ZCODE_BIN_DIR/java`。
+纯 Java 这条路能做的：Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的 `.so`（C/C++ 用本机的 GCC / TinyCC 编，见 c-go-projects）。
+**不能做** Kotlin、Compose、AndroidX、注解处理器、多模块——要这些就走下面的 Gradle。
+
+## 安卓 App 二：Kotlin / Compose（`zc init --gradle` + `gradle`）
+
+    zc init hello --gradle           # 生成 Kotlin + Compose 工程
+    cd hello && gradle assembleDebug # 编出 app/build/outputs/apk/debug/app-debug.apk
+    zc install app/build/outputs/apk/debug/app-debug.apk --launch
+
+### 版本天花板（模板里钉死的）
+
+`zc init --gradle` 生成的模板是：安卓插件（AGP）**8.7.3** + Kotlin **2.0.21** + Compose BOM **2024.12.01** + Gradle 9.9.3 + JDK 17。
+（这里的 Kotlin 2.0.21 是 Gradle 插件版本，Gradle 工程按 2.0 的语法写；单独用 `kotlinc` 命令时用的是项目里的
+Kotlin 编译器 2.5.0，两者不是一回事。）
+
+- `compileSdk` / `targetSdk` **只能写 35**：SDK 骨架只有 `platforms/android-35` 这一个平台。写 36/37 会报「依赖要求 compileSdk 36」，
+  而接口包现在装不了。
+- 安卓插件**别低于 8.6**（8.6 以下找不到接口 35）；也别轻易换更新的插件——它配套的 Compose 依赖要求更高的 compileSdk。
+- 用户自己的工程版本更高、又非要在这台手机上编：先照报错如实说缺什么，不要硬改版本号去凑。
+
+### 不要自己接线：`gradle` 函数已经做好了
+
+`gradle` 是引擎提供的 shell 函数，每次调用都替你带上这些（**不要再设一遍，写重了反而出问题**）：
+
+- `ANDROID_HOME` / `ANDROID_SDK_ROOT` 指到项目级的 SDK 骨架；
+- `-Pandroid.aapt2FromMavenOverride=<骨架>/aapt2`（安卓插件只认这个名字，也不能让它去下 x86 的 aapt2）；
+- `-Pandroid.builder.sdkDownload=false`（缺东西直接报缺什么，不去下载）；
+- `--no-daemon --no-watch-fs --max-workers=2`、`-Pkotlin.compiler.execution.strategy=in-process`；
+- 真正干活的那个 Java 的内存参数（`-Dorg.gradle.jvmargs=…`）；堆多大由启动器按这台设备的内存预算定（见下一节）；
+- `GRADLE_USER_HOME` 指到这个项目的缓存（依赖缓存在 `gradle-home/` 下，**每个项目一份**，在「设置 → 项目管理」里清）；
+- `init.d/` 里的阿里云改道脚本（谷歌 / Maven Central / Gradle 插件仓库 → 阿里云镜像）。
+
+所以：**不要写 `sdk.dir`、不要设 `ANDROID_HOME`、不要加 `--daemon`、不要写 `./gradlew`**（模板也不生成 wrapper，
+`gradlew` 那个脚本在安卓上跑不了——一律写 `gradle …`）。`gradle.properties` 里的 `org.gradle.jvmargs` 也不用写：
+写了不生效，会被 `gradle` 命令按这台设备的内存给的那份盖过。
+
+### 内存：不要写 `-Xmx`
+
+堆由启动器按 45% 的内存预算在 **1024–1536MB** 之间自己定。**不要在命令里写 `-Xmx`，也不要在 `gradle.properties` 里写
+`org.gradle.jvmargs`**（写了不生效，只会让人以为设对了），也不要同时跑两个 `gradle`。被拒绝启动时会说明原因——
+照原文告诉用户「关掉别的任务再试」，不要自己调小堆去硬跑。
+
+### 第一次构建慢，是正常的
+
+第一次要下 Compose 那一套依赖（**约 220MB**，走阿里云镜像），加上编译，**要几分钟**；之后大部分是增量编译，一两分钟。
+期间不要重复发同一条命令，也不要另起一个 `gradle`（两个一起跑会互相抢内存和缓存）。构建时内存峰值能到 1.7GB 左右，
+提醒用户把别的后台应用关掉。
+
+## 体检：`zc doctor`
+
+`zc doctor` 查 9 项：aapt2、JDK 的 javac、d8、apksigner、JDK 里的 `javac` / `jmod` / `jlink` 链接、SDK 骨架、骨架里的 aapt2 链接、
+Gradle 改道镜像、内存预算。哪一项不正常就照它给的那句话做：
+
+- aapt2 单独验：`"$(zc_dep_dir android-sdk)/aapt2" version`（要能打印版本号）。
+- SDK 骨架坏了、链接断了：`zc_dep_install android-sdk --force` 重拼一次（几秒钟，不下载）。
 
 ## 要注意的
 
-1. **第一次用要下载**：`java` / `kotlinc` / `gradle` 第一次调用时会下载（几十 MB），会有进度；不要以为卡住了。
+1. **第一次用要下载**：`java` / `kotlinc` / `gradle` 第一次调用时会下载（几十 MB 到一百多 MB），会有进度；不要以为卡住了。
    一个项目装一次，之后同一个项目直接用。
 2. **内存**：启动 Java 之前会算这个 App 所有后台进程的内存，超过设备内存的 45% 就**拒绝启动**并说明原因
-   （这时关掉别的任务，或者用 `-Xmx` 给小一点的堆）。默认堆：javac 这类 512MB，`java` 1GB。
+   （这时关掉别的任务）。默认堆：javac / jar / keytool 这类 512MB，`java` 1GB，Gradle 由启动器在 1024–1536MB 之间定。
 3. **子进程**：Java 起子进程用 `fork` 方式（启动器已经替你设好），`ProcessBuilder` 可以用。
 4. **安装永远要用户在系统弹窗里点「安装」**，这是安卓的规定。调了 `zc install` 之后不要说「已经装好了」，
-   要说「请在弹出的窗口里点安装」；之后用 `zc install-status` 确认。
+   要说「请在弹出的窗口里点安装」；之后用 `zc install-status` 确认（`pending` 是弹窗还在等用户点）。
 5. 退出码 3 表示用户没开「安装应用」权限：到「设置 → 权限 → 安装自己编出来的 App」里打开，**不要反复重试**。
 6. 签名用的是这台手机自己的本地密钥（相当于 debug.keystore），编出来的 App 只适合自己装；同一个 App 再次安装是覆盖，数据不丢。
-7. `zc build` 出来的 App 是 Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的 `.so`（C/C++ 用本机的 GCC / TinyCC 编，见 c-go-projects）；**不支持的**：Kotlin、Compose、AndroidX、
-   Gradle 工程、注解处理器、多模块（`.so` 是支持的，见上一段）。要用这些就写 Gradle 工程、用 `gradle build`（JVM 那套），打包 APK 仍可交给 `zc` 的工具。
-8. 应用图标放 `res/mipmap-*/ic_launcher.png`，清单里写 `android:icon="@mipmap/ic_launcher"`。
-9. 界面用系统自带控件（LinearLayout、TextView、Button…），主题用 `@android:style/Theme.Material.Light` 这类系统的，没有 AppCompat。
-10. 清理：JDK / Kotlin / Gradle 和依赖都在「设置 → 项目管理」里按项目清；不用的项目清掉能省几百 MB。
+7. 应用图标放 `res/mipmap-*/ic_launcher.png`，清单里写 `android:icon="@mipmap/ic_launcher"`。
+8. 纯 Java 工程的界面用系统自带控件（LinearLayout、TextView、Button…），主题用 `@android:style/Theme.Material.Light` 这类系统的，没有 AppCompat。
+9. **JDK 的 1.6.5 补了一个库**：`lib/libinstrument.so`（Gradle 的构建 JVM 起步要加载它）。1.6.4 装过 JDK 的老项目，
+   第一次用 `java` / `gradle` 时会自动补这一个文件；补的时候可能要下一次 92MB 的整包（同机之后的项目走共用缓存，不用再下）。
+10. 清理：JDK / Kotlin / Gradle / SDK 骨架和依赖都在「设置 → 项目管理」里按项目清；不用的项目清掉能省几百 MB。
+
+## 这几个是 shell 函数，写进脚本文件时
+
+`java` / `javac` / `jar` / `keytool` / `jshell` / `kotlinc` / `gradle` / `zc` / `aapt2` / `d8` / `apksigner` / `zc_dep_*` 都只在模型的命令里存在，
+脚本文件里没有。脚本里这样写：
+
+    # zc 那套（会自动补 android.jar、-encoding UTF-8、--release 8）：最常见
+    node "$ZCODE_BUILD_TOOLS_CLI" javac -d out src/*.java
+
+    # 直接调 Java 启动器：叫哪个名字就跑哪个工具（这里用 ZCODE_JAVA_TOOL 指定；
+    # 直接执行 libzcjava.so 这个名字时它当 java 用）。ZCODE_JDK_HOME 要给这个项目的 JDK 目录
+    ZCODE_JDK_HOME="$HOME/.zcode/projects/<名字>/deps/jdk" ZCODE_JAVA_TOOL=javac "$ZCODE_NATIVE_DIR/libzcjava.so" -version
+
+    # Gradle 在脚本里没有包装（不会自动带 SDK / 镜像 / 内存参数）：让脚本调 `gradle` 函数所在的交互命令，
+    # 或者接受自己接线的麻烦。**没把握就别把 gradle 写进脚本**。

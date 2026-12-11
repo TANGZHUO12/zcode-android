@@ -305,6 +305,28 @@ object Texts {
     const val NATIVE_GUARD_DESC = "给模型跑的命令、终端和它们起的程序再加一层保护：按文件的真实位置检查访问（引擎原有的那一层只检查命令文本），并且不让重启、关机、格式化这类命令启动。它挡得住误操作和一般的绕法，挡不住存心钻研的人。"
     const val NATIVE_GUARD_RESTART_DESC = "换这个开关要重启引擎，正在运行的任务会中断。现在换吗？"
 
+    // 对外无线调试（1.6.5；用户 2026-12-11 定：不是开关，是在这里「配一次以后一直用」，只连一台）
+    const val PERMISSION_GROUP_DEBUG = "对外调试"
+    const val ADBW = "无线调试"
+    const val ADBW_DESC = "让模型像电脑上的 adb 一样，通过无线调试操作你的另一台安卓设备（手机或平板）：看日志、跑命令、传文件、装 App。在这里配对一次，之后一直能用；只能连一台。模型的每一步操作都要你点确认。"
+    const val ADBW_NOT_PAIRED = "还没有配对设备"
+    const val ADBW_PAIRED = "已配对的设备"
+    const val ADBW_CONNECTED = "已连接"
+    const val ADBW_NOT_CONNECTED = "没连着（模型用到时会自动连）"
+    const val ADBW_PAIR = "配对设备"
+    const val ADBW_REPAIR = "重新配对"
+    const val ADBW_FORGET = "忘记"
+    const val ADBW_FORGET_TITLE = "忘记这台设备？"
+    const val ADBW_FORGET_DESC = "忘掉之后，模型就不能再操作那台设备，直到你在这里重新配对。对方设备上还记着这台手机，可以在它的开发者选项 → 无线调试里删掉。"
+    const val ADBW_PAIR_DESC = "配对：在那台设备上打开「设置 → 开发者选项 → 无线调试 → 使用配对码配对设备」，把那个窗口上显示的地址、端口和 6 位配对码填进来。配对码一次有效，窗口关了就要重新打开。\n" +
+        "已经配过对（那台手机的「已配对的设备」里能看到涂鸦zcode）、只是重开了无线调试的：配对码留空，地址填「无线调试」主页上显示的 IP:端口，点连接就行。"
+    const val ADBW_FIELD_ADDRESS = "IP 地址和端口"
+    const val ADBW_FIELD_ADDRESS_HINT = "比如 192.168.1.5:37215。配对时填配对窗口上那个；只连接时填「无线调试」主页上那个"
+    const val ADBW_FIELD_CODE = "6 位配对码（已配对过的留空）"
+    const val ADBW_CONNECT = "连接"
+    const val ADBW_BUSY = "正在配对并连接，最长要等一分钟左右…"
+    const val ADBW_ENGINE_DOWN = "引擎没在运行，暂时配不了。"
+
     // ---- 终端（设置 → 钩子后面那一项；1.5.8，用户 2026-12-08 定）----
     const val SETTINGS_TERMINAL_TITLE = "终端"
     const val TERMINAL_ENABLE = "启用终端"

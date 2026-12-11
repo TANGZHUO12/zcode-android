@@ -56,11 +56,25 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
     const rules = create({ scope, appDir, env });
     // 「整个存储」那一档引擎护栏不限制范围（只装命令底线）；原生那一层照旧：整个文件系统都算可写的。
     // /dev 放进可写的范围：引擎护栏对 /dev 也是这样（null、urandom、ptmx 这些谁都要用）。
+    // 受保护目录里「连读都不许」的那几处（2026-12-12 补）：偏好（令牌、API Key）、数据库、无线调试的私钥、
+    // 签名密钥、证书清单。名单由 file-guard.cjs 的 SECRET_ROOTS 给出——规则只有一个来源，Node 那一层
+    // （文件护栏的读）和原生那一层（LD_PRELOAD 进子进程）用同一份。
+    // 路径要写成「解析后的真实路径」：安卓上 /data/user/0/<包名> 是指向 /data/data/<包名> 的链接，
+    // 原生那一层判定时用的是解析过的路径；两边写法不一致就永远匹配不上（2026-12-12 第一次加 secret 时踩到：
+    // 规则里写的是 /data/user/0，判断时是 /data/data，结果 lxml 照样读到了 shared_prefs 里的密钥）。
+    const secret = rules.secretRoots.map(root => {
+      try {
+        return fs.realpathSync(root);
+      } catch {
+        return root;
+      }
+    });
     const payload = {
       scope,
       rw: scope === "storage" ? ["/"] : [...rules.rwRoots, "/dev"],
       ro: rules.roRoots,
       protected: rules.protectedRoots,
+      secret,
       log: path.join(appDir, "files", "logs", "zcguard.log"),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });

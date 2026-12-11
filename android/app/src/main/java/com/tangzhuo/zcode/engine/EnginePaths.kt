@@ -37,4 +37,11 @@ object EnginePaths {
 
     /** 上一次安装自己编出来的 App 的结果，界面进程写、`zc install-status` 读。 */
     fun installStatusFile(context: Context) = File(context.filesDir, "run/install-status.json")
+
+    /**
+     * 无线调试私钥的保险箱通道（AdbwKeyVault）的名字：引擎进程里，Node 和同进程的 Kotlin 之间用。
+     * 只是个名字（取 App 私有目录下的一个路径，保证只有这个 App 用得上），磁盘上不建文件——安卓的本机套接字在抽象命名空间里。
+     * 只在本进程里用（那一头核对来连的进程号），引擎每次启动时重建。
+     */
+    fun adbwKeyVaultName(context: Context) = File(context.filesDir, "run/adbw-keyvault.sock").absolutePath
 }

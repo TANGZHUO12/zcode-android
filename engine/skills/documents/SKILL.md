@@ -1,6 +1,6 @@
 ---
 name: documents
-description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub，以及 GBK/GB18030 的 txt、csv 等纯文本（用户发来文件、或 Read 读出来是乱码时用）。写：Word/docx（报告、合同、公文、简历、论文）、Excel/xlsx（表格、预算、数据分析、汇总）、PPT/pptx（演示文稿、汇报、路演、培训课件）；也用来修改和自检这些文件。
+description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub，以及 GBK/GB18030 的 txt、csv 等纯文本（用户发来文件、或 Read 读出来是乱码时用）。写：Word/docx（报告、合同、公文、简历、论文）、Excel/xlsx（表格、预算、数据分析、汇总）、PPT/pptx（演示文稿、汇报、路演、培训课件）；也用来改已有的 Office 文件、自检、转图片型 PDF、截图看版面。
 ---
 
 # 读和写文档
@@ -11,6 +11,17 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 - **写**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
 
 写出来的产物一律放**当前工作区**，用相对路径；只有用户明确说「放到我能找到的地方」才放 `Download`。
+
+### 六个工具（全名带 `mcp__zcode_…` 前缀）
+
+| 工具 | 参数（默认） | 回什么 |
+|---|---|---|
+| `read_document` | `path`；`pages`（PDF 页范围）、`slide`（pptx 页范围，`pages` 也认）、`sheet`（xlsx 表名或从 1 起的序号）、`range`（xlsx 单元格范围 / txt、csv、rtf 行范围）、`maxChars`（默认和上限都是 204800）、`mode`（`auto` / `info` / `outline`） | 一段文字：第一行元信息，后面正文；图片够小时附一张图 |
+| `docx_lint` / `xlsx_lint` / `pptx_lint` | `path` | 一段「必须改 / 建议改 / 查了」的报告；文件打不开算「必须改」 |
+| `document_screenshot` | `path`；`page`（从 1 起，默认 1）；`width`（240–960，默认 960） | PNG 路径、宽高、页号，并把压过的图随结果发给你 |
+| `document_pdf` | `path`；`paper`（`a4` / `letter`，默认 a4）；`landscape`（默认竖版）；`scale`（0.5–2，默认 1）；`pages`（`"1-3"` / `"2"` / `"1,3,5-7"`，默认全部）；`quality`（1–3，默认 2） | PDF 路径、这次写了几页、总页数；一次最多 200 页、150 秒 |
+
+`document_screenshot` / `document_pdf` 只认 pdf / docx / xlsx / pptx 和图片（png / jpg / webp / gif / bmp）；odt / epub / rtf 用 `read_document` 读文字，看不了版面；旧版 `.doc` / `.xls` / `.ppt` 也看不了 / 转不了，先让用户另存。`document_pdf` 的 `pages` 写错或超出总页数会报错（截图那条会画最后一页）；对 Excel，`pages` 是切出来的 PDF 页号（按工作表顺序、同一张表先往右再往下），不是工作表序号。
 
 ## 一、读文档
 
@@ -28,26 +39,30 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 
 | 格式 | 能读到 |
 |---|---|
-| docx | 标题层级、段落、列表、表格（markdown）、图片占位符 |
-| xlsx | 工作表名、单元格（共享字符串/数字/布尔/公式缓存值）、日期、合并单元格 |
-| pptx | 每页标题 + 正文要点，按幻灯片顺序 |
-| pdf | 文本层（按页）；**没有文字层的页（扫描页、纯图片）会在第一行列出页码**——那些页用 `document_screenshot` 的 `page` 当图看 |
-| png / jpg / webp / gif | 小图（150KB 以内）直接把图发给你，第一行有尺寸；太大的提示改用 `document_screenshot` |
-| rtf / odt / epub | 正文；epub 按章节分页，rtf 按行分页 |
-| txt / csv / tsv / md / json / jsonl / log / ini / srt / vtt / yaml / html / xml | 自动识别 UTF-8、UTF-16、GB18030（中文老文件常见）；按行分页 |
+| docx | 标题层级、段落、列表、表格（markdown）、图片占位符 `[图片]`；默认一次读完，`outline` 给段数、表格数和标题目录 |
+| xlsx | 工作表名、单元格（共享字符串 / 数字 / 布尔 / 公式缓存值或公式文本）、日期、合并单元格；默认前 50 行，`range` 按单元格范围读 |
+| pptx | 每页标题 + 正文要点，按幻灯片顺序；默认前 10 页 |
+| pdf | 文本层（按页，默认前 10 页）；**没有文字层的页（扫描页、纯图片）会在第一行列出页码**——那些页用 `document_screenshot` 的 `page` 当图看 |
+| png / jpg / jpeg / webp / gif / bmp | 小图（150000 字节以内，约 146 KB）直接把图发给你，第一行有尺寸；太大的提示改用 `document_screenshot` |
+| rtf / odt / epub | 正文；epub 按章节（`pages` 按章，默认前 10 章），rtf 按行（`range`，默认 400 行）；odt 一次读完，靠 `maxChars` 截断 |
+| txt / md / markdown / csv / tsv / json / jsonl / log / xml / html / htm / yaml / yml / ini / conf / srt / vtt | 自动识别 UTF-8、UTF-16（带 BOM）、GB18030（中文老文件常见）；按行分页，默认 400 行；md 的 `outline` 给标题目录，csv / tsv 给表头 |
 
-旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。
+旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。`.xlsm`（带宏的工作簿）也不在支持列表里：`read_document`、`document_screenshot`、`document_pdf`、`xlsx_lint` 都不认，改用 `python_run` 里的 openpyxl（`load_workbook(..., keep_vba=True)`）；带宏的 `.docm` / `.pptm` 同样不认（`docx_lint` / `pptx_lint` 也只认 `.docx` / `.pptx`），先让用户另存为 `.docx` / `.pptx`。
+
+`docx` 的 Heading 1 读出来是 `##`（文档标题 Title 才是 `#`），回读核对时别以为层级错了。修订里删掉的内容（`w:del`）和批注不读；新写的公式没有缓存值，`xlsx` 里读出来是公式文本（如 `SUM(A1:B1)`，不带 `=`），不是算好的结果。
 
 ### 怎么读大文档
 
-- 先看结构：`mode="outline"`（PDF 给页数、xlsx 给表名和行数、pptx 给页数）。
-- 再分页读：`pages`（PDF/pptx）、`sheet` + `range`（xlsx）、`range`（txt/csv/rtf 这些按行的）。
+- 先看结构：`mode="outline"`（PDF 给页数；pptx 给页数和每页标题；xlsx 给每张表的行列数；docx 给段数、表格数和标题目录；epub 给章数和章标题；rtf 只给行数；odt 给标题目录）。`mode="info"` 只看文件信息，不解析正文。
+- 再分页读：`pages`（PDF 的页、epub 的章；pptx 也认）、`slide`（pptx）、`sheet` + `range`（xlsx）、`range`（txt / csv / rtf 的行）。
+- 上限：文件 ≤128 MB；解析一个文件最多 30 秒；一次最多回 204800 字（`maxChars` 默认就是这个数，调大也超不过）；outline 最多列 300 项。
 - 返回的第一行是元信息（共多少页/行、本次读了多少、怎么继续）；结尾若被截断会说明。
 
 ### 注意
 
 - 表格优先整表读，不要一列一列反复读。
-- `xlsx` 里公式给的是上一次算出来的值，不会重新计算。
+- `xlsx` 里公式有缓存值就给缓存值（上一次算出来的），没有缓存值就给公式文本（不带 `=`）；它不会重新计算。
+- 编码：UTF-8（含 BOM）、UTF-16、GB18030 自动识别；GB18030 里四字节的生僻字可能变成 `�`。
 - `pdf` 里没有文字层的页（扫描件、纯图片页）读不出字，这里**没有 OCR**：能看图的模型用 `mcp__zcode_browser__document_screenshot`
   （`path` 指向这个 PDF，`page` 填页码）一页一页看；页数多的先看 `mode="outline"` 的页数，挑关键的页看。不能看图的，如实告诉用户
   读不出图片里的字，请他提供文字版。别对同一页反复试。
@@ -72,43 +87,60 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 3. **写**：Word / PPT 用 Write 工具写 `.cjs` 脚本；Excel 直接用 `python_run` 写 Python。
 4. **跑**：Word / PPT 用 Bash 执行 `node 脚本.cjs`；Excel 用 `python_run`。看输出和退出码，报错就改脚本重跑，不要手改产物。
 5. **自检**：`mcp__zcode_documents__docx_lint` / `xlsx_lint` / `pptx_lint`，参数 `path`（工作区相对路径或绝对路径）。结果分「必须改」和「建议改」，带数量；**先把「必须改」清零**，再挑「建议改」。
-6. **看版面**：`mcp__zcode_browser__document_screenshot`，参数 `path`（可选 `page`：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏，不给就是第一页）。一次画一页，图直接给你看，存下来的 PNG 在 `.zcode/artifacts/<本次会话ID>/` 里；篇幅长的挑关键页多点几次。
-7. **回读核对**：`read_document` 再读一遍产物，核对标题层级、章节顺序、表格行数、关键数字、占位符有没有漏。lint 查结构，回读查内容，截图查观感，三样都要。
+6. **看版面**：`mcp__zcode_browser__document_screenshot`，参数 `path`（可选 `page`：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页——工具描述里也叫「第几屏」，实际按分页标记切，可能和 Word 里显示的页码不同，不给就是第一页；`width` 240–960、默认 960；一页最多等 30 秒）。一次画一页，图直接给你看，存下来的 PNG 在 `.zcode/artifacts/<本次会话ID>/` 里；篇幅长的挑关键页多点几次。
+7. **回读核对**：`read_document` 再读一遍产物，核对标题层级、章节顺序、表格行数、关键数字、占位符有没有漏。注意 docx 的 Heading 1 读出来是 `##`，不是 `#`。lint 查结构，回读查内容，截图查观感，三样都要。
 8. **交付**：一句话说清文件名、几页/几张表/几张幻灯片、哪些是占位符要用户填、有没有需要用户手动做的（比如更新目录页码）。
+
+`docx_lint` 会对每个没写 `w:lineRule` 的 `w:line` 提一条建议——1.3 / 1.5 倍行距本来就不写 `lineRule`（默认 auto 才是倍数），这条可以忽略；只有固定磅值（如公文 28pt：`line: 560, lineRule: "exact"`）才要写 `lineRule`。它还会提醒没写文档标题：`new Document({ title: "…" })` 写上就没了。`pptx_lint` 的字体检查只扫第 1 页幻灯片，别以为整个 deck 都查过。lint 也不是全查：`xlsx_lint` 的占位符只扫共享字符串（内联字符串可能漏），`docx_lint` 的字体只看正文和 `styles.xml`（页眉页脚、脚注里的字体不查）；这几处自己再看一眼。
 
 不要派子智能体做文档质检；这条链路就是 lint + 截图 + 回读，自己做完。
 
 ### 三条硬规矩
 
-1. **不装东西**：不能装任何包（也没有 `bun`），也不能联网下字体。库就上面那几个。
-2. **字体只用系统自带的**：宋体、黑体、仿宋、楷体、微软雅黑、等线（代码里写 `SimSun` / `SimHei` / `FangSong` / `KaiTi` / `Microsoft YaHei` / `DengXian`）。不要让模型去找字体文件或字体路径。
+1. **不装东西**：不能 `npm` / `pip` 装任意包（也没有 `bun`），也不能联网下字体；项目级包组用 `zc_dep_ensure`
+   装（`py-data` 画图、`py-pdf` 处理 PDF、`py-office` 改已有的 Word / PPT）。
+2. **字体只用白名单里的名字**：中文写 `宋体`、`黑体`、`仿宋`、`楷体`、`微软雅黑`、`等线`、`华文小标宋`、`方正小标宋`、`思源宋体`、`思源黑体`。
+   **代码里也写中文名**（`font: { eastAsia: "宋体" }`、PPT 的 `fontFace: "黑体"`）——`docx_lint` / `pptx_lint` 的字体自检只认
+   白名单里的名字，写 `SimSun`、`Microsoft YaHei` 这类内部名会被当成「多数电脑上没有的字体」报出来；`苹方` 不在白名单里。
+   英文可以用白名单里的 `Times New Roman`、`Calibri`、`Arial` 等（lint 也认这些）。不要让模型去找字体文件或字体路径。
 3. **产物放工作区**，不要放 `Download`，除非用户明确要求。
 
 ### 这台手机上做不到的事
 
-- **转 PDF 只能出「图片型」**：用 `document_pdf` 转（Word / Excel / PPT / PDF / 图片都行，纸型 A4 / Letter、横竖、缩放、页码范围、清晰度都能指定），每一页是一张图，文字不能选中。看版面用 `document_screenshot`（`page` 可以看任意一页）。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Word / Excel / PPT 转。
-- **Excel 公式不会有人重算**：openpyxl 只写公式文本。能写值就写值；要公式的，说明「打开后由 Excel/WPS 计算」。
+- **转 PDF 只能出「图片型」**：用 `document_pdf`（全名 `mcp__zcode_browser__document_pdf`）转（Word / Excel / PPT / PDF / 图片都行；纸型 A4 / Letter、横竖、缩放 0.5–2、页码范围、清晰度 1–3 都能指定；**一次最多 200 页、单次最多 150 秒**，超了用 `pages` 分几段），每一页是一张图，文字不能选中、不能搜索。Excel 按纸张窗口切块（`scale` 调小，一页装更多列），渲染最多 2000 行 × 64 列，超出部分不会进 PDF；Word 的页也按分页标记切，没有分页标记的长文可能整篇算一页。产物在 `.zcode/artifacts/<会话ID>/`，工具会回路径。看版面用 `document_screenshot`（`page` 可以看任意一页）。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Word / Excel / PPT 转。
+- **Excel 公式不会有人重算**：openpyxl 只写公式文本。示例里不要写 `=SUM(...)`，能写值就写值；要公式的，说明「打开后由 Excel/WPS 计算」。
 - **`document_screenshot` 一次只画一页**：默认第一页，可以用 `page` 指定。页数多的别一页一页全看：挑关键的页（封面、有表格或图表的页），其余用 `read_document` 回读核对。
-- **没有修订痕迹、批注、动画**：做不了。需要评审意见就写一张「修改对照表」，需要动画就请用户在 PowerPoint 里加。
+- **Excel 一次只截当前工作表的第一屏**：数据多时下面的行看不到，要看全就用 `read_document` 回读；要看别的工作表就换 `page`（工作表序号）。
+- **Word 的批注和修订能写，PPT 的不行**：新建时 `docx` 库有 `CommentRangeStart` / `CommentReference` 写批注，`InsertedTextRun` /
+  `DeletedTextRun` 写修订（文件里是 `w:ins` / `w:del`）；改已有的 `.docx` 时 python-docx 1.2 也能加批注
+  （`Document.add_comment(run, text=..., author=...)`），但 python-docx 没有改修订的接口。写完要在 Word / WPS 里打开确认显示效果。
+  PPT 的批注、动画、切换做不到。需要评审意见又不想动原文件，也可以写一张「修改对照表」，需要动画就请用户在 PowerPoint 里加。
 
-用户要修订痕迹、批注、动画，或者要能从 Office 文档转出文字可选中的 PDF 时，**直接说明做不到，并给替代方案**，不要换个说法假装能做。
+用户要的东西真做不到时（PPT 的批注和动画、从 Office 文档转出文字可选中的 PDF），**直接说明做不到，并给替代方案**，
+不要换个说法假装能做；Word 的批注 / 修订能写，但要如实说「显示效果以 Word / WPS 打开为准」。
 
 ### 改已有的 Word / PPT（比重新生成好）
 
 用户给的是现成的 `.docx` / `.pptx`，要改里面的文字、换图、调页序、拿一页当模板：用 `python_run` 里的
 `python-docx` / `python-pptx`，不要重新生成一份（版式、样式会丢），也不要用「解压替换文字」（Word 会把一个词拆到几个文字块里）。
 
-    zc_dep_ensure py-office      # 第一次用：装 lxml + python-docx + python-pptx（约 3 MB，一个项目装一次）
+    zc_dep_ensure py-office      # 第一次用：lxml（带 libxml2 / libxslt）+ python-docx + python-pptx + XlsxWriter，约 3 MB，一个项目装一次
+
+前提：**「命令行增强保护」要开着**（设置 → 权限 → 命令行增强保护，默认开）——lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒，这是有意的。
+lxml 的依赖库（libxml2 / libxslt）已在 1.6.5 换成 16 KB 对齐的版本；16 KB 内存页的手机上如果仍失败，如实说，不要硬试。
 
     from docx import Document
     doc = Document("原文档.docx")
     for p in doc.paragraphs:
         if "旧文字" in p.text:
             p.text = p.text.replace("旧文字", "新文字")   # 段落里的 run 样式会保留一部分；要精细改按 run 改
+    # 加批注（python-docx 1.2 起有）：锚在某一组 run 上
+    doc.add_comment(doc.paragraphs[0].runs[0], text="这里建议补充数据来源", author="审阅人")
     doc.save("原文档_updated.docx")
 
 PPT 同理：`Presentation("模板.pptx")`、按 `slide.shapes` / `placeholders` 改文字、`slides.add_slide(...)` 复制版式，保存。
-做不到的：修订痕迹、批注、动画（和新建一样）。旧格式 `.doc` / `.ppt` 先让用户另存为新格式。
+PPT 这条路做不到的：修订痕迹、批注、动画（和新建一样）。Word 改已有文件能加批注，但改不了修订痕迹（`w:ins` / `w:del`）；
+要修订只能用 `docx` 库新建一份，或者请用户自己在 Word 里开「修订」。旧格式 `.doc` / `.ppt` 先让用户另存为新格式。
 
 ### 写 Word（docx）
 
@@ -133,11 +165,11 @@ const doc = new Document({ sections: [{
   children: [
     new Paragraph({ heading: HeadingLevel.HEADING_1,
       children: [new TextRun({ text: "第一章 背景", bold: true, size: 32,
-        font: { ascii: "Times New Roman", eastAsia: "SimHei" } })] }),
+        font: { ascii: "Times New Roman", eastAsia: "黑体" } })] }),
     new Paragraph({ alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 480 },
       spacing: { line: 312 },
       children: [new TextRun({ text: "正文。", size: 24,
-        font: { ascii: "Times New Roman", eastAsia: "SimSun" } })] }),
+        font: { ascii: "Times New Roman", eastAsia: "宋体" } })] }),
   ],
 }] });
 
@@ -157,11 +189,19 @@ main().catch((error) => { console.error(error); process.exit(1); });
 - 配色、封面配方、表格样式 → `references/docx-design-system.md`
 - 按场景写的结构和内容要求 → `scenes/docx-scene-report.md`、`docx-scene-official.md`（公文，GB/T 9704）、`docx-scene-contract.md`、`docx-scene-resume.md`、`docx-scene-academic.md`、`docx-scene-exam.md`、`docx-scene-copywriting.md`
 
-Word 这条路上**做不到**：修订痕迹和批注。图表可以先用 matplotlib（项目级包 `py-data`）画成 PNG / SVG 再插入，数据简单的仍优先用表格。要**转 PDF** 用 `document_pdf`（每一页是一张图，文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定）；要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF）；`docx` 库只能生成 `.docx`，产不出 PDF，也不是从 Word 转。
+Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` / `CommentReference` 写批注，`InsertedTextRun` / `DeletedTextRun`
+写修订，`id` / `author` / `date` 三个属性都要给；WPS / Word 的显示效果要在真机或电脑上验一次）。图表可以先用 matplotlib
+（项目级包 `py-data`）画成 PNG / SVG 再插入，数据简单的仍优先用表格。要**转 PDF** 用 `document_pdf`（每一页是一张图，
+文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定；一次最多 200 页、单次 150 秒；Word 的页按分页标记切，
+没有分页标记的长文可能整篇算一页）；要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF）；
+`docx` 库只能生成 `.docx`，产不出 PDF，也不是从 Word 转。
 
 ### 写 Excel（xlsx）
 
-用 `python_run`（全名 `mcp__zcode_python__python_run`）跑 Python 3.12，有 `openpyxl 3.1.5`、`numpy 1.26.2`、`pandas 2.1.3`。一次最多 300 秒、512MB，不能起子进程。产物写相对路径（落在当前工作区），要用别的目录就传 `cwd`。
+用 `python_run`（全名 `mcp__zcode_python__python_run`）跑 Python 3.13，有 `openpyxl 3.1.5`、`numpy 1.26.2`、`pandas 2.1.3`。
+参数：`code` 或 `path`（二选一）、`args`、`cwd`、`stdin`、`timeoutMs`（默认 60000，上限 300000）。一次最多 300 秒、约 500 MB
+（512000 KB），stdout / stderr 各留 100 KB；不能起子进程、不能用 `ctypes`，`multiprocessing` 能 import 但起不了进程。
+产物写相对路径（落在当前工作区），要用别的目录就传 `cwd`。
 
 ```python
 import openpyxl
@@ -173,6 +213,8 @@ ws["B5"] = "A 产品"; ws["C5"] = 1200
 wb.save("汇总.xlsx")
 print("已写出 汇总.xlsx")
 ```
+
+合计、占比这些**先算好写数字**（示例里不要写 `=SUM(...)`）；openpyxl 不重算，公式单元格在 Excel / WPS 打开前没有算好的结果（`read_document` 读到的是公式文本）。
 
 接着读：
 
@@ -216,7 +258,9 @@ main().catch((error) => { console.error(error); process.exit(1); });
 - 配色、版面、字体、AI 味避雷 → `references/pptx-design.md`
 - 按场景 → `scenes/pptx-scene-report.md`、`pptx-scene-teaching.md`
 
-PPT 这条路上**做不到**：套用用户给的模板（没有能打开旧 PPT 的库，只能读结构后重做）；动画、切换、SmartArt。要**转 PDF** 用 `document_pdf`（图片型，每页一张图）。
+PPT 这条路上**做不到**：动画、切换、SmartArt。套用用户给的模板、改一份已有的 `.pptx`：先 `zc_dep_ensure py-office`，
+再用 python-pptx 打开原文件改（按 layout 增页、改占位符；整页克隆要复制那一页的 XML），见上面「改已有的 Word / PPT」。
+要**转 PDF** 用 `document_pdf`（图片型，每页一张图）。
 
 ### 三种格式共同的禁令
 
@@ -224,7 +268,7 @@ PPT 这条路上**做不到**：套用用户给的模板（没有能打开旧 PP
 - 不把 Markdown 残留写进成品（`#`、`**`、`- `、`| a | b |`）。
 - 不要让 `undefined` / `null` / `NaN` 出现在文字里。
 - 不要整篇项目符号、不要连续空行撑版面、不要满格黑框。
-- 中文弯引号 `“ ” ‘ ’` 在 JS 字符串里必须转义成 `\u201c \u201d \u2018 \u2019`，否则脚本直接语法错误。
+- 中文弯引号 `“ ” ‘ ’` 可以直接写在 JS 字符串里（它们是普通 Unicode 字符，不用转义）；会出事的是字符串里又出现没转义的 ASCII 双引号 `"`。
 
 ### 出错了怎么办
 
@@ -233,13 +277,14 @@ PPT 这条路上**做不到**：套用用户给的模板（没有能打开旧 PP
 | `Cannot find module 'docx'` / `'pptxgenjs'` | 包名写错，或者引擎没装好 | 直接写 `require("docx")` / `require("pptxgenjs")`；先用 `node -e "console.log(require.resolve('docx'))"` 确认能找到 |
 | `require is not defined` | 脚本被当成 ESM（后缀 `.mjs`，或项目 `package.json` 里有 `"type": "module"`） | 脚本改成 `.cjs` |
 | `pptxgen is not a constructor` | 用了 `.default` 或者 ESM 的导入写法 | `const pptxgen = require("pptxgenjs")`，直接 `new pptxgen()` |
-| `SyntaxError: Invalid or unexpected token`，指向中文句子 | 中文弯引号没转义 | 换成 `\u201c \u201d` |
+| `SyntaxError: Invalid or unexpected token` | 双引号字符串里又出现了没转义的 ASCII `"`，或者拿中文弯引号当了定界符 | 里面的 ASCII 引号写 `\"`，或外层换单引号 / 反引号；中文弯引号本身可以直接用 |
 | 脚本跑完但没生成文件 | 路径写到了别处，或 `await` 漏了 | 用相对路径，检查 `writeFileSync` / `writeFile` 前有没有 `await`，异步都放进 `async` 函数里 |
 | lint 报 zip / 部件 / XML 关系不对 | 文件没写完、被覆盖，或手工改过 XML | 重新跑脚本；改旧 docx/pptx 时别动 `_rels` 和 `[Content_Types].xml` |
 | lint 报「必须改」一堆 | 结构问题 | 逐条改脚本，重新生成，再跑 lint；最多修 2–3 轮，剩下的如实告诉用户 |
-| `document_screenshot` 打不开 | 文件不存在、路径不对、格式不支持（旧版 Office、别的类型） | 先 `ls` 看文件在不在；`page` 超过总页数会画最后一页，不会因此打不开 |
-| `ModuleNotFoundError` | Python 里没有这个包 | 只有 openpyxl / pandas / numpy / Pillow / requests / PyYAML 等随 App 带的库 |
-| Python 超时 / 内存超限 | 一次处理太多 | 拆段、分批、只读需要的列；单次最多 300 秒、512MB |
+| `document_screenshot` 打不开 | 文件不存在、路径不对、格式不支持（旧版 Office、odt / epub、别的类型） | 先 `ls` 看文件在不在；`page` 超过总页数会画最后一页，不会因此打不开 |
+| `document_pdf` 报超过 200 页 / 超时 | 文档页数太多，或单页太复杂 | 用 `pages` 分段（如 `"1-50"`）；Word 先按分页标记分好页再转 |
+| `ModuleNotFoundError` | Python 里没有这个包 | 随 App 带的有 openpyxl / pandas / numpy / Pillow / requests / PyYAML 等；matplotlib 要先 `zc_dep_ensure py-data`，pypdf 先 `py-pdf`，python-docx / python-pptx 先 `py-office` |
+| Python 超时 / 内存超限 | 一次处理太多 | 拆段、分批、只读需要的列；单次最多 300 秒、约 500 MB |
 | `[文件访问范围]` | 越界了 | 如实告诉用户想碰哪个路径、为什么，不要绕 |
 
 ## 三、一句话总结

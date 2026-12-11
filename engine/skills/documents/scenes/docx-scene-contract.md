@@ -50,7 +50,7 @@ const noBorders = { top: NB, bottom: NB, left: NB, right: NB };
 function partyBlock(label, name, fields) {
   const head = new Paragraph({ spacing: { before: 200, after: 120 },
     children: [new TextRun({ text: `${label}：${safeText(name, "【单位全称】")}`, size: 24,
-      font: { ascii: "Times New Roman", eastAsia: "SimSun" } })] });
+      font: { ascii: "Times New Roman", eastAsia: "宋体" } })] });
   const table = new Table({
     width: { size: 90, type: WidthType.PERCENTAGE },
     borders: { ...noBorders, insideHorizontal: NB, insideVertical: NB },
@@ -58,10 +58,10 @@ function partyBlock(label, name, fields) {
       new TableCell({ width: { size: 35, type: WidthType.PERCENTAGE }, borders: noBorders,
         margins: { top: 40, bottom: 40, left: 420, right: 60 },
         children: [new Paragraph({ children: [new TextRun({ text: `${k}：`, size: 24,
-          font: { eastAsia: "SimSun" } })] })] }),
+          font: { eastAsia: "宋体" } })] })] }),
       new TableCell({ borders: noBorders, margins: { top: 40, bottom: 40, left: 60, right: 120 },
         children: [new Paragraph({ children: [new TextRun({
-          text: safeText(v, `【请填写：${k}】`), size: 24, font: { eastAsia: "SimSun" } })] })] }),
+          text: safeText(v, `【请填写：${k}】`), size: 24, font: { eastAsia: "宋体" } })] })] }),
     ]})),
   });
   return [head, table];
@@ -106,7 +106,7 @@ new Table({
 
 ## 七、排版
 
-- 标题：黑体二号（`SimHei` / `size: 44`），居中加粗。
+- 标题：黑体二号（`黑体` / `size: 44`），居中加粗。
 - 合同编号：宋体五号（`size: 21`），右对齐。
 - 条款标题：黑体小四（`size: 24`），加粗。
 - 正文：宋体小四（`size: 24`），两端对齐，首行缩进 480，行距 1.5 倍（`line: 360`）。

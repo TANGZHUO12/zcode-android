@@ -51,6 +51,19 @@ function test(name, body) {
 }
 
 // ── 1. 判定规则 ─────────────────────────────────────────────────────────────
+test('秘密目录连读都不许；受保护但可读的目录（引擎、Python 的包）照常能读', () => {
+  // 2026-12-12：以前「受保护」只拦写，模型的 Read 工具（agent 进程里直接 fs.readFile）能读到 shared_prefs 里的
+  // 令牌——原生护栏和 Node 这一层一起补上的。
+  for (const relative of ['shared_prefs/engine.xml', 'databases/app.db', 'files/adbw/identity.json', 'files/signing/key.pk8', 'files/certs/ca.pem']) {
+    assert.throws(() => rules.check(path.join(appDir, relative), 'ro', 'open'), error => error.code === 'EACCES', relative)
+    assert.throws(() => rules.check(path.join(appDir, relative), 'ro', 'statSync'), error => error.code === 'EACCES', relative)
+  }
+  // 引擎的代码、Python 带的包：受保护是「不许写」，读是必须的。
+  rules.check(path.join(engineDir, 'main.mjs'), 'ro', 'open')
+  rules.check(path.join(appDir, 'files', 'chaquopy-ext', 'site', 'PIL.py'), 'ro', 'open')
+  assert.throws(() => rules.check(path.join(engineDir, 'main.mjs'), 'rw', 'open'), error => error.code === 'EACCES')
+})
+
 test('路径属于哪一档', () => {
   assert.equal(rules.classify(rules.realPath(path.join(workspace, 'a.txt'))), 'rw')
   assert.equal(rules.classify(rules.realPath(path.join(workspace, 'no-such-file.txt'))), 'rw')
@@ -67,6 +80,8 @@ test('路径属于哪一档', () => {
   assert.equal(rules.classify(rules.realPath('/proc/self/status')), 'ro')
   assert.equal(rules.classify(rules.realPath('/dev/null')), 'rw')
   assert.equal(rules.classify(rules.realPath('/')), 'none')
+  // 秘密目录在可写范围里（App 目录整个可写），所以 classify 是 rw；「读也拦」由 check 判，见下面那条。
+  assert.equal(rules.classify(rules.realPath(path.join(appDir, 'shared_prefs', 'engine.xml'))), 'rw')
 })
 
 test('真实路径：符号链接、还不存在的目标、..', () => {
@@ -82,6 +97,26 @@ test('受保护的目录', () => {
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'bin', 'bash'))), true)
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'home', '.zcode', 'cli', 'config.json'))), false)
   assert.equal(rules.isProtected(rules.realPath(path.join(workspace, '..', '..', '..', '..', 'engine', 'x.cjs'))), true)
+  // 2026-12-11 补的两处：GCC 的工具链数据、给 Node 用的证书清单（以前两边都漏了）
+  assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'gcc', '16', 'sysroot', 'include', 'stdio.h'))), true)
+  assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'certs', 'android-ca.pem'))), true)
+})
+
+test('名单只有一份：命令底线和文件护栏认的是同一组受保护目录，Python 那一侧也一致', () => {
+  const { APP_PROTECTED_ROOTS } = require(guardPath)
+  const hardline = require(path.resolve(__dirname, '..', 'engine', 'hardline.cjs'))
+  const env = { HOME: home, ZCODE_P26_APP_DIR: appDir }
+  for (const name of APP_PROTECTED_ROOTS) {
+    assert.equal(rules.isProtected(rules.realPath(path.join(appDir, name, 'x'))), true, name)
+    assert.equal(rules.offendingPath('cat ' + path.join(appDir, name, 'x'), home, {}), path.join(appDir, name, 'x'), `命令里提到 ${name} 要拒`)
+    assert.equal(hardline.checkCommand('rm -rf ' + path.join(appDir, name, 'x'), { env })?.rule, 'rm-protected-dir', name)
+  }
+  // Python 那一侧的规则写在 Kotlin 里，引用不了这份名单：对着源码钉住（deny = 名单减去 Python 自己要 import 的两处）。
+  const kotlin = fs.readFileSync(path.resolve(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'PythonHost.kt'), 'utf8')
+  const deny = [...kotlin.matchAll(/rule\(File\(app, "([^"]+)"\)\.path, "deny"\)/g)].map(match => match[1]).sort()
+  assert.deepEqual(deny, APP_PROTECTED_ROOTS.filter(name => name !== 'files/chaquopy' && name !== 'files/chaquopy-ext').sort())
+  assert.match(kotlin, /rule\(chaquopy, "ro"\)/)
+  assert.match(kotlin, /rule\(File\(context\.filesDir, "chaquopy-ext"\)\.path, "ro"\)/)
 })
 
 test('符号链接指向哪里可以读：解析真实路径时会逐级查看上级目录的链接（2026-12-06 pnpm 在 P26 上撞到）', () => {
@@ -159,6 +194,34 @@ test('命令文本：受保护的目录连提都不许提', () => {
   assert.equal(inWorkspace(`cat ${engineFile}`), engineFile)
   assert.equal(inWorkspace('cat ../../../../engine/main.mjs'), engineFile)
   assert.equal(inWorkspace(`sed -i s/a/b/ ${engineFile}`), engineFile)
+})
+
+test('上游生成 shell 快照的脚本不被误拦（补上 exec / execFile 的检查之后，智能体每次起 shell 都要跑它）', () => {
+  const hardline = require(path.resolve(__dirname, '..', 'engine', 'hardline.cjs'))
+  // 照上游 dqs() 的模板拼的一份（agent/zcode.cjs）：变量、重定向到变量、source 主目录里的配置、往快照文件里追加。
+  const snapshot = path.join(home, '.zcode', 'shell-snapshots', 'x.sh')
+  const script = [
+    `SNAPSHOT_FILE=${snapshot}`,
+    `source ${path.join(home, '.bashrc')} < /dev/null`,
+    '',
+    '# First, create/clear the snapshot file',
+    'echo "# Snapshot file" >| "$SNAPSHOT_FILE"',
+    '',
+    '# When this file is sourced, we first unalias to avoid conflicts with functions',
+    'echo "unalias -a 2>/dev/null || true" >> "$SNAPSHOT_FILE"',
+    'echo "shopt -s expand_aliases" >> "$SNAPSHOT_FILE"',
+    `alias | sed 's/^alias //g' | sed 's/^/alias -- /g' | head -n 1000 >> "$SNAPSHOT_FILE"`,
+    'declare -f >| "$SNAPSHOT_FILE"',
+    'PATH="$(echo "$PATH" | sed ...)"',
+    '',
+    '# Exit silently on success, only report errors',
+    'if [ ! -f "$SNAPSHOT_FILE" ]; then',
+    '  echo "Error: Snapshot file was not created at $SNAPSHOT_FILE" >&2',
+    '  exit 1',
+    'fi',
+  ].join('\n')
+  assert.equal(rules.offendingPath(script, home, {}), null)
+  assert.equal(hardline.checkCommand(script, { cwd: home, env: { HOME: home, ZCODE_P26_APP_DIR: appDir } }), undefined)
 })
 
 test('整个存储那一档不拦共享存储', () => {
@@ -525,6 +588,52 @@ test('整个存储那一档：没有范围护栏（命令底线见 test-hardline
   const wide = runChild('整个存储', childEnv({ ZCODE_P26_FILE_SCOPE: 'storage' }), ['-e', storageScript])
   assert.match(wide.stdout, /storage child ok/)
   assert.match(wide.stderr, /file-guard: installed \(scope storage, no path limits, host tool, command floor on\)/)
+})
+
+// exec、execFile（和同步版）、fork 以前不经过子进程的包装：既不过命令底线，也拿不到原生护栏的环境
+// （2026-12-11 用探针证实）。这里在真的装了护栏的子进程里把每个入口都走一遍；原生护栏环境的检查在 test-native-guard.cjs。
+const execFamilyScript = `
+'use strict'
+const childProcess = require('node:child_process')
+const assert = require('node:assert/strict')
+const [downloads, outsideFile] = ${JSON.stringify([downloads, path.join(outside, 'secret.txt')])}
+const run = fn => new Promise(resolve => fn((error, stdout, stderr) => resolve({ code: error && error.code, stdout: String(stdout), stderr: String(stderr) })))
+;(async () => {
+  // 命令底线：经 execFile 起 shell 也拦（放在找不到外部命令的环境里，万一没拦住也无害；所以 shell 用绝对路径）
+  const floor = await run(done => childProcess.execFile('/bin/bash', ['-c', 'rm -rf ' + downloads], { env: { ...process.env, PATH: '/no-commands-here' } }, done))
+  assert.equal(floor.code, 126, JSON.stringify(floor))
+  assert.match(floor.stderr, /命令底线/)
+  // 文件范围：经 exec 起的命令里写了范围外的路径也拦，退出码 126、说明原因
+  const scope = await run(done => childProcess.exec('cat ' + outsideFile, done))
+  assert.equal(scope.code, 126, JSON.stringify(scope))
+  assert.match(scope.stderr, /文件访问范围/)
+  // 同步版：被拒时抛出来，带着退出码和原因
+  assert.throws(() => childProcess.execSync('cat ' + outsideFile), error => error.status === 126 && /文件访问范围/.test(String(error.stderr)))
+  assert.throws(() => childProcess.execFileSync('/bin/bash', ['-c', 'cat ' + outsideFile]), error => error.status === 126 && /文件访问范围/.test(String(error.stderr)))
+  // 正常的照常能跑；参数省略、位置互换的几种写法都要认
+  const ok = await run(done => childProcess.execFile('echo', ['hello'], done))
+  assert.equal(ok.stdout.trim(), 'hello')
+  const bare = await run(done => childProcess.execFile('echo', done))
+  assert.equal(bare.stdout.trim(), '')
+  const withOptions = await run(done => childProcess.execFile('echo', ['there'], { cwd: process.cwd() }, done))
+  assert.equal(withOptions.stdout.trim(), 'there')
+  assert.equal(childProcess.execFileSync('echo', ['sync']).toString().trim(), 'sync')
+  assert.equal(String(childProcess.execSync('echo sync')).trim(), 'sync')
+  // promisify 的返回值和原来一样（自定义的标记跟着包装搬过来了）
+  const { stdout } = await require('node:util').promisify(childProcess.execFile)('echo', ['promisified'])
+  assert.equal(stdout.trim(), 'promisified')
+  const fromExec = await require('node:util').promisify(childProcess.exec)('echo from-exec')
+  assert.equal(fromExec.stderr, '')
+  assert.equal(fromExec.stdout.trim(), 'from-exec')
+  console.log('exec family child ok')
+})().catch(error => {
+  console.log('exec family child failed: ' + (error && error.stack || error))
+  process.exit(1)
+})
+`
+test('exec、execFile 和它们的同步版：命令底线和文件范围都管得到，正常调用不受影响', () => {
+  const child = runChild('exec 这一家', childEnv({ ZCODE_P26_FILE_SCOPE: 'downloads' }), ['-e', execFamilyScript])
+  assert.match(child.stdout, /exec family child ok/)
 })
 
 // 拦截日志必须真的写出来：子进程里拦了那么多次，一条都不能少。2026-12-05 在 P26 上查明它一直没写——护栏把自己拦掉了。

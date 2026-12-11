@@ -307,7 +307,12 @@ async function main() {
   await cp(join(engineDir, "git-tools.mjs"), join(stageDir, "git-tools.mjs"));
   // 文档读取服务：server + 各格式解析 + 随包带的 pdfjs 最小集（vendor/pdfjs，约 4 MB）。
   await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
-  // 内置技能（九份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
+  // 对外无线调试（1.6.5）：协议库和那组工具。开关关着时引擎不登记它，但文件要在包里（打开开关重启就能用）。
+  await cp(join(engineDir, "adbwifi"), join(stageDir, "adbwifi"), { recursive: true });
+  // 自己重编的 Python 原生库（1.6.5）：libxml2 / libxslt 的 16KB 对齐版，随安装包带、装 py-office 时不用下载。
+  // 官方那份是 4KB 对齐的，16KB 内存页的手机上加载不了；我们不往自己的服务器上放依赖，所以只能随包。
+  await cp(join(engineDir, "python-libs"), join(stageDir, "python-libs"), { recursive: true });
+  // 内置技能（十份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));

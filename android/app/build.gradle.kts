@@ -31,7 +31,7 @@ android {
         // 1.6.1：Python 装包（py-data，和 JDK 一个方案，matplotlib 一组）、PDF 导出修复、7zz 压缩解压、
         //        体验套餐（权益查询 + 个人中心领取）、中间产物按会话存、状态胶囊面板可滚、浏览器标签页崩溃、
         //        进程空闲回收照官方收紧（补丁 0003）、Python 进程也预加载原生护栏（先 observe）。
-        versionName = "1.6.4"
+        versionName = "1.6.5"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -103,14 +103,17 @@ android {
 kotlin { jvmToolchain(21) }
 
 // 内置 Python（用户 2026-12-06 要求）：模型在手机上真跑脚本，不只是格式化。
-// 用的是 Chaquopy（MIT）：CPython 3.12 + 标准库打进 APK，跑在独立的 :python 进程里（卡死能杀、崩溃不连累界面）。
-// 构建机要装同大版本的 Python 3.12——source tools/env.sh 之后 ZCODE_BUILD_PYTHON 指着 ZCode 自带的那个（3.12.16），
-// 不往电脑上另装东西。纯 Python 的 wheel 都能装；带原生扩展的只能用 Chaquopy 自己的仓库里给安卓编译好的
-// （Pillow、numpy 这些），版本要钉死——手机上没有编译器，装不了别的。
+// 用的是 Chaquopy（MIT）：CPython 3.13 + 标准库打进 APK，跑在独立的 :python 进程里（卡死能杀、崩溃不连累界面）。
+// 1.6.5 从 3.12 换到 3.13：Chaquopy 仓库里给 3.13 编的 numpy / pandas / matplotlib 等原生库是 16KB 对齐的，
+// 给 3.12 编的那批是 4KB 对齐、在 16KB 内存页的手机上加载失败。接口和版本号基本不变，只是要重新编一遍。
+// 构建机要装同大版本的 Python 3.13——source tools/env.sh 之后 ZCODE_BUILD_PYTHON 指着
+// ~/.zcode-android/build-python/python-3.13 下装好的那一个（不往系统目录装东西）。纯 Python 的 wheel 都能装；
+// 带原生扩展的只能用 Chaquopy 自己的仓库里给安卓编译好的（Pillow、numpy 这些），版本要钉死——
+// 手机上没有编译器，装不了别的。
 chaquopy {
     defaultConfig {
-        version = "3.12"
-        buildPython(System.getenv("ZCODE_BUILD_PYTHON") ?: "python3.12")
+        version = "3.13"
+        buildPython(System.getenv("ZCODE_BUILD_PYTHON") ?: "python3.13")
         pip {
             // 国内 PyPI 镜像加成「额外的源」，不能写成 -i：Chaquopy 的 pip 封装只要看到用户传了 -i / --index-url，
             // 就不再加它自己的包仓库（https://chaquo.com/pypi-13.1）——给安卓编译好的 Pillow 这类带原生扩展的包在那个仓库里。
@@ -132,19 +135,30 @@ chaquopy {
             // Pillow：处理图片（建图、缩放、旋转、裁剪、按质量存 JPEG / PNG）。带原生扩展，来自 Chaquopy 自己的仓库。
             // 11.0.0 在 Q25 真机上验过（这个编译没带 WebP）。还要两处配合才加载得了，见 PythonHost.kt 的 config() 和
             // zcode_runner 的 boot()。
+            // freetype：Pillow 的 _imagingft 和 matplotlib 的 ft2font 都要它。官方那份（chaquopy-freetype 2.9.1-2）是 4KB 对齐的，
+            // 16KB 内存页的手机上加载不了；这里用涂鸦zcode 从同一个版本源码重编的 16KB 对齐版（构建号 3 > 2，pip 会选它）。
+            install("wheels/chaquopy_freetype-2.9.1-3-py3-none-android_24_arm64_v8a.whl")
             install("Pillow==11.0.0")
             // numpy、pandas：做数据分析（用户 2026-12-08 定）。带原生扩展，只有 Chaquopy 自己的仓库有给安卓编好的版本
-            // （PyPI 和国内镜像上都没有 android_21_arm64_v8a 的 wheel）。这两个包装在 app/wheels/ 里，从本地装：
-            // 那台仓库单连接只有约 10KB/s 而且经常断，直接让 pip 拉会卡很久；本地 wheel 用 tools/fetch-wheel.sh
-            // 分段并发下的（下完核对过是完整的 zip）。换版本时把新 wheel 放进 app/wheels/，改这里的文件名。
+            // （PyPI 和国内镜像上都没有安卓 arm64 的 wheel；3.13 这一批的平台标签是 android_24_arm64_v8a）。这两个包装在
+            // app/wheels/ 里，从本地装：那台仓库单连接只有约 10KB/s 而且经常断，直接让 pip 拉会卡很久；本地 wheel 用
+            // tools/fetch-wheel.sh 分段并发下的（下完核对过是完整的 zip）。换版本时把新 wheel 放进 app/wheels/，改这里的文件名。
+            // 3.13 的 numpy / pandas 和 3.12 那批版本号一样（pandas 的构建号从 0 变成 1），但每个 .so 的加载段都按
+            // 16KB 对齐编的——16KB 内存页的手机靠这个才加载得了。例外是 openblas 依赖的 libgfortran（上游只有 2015 年
+            // 前后的老构建）：见下面那一行。
             // 它们的文件读写都走 Python 自己的接口，Python 那一侧的护栏看得见（2026-12-08 电脑上逐个验过）；
             // lxml 不一样——它自己在底层读写文件，护栏看不见，所以不给 python-docx、python-pptx 开门。
             // 只导入这两个库，Python 进程的常驻内存约 65MB；100 万行数据做分组统计约 210MB（上限 512MB，见 PythonHost.kt）。
-            // numpy 还依赖两个带原生代码的包，同样只有 Chaquopy 的仓库有，也一起放在本地（不然每次构建都要去那台慢仓库拉）。
+            // numpy 还依赖几个带原生代码的包，同样只有 Chaquopy 的仓库有，也一起放在本地（不然每次构建都要去那台慢仓库拉）。
             install("wheels/chaquopy_libcxx-180000-0-py3-none-android_24_arm64_v8a.whl")
             install("wheels/chaquopy_openblas-0.2.20-5-py3-none-android_21_arm64_v8a.whl")
-            install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl")
-            install("wheels/pandas-2.1.3-0-cp312-cp312-android_21_arm64_v8a.whl")
+            // libgfortran（openblas 依赖它）：上游那一份的 RELRO 段结尾不在 16KB 页边界上，16KB 内存页的手机上一加载就
+            // 段错误、Python 反复重启（2026-12-11 在 16KB 模拟器上抓到）。这里装的是从 GCC 4.9.4 源码重编的简化版
+            // （构建号 2）：只导出 openblas 要的 11 个符号，三个加载段按 16KB 对齐、RELRO 结尾落在页边界上。
+            // 由来、做法和许可见 tools/build-gfortran-wheel.py 和 tools/gfortran/；出包前 build-release.sh 会核对。
+            install("wheels/chaquopy_libgfortran-4.9-2-py3-none-android_21_arm64_v8a.whl")
+            install("wheels/numpy-1.26.2-0-cp313-cp313-android_24_arm64_v8a.whl")
+            install("wheels/pandas-2.1.3-1-cp313-cp313-android_24_arm64_v8a.whl")
             // pytz 是纯 Python，走阿里云镜像就够了。
             install("pytz==2025.2")
         }

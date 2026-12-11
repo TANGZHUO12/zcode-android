@@ -11,11 +11,15 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 一句话版
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的有 App 自带的
-`bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`，C 编译器 `cc` / `tcc` / `ar`，
-以及 1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`）、1.6.2 起的真 `git`。没有 `wget`、`ssh`（`curl` 有的机器系统自带，别依赖）。
-下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩解压用 `7zz`（要压 `.zst` 用 node 的 `zlib.zstdCompressSync`）。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以）。
+`bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`，
+C 编译器 `cc` / `tcc` / `ar` 和 GNU GCC（`gcc` / `g++`），1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`），1.6.0 起的
+Java / Kotlin / Gradle（`java`、`javac`、`kotlinc`、`gradle`），1.6.2 起的真 `git`，以及 `sqlite3`、`pnpm` 这两个
+只在模型命令里有的函数（见下面）。没有 `wget`、`ssh`（`curl` 有的机器系统自带，别依赖）。
+下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩解压用 `7zz`（要压 `.zst` 用 node 的 `zlib.zstdCompressSync`）。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以；名单里那几个原生包见 npm-packages 技能）。
 做版本管理、推到 GitHub / Gitee 直接用 `git` 命令（1.6.2 起是真的 git；1.6.1 那套 `git_` 工具已经退役）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
-能运行的程序只有系统命令、App 自带的程序和工具，以及用 `cc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-go-projects 技能）；
+Python 脚本用 `python_run` 跑，是真的 CPython 3.13（见 python-run 技能）。要写安卓 App 又有 Kotlin / Compose / AndroidX 的，
+用 `zc init 名字 --gradle` 建 Kotlin + Compose 工程，之后一律 `gradle assembleDebug` 编（见 java-projects 技能）。
+能运行的程序只有系统命令、App 自带的程序和工具，以及用 `cc` / `gcc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-go-projects 技能）；
 Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。下载来的二进制不能运行。脚本可以。不要用 busybox。
 用户可能同时开着界面里的「终端」，你们在同一个工作区里动文件时要留意（他敲的命令你看不到；你改的文件他可能正看着）。
 还有一条底线：有几类灾难性的命令永远不会运行（比如递归删掉整个 `Download` 文件夹、删光工作区），见下面「命令底线」。
@@ -25,10 +29,16 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 - **能读写**：App 自己的目录（所有工作区都在里面，`~` 也算）和手机的 `Download` 文件夹。
 - **你做的产物放当前工作区，不要放 `Download`**：写的脚本、生成的图片、导出的表格、改过的报告，都留在你干活的那个项目目录里（相对路径就行）。`Download` 是用户的文件区——只在两种情况用它：① 用户明确说「放到我能找到的地方 / 放到下载文件夹」；② 用户给的素材本来就在那里（那只是读）。2026-12-07 用户实测发现模型把生成的图片放进了 Download，就是技能里的示例写错了路径。
 - **工具生成的中间产物在 `<工作区>/.zcode/artifacts/<会话ID>/`**（浏览器截图、录屏、转 PDF、文档截图都在这里），你自己的中间文件也放这里，别写公共下载文件夹——那里的图片会被手机相册、媒体库收进去。没有会话时工具退回 App 专属外部目录 `Android/data/…/files/Download/涂鸦zcode浏览器/`，媒体库不扫。
-- **只读**：引擎代码、自带的程序、安卓构建工具包、Go 工具链、签名密钥、运行状态、日志、内置 Python 的运行时和随包带的包——
-  也就是 `files/engine`、`files/bin`、`files/build-tools`、`files/go`、`files/signing`、`files/run`、`files/logs`、`files/chaquopy`、
-  `files/chaquopy-ext` 这几处。往里写会被拒；**命令里只要提到这些路径**，整条命令也不执行。
-- **别的地方都不行**：别的 App 的目录、`/sdcard` 下除 Download 以外的文件夹、`/data/local/tmp`、系统目录……
+- **只读**（能读、不能写）：引擎代码、自带的程序、安卓构建工具包、Go 工具链、GCC 的头文件和运行库、运行状态、日志、
+  内置 Python 的运行时和随包带的包、App 自己的库目录——
+  也就是 `files/engine`、`files/bin`、`files/build-tools`、`files/go`、`files/gcc`、`files/run`、`files/logs`、
+  `files/chaquopy`、`files/chaquopy-ext`、`lib` 这几处。往里写会被拒；**命令里只要提到这些路径**，整条命令也不执行。
+- **连读都不许**：签名密钥、给 Node 用的证书清单、对外无线调试的钥匙、界面进程的偏好和数据库——
+  `files/signing`、`files/certs`、`files/adbw`、`shared_prefs`、`databases`。这几个命令里 `cat` 也读不到（原生护栏拦读），
+  命令里提到同样整条不执行；里面是令牌、密钥、证书这类东西。
+- **别的地方都不行**：别的 App 的目录、`/sdcard` 下除 Download 以外的文件夹、`/data/local/tmp` 这些，读写都不行。
+  系统目录（`/system`、`/vendor`、`/proc` 这些）**能读、不能写**——读 `/system/fonts` 里的字体就是这么用的；
+  个别文件是安卓本身不让 App 读（比如 `/proc/version`），那不是命令坏了。
 - **被拒时长什么样**：`[文件访问范围] 这条命令没有执行：它要碰允许范围之外的位置 …`（命令，退出码 126），或者
   `EACCES: denied by the file access scope`（读写文件的工具）。这表示**真的越界了**。不要想办法绕：告诉用户你想碰哪个路径、
   为什么要，由用户决定要不要到「设置 → 权限 → 文件访问范围」里放宽。
@@ -39,11 +49,11 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 
 PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`、系统的 `/system/bin`、`/system/xbin`（通常是空的）。
 
-1. **App 自带**：`node`（24.x）、`rg`（ripgrep）、`bash`（5.3，Termux 为安卓编译的动态版）。
+1. **App 自带**（都在 `files/bin`）：`node`（24.x）、`rg`（ripgrep）、`bash`（5.3，Termux 为安卓编译的动态版），
+   工具链的入口 `cc` / `tcc` / `ar`、`gcc` / `g++` / `gcc-ar`、`go` / `gofmt`、`git`、`java` / `javac` / `jar` / `keytool` / `jshell`（见下面），
+   以及后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用；7-Zip 是 1.6.1 起）。
 2. **安卓系统自带** `/system/bin`：toybox 提供约两百个常用命令（`ls`、`cat`、`cp`、`mv`、`rm`、`mkdir`、`head`、`tail`、`wc`、`grep`、`sed`、`find`、`sort`、`uniq`、`cut`、`tr`、`date`、`df`、`du`、`stat`、`xargs`、`tar`、`gzip`、`diff`、`base64`、`md5sum`、`strings`、`od`、`timeout`、`env`、`uname`、`which`、`realpath`、`printf`、`seq`、`file`、`vi`…），外加独立的 `awk`、`unzip`、`sh`，以及 `pm`、`settings`、`getprop`、`logcat` 这些安卓命令。
-3. **后加的**（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用）：`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，1.6.1 起）。
 
-`command -v ls` 可能显示 `/bin/ls` 或 `/sbin/ls`：在安卓上这些目录都指向 `/system/bin`，是同一个程序，正常。
 上面这些命令都在 App 的进程里实测过，直接写名字就能执行。
 
 几个用法：
@@ -66,15 +76,22 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 ### 三套工具链
 
-- **C / C++**（1.5.8 起，1.6.0 补齐）：`cc` / `tcc` 是 TinyCC（秒级编译，编出来的程序直接 `./程序名` 就能跑，由启动器接管）；
-  `gcc` / `g++` 是 **GNU GCC 16.2**（完整 C17 / C++17、`-O2`、`as` / `ld` / `ar`，产物编成共享库用 `zc-run` 跑）。
-  要标准、要优化、写 C++ 用 `gcc` / `g++`；改一行看一眼用 `cc` / `tcc`。细节见 c-go-projects 技能。
+- **C / C++**（1.5.8 起，1.6.0 补齐）：`cc` 是 TinyCC 的垫片（秒级编译，编出来的是共享库，`./程序名` 由启动器用 `zc-run` 接管；
+  **直接写 `tcc` 得到的是普通可执行文件，手机上跑不了**，`tcc` 只适合 `-c`）；
+  `gcc` / `g++` 是 **GNU GCC 16.2**（完整 C17 / C++17、`-O2`、`as` / `ld` / `gcc-ar`，产物编成共享库用 `zc-run` 跑）。
+  要标准、要优化、写 C++ 用 `gcc` / `g++`；改一行看一眼用 `cc`。细节见 c-go-projects 技能。
 - **Go**（1.5.9 起，整套随安装包带）：`go`、`gofmt` 在 PATH 上；`go build`（交叉编译给 `linux/amd64`、`linux/arm64`）、`gofmt`、`go vet` 直接用；`go-run <包>`、`go-test [参数]` 两个函数把程序编成 wasm、交给 App 自带的 Node 用 WASI 跑。**编出来的原生程序在手机上不能运行**，不支持 cgo。缓存（下载的依赖、编译的中间结果）是项目级的，清理在「设置 → 项目管理」。细节见 c-go-projects 技能。
-- **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install`（API 的 `aapt2`、`javac`、`d8`、`apksigner`）。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（下载约 92 / 87 / 129MB，JDK 转换后约 148MB），一个项目装一份，在「设置 → 项目管理」里清理。细节见 java-projects 技能。
+- **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`jshell`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install` 和单步工具 `aapt2` / `javac` / `d8` / `apksigner`。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（下载约 92 / 87 / 129MB，JDK 转换后约 148MB）；安卓 SDK 骨架也是项目级的（约 1.5MB，从安装包当场拼出来，不用下载）。一个项目装一份，在「设置 → 项目管理」里清理。细节见 java-projects 技能。
 
-`zc`、`aapt2`、`javac`、`d8`、`apksigner`、`sqlite3` 这几个是 shell 函数，只在模型的命令里存在。**写进脚本文件时不能直接写**，要用完整路径调：`node "$ZCODE_BUILD_TOOLS_CLI" javac …`、`node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`。Go 的 `go-run` / `go-test` 也是函数，脚本里的写法见 c-go-projects 技能。
+`zc`、`aapt2`、`d8`、`apksigner`、`sqlite3`、`pnpm`、`java` / `javac` / `jar` / `keytool` / `jshell`、`kotlinc`、`gradle`、
+`gcc` / `g++` / `zc-run`、`go` / `go-run` / `go-test`、`zc_dep_dir` / `zc_dep_ensure` / `zc_dep_install` / `zc_dep_status` /
+`zc_dep_sources`、`zc_project_cache` 这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
+「这台手机上没有，用 pnpm」。**写进脚本文件时要按各技能里给的路径调**，不能直接写函数名，比如
+`node "$ZCODE_BUILD_TOOLS_CLI" javac …`、`node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`、
+`node "$ZCODE_ENGINE_DIR/npm/launch.mjs" add lodash`。Go 的 `go-run` / `go-test` 脚本里的写法见 c-go-projects 技能。
+例外是 `zc-run`：它背后是自带程序，脚本里直接写 `zc-run 程序 参数` 就能跑（函数只是替它补 `LD_LIBRARY_PATH`）。
 
-**没有**：`python3`、`wget`、`ssh`、`adb`，也没有 Android SDK。`curl` 有的机器系统自带（这台有 `/system/bin/curl`），**不要依赖它**——换了手机可能没有，下载一律用 `node -e "fetch(url)…"`。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
+**没有**：`python3`、`wget`、`ssh`、`adb`，也没有完整的 Android SDK（Gradle 那条路用的是项目级拼出来的 SDK 骨架，见 java-projects 技能）。`curl` 有的机器系统自带（这台有 `/system/bin/curl`），**不要依赖它**——换了手机可能没有，下载一律用 `node -e "fetch(url)…"`。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
 Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩解压用 `7zz`（`7zz a` 压、`7zz x` 解，rar / zstd 这些也能解；`zip -r`、`tar -czf` 留着当补充）；JS 脚本用 node，shell 脚本用 bash。
 手机确实做不了的重活可以借 NAS 干（工具表里有 `nas_*` 才是连上了），什么该上 NAS、什么不该，见 nas 技能。
 
@@ -85,7 +102,10 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 
 - **递归删掉一整个重要的目录，或者删光它的内容**：`rm -rf ~`、`rm -rf ~/.zcode`、`rm -rf /sdcard/Download`、
   `rm -rf /sdcard/Download/*`、在主目录或下载文件夹里 `rm -rf *`……
-- **删上面「只读」的那几处**：引擎代码、自带的程序、签名密钥、凭据目录、内置 Python 的运行时。
+- **递归删掉一整个项目工作区，或者删光它的内容**（1.6.5 起，规则名 `rm-project-root`）：在项目根目录里 `rm -rf .`、
+  `rm -rf *` 也不行。要删单个项目请到「设置 → 项目管理」里删，那里有确认框；在项目里删子目录照常
+  （`rm -rf ./build`、`rm -rf node_modules` 都可以）。
+- **删上面「只读」「连读都不许」的那几处**：引擎代码、自带的程序、签名密钥、凭据目录、内置 Python 的运行时。
 - **往块设备写、格式化、分区；重启、关机、恢复出厂；fork 炸弹。**
 - **把从网上下载的内容、或者解码出来的内容直接交给 shell 执行**：`curl … | sh`、`node -e "fetch(…)" | sh` 这种。
 
@@ -124,17 +144,19 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 - 写 C 程序（`cc` / `make` / 静态库），用 Go 工具链（`go build` 交叉编译、`gofmt`、`go vet`、`go-run` / `go-test` 跑 wasm）→ `c-go-projects`
 - 用内置浏览器打开网页、读内容、点击、输入、截图、转 PDF → `zcode-browser`
 - 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；**能转 PDF**（`document_pdf`，图片型 PDF、文字不能选中；纸型 / 横竖 / 缩放 / 页码范围都能给）；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份；**改用户已有的 Word / PPT** 用 `python_run` 里的 python-docx / python-pptx（先 `zc_dep_ensure py-office`，版式保留）→ `documents`
-- 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7、vitest、TypeScript 这些前端工具也能用；带原生模块的包不行）→ `npm-packages`
-- 跑 Python 脚本（真的 CPython 3.12，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`）→ `python-run`
+- 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7 / 8、vitest 3、TypeScript 这些前端工具也能用；带原生模块的包只有名单里的 lightningcss、@tailwindcss/oxide、rolldown 三个放行）→ `npm-packages`
+- 跑 Python 脚本（真的 CPython 3.13，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`）→ `python-run`
 - 查数据库、写 SQL（本地的用 `sqlite3` 命令或 Python 的 `sqlite3`；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`；改远程库之前先问用户）→ `python-run`
-- 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，只支持 https；推送要先告诉用户、得到同意）→ `git`
+- 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，http / https 都行、没有 ssh；推送要先告诉用户、得到同意）→ `git`
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
+- 连着另一台安卓设备看日志、跑命令、装 App、传文件（无线调试，六个 `adbw_` 工具；用法和规矩写在工具自己的说明里。那台设备由用户在「设置 → 权限 → 对外调试」里配对一次，之后一直能用；工具说「还没有配对设备」就请用户去那里配，你没有配对的工具，也不要猜配对码）→ 直接用 `adbw_*` 工具
 - 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）
 
 ## 工作流：怎么建、怎么跑
 
 - **工作流就是一个文件**：项目级的放 `<工作区>/.zcode/workflows/<名字>.dwf.ts`，全局的放 `~/.zcode/workflows/<名字>.dwf.ts`；同名的以项目的为准。
-  名字只用字母、数字、`_`、`-`、`.`（不超过 64 个字符）。没有「新建工作流」的接口，用写文件的工具（Write / Edit 或命令）写出来就行。
+  名字只用字母、数字、`_`、`-`、`.`（不超过 64 个字符）。用写文件的工具（Write / Edit 或命令）直接写出来就行；
+  工具可用时也可以用 `SaveWorkflow` 把一份脚本存成工作流（保存会写进用户的仓库，要先得到用户同意）。
 - **文件头只能写三项**：`description`（必填）、`whenToUse`、`args`。多写一项（比如 `schedule`）整个文件就被判成坏的：
 
 ```
@@ -153,11 +175,14 @@ args:
 - **正文怎么写：先读 `dynamic-workflows` 技能**，接口、规则、例子都在里面；每个脚本都要有 `phase()` 标记。别凭印象写。
 - **`CreateWorkflow`、`SaveWorkflow` 这些工具默认是「按需」的**：用户的消息以 `/workflow` 开头，或者用户在「设置 → 行为与工具」里
   把动态工作流设成始终开启，这个会话里才有它们；而且要先读过 `dynamic-workflows` 技能，它们才肯接受脚本。没有这些工具时，直接写文件。
-- **写完告诉用户怎么看**：回到「工作流」页（或点刷新）就能看到；点卡片上的「运行」才会跑（有 `args` 的会先让用户填）；
-  运行记录在详情页的「运行历史」里。你没法替用户点「运行」。
+- **写完告诉用户怎么看**：回到「工作流」页（或点刷新）就能看到；用户点卡片上的「运行」会跑（有 `args` 的会先让用户填）；
+  运行记录在详情页的「运行历史」里。你不能替用户点那个按钮；工作流工具可用时可以用 `CreateWorkflow`（`saved: { name }`）
+  启动一份已保存的工作流，但同样要用户确认，别自己说「已经跑起来了」。
 - **这个 App 没有定时自动化**：工作流不会到点自己跑，文件头也没有定时的写法。不要向用户承诺「每天几点自动执行」，
   也不要说「已经建了定时任务」——就算有工具让你这么记，这里也没有东西会到点去触发它。要定时，只能用户自己到点来点「运行」。
-- **做不到的**：改名、复制、启用 / 停用、导入导出。界面里只能改描述这类信息，改正文还是改文件。
+- **界面上的按钮**：卡片菜单里有查看详情、修订（起一个会话改脚本）、复制路径、提升为全局 / 移进项目、删除。
+  **没有单独的「改名」「复制一份」「启用 / 停用」「导入导出」**：改名就改文件名（工作流名字就是文件名），复制一份就另存一个新名字；
+  正文永远以文件为准，界面改的还是文件。
 
 ## 出问题时怎么判断
 
@@ -167,7 +192,7 @@ args:
 | `command not found` | 真的没有这个程序 | 对照上面「程序：PATH 上有什么」 |
 | `Permission denied`，退出码 126 | 执行了不能执行的文件，或者护栏拒绝 | 看 stderr 里有没有「文件访问范围」；Go 编出来的原生程序不能跑，改用 `go-run` |
 | 输出里有「命令底线」，退出码 126 | 这类命令永远不会运行 | 不要绕；告诉用户，提出更小范围的做法（见上面「命令底线」） |
-| 写了 `npm …`、`npx …` 提示找不到 | 这台手机上没有这两个命令 | 装包用 `pnpm`（见 npm-packages 技能）；git 有真命令，照 `git` 技能写 |
+| 写了 `npm …`、`npx …`、`yarn …` | 这台手机上没有这三个命令；它们是函数，会回一句中文指引 | 照那句指引改用 `pnpm`（见 npm-packages 技能）；git 有真命令，照 `git` 技能写 |
 | 有输出但结果不对 | toybox 的参数比 GNU 的少 | 看 stderr 和退出码，换一种写法 |
 | 读 `/proc/version` 这类内核文件被拒 | 正常，系统不让读 | 不是命令坏了 |
 | 工具报错说 `needs the "dynamic-workflows" skill loaded`（错误码 428） | 还没读技能就调了工作流工具 | 先用技能工具读 `dynamic-workflows`，再调一次 |

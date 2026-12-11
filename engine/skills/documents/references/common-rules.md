@@ -21,20 +21,23 @@
 
 PPT 用英寸做坐标，画布固定 `LAYOUT_WIDE` = 13.33 × 7.5 英寸（见 `pptx-pptxgenjs.md`）。
 
-## 三、中文字体：只用系统自带的名字
+## 三、中文字体：只用白名单里的名字
 
 Word / WPS 打开文件时自己会去找字体。**不要让模型找字体文件、不要下载字体、不要写字体路径。**
+**字体名写中文名**：`docx_lint` / `pptx_lint` 的字体自检只认白名单里的名字，写 `SimSun`、`Microsoft YaHei` 这类内部名会被当成「多数电脑上没有的字体」报出来；`苹方` 不在白名单里。英文可以用白名单里的 `Times New Roman`、`Calibri`、`Arial` 等（lint 也认这些）。
 
-| 中文名 | 代码里写的名字 | 常见用途 |
-|---|---|---|
-| 宋体 | `SimSun` | 正文（正式文档、报告、合同、论文） |
-| 黑体 | `SimHei` | 标题、表头 |
-| 仿宋 | `FangSong` | 公文正文 |
-| 楷体 | `KaiTi` | 公文二级标题、引文 |
-| 微软雅黑 | `Microsoft YaHei` | 简历、文案、PPT |
-| 等线 | `DengXian` | PPT 备选 |
-| 华文小标宋 | `STXiaoBiaoSong` | 公文红头；没有时退回 `SimSun` 加粗 |
-| 方正小标宋 | `FZXiaoBiaoSong-S13` | 公文红头的备选（WPS 常带） |
+| 中文名（代码里也写这个） | 常见用途 |
+|---|---|
+| 宋体 | 正文（正式文档、报告、合同、论文） |
+| 黑体 | 标题、表头 |
+| 仿宋 | 公文正文 |
+| 楷体 | 公文二级标题、引文 |
+| 微软雅黑 | 简历、文案、PPT |
+| 等线 | PPT 备选 |
+| 华文小标宋 | 公文红头；没有时退回 宋体 加粗 |
+| 方正小标宋 | 公文红头的备选（WPS 常带） |
+| 思源宋体 | 学术、正式文档的备选（装了才有） |
+| 思源黑体 | 标题、PPT 的备选（装了才有） |
 
 **每个文字块都要显式写东亚字体**（docx 的 `font.eastAsia`、PPT 的 `fontFace`）。不写的话，WPS 和 Word 会各用各的默认字体，排版会变。
 
@@ -48,6 +51,10 @@ Word / WPS 打开文件时自己会去找字体。**不要让模型找字体文�
 | 对齐 | 中文正文两端对齐（`JUSTIFIED`）；标题不缩进；表格里的数字右对齐 |
 | 段前段后 | 用 `spacing.before/after`，**不要**打空段落来撑版面 |
 | 标题层级 | 一级、二级、三级依次用 `HeadingLevel.HEADING_1/2/3`，不要用「加粗放大」冒充标题（目录会认不出来） |
+
+行距只写 `line`、不写 `lineRule` 时，Word 按「倍数」算（`line: 312` = 1.3 倍，`line: 360` = 1.5 倍），这是对的。
+`docx_lint` 会对每个没写 `lineRule` 的 `w:line` 提一条「建议改」，对倍数行距是误报，忽略；只有固定磅值
+（公文 28pt：`line: 560, lineRule: "exact"`）才要写 `lineRule`。
 
 字号对照（docx 的 `size` 是半磅）：
 
@@ -132,7 +139,7 @@ function safeText(value, placeholder = "【请填写】") {
 - 中文日期：`2026年12月8日`；公文里的正式日期用汉字：`二〇二六年十二月八日`。
 - 公文文号用六角括号：`×政发〔2026〕1号`，不要用方括号。
 - 金额同时写大写和小写：`人民币壹佰贰拾叁万肆仟伍佰陆拾柒元整（¥1,234,567.00）`。
-- 数字和单位之间不加空格：`200 ms`、`12%`、`3.5 亿元`。
+- 数字和英文单位之间留一个半角空格：`200 ms`；百分号、中文单位不留：`12%`、`3.5亿元`。
 - 同一份文件里术语、简称、单位要统一。
 
 ## 十、Word / WPS 兼容（docx 专属，但每条都踩过坑）
@@ -149,7 +156,7 @@ function safeText(value, placeholder = "【请填写】") {
 
 ## 十一、图表：这台手机上的现实做法
 
-没有专门往文档里画图表的库，但可以先用 matplotlib（项目级包 `py-data`，`zc_dep_ensure py-data`）生成 PNG，再插进文档；要看文档渲染出来的样子用 `document_screenshot`，所以：
+Word 没有原生图表（`docx` 库没有这个能力），可以先用 matplotlib（项目级包 `py-data`，`zc_dep_ensure py-data`）生成 PNG / SVG，再插进 Word；Excel / PPT 用各自的原生图表（见下）。要看文档渲染出来的样子用 `document_screenshot`：
 
 - **Word**：docx 库没有原生图表。数据用**表格**表达（必要时加一列「占比」或「同比」），或者在正文里留一行占位说明：
   `【图表占位：柱状图；主题：2025 年四个季度营收对比；横轴季度；纵轴营收（万元）】`
@@ -159,11 +166,15 @@ function safeText(value, placeholder = "【请填写】") {
 
 ## 十二、这份技能做不到的事（如实告诉用户，不要绕）
 
-- **转 PDF 只能出「图片型」**：用 `document_pdf`（Word / Excel / PPT / PDF / 图片都能转，纸型、横竖、缩放、页码范围、清晰度可指定），每页一张图，文字不能选中。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Office 文档转。
-- **`document_screenshot` 是看版面用的，不是导出工具**：`page` 可以看任意一页（PDF 页码、PPT 幻灯片号、Excel 工作表序号、Word 第几屏），一次一页，图随结果给模型；产物在 `<工作区>/.zcode/artifacts/<会话ID>/`。页数多的挑关键的看，别一页页全看。
+- **转 PDF 只能出「图片型」**：用 `document_pdf`（Word / Excel / PPT / PDF / 图片都能转，纸型 A4 / Letter、横竖、缩放 0.5–2、页码、清晰度 1–3 可指定；**一次最多 200 页、单次最多 150 秒**，超了用 `pages` 分段），每页一张图，文字不能选中、不能搜索。Excel 按纸张窗口切块（`scale` 调小一页装更多列），渲染最多 2000 行 × 64 列；Word 的页按分页标记切，没有分页标记的长文可能整篇算一页。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Office 文档转。
+- **`document_screenshot` 是看版面用的，不是导出工具**：`page` 可以看任意一页（PDF 页码、PPT 幻灯片号、Excel 工作表序号、Word 第几页——按分页标记切，可能和 Word 里显示的页码不同），一次一页，一页最多等 30 秒，图随结果给模型；产物在 `<工作区>/.zcode/artifacts/<会话ID>/`。Excel 只截当前工作表的第一屏。页数多的挑关键的看，别一页页全看。
 - **Excel 公式不会有人重算**：openpyxl 只写公式文本，不算结果。所以能写值就写值；确实要公式的，交付时说明「打开后由 Excel/WPS 计算」。
-- **没有修订痕迹和批注**：做不了 Word 的「审阅」；需要的话用一张「修改对照表」（原文 / 改后 / 原因）代替。
-- **不能装包、不能联网下字体**：库都是随 App 带的，也没有 `bun`。
+- **修订和批注**：新建时 `docx` 库能写**批注**（`CommentRangeStart` / `CommentReference`）和**修订**（`InsertedTextRun` /
+  `DeletedTextRun`，文件里是 `w:ins` / `w:del`，`id` / `author` / `date` 都要给）；改已有的 `.docx` 时 python-docx 1.2
+  也能加批注（`Document.add_comment(run, text=..., author=...)`），但没有改修订的接口。写完要在 Word / WPS 里打开确认显示效果；
+  PPT 的批注做不到，需要的话用一张「修改对照表」（原文 / 改后 / 原因）代替。
+- **不能 npm / pip 装任意包、不能联网下字体**：写文档的库随 App 带；画图、PDF、改已有 Office 文件那几组用 `zc_dep_ensure`
+  （`py-data` / `py-pdf` / `py-office`），也没有 `bun`。
 - **不要派子智能体做文档质检**：这条链路上的检查就是 lint + 截图 + 回读，自己做完。
 
 ## 十三、交付时说什么

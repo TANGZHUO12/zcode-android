@@ -10,13 +10,14 @@
 //   2. 环境变量：商店、缓存、配置都在 ~/.zcode/pnpm 下（文件护栏允许的范围）；没配下载源时默认用国内镜像。
 //   3. 出错时在 pnpm 自己的报错后面补一句人话：原生包被闸门拒掉、下载源连不上、这个目录还没有 package.json。
 //   4. 装完扫一遍新装上的包：清单里没写、却带了原生二进制的（闸门漏网的），提示手机上加载不了。
+//      白名单里的包另核一遍摘要（scan.mjs 的 verifyAllowedNative）：对不上就删掉那个包，这次安装算失败。
 //
 // 这个进程和它起的 pnpm 都跑在智能体的进程树里，带着文件护栏（engine/file-guard.cjs）：只能读写工作区和 Download。
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import gate from "./pnpmfile.cjs";
-import { changedPackages, installedPackages, scanInstall } from "./scan.mjs";
+import { allowedNativeRule, changedPackages, installedPackages, scanInstall, verifyAllowedNative } from "./scan.mjs";
 
 // 原生包闸门在拒绝时用的两句原因，补说明时要用同一份文字。
 const { CODE_TEXT } = gate;
@@ -188,10 +189,16 @@ const nativeAlternatives = [
 export function explain({ code, tail }, command) {
   const lines = [];
   const note = (text) => lines.push(`涂鸦zcode 说明：${text}`);
-  const gate = /ZCODE_NATIVE (\S+?)@(\S+) (native-addon|needs-desktop-browser) ?([^\n]*)/.exec(tail);
+  const gate = /ZCODE_NATIVE (\S+?)@(\S+) (native-addon|needs-desktop-browser|native-version) ?([^\n]*)/.exec(tail);
   if (gate) {
-    note(`「${gate[1]}@${gate[2]}」装不了：${CODE_TEXT[gate[3]]}。没有下载任何文件，别换版本重试。`);
-    note(`可以换成纯 JS 的实现——${nativeAlternatives.join("；")}。`);
+    if (gate[3] === "native-version") {
+      // 版本不在名单里：把名单里的那一版说出来。这是「宁可拒绝」：没核对过的版本不默认信任。
+      const allowed = /\(([^)]+)\)/.exec(gate[4])?.[1];
+      note(`「${gate[1]}@${gate[2]}」装不了：${CODE_TEXT[gate[3]]}。${allowed ? `名单里是 ${allowed}。` : ""}没有下载任何文件，别换版本重试，要装就装名单里的那一版。`);
+    } else {
+      note(`「${gate[1]}@${gate[2]}」装不了：${CODE_TEXT[gate[3]]}。没有下载任何文件，别换版本重试。`);
+      note(`可以换成纯 JS 的实现——${nativeAlternatives.join("；")}。`);
+    }
   }
   if (code !== 0 && !gate) {
     if (/pnpm 没能启动/.test(tail)) {
@@ -214,10 +221,15 @@ export function explain({ code, tail }, command) {
 /** 装完之后：这次新带进来的包里有没有带二进制的。返回提示行。 */
 export function reportBinaries(root, before) {
   const nodeModules = join(root, "node_modules");
-  const found = scanInstall(nodeModules, changedPackages(before, installedPackages(nodeModules)));
-  return found.map(({ pkg, file, kind }) =>
-    `涂鸦zcode 提示：「${pkg}」里带有${kind === "native-addon" ? "要编译的源码" : "预编译的二进制"}（${file}），这是电脑上用的，在手机上加载不了；脚本里 require 它会失败。可以找纯 JS 的替代包。`,
-  );
+  const after = installedPackages(nodeModules);
+  const found = scanInstall(nodeModules, changedPackages(before, after));
+  // 白名单里的包（native-rules.json 的 allowedNative）里那个安卓 arm64 的原生文件是核对过、特意留下的，
+  // 不能再说「在手机上加载不了」；别的包照旧提示。
+  return found
+    .filter(({ pkg }) => allowedNativeRule(pkg, after.get(pkg) ?? "") === undefined)
+    .map(({ pkg, file, kind }) =>
+      `涂鸦zcode 提示：「${pkg}」里带有${kind === "native-addon" ? "要编译的源码" : "预编译的二进制"}（${file}），这是电脑上用的，在手机上加载不了；脚本里 require 它会失败。可以找纯 JS 的替代包。`,
+    );
 }
 
 export async function main(argv, { cwd = process.cwd() } = {}) {
@@ -243,8 +255,18 @@ export async function main(argv, { cwd = process.cwd() } = {}) {
   const before = installing ? installedPackages(join(root, "node_modules")) : null;
   const result = await run(argv, cwd, env);
   for (const line of explain(result, command)) await say(line);
-  if (installing && result.code === 0) for (const line of reportBinaries(root, before)) await say(line);
-  return result.code;
+  let code = result.code;
+  if (installing && code === 0) {
+    // 白名单里的原生包装完了要再核一遍（字节数 / sha256 / ELF）。对不上的包已经删掉了，这次安装算失败：
+    // 让模型知道「装上了但不能用」，而不是留下一个加载时才出错的空壳。
+    const problems = verifyAllowedNative(join(root, "node_modules"));
+    for (const { reason, removed } of problems) {
+      await say(`涂鸦zcode 说明：${reason}。${removed ? "已经把那个包删掉；" : ""}这次安装算失败，别直接用它。修法：删掉 node_modules 再 pnpm install。`);
+    }
+    if (problems.length > 0) code = 1;
+    else for (const line of reportBinaries(root, before)) await say(line);
+  }
+  return code;
 }
 
 // import.meta.main：这个文件是不是被直接当入口运行的。不能用路径字符串比——安卓上 App 的目录有

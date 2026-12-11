@@ -213,22 +213,28 @@ s.addNotes("开场先讲结论：Q4 营收 1600 万，全年目标完成 108%。
 
 ## 十一、改一份已有的 pptx
 
-pptxgenjs **只能新建，不能打开旧文件**。也没有能按占位符批量替换的库。能做的只有：
+pptxgenjs **只能新建，不能打开旧文件**。要改用户给的 `.pptx`（换文字、换图、调页序、按 layout 增页、拿一页当模板），
+用 `python_run` 里的 python-pptx（先 `zc_dep_ensure py-office`，版式保留）：
 
-1. **重做**（推荐）：用 `read_document` 把旧 deck 的每页标题和要点读出来，按新要求重新生成一份 `原名_updated.pptx`。版式重新设计，但内容不丢。
-2. **只换几个词**：解开 zip，改 `ppt/slides/slideN.xml` 里的 `<a:t>` 文本，再打包。
-
-```bash
-mkdir -p 拆开的 && cd 拆开的 && unzip ../旧演示.pptx
-# 用 node 读 ppt/slides/slide1.xml，替换 <a:t>旧文字</a:t> 里的内容，写回
-cd 拆开的 && zip -r ../旧演示_updated.pptx . -x ".*"
+```python
+from pptx import Presentation
+prs = Presentation("原演示.pptx")
+for slide in prs.slides:
+    for shape in slide.shapes:
+        if shape.has_text_frame and "旧文字" in shape.text_frame.text:
+            shape.text_frame.text = shape.text_frame.text.replace("旧文字", "新文字")
+prs.save("原演示_updated.pptx")
 ```
 
-注意：文字可能被拆成多个 `<a:t>`；不要动 `[Content_Types].xml` 和 `_rels`；打完包跑 `pptx_lint`。动画、切换、备注的 XML 不要碰。
+- 增页：`prs.slides.add_slide(prs.slide_layouts[N])`，再往占位符里写文字。
+- 整段替换 `shape.text_frame.text` 会丢掉段内的逐 run 格式；要保留格式就遍历 `paragraph.runs` / `run.text` 改。
+- 整页克隆（把已有的一页原样复制一份）没有现成接口：要复制那一页的 XML（`copy.deepcopy(slide.element)` 连同它引用的关系），
+  嫌麻烦就用 layout 重做一页。
+- 只换几个词也走这条路，**不要解压改 XML**：文字会被拆在好几个 `<a:t>` 里，`[Content_Types].xml` 和 `_rels` 很容易被弄坏。
+- 动画、切换、SmartArt、批注照旧做不到（python-pptx 没有这些接口）。
 
 ## 十二、做不到的
 
-- 转 PDF / 图片：用 `document_pdf`（图片型 PDF，每页一张图、文字不能选中）；看版面用 `document_screenshot`，`page` 填幻灯片号，任意一页都能看。要文字能选中的 PDF，只能由库直接生成，不能从 PPT 转。
-- 套用用户给的模板（克隆母版、复制页面）：没有能克隆页面的库，做不到。只能读结构后重做。
-- 动画、切换效果、SmartArt：pptxgenjs 不支持，别答应。
+- 转 PDF：用 `document_pdf`（图片型 PDF，每页一张图、文字不能选中；一次最多 200 页、单次 150 秒，超了用 `pages` 分段）。要「转成图片」看版面用 `document_screenshot`，`page` 填幻灯片号，任意一页都能看；`document_pdf` 只出 PDF，不出图片。要文字能选中的 PDF，只能由库直接生成，不能从 PPT 转。
+- 动画、切换效果、SmartArt、批注：pptxgenjs 和 python-pptx 都不支持，别答应。
 - 用代码生成插画：可以用 matplotlib（`py-data`）出 PNG 再插入；简单的装饰用形状、图标字符、用户给的图片。

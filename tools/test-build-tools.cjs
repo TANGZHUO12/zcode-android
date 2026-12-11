@@ -60,11 +60,19 @@ function fakeRunners(hooks = {}) {
       if (args[0] === 'compile') write(args[2], 'zip')
       return hooks.aapt2 ? (hooks.aapt2(args) ?? 0) : 0
     },
+    aapt2Link(t, link, args) {
+      calls.push(['aapt2Link', link, ...args])
+      return hooks.aapt2Link ? (hooks.aapt2Link(link, args) ?? 0) : 0
+    },
+    budget(t) {
+      calls.push(['budget'])
+      return hooks.budget ? hooks.budget() : { heap: 1536, budget: 3450, used: 600 }
+    },
     art(t, jar, mainClass, args) {
       calls.push(['art', jar, mainClass, ...args])
       if (hooks.art) return hooks.art(jar, args) ?? 0
-      if (jar === 'd8.jar') write(path.join(args[args.indexOf('--output') + 1], 'classes.dex'), 'dex')
-      if (jar === 'apksigner.jar') fs.copyFileSync(args[args.indexOf('--out') + 2], args[args.indexOf('--out') + 1]) // sign --out <产物> <输入>
+      if (jar === 'd8.jar' && args.includes('--output')) write(path.join(args[args.indexOf('--output') + 1], 'classes.dex'), 'dex')
+      if (jar === 'apksigner.jar' && args.includes('--out')) fs.copyFileSync(args[args.indexOf('--out') + 2], args[args.indexOf('--out') + 1]) // sign --out <产物> <输入>
       return 0
     },
     jdk(t, tool, args) {
@@ -88,6 +96,7 @@ async function main() {
   const { pack, readZip, crc32, walk } = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'apkzip.mjs')).href)
   const keys = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'signing-key.mjs')).href)
   const { scaffold, isValidPackageId } = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'scaffold.mjs')).href)
+  const { scaffoldGradle } = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'gradle-scaffold.mjs')).href)
   const cli = await import(pathToFileURL(path.join(engineDir, 'build-tools', 'cli.mjs')).href)
   const shell = await import(pathToFileURL(path.join(engineDir, 'build-tools.mjs')).href)
 
@@ -408,6 +417,119 @@ async function main() {
     const outsideErr = spawnSync('bash', ['--norc', '--noprofile', '-c', `source "${snapshot}"; zc --help`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
     assert.equal(outsideErr.status, 127)
     assert.match(outsideErr.stderr, /ZCODE_BUILD_TOOLS_CLI/)
+  })
+
+  await test('zc init --gradle：Kotlin + Compose 工程模板（版本钉死、compileSdk 35、不生成 wrapper）', () => {
+    const dir = path.join(root, 'proj', 'gradle-app')
+    const made = scaffoldGradle(dir, { name: '演示', id: 'com.example.demo' })
+    assert.equal(made.config.build, 'gradle')
+    assert.equal(made.config.targetSdk, 35)
+    for (const file of made.files) assert.ok(exists(path.join(dir, file)), file)
+    // 模板里不生成 Gradle wrapper（手机上用 gradle 命令，gradlew 的脚本执行不了）。
+    assert.ok(!exists(path.join(dir, 'gradlew')) && !exists(path.join(dir, 'gradle', 'wrapper')))
+    const rootBuild = read(path.join(dir, 'build.gradle.kts'))
+    for (const pinned of ['com.android.application") version "8.7.3"', 'org.jetbrains.kotlin.android") version "2.0.21"', 'org.jetbrains.kotlin.plugin.compose") version "2.0.21"']) {
+      assert.ok(rootBuild.includes(pinned), `根 build.gradle.kts 里缺 ${pinned}`)
+    }
+    const appBuild = read(path.join(dir, 'app', 'build.gradle.kts'))
+    for (const pinned of ['namespace = "com.example.demo"', 'compileSdk = 35', 'targetSdk = 35', 'minSdk = 24', 'compose = true', 'compose-bom:2024.12.01', 'activity-compose:1.9.3', 'jvmTarget = "11"']) {
+      assert.ok(appBuild.includes(pinned), `app/build.gradle.kts 里缺 ${pinned}`)
+    }
+    // gradle.properties 里不能写 org.gradle.jvmargs：堆多大要看设备，由 gradle 命令按内存预算在命令行上给
+    // （engine/java-tools.mjs）；写在模板里不生效，只会误导人。
+    assert.ok(!read(path.join(dir, 'gradle.properties')).includes('org.gradle.jvmargs'))
+    assert.match(read(path.join(dir, 'settings.gradle.kts')), /include\(":app"\)/)
+    assert.match(read(path.join(dir, 'app', 'src', 'main', 'AndroidManifest.xml')), /android:name="\.MainActivity"/)
+    const activity = read(path.join(dir, 'app', 'src', 'main', 'java', 'com', 'example', 'demo', 'MainActivity.kt'))
+    assert.match(activity, /^package com\.example\.demo/)
+    assert.match(activity, /setContent \{/)
+    assert.match(read(path.join(dir, 'zc.json')), /"build": "gradle"/)
+    // 已经有工程时不覆盖。
+    assert.throws(() => scaffoldGradle(dir, {}), /里已经有工程了/)
+    assert.equal(scaffoldGradle(dir, { force: true }).config.id, 'com.example.gradleapp', 'force 时按目录名算包名')
+  })
+
+  await test('zc init --gradle / zc build：Gradle 工程不能用 zc build，消息里告诉用 gradle', async () => {
+    const dir = path.join(root, 'proj', 'gradle-cli')
+    const env = fakeEnv(path.join(root, 'env-gradle-cli'))
+    const stderr = process.stderr.write
+    process.stderr.write = () => true
+    try {
+      assert.equal(await cli.run(['zc', 'init', dir, '--gradle', '--id', 'com.example.cli'], { env, runners: fakeRunners().runners }), 0)
+      assert.ok(exists(path.join(dir, 'app', 'build.gradle.kts')))
+      await assert.rejects(cli.run(['zc', 'build', dir], { env, runners: fakeRunners().runners }), (error) => {
+        assert.match(error.message, /Gradle 工程/)
+        assert.match(error.message, /gradle assembleDebug/)
+        return true
+      })
+    } finally {
+      process.stderr.write = stderr
+    }
+  })
+
+  await test('zc doctor：JDK 里的三个链接、SDK 骨架、骨架里的 aapt2、改道镜像、内存预算都查到了', async () => {
+    const projectDir = path.join(root, 'proj', 'doctor')
+    scaffold(projectDir, { name: 'Doctor' })
+    const env = fakeEnv(path.join(root, 'env-doctor'))
+    // 假的 JDK：release + bin/ 里三个指向安装库目录启动器的链接（和真机上 java-tools.sh 刷出来的形状一样）。
+    const jdk = path.join(root, 'doctor-jdk')
+    mkdir(jdk, 'bin')
+    write(path.join(jdk, 'release'), 'JAVA_VERSION="17.0.21.1"\n')
+    mkdir(path.join(env.ZCODE_NATIVE_DIR))
+    write(path.join(env.ZCODE_NATIVE_DIR, 'libzcjava.so'), 'launcher')
+    write(path.join(env.ZCODE_NATIVE_DIR, 'libaapt2.so'), 'aapt2')
+    for (const tool of ['javac', 'jmod', 'jlink']) fs.symlinkSync(path.join(env.ZCODE_NATIVE_DIR, 'libzcjava.so'), path.join(jdk, 'bin', tool))
+    // 真的按模板拼一份 SDK 骨架（开发机上有 android/prebuilts，和 App 里同一个函数）。
+    const sdk = path.join(root, 'doctor-sdk')
+    // 骨架要的两个真文件也在安装包的构建工具目录里（App 里就是 files/build-tools/<版本>/ 下这两个）。
+    for (const name of ['core-lambda-stubs.jar', 'core-for-system-modules.jar']) {
+      fs.copyFileSync(path.join(engineDir, '..', 'android', 'prebuilts', 'build-tools', name), path.join(env.ZCODE_BUILD_TOOLS_DIR, name))
+    }
+    const projectDeps = await import(pathToFileURL(path.join(engineDir, 'project-deps.mjs')).href)
+    projectDeps.buildSdkSkeleton({ dep: projectDeps.depById('android-sdk'), stageDir: sdk, env, log: () => {} })
+    const home = path.join(root, 'doctor-home')
+    const env2 = { ...env, ZCODE_JDK_HOME: jdk, ZCODE_ANDROID_SDK_HOME: sdk, ZCODE_ENGINE_DIR: engineDir, ZCODE_PROJECT_DIR: projectDir, HOME: home }
+    const { calls, runners } = fakeRunners()
+    const out = []
+    const stderr = process.stderr.write
+    process.stderr.write = (chunk) => { out.push(String(chunk)); return true }
+    let status
+    try {
+      status = await cli.run(['zc', 'doctor'], { env: env2, runners })
+    } finally {
+      process.stderr.write = stderr
+    }
+    const text = out.join('')
+    assert.equal(status, 0, text)
+    for (const name of ['aapt2', 'javac（JDK）', 'd8', 'apksigner', 'JDK 里的 javac / jmod / jlink', '安卓 SDK 骨架', 'aapt2（骨架里的链接）', 'Gradle 改道镜像', '内存预算']) {
+      assert.ok(text.includes(`✓ ${name}`), `doctor 里少了「${name}」这一项：\n${text}`)
+    }
+    // 骨架里的 aapt2 是用那个链接跑的（不是安装库里的 libaapt2.so），内存预算问的是启动器。
+    assert.ok(calls.some((c) => c[0] === 'aapt2Link' && c[1] === path.join(sdk, 'aapt2')), '要跑骨架里那个叫 aapt2 的链接')
+    assert.ok(calls.some((c) => c[0] === 'budget'), '内存预算要让启动器算')
+    assert.match(text, /给 Gradle 的堆会定成 1536 MB/, text)
+    // 骨架里的东西缺了：doctor 报出来（链接断了会由 ensureSdk 重指，文件缺了要重拼）。
+    fs.rmSync(path.join(sdk, 'platforms', 'android-35', 'build.prop'))
+    const broken = []
+    process.stderr.write = (chunk) => { broken.push(String(chunk)); return true }
+    try {
+      status = await cli.run(['zc', 'doctor'], { env: env2, runners: fakeRunners().runners })
+    } finally {
+      process.stderr.write = stderr
+    }
+    assert.equal(status, 1)
+    assert.match(broken.join(''), /✗ 安卓 SDK 骨架/)
+    // 链接断着的时候 ensureSdk 也会重拼（ZCODE_ANDROID_SDK_HOME 只是给测试用的近路，这里换个空的看看会去问安装器）。
+    const noSdk = { ...env2, ZCODE_ANDROID_SDK_HOME: '', ZCODE_ENGINE_DIR: path.join(root, 'no-engine') }
+    const failed = []
+    process.stderr.write = (chunk) => { failed.push(String(chunk)); return true }
+    try {
+      status = await cli.run(['zc', 'doctor'], { env: noSdk, runners: fakeRunners().runners })
+    } finally {
+      process.stderr.write = stderr
+    }
+    assert.equal(status, 1)
+    assert.match(failed.join(''), /引擎没有装好|找不到/, '没有引擎目录时要说明装不了')
   })
 
   console.log(`ok：${passed} 组检查全部通过`)

@@ -81,6 +81,11 @@ static char **g_ro;
 static int g_nro;
 static char **g_protected;
 static int g_nprotected;
+/** 受保护目录里「连读都不许」的那几个（偏好、数据库、无线调试私钥、签名密钥、证书）：
+ *  别的进程读一下就少一层风险；查到一个真事：用变量拼路径的 cat 能读到 shared_prefs 里的令牌，
+ *  因为「受保护」原来只拦写（2026-12-12 在 16KB 模拟器上实测）。 */
+static char **g_secret;
+static int g_nsecret;
 
 /** 正在自己内部用 libc（解析真实路径、写记录）：这时候门口的包装一律放行，不然会自己套自己。 */
 static __thread int t_inside;
@@ -283,6 +288,12 @@ static int is_protected(const char *real) {
     return 0;
 }
 
+/** 是不是「连读都不许」的那几处。 */
+static int is_secret(const char *real) {
+    for (int i = 0; i < g_nsecret; i++) if (under(real, g_secret[i])) return 1;
+    return 0;
+}
+
 /** 这个路径（或者相对 dirfd 的那个）是不是一个已经存在的目录。只用系统调用，不经过门口的包装。 */
 static int existing_directory(int dirfd, const char *path) {
     struct stat info;
@@ -316,7 +327,7 @@ static int judge(int dirfd, const char *path, int need, int flags) {
     int grade = grade_of(real);
     int denied = 0;
     if (need == WRITE) denied = grade != GRADE_RW || is_protected(real);
-    else denied = grade == GRADE_NONE;
+    else denied = grade == GRADE_NONE || is_secret(real);
     // 目标本来就是个目录：放行。不然会误伤——工具逐级往上找配置、解析路径里的链接、逐级建目录，都要碰范围外的目录
     // （比如 /data/user 那个指向 /data/data 的链接，还有「建目录」时从根往下一层层试）。只读的探测放行不泄露任何东西。
     if (!denied) return 0;
@@ -1265,6 +1276,7 @@ static void load_rules(void) {
     g_rw = read_array(text, "rw", &g_nrw);
     g_ro = read_array(text, "ro", &g_nro);
     g_protected = read_array(text, "protected", &g_nprotected);
+    g_secret = read_array(text, "secret", &g_nsecret);
     const char *log = strstr(text, "\"log\"");
     if (log) {
         const char *start = strchr(log + 5, '"');
@@ -1276,8 +1288,8 @@ static void load_rules(void) {
     }
     free(text);
     if (!g_nrw) {
-        g_rw = g_ro = g_protected = NULL;
-        g_nrw = g_nro = g_nprotected = 0;
+        g_rw = g_ro = g_protected = g_secret = NULL;
+        g_nrw = g_nro = g_nprotected = g_nsecret = 0;
         logf("规则文件里没有可写的范围：这一层不判文件访问");
         return;
     }

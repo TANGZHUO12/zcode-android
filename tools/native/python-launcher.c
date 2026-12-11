@@ -33,7 +33,9 @@ int main(int argc, char **argv) {
     char *slash = strrchr(exe, '/');
     if (slash) *slash = '\0';
     char library[PATH_MAX];
-    if (snprintf(library, sizeof library, "%s/libpython3.12.so", exe) >= (int)sizeof library) {
+    // 库名跟着 App 里的 Python 版本走（app/build.gradle.kts 的 chaquopy version = "3.13"）：
+    // Chaquopy 把运行时放在安装库目录里，3.13 的名字是 libpython3.13.so（3.12 时是 libpython3.12.so）。
+    if (snprintf(library, sizeof library, "%s/libpython3.13.so", exe) >= (int)sizeof library) {
         fprintf(stderr, "libzcpython：安装库目录太长\n");
         return 127;
     }

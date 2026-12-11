@@ -108,21 +108,21 @@ page: { size: { width: 11906, height: 16838 },
 
 | 元素 | 字体 | 字号 |
 |---|---|---|
-| 红头机关名 | `STXiaoBiaoSong`（没有就 `SimSun` 加粗） | 26pt（size 52），红色 `FF0000`，居中 |
-| 标题 | `STXiaoBiaoSong` / `SimHei` | 二号 22pt（size 44），居中 |
-| 主送机关 | `FangSong` | 三号 16pt（size 32），左对齐 |
-| 正文 | `FangSong` | 三号 16pt（size 32），两端对齐，首行缩进 640 |
-| 一级标题 | `SimHei` | 三号 16pt，加粗 |
-| 二级标题 | `KaiTi` | 三号 16pt |
-| 三级标题 | `FangSong` 加粗 | 三号 16pt |
-| 附件说明、署名、日期 | `FangSong` | 三号 16pt |
-| 页码 | `SimSun` | 四号 14pt，居中，`— 1 —` |
+| 红头机关名 | `华文小标宋`（没有就 `宋体` 加粗） | 26pt（size 52），红色 `FF0000`，居中 |
+| 标题 | `华文小标宋` / `黑体` | 二号 22pt（size 44），居中 |
+| 主送机关 | `仿宋` | 三号 16pt（size 32），左对齐 |
+| 正文 | `仿宋` | 三号 16pt（size 32），两端对齐，首行缩进 640 |
+| 一级标题 | `黑体` | 三号 16pt，加粗 |
+| 二级标题 | `楷体` | 三号 16pt |
+| 三级标题 | `仿宋` 加粗 | 三号 16pt |
+| 附件说明、署名、日期 | `仿宋` | 三号 16pt |
+| 页码 | `宋体` | 四号 14pt，居中，`— 1 —` |
 
 行距固定 28pt：`spacing: { line: 560, lineRule: "exact" }`（560 是 twips，28pt × 20；不写 `lineRule` 会被当成 2.33 倍行距）。
 
 ```js
 styles: { default: { document: {
-  run: { font: { ascii: "Times New Roman", eastAsia: "FangSong" }, size: 32, color: "000000" },
+  run: { font: { ascii: "Times New Roman", eastAsia: "仿宋" }, size: 32, color: "000000" },
   paragraph: { spacing: { line: 560, lineRule: "exact" } },
 } } }
 ```
@@ -132,7 +132,7 @@ styles: { default: { document: {
 ```js
 new Paragraph({ alignment: AlignmentType.CENTER,
   spacing: { before: 0, after: 200, line: Math.ceil(26 * 23), lineRule: "atLeast" },
-  children: [new TextRun({ text: "××市人民政府", font: { eastAsia: "SimSun" },
+  children: [new TextRun({ text: "××市人民政府", font: { eastAsia: "宋体" },
     size: 52, bold: true, color: "FF0000" })] }),
 new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: "FF0000" } },
   spacing: { after: 40 }, children: [] }),

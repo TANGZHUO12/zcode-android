@@ -1,0 +1,153 @@
+{
+  "note": "由 tools/build-python-libs.py 生成，不要手改。这四个原生库是给 16KB 内存页的手机重编的：版本和 Chaquopy 官方的包相同（消费者是按这些头文件编的），构建号 3 比官方的大，pip 会选这一份。",
+  "built_by": "tools/build-python-libs.py",
+  "toolchain": {
+    "ndk": "27.2.12479018",
+    "api": 24,
+    "abi": "arm64-v8a",
+    "cc": "aarch64-linux-android24-clang",
+    "cflags": "-O2 -fPIC -fstack-protector-strong -ffile-prefix-map=<源码>=/build",
+    "ldflags": "-Wl,-z,max-page-size=16384 -Wl,--build-id=none（libxml2 / libxslt 另加 --version-script 和 --undefined-version）",
+    "strip": "llvm-strip --strip-all"
+  },
+  "sources": [
+    {
+      "name": "freetype",
+      "version": "2.9.1",
+      "file": "freetype-2.9.1.tar.gz",
+      "sha256": "ec391504e55498adceb30baceebd147a6e963f636eb617424bcfc47a169898ce",
+      "urls": [
+        "https://download.savannah.gnu.org/releases/freetype/freetype-2.9.1.tar.gz",
+        "https://mirror.accum.se/mirror/gnu.org/savannah/freetype/freetype-2.9.1.tar.gz"
+      ]
+    },
+    {
+      "name": "libxml2",
+      "version": "2.9.8",
+      "file": "libxml2-2.9.8.tar.xz",
+      "sha256": "dcca21d624bbbe094fcc104e1f15f2eacfb65aecd0e38ed220aeca56b62c81e2",
+      "urls": [
+        "https://mirrors.dotsrc.org/gnome/sources/libxml2/2.9/libxml2-2.9.8.tar.xz",
+        "https://download.gnome.org/sources/libxml2/2.9/libxml2-2.9.8.tar.xz"
+      ]
+    },
+    {
+      "name": "libxslt",
+      "version": "1.1.32",
+      "file": "libxslt-1.1.32.tar.xz",
+      "sha256": "b7da90eaa6b0dae9e9a3769e29a757342eef0edb9a7b431424814375414422af",
+      "urls": [
+        "https://mirrors.dotsrc.org/gnome/sources/libxslt/1.1/libxslt-1.1.32.tar.xz",
+        "https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.32.tar.xz"
+      ]
+    }
+  ],
+  "consumers": [
+    {
+      "name": "pillow 11.0.0",
+      "file": "pillow-11.0.0-0-cp313-cp313-android_24_arm64_v8a.whl",
+      "sha256": "0d380685ae11d55ab6ac8152b1eb79999913c458f412fa50d7cc9157558bd174"
+    },
+    {
+      "name": "matplotlib 3.8.4",
+      "file": "matplotlib-3.8.4-0-cp313-cp313-android_24_arm64_v8a.whl",
+      "sha256": "fd5818625e4bb374d06dc46c74f4a51f00fa137f657fb3e9c39ad3776787bcb4"
+    },
+    {
+      "name": "lxml 5.3.0",
+      "file": "lxml-5.3.0-0-cp313-cp313-android_24_arm64_v8a.whl",
+      "sha256": "d509c438f9907e40afdf7a634abacd3b1750f58683b32dac2217ff9b48578e48"
+    }
+  ],
+  "wheels": [
+    {
+      "name": "chaquopy-freetype",
+      "version": "2.9.1",
+      "build": 3,
+      "file": "chaquopy_freetype-2.9.1-3-py3-none-android_24_arm64_v8a.whl",
+      "path": "android/app/wheels/chaquopy_freetype-2.9.1-3-py3-none-android_24_arm64_v8a.whl",
+      "bytes": 567259,
+      "sha256": "f9ec9058f998edeb2c4fc5d595c090a1a25662b4ca08e303789f268ed4bb18b3",
+      "libs": [
+        {
+          "file": "chaquopy/lib/libfreetype.so",
+          "soname": "libfreetype.so",
+          "needed": [
+            "libc.so",
+            "libdl.so",
+            "libz.so"
+          ],
+          "load_align": [
+            "0x4000"
+          ],
+          "exported_symbols": 199
+        }
+      ]
+    },
+    {
+      "name": "chaquopy-libxml2",
+      "version": "2.9.8",
+      "build": 3,
+      "file": "chaquopy_libxml2-2.9.8-3-py3-none-android_24_arm64_v8a.whl",
+      "path": "engine/python-libs/chaquopy_libxml2-2.9.8-3-py3-none-android_24_arm64_v8a.whl",
+      "bytes": 732803,
+      "sha256": "5dbce039087370e8db1ba4acbbeda2945018742173b673b3e86c4e5cc4fca9bc",
+      "libs": [
+        {
+          "file": "chaquopy/lib/libxml2.so",
+          "soname": "libxml2.so",
+          "needed": [
+            "libc.so",
+            "libdl.so",
+            "libm.so",
+            "libz.so"
+          ],
+          "load_align": [
+            "0x4000"
+          ],
+          "exported_symbols": 1756
+        }
+      ]
+    },
+    {
+      "name": "chaquopy-libxslt",
+      "version": "1.1.32",
+      "build": 3,
+      "file": "chaquopy_libxslt-1.1.32-3-py3-none-android_24_arm64_v8a.whl",
+      "path": "engine/python-libs/chaquopy_libxslt-1.1.32-3-py3-none-android_24_arm64_v8a.whl",
+      "bytes": 171038,
+      "sha256": "e1e8b7b9e71f3b61dd0cc348afd6a886ea6b96bdd44ec81da91591828df76a99",
+      "libs": [
+        {
+          "file": "chaquopy/lib/libxslt.so",
+          "soname": "libxslt.so",
+          "needed": [
+            "libc.so",
+            "libdl.so",
+            "libm.so",
+            "libxml2.so"
+          ],
+          "load_align": [
+            "0x4000"
+          ],
+          "exported_symbols": 247
+        },
+        {
+          "file": "chaquopy/lib/libexslt.so",
+          "soname": "libexslt.so",
+          "needed": [
+            "libc.so",
+            "libdl.so",
+            "libm.so",
+            "libxml2.so",
+            "libxslt.so"
+          ],
+          "load_align": [
+            "0x4000"
+          ],
+          "exported_symbols": 17
+        }
+      ]
+    }
+  ]
+}

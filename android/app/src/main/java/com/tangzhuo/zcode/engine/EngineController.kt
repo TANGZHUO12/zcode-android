@@ -41,6 +41,9 @@ sealed interface EngineState {
         /** 终端网关（engine/terminal-gateway.mjs）的端口和令牌；没有就是 0 和空串。 */
         val terminalPort: Int = 0,
         val terminalToken: String = "",
+        /** 无线调试在引擎里的接口（engine/adbwifi/http.mjs）：设置页拿它去配对、忘记、看状态；没起来就是 0 和空串。 */
+        val adbwPort: Int = 0,
+        val adbwToken: String = "",
     ) : EngineState {
         val httpUrl: String get() = "http://$host:$port"
     }
@@ -85,7 +88,7 @@ class EngineController(private val context: Context) {
             Log.i(TAG, "engine already running on port ${status.port}")
             // 现在这次运行的起点从现在算：之前留下的「用户停止」凭据都比它早，不会被当成这次是用户停的。
             startedAt = SystemClock.elapsedRealtime()
-            _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken, status.pythonPort, status.pythonToken, status.terminalPort, status.terminalToken)
+            _state.value = readyState(status)
             bind()
             return
         }
@@ -156,7 +159,7 @@ class EngineController(private val context: Context) {
             while (isActive) {
                 liveStatus()?.let { status ->
                     Log.i(TAG, "engine ready on port ${status.port} after ${SystemClock.elapsedRealtime() - startedAt} ms")
-                    _state.value = EngineState.Ready(status.host, status.port, status.token, status.version, status.browserPort, status.browserToken, status.pythonPort, status.pythonToken, status.terminalPort, status.terminalToken)
+                    _state.value = readyState(status)
                     bind()
                     return@launch
                 }
@@ -245,6 +248,14 @@ class EngineController(private val context: Context) {
         val pythonToken: String = "",
         val terminalPort: Int = 0,
         val terminalToken: String = "",
+        val adbwPort: Int = 0,
+        val adbwToken: String = "",
+    )
+
+    private fun readyState(status: Status): EngineState.Ready = EngineState.Ready(
+        status.host, status.port, status.token, status.version,
+        status.browserPort, status.browserToken, status.pythonPort, status.pythonToken,
+        status.terminalPort, status.terminalToken, status.adbwPort, status.adbwToken,
     )
 
     /** 读引擎写下的状态文件，并确认那个进程还活着（防止读到上一次运行的残留）。 */
@@ -260,11 +271,13 @@ class EngineController(private val context: Context) {
             val bridge = json.optJSONObject("browserBridge")
             val python = json.optJSONObject("pythonBridge")
             val terminal = json.optJSONObject("terminalGateway")
+            val adbw = json.optJSONObject("adbw")
             Status(
                 json.optString("host").ifBlank { "127.0.0.1" }, port, json.optString("token"), json.optString("version"),
                 bridge?.optInt("port", 0) ?: 0, bridge?.optString("token").orEmpty(),
                 python?.optInt("port", 0) ?: 0, python?.optString("token").orEmpty(),
                 terminal?.optInt("port", 0) ?: 0, terminal?.optString("token").orEmpty(),
+                adbw?.optInt("port", 0) ?: 0, adbw?.optString("token").orEmpty(),
             )
         }.getOrNull()
     }

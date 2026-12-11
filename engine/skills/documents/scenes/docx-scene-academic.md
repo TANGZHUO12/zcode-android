@@ -28,13 +28,13 @@
 
 | 元素 | 中文 | 英文 | 字号 |
 |---|---|---|---|
-| 论文标题 | `SimHei` | Times New Roman | 小二 18pt（36），加粗居中 |
-| 一级标题 | `SimHei` | Times New Roman | 三号 16pt（32），加粗居中 |
-| 二级标题 | `SimHei` | Times New Roman | 小三 15pt（30），加粗左对齐 |
-| 三级标题 | `SimHei` | Times New Roman | 四号 14pt（28），加粗左对齐 |
-| 正文 | `SimSun` | Times New Roman | 小四 12pt（24），两端对齐 |
-| 摘要标题 | `SimHei` | Times New Roman | 三号 16pt，加粗居中 |
-| 图表题注 | `SimSun` | Times New Roman | 五号 10.5pt（21），居中 |
+| 论文标题 | `黑体` | Times New Roman | 小二 18pt（36），加粗居中 |
+| 一级标题 | `黑体` | Times New Roman | 三号 16pt（32），加粗居中 |
+| 二级标题 | `黑体` | Times New Roman | 小三 15pt（30），加粗左对齐 |
+| 三级标题 | `黑体` | Times New Roman | 四号 14pt（28），加粗左对齐 |
+| 正文 | `宋体` | Times New Roman | 小四 12pt（24），两端对齐 |
+| 摘要标题 | `黑体` | Times New Roman | 三号 16pt，加粗居中 |
+| 图表题注 | `宋体` | Times New Roman | 五号 10.5pt（21），居中 |
 
 - 正文首行缩进 480，行距 1.5 倍（`line: 360`）。学校要求固定 22pt 的，用 `line: 440, lineRule: "exact"`。
 - 页边距：上/下 1440，左 1701，右 1417；装订线把左边加到 1985–2268。
@@ -92,7 +92,7 @@ const threeLine = new Table({
         margins: { top: 60, bottom: 60, left: 120, right: 120 },
         children: [new Paragraph({ alignment: AlignmentType.CENTER,
           children: [new TextRun({ text: h, bold: true, size: 21,
-            font: { ascii: "Times New Roman", eastAsia: "SimSun" } })] })],
+            font: { ascii: "Times New Roman", eastAsia: "宋体" } })] })],
       })) }),
     ...dataRows,   // 所有单元格 borders 全 NONE
   ],
@@ -120,7 +120,7 @@ const threeLine = new Table({
 ```js
 new Paragraph({ indent: { left: 420, hanging: 420 }, spacing: { line: 360 },
   children: [new TextRun({ text: "[1] 张三. 数据分析方法研究[J]. 科学通报, 2023, 68(12): 1234-1250.",
-    size: 21, font: { ascii: "Times New Roman", eastAsia: "SimSun" } })] })
+    size: 21, font: { ascii: "Times New Roman", eastAsia: "宋体" } })] })
 ```
 
 **不许编文献。** 没有真实文献时，写「【待补充文献】」或让用户提供，不要造作者、期刊、卷期、页码。用户给了文献列表就照抄，不要改。

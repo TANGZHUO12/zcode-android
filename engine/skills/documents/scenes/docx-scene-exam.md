@@ -48,7 +48,7 @@ page: { size: { width: 11906, height: 16838 },
 ```js
 new Paragraph({ spacing: { before: 120, after: 60, line: 360 }, keepNext: true,
   children: [new TextRun({ text: "1. 下列说法正确的是（　　）", size: 21,
-    font: { ascii: "Times New Roman", eastAsia: "SimSun" } })] })
+    font: { ascii: "Times New Roman", eastAsia: "宋体" } })] })
 ```
 
 分值写在题干后面：`（本题 8 分）`。
@@ -114,12 +114,12 @@ function answerLines(n) {
 
 | 元素 | 字体 | 字号 |
 |---|---|---|
-| 大题标题 | `SimHei` 加粗 | 11pt（22） |
-| 题干 | `SimSun` | 10.5pt（21） |
-| 阅读材料 | `KaiTi` 或 `SimSun` | 10.5pt（21） |
-| 分值 | `SimSun` | 10pt（20） |
-| 注释/出处 | `SimSun` 灰色 | 9pt（18） |
-| 页码 | `SimSun` | 9pt（18），居中 |
+| 大题标题 | `黑体` 加粗 | 11pt（22） |
+| 题干 | `宋体` | 10.5pt（21） |
+| 阅读材料 | `楷体` 或 `宋体` | 10.5pt（21） |
+| 分值 | `宋体` | 10pt（20） |
+| 注释/出处 | `宋体` 灰色 | 9pt（18） |
+| 页码 | `宋体` | 9pt（18），居中 |
 
 行距 1.5 倍（`line: 360`），答题线行距 500。不要用彩色。
 

@@ -22,13 +22,15 @@
 //   d8 / apksigner       <ZCODE_BUILD_TOOLS_DIR>/jars/*.jar，用 /system/bin/app_process 跑（jar 必须只读，
 //                        ANDROID_DATA 要指到 App 自己的可写目录，见 docs/04「不装 JDK 的轻量工具链」）
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pack, walk } from "./apkzip.mjs";
 import { scaffold } from "./scaffold.mjs";
+import { scaffoldGradle } from "./gradle-scaffold.mjs";
 import { certificateFingerprint, ensureSigningKey } from "./signing-key.mjs";
+import { depsRoot, depById, sdkLinkTargets } from "../project-deps.mjs";
 
 /** 带退出码的失败：[code] 原样成为这个命令的退出码。 */
 export class ToolFailure extends Error {
@@ -85,6 +87,14 @@ export const realRunners = {
     if (!existsSync(file)) die(`找不到 aapt2：${file}`, 127);
     return checked(spawnSync(file, args, inherit({ LD_LIBRARY_PATH: t.nativeDir })), "aapt2");
   },
+  /**
+   * 直接跑「安卓 SDK 骨架里那个叫 aapt2 的链接」（1.6.5），**不设** LD_LIBRARY_PATH：
+   * 这正是 Gradle 调它的方式，验证打包时把 RUNPATH 改成 $ORIGIN 有没有生效。
+   */
+  aapt2Link(t, path, args) {
+    if (!existsSync(path)) die(`找不到 ${path}`, 127);
+    return checked(spawnSync(path, args, inherit({})), "aapt2（骨架里的链接）");
+  },
   /** 借系统自带的 Java 运行时跑 jar 里的主类。 */
   art(t, jar, mainClass, args) {
     mkdirSync(t.artCache, { recursive: true });
@@ -106,26 +116,65 @@ export const realRunners = {
       tool === "javac" ? "javac（JDK）" : tool,
     );
   },
+  /**
+   * 内存预算的「预演」（zc doctor 用）：让启动器按 ZCODE_JAVA_XMX=auto 算一遍，不启动 JVM。
+   * 预算怎么算只在启动器里（tools/native/java.c），这里只读它的结论。
+   */
+  budget(t) {
+    if (!t.nativeDir) die("找不到 Java 的启动器（环境变量 ZCODE_NATIVE_DIR 没有设置）。", 127);
+    const launcher = join(t.nativeDir, "libzcjava.so");
+    if (!existsSync(launcher)) die(`找不到 Java 的启动器：${launcher}`, 127);
+    const home = ensureJdk();
+    const result = spawnSync(launcher, [], {
+      encoding: "utf8",
+      env: { ...process.env, ZCODE_JDK_HOME: home, ZCODE_JAVA_TOOL: "java", ZCODE_JAVA_XMX: "auto", ZCODE_JAVA_CHECK: "1" },
+    });
+    if (result.error) die(`启动器没能启动：${result.error.message}`);
+    if ((result.status ?? 1) !== 0) die(String(result.stderr || "").trim() || `启动器退出码 ${result.status}`);
+    const match = /heap=(-?\d+) budget=(-?\d+) used=(-?\d+)/.exec(result.stdout || "");
+    if (!match) die(`启动器的输出看不懂：${JSON.stringify(String(result.stdout || "").trim())}`);
+    return { heap: Number(match[1]), budget: Number(match[2]), used: Number(match[3]) };
+  },
 };
 
 /**
- * 这个项目的 JDK 目录；没装就下载安装（项目级依赖，第一次编译约 53 MB，之后直接用）。
+ * 这个项目的 JDK 目录；没装就下载安装（项目级依赖，第一次编译约 92 MB，之后直接用）。
  * 安装器就是引擎里的 project-deps.mjs：来源顺序、校验值都在它那里，进度写到标准错误，模型和用户都看得到。
  */
 export function ensureJdk(env = process.env) {
   if (env.ZCODE_JDK_HOME && existsSync(join(env.ZCODE_JDK_HOME, "release"))) return env.ZCODE_JDK_HOME;
+  const dir = ensureDep("jdk", "JDK", (dir) => existsSync(join(dir, "release")), "第一次编译约 92 MB", env);
+  if (!dir) die("JDK 安装器没有给出目录，或者装出来的不对。", 1);
+  return dir;
+}
+
+/**
+ * 这个项目的安卓 SDK 骨架（1.6.5）；没装就按模板拼出来（几秒钟，不下载）。
+ * 装的还是 project-deps.mjs（每次都会核对骨架里那两个指向安装库目录的链接）。
+ */
+export function ensureSdk(env = process.env) {
+  if (env.ZCODE_ANDROID_SDK_HOME && existsSync(join(env.ZCODE_ANDROID_SDK_HOME, "aapt2"))) return env.ZCODE_ANDROID_SDK_HOME;
+  const dir = ensureDep("android-sdk", "安卓 SDK 骨架", (candidate) => existsSync(join(candidate, "aapt2")), "几秒钟", env);
+  if (!dir) die("安卓 SDK 骨架的安装器没有给出目录，或者装出来的不对。", 1);
+  return dir;
+}
+
+/** 起 project-deps.mjs 装一个项目级依赖，返回它给的目录。失败时按安装器的退出码退出。 */
+function ensureDep(id, label, looksRight, hint, env) {
   const engineDir = env.ZCODE_ENGINE_DIR;
-  if (!engineDir) die("找不到 JDK 的安装器（环境变量 ZCODE_ENGINE_DIR 没有设置）：这里不是涂鸦zcode 里，或者引擎没有装好。", 127);
+  if (!engineDir || !existsSync(join(engineDir, "project-deps.mjs"))) {
+    die(`找不到 ${label} 的安装器（${join(String(engineDir || "?"), "project-deps.mjs")} 不在）：这里不是涂鸦zcode 里，或者引擎没有装好。`, 127);
+  }
   const node = env.ZCODE_NODE_BIN || process.execPath;
-  const result = spawnSync(node, [join(engineDir, "project-deps.mjs"), "ensure", "jdk"], {
+  const result = spawnSync(node, [join(engineDir, "project-deps.mjs"), "ensure", id], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
     env,
   });
-  if (result.error) die(`JDK 安装器没能启动：${result.error.message}`, 127);
-  if ((result.status ?? 1) !== 0) die("JDK 没装成，原因见上面的输出。", result.status ?? 1);
+  if (result.error) die(`${label} 安装器没能启动：${result.error.message}`, 127);
+  if ((result.status ?? 1) !== 0) die(`${label} 没装成，原因见上面的输出（${hint}）。`, result.status ?? 1);
   const dir = String(result.stdout || "").trim().split("\n").filter(Boolean).pop();
-  if (!dir || !existsSync(join(dir, "release"))) die("JDK 安装器没有给出目录，或者装出来的不对。", 1);
+  if (!dir || !looksRight(dir)) return null;
   return dir;
 }
 
@@ -227,6 +276,10 @@ export function nativeLibraries(dir) {
 /** 编译：资源 → Java → dex → 打包 → 签名。返回 APK 的路径。 */
 export function build(dir, t, runners = realRunners, { quiet = false } = {}) {
   const config = readProject(dir);
+  // Gradle 工程（zc init --gradle 建的）不走这条路：它没有 res/ 之外的资源处理、要用安卓插件。
+  if (config.build === "gradle") {
+    die(`${dir} 是 Gradle 工程（Kotlin / Compose），要用 gradle 编：cd ${dir} && gradle assembleDebug（产物在 app/build/outputs/apk/debug/）。`);
+  }
   const buildDir = join(dir, "build");
   mkdirSync(buildDir, { recursive: true });
   // 先查 jniLibs：名字/位置不对的话，别等几步编译都做完了才报。
@@ -354,19 +407,98 @@ export function sendToUi(t, tool, args, timeoutMs = 60_000) {
 
 const HELP = `zc —— 在这台手机上编安卓 App（涂鸦zcode 自带的工具；编译用这个项目自己的 JDK，第一次用时自动下载）
 
-  zc init [目录] [--id 包名] [--name 应用名]   新建一个最小工程
-  zc build [目录]                              编出 APK，放在工程的 build/ 下
+  zc init [目录] [--id 包名] [--name 应用名]   新建一个最小工程（纯 Java + XML 资源，用 zc build 编）
+  zc init [目录] --gradle [--id 包名] [--name 应用名]
+                                               新建一个 Kotlin + Compose 工程（用 gradle 编）
+  zc build [目录]                              编出 APK，放在工程的 build/ 下（只对纯 Java 工程）
   zc install <apk> [--launch]                  安装（系统会弹确认框，要你自己点「安装」）
   zc install-status                            上一次安装的结果
-  zc run [目录]                                编 + 装 + 装完打开
+  zc run [目录]                                编 + 装 + 装完打开（只对纯 Java 工程）
   zc key                                       这台手机的签名密钥（第一次用时自动生成）
-  zc doctor                                    检查工具都在不在、能不能跑
+  zc doctor                                    检查工具、安卓 SDK 骨架、aapt2、改道镜像、内存预算
 
 单个的工具也能直接用：aapt2、d8、apksigner。javac 用项目 JDK 的那个（java-tools 技能里的 javac），
 单独编安卓代码时记得把 android.jar 放进类路径：javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …
-只能编纯 Java + XML 资源的 App；Kotlin、Compose、Gradle 工程、带资源的第三方库（AndroidX）不行。`;
+zc build 只能编纯 Java + XML 资源的 App；Kotlin、Compose、AndroidX 那种工程用 gradle（先 zc init --gradle）。`;
 
-async function zc(args, t, runners) {
+// ── zc doctor 的几项检查（1.6.5）──────────────────────────────────────────────
+// 这几项查的都是「Gradle 能不能编」的前置条件；每一项失败时的消息都要能直接照着做。
+
+/** JDK 目录 bin/ 里的 javac、jmod、jlink 必须是指向安装库目录启动器的链接（安卓插件直接执行它们）。 */
+function checkJdkLinks(t, env) {
+  const jdk = ensureJdk(env);
+  if (!t.nativeDir) die("找不到安装库目录（ZCODE_NATIVE_DIR 没有设置）。", 127);
+  const target = join(t.nativeDir, "libzcjava.so");
+  if (!existsSync(target)) die(`安装库里没有 Java 的启动器：${target}`, 127);
+  for (const tool of ["javac", "jmod", "jlink"]) {
+    const link = join(jdk, "bin", tool);
+    let current = null;
+    try {
+      current = lstatSync(link);
+    } catch {
+      current = null;
+    }
+    if (!current || !current.isSymbolicLink() || readlinkSync(link) !== target) {
+      const now = !current ? "不存在" : current.isSymbolicLink() ? readlinkSync(link) : "普通文件（执行不了）";
+      die(`${link} 不是指向启动器的链接（现在是 ${now}）：跑一次 java 或 gradle 会自动修好。`);
+    }
+  }
+  return `${jdk}/bin`;
+}
+
+/** 安卓 SDK 骨架：拼好了、链接没断、三个 build-tools 目录该有的都在。 */
+function checkSdk(dir, env) {
+  const dep = depById("android-sdk");
+  const platform = `platforms/android-${dep.layout.platform.api}`;
+  const required = [`${platform}/build.prop`, `${platform}/source.properties`, `${platform}/core-for-system-modules.jar`];
+  for (const version of dep.layout.buildTools) {
+    required.push(`build-tools/${version}/source.properties`, `build-tools/${version}/core-lambda-stubs.jar`);
+    for (const name of dep.layout.placeholders) required.push(`build-tools/${version}/${name}`);
+  }
+  const missing = required.filter((rel) => !existsSync(join(dir, rel)));
+  if (missing.length > 0) die(`骨架里缺 ${missing.slice(0, 5).join("、")}${missing.length > 5 ? " 等" : ""}：zc_dep_install android-sdk --force 重拼一次。`);
+  // 两个链接指向安装库目录，覆盖安装后会断：跟着链接看一下目标还在不在。
+  const links = sdkLinkTargets(dep, env);
+  for (const [rel, target] of Object.entries(links)) {
+    const link = join(dir, rel);
+    let current = null;
+    try {
+      current = lstatSync(link);
+    } catch {
+      current = null;
+    }
+    if (!current) die(`骨架里没有 ${rel}（应该是指向 ${target} 的链接）：zc_dep_install android-sdk --force 重拼一次。`);
+    if (!existsSync(target)) die(`${rel} 指向的 ${target} 不见了（覆盖安装换了安装库目录？）：重启一次涂鸦zcode 会自动重指；还不行就把这个项目的依赖删掉重装。`);
+    if (!current.isSymbolicLink()) die(`${rel} 不是链接（应该是指向 ${target} 的）：zc_dep_install android-sdk --force 重拼一次。`);
+  }
+  return `${dir}（aapt2 → ${links.aapt2}）`;
+}
+
+/** 改道镜像：引擎包里要有脚本；项目里那份是第一次跑 gradle 时放的（用户改过的保留他的）。 */
+function checkMirrors(env) {
+  const engineDir = env.ZCODE_ENGINE_DIR;
+  if (!engineDir) die("找不到引擎目录（ZCODE_ENGINE_DIR 没有设置）：这里不是涂鸦zcode 里。", 127);
+  const source = join(engineDir, "build-tools", "gradle-mirrors.gradle");
+  if (!existsSync(source)) die(`引擎包里没有改道镜像的脚本：${source}（重装一次涂鸦zcode 试试）。`);
+  const text = readFileSync(source, "utf8");
+  for (const host of ["maven.aliyun.com/repository/google", "maven.aliyun.com/repository/public", "maven.aliyun.com/repository/gradle-plugin"]) {
+    if (!text.includes(host)) die(`引擎包里的改道脚本少了 ${host}`);
+  }
+  const init = join(dirname(depsRoot({ env })), "gradle-home", "init.d", "zcode-mirrors.gradle");
+  if (!existsSync(init)) return "还没放上（第一次跑 gradle 时自动放到这个项目的缓存里）";
+  if (readFileSync(init, "utf8") === text) return `已放上：${init}`;
+  return `项目里那份和引擎的不一样（改过的保留他的）：${init}`;
+}
+
+/** 内存预算：让启动器按 ZCODE_JAVA_XMX=auto 算一遍（规则只在 java.c 里，这里不重算）。 */
+function checkBudget(t, runners) {
+  const result = runners.budget(t);
+  if (!(result.budget > 0)) return "读不到设备内存（只能在手机上算），启动器会按上限 1536MB 走";
+  const used = result.used >= 0 ? `，App 后台已经用 ${result.used} MB` : "";
+  return `给 Gradle 的堆会定成 ${result.heap} MB（总上限 ${result.budget} MB${used}）`;
+}
+
+async function zc(args, t, runners, env = process.env) {
   const [sub, ...rest] = args;
   /** 带值的选项（--id xxx）：取出来并从参数里拿掉。 */
   const takeFlag = (name) => {
@@ -388,7 +520,13 @@ async function zc(args, t, runners) {
       return 0;
     case "init": {
       const [dir = "."] = positional();
-      const result = scaffold(dir, { id: takeFlag("--id"), name: takeFlag("--name"), force: hasFlag("--force") });
+      const options = { id: takeFlag("--id"), name: takeFlag("--name"), force: hasFlag("--force") };
+      if (hasFlag("--gradle")) {
+        const result = scaffoldGradle(dir, options);
+        note(`zc：已在 ${dir} 里建好 Kotlin + Compose 工程「${result.config.name}」，包名 ${result.config.id}。接下来：cd ${dir} && gradle assembleDebug`);
+        return 0;
+      }
+      const result = scaffold(dir, options);
       note(`zc：已在 ${dir} 里建好工程「${result.config.name}」，包名 ${result.config.id}。接下来：zc build ${dir}`);
       return 0;
     }
@@ -435,16 +573,33 @@ async function zc(args, t, runners) {
       return 0;
     }
     case "doctor": {
+      // SDK 那两项都要先确保骨架在，只拼一次（它是一项目级依赖，没装时几秒钟）。
+      let sdkDir = null;
+      const sdk = () => (sdkDir ??= ensureSdk(env));
       const checks = [
-        ["aapt2", () => runners.aapt2(t, ["version"])],
-        ["javac（JDK）", () => runners.jdk(t, "javac", ["-version"])],
-        ["d8", () => runners.art(t, "d8.jar", "com.android.tools.r8.D8", ["--version"])],
-        ["apksigner", () => runners.art(t, "apksigner.jar", "com.android.apksigner.ApkSignerTool", ["version"])],
+        ["aapt2", () => { if (runners.aapt2(t, ["version"]) !== 0) die("aapt2 跑不起来（退出码不是 0）"); }],
+        ["javac（JDK）", () => { if (runners.jdk(t, "javac", ["-version"]) !== 0) die("javac 跑不起来（退出码不是 0）"); }],
+        ["d8", () => { if (runners.art(t, "d8.jar", "com.android.tools.r8.D8", ["--version"]) !== 0) die("d8 跑不起来（退出码不是 0）"); }],
+        ["apksigner", () => { if (runners.art(t, "apksigner.jar", "com.android.apksigner.ApkSignerTool", ["version"]) !== 0) die("apksigner 跑不起来（退出码不是 0）"); }],
+        // 1.6.5 加的几项：Gradle 那条路要用，缺了就到「gradle 一起步就报错」那一步才发现。
+        ["JDK 里的 javac / jmod / jlink", () => checkJdkLinks(t, env)],
+        ["安卓 SDK 骨架", () => checkSdk(sdk(), env)],
+        [
+          "aapt2（骨架里的链接）",
+          () => {
+            const link = join(sdk(), "aapt2");
+            if (runners.aapt2Link(t, link, ["version"]) !== 0) die(`${link} 跑不起来（它自己找不到依赖库？）`);
+            return link;
+          },
+        ],
+        ["Gradle 改道镜像", () => checkMirrors(env)],
+        ["内存预算", () => checkBudget(t, runners)],
       ];
       let failed = 0;
       for (const [name, check] of checks) {
         try {
-          if (check() !== 0) failed++;
+          const detail = check();
+          note(typeof detail === "string" && detail ? `✓ ${name}：${detail}` : `✓ ${name}`);
         } catch (error) {
           failed++;
           note(`✗ ${name}：${error.message}`);
@@ -475,7 +630,7 @@ export async function run(argv, { env = process.env, runners = realRunners } = {
     case "apksigner":
       return runners.art(t, "apksigner.jar", "com.android.apksigner.ApkSignerTool", apksignerArgs(args, t));
     case "zc":
-      return zc(args, t, runners);
+      return zc(args, t, runners, env);
     default:
       die(`不认识的命令：${command}。可用：aapt2、javac、d8、apksigner、zc。`, 2);
       return 2;

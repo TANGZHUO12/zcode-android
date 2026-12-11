@@ -66,16 +66,24 @@ PROJECT_PACKAGES = ("py-data", "py-pdf", "py-db", "py-office")
 # 封存之前加载好，之后再用就是直接从内存拿，不会再去碰 gc；`import gc` 照旧被拒（tools/test-python-guard.py 钉着）。
 #
 # 不让 import 的模块（顶层名）：能绕开护栏的（java 一家、ctypes）、能枚举进程里所有对象的（gc）、
-# 能开子解释器的（_xxsubinterpreters）。别的都放行——第三方库自己要 import subprocess、posix、fcntl 这些，
+# 能开子解释器的、我们自己的启动模块。别的都放行——第三方库自己要 import subprocess、posix、fcntl 这些，
 # 拦了库就坏了；它们能碰到的东西都受审计钩子管（起进程、读写文件都会触发）。2026-12-06 在 P26 上踩到：
 # requests 的依赖链里就有一个 settings.py 要 import subprocess。
-# 原生护栏是不是「真拦」模式。lxml 的可用性和它绑在一起：护栏没开（或只记录）时不让 import lxml。
-_NATIVE_GUARD = False
-
+#
+# 换 Python 大版本时对着这份名单重查一遍（2026-12-12 的教训）：模块会改名。3.12 里子解释器叫 _xxsubinterpreters，
+# 3.13 改成了下面这三个，名单没跟着改，它们就被 boot 第 1 步预加载了、还能直接 import——开出来的子解释器里
+# 没有审计钩子、没有导入检查，ctypes 和起进程都通。出了包先在两台设备上跑 tools/python-device-check.mjs guard。
 BLOCKED_MODULES = (
     "java", "chaquopy_java", "ctypes", "_ctypes",
-    "gc", "_xxsubinterpreters",
+    "gc",
+    "_xxsubinterpreters",
+    # 3.13 起的子解释器和它的队列、通道。
+    "_interpreters", "_interpchannels", "_interpqueues",
+    # 我们自己的启动模块：里面有 boot、钩子。它在 App 目录里，而那个目录本来就在 sys.path 上。
+    "zcode_runner",
 )
+# 原生护栏是不是「真拦」模式。lxml 的可用性和它绑在一起：护栏没开（或只记录）时不让 import lxml。
+_NATIVE_GUARD = False
 # 个别模块在导入时无条件 `import` 被禁的模块、其实只用到里面无害的一小块（或者根本不用）。对它们给一个「替身」：
 #   ("hollow")  一个什么都没有的模块：import 得到，取里面任何名字都报错。
 #   ("referents")  gc 的替身，只留 get_referents（看一个对象直接引用了什么，和访问它的属性差不多）。
@@ -93,6 +101,11 @@ STANDINS = {
 }
 # 从磁盘上删掉的原生模块（文件名点号前面那一段）。一个都不删：删了会让依赖它的标准库模块坏掉。
 NATIVE_BLOCKED = ()
+
+# 预加载原生模块时，不能单独先加载、要改成先加载它所属的包的（原生模块名 → 包名）。原因见 boot 第 1 步的说明。
+# 换 Python 大版本后用 tools/check-native-init-imports.py 扫一遍：初始化时会去 import Python 模块的原生模块，
+# 才可能出这种环；再核那些模块会不会反过来引用它。
+PRELOAD_VIA_PACKAGE = {"_asyncio": "asyncio"}
 
 SEALED = False
 # 项目级 Python 包（zc_dep_install py-data / py-pdf）的扫描函数、要插在 sys.path 哪一段、importlib 的缓存失效函数：
@@ -298,11 +311,233 @@ def _remap(path, roots):
     return path
 
 
-def _make_site_scan(listdir, isdir, join, realpath, roots, packages):
+# ── 16 KB 内存页：哪些原生库不能碰 ─────────────────────────────────────────────
+# 安卓 15 起有 16KB 页的设备。这类设备上，一个 .so 要能加载必须满足三条：每个 LOAD 段对齐 ≥ 页大小、
+# 文件偏移和虚拟地址同余、**RELRO 段碰到的页里不能有它范围之外的可写数据**。
+# 最后一条的来历（2026-12-11 在 16KB 模拟器上抓到，对着 bionic 的 linker_phdr.cpp 核过）：加载器把 RELRO 段
+# 「碰到的每一页」都 mprotect 成只读。libgfortran.so.3（openblas 依赖它）的 RELRO 是 [0x181ba0, 0x183000)，
+# 16KB 页上这一页是 [0x180000, 0x184000)，而 .data 正好从 0x183000 开始——库一加载，构造函数往 .data 写第一个
+# 变量就 SIGSEGV，整个 Python 子进程被带走、反复重启。4KB 页上 RELRO 的结尾正好在页边界，所以一直没出事。
+# 这一个库已经修了：随包带的是从 GCC 4.9.4 源码重编的简化版（tools/build-gfortran-wheel.py），按 16KB 页对齐。
+# 这里的判定留着当兜底：以后换 numpy / pandas 的版本，或者谁的包里带了不兼容的库，也只是跳过它、把原因写进启动报告，
+# 不会把整个 Python 弄死。RELRO 正好覆盖整个加载段的算合格（那三个 npm 原生包就是这种）：那一页里没有别的数据。
+def _elf_segments(path):
+    """ELF64 的程序头：[(类型, 标志, 文件偏移, 虚拟地址, 文件内长度, 内存内长度, 对齐)]。
+    不是 64 位小端 ELF、读不了、没有程序头，都返回 None。只读文件头和程序头，不加载、不运行任何东西。"""
+    import struct
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(64)
+            if len(head) < 64 or head[:4] != b"\x7fELF" or head[4] != 2 or head[5] != 1:
+                return None
+            phoff, = struct.unpack_from("<Q", head, 32)
+            phentsize, phnum = struct.unpack_from("<HH", head, 54)
+            if phnum == 0 or phentsize < 56:
+                return None
+            handle.seek(phoff)
+            table = handle.read(phentsize * phnum)
+    except OSError:
+        return None
+    found = []
+    for index in range(phnum):
+        at = index * phentsize
+        if at + 56 > len(table):
+            break
+        kind, flags = struct.unpack_from("<II", table, at)
+        offset, vaddr, _, filesz, memsz, align = struct.unpack_from("<QQQQQQ", table, at + 8)
+        found.append((kind, flags, offset, vaddr, filesz, memsz, align))
+    return found
+
+
+def _elf_load_problem(path, page_size):
+    """这个 .so 在 [page_size] 这么大的页上能不能加载：能返回 None，不能返回一句中文原因。
+    不是 ELF、读不了也返回 None——那不归这里管，交给加载器自己报（那是干净的报错，不会崩）。4KB 页上永远返回 None。"""
+    if page_size <= 4096:
+        return None
+    segments = _elf_segments(path)
+    if segments is None:
+        return None
+    loads = [item for item in segments if item[0] == 1]
+    for _, _, offset, vaddr, _, _, align in loads:
+        if align < page_size:
+            return f"LOAD 段对齐 0x{align:x}，小于页大小 0x{page_size:x}"
+        if (vaddr - offset) % page_size:
+            return "段偏移和虚拟地址不是按页同余的"
+    for _, _, _, vaddr, _, memsz, _ in (item for item in segments if item[0] == 0x6474E552):
+        # 加载器实际设成只读的范围：RELRO 段起点所在的页，到终点所在的页（两头都算）。
+        low, high = vaddr & -page_size, (vaddr + memsz + page_size - 1) & -page_size
+        for _, flags, _, start, _, length, _ in loads:
+            if not flags & 2:
+                continue  # 不可写的段：设成只读没有影响
+            first, last = max(start, low), min(start + length, high)
+            if first < last and (first < vaddr or last > vaddr + memsz):
+                return (f"RELRO 段 [0x{vaddr:x}, 0x{vaddr + memsz:x}) 和它上下的可写数据共用一页"
+                        f"（页大小 0x{page_size:x} 时这一页会被设成只读，一写就崩）")
+    return None
+
+
+def _elf_dynamic(path):
+    """动态段里这里用得到的两样：{"needed": [依赖的库名…], "soname": 自己的库名或 None}。
+    读不出来返回 None——必须和「没有依赖」分开：拿不准的时候，调用的一方要往「不加载」那边倒（见 _shared_lib_skip）。
+    2026-12-11 的教训：第一版只读了字符串表的前 64KB，libopenblas 的字符串表有 78KB，它对 libgfortran 的依赖
+    就这么被读丢了，跳过逻辑形同虚设。现在按 DT_STRSZ 读整张表，有一个名字读不全就当读不出来。"""
+    import struct
+    segments = _elf_segments(path)
+    if segments is None:
+        return None
+    loads = [(offset, vaddr, filesz) for kind, _, offset, vaddr, filesz, _, _ in segments if kind == 1]
+    dynamic = next(((offset, filesz) for kind, _, offset, _, filesz, _, _ in segments if kind == 2), None)
+    if dynamic is None or dynamic[1] < 16:
+        return None
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(dynamic[0])
+            entries = handle.read(dynamic[1])
+    except OSError:
+        return None
+    if len(entries) < 16:
+        return None
+    needed, names_at, names_size, soname = [], None, None, None
+    for at in range(0, len(entries) - 15, 16):
+        tag, value = struct.unpack_from("<qQ", entries, at)
+        if tag == 0:
+            break
+        if tag == 1:
+            needed.append(value)
+        elif tag == 5:
+            names_at = value
+        elif tag == 10:
+            names_size = value
+        elif tag == 14:
+            soname = value
+    if not needed and soname is None:
+        return {"needed": [], "soname": None}
+    if names_at is None:
+        return None
+    for offset, vaddr, filesz in loads:
+        if vaddr <= names_at < vaddr + filesz:
+            start, room = offset + (names_at - vaddr), filesz - (names_at - vaddr)
+            break
+    else:
+        return None
+    size = min(room, names_size) if names_size else room
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(start)
+            blob = handle.read(size)
+    except OSError:
+        return None
+    if len(blob) != size:
+        return None
+
+    def name_of(value):
+        if value >= len(blob):
+            return None
+        end = blob.find(b"\0", value)
+        return None if end < 0 else blob[value:end].decode("utf-8", "replace")
+
+    names = [name_of(value) for value in needed]
+    mine = name_of(soname) if soname is not None else None
+    if None in names or (soname is not None and mine is None):
+        return None
+    return {"needed": names, "soname": mine}
+
+
+def _shared_lib_skip(folder, page_size, names):
+    """[folder] 里这一批共享库（[names] 是文件名），在 [page_size] 这么大的页上哪些不能预加载：{文件名: 原因}。
+    4KB 页上永远返回空——行为和没有这一层时一样。
+
+    不能加载的有两类。一是自己就不兼容的。二是依赖了不能加载的，直接、间接都算：libopenblas 依赖 libgfortran.so.3，
+    只跳过后者没用，加载前者照样把它带进来。
+    依赖关系读不出来的：这一批里已经有不兼容的库时，也一起跳过。两种错法代价不对等——多跳一个好的，只是某个包
+    导入时报「找不到库」；漏放一个坏的进来，是整个 Python 子进程段错误、反复重启。"""
+    if page_size <= 4096:
+        return {}
+    skip, unknown, depends, known_as = {}, {}, {}, {}
+    for name in names:
+        path = os.path.join(folder, name)
+        # 别的 wheel 会在同一个目录里放 .la 文件、pkgconfig 目录这些：不是这里认得的 ELF 就不管，加载器自己会说。
+        if not os.path.isfile(path) or _elf_segments(path) is None:
+            continue
+        reason = _elf_load_problem(path, page_size)
+        if reason:
+            skip[name] = reason
+            # 它自己的库名也要记下来：别的库依赖它时写的是 soname，不一定等于文件名。
+            info = _elf_dynamic(path)
+            known_as[name] = (info["soname"] if info else None) or name
+            continue
+        info = _elf_dynamic(path)
+        if info is None:
+            unknown[name] = "依赖关系读不出来，拿不准它会不会带进不兼容的库"
+        else:
+            depends[name] = set(info["needed"])
+            known_as[name] = info["soname"] or name
+    changed = True
+    while changed:
+        changed = False
+        for name, wanted in depends.items():
+            if name in skip:
+                continue
+            # 别人依赖它时写的是它的 soname（文件名可能不一样）。
+            blocking = sorted(wanted & {known_as.get(other, other) for other in skip})
+            if blocking:
+                skip[name] = f"依赖了这次跳过的 {', '.join(blocking)}"
+                changed = True
+    if skip:
+        skip.update(unknown)
+    return skip
+
+
+def page_size():
+    """这台设备的页大小（字节）。取不到按 4096 算。"""
+    try:
+        return int(os.sysconf("SC_PAGE_SIZE"))
+    except (AttributeError, ValueError, OSError):
+        return 4096
+
+
+def _wheel_tags(filename):
+    """wheel 文件名里的（python 标签, abi 标签）；认不出返回 None。名字形如
+    matplotlib-3.8.2-0-cp313-cp313-android_24_arm64_v8a.whl（前面可能多一段构建号）。"""
+    if not isinstance(filename, str) or not filename.endswith(".whl"):
+        return None
+    parts = filename[:-4].split("-")
+    if len(parts) < 5:
+        return None
+    return parts[-3], parts[-2]
+
+
+def _make_site_scan(listdir, isdir, join, realpath, roots, packages, read_text=None, python_tag=None):
     """做一个「扫项目级 site-packages」的函数：<根>/*/deps/<包名>/site-packages（py-data、py-pdf 的约定）。
-    两层循环：项目目录 × 包名。用传进来的函数引用（boot 时取好的），用户之后改 os.listdir / os.path 也影响不到扫描。"""
+    两层循环：项目目录 × 包名。用传进来的函数引用（boot 时取好的），用户之后改 os.listdir / os.path 也影响不到扫描。
+
+    [read_text] 和 [python_tag] 给了的话，还要看那个包是给哪个 Python 编的：换过 Python 大版本（1.6.5 从 3.12 换成 3.13）
+    之后，老项目里装的原生 wheel（numpy、pandas、matplotlib、lxml 这些）是给旧版本编的，插进来 import 就会报
+    「library "libpython3.12.so" not found」——2026-12-11 在平板上就是这么撞的。这样的目录直接跳过，不删任何东西：
+    用户在那个项目里跑一次 zc_dep_ensure 就会按新版本重装（登记文件对不上，安装器本来就会重装）。
+    读不懂登记文件的（老版本装的、被用户改过）照旧插进去，出错时按它自己的错报。"""
     resolved = [realpath(root) for root in roots]
     names = tuple(packages)
+
+    def usable(dep_dir):
+        if read_text is None or python_tag is None:
+            return True
+        try:
+            marker = json.loads(read_text(join(dep_dir, ".zcode-dep.json")))
+        except Exception:
+            return True
+        wheels = marker.get("wheels") if isinstance(marker, dict) else None
+        if not isinstance(wheels, list):
+            return True
+        for entry in wheels:
+            tags = _wheel_tags(entry.get("file") if isinstance(entry, dict) else None)
+            if tags is None:
+                continue
+            python, abi = tags
+            if python in ("py3", "py2.py3") or (python == python_tag and abi in (python_tag, "abi3", "none")):
+                continue
+            return False
+        return True
 
     def scan():
         found = []
@@ -313,8 +548,9 @@ def _make_site_scan(listdir, isdir, join, realpath, roots, packages):
                 continue
             for project in projects:
                 for name in names:
-                    candidate = join(root, project, "deps", name, "site-packages")
-                    if isdir(candidate):
+                    dep_dir = join(root, project, "deps", name)
+                    candidate = join(dep_dir, "site-packages")
+                    if isdir(candidate) and usable(dep_dir):
                         found.append(realpath(candidate))
         return found
 
@@ -390,6 +626,19 @@ def _left(roots_list):
     return found
 
 
+def _replace(containers, old, new):
+    """把 [containers] 里所有就是 [old] 的那个值换成 [new]，返回换掉的个数。按身份认，不按相等认。"""
+    count = 0
+    for item in containers:
+        if not isinstance(item, dict):
+            continue
+        for key, value in list(item.items()):
+            if value is old:
+                item[key] = new
+                count += 1
+    return count
+
+
 def _keep_whole(module):
     """java 这一家（java、java.chaquopy、java.android…）和 chaquopy_java 自己的名字不能动：
     Kotlin 调 Python 的那条路是编译好的代码，运行时要按名字从它们里面取东西——不只是参数转换，
@@ -442,6 +691,13 @@ def boot(config_json):
     import resource  # noqa: E402
 
     # 1. 预加载原生模块：之后就不需要 Chaquopy 的加载器了。
+    #    _asyncio 不能单独先加载（PRELOAD_VIA_PACKAGE）：它初始化时要去 import asyncio.exceptions（拿 CancelledError），
+    #    这会把整个 asyncio 包拉进来，而包里的 tasks / futures / events 正反过来 `from _asyncio import …`——这时
+    #    _asyncio 还没初始化完，那几行 try/except ImportError 会静默失败、退回纯 Python 版本。等它初始化完已经晚了：
+    #    asyncio 的 Task 是 C 的、登记的表是 C 的，current_task 查的却是 Python 那张空表，于是 current_task() 永远
+    #    返回 None、TaskGroup 一用就报「cannot determine the parent task」（2026-12-12 查明；1.6.4 的 Python 3.12
+    #    就是这样，技能里写的「asyncio 不可用」说的就是它）。改成先加载包，让包按正常顺序把它拉起来；
+    #    加载完进程里的模块集合和原来一样（单独加载 _asyncio 拉的也是整个 asyncio 那一串）。
     loaded, failed = [], []
     for folder in config["nativeDirs"]:
         if not os.path.isdir(folder):
@@ -450,10 +706,12 @@ def boot(config_json):
             if not name.endswith(".so"):
                 continue
             module = name.split(".")[0]
-            if module in NATIVE_BLOCKED or module in sys.modules:
+            # 被禁的模块不预加载：加载了就留在进程里，后面藏起来也藏不干净（子解释器那三个就是这么漏的）。
+            # _ctypes 例外不了也不需要例外：第 1b 步自己会 import ctypes，封存前照旧会拆掉。
+            if module in NATIVE_BLOCKED or module in BLOCKED_MODULES or module in sys.modules:
                 continue
             try:
-                importlib.import_module(module)
+                importlib.import_module(PRELOAD_VIA_PACKAGE.get(module, module))
                 loaded.append(module)
             except BaseException as error:  # noqa
                 failed.append(f"{module}: {type(error).__name__}")
@@ -464,19 +722,28 @@ def boot(config_json):
     # 安卓的动态库加载器不会去数据目录里找它们，而扩展模块（_imaging.so）是显式依赖它们的：这里先以全局可见的方式
     # 全部加载一遍，之后扩展模块才链接得上（2026-12-07 在 Q25 真机上踩到：不加这一步 import PIL 就失败）。
     # 这一步要在封存之前做——现在 ctypes 还没拆、import 拦截还没装。site 在两边护栏里都是只读的，这里的每个库都来自安装包。
-    shared_loaded, shared_failed = [], []
+    shared_loaded, shared_failed, shared_skipped = [], [], []
     shared_dir = os.path.join(site, "chaquopy", "lib")
     if os.path.isdir(shared_dir):
         import ctypes  # noqa: E402  这时 import 拦截还没装，ctypes 也还没拆
-        for name in sorted(os.listdir(shared_dir)):
+        names = sorted(os.listdir(shared_dir))
+        # 大页（16KB）设备上，不兼容的库不能碰：一旦加载就段错误，会把整个 Python 子进程带走。判断时这一批里的每个文件都算——
+        # libgfortran.so.3 不以 .so 结尾、自己不会被加载，但 openblas 依赖它（见 _shared_lib_skip）。4KB 页上这份名单是空的。
+        skip = _shared_lib_skip(shared_dir, page_size(), names)
+        for name in names:
             if not name.endswith(".so"):
+                continue
+            if name in skip:
+                shared_skipped.append(f"{name}: {skip[name]}")
                 continue
             try:
                 ctypes.CDLL(os.path.join(shared_dir, name), mode=ctypes.RTLD_GLOBAL)
                 shared_loaded.append(name)
             except OSError as error:
                 shared_failed.append(f"{name}: {error}")
-    report["native_shared"] = {"loaded": shared_loaded, "failed": shared_failed}
+    report["native_shared"] = {"loaded": shared_loaded, "failed": shared_failed, "skipped": shared_skipped}
+    if shared_skipped:
+        report["page_size"] = page_size()
 
     # 2. 路径和加载器：虚拟路径换成真实目录，Chaquopy 的加载器换成 Python 自带的。
     native_stdlib = os.path.realpath(config["nativeDirs"][0])
@@ -486,8 +753,10 @@ def boot(config_json):
         resolved = os.path.realpath(entry)
         if resolved == virtual + "/requirements":
             new_path.append(site)
-        elif resolved == virtual + "/app":
-            new_path.append(appdir)
+        elif resolved == virtual + "/app" or resolved == appdir:
+            # 那里只有我们自己的 zcode_runner，它已经加载好了。目录留在 sys.path 上，用户代码就能绕过导入检查
+            # 再导一份进去（纯 Python 模块走那条路不发审计事件）。roots 里还留着它：已经加载过的模块要改写来源。
+            continue
         elif resolved == virtual + "/stdlib-arm64-v8a":
             new_path.append(native_stdlib)
         elif resolved == virtual + "/bootstrap" or resolved.startswith(virtual + "/bootstrap/"):
@@ -501,7 +770,13 @@ def boot(config_json):
     # 包名表：Kotlin 传了 projectPackages 就用它（以后加包只改 Kotlin），没传就用模块里的 PROJECT_PACKAGES。
     project_packages = tuple(config.get("projectPackages") or PROJECT_PACKAGES)
     _SITE_DIR = site
-    _SCAN_SITES = _make_site_scan(os.listdir, os.path.isdir, os.path.join, os.path.realpath, config.get("siteRoots") or [], project_packages)
+    # 项目级包还要看是给哪个 Python 编的：换过 Python 大版本之后，老项目里的原生 wheel 不能插进来（见 _make_site_scan）。
+    _python_tag = "cp%d%d" % (sys.version_info[0], sys.version_info[1])
+    def _read_text(path):
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    _SCAN_SITES = _make_site_scan(os.listdir, os.path.isdir, os.path.join, os.path.realpath, config.get("siteRoots") or [], project_packages,
+                                  read_text=_read_text, python_tag=_python_tag)
     _INVALIDATE_CACHES = importlib.invalidate_caches
     report["site_packages"] = _insert_sites(sys.path, _SCAN_SITES(), site)
     report["project_packages"] = list(project_packages)
@@ -591,7 +866,9 @@ def boot(config_json):
         importlib.util.spec_from_file_location = importlib._bootstrap_external.spec_from_file_location
 
     # 3. Chaquopy 打在标准库上的补丁、标准输出：换成我们自己的。
-    def _get_terminal_size(fd):  # noqa: ARG001
+    # get_terminal_size 的 fd 要跟标准库一样带默认值（不加默认值时 os.get_terminal_size() 不传参就报 TypeError，
+    # 而标准库和很多库都是不传参调的：2026-12-12 全量自检在设备上抓到）。
+    def _get_terminal_size(fd=1):  # noqa: ARG001
         return os.terminal_size((80, 24))
 
     os.get_terminal_size = _get_terminal_size
@@ -642,7 +919,8 @@ def boot(config_json):
     # 6. 拆掉 Java 互调：这些模块从 sys.modules 里拿走、它们的全局名字全部换成拒绝桩，再把各处残留的入口扫一遍。
     # 只从 sys.modules 里拿走（这样 import 不到、也 sys.modules[...] 拿不到），一个名字都不换：
     # 换名字会破坏 Python 内部（见 _bad_value），而且 Kotlin 调 Python 那条路也要按名字用 java 里的东西。
-    hidden = [name for name in list(sys.modules) if name.split(".")[0] in BLOCKED_MODULES]
+    # gc 不在藏的里面，见下面 6b。
+    hidden = [name for name in list(sys.modules) if name.split(".")[0] in BLOCKED_MODULES and name != "gc"]
     for name in hidden:
         del sys.modules[name]
     report["hidden_modules"] = len(hidden)
@@ -651,9 +929,48 @@ def boot(config_json):
     # 替身只在 STANDINS 点名的模块来 import 时才发（见 _guard_import），这时还没有。
     report["standins"] = [f"{importer} → {name}（{kind}）" for (importer, name), kind in STANDINS.items()]
 
+    # 6b. gc 不藏、拔牙，而且必须留在 sys.modules 里（2026-12-12 穿透体检抓到）。
+    #     它是内建模块：不在 sys.modules 里的时候，绕过导入检查（importlib._bootstrap.__import__）能把它重新初始化出
+    #     一份全新的、带着 get_objects 的——内建模块走 Python 这条导入路径不发审计事件。timeit 顶部 import 了它，
+    #     timeit.gc 一直握着真的那份，怎么藏都藏不干净。所以反过来：把能枚举进程里所有对象的两个函数换成拒绝桩，
+    #     别的（collect、enable、get_referents 这些）留着——库用得到，也无害。
+    _gc.get_objects = _Denied("gc.get_objects")
+    _gc.get_referrers = _Denied("gc.get_referrers")
+    sys.modules["gc"] = _gc
+
+    # 6c. 起进程：底层的入口换成拒绝桩（同一次体检抓到）。这条规矩原来只靠 subprocess.py 自己发的那个审计事件
+    #     （subprocess.Popen），而发事件用的 sys.audit 是模块上的一个属性，用户代码一行就能换掉；底层的
+    #     _posixsubprocess.fork_exec 自己不发审计事件，还能直接调。os.fork / os.exec / os.posix_spawn / os.system
+    #     的事件是 C 里发的，换属性影响不到，不用管。各处已经拿到的引用（subprocess._fork_exec）一并换掉。
+    try:
+        import _posixsubprocess  # noqa: E402
+    except ImportError:
+        pass
+    fork_exec = getattr(sys.modules.get("_posixsubprocess"), "fork_exec", None)
+    if fork_exec is not None:
+        refused = _Denied("起进程（_posixsubprocess.fork_exec）")
+        sys.modules["_posixsubprocess"].fork_exec = refused
+        report["spawn_entries"] = _replace(_containers(), fork_exec, refused) + 1
+
+    # 6d. 入口脚本（python-worker.py）是以 __main__ 跑的，它的全局里有桥的连接、看门狗。_execute 跑用户代码用的是
+    #     一层新的全局，本来翻不到我们这一层；但 sys.modules["__main__"] 能把入口脚本的全局整份拿回来。
+    #     换成一个空模块。脚本自己的函数握着各自的全局，不受影响。
+    blank = types.ModuleType("__main__")
+    blank.__dict__["__builtins__"] = builtins
+    sys.modules["__main__"] = blank
+
     # 7. 护栏。规则交给钩子的闭包，这里不再留可变的副本。
     # 规则里的路径也要先解析（同上：/data/user/0 → /data/data），不然护栏判的是解析后的路径，永远对不上。
-    rules = tuple(sorted(((os.path.realpath(rule["path"]).rstrip("/"), rule["mode"]) for rule in config["rules"]), key=lambda item: -len(item[0])))
+    given = [(os.path.realpath(rule["path"]).rstrip("/"), rule["mode"]) for rule in config["rules"]]
+    # 我们自己的模块所在的目录：封存之后不许读（2026-12-12 穿透体检抓到）。它在 App 目录里，boot 第 2 步把它从
+    # sys.path 上拿掉了，但用户代码能加回去、再绕开导入检查导一份新的进去（纯 Python 模块走那条路不发 import 审计事件），
+    # 拿到 boot 和钩子。读文件这一步躲不开审计（open 事件），所以从文件这一层封：.pyc 读不了，就导不进去。
+    # 这条规则由模块自己给出——它知道自己在哪，不用去改 Kotlin 那边的名单。
+    own = globals().get("__file__")
+    if own:
+        given.append((os.path.realpath(os.path.dirname(own)).rstrip("/"), "deny"))
+    # 最长前缀优先；一样长时「拒绝」排前面（两条规则路径相同的话，拒绝一定要赢）。
+    rules = tuple(sorted(given, key=lambda item: (-len(item[0]), item[1] != "deny")))
     # 允许加载原生模块的目录也先解析成真实路径（/data/user/0 → /data/data）：Kotlin 传进来的是前一种写法，审计钩子里
     # 模块来源是后一种，不对齐的话 pip 包里的扩展模块会被误拦（规则表那一处早就这么做了，这一处原来漏了，2026-12-07 补）。
     # nativeLoadRoots 是项目级包的根（py-data）：只允许从这里加载，不预加载（boot 第 1 步不会碰它）。

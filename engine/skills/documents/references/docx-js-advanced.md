@@ -120,47 +120,64 @@ new Paragraph({
 
 - 简单公式（分式、上下标、根号、求和）用上面的写法。
 - 希腊字母、±、≤、≠ 这些直接用 Unicode 字符（`α β γ Δ ± ≤ ≠ × ÷`）。
-- **复杂公式（多层分式、矩阵、分段函数）不要硬拼**：可以用 matplotlib（`py-data`）把公式渲染成 PNG 再插入；拼不出来就改成一行纯文字公式（比如 `f(x) = (x²+1)/(x−1)`），或者留一行 `【公式：请在此处插入】` 交给用户。不要为了公式把脚本写崩。
+- **复杂公式（多层分式、矩阵、分段函数）不要硬拼**：可以用 matplotlib（`py-data`）把公式渲染成 PNG 再插入（图里有中文的话，先照 python-run 技能里的办法注册中文字体，不然存出来是方框）；拼不出来就改成一行纯文字公式（比如 `f(x) = (x²+1)/(x−1)`），或者留一行 `【公式：请在此处插入】` 交给用户。不要为了公式把脚本写崩。
 
 ## 六、改一份已有的 docx
 
-没有能按节点改 docx 的 Python 库，所以不能像电脑上那样按节点改。两条路：
+用 `python_run` 里的 python-docx（先 `zc_dep_ensure py-office`）：按段落 / run / 表格单元格改，样式和版式保留，
+比重新生成一份好。**不要解压改 XML**（`word/document.xml` 里的文字常被拆在好几个 `<w:t>` 里，`[Content_Types].xml`
+和 `_rels` 也很容易被弄坏）。
 
-### 路线 A：内容改动大 → 重新生成
-
-先用 `read_document` 把原文读出来（标题、段落、表格都能拿到），按新要求重写一份 `原名_updated.docx`。原文件不动。这条路最稳，推荐。
-
-### 路线 B：只改几个词 → 解开 zip 改 XML 再打包
-
-```bash
-mkdir -p 拆开的
-cd 拆开的 && unzip ../原文.docx
-# 用 node 脚本在 word/document.xml 里做字符串替换，别用 sed 直接上（中文和转义容易出事）
+```python
+from docx import Document
+doc = Document("原文.docx")
+for p in doc.paragraphs:
+    if "旧文字" in p.text:
+        p.text = p.text.replace("旧文字", "新文字")   # 段落里的 run 级样式会保留一部分
+# python-docx 1.2 起也能加批注：锚在 run 上
+doc.add_comment(doc.paragraphs[0].runs[0], text="这里建议补充数据来源", author="审阅人")
+doc.save("原文_updated.docx")
 ```
 
-```js
-const fs = require("node:fs");
-const file = "拆开的/word/document.xml";
-let xml = fs.readFileSync(file, "utf8");
-xml = xml.split("旧的文字").join("新的文字");   // 只替换纯文本节点里的内容
-fs.writeFileSync(file, xml);
-```
-
-```bash
-cd 拆开的 && zip -r ../原文_updated.docx . -x ".*"
-```
-
-注意：
-
-1. 文字可能被拆在多个 `<w:t>` 里，替换不到就说明被拆开了——这种情况走路线 A。
-2. 不要动 `[Content_Types].xml`、`word/_rels/*.rels` 这些关系文件，除非你很清楚在干什么。
-3. 打完包一定跑 `docx_lint`，它会检查 zip 结构、必需部件、XML 是否合法、关系对不对。
-4. 只改文字，不要试图加批注或修订痕迹（`w:ins` / `w:del` / `comment`）——手写这些 XML 很容易让 Word 报「文件已损坏」。用户要修订，就给他一张「修改对照表」。
+- 只改加粗、变色那几段：遍历 `paragraph.runs`，改 `run.text`（run 的格式不动）。
+- 表格：`doc.tables[0].rows[3].cells[2].text = "新值"`。
+- 改完跑 `docx_lint`，再用 `read_document` 回读核对。
+- 批注能加（python-docx 1.2 的 `Document.add_comment`，见上面的例子）；修订（`w:ins` / `w:del`）python-docx 没有接口——要修订就用 `docx` 库新建一份，或让用户在 Word 里开「修订」。
+- 内容改动大、原文的结构已经不合适时，宁可先 `read_document` 读出来再重写一份 `原名_updated.docx`（原文件不动）。
+- 旧格式 `.doc` 读不了，让用户另存为 `.docx`。
 
 ## 七、做不到的（直接说，不要绕）
 
-- 转 PDF、转图片：用 `document_pdf`（图片型 PDF，每页一张图、文字不能选中）；看版面用 `document_screenshot`，`page` 可以看任意一页（Word 的第几屏）。要文字能选中的 PDF，只能由库直接生成（比如 pypdf、matplotlib 存 PDF）。
+- 转 PDF：用 `document_pdf`（图片型 PDF，每页一张图、文字不能选中；一次最多 200 页、单次 150 秒，超了用 `pages` 分段）；转成图片看版面用 `document_screenshot`，`page` 可以看任意一页（Word 的第几页——按分页标记切，可能和 Word 里显示的页码不同；没有分页标记的长文可能整篇算一页）。`document_pdf` 只出 PDF，不出图片。要文字能选中的 PDF，只能由库直接生成（比如 pypdf、matplotlib 存 PDF）。
 - 打开 `.doc` 旧格式：读不了，也让用户另存为 `.docx`。
 - 自动更新目录页码、自动重算字段：做不到，靠 Word/WPS。
-- 批注、修订、比较两份文档：做不到。
+- 比较两份文档：逐字比对文字可以（两份都用 `read_document` 读出来，或用 python-docx 读段落再 diff）；版式和修订痕迹的差异看不出来（批注能列出来，锚点位置不好比）。
 - 用代码画图表插进 Word：可以用 matplotlib（`py-data`）出 PNG / SVG 再插入；数据简单的仍优先用表格。
+
+## 八、批注和修订（新建 docx）
+
+`docx` 库能写 Word 的批注和修订。修订的 `id` / `author` / `date` 三个属性都要给；批注在 `comments.children` 里放**普通对象**（不是 `new Comment(...)`），`CommentRangeStart` / `CommentReference` 直接接 `id` 数字：
+
+```js
+const { Document, Packer, Paragraph, TextRun, CommentRangeStart, CommentRangeEnd,
+        CommentReference, InsertedTextRun, DeletedTextRun } = require("docx");
+
+const doc = new Document({
+  comments: { children: [
+    { id: 0, author: "审阅人", initials: "审", date: new Date(),
+      children: [new Paragraph({ children: [new TextRun("这里建议补充数据来源")] })] },
+  ] },
+  sections: [{ children: [new Paragraph({ children: [
+    new TextRun("原文"),
+    new CommentRangeStart(0), new TextRun("被批注的文字"), new CommentRangeEnd(0), new CommentReference(0),
+    new InsertedTextRun({ text: "新增的内容", id: 1, author: "审阅人", date: new Date() }),
+    new DeletedTextRun({ text: "删掉的内容", id: 2, author: "审阅人", date: new Date() }),
+  ] })] }],
+});
+
+Packer.toBuffer(doc).then((buffer) => require("node:fs").writeFileSync("批注示例.docx", buffer));
+```
+
+- 显示效果（批注气泡、修订颜色）以 Word / WPS 打开为准；写完在电脑或真机上看一眼。
+- 改已有的 `.docx` 加批注用上一节 python-docx 1.2 的 `Document.add_comment`；修订没有 python-docx 接口。
+- PPT 的批注、动画、切换都做不到，别答应。

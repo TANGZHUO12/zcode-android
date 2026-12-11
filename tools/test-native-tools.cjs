@@ -1,10 +1,14 @@
 #!/usr/bin/env node
-// 在开发机上测我们自己写的两个原生小程序：cc / gcc 垫片和 ar（源码在 tools/native/）。
+// 在开发机上测我们自己写的几个原生小程序：cc / gcc 垫片、ar，和项目 JDK 的启动器（源码在 tools/native/）。
 //
 //   node tools/test-native-tools.cjs
 //
-// 这两个是纯 C、只用 libc 的程序，电脑上编得起来（clang）。护栏（guard.c）和启动器依赖安卓的动态加载器，
-// 这两个只能在手机上验（见 docs/1.5.8-方案与实测.md）。
+// 这几个是纯 C、只用 libc 的程序，电脑上编得起来（clang）。护栏（guard.c）和启动器依赖安卓的动态加载器，
+// 它们加载 JDK 的那一段只能在手机上验（见 docs/1.5.8-方案与实测.md）；启动器「认哪些工具、补什么参数、
+// 堆怎么定」这几件事不依赖安卓，电脑上能测：
+//   - 用一个假的 lib/libjli.so（一个真的 Mach-O dylib，导出 JLI_Launch，把收到的参数打出来）顶替 JDK，
+//     就能看到启动器最后交给 JVM 的参数（jmod / jlink 的 -m 入口、堆、-D 这些）；
+//   - ZCODE_JAVA_CHECK=1 让它只算内存预算、不启动 JVM：两档堆（1536 / 1024）和「放不下就拒绝」都能测。
 //
 //   cc：用一个假的 tcc（一个 shell 脚本，把自己收到的参数原样记下来）看垫片翻出来的参数对不对；
 //   ar：喂给它手工拼出来的目标文件（ELF，带符号表），检查写出来的归档——tcc 读库只认库开头那张符号索引，
@@ -281,7 +285,90 @@ try {
     assert.equal(index, null)
   })
 
-  console.log(`ok：${passed} 组检查全部通过（cc 垫片的参数翻译、ar 写出来的归档 tcc 认得）`)
+  // ── 项目 JDK 的启动器（java.c）────────────────────────────────────────
+  // 用一个假的 lib/libjli.so 顶替 JDK：它是真的 Mach-O dylib、导出 JLI_Launch，被加载之后把收到的参数打印出来。
+  // 这样电脑上就能核对「哪个工具用哪个 -m 入口、堆多大、补了哪些 -D」——这几件事跟安卓没关系。
+  const launcher = path.join(work, 'java')
+  const javaBuilt = run(compiler, ['-O1', '-Wall', '-Wextra', '-Werror', '-std=gnu11', '-o', launcher, path.join(source, 'java.c')])
+  assert.equal(javaBuilt.status, 0, `java.c 在电脑上编不过：${javaBuilt.stderr}`)
+  const fakeJdk = path.join(work, 'jdk')
+  fs.mkdirSync(path.join(fakeJdk, 'lib'), { recursive: true })
+  const fakeJliSource = path.join(work, 'jli.c')
+  fs.writeFileSync(
+    fakeJliSource,
+    `#include <stdio.h>
+int JLI_Launch(int argc, char **argv, int jargc, const char **jargv, int appclassc, const char **appclassv,
+               const char *fullversion, const char *dotversion, const char *pname, const char *lname,
+               unsigned char javaargs, unsigned char cpwildcard, unsigned char javaw, int ergo_class) {
+    (void)jargc; (void)jargv; (void)appclassc; (void)appclassv; (void)fullversion; (void)dotversion;
+    (void)pname; (void)lname; (void)javaargs; (void)cpwildcard; (void)javaw; (void)ergo_class;
+    for (int i = 0; i < argc; i++) printf("%s\\n", argv[i]);
+    return 0;
+}
+`,
+  )
+  assert.equal(run(compiler, ['-dynamiclib', '-o', path.join(fakeJdk, 'lib', 'libjli.so'), fakeJliSource]).status, 0, '假的 libjli 编不出来')
+  /** 用启动器跑一个工具，返回 { status, stderr, argv }（argv 是假 JVM 收到的那串参数）。 */
+  const launch = (tool, extra = {}, args = []) => {
+    const result = run(launcher, args, { env: { PATH: process.env.PATH, HOME: work, TMPDIR: work, ZCODE_JDK_HOME: fakeJdk, ZCODE_JAVA_TOOL: tool, ...extra } })
+    return { ...result, argv: String(result.stdout || '').split('\n').filter(Boolean) }
+  }
+
+  test('java.c：jmod / jlink 认得这两个名字，用 jdk.jlink 里的入口启动（安卓插件直接执行它们）', () => {
+    const jmod = launch('jmod', {}, ['--version'])
+    assert.equal(jmod.status, 0, jmod.stderr)
+    assert.deepEqual(jmod.argv.slice(-3), ['-m', 'jdk.jlink/jdk.tools.jmod.Main', '--version'])
+    assert.ok(jmod.argv.includes('-Xmx512m'), `jmod 的堆是 512m：${jmod.argv.join(' ')}`)
+    const jlink = launch('jlink', {}, ['--version'])
+    assert.equal(jlink.status, 0, jlink.stderr)
+    assert.deepEqual(jlink.argv.slice(-3), ['-m', 'jdk.jlink/jdk.tools.jlink.internal.Main', '--version'])
+    assert.ok(jlink.argv.includes('-Xmx512m'), `jlink 的堆是 512m：${jlink.argv.join(' ')}`)
+    // 原来的几个入口没变：javac 的 -m、java 的默认堆。
+    assert.deepEqual(launch('javac', {}, ['-version']).argv.slice(-5), ['--add-modules', 'ALL-DEFAULT', '-m', 'jdk.compiler/com.sun.tools.javac.Main', '-version'])
+    assert.ok(launch('java', {}, ['-version']).argv.includes('-Xmx1024m'))
+    // 用户自己给了 -Xmx 就按他的，不再重复加。
+    const given = launch('jmod', {}, ['-Xmx700m', '--version'])
+    assert.equal(given.argv.filter((a) => a.startsWith('-Xmx')).length, 1)
+    assert.ok(given.argv.includes('-Xmx700m'))
+    // 补的 -D 只补一次、用户给过的键不覆盖。
+    const props = launch('java', {}, ['-Djava.io.tmpdir=/tmp/x', 'X'])
+    assert.equal(props.argv.filter((a) => a.startsWith('-Djava.io.tmpdir=')).length, 1)
+    assert.ok(props.argv.includes('-Djava.io.tmpdir=/tmp/x'))
+    assert.ok(props.argv.includes('-Djava.home=' + fakeJdk), 'java.home 指向这个项目的 JDK')
+  })
+
+  test('java.c：Gradle 的堆按预算两档自动定（ZCODE_JAVA_XMX=auto），放不下下限就拒绝并说清原因', () => {
+    const budget = (used) => launch('java', { ZCODE_JAVA_XMX: 'auto', ZCODE_JAVA_CHECK: '1', ZCODE_JAVA_BUDGET_MB: '3450', ZCODE_JAVA_USED_MB: String(used) })
+    assert.equal(budget(600).stdout.trim(), 'heap=1536 budget=3450 used=600', '余量够用上限那一档')
+    assert.equal(budget(1500).stdout.trim(), 'heap=1024 budget=3450 used=1500', '上限放不下就降到下限')
+    const refused = budget(2200)
+    assert.equal(refused.status, 126)
+    assert.match(refused.stderr, /内存不够，没有启动 Gradle/)
+    assert.match(refused.stderr, /最少要 1024 MB/)
+    assert.match(refused.stderr, /关掉别的任务/)
+    assert.equal(refused.stdout, '', '拒绝时不给 heap=… 那一行')
+    // 读不到 /proc（电脑上没有）就不拦，按上限来——和以前写死 1536 一样。
+    const unknown = launch('java', { ZCODE_JAVA_XMX: 'auto', ZCODE_JAVA_CHECK: '1', ZCODE_JAVA_BUDGET_MB: '3450' })
+    assert.equal(unknown.stdout.trim(), 'heap=1536 budget=3450 used=-1')
+    // 固定堆（不是 auto）照旧按给出的数检查：超了照样拒绝，消息还是原来那一套。
+    const fixed = launch('java', { ZCODE_JAVA_XMX: '1536m', ZCODE_JAVA_CHECK: '1', ZCODE_JAVA_BUDGET_MB: '2000', ZCODE_JAVA_USED_MB: '800' })
+    assert.equal(fixed.status, 126)
+    assert.match(fixed.stderr, /内存预算不够/)
+    assert.equal(launch('java', { ZCODE_JAVA_XMX: '1024m', ZCODE_JAVA_CHECK: '1', ZCODE_JAVA_BUDGET_MB: '2000', ZCODE_JAVA_USED_MB: '300' }).stdout.trim(), 'heap=1024 budget=2000 used=300')
+  })
+
+  test('java.c：没给 ZCODE_JDK_HOME、JDK 里没有 libjli 时说清楚，退出码 127', () => {
+    const none = run(launcher, [], { env: { PATH: process.env.PATH, HOME: work } })
+    assert.equal(none.status, 127)
+    assert.match(none.stderr, /ZCODE_JDK_HOME/)
+    const empty = path.join(work, 'empty-jdk')
+    fs.mkdirSync(empty, { recursive: true })
+    const nojli = run(launcher, [], { env: { PATH: process.env.PATH, HOME: work, ZCODE_JDK_HOME: empty } })
+    assert.equal(nojli.status, 127)
+    assert.match(nojli.stderr, /libjli\.so/)
+  })
+
+  console.log(`ok：${passed} 组检查全部通过（cc 垫片的参数翻译、ar 写出来的归档 tcc 认得、Java 启动器的工具入口和堆预算）`)
 } finally {
   fs.rmSync(work, { recursive: true, force: true })
 }

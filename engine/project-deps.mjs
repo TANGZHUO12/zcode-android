@@ -28,13 +28,23 @@
 // 所以顶层 sha256 那一套判定按 kind 分开做。
 // Chaquopy 的 wheel 只有单源、实测单连接 10–14 KB/s：单源慢了会沿同一个地址分段并发下（ZCODE_DEP_RANGED=0 可关，
 // ZCODE_DEP_SEGMENTS 调段数，默认 16）。
+//
+// 「安卓 SDK 骨架」（1.6.5，android-sdk）是同一个位置、同一个管理办法的另一种包：它不下载，按固定模板当场拼出来
+// （platforms/android-35、build-tools/34、35、36——详见下面的 SDK_LAYOUT 和 docs/1.6.5 第五节）。
+// 安卓的构建插件开工前只「点名」检查 SDK 里二十来样东西在不在，真正用到的只有 aapt2（安装包里有）和两三个小文件；
+// android.jar 直接链接到安装包里的那一份，所以一个项目只占约 1.5MB（不重复算那 27MB）。
+// 它的两个链接指向安装库目录（覆盖安装后会变），所以 zc_dep_ensure android-sdk 每次都让安装器核对一遍。
+//
+// 老用户升级（1.6.4 → 1.6.5）：1.6.4 装过的 JDK 少了 lib/libinstrument.so（Gradle 起步必用）。发现缺了不重装 JDK，
+// 只从同一个 .deb 里解出这一个文件补进去（不删、不动 JDK 里的其它文件）；补下来的 43KB 存一份到
+// ~/.zcode-android/deps-cache/jdk-repair/，别的老项目就不用再下 92MB 的整包了。
 import { createHash } from "node:crypto";
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { inflateRawSync, crc32 } from "node:zlib";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { convertTermuxDeb } from "./deps/termux-deb.mjs";
+import { INSTRUMENT, convertTermuxDeb, extractDebMember, fileSha256Sync, patchRunpath } from "./deps/termux-deb.mjs";
 import { installWheels, validateWheel } from "./deps/python-wheels.mjs";
 
 const TERMUX_DEBS = "https://packages.termux.dev/apt/termux-main/";
@@ -67,7 +77,9 @@ function wheelDep(id, group) {
     wheels: group.wheels,
     bytesHint: `约 ${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`,
     // 展平出一份来源清单：sources 子命令和通用检查要能像别的包一样看到「从哪下」。
-    sources: group.wheels.flatMap((wheel) => wheel.sources.map((source) => ({ url: source.url, note: `${wheel.name}：${source.note}` }))),
+    sources: group.wheels.flatMap((wheel) => (wheel.bundled
+      ? [{ url: `随安装包带：${wheel.bundled}`, note: `${wheel.name}：不用下载`, bundled: true }]
+      : wheel.sources.map((source) => ({ url: source.url, note: `${wheel.name}：${source.note}` })))),
   };
 }
 
@@ -139,6 +151,32 @@ export const DEPS = [
       { base: TERMUX_USTC, url: `${TERMUX_USTC}pool/main/o/openjdk-17/openjdk-17_17.0.21.1_aarch64.deb`, note: "中科大 USTC 镜像" },
       { base: TERMUX_DEBS, url: `${TERMUX_DEBS}pool/main/o/openjdk-17/openjdk-17_17.0.21.1_aarch64.deb`, note: "Termux 官方（慢，兜底）" },
     ],
+    // 1.6.5 起 JDK 多带的文件。老项目（1.6.4 装的）缺了就只补这几个文件——大小和 sha256 从包里的真实文件算出来，
+    // 补之前、补进去之后都核对；对不上就不补（宁可报错，也不往 JDK 里放一个来路不明的库）。
+    repairFiles: [{ ...INSTRUMENT, why: "Gradle 的构建 JVM 起步就要加载它（instrument 代理）" }],
+  },
+  {
+    // 安卓 SDK 骨架（1.6.5）：不下载，按固定模板当场拼（附录 B）。安卓插件开工前只「点名」，所以大部分是空占位。
+    // android.jar 是指向安装包的链接（27MB，不重复占空间），真的文件只有 core-lambda-stubs.jar 和
+    // core-for-system-modules.jar（随安装包带，路径和校验值见下面的 bundled）。版本号变了就要重拼。
+    id: "android-sdk",
+    label: "安卓 SDK 骨架",
+    version: "2026.12.11",
+    kind: "sdk-skeleton",
+    layout: {
+      platform: { api: 35, release: "15", revision: "2" },
+      // 安卓插件不同版本找的 build-tools 目录名不一样：8.7 找 34.0.0、8.8–8.13 找 35.0.0、9.x 找 36.0.0。
+      buildTools: ["34.0.0", "35.0.0", "36.0.0"],
+      // 每个 build-tools 目录里只要「在」就行的空占位（appendix 的坑 3：aapt2 这个占位也不能少）。
+      placeholders: ["aapt", "aidl", "dexdump", "zipalign", "split-select", "aapt2"],
+    },
+    bytesHint: "约 1.5 MB（android.jar 链接到安装包里的那份，不另占空间）",
+    bundled: [
+      { name: "core-lambda-stubs.jar", where: "build-tools", bytes: 17103, sha256: "2feb8df434cae3218ed9ffe9bae01ddec101d1dc5e12824c4209f61e283e0d3d" },
+      { name: "core-for-system-modules.jar", where: "platform", bytes: 1450603, sha256: "4279b723c69c851cea46a36d75ffd294649ec041176c0b786bafe62d1d1af1a6" },
+    ],
+    // 从安装包当场拼，没有下载来源（--url / --source 对它不适用）。
+    sources: [],
   },
   {
     id: "kotlin",
@@ -652,6 +690,313 @@ function findSpawnLibrary(env) {
   return found;
 }
 
+// ── 安卓 SDK 骨架（1.6.5）：不下载，按模板当场拼 ─────────────────────────────
+
+/** 安装包里的构建工具目录：App 里是 files/build-tools/<版本>；开发机上退回仓库里的 android/prebuilts/build-tools。 */
+export function findBuildToolsDir(env) {
+  const prebuilt = fileURLToPath(new URL("../android/prebuilts/build-tools", import.meta.url));
+  const candidates = [];
+  if (env && env.ZCODE_BUILD_TOOLS_DIR) candidates.push(env.ZCODE_BUILD_TOOLS_DIR);
+  candidates.push(prebuilt);
+  const found = candidates.find((dir) => existsSync(join(dir, "jars", "android.jar")));
+  if (!found) {
+    throw new Error(
+      `拼安卓 SDK 骨架要用安装包里的构建工具（jars/android.jar），但这两个地方都没有：\n` +
+        candidates.map((path) => `  - ${path}`).join("\n") +
+        `\n这是 App 的问题，不是你的操作问题：安装包里的工具没装好，重启一次涂鸦zcode 试试。`,
+    );
+  }
+  return found;
+}
+
+/** aapt2 本体：App 里在 ZCODE_NATIVE_DIR，开发机上在 android/prebuilts/jniLibs/arm64-v8a。 */
+export function findAapt2(env) {
+  const prebuilt = fileURLToPath(new URL("../android/prebuilts/jniLibs/arm64-v8a/libaapt2.so", import.meta.url));
+  const candidates = [];
+  if (env && env.ZCODE_NATIVE_DIR) candidates.push(join(env.ZCODE_NATIVE_DIR, "libaapt2.so"));
+  candidates.push(prebuilt);
+  const found = candidates.find((path) => existsSync(path));
+  if (!found) {
+    throw new Error(
+      `拼安卓 SDK 骨架要用安装包里的 aapt2（libaapt2.so），但这两个地方都没有：\n` +
+        candidates.map((path) => `  - ${path}`).join("\n") +
+        `\n这是 App 的问题，不是你的操作问题：安装包里少了 aapt2，重启一次涂鸦zcode 试试。`,
+    );
+  }
+  return found;
+}
+
+/** 骨架布局的指纹：清单里的布局变了（换接口版本、加 build-tools 目录）就要重拼，不用改版本号。 */
+export function sdkLayoutId(layout) {
+  return `android-${layout.platform.api}|${layout.buildTools.join(",")}|${layout.placeholders.join(",")}`;
+}
+
+/** 骨架里那两个指向安装包的链接：相对路径 → 绝对目标。覆盖安装后目标会变，所以每次 ensure 都要核对。 */
+export function sdkLinkTargets(dep, env = process.env) {
+  return {
+    // 安卓插件要求可执行文件的名字正好叫 aapt2（名字不对会报 Custom AAPT2 location does not point to an AAPT2 executable）。
+    aapt2: findAapt2(env),
+    // android.jar 27MB：链接到安装包里的那一份，一个项目一份也不额外占空间。
+    [`platforms/android-${dep.layout.platform.api}/android.jar`]: join(findBuildToolsDir(env), "jars", "android.jar"),
+  };
+}
+
+/** 把一个真文件从安装包拷进骨架，拷之前核对大小和 sha256（安装包里的东西也不盲信）。 */
+function copyBundledFile(buildToolsDir, file, target, log) {
+  const source = join(buildToolsDir, file.name);
+  if (!existsSync(source)) throw new Error(`安装包里少了 ${file.name}（${source}）：这是 App 的问题，重启/重装涂鸦zcode 再试。`);
+  const size = statSync(source).size;
+  const sha256 = fileSha256Sync(source);
+  if (size !== file.bytes || sha256 !== file.sha256) {
+    throw new Error(
+      `安装包里的 ${file.name} 和清单对不上（拿到 ${size} 字节，sha256 ${sha256}；清单是 ${file.bytes} 字节，${file.sha256}）：` +
+        `这是 App 的问题，重装一次涂鸦zcode 再试。`,
+    );
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(source, target);
+  log(`    ${file.name}：${size} 字节（核对过 sha256）`);
+}
+
+function measureTree(dir) {
+  let files = 0;
+  let bytes = 0;
+  const walk = (at) => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const path = join(at, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else {
+        files += 1;
+        // 符号链接只算链接自己的长度，不算目标（android.jar 27MB 不重复计进这个项目）。
+        bytes += lstatSync(path).size;
+      }
+    }
+  };
+  walk(dir);
+  return { files, bytes };
+}
+
+/**
+ * 按附录 B 把最小 SDK 目录拼到 [stageDir]：
+ *   platforms/android-35  android.jar（链接）、build.prop、source.properties、core-for-system-modules.jar
+ *   build-tools/34、35、36  source.properties、core-lambda-stubs.jar（真文件）、其余空占位
+ *   根下的 aapt2            指向安装库目录 libaapt2.so 的链接（gradle 用它当 aapt2FromMavenOverride）
+ * 返回 { files, bytes, links }。
+ */
+export function buildSdkSkeleton({ dep, stageDir, env = process.env, log = () => {} }) {
+  const layout = dep.layout;
+  const buildToolsDir = findBuildToolsDir(env);
+  const platform = `platforms/android-${layout.platform.api}`;
+  mkdirSync(join(stageDir, platform), { recursive: true });
+  // build.prop 三行就够：安卓插件按 ro.build.version.sdk 认这个平台（少了它会报 Build properties not found）。
+  writeFileSync(
+    join(stageDir, platform, "build.prop"),
+    [`ro.build.version.sdk=${layout.platform.api}`, "ro.build.version.codename=REL", `ro.build.version.release=${layout.platform.release}`, ""].join("\n"),
+  );
+  writeFileSync(
+    join(stageDir, platform, "source.properties"),
+    [
+      `Pkg.Desc=Android SDK Platform ${layout.platform.release}`,
+      `Pkg.Revision=${layout.platform.revision}`,
+      `Platform.Version=${layout.platform.release}`,
+      `AndroidVersion.ApiLevel=${layout.platform.api}`,
+      "AndroidVersion.IsBaseSdk=true",
+      "Platform.MinToolsRev=22",
+      "",
+    ].join("\n"),
+  );
+
+  const bundled = new Map(dep.bundled.map((file) => [file.name, file]));
+  const coreLambda = bundled.get("core-lambda-stubs.jar");
+  const coreModules = bundled.get("core-for-system-modules.jar");
+  if (!coreLambda || !coreModules) throw new Error("SDK 骨架的清单里少了随包带的文件（这是 App 的问题）");
+  // core-for-system-modules.jar：目标是 Java 9 以上的工程会读它，1.4MB，随安装包带（已定）。
+  copyBundledFile(buildToolsDir, coreModules, join(stageDir, platform, "core-for-system-modules.jar"), log);
+
+  for (const version of layout.buildTools) {
+    const dir = join(stageDir, "build-tools", version);
+    mkdirSync(dir, { recursive: true });
+    // Pkg.Revision 必须和目录名一致：安卓插件按它认版本。
+    writeFileSync(join(dir, "source.properties"), `Pkg.UserSrc=false\nPkg.Revision=${version}\n`);
+    // 真的要读的那个：生成脱糖代码那一步会读，空文件会在那一步报错。
+    copyBundledFile(buildToolsDir, coreLambda, join(dir, "core-lambda-stubs.jar"), log);
+    // 其余只要「在」：安卓插件对它们只做文件存在检查（见附录 C）。
+    for (const name of layout.placeholders) writeFileSync(join(dir, name), "");
+  }
+
+  const links = sdkLinkTargets(dep, env);
+  for (const [relative, target] of Object.entries(links)) {
+    const link = join(stageDir, relative);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(target, link);
+    log(`    ${relative} → ${target}`);
+  }
+
+  const { files, bytes } = measureTree(stageDir);
+  return { files, bytes, links };
+}
+
+/** 核对并修好骨架里的链接（覆盖安装会换安装库目录，旧链接就断了）。返回这次修了几个。 */
+export function refreshSdkLinks(dir, dep, { env = process.env, log = () => {} } = {}) {
+  let fixed = 0;
+  for (const [relative, target] of Object.entries(sdkLinkTargets(dep, env))) {
+    if (!existsSync(target)) {
+      throw new Error(
+        `${dep.label}：安装包里的 ${target} 不见了（覆盖安装换了目录？）。重启一次涂鸦zcode 会自动重拼骨架；还不行就删掉这个项目的依赖重装。`,
+      );
+    }
+    const link = join(dir, relative);
+    let current = null;
+    try {
+      current = lstatSync(link);
+    } catch {
+      current = null;
+    }
+    if (current && current.isSymbolicLink() && readlinkSync(link) === target) continue;
+    rmSync(link, { force: true });
+    symlinkSync(target, link);
+    fixed += 1;
+    log(`${dep.label}：${relative} 重新指向 ${target}`);
+  }
+  return fixed;
+}
+
+// ── 老 JDK 的补文件（1.6.4 → 1.6.5：只补 lib/libinstrument.so，不重装）────────────────
+
+/** 共用的小缓存：补下来的 43KB 文件存一份，别的老项目就不用再下 92MB 的整包。 */
+function repairCacheDir(home) {
+  return join(home, ".zcode-android", "deps-cache", "jdk-repair");
+}
+
+function repairCachePath(home, file) {
+  return join(repairCacheDir(home), `${basename(file.target)}-${file.sha256.slice(0, 12)}`);
+}
+
+function matchesFile(path, file) {
+  try {
+    const info = lstatSync(path);
+    if (!info.isFile() || info.size !== file.bytes) return false;
+    return fileSha256Sync(path) === file.sha256;
+  } catch {
+    return false;
+  }
+}
+
+/** 这个包装的「补文件」清单里，哪些缺了或者内容和清单对不上。 */
+export function missingRepairFiles(dep, dir) {
+  return (dep.repairFiles || []).filter((file) => !matchesFile(join(dir, file.target), file));
+}
+
+/** 把 [from] 放进 JDK 的目标位置：先写旁边一个临时文件、核对过哈希再改名，写一半断了也不会留个坏文件。
+ *
+ * [from] 可能是两种：共用缓存里已经转换好的文件（哈希等于 file.sha256），或者刚从 .deb 里解出来的原文件
+ * （哈希等于 memberSha256）——后一种要按转换流程把 RUNPATH 改掉（只改这一行，大小不变），改完再核一次。 */
+function installRepairFile(from, target, file, log) {
+  const raw = readFileSync(from);
+  if (raw.length !== file.bytes) throw new Error(`补装的文件 ${file.target} 大小不对（${raw.length} 字节，清单是 ${file.bytes}），不装。`);
+  const hash = createHash("sha256").update(raw).digest("hex");
+  let data = raw;
+  if (hash !== file.sha256) {
+    if (!file.memberSha256 || hash !== file.memberSha256 || !file.runpath) {
+      throw new Error(`补装的文件 ${file.target} 和清单对不上（sha256 ${hash}），不装。`);
+    }
+    data = patchRunpath(raw, file.runpath).data;
+    const patched = createHash("sha256").update(data).digest("hex");
+    if (data.length !== raw.length || patched !== file.sha256) {
+      throw new Error(`补装的文件 ${file.target} 改完 RUNPATH 之后和清单对不上（sha256 ${patched}），不装。`);
+    }
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  const temporary = `${target}.zcode-new`;
+  writeFileSync(temporary, data);
+  if (!matchesFile(temporary, file)) {
+    rmSync(temporary, { force: true });
+    throw new Error(`补装的文件 ${file.target} 写进去之后和清单对不上，不装。`);
+  }
+  renameSync(temporary, target);
+  log(`    补上 ${file.target}（${file.bytes} 字节，${file.why || "构建要用"}）`);
+}
+
+/** 记下这次补过什么（不动别的字段）：下次 ensure 一眼能看出是老项目补过的 JDK。 */
+function recordRepair(dir, files, home) {
+  const marker = readMarker(dir);
+  if (!marker) return;
+  marker.repaired = [
+    ...(Array.isArray(marker.repaired) ? marker.repaired : []),
+    ...files.map((file) => ({ target: file.target, sha256: file.sha256, at: new Date().toISOString() })),
+  ];
+  const temporary = join(dir, `${MARKER}.tmp`);
+  writeFileSync(temporary, JSON.stringify(marker, null, 2));
+  renameSync(temporary, join(dir, MARKER));
+  // 顺手把补下来的文件存进共用缓存（失败不影响已经装好的 JDK）。
+  try {
+    mkdirSync(repairCacheDir(home), { recursive: true });
+    for (const file of files) {
+      const cached = repairCachePath(home, file);
+      if (!matchesFile(cached, file)) copyFileSync(join(dir, file.target), cached);
+    }
+  } catch {
+    // 缓存写不了就算了：下次补别的项目时再下整包。
+  }
+}
+
+/**
+ * 给已经装好的 JDK 补文件（1.6.4 装的 JDK 少 lib/libinstrument.so）：**不删、不动** JDK 里的其它文件。
+ * 先看共用缓存里有没有（43KB）；没有就按清单里的来源下一个整包、只解出缺的那几个文件，再删掉整包。
+ */
+async function repairDependencyFiles({ dep, dir, missing, home, fetchImpl, log, options }) {
+  log(`${dep.label} 缺 ${missing.map((file) => file.target).join("、")}（老版本装的 JDK 里没有它们）：只补这几个文件，不重装。`);
+  const needDownload = [];
+  for (const file of missing) {
+    const path = repairCachePath(home, file);
+    if (matchesFile(path, file)) {
+      log(`    用之前存下的 ${basename(path)}（${file.bytes} 字节）`);
+      installRepairFile(path, join(dir, file.target), file, log);
+    } else {
+      needDownload.push(file);
+    }
+  }
+  if (needDownload.length > 0) {
+    const work = join(dirname(dir), ".tmp", `repair-${process.pid}`);
+    rmSync(work, { recursive: true, force: true });
+    mkdirSync(work, { recursive: true });
+    try {
+      const debPath = join(work, basename(dep.file));
+      const failures = [];
+      let got = null;
+      for (const source of dep.sources) {
+        try {
+          log(`从 ${source.note} 下载 ${dep.label} 的整包（${dep.bytesHint}）——只为了解出 ${needDownload.map((file) => basename(file.target)).join("、")}…`);
+          const info = await downloadBest(source.url, debPath, options);
+          verifyExpected(dep, info, source.url);
+          got = source.url;
+          break;
+        } catch (error) {
+          const why = error && error.message ? error.message : String(error);
+          failures.push(`${source.note ? `${source.note}：` : ""}${source.url}：${why}`);
+          log(`这个来源不行：${why}`);
+          rmSync(debPath, { force: true });
+        }
+      }
+      if (!got) {
+        throw new Error(
+          `${dep.label} 缺文件要补，但整包没下下来。试过：\n${failures.map((line) => `  - ${line}`).join("\n")}\n` +
+            `你可以自己找同一个文件（${dep.file}，sha256 ${dep.sha256}），然后：zc_dep_install ${dep.id} --source <文件路径>` +
+            `（那会重装整个 JDK；现有的项目数据不受影响）。`,
+        );
+      }
+      for (const file of needDownload) {
+        extractDebMember(debPath, file.member, join(work, basename(file.target)), work);
+        installRepairFile(join(work, basename(file.target)), join(dir, file.target), file, log);
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+  recordRepair(dir, missing, home);
+  return { repaired: missing.map((file) => file.target), downloaded: needDownload.length };
+}
+
 /** 从同一个仓库下载依赖包（zlib / libandroid-shmem / cacerts），返回 [{ extra, path, url }]。 */
 async function downloadExtras(dep, base, work, options) {
   const extras = [];
@@ -740,15 +1085,20 @@ function checkWheelManifest(dep) {
       throw new Error(`「${dep.label}」里 ${wheel.file} 的 sha256 还没填对，这个包现在装不了（这是 App 的问题）。`);
     }
     if (!(wheel.bytes > 0)) throw new Error(`「${dep.label}」里 ${wheel.file} 的大小还没填，这个包现在装不了（这是 App 的问题）。`);
-    if (!Array.isArray(wheel.sources) || wheel.sources.length === 0) {
+    // 随安装包带的 wheel（我们自己从源码重编的那几个，见 engine/python-libs/）：没有下载地址，从包里取。
+    if (wheel.bundled !== undefined && typeof wheel.bundled !== "string") {
+      throw new Error(`「${dep.label}」里 ${wheel.file} 的 bundled 写得不对，这个包现在装不了（这是 App 的问题）。`);
+    }
+    if (wheel.bundled === undefined && (!Array.isArray(wheel.sources) || wheel.sources.length === 0)) {
       throw new Error(`「${dep.label}」里 ${wheel.file} 没有来源，这个包现在装不了（这是 App 的问题）。`);
     }
   }
 }
 
-/** 登记文件算不算这个包的：单包看顶层 sha256；wheel 组看每个 wheel 的 file + sha256 都还在。 */
+/** 登记文件算不算这个包的：单包看顶层 sha256；wheel 组看每个 wheel 的 file + sha256 都还在；骨架看布局。 */
 function markerMatches(dep, marker) {
   if (!marker || marker.version !== dep.version) return false;
+  if (dep.kind === "sdk-skeleton") return marker.layout === sdkLayoutId(dep.layout);
   if (dep.kind !== "python-wheels") return marker.sha256 === dep.sha256;
   const installed = Array.isArray(marker.wheels) ? marker.wheels : [];
   return installed.length === dep.wheels.length && dep.wheels.every((wheel) => installed.some((item) => item.file === wheel.file && item.sha256 === wheel.sha256));
@@ -783,6 +1133,20 @@ function wheelOverrides(dep, file, home, log) {
 
 /** 一个 wheel 按 sources 的顺序下载；每个来源拿到的文件都要过 sha256 + 大小。返回 { path, url }。 */
 async function downloadWheel(dep, wheel, target, options) {
+  if (wheel.bundled !== undefined) {
+    // 随安装包带的 wheel（freetype、libxml2、libxslt 我们自己重编的 16KB 对齐版）：从引擎目录拷过来。
+    // 这是为了绕开两件事：官方那几个是 4KB 对齐的（16KB 页的手机上用不了），而且改好了也没地方放（我们不往自己服务器上放依赖）。
+    const source = join(import.meta.dirname, wheel.bundled);
+    options.log(`从安装包里取 ${wheel.file}（${(wheel.bytes / 1024).toFixed(0)} KB）…`);
+    try {
+      copyFileSync(source, target);
+      verifyExpected(wheel, { bytes: statSync(target).size, sha256: fileSha256Sync(target) }, source, `${wheel.name}（${wheel.file}）`);
+      return { path: target, url: `bundled:${wheel.bundled}` };
+    } catch (error) {
+      rmSync(target, { force: true });
+      throw new Error(`安装包里的 ${wheel.file} 有问题：${error && error.message ? error.message : error}（这是 App 的问题，不是你的操作问题）`);
+    }
+  }
   const failures = [];
   const slowSources = [];
   for (const source of wheel.sources) {
@@ -853,33 +1217,6 @@ function commitDep({ staging, dir, record, home, log, label, version, files, byt
 export async function ensureDep({ id, source, url, home = homedir(), env = process.env, cwd = process.cwd(), log = () => {}, fetchImpl = fetch, force = false, onlyIfInstalled = false }) {
   const dep = depById(id);
   if (!dep) throw new Error(`没有叫「${id}」的包。有的：${DEPS.map((item) => item.id).join(" / ")}`);
-  if (dep.kind === "python-wheels") {
-    // 这一组的身份是每个 wheel 的 sha256，顶层 sha256 / bytes 不适用：按 kind 分开判，别的包照旧。
-    checkWheelManifest(dep);
-    if (url) {
-      throw new Error(
-        `「${dep.label}」是 ${dep.wheels.length} 个文件，--url 对不上号。要换来源请用 --source <目录>（目录里按清单文件名找 wheel）` +
-          `或 --source <单个 wheel>（只换清单里同名的那个，其余仍下载）。`,
-      );
-    }
-  } else if (dep.sha256 === "__TBD__" || !/^[0-9a-f]{64}$/.test(dep.sha256)) {
-    throw new Error(`「${dep.label}」的校验值还没填进清单，这个包现在装不了（这是 App 的问题，不是你的操作问题）。`);
-  }
-  const dir = depDir(id, { home, env, cwd });
-  const marker = readMarker(dir);
-  if (!force && marker && markerMatches(dep, marker)) {
-    return { dir, installed: false, from: "already", dep };
-  }
-  if (onlyIfInstalled) return null;
-  if (existsSync(dir) && !marker) rmSync(dir, { recursive: true, force: true });
-  if (existsSync(dir) && force) rmSync(dir, { recursive: true, force: true });
-
-  const workRoot = join(dirname(dir), ".tmp");
-  mkdirSync(workRoot, { recursive: true });
-  const work = join(workRoot, `${id}-${process.pid}`);
-  const staging = join(work, "stage");
-  rmSync(work, { recursive: true, force: true });
-  mkdirSync(work, { recursive: true });
   const options = {
     log,
     fetchImpl,
@@ -891,7 +1228,64 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
     segments: threshold(env, "ZCODE_DEP_SEGMENTS", DEFAULT_SEGMENTS),
     rangeRetries: threshold(env, "ZCODE_DEP_RANGE_RETRIES", DEFAULT_RANGE_RETRIES),
   };
+  if (dep.kind === "python-wheels") {
+    // 这一组的身份是每个 wheel 的 sha256，顶层 sha256 / bytes 不适用：按 kind 分开判，别的包照旧。
+    checkWheelManifest(dep);
+    if (url) {
+      throw new Error(
+        `「${dep.label}」是 ${dep.wheels.length} 个文件，--url 对不上号。要换来源请用 --source <目录>（目录里按清单文件名找 wheel）` +
+          `或 --source <单个 wheel>（只换清单里同名的那个，其余仍下载）。`,
+      );
+    }
+  } else if (dep.kind === "sdk-skeleton") {
+    // 骨架是按模板从安装包当场拼的，没有下载来源。
+    if (url || source) throw new Error(`「${dep.label}」是从安装包当场拼的，不用下载，--url / --source 对它不适用。重拼：zc_dep_install android-sdk --force`);
+  } else if (dep.sha256 === "__TBD__" || !/^[0-9a-f]{64}$/.test(dep.sha256)) {
+    throw new Error(`「${dep.label}」的校验值还没填进清单，这个包现在装不了（这是 App 的问题，不是你的操作问题）。`);
+  }
+  const dir = depDir(id, { home, env, cwd });
+  const marker = readMarker(dir);
+  if (!force && marker && markerMatches(dep, marker)) {
+    // SDK 骨架的两个链接指向安装库目录，覆盖安装之后那个目录会变：每次 ensure 都核对一遍（装好了就不用重拼）。
+    if (dep.kind === "sdk-skeleton") refreshSdkLinks(dir, dep, { env, log });
+    // JDK 的文件清单（1.6.5 加的 libinstrument）：老项目缺了就只补那几个文件，不重装、不动别的文件。
+    const missing = dep.kind === "termux-deb" ? missingRepairFiles(dep, dir) : [];
+    if (missing.length === 0) return { dir, installed: false, from: "already", dep };
+    await repairDependencyFiles({ dep, dir, missing, home, fetchImpl, log, options });
+    return { dir, installed: false, from: "repaired", dep };
+  }
+  if (onlyIfInstalled) return null;
+  if (existsSync(dir) && !marker) rmSync(dir, { recursive: true, force: true });
+  if (existsSync(dir) && force) rmSync(dir, { recursive: true, force: true });
+
+  const workRoot = join(dirname(dir), ".tmp");
+  mkdirSync(workRoot, { recursive: true });
+  const work = join(workRoot, `${id}-${process.pid}`);
+  const staging = join(work, "stage");
+  rmSync(work, { recursive: true, force: true });
+  mkdirSync(work, { recursive: true });
   try {
+    // ── 安卓 SDK 骨架（android-sdk）：不下载，按模板从安装包当场拼（几秒钟）──────────────────────
+    if (dep.kind === "sdk-skeleton") {
+      mkdirSync(staging, { recursive: true });
+      log(`按模板拼${dep.label}（不下载）…`);
+      const stats = buildSdkSkeleton({ dep, stageDir: staging, env, log });
+      commitDep({
+        staging, dir, home, log, files: stats.files, bytes: stats.bytes, label: dep.label, version: dep.version,
+        record: {
+          id: dep.id,
+          version: dep.version,
+          kind: "sdk-skeleton",
+          layout: sdkLayoutId(dep.layout),
+          links: stats.links,
+          files: stats.files,
+          unpackedBytes: stats.bytes,
+          installedAt: new Date().toISOString(),
+        },
+      });
+      writeProjectFile({ home, env, cwd, log });
+      return { dir, installed: true, from: "按模板拼的（随安装包带）", dep };
+    }
     // ── python-wheels 包组（py-data / py-pdf）：一组固定的 wheel，逐个下载/校验，再解到 <stage>/site-packages ──
     if (dep.kind === "python-wheels") {
       const given = source ? wheelOverrides(dep, resolve(source), home, log) : new Map();
@@ -1048,6 +1442,18 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
       files = stats.files;
       bytes = stats.bytes;
       transform = { runpathChanges: stats.runpathChanges, cacertsBytes: stats.cacertsBytes, spawnAlign: `0x${stats.spawnAlign.toString(16)}`, spawnBytes: stats.spawnBytes };
+      // 顺手把 1.6.5 新加的文件存进共用缓存：别的项目是老版本装的、缺这个文件时，43KB 就能补上，不用再下整包。
+      for (const file of dep.repairFiles || []) {
+        try {
+          const fresh = join(staging, file.target);
+          if (!matchesFile(fresh, file)) throw new Error(`${file.target} 和清单对不上（大小或 sha256）`);
+          mkdirSync(repairCacheDir(home), { recursive: true });
+          const cached = repairCachePath(home, file);
+          if (!matchesFile(cached, file)) copyFileSync(fresh, cached);
+        } catch (error) {
+          log(`（存共用缓存没成功，不影响这次的 JDK：${error.message}）`);
+        }
+      }
     } else {
       const unpacked = extractZip(readFileSync(mainPath), staging, { strip: dep.strip, log });
       files = unpacked.files;
@@ -1128,6 +1534,18 @@ export async function main(argv) {
       }
       process.stdout.write(`\n整组必须齐：可以用本地目录里的若干 wheel：zc_dep_install ${dep.id} --source <目录>（按清单文件名找，逐个校验）\n`);
       process.stdout.write(`也可以只换其中一个：zc_dep_install ${dep.id} --source <清单里同名的 .whl>（其余仍按清单下载）\n`);
+      return 0;
+    }
+    if (dep.kind === "sdk-skeleton") {
+      const layout = dep.layout;
+      process.stdout.write(`${dep.label} ${dep.version}：不下载，按模板从安装包当场拼（${dep.bytesHint}）。\n`);
+      process.stdout.write(`  platforms/android-${layout.platform.api}：android.jar（链接到安装包）、build.prop、source.properties、core-for-system-modules.jar\n`);
+      for (const version of layout.buildTools) {
+        process.stdout.write(`  build-tools/${version}：source.properties、core-lambda-stubs.jar、${layout.placeholders.join(" / ")}（空占位）\n`);
+      }
+      process.stdout.write(`  根下的 aapt2：指向安装库目录 libaapt2.so 的链接（gradle 用它当 aapt2FromMavenOverride）\n`);
+      process.stdout.write(`随安装包带的两个真文件（拼之前核对大小和 sha256）：${dep.bundled.map((file) => `${file.name}（${file.bytes} 字节）`).join("、")}\n`);
+      process.stdout.write(`重拼（比如安装包升级后链接断了）：zc_dep_install android-sdk --force\n`);
       return 0;
     }
     process.stdout.write(`${dep.label} ${dep.version}：文件 ${dep.file}，${dep.bytesHint}，sha256 ${dep.sha256}\n来源（按顺序试，慢了/卡住会自动换下一个）：\n`);

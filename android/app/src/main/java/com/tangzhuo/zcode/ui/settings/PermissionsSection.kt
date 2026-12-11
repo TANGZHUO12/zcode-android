@@ -4,18 +4,23 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalContext
@@ -23,11 +28,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.engine.AdbwSetup
 import com.tangzhuo.zcode.engine.FileAccessScope
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZSelect
+import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 
@@ -192,7 +200,86 @@ fun PermissionsSection(model: AppModel) {
                 }
             }
         }
+
+        // 对外无线调试（1.6.5，用户 2026-12-11 定）：不是开关——在这里配对一次，之后模型一直能用；只连一台。
+        // 配对要那台设备屏幕上的配对码，所以只能由用户在这里做（模型手里没有配对的工具）；模型的每一步操作照旧要点确认。
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionCaption(Texts.PERMISSION_GROUP_DEBUG)
+            val adbw by model.adbw.state.collectAsStateWithLifecycle()
+            val adbwWorking by model.adbw.working.collectAsStateWithLifecycle()
+            val adbwNotice by model.adbw.notice.collectAsStateWithLifecycle()
+            var pairing by remember { mutableStateOf(false) }
+            var address by remember { mutableStateOf("") }
+            var code by remember { mutableStateOf("") }
+            var confirmForget by remember { mutableStateOf(false) }
+            // 回到这一页时重读一遍：对方设备的无线调试可能刚开关过，连接还在不在要重新看。
+            LaunchedEffect(inForeground) { model.adbw.refresh() }
+            SettingsCard {
+                if (pairing) {
+                    SettingsRow(Texts.ADBW, description = Texts.ADBW_PAIR_DESC) {}
+                    SettingsRow(Texts.ADBW_FIELD_ADDRESS, description = Texts.ADBW_FIELD_ADDRESS_HINT, wide = true) {
+                        ZTextField(address, { address = it }, Modifier.fillMaxWidth(), placeholder = "192.168.1.5:37215", mono = true, enabled = !adbwWorking)
+                    }
+                    SettingsRow(Texts.ADBW_FIELD_CODE, wide = true) {
+                        ZTextField(code, { code = it }, Modifier.fillMaxWidth(), placeholder = "留空 = 只连接", numeric = true, enabled = !adbwWorking)
+                    }
+                    adbwNotice?.let { notice -> AdbwFooter { Text(notice, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.weight(1f)) } }
+                    AdbwFooter {
+                        ZButton(Zh.COMMON_CANCEL, enabled = !adbwWorking, onClick = { pairing = false; model.adbw.clearNotice() })
+                        ZButton(Texts.ADBW_CONNECT, primary = true, loading = adbwWorking, onClick = { model.adbw.pair(address, code) })
+                    }
+                    if (adbwWorking) AdbwFooter { Text(Texts.ADBW_BUSY, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.weight(1f)) }
+                } else {
+                    when (val current = adbw) {
+                        AdbwSetup.State.EngineDown -> SettingsRow(Texts.ADBW, description = Texts.ADBW_ENGINE_DOWN) {}
+                        is AdbwSetup.State.Failed -> SettingsRow(Texts.ADBW, description = current.message) {
+                            ZButton(Zh.COMMON_RETRY, outline = true, onClick = model.adbw::refresh)
+                        }
+                        is AdbwSetup.State.Ready -> {
+                            val device = current.device
+                            if (device == null) {
+                                SettingsRow(Texts.ADBW, description = Texts.ADBW_DESC) {
+                                    ZButton(Texts.ADBW_PAIR, primary = true, onClick = { model.adbw.clearNotice(); pairing = true })
+                                }
+                            } else {
+                                SettingsRow(
+                                    Texts.ADBW_PAIRED,
+                                    description =
+                                        "${device.model.ifBlank { "型号还没认出来" }}  ${device.host}\n" +
+                                            (if (current.connected) Texts.ADBW_CONNECTED else Texts.ADBW_NOT_CONNECTED) + "\n" + Texts.ADBW_DESC,
+                                ) {}
+                                AdbwFooter {
+                                    ZButton(Texts.ADBW_REPAIR, enabled = !adbwWorking, onClick = { model.adbw.clearNotice(); pairing = true })
+                                    ZButton(Texts.ADBW_FORGET, danger = true, enabled = !adbwWorking, onClick = { confirmForget = true })
+                                }
+                            }
+                        }
+                    }
+                    adbwNotice?.let { notice -> AdbwFooter { Text(notice, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.weight(1f)) } }
+                }
+            }
+            if (confirmForget) {
+                ConfirmDialog(
+                    title = Texts.ADBW_FORGET_TITLE,
+                    description = Texts.ADBW_FORGET_DESC,
+                    onDismiss = { confirmForget = false },
+                    confirmLabel = Texts.ADBW_FORGET,
+                    onConfirm = { confirmForget = false; model.adbw.forget() },
+                )
+            }
+        }
     }
+}
+
+/** 设置卡片里靠右放按钮（或者一句结果）的一行：和 [SettingsRow] 同样的内边距和底色。 */
+@Composable
+private fun AdbwFooter(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(ZCodeTheme.colors.card).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 /** 分组的小标题。 */

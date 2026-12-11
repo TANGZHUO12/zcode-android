@@ -390,7 +390,9 @@ async function replyResponse(res, response) {
 }
 
 function settingsView() {
-    return { toolTtlHours, defaultHours: TOOL_TTL_HOURS, choices: [1, 3, 7, 30, 0] };
+    // choices 是「小时」：界面那边（NasSection.kt 的 ttlLabel）按 24 / 72 / 168 / 720 判 1 / 3 / 7 / 30 天。
+    // 以前写的是 [1, 3, 7, 30]，设置页就显示成「1 小时 / 3 小时…」，选 30 也是 30 小时（2026-12-12 技能梳理时发现）。
+    return { toolTtlHours, defaultHours: TOOL_TTL_HOURS, choices: [24, 72, 168, 720, 0] };
 }
 
 function loadSettings() {

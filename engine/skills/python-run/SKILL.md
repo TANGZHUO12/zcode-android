@@ -1,11 +1,15 @@
 ---
 name: python-run
-description: 在手机上跑 Python 3.12 脚本（读 CSV/JSON、用 numpy / pandas 算数据、处理 Excel、处理图片、查 SQLite 和远程数据库、格式化代码）时用。能用的库、不能做的事、超时和内存的上限都写在这里；要跑脚本、算一下、批量处理文件、做数据分析、写 SQL 查数据库时看这一份。
+description: 在手机上跑 Python 3.13 脚本（读 CSV/JSON、用 numpy / pandas 算数据、处理 Excel、处理图片、查 SQLite 和远程数据库、格式化代码）时用。能用的库、不能做的事、超时和内存的上限都写在这里；要跑脚本、算一下、批量处理文件、做数据分析、写 SQL 查数据库时看这一份。
 ---
 
 # 跑 Python
 
-用 `python_run` 工具（全名 `mcp__zcode_python__python_run`）。它跑的是**真的 CPython 3.12**，在 App 的 `:python` 进程里；不是模拟、也不是只做格式化。
+用 `python_run` 工具（全名 `mcp__zcode_python__python_run`）。它跑的是**真的 CPython 3.13**，由 `:python` 服务起的子进程
+（`libzcpython.so` + `engine/python-worker.py`，启动时就预加载了原生护栏）里跑；脚本跑飞了影响的只是这个子进程，
+`:python` 服务本身不受影响。不是模拟、也不是只做格式化。
+
+它执行的是任意代码，**不在免确认清单里**：默认每次调用都要用户在 App 里点一次「允许」（点过「始终允许」之后就不弹了）。
 
 ```python
 # 参数：code 或 path 二选一
@@ -18,26 +22,36 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 
 - 标准库基本齐全：`json`、`csv`、`re`、`datetime`、`sqlite3`、`zipfile`、`gzip`、`lzma`、`bz2`、`xml`、`urllib`、`ssl`、`hashlib`、`base64`、`pathlib`、`collections`、`itertools`、`functools`、`decimal`、`fractions`、`statistics`、`random`、`struct`、`textwrap`、`tomllib`、`uuid`、`zoneinfo`、`logging`、`unittest`、`subprocess`（只能 import，起不了进程）。
 - 第三方：`requests`（联网）、`yaml`（PyYAML）、`openpyxl`（Excel）、`numpy 1.26.2`、`pandas 2.1.3`（数据分析、读写 CSV / Excel）、`dateutil`（各种日期写法）、`PIL`（Pillow 11.0.0，处理图片：打开、缩放、旋转、裁剪、滤镜，按质量存 JPEG、存 PNG）、`black`（格式化）、`isort`（整理 import）、`pyflakes` + `pycodestyle` + `mccabe`（检查；**flake8 本身没有**，用这三个）。
-- 按项目装的：`matplotlib`（画图，`zc_dep_ensure py-data`）、`pypdf`（处理 PDF：合并、拆分、旋转、加密去密、水印、提图、改元数据，`zc_dep_ensure py-pdf`）。
+- 按项目装的：`matplotlib` 3.8.4（画图，`zc_dep_ensure py-data`）、`pypdf` 7.3.1（处理 PDF：合并、拆分、旋转、加密去密、水印、提图、改元数据，`zc_dep_ensure py-pdf`）。
   pypdf 的加密只支持 RC4（AES 要 `cryptography`，这个环境里没有）；它的「压缩」只是去重复对象、不能重压图片。
 - `tzdata` 已内置，`zoneinfo.ZoneInfo("Asia/Shanghai")` 可用。
 
 ## 不能做的
 
-- **asyncio 不可用**（Chaquopy 没带 `_contextvars`）。
+- **asyncio 可以用**：`import asyncio`、`asyncio.run(...)` 都行（运行时有 `_contextvars`、`_asyncio`，护栏也没禁它）；
+  但用 `asyncio.create_subprocess_*` 起子进程的照样被拒（见下面「不能起子进程」）。
 - **改已有的 Word / PPT 用 Python**：`zc_dep_ensure py-office` 装一组包（lxml + python-docx + python-pptx，约 3 MB），
   之后 `from docx import Document`、`from pptx import Presentation` 改文字、换图、调页序、复制模板页都行，版式保留得比重新生成好。
   **前提是原生护栏开着**（设置 → 权限 → 命令行增强保护，默认开）：lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒——
-  这是有意的。另外 lxml 的几个本地依赖是 4 KB 对齐，16 KB 内存页的手机上用不了（技能里如实写）。
+  这是有意的（「文件访问范围」选「整个存储」时这一层也不装，lxml 同样用不了）。lxml 的依赖库（libxml2 / libxslt）已在 1.6.5
+  换成 16 KB 对齐的版本；16 KB 内存页的手机上如果仍失败，如实说，不要硬试。
 - **没有 `pip`**：手机上不跑 pip、也不做依赖解析。能加的包只有 App 清单里钉死的那一组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度）；`scipy` 这类不在清单里的仍然没有。
 - **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP。要小体积就用 JPEG 调质量，或者 PNG。
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
-- **不能用 ctypes、gc、multiprocessing、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
-- **文件只能在 App 自己的目录和 Download 里读写**，和别的工具一样：`files/engine`、`files/bin`、`files/go`、`files/logs`、`files/signing`、`files/chaquopy`、`files/chaquopy-ext`（Python 自己的运行时和包，只许读）、`~/.zcode/v2` 这些不能碰。
+- **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
+- **multiprocessing 用不了**：`import multiprocessing` 能过，但起不了进程（这个 Python 没带 `_multiprocessing`）。要并行就分成几次跑，或者交给 Node 那边。
+- **文件只能在 App 自己的目录和 Download 里读写**，和别的工具一样：`files/engine`、`files/bin`、`files/run`、`files/build-tools`、
+  `files/go`、`files/gcc`、`files/certs`、`files/adbw`、`files/logs`、`files/signing`、`~/.zcode/v2`、`shared_prefs`、`databases`、`lib`
+  这几处读写都不行；`files/chaquopy`、`files/chaquopy-ext`（Python 自己的运行时和包）只许读。
+  **系统目录是只读的**（`/system`、`/vendor`、`/product`、`/odm`、`/oem`、`/apex`、`/data/app`、`/proc`）：
+  读允许、写会被拒——读 `/system/fonts` 里的中文字体就是这么用的。
 - **数据库驱动只有纯 Python 的**（下面「数据库和 SQL」）：MySQL / MariaDB、PostgreSQL、Redis 能连；SQL Server、Oracle、MongoDB 的连不了。
-- 一次最多 300 秒、512 MB 内存：超了会结束 Python 进程（下次调用自动重启）。pandas 读大表很吃内存，大任务拆成几段、只读需要的列。
+- 一次最多 300 秒、约 500 MB（512000 KB）内存：超了会结束 Python 进程（下次调用自动重启）。pandas 读大表很吃内存，大任务拆成几段、只读需要的列。
 
 ## 常见用法
+
+**读写的路径先看 `cwd`**：不写 `cwd` 时当前目录是 App 的主目录 `~`，**不是工作区**。下面用到工作区文件（或相对路径产物）
+的例子都要带 `cwd`（`python_run(code=…, cwd="/…/工作区")`），否则文件会落在家目录里、不在项目里。路径不确定就把绝对路径写上。
 
 ```python
 # 读写 CSV
@@ -50,7 +64,7 @@ import openpyxl
 wb = openpyxl.load_workbook('报表.xlsx')
 print(wb.sheetnames)
 
-# 数据分析（numpy / pandas；大表要分批，内存只有 512MB）
+# 数据分析（numpy / pandas；大表要分批，内存只有约 500 MB）
 import pandas as pd
 df = pd.read_csv('明细.csv')
 print(df.groupby('部门')['金额'].sum().sort_values(ascending=False).head(10))
@@ -61,7 +75,7 @@ import requests
 print(requests.get('https://example.com', timeout=20).status_code)
 
 # 处理图片（Pillow；不支持 .webp）
-# 产物放在**当前工作区**（你干活的那个目录，相对路径就行）；不要写进 Download——那是用户的文件区，
+# 产物放在**当前工作区**（调 python_run 时把 cwd 指到工作区，下面用相对路径就行）；不要写进 Download——那是用户的文件区，
 # 除非用户明确说「放到我能找到的地方」。用户给的图片如果本来就在 Download 里，读它当然可以。
 from PIL import Image
 img = Image.open('photo.jpg')                    # 工作区里的文件用相对路径
@@ -84,13 +98,14 @@ print(len(long_text))  # 只打印长度，不要 print 整个大对象
 ### 本地 SQLite：命令行和 Python 两种写法
 
 - **命令行**：`sqlite3 库.db "SELECT …"`、`sqlite3 库.db < 建表.sql`（和电脑上一样；多条语句用分号隔开；默认显示列名，
-  最多显示 1000 行）。选项：`--json` 输出 JSON，`--limit N` 调行数，`--readonly` 只读打开。**不支持点命令**（`.tables`、`.schema` 这些），
+  最多显示 1000 行）。选项：`--json` 输出 JSON，`--no-headers` 不显示列名，`--limit N` 调行数，`--readonly` 只读打开，
+  `--help` 看用法。**不支持点命令**（`.tables`、`.schema` 这些），
   看有哪些表写 `SELECT name FROM sqlite_master WHERE type='table';`，看表结构写 `PRAGMA table_info(表名);`。
   写进脚本文件时这个命令就没了，要用 `node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`。
 - **Python**：`import sqlite3`（标准库）。要参数化查询、事务、或者把查询结果直接拿去算，用它：
 
     import sqlite3
-    con = sqlite3.connect("shop.db")                 # 库文件放当前工作区（相对路径）
+    con = sqlite3.connect("shop.db")                 # 库文件放当前工作区（相对路径；cwd 要指到工作区）
     con.execute("CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, name TEXT, price REAL)")
     con.executemany("INSERT INTO items(name, price) VALUES(?, ?)", [("苹果", 3.5), ("梨", 2.0)])
     con.commit()
@@ -98,7 +113,7 @@ print(len(long_text))  # 只打印长度，不要 print 整个大对象
 
 - **文件和表互相倒**用 pandas 最省事：`pd.read_csv("a.csv").to_sql("t", con, if_exists="replace", index=False)`，
   查询结果回表格用 `pd.read_sql_query("SELECT …", con)`；Excel 先 `pd.read_excel` 再同样处理。
-- 大表加 `LIMIT`、只取要的列，别把一张几十万行的表整个 `fetchall()` 进来（内存只有 512 MB）。
+- 大表加 `LIMIT`、只取要的列，别把一张几十万行的表整个 `fetchall()` 进来（内存只有约 500 MB）。
 
 ### 远程数据库（MySQL / MariaDB、PostgreSQL、Redis）
 
@@ -138,14 +153,14 @@ import matplotlib
 matplotlib.use("Agg")            # 只能 Agg：手机上没有交互窗口，不要用 plt.show()
 import matplotlib.pyplot as plt
 
-fig, ax = plt.subplots(figsize=(8, 5), dpi=120)   # 内存只有 512 MB，别开太大的图
+fig, ax = plt.subplots(figsize=(8, 5), dpi=120)   # 内存只有约 500 MB，别开太大的图
 ax.plot([1, 2, 3], [2, 4, 3])
 ax.set_title("示例")
 fig.savefig(".zcode/artifacts/<会话ID>/chart.png", bbox_inches="tight")
 plt.close(fig)                   # 每张图用完就关，连续画多张时尤其要
 ```
 
-- **产物放工作区**：`.zcode/artifacts/<会话ID>/`（会话 ID 从上下文里拿；没有就放工作区下的普通文件），不要写下载目录。
+- **产物放工作区**（`cwd` 指到工作区）：`.zcode/artifacts/<会话ID>/`（会话 ID 从上下文里拿；没有就放工作区下的普通文件），不要写下载目录。
 - **后端只能用 Agg，只能 `savefig`**：交互窗口、`plt.show()` 都没有；PNG / SVG / PDF 都能存，最常用的是 PNG。
 - **中文**：默认字体里没有汉字，直接画会是一串方框。要先从 `/system/fonts` 里找字体文件登记（机型不同、文件名不同，
   先 `os.listdir("/system/fonts")` 找 `NotoSansCJK*` / `NotoSerifCJK*` / `DroidSansFallback*`），再按字体名设：
@@ -161,16 +176,19 @@ if names:
     plt.rcParams["axes.unicode_minus"] = False
 ```
 
-- **内存**：导入 pyplot 加一张普通图约几十 MB；20×15 英寸、100 dpi 的大图峰值能到 160 MB 以上，接近 512 MB 的上限。
+- **内存**：导入 pyplot 加一张普通图约几十 MB；20×15 英寸、100 dpi 的大图峰值能到 160 MB 以上，接近约 500 MB 的上限。
   大图先缩小尺寸 / dpi，画完 `plt.close(fig)`。
 - **存 PDF 时中文变方框**：手机上的中文字体常常是 `.ttc`（一个文件里装好几套字），matplotlib 存 PDF 时对它做子集化会失败，
   字形全变方框（存 PNG 不受影响）。先把它拆成 `.ttf` 再登记（`fonttools` 随 `py-data` 一起装了）：
 
+      import os
+      import matplotlib.pyplot as plt
       from fontTools.ttLib import TTFont
       font = TTFont("/system/fonts/NotoSansCJK-Regular.ttc", fontNumber=0)   # 第 0 套
-      font.save(os.path.join("$TMPDIR", "cjk.ttf"))                          # 用变量拼真实路径
-      font_manager.fontManager.addfont(os.path.join("$TMPDIR", "cjk.ttf"))
-      plt.rcParams["font.sans-serif"] = [font_manager.FontProperties(fname=os.path.join("$TMPDIR", "cjk.ttf")).get_name()]
+      tmp = os.environ["TMPDIR"]                                             # Python 不展开 "$TMPDIR"，要从环境变量取
+      font.save(os.path.join(tmp, "cjk.ttf"))
+      font_manager.fontManager.addfont(os.path.join(tmp, "cjk.ttf"))
+      plt.rcParams["font.sans-serif"] = [font_manager.FontProperties(fname=os.path.join(tmp, "cjk.ttf")).get_name()]
       plt.rcParams["axes.unicode_minus"] = False
 
   还不行就把中文先画成图片（Pillow 生成 PNG）再放进 PDF，或者只交 PNG。
@@ -179,5 +197,8 @@ if names:
 
 - **超时**：把 `timeoutMs` 调大（最多 300000），或者拆段。读到 `timedOut: true` 说明进程被结束了，下次调用会自动重启。
 - **内存超限**：读到 `memoryLimit: true`，别一次把大文件读进内存，分批处理。
-- **`[文件访问范围]`**：真的越界了。告诉用户你想碰哪里、为什么，由用户决定要不要放宽（设置 → 权限 → 文件访问范围）。
-- **`ModuleNotFoundError`**：那个包不在随 App 带的清单里；用标准库或者上面列出的库替代。
+- **`[文件访问范围]`**：这个前缀三个地方都用，先看括号里说的是什么。说「脚本想在允许范围之外读写 …」才是路径越界：
+  告诉用户你想碰哪里、为什么，由用户决定要不要到「设置 → 权限 → 文件访问范围」里放宽。说「这个环境里不能 import …」
+  「不能起别的进程」「不能用 ctypes」的，和设置无关，是这个环境真做不了——如实说，换写法。
+- **`ModuleNotFoundError`**：那个包不在随 App 带的清单里。先看是不是四个项目级包组没装（`zc_dep_ensure py-data` /
+  `py-pdf` / `py-db` / `py-office`，见上面各节）；都不是就用标准库或者上面列出的库替代。

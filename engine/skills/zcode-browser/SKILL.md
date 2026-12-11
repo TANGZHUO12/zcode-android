@@ -9,19 +9,19 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 
 | 工具 | 做什么 | 参数 |
 |---|---|---|
-| `browser_open` | 打开一个网址，等页面加载完。落在**你自己当前的标签**里；用户正在看自己的页面时不会被切走 | `url`（https 的网址；或者本地开发服务器 `http://127.0.0.1:<端口>`、`http://localhost:<端口>`；或者本地 HTML 文件的绝对路径——只能在用户允许浏览器看的范围里：App 自己的目录、Download 文件夹）、`newTab`（可选：新开一个自己的标签） |
+| `browser_open` | 打开一个网址，等页面加载完（最多等 15 秒，没加载完也按现状返回）。落在**你自己当前的标签**里；用户正在看自己的页面时不会被切走 | `url`（http / https 都可以，明文 http 也放行、公网优先 https；本地开发服务器 `http://127.0.0.1:<端口>`、`http://localhost:<端口>` 也行；或者本地 HTML 文件的绝对路径——只能在用户允许浏览器看的范围里：App 自己的目录、Download 文件夹，设置里选「整个存储」时不限）、`newTab`（可选：新开一个自己的标签） |
 | `browser_read` | 读页面的文字和能点的元素；每个元素带一个 `ref` | `maxChars`（可选，默认 8000） |
 | `browser_click` | 点一个元素 | `ref` 或 CSS `selector` |
 | `browser_type` | 往输入框里填字，可以顺手回车 | `ref` 或 `selector`、`text`、`submit` |
 | `browser_scroll` | 上下滚动，或者滚到顶 / 底 | `deltaY` 或 `to`（top / bottom） |
 | `browser_state` | 现在页面的地址和标题；页面打不开时有 `lastError`（比如 `HTTP 404`） | 无 |
 | `browser_pdf` | 把网页转成 PDF 文件 | `format`、`landscape`、`scale`、`pages`、`margins` |
-| `browser_screenshot` | 把当前页面画成图：图直接随结果发给你，同时存成 PNG | `fullPage`（截整页的长图）、`tabId`（截哪个标签，默认当前这个）、`width`（只在后台重新加载画的时候用，320–960） |
+| `browser_screenshot` | 把当前页面画成图：图直接随结果发给你，同时存成 PNG | `fullPage`（截整页的长图）、`width`（只在后台重新加载画的时候用，320–960）。要截哪个标签：先 `browser_tabs activate` 切过去，再截——这一版没有 `tabId`（工具定义里虽然列着这个参数，实现会忽略它），截的永远是你当前用的那个标签 |
 | `browser_navigate` | 在当前标签里后退、前进、刷新 | `action`（back / forward / reload） |
 | `browser_wait` | 等页面上出现某个元素或某段文字；到时间没等到回 `ok: false`，不报错 | `selector`、`text`（至少给一个）、`timeoutMs`（默认 10000，最长 60000） |
 | `browser_tabs` | 标签页：列出、新开、关掉、切换自己当前用的 | `action`（list / new / close / activate）、`tabId` |
-| `document_pdf` | 把文档（Word / Excel / PPT / PDF）或图片转成一份 PDF（每一页是一张图，文字不能选中；纸型 A4/Letter、横竖、缩放、页码范围、清晰度都能给）。产物在 `.zcode/artifacts/<本次会话ID>/` | `path`、`paper`、`landscape`、`scale`、`pages`、`quality` |
-| `document_screenshot` | 把一份文档（PDF / Word / Excel / PPT）的**某一页**、或者一张图片，画成图给模型看，和在「查看」面板里看到的一样 | `path`（文档或图片的绝对路径，只能是工作区或 Download 里的）、`page`（可选：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几屏；不给是第一页）、`width`（可选，240–960，默认 960） |
+| `document_pdf` | 把文档（Word / Excel / PPT / PDF）或图片（png / jpg / jpeg / webp / gif / bmp）转成一份 PDF（每一页是一张图，文字不能选中；纸型 A4/Letter、横竖、缩放、页码范围、清晰度都能给；一次最多 200 页）。产物在 `.zcode/artifacts/<本次会话ID>/` | `path`、`paper`、`landscape`、`scale`、`pages`、`quality` |
+| `document_screenshot` | 把一份文档（PDF / Word / Excel / PPT）的**某一页**、或者一张图片（png / jpg / jpeg / webp / gif / bmp），画成图给模型看，和在「查看」面板里看到的一样 | `path`（文档或图片的路径：工作区里的文件写相对路径，和 `read_document` 一样；Download 里的写绝对路径）、`page`（可选：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页——按分页标记切，可能和 Word 里显示的页码不同；不给是第一页）、`width`（可选，240–960，默认 960） |
 
 ## 基本做法
 
@@ -37,7 +37,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 
 - 浏览器里最多同时开 **2 个**标签。用户在面板上开的标签是用户的；你开的（`browser_open` 的 `newTab`、`browser_tabs new`）是你的。
 - **你只能动自己开的标签**：关不掉、也切不了用户的页面（会回 `not_owned`）。读、点、输、截图这些工具都落在「你当前用的那个标签」上，每个结果里带着 `tabId`。
-- 同一个网站要开好几个页面、或者两个任务都在用浏览器时：先 `browser_tabs list` 看一眼，自己已经有的标签就接着用（`browser_tabs activate`），不要每次都新开。开到上限会回 `too_many_tabs`：先关一个自己的。
+- 同一个网站要开好几个页面、或者两个任务都在用浏览器时：先 `browser_tabs list` 看一眼，自己已经有的标签就接着用（`browser_tabs activate`），不要每次都新开。开到上限会回 `too_many_tabs`：先关一个自己的；两个标签都被用户占着时你开不了，只能请用户关一个。
 - 用完可以 `browser_tabs close` 把自己开的标签关掉，给用户腾地方。
 
 ## 看本地开发服务器（做网页、Vite 项目时）
@@ -56,16 +56,16 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 - 默认只截看得见的一屏。`fullPage: true` 截整页的长图：长图会切成几片发给你，只发前 3 片（结果里 `slices` 是总片数）；要看后面的，就 `browser_scroll` 翻过去再截一屏，或者读那张 PNG。
 - 你的标签正显示在面板上时，截的就是你现在操作的这个页面：点过、填过的都在。
 - 你的标签没有显示出来时（用户在看自己的页面、面板关着、**App 在后台**）：不会去抢屏幕，而是把当前地址在后台重新加载画一遍，结果里 `mode` 是 `offscreen`——页面里操作过的状态（点了什么、填了什么）不会保留，登录状态是共用的。想指定宽度用 `width`（CSS 像素，默认 393）。
-- 截不到时回 `renderer_unreachable`：告诉用户把 ZCode 切回前台再试，不要反复重试。
+- 只有「还没打开过任何页面」才回 `renderer_unreachable`：先 `browser_open`。后台截图走的是离屏渲染（`mode` 是 `offscreen`），不用请用户切回前台，也不要反复重试。
 - 存下来的图在**工作区里的 `.zcode/artifacts/<本次会话ID>/`**（结果里的 `path` 是完整路径），名字是 `预览-页面标题-年月日-时分秒.png`。那里在 App 私有目录里，不会进手机相册。没有会话时（浏览器面板在没有任务的页面上用）退到 App 专属外部目录 `Android/data/…/files/Download/涂鸦zcode浏览器/`，媒体库同样不扫。
 
 ## 看文档：`document_screenshot`
 
-- **写完 Word / Excel / PPT，或者要确认一份 PDF 长什么样**：用 `document_screenshot`，`path` 写文档的绝对路径。它用「文件」标签里「查看」面板同一套库离屏渲染，把一页画成图，图直接随结果给你，同时存成一张 PNG。
-- **`page` 指定看哪一页**（不给就是第一页）：PDF 的页码、Excel 的工作表序号、PPT 的幻灯片号、Word 的第几屏。**一次只画一页**，要看几页就多调几次；超过总页数会画最后一页。
+- **写完 Word / Excel / PPT，或者要确认一份 PDF 长什么样**：用 `document_screenshot`，`path` 写文档的路径——工作区里的文件写相对路径（和 `read_document` 一样），Download 里的写绝对路径。它用「文件」标签里「查看」面板同一套库离屏渲染，把一页画成图，图直接随结果给你，同时存成一张 PNG。
+- **`page` 指定看哪一页**（不给就是第一页）：PDF 的页码、Excel 的工作表序号、PPT 的幻灯片号、Word 的第几页（按分页标记切，可能和 Word 里显示的页码不同）。**一次只画一页**，要看几页就多调几次；超过总页数会画最后一页。
   `read_document` 说哪几页「没有文字层」（扫描页、纯图片）时，就用它逐页看那些页——这里没有 OCR，这是唯一的办法。
-- **图片文件**（png / jpg / webp / gif）也能看：`path` 写图片的路径（不用给 `page`）。`read_document` 说图片太大、没法直接发给你时，就用它。
-- 文档只认 PDF、docx、xlsx、pptx；旧的 `.doc` / `.xls` / `.ppt` 画不出来，要让用户先另存为新格式。文件只能在**工作区或 Download** 里（和文件护栏同一套范围）。
+- **图片文件**（png / jpg / jpeg / webp / gif / bmp）也能看：`path` 写图片的路径（不用给 `page`）。`read_document` 说图片太大、没法直接发给你时，就用它。
+- 文档只认 PDF、docx、xlsx、pptx；旧的 `.doc` / `.xls` / `.ppt` 画不出来，要让用户先另存为新格式。文件只能在**工作区或 Download** 里（和文件护栏同一套范围；设置里选「整个存储」时不限）。
 - `width` 可选（240–960，默认 960），是画布宽度，不影响文件本身。
 - 它不碰网页和标签页：不用先 `browser_open`，也不占你的标签、不依赖面板显示。画不出来时会告诉你原因（文件不存在、格式不支持、路径不对），照它说的改。
 

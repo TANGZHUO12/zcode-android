@@ -15,10 +15,17 @@ if [ -z "${JAVA_HOME:-}" ] && [ -d "$HOME/.dshlauncher/tools/jdk-21.0.13.1+2/Con
 fi
 # ZCode 要求 Node >= 24.14
 export NODE_HOME="$ZCODE_ROOT/tools/node-v24.14.0-darwin-arm64"
-# 内置 Python（Chaquopy）构建时要用同大版本的 Python 3.12：用 ZCode 自带的那一个，不往电脑上另装。
-# 路径找不到时留空，Chaquopy 会退回 PATH 上的 python3.12 / python3。
-ZCODE_PYTHON="$HOME/.zcode/preinstalled-tools/production/tools/python/versions/python-3.12.16-20261026-darwin-arm64-r1/overlay/bin/python"
-if [ -x "$ZCODE_PYTHON" ]; then export ZCODE_BUILD_PYTHON="$ZCODE_PYTHON"; fi
+# 内置 Python（Chaquopy）构建时要用同大版本的 Python 3.13（1.6.5 从 3.12 换上来：3.12 的 numpy / pandas 等
+# 原生库是 4KB 对齐的，16KB 内存页的手机上加载失败）。用 ~/.zcode-android/build-python/ 下装好的那一个，
+# 不往系统目录装东西。ZCode 自带的 3.12 不能再用：buildPython 的主次版本必须和 App 里的一致。
+# 找不到时留空并说清楚，Chaquopy 会退回 PATH 上的 python3.13 / python3（退回去的多半版本不对，构建会在
+# “不是有效的 Python 3.13”那一步停住，比悄悄拿 3.12 编出一包坏轮子好）。
+ZCODE_PYTHON="${ZCODE_BUILD_PYTHON:-$HOME/.zcode-android/build-python/python-3.13/bin/python3.13}"
+if [ -z "${ZCODE_BUILD_PYTHON:-}" ] && [ -x "$ZCODE_PYTHON" ]; then
+  export ZCODE_BUILD_PYTHON="$ZCODE_PYTHON"
+elif [ -z "${ZCODE_BUILD_PYTHON:-}" ]; then
+  echo "env.sh：没找到 Python 3.13（$ZCODE_PYTHON），ZCODE_BUILD_PYTHON 留空；Chaquopy 构建会退回 PATH 上的 python3.13 / python3。" >&2
+fi
 unset ZCODE_PYTHON
 export PATH="$NODE_HOME/bin:$ZCODE_ROOT/tools/bin:$JAVA_HOME/bin:$PATH"
 # npm 走国内镜像
