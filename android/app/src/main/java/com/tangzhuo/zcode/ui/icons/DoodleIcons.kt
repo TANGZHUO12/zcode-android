@@ -41,6 +41,7 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     SetTerminal(R.drawable.doodle_set_terminal),
     SetNas(R.drawable.doodle_set_nas),
     SetDocuments(R.drawable.doodle_set_documents),
+    SetCli(R.drawable.doodle_set_cli),
     TabTerminal(R.drawable.doodle_tab_terminal),
     BrowserScreenshot(R.drawable.doodle_browser_screenshot),
     BrowserRecord(R.drawable.doodle_browser_record),

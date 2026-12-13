@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""出包后核对 APK 里带的东西是不是刚打的那一份。对不上就不出包。
+
+    python3 -I tools/check-apk-engine.py [APK 的路径]
+
+为什么要有这一道（2026-12-13，用户：「要保证其他用户覆盖更新之后不会出这种问题」）：
+用户点新的 APK 是覆盖更新，装上之后 App 自己把引擎包解压到 files/engine/<指纹>/ 跑。所以 APK 里那一份
+引擎必须完整、而且是刚打的那一份。这两样都出过事：
+
+1. 引擎包的拷贝清单是手写的（engine/build-engine.mjs），漏过文件——引擎启动时 import 失败，被 try/catch
+   吃掉，那几个服务静默不启动。用户在平板上看到的是「技能是新的，MCP 还是 5 个，CLI 显示服务没起来」。
+2. Gradle 的 assets 有缓存：引擎重打之后，编出来的 APK 里可能还是旧的那份引擎包。
+
+这里核四样：
+  - APK 里 assets/engine.zip 的 sha256，等于 engine/out/engine.sha256（刚打的那份）；
+  - 引擎包里几个关键文件都在（入口、护栏、配置读写、媒体、CLI、glibc）；
+  - APK 的安装库里 CLI 那几个原生文件都在（加载器、启动器、glibc 版护栏、垫片）；
+  - 引擎包里的内置技能，和 engine/skills/ 下现有的逐个对得上（少一份就是漏拷）。
+
+「引擎自己的脚本 import 的文件都在拷贝清单里」由 tools/test-engine-package.mjs 静态查，这里只管打进 APK 的结果。
+"""
+import hashlib
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+
+ENGINE_FILES = [
+    "main.mjs", "file-guard.cjs", "hardline.cjs", "guard-rules.cjs", "allowlist.mjs", "zcode-config.mjs",
+    "media-bridge.mjs", "media-mcp.mjs", "media-paths.mjs", "cli-tools.mjs",
+    "cli/state.mjs", "cli/install.mjs", "cli/run.mjs", "cli/server.mjs", "cli/http.mjs",
+    "glibc/ld-2.31.so", "glibc/libc.so.6", "glibc/libpthread.so.0",
+]
+NATIVE_LIBS = ["libld231.so", "libzccli.so", "libzcguard31.so", "libzcshim.so", "libzcguard.so", "libzcrun.so"]
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def main():
+    apk_path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_APK
+    problems = []
+    if not apk_path.is_file():
+        print(f"找不到 APK：{apk_path}", file=sys.stderr)
+        return 1
+    expected_file = ROOT / "engine" / "out" / "engine.sha256"
+    if not expected_file.is_file():
+        print(f"找不到刚打的引擎包的校验值：{expected_file}（先跑 node engine/build-engine.mjs）", file=sys.stderr)
+        return 1
+    expected = expected_file.read_text(encoding="utf-8").split()[0]
+
+    with zipfile.ZipFile(apk_path) as apk:
+        names = apk.namelist()
+        engine_entries = [n for n in names if n.endswith("assets/engine.zip") or n == "engine.zip"]
+        if len(engine_entries) != 1:
+            print(f"APK 里应当正好有一份引擎包，现在有 {len(engine_entries)} 份：{engine_entries}", file=sys.stderr)
+            return 1
+        engine_bytes = apk.read(engine_entries[0])
+        got = sha256(engine_bytes)
+        if got != expected:
+            problems.append(f"APK 里的引擎包不是刚打的那份：APK 里是 {got[:16]}…，engine/out 里是 {expected[:16]}…"
+                            "（Gradle 用了缓存的 assets，或者 APK 是引擎重打之前编的）")
+        for n in names:
+            if n.endswith("engine.sha256") and apk.read(n).decode("utf-8", "replace").split()[0] != expected:
+                problems.append(f"APK 里的 {n} 和引擎包对不上")
+        libs = {n.rsplit("/", 1)[-1] for n in names if n.startswith("lib/") and n.endswith(".so")}
+        for lib in NATIVE_LIBS:
+            if lib not in libs:
+                problems.append(f"APK 的安装库里没有 {lib}（CLI 环境起不来）")
+
+        with zipfile.ZipFile(__import__("io").BytesIO(engine_bytes)) as engine:
+            engine_names = set(engine.namelist())
+            for name in ENGINE_FILES:
+                if name not in engine_names:
+                    problems.append(f"引擎包里没有 {name}")
+            in_zip = {n.split("/")[1] for n in engine_names if n.startswith("skills/") and n.count("/") == 2 and n.endswith("/SKILL.md")}
+            on_disk = {p.parent.name for p in (ROOT / "engine" / "skills").glob("*/SKILL.md")}
+            for name in sorted(on_disk - in_zip):
+                problems.append(f"引擎包里少了内置技能 {name}")
+            for name in sorted(in_zip - on_disk):
+                problems.append(f"引擎包里多出内置技能 {name}（engine/skills 下已经没有它了）")
+            skills = len(on_disk & in_zip)
+            glibc = len([n for n in engine_names if n.startswith("glibc/") and n.rsplit("/", 1)[-1] not in ("SOURCES.txt", "manifest.json")])
+
+    if problems:
+        print("APK 里的引擎或原生库对不上，不出包：", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 1
+    print(f"ok：APK 里的引擎包就是刚打的那份（sha256 {expected[:16]}…，{len(engine_bytes)} 字节，"
+          f"{skills} 份内置技能、{glibc} 个 glibc 运行库）；安装库里 CLI 的 {len(NATIVE_LIBS)} 个原生文件都在")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

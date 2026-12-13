@@ -44,6 +44,12 @@ sealed interface EngineState {
         /** 无线调试在引擎里的接口（engine/adbwifi/http.mjs）：设置页拿它去配对、忘记、看状态；没起来就是 0 和空串。 */
         val adbwPort: Int = 0,
         val adbwToken: String = "",
+        /** CLI（engine/cli/http.mjs，1.6.6）：设置页拿它看已装的、删；没起来就是 0 和空串。 */
+        val cliPort: Int = 0,
+        val cliToken: String = "",
+        /** 媒体的桥（engine/media-bridge.mjs，1.6.6）：界面进程用它把 :media 拉起来；没起来就是 0 和空串。 */
+        val mediaPort: Int = 0,
+        val mediaToken: String = "",
     ) : EngineState {
         val httpUrl: String get() = "http://$host:$port"
     }
@@ -250,12 +256,17 @@ class EngineController(private val context: Context) {
         val terminalToken: String = "",
         val adbwPort: Int = 0,
         val adbwToken: String = "",
+        val cliPort: Int = 0,
+        val cliToken: String = "",
+        val mediaPort: Int = 0,
+        val mediaToken: String = "",
     )
 
     private fun readyState(status: Status): EngineState.Ready = EngineState.Ready(
         status.host, status.port, status.token, status.version,
         status.browserPort, status.browserToken, status.pythonPort, status.pythonToken,
         status.terminalPort, status.terminalToken, status.adbwPort, status.adbwToken,
+        status.cliPort, status.cliToken, status.mediaPort, status.mediaToken,
     )
 
     /** 读引擎写下的状态文件，并确认那个进程还活着（防止读到上一次运行的残留）。 */
@@ -272,12 +283,16 @@ class EngineController(private val context: Context) {
             val python = json.optJSONObject("pythonBridge")
             val terminal = json.optJSONObject("terminalGateway")
             val adbw = json.optJSONObject("adbw")
+            val cli = json.optJSONObject("cli")
+            val media = json.optJSONObject("mediaBridge")
             Status(
                 json.optString("host").ifBlank { "127.0.0.1" }, port, json.optString("token"), json.optString("version"),
                 bridge?.optInt("port", 0) ?: 0, bridge?.optString("token").orEmpty(),
                 python?.optInt("port", 0) ?: 0, python?.optString("token").orEmpty(),
                 terminal?.optInt("port", 0) ?: 0, terminal?.optString("token").orEmpty(),
                 adbw?.optInt("port", 0) ?: 0, adbw?.optString("token").orEmpty(),
+                cli?.optInt("port", 0) ?: 0, cli?.optString("token").orEmpty(),
+                media?.optInt("port", 0) ?: 0, media?.optString("token").orEmpty(),
             )
         }.getOrNull()
     }

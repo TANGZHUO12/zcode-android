@@ -1,5 +1,7 @@
 package com.tangzhuo.zcode.ui.panel
 
+import com.tangzhuo.zcode.ui.components.ZButton
+
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
@@ -98,6 +100,8 @@ fun ViewerPane(model: AppModel) {
     LaunchedEffect(current) {
         failed = false
         if (document || legacy) return@LaunchedEffect
+        // 视频、音频不用读内容：交给下面的播放器（1.6.6）
+        if (isVideoName(current) || isAudioName(current)) return@LaunchedEffect
         try {
             if (isImageName(current)) {
                 val media = model.store.activeServices?.fileReadMedia(current)
@@ -149,6 +153,8 @@ fun ViewerPane(model: AppModel) {
                 val roots = remember(workspace, context) { DocumentViewer.roots(context, workspace) }
                 DocumentView(current) { roots }
             }
+            isVideoName(current) -> VideoPlayer(current)
+            isAudioName(current) -> AudioPlayer(current)
             failed -> Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
                 Text(Zh.WORKSPACE_FILE_TREE_OPEN_FAILED, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             }
@@ -206,6 +212,69 @@ private suspend fun evaluate(webView: WebView, script: String): String? = suspen
     runCatching { webView.evaluateJavascript(script) { value -> if (continuation.isActive) continuation.resume(value) } }
         .onFailure { if (continuation.isActive) continuation.resume(null) }
 }
+
+/** 视频：用系统自带的播放器控件（Media3 的 UI 模块没引，省一两 MB）。 */
+@Composable
+private fun VideoPlayer(path: String) {
+    val context = LocalContext.current
+    AndroidView(
+        factory = { ctx ->
+            android.widget.VideoView(ctx).apply {
+                setVideoPath(path)
+                setOnPreparedListener { it.isLooping = false }
+                setOnErrorListener { _, _, _ -> true }
+            }
+        },
+        modifier = Modifier.fillMaxSize().padding(8.dp),
+    )
+}
+
+/** 音频：一个播放/暂停按钮 + 时长文字（系统 MediaPlayer）。 */
+@Composable
+private fun AudioPlayer(path: String) {
+    var playing by remember(path) { mutableStateOf(false) }
+    var duration by remember(path) { mutableStateOf(0) }
+    var ready by remember(path) { mutableStateOf(false) }
+    var failed by remember(path) { mutableStateOf(false) }
+    // 异步准备（prepareAsync）：同步的 prepare() 在主线程上等整段音频读完，一段长的录音会把界面卡住甚至无响应。
+    val player = remember(path) {
+        android.media.MediaPlayer().apply {
+            setOnPreparedListener { duration = it.duration; ready = true }
+            setOnErrorListener { _, _, _ -> failed = true; true }
+            setOnCompletionListener { playing = false }
+            runCatching { setDataSource(path); prepareAsync() }.onFailure { failed = true }
+        }
+    }
+    DisposableEffect(player) { onDispose { runCatching { player.release() } } }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            path.substringAfterLast('/') + when {
+                failed -> "（这个文件放不了：格式不支持，或者文件坏了）"
+                !ready -> "（正在准备…）"
+                else -> "（${duration / 1000} 秒）"
+            },
+            style = ZCodeType.uiBase,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        ZButton(
+            if (playing) "暂停" else "播放",
+            onClick = {
+                runCatching {
+                    if (playing) player.pause() else player.start()
+                    playing = !playing
+                }
+            },
+            enabled = ready && !failed,
+        )
+        Text("音频处理（裁剪、混音、转码）让模型用 media 技能里的 audio_edit。", style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+internal fun isVideoName(path: String): Boolean =
+    path.substringAfterLast('.', "").lowercase() in setOf("mp4", "m4v", "mov", "webm", "mkv")
+
+internal fun isAudioName(path: String): Boolean =
+    path.substringAfterLast('.', "").lowercase() in setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus")
 
 /** 按文件名判断是不是常见的图片（和上游 `readMediaPreview` 支持的类型对齐，取常用的几种）。 */
 internal fun isImageName(path: String): Boolean {

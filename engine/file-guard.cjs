@@ -5,7 +5,8 @@
 // 为什么要有它：ZCode 自己对工作区之外的文件没有任何硬限制（文件工具的路径策略明确「不硬拦」，Bash 的「沙箱」只是个
 // 没实现的字段）；而这台手机的内核没有 Landlock 也没有用户命名空间，不 root 就没有办法从内核层限制一个进程的文件访问范围。
 // 所以能做硬墙的只有「经过 Node 文件接口的访问」——ZCode 的读、写、编辑、搜索工具都走这里。这一层按真实路径
-// （解析过 .. 和符号链接的）做白名单，模型绕不过去。
+// （解析过 .. 和符号链接的）做白名单，模型绕不过去。解析按内核的规矩：先跟到符号链接指向的地方、再退 `..`，
+// 不按字面折叠（2026-12-13 改，见 createGuard 里的 realPath）。
 // Bash 命令在子进程里碰文件，这一层拦不住：这里只在启动 shell 之前检查命令文本里出现的路径，越界就拒绝执行。
 // 它挡得住「不小心乱动」，挡不住刻意绕过（把路径拆开拼、写进脚本里）。见 docs/02「文件访问范围」。
 //
@@ -103,6 +104,12 @@ const APP_PROTECTED_ROOTS = Object.freeze([
   'files/chaquopy-ext',
   // 对外无线调试的本机钥匙和配对记录（1.6.5）：钥匙等于那台设备的调试权限，模型不能复制走、不能换掉
   'files/adbw',
+  // 命令行工具（1.6.6）：装和删由引擎做（模型可以调 cli_install），但装好的程序不能让模型改写——改一个字节，
+  // 下次「跑这个工具」跑的就是它塞进去的东西。它的家（登录凭据、缓存）在 files/cli-home：模型连读都不许（见 SECRET_ROOTS），
+  // 写也不许——往里塞一个配置或凭据文件，工具下次就按它塞的东西行事。只有那个工具自己的进程读写得了（guard.c）。
+  // 2026-12-13 补：家原来只在 SECRET_ROOTS 里，结果三层护栏对它都是「拦读不拦写」；秘密目录要两个名单里都有。
+  'files/cli',
+  'files/cli-home',
   // 界面进程的偏好和数据库
   'shared_prefs',
   'databases',
@@ -112,14 +119,26 @@ const APP_PROTECTED_ROOTS = Object.freeze([
 
 /**
  * 受保护目录里「连读都不许」的那几处（相对 App 目录）：界面偏好（API Key、令牌）、数据库、对外无线调试的私钥、
- * 签名密钥、证书信任清单。**名单也只有这一份**：原生护栏的规则（guard-rules.cjs 写 guard-rules.json）从这里取。
+ * 签名密钥、证书信任清单、命令行工具的家（登录凭据）。**名单也只有这一份**：原生护栏的规则（guard-rules.cjs 写 guard-rules.json）从这里取。
+ * 这里的每一处都必须也在上面 APP_PROTECTED_ROOTS 里：受保护管「不许写」，这里管「不许读」，两个都有才是读写都不许
+ * （tools/test-native-guard.cjs 钉着这一点）。
  *
  * 为什么单独列：受保护目录里别的几处（引擎、自带的程序、Python 的运行时和包）**要能读**——Node 和 Python 自己要从
  * 那儿加载代码和库。只有这几处是「读了就泄露」的，所以读也要拒。
  * 2026-12-12 之前「受保护」只拦写：用变量拼路径的 `cat` 实测读到了 shared_prefs 里的假密钥；模型的 Read 工具
  * （agent 进程里直接 fs.readFile）同样能读——原生护栏和 Node 这一层都是这次一起补上的。
  */
-const SECRET_ROOTS = Object.freeze(['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs'])
+const SECRET_ROOTS = Object.freeze(['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs', 'files/cli-home'])
+
+/**
+ * 一条路径参数 → 绝对路径，**不折叠 `.` 和 `..`**（2026-12-13 改，以前用 path.resolve，它按字面把 `..` 退一级）：
+ * 绝对路径照用，相对路径用字符串接在 [base] 后面；只收掉多余的斜杠和末尾的斜杠（内核把连续的斜杠当一个，末尾的斜杠不改变
+ * 目标是哪个文件）。怎么解析 `..` 交给 createGuard 里的 realPath（libc 的 realpath，和内核一个规矩）。
+ */
+function plainPath(value, base) {
+  const joined = value.startsWith('/') ? value : `${base}/${value}`
+  return joined.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/'
+}
 
 // 真正的安装在文件末尾（它要用到下面定义的表）。这里只是要拿判定函数做测试（DRY）：什么都不包装。
 const installLater = guardEnv.ZCODE_P26_FILE_GUARD_DRY !== '1'
@@ -137,6 +156,10 @@ function createGuard(options) {
   const toolProcess = config.toolProcess === true
 
   // 原始实现从全局标记里拿：装第二次（Worker 线程）时 fs 上已经是包装过的版本，拿它解析真实路径会被自己拦住。
+  // 判定用的解析器是 .native 那一份（libc 的 realpath），不是 Node 自己用 JS 写的 fs.realpathSync：JS 那份开头先
+  // path.resolve，把 `..` 按字面折叠了再去跟链接，和内核「先跟到链接指向的地方、再退一级」不是一回事
+  // （2026-12-13 实测：工作区里一个指向 App 目录下 files 的链接 l，fs.realpathSync("l/../shared_prefs/engine.xml")
+  // 报不存在，libc 的那份给出的是偏好里的那个文件，和内核实际打开的一致）。
   const marker = globalThis[Symbol.for('zcode.p26.fileGuard.real')]
   const real = marker || {
     realpathSync: fs.realpathSync,
@@ -148,8 +171,9 @@ function createGuard(options) {
   // ── 允许的范围 ────────────────────────────────────────────────────────────
   // 各个根都先解析掉符号链接：系统和调用方给的写法可能不同（/data/user/0/<包名> 和 /data/data/<包名> 是同一处），
   // 而判定时拿的是解析过的真实路径。还不存在的根按原样比。
+  // 和下面判路径用的是同一个解析器：根和被检查的路径得按同一种写法比，一边解析成 /data/data、一边退回 /data/user/0 的原样，就永远对不上。
   const canonical = candidate => {
-    try { return String(real.realpathSync(candidate)) } catch { return candidate }
+    try { return String(real.realpathSyncNative(candidate)) } catch { return candidate }
   }
   // App 自己的目录：工作区、ZCode 的配置和数据、缓存都在这里，可读写。
   const appDir = canonical(config.appDir || path.resolve(env.HOME || '/nonexistent', '..', '..', '..'))
@@ -212,19 +236,37 @@ function createGuard(options) {
     return secretRoots.some(root => under(candidate, root))
   }
 
-  /** 路径参数（字符串、Buffer、URL）→ 绝对规范路径；数字是文件描述符，返回 null 表示不用检查。 */
+  /** 路径参数（字符串、Buffer、URL）→ 绝对路径；数字是文件描述符，返回 null 表示不用检查。 */
   function toPath(value, base) {
-    if (typeof value === 'string') return path.resolve(base, value)
-    if (Buffer.isBuffer(value)) return path.resolve(base, value.toString())
+    if (typeof value === 'string') return plainPath(value, base)
+    if (Buffer.isBuffer(value)) return plainPath(value.toString(), base)
     if (value instanceof URL) {
-      try { return path.resolve(fileURLToPath(value)) } catch { return null }
+      try { return plainPath(fileURLToPath(value), base) } catch { return null }
     }
     return null
   }
 
+  /** 一条路径里还带着没解析掉的 `.`、`..`：中间有一级不存在，内核打不开它。 */
+  const unresolved = real => /\/\.{1,2}(\/|$)/.test(real)
+  const ORDER = { none: 0, ro: 1, rw: 2 }
+  /** 两条路径哪条更严就算哪条：先比属于哪一档，一样再看是不是受保护或秘密目录。 */
+  function stricter(first, second) {
+    const rank = ORDER[classify(first)] - ORDER[classify(second)]
+    if (rank !== 0) return rank < 0 ? first : second
+    const locked = real => isProtected(real) || isSecret(real)
+    return locked(first) && !locked(second) ? first : !locked(first) && locked(second) ? second : first
+  }
+
   /**
-   * 真实路径：从完整路径往上找到第一个存在的祖先，把它解析掉符号链接，再接上余下的部分。
-   * 目标还不存在（要新建的文件）时也能算对；工作区里一个指向别处的符号链接骗不过去。
+   * 真实路径：先让 libc 的 realpath 解析整条（它逐段跟链接，和内核一个规矩，目标存在时给出的就是内核真正会打开的那条路径）；
+   * 解析不出来（目标还不存在、中间有一级不在）才从完整路径往上找到第一个存在的祖先，把它解析掉符号链接，
+   * 再把截掉的尾部**原样拼回去**（拼接，不折叠）。目标还不存在（要新建的文件）时也能算对；工作区里一个指向别处的符号链接骗不过去。
+   *
+   * 为什么不按字面折叠 `..`（2026-12-13 改，三层护栏一起改，原生那一层见 guard.c 的 normalize）：内核是逐段走的，
+   * 先跟到符号链接指向的地方、再处理后面的 `..`。以前先把 `..` 退一级再去解析，工作区里一个指向 App 目录下 files 的链接 l，
+   * `l/../shared_prefs/engine.xml` 字面上是工作区上一层的某个文件（在可写范围里），放行了，内核打开的却是偏好里的令牌；
+   * 写同理。拼回来的路径还带着 `..` 的，只可能是中间有一级不存在：内核打开它也是不存在。
+   * 截的时候用 path.dirname / path.basename：它们只按最后一个斜杠切开，不折叠。
    */
   // 共享存储有好几种写法（/sdcard、/storage/self/primary、/mnt/user/0/emulated …），指的都是 /storage/emulated/0。
   // 先归成一种，判定不依赖文件系统里有没有这些符号链接。
@@ -238,17 +280,25 @@ function createGuard(options) {
   }
 
   function realPath(candidate) {
-    let current = normalizeStorage(candidate)
+    let current = plainPath(normalizeStorage(candidate), '/')
     const tail = []
     for (;;) {
       let resolved
       try {
-        resolved = real.realpathSync(current)
+        resolved = real.realpathSyncNative(current)
       } catch (error) {
         const code = error && error.code
-        if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EACCES' && code !== 'EPERM' && code !== 'ELOOP') throw error
+        if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EACCES' && code !== 'EPERM' && code !== 'ELOOP' && code !== 'ENAMETOOLONG') throw error
       }
-      if (resolved !== undefined) return tail.length === 0 ? String(resolved) : path.resolve(String(resolved), ...tail)
+      if (resolved !== undefined) {
+        const root = String(resolved)
+        const joined = tail.length === 0 ? root : root + (root.endsWith('/') ? '' : '/') + tail.join('/')
+        // 拼回来还带着 `.`、`..`：中间有一级不存在，内核打不开它。这种路径的字面写法（把 `.`、`..` 按字面理干净）也一起判，
+        // 哪条更严算哪条。不这样的话，「可写范围的根/../外面」在根目录本身不存在的机器上字面上看还在那个根里，会被当成范围内
+        // 放过去——以前按字面判的时候是拒的，这里不能比以前松。反正内核也打不开它，取严的不会误伤任何打得开的东西
+        // （打的开的路径上面已经整条解析掉了，走不到这里）。
+        return unresolved(joined) ? stricter(joined, path.resolve(joined)) : joined
+      }
       const parent = path.dirname(current)
       if (parent === current) return candidate
       tail.unshift(path.basename(current))
@@ -357,8 +407,9 @@ function createGuard(options) {
   // 另外把整段文本里出现的绝对路径字面量全部扫一遍，命令替换、find -exec、解释器的 -c / -e 代码也算在内。
 
   function expandHome(text, home) {
+    // 用字符串接，不用 path.join：path.join 会把后面的 `..` 按字面折叠掉（理由见 realPath）。
     if (text === '~') return home
-    if (text.startsWith('~/')) return path.join(home, text.slice(2))
+    if (text.startsWith('~/')) return `${home}/${text.slice(2)}`
     return text
   }
 
@@ -371,6 +422,10 @@ function createGuard(options) {
   /**
    * 检查一段命令文本。返回第一个越界的路径；都合规返回 null。
    * [cwd] 是相对路径的起点；[variables] 是已知的 shell 变量（HOME、TMPDIR 和命令里赋过值的）。
+   *
+   * 判的时候路径**不按字面折叠 `..`**（2026-12-13 改）：交给 realPath 按内核的规矩解析。以前用 path.resolve 先折叠，
+   * `cd l && cat ../shared_prefs/engine.xml`（l 是工作区里指向 App 目录下 files 的链接）字面上是工作区上一层的某个文件，放行了。
+   * 报给调用方的还是字面上的那条路径（把 `.`、`..` 按字面理干净的那种写法）：那是命令里写的、人看得懂，拒绝的结论不变。
    */
   function offendingPath(command, cwd, variables) {
     const home = (variables && variables.HOME) || env.HOME || ''
@@ -379,17 +434,17 @@ function createGuard(options) {
     const expand = text => expandHome(text, home)
       .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (all, name) => (name in known ? known[name] : all))
       .replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (all, name) => (name in known ? known[name] : all))
-    // 返回越界的那个规范路径；合规返回 null。[kind] 是 scope（范围外就不行）或 protected（受保护的目录连提都不许提）。
+    // 返回越界的那个路径；合规返回 null。[kind] 是 scope（范围外就不行）或 protected（受保护的目录连提都不许提）。
     const judge = (text, kind) => {
       const expanded = expand(text)
       let candidate = null
-      if (expanded.startsWith('/') || expanded.startsWith('~/') || expanded === '~') candidate = path.resolve(expanded)
-      else if (expanded.startsWith('./') || expanded.startsWith('../') || expanded === '.' || expanded === '..') candidate = path.resolve(current, expanded)
+      if (expanded.startsWith('/') || expanded.startsWith('~/') || expanded === '~') candidate = plainPath(expanded, '/')
+      else if (expanded.startsWith('./') || expanded.startsWith('../') || expanded === '.' || expanded === '..') candidate = plainPath(expanded, current)
       if (candidate === null) return null
       // 以 / 开头的写法：第一段不是这台机器上真实存在的顶级目录，就不是路径（正则、除法、注释……），见 underRealRoot。
       if (expanded.startsWith('/') && !underRealRoot(candidate)) return null
-      if (kind === 'protected') return isProtected(realPath(candidate)) ? candidate : null
-      return classify(realPath(candidate)) === 'none' ? candidate : null
+      if (kind === 'protected') return isProtected(realPath(candidate)) ? path.resolve(candidate) : null
+      return classify(realPath(candidate)) === 'none' ? path.resolve(candidate) : null
     }
     const firstBad = (...texts) => {
       for (const text of texts) {
@@ -446,10 +501,11 @@ function createGuard(options) {
         if (bad) return bad
       }
       // cd / pushd：后面那个词是目录，之后的相对路径都从它算起（子 shell 里的 cd 也会影响后面：从严）。
+      // 当前目录原样往后接，不折叠：`cd l` 之后的 `../x` 要从 l 真正指向的地方往上退，交给 realPath 去解析。
       const cd = /(?:^|[\s;&|])(?:cd|pushd)\s+(?:-[a-zA-Z]+\s+)*([^\s;&|)]+)/.exec(line)
       if (cd) {
         const target = expand(cd[1])
-        if (target !== '-') current = path.isAbsolute(target) ? path.resolve(target) : path.resolve(current, target)
+        if (target !== '-') current = plainPath(target, current)
       }
     }
     return null
@@ -477,7 +533,10 @@ const TABLE = {
   watch: [[0, READ]], watchFile: [[0, READ]], open: [[0, 'flags']],
   writeFile: [[0, WRITE]], appendFile: [[0, WRITE]], createWriteStream: [[0, WRITE]], mkdir: [[0, WRITE]], mkdtemp: [[0, WRITE]],
   rename: [[0, WRITE], [1, WRITE]], copyFile: [[0, READ], [1, WRITE]], cp: [[0, READ], [1, WRITE]],
-  link: [[0, READ], [1, WRITE]], symlink: [[1, WRITE]],
+  // 硬链接的源按写判（2026-12-13 改，以前按读判）：受保护目录是可读的，按读判就放行了——把 files/run/guard-rules.json、
+  // 引擎代码硬链接到工作区，再往工作区里那个名字写，判的都是工作区那条路径，看不出是同一个文件，受保护的内容就被改掉了。
+  // 所以只有可写范围里的文件才许被硬链接。pnpm 从 store 往 node_modules 里链，store 在主目录下，不受影响。
+  link: [[0, WRITE], [1, WRITE]], symlink: [[1, WRITE]],
   rm: [[0, WRITE]], rmdir: [[0, WRITE]], unlink: [[0, WRITE]], truncate: [[0, WRITE]], chmod: [[0, WRITE]], lchmod: [[0, WRITE]],
   chown: [[0, WRITE]], lchown: [[0, WRITE]], utimes: [[0, READ], [1, WRITE]], lutimes: [[0, READ], [1, WRITE]],
 }
@@ -604,7 +663,7 @@ function install() {
   }
 
   function toPathOrNull(value) {
-    if (typeof value === 'string' || Buffer.isBuffer(value)) return path.resolve(cwd(), String(value))
+    if (typeof value === 'string' || Buffer.isBuffer(value)) return plainPath(String(value), cwd())
     return null
   }
 
@@ -744,11 +803,14 @@ function install() {
   }
   const nativeGuardRules = guardEnv.ZCODE_GUARD_RULES || ''
 
-  /** 起子进程时把原生护栏放进它的环境（复制一份环境，不动调用方给的那个对象）。 */
+  /** 起子进程时把原生护栏放进它的环境（复制一份环境，不动调用方给的那个对象）。
+   *  模式也带上：「只记录一轮」是 App 在引擎环境里打开的（ZCODE_GUARD_MODE=observe，只在诊断包上认），
+   *  这里不带下去，模型的第一个命令就是真拦，那一轮就白跑了。 */
   function withNativeGuard(options) {
     if (!nativeGuard || !rawExistsSync(nativeGuard)) return options
     const environment = (options && options.env) || process.env
-    return { ...(options || {}), env: { ...environment, LD_PRELOAD: nativeGuard, ZCODE_GUARD_RULES: nativeGuardRules } }
+    const mode = guardEnv.ZCODE_GUARD_MODE === 'observe' ? { ZCODE_GUARD_MODE: 'observe' } : {}
+    return { ...(options || {}), env: { ...environment, LD_PRELOAD: nativeGuard, ZCODE_GUARD_RULES: nativeGuardRules, ...mode } }
   }
   childProcess.spawn = function (file, args, options) {
     const refused = refusedArgs(file, args, options)

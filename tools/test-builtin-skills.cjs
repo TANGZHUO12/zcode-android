@@ -4,7 +4,7 @@
 //   node tools/test-builtin-skills.cjs
 //
 // 守住这些事：
-//   1. 十份技能都在，文件头的 name 和目录名一致，我们自己写的那些 description 不为空、不超过 250 字符、单个文件不超过 350 行。
+//   1. 十二份技能都在，文件头的 name 和目录名一致，我们自己写的那些 description 不为空、不超过 250 字符、单个文件不超过 350 行。
 //      从上游原样复制的 dynamic-workflows 不按这几条查（它本来就长、文件头多一项），只核对她和 NOTICE.md 里记的哈希一致。
 //   2. 装到用户的技能目录之后和项目里的文件一字不差；已经一样时不重写；被改过或删掉会在下次启动时还原。
 //   3. names 参数只装指定的那几份（browser-bridge.mjs 和 build-tools.mjs 各自只管自己那一份）。
@@ -21,7 +21,7 @@ const skillsRoot = path.join(engineDir, 'skills')
 const { builtinSkills, installBuiltinSkills } = require(path.join(engineDir, 'builtin-skills.mjs'))
 
 // 无线调试没有单独的一份（1.6.5 开发期间有过，后来退役）：规矩写在六个 adbw_ 工具自己的说明里。
-const EXPECTED = ['c-go-projects', 'java-projects', 'documents', 'dynamic-workflows', 'git', 'nas', 'npm-packages', 'python-run', 'zcode-browser', '涂鸦zcode使用引导']
+const EXPECTED = ['c-go-projects', 'cli', 'java-projects', 'documents', 'dynamic-workflows', 'git', 'media', 'nas', 'npm-packages', 'python-run', 'zcode-browser', '涂鸦zcode使用引导']
 // 原样从上游复制来的技能（1.6.0 的 dynamic-workflows）：它很长、文件头比我们的多一项，是上游教模型写工作流的完整说明。
 // 不按「我们自己写的技能」的规矩查它，只钉住「没人动过」——哈希记在它目录里的 NOTICE.md。
 const VENDORED = ['dynamic-workflows']
@@ -39,7 +39,7 @@ try {
   const skills = builtinSkills(engineDir)
   const byName = Object.fromEntries(skills.map(skill => [skill.name, skill]))
 
-  test('十份内置技能都在；我们自己写的文件头规范、单个文件不超过 350 行', () => {
+  test('十二份内置技能都在；我们自己写的文件头规范、单个文件不超过 350 行', () => {
     assert.deepEqual(skills.map(skill => skill.name).sort((a, b) => a.localeCompare(b, 'en')), [...EXPECTED].sort((a, b) => a.localeCompare(b, 'en')))
     for (const skill of skills) {
       assert.match(skill.content, new RegExp('^---\\nname: ' + escape(skill.name) + '\\n'), `${skill.name}：name 要和目录名一致`)

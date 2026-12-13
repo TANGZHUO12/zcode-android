@@ -42,6 +42,14 @@ class ArtifactReferencesTest {
     }
 
     @Test
+    fun `media outputs count as artifacts, half-written files do not`() {
+        // 媒体工具（1.6.6）做出来的视频、音频、字幕要能出卡片。视频、音频原来只在挑图标时认得，这里没放行，
+        // mp4 / m4a 出不了卡片（2026-12-13 复核时发现）。还在写的 `.part` 不算产物。
+        val text = "成片在 [video](out.mp4)，配音 `配音.m4a`，字幕 `字幕.srt`；还在写的 `out.mp4.part` 不算。"
+        assertEquals(listOf("$workspace/out.mp4", "$workspace/配音.m4a", "$workspace/字幕.srt"), paths(text))
+    }
+
+    @Test
     fun `a relative path needs a workspace`() {
         // 相对路径要按工作区补全；没有工作区就不列。
         assertEquals(emptyList<String>(), paths("见 `报告.docx`。", root = null))

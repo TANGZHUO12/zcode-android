@@ -146,6 +146,9 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 「设置 → 权限 → 对外调试 → 无线调试」（1.6.5）：配对那一台设备、看状态。引擎就绪后由 init 里接上。 */
     val adbw = com.tangzhuo.zcode.engine.AdbwSetup(viewModelScope)
 
+    /** 「设置 → CLI」（1.6.6）：看已装的、删。装由模型在对话里发起（用户 2026-12-13 定）。 */
+    val cli = com.tangzhuo.zcode.data.CliStore()
+
     /** 输入框面板要用的候选数据（技能、插件、子智能体目录，文件搜索）。 */
     val catalog = ComposerCatalog(store, viewModelScope)
 
@@ -160,6 +163,37 @@ class AppModel(private val application: Application) : ViewModel() {
 
     /** 检查更新（设置 → 通用最底下）：读 COS 上的清单、下载、交给系统安装器。和引擎无关，纯界面这一侧的事。 */
     val updates = com.tangzhuo.zcode.data.UpdateStore(application)
+
+    /**
+     * 媒体（1.6.6）：和 Python 一样，平时不跑（省内存），模型要用媒体工具时引擎经桥发「start」，
+     * 这里才把 :media 服务绑起来。所有会话共用一个进程，同一时刻只跑一个重活（在 MediaHost 里管）。
+     *
+     * 桥的地址由 [MediaBridgeClient] 自己带着（它连的是哪个桥它知道），这里不再另存一份——
+     * 另存的那一版两边互相等，`:media` 永远起不来（2026-12-13 真机实测）。
+     */
+    private var mediaBound = false
+    private val mediaBridge = com.tangzhuo.zcode.engine.MediaBridgeClient(viewModelScope) { port, token -> startMediaService(port, token) }
+    private val mediaConnection = object : android.content.ServiceConnection {
+        override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) = Unit
+        override fun onServiceDisconnected(name: android.content.ComponentName?) {
+            mediaBound = false
+            runCatching { application.unbindService(this) }
+        }
+    }
+
+    private fun startMediaService(port: Int, token: String) {
+        if (port <= 0) return
+        val intent = android.content.Intent(application, com.tangzhuo.zcode.engine.MediaService::class.java)
+            .putExtra(com.tangzhuo.zcode.engine.MediaService.EXTRA_PORT, port)
+            .putExtra(com.tangzhuo.zcode.engine.MediaService.EXTRA_TOKEN, token)
+        runCatching { application.startService(intent) }
+            .onFailure { Log.w("AppModel", "cannot start the media service", it) }
+        if (!mediaBound) {
+            mediaBound = runCatching { application.bindService(intent, mediaConnection, Application.BIND_AUTO_CREATE) }
+                .onFailure { Log.w("AppModel", "cannot bind the media service", it) }
+                .getOrDefault(false)
+        }
+    }
 
     /**
      * 内置 Python 的服务（:python 进程）：引擎就绪后绑上，桥的地址随 Intent 带过去。
@@ -459,6 +493,7 @@ class AppModel(private val application: Application) : ViewModel() {
                         startPythonService(ready.pythonPort, ready.pythonToken)
                         pythonBridge.start(ready.pythonPort, ready.pythonToken)
                     }
+                    if (ready.mediaPort > 0) mediaBridge.start(ready.mediaPort, ready.mediaToken)
                     if (ready.adbwPort > 0) adbw.attach(ready.adbwPort, ready.adbwToken) else adbw.detach()
                 } else {
                     adbw.detach()

@@ -26,7 +26,7 @@ import time
 
 DEFAULT_TIMEOUT_MS = int(os.environ.get("ZCODE_PY_TIMEOUT_MS", "60000"))
 MAX_TIMEOUT_MS = int(os.environ.get("ZCODE_PY_MAX_TIMEOUT_MS", "300000"))
-MEMORY_LIMIT_KB = int(os.environ.get("ZCODE_PY_MEMORY_KB", "512000"))
+MEMORY_LIMIT_KB = int(os.environ.get("ZCODE_PY_MEMORY_KB", "1048576"))
 
 
 def log(message):

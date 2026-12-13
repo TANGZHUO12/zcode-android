@@ -47,7 +47,13 @@ enum class SettingsSection(val key: String, val group: SettingsGroup, val title:
     Archives("archives", SettingsGroup.DataAndStats, Zh.ARCHIVES_NAV, DoodleIcon.SetArchives),
 
     /** 应用文档（安卓自有，用户 2026-12-08 提的）：管 App 自己的工作区里的文件。归在「数据与统计」，排在归档管理后面。 */
-    Documents("documents", SettingsGroup.DataAndStats, Texts.SETTINGS_DOCUMENTS_TITLE, DoodleIcon.SetDocuments);
+    Documents("documents", SettingsGroup.DataAndStats, Texts.SETTINGS_DOCUMENTS_TITLE, DoodleIcon.SetDocuments),
+
+    /**
+     * CLI 工具（1.6.6，用户 2026-12-13 定）：已装的、能删。**装不在这里**——在对话里让模型装。
+     * 图标是素材流水线生成的 `set-cli`（终端窗口加一把小扳手），与其余分区同一批。
+     */
+    Cli("cli", SettingsGroup.DataAndStats, "CLI", DoodleIcon.SetCli);
 
     companion object {
         /** 上游打开设置页落在上次看的分区，没有记录就是「常规」。认不出的值也回到「常规」。 */

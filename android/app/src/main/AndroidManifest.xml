@@ -74,6 +74,12 @@
 
         <!-- 内置 Python：跑在独立的 :python 进程里（卡死能杀、崩溃不连累界面），由界面进程绑着启动。
              Chaquopy 初始化 Python 时用的也是这个进程。 -->
+        <!-- 媒体处理（1.6.6）：单独一个进程，所有会话共用一个；用到时才拉起来，空闲由系统回收。 -->
+        <service
+            android:name=".engine.MediaService"
+            android:exported="false"
+            android:process=":media" />
+
         <service
             android:name=".engine.PythonService"
             android:exported="false"

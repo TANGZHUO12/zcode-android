@@ -28,8 +28,14 @@ object PythonHost {
     const val DEFAULT_TIMEOUT_MS = 60_000L
     const val MAX_TIMEOUT_MS = 300_000L
 
-    /** 常驻内存的上限（KB）。超过了按超时一样处理：先回结果，再结束进程。 */
-    const val MEMORY_LIMIT_KB = 512_000L
+    /**
+     * 常驻内存的上限（KB）。超过了按超时一样处理：先回结果，再结束进程。
+     * 1 GiB（用户 2026-12-13 定，`docs/01` 的 A118）；从 1.5.1 到 1.6.5 是 512_000（500MB）。
+     * 这个数不按设备算，但它仍在 45% 的总量预算之内（A73）：4GB 内存的设备预算约 1.8GB，放得下。
+     * 改它的时候一起改：engine/python-worker.py 的缺省值、engine/python-mcp.mjs 的工具说明和超限提示、
+     * tools/python-selfcheck/10-env.py 的断言，以及 python-run / documents / nas 三份技能里的说法。
+     */
+    const val MEMORY_LIMIT_KB = 1_048_576L
 
     private val lock = Any()
     private var process: Process? = null
@@ -123,7 +129,10 @@ object PythonHost {
             if (guardEnabled && guard.isFile) {
                 env["LD_PRELOAD"] = guard.path
                 env["ZCODE_GUARD_RULES"] = File(files, "run/guard-rules.json").path
-                env["ZCODE_GUARD_MODE"] = EnginePrefs.pythonGuardMode(context)
+                // 「只记录一轮」（诊断包才认，files/run/guard-observe.flag）：这一轮里 Python 也只记录不拦，和模型的命令一致。
+                val observeRound = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+                    File(files, "run/guard-observe.flag").isFile
+                env["ZCODE_GUARD_MODE"] = if (observeRound) "observe" else EnginePrefs.pythonGuardMode(context)
             }
             val started = builder.start()
             synchronized(lock) { process = started; startedAt = SystemClock.elapsedRealtime() }
@@ -276,6 +285,9 @@ object PythonHost {
             rule(File(app, "files/signing").path, "deny"),
             // 对外无线调试的本机钥匙和配对记录（1.6.5）：和签名密钥一个待遇，Python 里也碰不到。
             rule(File(app, "files/adbw").path, "deny"),
+            // 命令行工具（1.6.6）：装好的程序不许改写；它的家（登录凭据、缓存）连读都不许——只有那个工具自己的进程碰得到。
+            rule(File(app, "files/cli").path, "deny"),
+            rule(File(app, "files/cli-home").path, "deny"),
             rule(File(home, ".zcode/v2").path, "deny"),
             rule(File(app, "shared_prefs").path, "deny"),
             rule(File(app, "databases").path, "deny"),

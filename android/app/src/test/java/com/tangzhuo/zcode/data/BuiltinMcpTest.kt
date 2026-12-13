@@ -4,13 +4,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 安装包自带的 MCP 服务在设置里不能删除：认名字，只认那三个。 */
+/** 安装包自带的 MCP 服务在设置里不能删除：认名字，只认引擎每次启动都会登记的那几个。 */
 class BuiltinMcpTest {
     @Test
     fun `the engine-provided servers are builtin and the retired git one is not`() {
         // zcode_git 不算内置：1.6.2 起那九个工具退役了，老用户配置里留下的那一条要能看、要能删。
         assertFalse(BuiltinMcp.isBuiltin("zcode_git"))
-        for (name in listOf("zcode_browser", "zcode_documents", "zcode_python")) {
+        // 1.6.5 的无线调试、1.6.6 的 CLI 和媒体：都是引擎每次启动登记的，漏一个就是「设置里能删、删了下次又回来」。
+        for (name in listOf("zcode_browser", "zcode_documents", "zcode_python", "zcode_adbw", "zcode_cli", "zcode_media")) {
             assertTrue(name, BuiltinMcp.isBuiltin(name))
         }
     }

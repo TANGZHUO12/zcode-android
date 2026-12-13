@@ -199,9 +199,11 @@ Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` /
 ### 写 Excel（xlsx）
 
 用 `python_run`（全名 `mcp__zcode_python__python_run`）跑 Python 3.13，有 `openpyxl 3.1.5`、`numpy 1.26.2`、`pandas 2.1.3`。
-参数：`code` 或 `path`（二选一）、`args`、`cwd`、`stdin`、`timeoutMs`（默认 60000，上限 300000）。一次最多 300 秒、约 500 MB
-（512000 KB），stdout / stderr 各留 100 KB；不能起子进程、不能用 `ctypes`，`multiprocessing` 能 import 但起不了进程。
+参数：`code` 或 `path`（二选一）、`args`、`cwd`、`stdin`、`timeoutMs`（默认 60000，上限 300000）。一次最多 300 秒、约 1 GB
+（1048576 KB），stdout / stderr 各留 100 KB；不能起子进程、不能用 `ctypes`，`multiprocessing` 能 import 但起不了进程。
 产物写相对路径（落在当前工作区），要用别的目录就传 `cwd`。
+
+视频 / 音频 / 字幕不在这份技能里：看 `media` 技能（先探测再动手；合成、剪辑、提换音轨、生成 SRT、烧字幕；长任务用 jobId 查进度）。HEIC / AVIF 的图这里的工具也不认，先用 `media` 的 `image_convert` 转成 JPEG 再读。
 
 ```python
 import openpyxl
@@ -284,7 +286,7 @@ PPT 这条路上**做不到**：动画、切换、SmartArt。套用用户给的�
 | `document_screenshot` 打不开 | 文件不存在、路径不对、格式不支持（旧版 Office、odt / epub、别的类型） | 先 `ls` 看文件在不在；`page` 超过总页数会画最后一页，不会因此打不开 |
 | `document_pdf` 报超过 200 页 / 超时 | 文档页数太多，或单页太复杂 | 用 `pages` 分段（如 `"1-50"`）；Word 先按分页标记分好页再转 |
 | `ModuleNotFoundError` | Python 里没有这个包 | 随 App 带的有 openpyxl / pandas / numpy / Pillow / requests / PyYAML 等；matplotlib 要先 `zc_dep_ensure py-data`，pypdf 先 `py-pdf`，python-docx / python-pptx 先 `py-office` |
-| Python 超时 / 内存超限 | 一次处理太多 | 拆段、分批、只读需要的列；单次最多 300 秒、约 500 MB |
+| Python 超时 / 内存超限 | 一次处理太多 | 拆段、分批、只读需要的列；单次最多 300 秒、约 1 GB |
 | `[文件访问范围]` | 越界了 | 如实告诉用户想碰哪个路径、为什么，不要绕 |
 
 ## 三、一句话总结

@@ -28,9 +28,11 @@
 //   sql-cli.mjs + sql-tools.mjs   sqlite3 命令（1.6.4）：模型命令里的 sqlite3 函数，和用 Node 内置 SQLite 的那个小命令行
 //   python-bridge.mjs             内置 Python 的桥：MCP 工具 python_run ↔ :python 进程（Python 本身在 APK 里）
 //   python-mcp.mjs                python_run 的 MCP 工具服务
+//   media-paths.mjs               媒体工具的路径参数表：桥（media-bridge.mjs）和工具服务（media-mcp.mjs）共用，两头都 import 它，少了引擎起不来
 //   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
 //   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档两个登记模块和 git-tools.mjs 共用）
+//   zcode-config.mjs               ZCode 配置的读写：读不懂时绝不覆盖（浏览器、Python、文档、无线调试四个登记模块共用）
 //   skills/<名字>/SKILL.md         内置技能的正文，十份（见 builtin-skills.mjs）
 //
 // 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
@@ -255,7 +257,8 @@ async function main() {
   // 官方清单还给智能体带了一份 playwright-core，只用于桌面版 Chrome 自动化，安卓上用不到。
   await rm(join(stageDir, "agent", "node_modules"), { force: true, recursive: true });
 
-  // 本项目的五个脚本。
+  // 本项目的脚本。**加新的引擎脚本/目录时，一定要在这里加一行拷进 stage**——2026-12-13 就踩过：
+// main.mjs 打的是新的，但它 import 的 media-bridge.mjs / cli/ 没打进去，引擎启动时静默跳过那几个服务。
   await cp(join(engineDir, "main.mjs"), join(stageDir, "main.mjs"));
   await cp(join(engineDir, "android-env.cjs"), join(stageDir, "android-env.cjs"));
   await cp(join(engineDir, "file-guard.cjs"), join(stageDir, "file-guard.cjs"));
@@ -268,12 +271,23 @@ async function main() {
   await cp(join(engineDir, "python-mcp.mjs"), join(stageDir, "python-mcp.mjs"));
   // Python 子进程的入口（1.6.4）：由 App 执行的启动器带着护栏跑它。
   await cp(join(engineDir, "python-worker.py"), join(stageDir, "python-worker.py"));
+  // 媒体（1.6.6）：桥 + 15 个工具的 MCP 服务。真正干活的是 App 里的 :media 进程，这里只有通道和工具说明。
+  await cp(join(engineDir, "media-bridge.mjs"), join(stageDir, "media-bridge.mjs"));
+  await cp(join(engineDir, "media-mcp.mjs"), join(stageDir, "media-mcp.mjs"));
+  await cp(join(engineDir, "media-paths.mjs"), join(stageDir, "media-paths.mjs")); // 两头共用的路径参数表：少了它，上面两个文件都 import 不了
+  // CLI（1.6.6）：引擎里的装删服务（cli/）、三个 MCP 工具、模型命令里的 shell 函数。
+  await cp(join(engineDir, "cli"), join(stageDir, "cli"), { recursive: true });
+  await cp(join(engineDir, "cli-tools.mjs"), join(stageDir, "cli-tools.mjs"));
+  // glibc 2.31 的运行时和加载器（1.6.6）：官方 Linux 版的 CLI 工具靠它跑（tools/fetch-glibc.py 生成，出包前 --check）。
+  await cp(join(engineDir, "glibc"), join(stageDir, "glibc"), { recursive: true });
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));
   await cp(join(engineDir, "bashrc.mjs"), join(stageDir, "bashrc.mjs"));
   // 免确认清单的读写：浏览器、文档两个登记模块和清理旧登记的 git-tools.mjs 启动时都要它，少了引擎起不来。
   await cp(join(engineDir, "allowlist.mjs"), join(stageDir, "allowlist.mjs"));
+  // ZCode 配置的读写：浏览器、Python、文档、无线调试四个登记模块共用，少了引擎起不来。
+  await cp(join(engineDir, "zcode-config.mjs"), join(stageDir, "zcode-config.mjs"));
   // sqlite3 命令（1.6.4）：模型命令里的 sqlite3 函数，和它最后落到的 sql-cli.mjs（用的是 Node 内置的 SQLite，不另带程序）。
   await cp(join(engineDir, "sql-tools.mjs"), join(stageDir, "sql-tools.mjs"));
   await cp(join(engineDir, "sql-cli.mjs"), join(stageDir, "sql-cli.mjs"));

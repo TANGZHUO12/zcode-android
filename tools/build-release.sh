@@ -29,6 +29,9 @@ python3 -I tools/patch-node-global.py --check
 node tools/fetch-esbuild.mjs --check
 # 安装库目录的校验清单：目录里每个 .so 都要在清单里、sha256 都对得上，对不上就不出包（见 tools/jni-manifest.py）。
 python3 -I tools/jni-manifest.py --check
+# glibc 2.31 的运行库和加载器：引擎目录里那份校验值对得上、libpthread 的补丁打过、加载段 64KB 对齐，安装库目录里的
+# libld231.so 和引擎目录里的是同一份。少了它、或者被换过，CLI 的工具就起不来，对不上就不出包（见 tools/fetch-glibc.py）。
+python3 -I tools/fetch-glibc.py --check
 # numpy / pandas 依赖的 libgfortran：仓库里那一份是从 GCC 4.9.4 源码重编的 16KB 版（上游原版在 16KB 页的手机上
 # 一加载就崩）；被换掉、或者符号少了 openblas 要的，就不出包（见 tools/build-gfortran-wheel.py）。
 python3 -I tools/build-gfortran-wheel.py --check
@@ -52,6 +55,10 @@ version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | he
 mkdir -p ../dist
 out="../dist/tuya-zcode-v${version}$([ ${#DIAG[@]} -gt 0 ] && echo -diagnostic || true).apk"
 cp app/build/outputs/apk/release/app-release.apk "$out"
+# APK 里带的是不是刚打的那份引擎（2026-12-13 踩过：引擎重打之后 Gradle 用了缓存的 assets，装上后 CLI 和媒体服务都不起来；
+# 引擎包的拷贝清单是手写的，也漏过文件）。核引擎包的校验值、关键文件、CLI 的原生库、内置技能，对不上就不出包、
+# 版本号也不记（见 tools/check-apk-engine.py）。放在记版本号之前：这个包不能用，就不该占一个号。
+python3 -I "$ZCODE_ROOT/tools/check-apk-engine.py" "$out"
 echo "$code" > "$state"
 
 # 核对签名指纹：从 SDK 的 build-tools 里找 apksigner。

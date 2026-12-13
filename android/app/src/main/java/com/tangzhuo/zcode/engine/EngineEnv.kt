@@ -149,6 +149,10 @@ object EngineEnv {
         // 原生护栏（1.5.8）：模型跑的命令、它们起的子进程、编出来的 C 程序外面再套一层（tools/native/guard.c）。
         // 引擎护栏（engine/file-guard.cjs）起子进程时读到它，把护栏库放进子进程的环境。启动时定下，改了要重启引擎。
         vars["ZCODE_NATIVE_GUARD"] = if (EnginePrefs.nativeGuardEnabled(context)) "1" else "0"
+        // 原生护栏「只记录一轮」（1.6.6，诊断包才认）：files/run/guard-observe.flag 存在时，护栏在模型的命令、它们起的子进程、
+        // Python 里都只记录不拦。改完护栏先这样跑一轮常用负载，看拦截记录里有没有不该拦的，再删掉标记重启、切回真拦。
+        // 正式包不可调试，读不到也不认，行为固定真拦。
+        if (debuggable && File(context.filesDir, "run/guard-observe.flag").isFile) vars["ZCODE_GUARD_MODE"] = "observe"
         // 终端（1.5.8）：开关、字体、字号。引擎按开关决定终端网关开不开终端；字体和字号由界面注入终端页，这里只是让
         // 引擎那一侧也知道（探针、以后可能给模型看的说明）。
         vars["ZCODE_TERMINAL_ENABLED"] = if (EnginePrefs.terminalEnabled(context)) "1" else "0"

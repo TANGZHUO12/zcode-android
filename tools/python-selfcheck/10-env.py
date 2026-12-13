@@ -55,7 +55,7 @@ def env_app():
     import resource
     eq(resource.getrlimit(resource.RLIMIT_FSIZE), (256 * 1024 * 1024,) * 2)
     eq(resource.getrlimit(resource.RLIMIT_CORE), (0, 0))
-    eq(int(os.environ["ZCODE_PY_MEMORY_KB"]), 512000)
+    eq(int(os.environ["ZCODE_PY_MEMORY_KB"]), 1048576)
     ok(os.path.isdir(os.environ.get("MPLCONFIGDIR", "")) or not os.environ.get("MPLCONFIGDIR"))
     print(f"      内存上限 {int(os.environ['ZCODE_PY_MEMORY_KB']) // 1024}MB；默认超时 {os.environ.get('ZCODE_PY_TIMEOUT_MS')}ms")
 

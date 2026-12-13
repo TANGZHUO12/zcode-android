@@ -9,6 +9,10 @@
 #   libzcpython.so  Python 的启动器：执行时带着 LD_PRELOAD 的护栏，再打开 libpython（1.6.4 起；
 #                   原来那个「在 :python 进程里 dlopen 护栏」的预加载器不管用，已退役）
 #   libzcgitremote.so git 的远端助手 / 自带脚本的启动器（安卓不让直接执行 #! 脚本，见 gitremote.c 文件头）
+#   libzccli.so     CLI 的启动器（1.6.6）：把「官方 Linux 版（glibc）」的命令行工具经 glibc 加载器跑起来
+#                   （不能叫 libzcld.so：那是 GCC 工具链里的 ld）
+#   libzcguard31.so glibc 版的护栏（1.6.6）：同一份 guard.c 用 Debian 11 的头文件编，跑在 glibc 2.31 的工具里
+#   libzcshim.so    glibc 版的垫片（1.6.6）：SIGSYS、路径重定向、DNS（见 glibc-shim.c）
 #
 #   tools/build-native.sh            编
 #   tools/build-native.sh --check    只核对：编出来的和源码对得上（每个二进制里记着源码的指纹）
@@ -22,12 +26,12 @@ compiler="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android2
 out="$root/android/prebuilts/jniLibs/arm64-v8a"
 src="$root/tools/native"
 if [ "${1:-}" = "--check" ]; then
-  for name in zcguard zcrun zccc zcar zcjava zcpython zcgitremote; do
+  for name in zcguard zcrun zccc zcar zcjava zcpython zcgitremote zccli zcguard31 zcshim; do
     wanted=$(cat "$src/$name.fp" 2>/dev/null || echo missing)
     got=$(strings -a "$out/lib$name.so" | grep -m1 -o 'zc-native-fp: [0-9a-f]*' | cut -d' ' -f2 || true)
     [ -n "$got" ] && [ "$got" = "$wanted" ] || { echo "lib$name.so 和源码对不上（指纹 ${got}，应为 ${wanted}）：跑一次 tools/build-native.sh" >&2; exit 1; }
   done
-  echo "ok：七个原生程序都和源码对得上"
+  echo "ok：十个原生程序都和源码对得上"
   exit 0
 fi
 if [ ! -x "$compiler" ]; then echo "找不到 NDK 的编译器：$compiler（可以用 ZCODE_NDK 指定别的版本）" >&2; exit 1; fi
@@ -56,8 +60,23 @@ stamp() {  # $1 = 名字，其余 = 源码：把指纹记到 <名字>.fp，并�
 "$compiler" "${flags[@]}" "$(stamp zcpython "$src/python-launcher.c")" -fPIE -pie "$src/python-launcher.c" -o "$out/libzcpython.so" -ldl
 # 6. git 的远端助手 / 自带脚本的启动器（可执行文件；安卓不让 exec #!，所以这些名字必须是 ELF）
 "$compiler" "${flags[@]}" "$(stamp zcgitremote "$src/gitremote.c")" -fPIE -pie "$src/gitremote.c" -o "$out/libzcgitremote.so"
-chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so
-ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so | awk '{print $5, $9}'
+# 7. CLI 的启动器（可执行文件；把 glibc 程序交给 glibc 2.31 的加载器，见 ldlaunch.c）
+"$compiler" "${flags[@]}" "$(stamp zccli "$src/ldlaunch.c")" -fPIE -pie "$src/ldlaunch.c" -o "$out/libzccli.so"
+# 8. glibc 版的两层：护栏和垫片（1.6.6）。它们加载进 glibc 2.31 的程序里，用 Debian 11 的头文件、-nostdlib 编成共享库，
+#    符号留给运行时的 glibc 提供（所以没有 NEEDED）。头文件：python3 -I tools/fetch-glibc.py --dev 解出来。
+GLIBC_INC="${ZCODE_GLIBC_INCLUDE:-$HOME/.zcode-android/deps-cache/debian11-glibc/include}"
+if [ ! -d "$GLIBC_INC" ]; then
+  echo "找不到 glibc 的头文件：$GLIBC_INC（先跑 python3 -I tools/fetch-glibc.py --dev）" >&2
+  exit 1
+fi
+glibc_flags=(-O2 -Wall -Wextra -std=gnu11 -fPIC -fvisibility=hidden -fno-stack-protector -nostdlib -shared
+  -Wl,--allow-shlib-undefined -target aarch64-linux-gnu -isystem "$GLIBC_INC" -isystem "$GLIBC_INC/aarch64-linux-gnu"
+  # glibc 的头文件把参数标成 nonnull，我们的判空是防御性的，这两类警告没有意义。
+  -Wno-pointer-bool-conversion -Wno-ignored-attributes)
+"$compiler" "${glibc_flags[@]}" "$(stamp zcguard31 "$src/guard.c")" -DZC_GLIBC "$src/guard.c" -o "$out/libzcguard31.so"
+"$compiler" "${glibc_flags[@]}" "$(stamp zcshim "$src/glibc-shim.c")" "$src/glibc-shim.c" -o "$out/libzcshim.so"
+chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzcguard31.so "$out"/libzcshim.so
+ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzcguard31.so "$out"/libzcshim.so | awk '{print $5, $9}'
 # 校验清单（android/prebuilts/jniLibs/SHA256SUMS.txt）：编出来的文件变了，清单跟着重算。清单只有一份、只有一个地方写。
 python3 -I "$root/tools/jni-manifest.py"
 echo "完成。"

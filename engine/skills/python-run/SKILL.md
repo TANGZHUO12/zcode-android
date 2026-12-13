@@ -36,7 +36,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
   这是有意的（「文件访问范围」选「整个存储」时这一层也不装，lxml 同样用不了）。lxml 的依赖库（libxml2 / libxslt）已在 1.6.5
   换成 16 KB 对齐的版本；16 KB 内存页的手机上如果仍失败，如实说，不要硬试。
 - **没有 `pip`**：手机上不跑 pip、也不做依赖解析。能加的包只有 App 清单里钉死的那一组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度）；`scipy` 这类不在清单里的仍然没有。
-- **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP。要小体积就用 JPEG 调质量，或者 PNG。
+- **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP；HEIC / AVIF / TIFF / SVG 也打不开。WebP / HEIC / AVIF 先用 `media` 技能里的 `image_convert`（系统解码）转成 JPEG / PNG 再交给 Python；TIFF / SVG 那边也解不了，如实告诉用户。要小体积就用 JPEG 调质量，或者 PNG；要 WebP 就先存 PNG，再用 `image_convert` 转。动图（GIF）要逐帧也从这里走：`media` 那边只能取到第一帧，这里用 Pillow 一帧一帧读出来存成 PNG（别都留在内存里）。
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
 - **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
 - **multiprocessing 用不了**：`import multiprocessing` 能过，但起不了进程（这个 Python 没带 `_multiprocessing`）。要并行就分成几次跑，或者交给 Node 那边。
@@ -46,7 +46,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
   **系统目录是只读的**（`/system`、`/vendor`、`/product`、`/odm`、`/oem`、`/apex`、`/data/app`、`/proc`）：
   读允许、写会被拒——读 `/system/fonts` 里的中文字体就是这么用的。
 - **数据库驱动只有纯 Python 的**（下面「数据库和 SQL」）：MySQL / MariaDB、PostgreSQL、Redis 能连；SQL Server、Oracle、MongoDB 的连不了。
-- 一次最多 300 秒、约 500 MB（512000 KB）内存：超了会结束 Python 进程（下次调用自动重启）。pandas 读大表很吃内存，大任务拆成几段、只读需要的列。
+- 一次最多 300 秒、约 1 GB（1048576 KB）内存：超了会结束 Python 进程（下次调用自动重启）。pandas 读大表很吃内存，大任务拆成几段、只读需要的列。
 
 ## 常见用法
 
@@ -64,7 +64,7 @@ import openpyxl
 wb = openpyxl.load_workbook('报表.xlsx')
 print(wb.sheetnames)
 
-# 数据分析（numpy / pandas；大表要分批，内存只有约 500 MB）
+# 数据分析（numpy / pandas；大表要分批，内存上限约 1 GB）
 import pandas as pd
 df = pd.read_csv('明细.csv')
 print(df.groupby('部门')['金额'].sum().sort_values(ascending=False).head(10))
@@ -113,7 +113,7 @@ print(len(long_text))  # 只打印长度，不要 print 整个大对象
 
 - **文件和表互相倒**用 pandas 最省事：`pd.read_csv("a.csv").to_sql("t", con, if_exists="replace", index=False)`，
   查询结果回表格用 `pd.read_sql_query("SELECT …", con)`；Excel 先 `pd.read_excel` 再同样处理。
-- 大表加 `LIMIT`、只取要的列，别把一张几十万行的表整个 `fetchall()` 进来（内存只有约 500 MB）。
+- 大表加 `LIMIT`、只取要的列，别把一张几十万行的表整个 `fetchall()` 进来（内存上限约 1 GB）。
 
 ### 远程数据库（MySQL / MariaDB、PostgreSQL、Redis）
 
@@ -153,7 +153,7 @@ import matplotlib
 matplotlib.use("Agg")            # 只能 Agg：手机上没有交互窗口，不要用 plt.show()
 import matplotlib.pyplot as plt
 
-fig, ax = plt.subplots(figsize=(8, 5), dpi=120)   # 内存只有约 500 MB，别开太大的图
+fig, ax = plt.subplots(figsize=(8, 5), dpi=120)   # 内存上限约 1 GB，别开太大的图
 ax.plot([1, 2, 3], [2, 4, 3])
 ax.set_title("示例")
 fig.savefig(".zcode/artifacts/<会话ID>/chart.png", bbox_inches="tight")
@@ -176,7 +176,7 @@ if names:
     plt.rcParams["axes.unicode_minus"] = False
 ```
 
-- **内存**：导入 pyplot 加一张普通图约几十 MB；20×15 英寸、100 dpi 的大图峰值能到 160 MB 以上，接近约 500 MB 的上限。
+- **内存**：导入 pyplot 加一张普通图约几十 MB；20×15 英寸、100 dpi 的大图峰值能到 160 MB 以上（上限约 1 GB）。
   大图先缩小尺寸 / dpi，画完 `plt.close(fig)`。
 - **存 PDF 时中文变方框**：手机上的中文字体常常是 `.ttc`（一个文件里装好几套字），matplotlib 存 PDF 时对它做子集化会失败，
   字形全变方框（存 PNG 不受影响）。先把它拆成 `.ttf` 再登记（`fonttools` 随 `py-data` 一起装了）：

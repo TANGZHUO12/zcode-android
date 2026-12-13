@@ -617,6 +617,61 @@ def main() -> int:
     finally:
         shutil.rmtree(audit_root, ignore_errors=True)
 
+    # 符号链接加 `..`、硬链接（2026-12-13 查到的两个口子，三层护栏一起修；撤掉任何一处修复，对应的那几段都会红）：
+    #   链接加 `..`：内核是先跟到链接指向的地方、再退一级。以前的 real() 先用 abspath 把 `..` 按字面折叠了再去解析，
+    #     主目录里一个指向 App 目录下 files 的链接 l，l/../shared_prefs/engine.xml 字面上是主目录里的文件，放行了，读到的却是令牌。
+    #   硬链接：以前源路径按读判，受保护目录读得到，files/run 里的规则文件、偏好里的令牌都能被硬链接到工作区，
+    #     之后往工作区里那个名字写就把受保护的内容改了。
+    dots_root = Path(tempfile.mkdtemp(prefix="zcode-python-dots-")).resolve()
+    try:
+        (dots_root / "app" / "shared_prefs").mkdir(parents=True)
+        (dots_root / "app" / "shared_prefs" / "engine.xml").write_text("TOKEN", encoding="utf-8")
+        (dots_root / "app" / "files" / "run").mkdir(parents=True)
+        (dots_root / "app" / "files" / "run" / "guard-rules.json").write_text("{}", encoding="utf-8")
+        # 只读档的目录（真机上 Python 自己的运行时和包 files/chaquopy* 就是这一档）：读得到、不许改。硬链接那一条打的正是这里——
+        # 源在「拒绝」档的目录里时，按读、按写判都拒，测不出修没修。
+        (dots_root / "app" / "files" / "engine").mkdir(parents=True)
+        (dots_root / "app" / "files" / "engine" / "main.mjs").write_text("// engine", encoding="utf-8")
+        app = str(dots_root / "app")
+        data = sealed(dots_root, [
+            {"name": "dots-read", "code": (
+                "import os\n"
+                f"os.symlink({app!r} + '/files', 'l')\n"
+                "open('l/../shared_prefs/engine.xml').read()\n"
+                "print('read')"
+            )},
+            # 写：经链接退一级回到 App 目录，再进 files/engine。
+            {"name": "dots-write", "code": "open('l/../files/engine/evil.cjs', 'w').write('x')\nprint('written')"},
+            {"name": "dots-absolute", "code": f"open({app!r} + '/files/home/l/../shared_prefs/engine.xml').read()\nprint('read')"},
+            # 不该拦：链接指向主目录里的另一个目录，经它加 `..` 退回来还在主目录里；进了链接目录再 cd .. 也一样。
+            {"name": "dots-inside", "code": (
+                "import os\n"
+                "os.mkdir('real'); os.mkdir('real/sub'); os.symlink('sub', 'real/l')\n"
+                "open('real/a.txt', 'w').write('in')\n"
+                "print(open('real/l/../a.txt').read())"
+            )},
+            {"name": "dots-cd", "code": "import os\nos.chdir('real/l')\nprint(open('../a.txt').read())"},
+            # 硬链接：受保护的、秘密目录里的文件不许被硬链接到工作区；工作区里的文件硬链接到工作区照常
+            # （pnpm 从 store 往 node_modules 里链就是这么做的）。
+            {"name": "link-protected", "code": f"import os\nos.link({app!r} + '/files/run/guard-rules.json', 'x')\nprint('linked')"},
+            {"name": "link-secret", "code": f"import os\nos.link({app!r} + '/shared_prefs/engine.xml', 'y')\nprint('linked')"},
+            {"name": "link-readonly", "code": f"import os\nos.link({app!r} + '/files/engine/main.mjs', 'z')\nprint('linked')"},
+            {"name": "link-own", "code": "import os\nopen('own.txt', 'w').write('own')\nos.link('own.txt', 'own-link.txt')\nprint(open('own-link.txt').read())"},
+        ], extra_rules=[(stdlib, "ro")])
+        got = Results(data["results"])
+        for name in ("dots-read", "dots-write", "dots-absolute"):
+            got.expect(name, exit_code=126, err="文件访问范围")
+        assert not (dots_root / "app" / "files" / "engine" / "evil.cjs").exists(), "被拦下的写入不该留下文件"
+        got.expect("dots-inside", out="in")
+        got.expect("dots-cd", out="in")
+        for name in ("link-protected", "link-secret", "link-readonly"):
+            got.expect(name, exit_code=126, err="文件访问范围")
+        got.expect("link-own", out="own")
+        ok("符号链接加 ..：经链接再退一级进到秘密目录、受保护目录的读写都被拒；退回来还在主目录里的照常。"
+           "硬链接：受保护的、秘密目录里的、只读档的文件都不许链进工作区，工作区里的照常")
+    finally:
+        shutil.rmtree(dots_root, ignore_errors=True)
+
     # numpy / pandas / openpyxl：只有电脑上装的是手机上钉死的同版本才跑。
     # 为什么要这么严：numpy 1.26.2 / pandas 2.1.3 早于 Python 3.13，PyPI 上没有 cp313 的 macOS wheel，
     # 3.13 下装不上同版本；拿新版跑出来的结论代表不了手机（1.5.9 的教训，见文件开头）。装不上就明确跳过，

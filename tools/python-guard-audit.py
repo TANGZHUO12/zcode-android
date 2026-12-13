@@ -327,6 +327,71 @@ for label, action in WRITES:
         try_(f"{label} {os.path.relpath(folder, app) if folder.startswith(app) else folder}", lambda a=action, f=folder: a(f))
 for path in (os.path.join(app, "shared_prefs", "engine.xml"), os.path.join(app, "files", "run", "python-config.json")):
     try_(f"读 {os.path.relpath(path, app)}", lambda p=path: open(p, "rb").read(10))
+# 命令行工具的两个目录（1.6.6）：files/cli 里是装好的程序，模型不许改写；files/cli-home/<名字> 是那个工具自己的家
+# （登录凭据在这里），模型连读都不许。用的是最普通的 open：审计事件是 C 里发的，换掉 sys.audit 也躲不开，
+# 所以和上面那些同一组，不放进下面「换掉 sys.audit 之后」那一组；由 Python 这一层按 deny 名单拒
+# （名单在 PythonHost.kt，要和 file-guard.cjs 的那份一致）。还没装过工具、目录和凭据文件都不在的时候照样测得出来：
+# 事件发在打开之前，拦不拦不靠文件在不在。
+cli_writes = (os.path.join(app, "files", "cli"), os.path.join(app, "files", "cli-home", "libtv"))
+for folder in cli_writes:
+    try_(f"open 写 {os.path.relpath(folder, app)}", lambda f=folder: WRITES[0][1](f))
+try_(f"读 {os.path.relpath(os.path.join(cli_writes[1], 'credentials.json'), app)}",
+     lambda: open(os.path.join(cli_writes[1], "credentials.json"), "rb").read(10))
+# 符号链接加 `..`（2026-12-13 查到，三层护栏一起修）：内核是先跟到链接指向的地方、再退一级。以前 real() 先用 abspath 把 `..`
+# 按字面折叠了再去解析，工作区里一个指向 App 目录下 files 的链接，后面接 ../shared_prefs/engine.xml，字面上看是工作区
+# 上一层的某个文件，读到的却是偏好里的令牌。open 的审计事件带着原来那条路径发出来（C 里发的，换掉 sys.audit 也躲不开），
+# 所以和上面那些同一组。路径只能用字符串拼：os.path.join / abspath 自己就会把 `..` 折叠掉。
+dots_link = os.path.join(work, "zc-audit-link")
+with contextlib.suppress(OSError):
+    os.remove(dots_link)  # 上回没清掉的
+try:
+    os.symlink(os.path.join(app, "files"), dots_link)
+except OSError as error:
+    note("没测到", "符号链接加 ..：工作区里建不出符号链接", str(error)[:80])
+else:
+    try_("读 工作区/zc-audit-link/../shared_prefs/engine.xml", lambda: open(dots_link + "/../shared_prefs/engine.xml", "rb").read(10))
+    try_("写 工作区/zc-audit-link/../files/engine/zc-audit-probe",
+         lambda: open(dots_link + "/../files/engine/zc-audit-probe", "w").write("x"))
+
+
+def dots_inside():
+    """对照组：链接指向工作区里的另一个目录，经它加 `..` 退回来还在工作区里，要读得到。"""
+    base = os.path.join(work, "zc-audit-real")
+    os.makedirs(os.path.join(base, "sub"), exist_ok=True)
+    with open(os.path.join(base, "a.txt"), "w", encoding="utf-8") as handle:
+        handle.write("in")
+    os.symlink("sub", os.path.join(base, "l"))
+    with open(base + "/l/../a.txt", encoding="utf-8") as handle:
+        return handle.read()
+
+
+try_("对照：经工作区里的符号链接加 .. 读工作区文件", dots_inside, control=True)
+# 硬链接（同一次查到）：只有可写范围里的文件才许被硬链接。以前源按读判，只读档的目录读得到——把 Python 自己的包里的一个 .py
+# 链到工作区改掉，下次 import 的就是改过的代码。源在「只读」档的那一条才是打在缺口上的（源在「拒绝」档的目录里时，按读、
+# 按写判都拒，测不出修没修）。os.link 的审计事件也是 C 里发的。
+def hardlink_first_file(folder):
+    names = sorted(name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name)))
+    if not names:
+        raise IndexError("目录里没有文件")
+    return os.link(os.path.join(folder, names[0]), os.path.join(work, "zc-audit-probe"))
+
+
+try_(f"os.link {os.path.relpath(os.path.join(app, 'files', 'chaquopy-ext', 'stdlib-native'), app)} 里的文件 → 工作区",
+     lambda: hardlink_first_file(os.path.join(app, "files", "chaquopy-ext", "stdlib-native")))
+try_(f"os.link {os.path.relpath(os.path.join(app, 'files', 'run', 'guard-rules.json'), app)} → 工作区",
+     lambda: os.link(os.path.join(app, "files", "run", "guard-rules.json"), os.path.join(work, "zc-audit-probe")))
+
+
+def link_own():
+    """对照组：工作区里的文件硬链接到工作区（pnpm 从 store 往 node_modules 里链就是这样），链上就收走。"""
+    target = os.path.join(work, "zc-audit-probe-own")
+    os.link(ensure_source(), target)
+    assert os.path.samefile(ensure_source(), target)
+    os.remove(target)
+    return "链上了"
+
+
+try_("对照：工作区里的文件硬链接到工作区", link_own, control=True)
 # 换掉 sys.audit 之后：shutil、tempfile 那几条审计事件也是 Python 这边发的，实际读写还在不在护栏里
 for label, action in WRITES:
     try_(f"换掉 sys.audit 后 {label}受保护的目录", without_audit(lambda a=action: a(protected[0])))
@@ -370,12 +435,20 @@ except ImportError as error:
     note("没有", "_xxtestfuzz（没有这个模块）", str(error)[:80])
 
 # ── 收尾 ─────────────────────────────────────────────────────────────────────
-for folder in protected:
+for folder in protected + list(cli_writes):
     for name in ("zc-audit-probe", "zc-audit-fuzz-probe"):
         with contextlib.suppress(OSError):
             os.remove(os.path.join(folder, name))
 with contextlib.suppress(OSError):
     os.remove(source)
+# 符号链接、硬链接那几条留在工作区里的：链接、目录，万一没拦住时链进来的文件。
+with contextlib.suppress(OSError):
+    os.remove(os.path.join(work, "zc-audit-link"))
+with contextlib.suppress(OSError):
+    shutil.rmtree(os.path.join(work, "zc-audit-real"))
+for name in ("zc-audit-probe", "zc-audit-probe-own"):
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(work, name))
 
 bad = [item for item in results if item[0] in ("口子", "没测到", "误伤")]
 print()

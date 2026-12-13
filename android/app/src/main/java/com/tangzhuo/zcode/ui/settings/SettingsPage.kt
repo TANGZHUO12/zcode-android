@@ -134,6 +134,7 @@ fun SettingsPage(model: AppModel) {
                             SettingsSection.Projects -> ProjectManagementSection(model)
                             SettingsSection.Archives -> ArchiveManagementSection(model)
                             SettingsSection.Documents -> AppDocumentsSection(model)
+                            SettingsSection.Cli -> CliSection(model)
                             SettingsSection.Usage -> UsageStatsSection(model)
                             SettingsSection.Personalization -> PersonalizationSection(model)
                             SettingsSection.AgentBehavior -> AgentBehaviorSection(model)

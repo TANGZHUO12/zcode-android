@@ -11,7 +11,7 @@ tab-chat tab-preview tab-files
 set-general set-appearance set-model set-browser set-permissions
 set-personalization set-behavior set-memory set-subagents set-plugin set-mcp set-skill set-commands set-hooks
 set-usage set-projects set-archives
-set-terminal set-nas set-documents tab-terminal
+set-terminal set-nas set-documents set-cli tab-terminal
 browser-screenshot browser-record
 "
 
@@ -75,6 +75,7 @@ subject_of() {
     set-terminal) echo "一个手绘的小键盘：三排圆角米白键帽，最下面一条芥末黄的空格键，键盘上方飘着深藏青墨线画的尖括号大于号和一个短下划线（>_）" ;;
     set-nas) echo "一台手绘的小型网络存储盒子：灰绿的双层小机箱，正面两排小圆灯（雾霭蓝和芥末黄），机箱顶上放一朵小小的米白云朵，云和机箱之间一条短短的深藏青连线" ;;
     set-documents) echo "一叠手绘的纸：三张米白的纸微微错开叠在一起，最上面那张右上角折了一个小三角，纸上几道横线，左上角探出一枚雾霭蓝的小书签标签" ;;
+    set-cli) echo "一个手绘的小终端窗口：米白的圆角方框、顶上一条雾霭蓝的标题栏，框里一个陶土红的大于号和一条短的深藏青下划线；窗口右下角斜靠着一把小小的芥末黄扳手，扳手横过来压在窗框边上" ;;
     tab-terminal) echo "一台手绘的小显示器：米白的圆角边框，雾霭蓝的屏幕，屏幕上用米白画着一个大于号和一条短横线，显示器底下一个小底座" ;;
     *) return 1 ;;
   esac

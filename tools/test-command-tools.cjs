@@ -6,6 +6,8 @@
 //   1.5.9 加的：Go 工具链（tools/fetch-go-toolchain.py）——PATH 上的 go、gofmt，和摆在 GOROOT 里的 compile / link / asm / vet
 //   1.6.1 加的：7zz（7-Zip，压缩解压 7z / zip，也能解 rar / zstd 等）
 //   1.6.2 加的：git（tools/build-git.py 从源码编的最小版，只依赖系统自带的库）
+//   1.6.6 加的：CLI 环境的四个件——glibc 的加载器 libld231.so（tools/fetch-glibc.py）、CLI 的启动器 libzccli.so、
+//                 glibc 版的护栏 libzcguard31.so 和垫片 libzcshim.so（tools/build-native.sh）
 // 另外查几件只对这些工具成立的事：make 的默认 shell 已经改成系统的（写死的 Termux 路径在这台手机上不存在）、
 // bash 是动态链接的（静态版它自己做的重定向护栏接不到）、护栏和启动器把门口的包装导出了（编出来的程序要绑到它们上）、
 // 7zz 的 libc++ 依赖名已经改成 libzcxx.so（和 App 自带的那份重名但 ABI 不同）。
@@ -254,7 +256,21 @@ try {
     assert.ok(shape.types.includes(3) === (file === 'libzcrun.so'), `${file} ${file === 'libzcrun.so' ? '应该是可执行文件' : '应该是预加载的库'}`)
     passed++
   }
-  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具、${Object.keys(goTools).length} 个 Go 工具、${Object.keys(gccPrograms).length} 个 GCC 程序和 ${gccLibraries.length} 个 C++ 运行库打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装、7zz 依赖的是 libzcxx.so）`)
+
+  // CLI 环境（1.6.6）：glibc 的加载器、CLI 的启动器、glibc 版的护栏和垫片，都要在安装库目录里。
+  // 加载器必须由内核直接执行（安卓不让执行数据目录里的程序），所以它只能在安装库目录里，名字还得 lib 开头、.so 结尾，
+  // 系统才把它当原生库装进去——2026-12-13 上午那一版只把它留在引擎目录里，工具根本起不来（见 tools/fetch-glibc.py 的文件头）。
+  // RUNPATH：这四个要么只依赖系统自带的库（启动器只要 libc、libdl），要么自带符号、一个依赖都没有（glibc 版的两个，
+  // 符号由运行时的 glibc 提供），所以不需要 RUNPATH；有的话也只能是 $ORIGIN。
+  for (const file of ['libld231.so', 'libzccli.so', 'libzcguard31.so', 'libzcshim.so']) {
+    const full = path.join(jni, file)
+    assert.ok(fs.existsSync(full), `${file} 不在 jniLibs 里（先跑 ${file === 'libld231.so' ? 'python3 -I tools/fetch-glibc.py' : 'tools/build-native.sh'}）`)
+    const { aligns, runpaths } = elfInfo(fs.readFileSync(full))
+    assert.ok(aligns.length > 0 && Math.min(...aligns) >= 0x4000, `${file} 的加载段对齐不到 16KB（16KB 页的手机上装不上）`)
+    assert.ok(runpaths.every((value) => value === '$ORIGIN'), `${file} 的 RUNPATH 是 ${JSON.stringify(runpaths)}，裸链接起不来`)
+    passed++
+  }
+  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具、${Object.keys(goTools).length} 个 Go 工具、${Object.keys(gccPrograms).length} 个 GCC 程序和 ${gccLibraries.length} 个 C++ 运行库打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装、7zz 依赖的是 libzcxx.so；CLI 的加载器和启动器在包里、对齐 16KB、不需要 RUNPATH）`)
 } catch (error) {
   console.error(error.message)
   process.exit(1)

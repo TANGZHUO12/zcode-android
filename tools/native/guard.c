@@ -1,5 +1,17 @@
 // 原生护栏（libzcguard.so / 启动器 libzcrun.so 里带的也是这一份）。1.5.8。
 //
+// **同一个源码编两份（1.6.6）**：
+//   libzcguard.so    安卓版（NDK 编，预加载进模型的命令、终端、Python、编出来的 C 程序）
+//   libzcguard31.so  glibc 版（用 Debian 11 的头文件编，预加载进「官方 Linux 版」的命令行工具——它们跑在 glibc 2.31 上，
+//                    安卓版护栏加载不了）。差别都在 #ifdef ZC_GLIBC 里：加 <stddef.h> 和 <link.h>、
+//                    自己的路径不用 dladdr 取（glibc 2.31 的头文件里没有 Dl_info 的定义）改用 dl_iterate_phdr 按
+//                    「本模块里一个函数的地址落在哪个已加载对象里」找。规则、判定、门口包装一个字不差。
+//
+// 子进程的环境里护栏的配置是多少，由**父进程**说了算（2026-12-13 补）：规则文件的位置、「只记录不拦」的开关、
+// 预加载串，每次起子进程都按本进程加载时的可信值重新给出，环境里被改过的原样丢弃。以前只在「缺」的时候才补，
+// 子进程自己把它们改成别的值就原样放过去：命令前面加一个 ZCODE_GUARD_MODE=observe，子进程的原生护栏就成了
+// 只记录不拦；换成 ZCODE_GUARD_RULES=假文件，就读假规则。配置是护栏自己的事，不能是模型能改的环境变量。
+//
 // 为什么要有它（用户 2026-12-08：「护栏是红线……如果能绕开的话，可以再加一层护栏」）：
 //   引擎里原有的护栏（engine/file-guard.cjs）能做硬墙的只有「经过 Node 文件接口的访问」；shell 命令只在启动前查命令文本，
 //   而且只认 `bash -c`。交互式终端完全不经它；静态链接的程序、变量拼出来的路径、cd 出去再用相对路径，它都看不到；
@@ -14,7 +26,10 @@
 //      验证见 tools/test-native-guard-on-device.cjs）。
 //   2. 启动别的程序时过一遍「命令底线」里按动作判的那部分（重启、关机、格式化、卸载系统应用、删系统设置）。
 //      这一层不看命令文本，所以变量拼出来的（r=reboot; $r）、套了几层 shell 的，到最后那一下都跑不掉。
+//      起进程的入口都要包到（execve 一家、posix_spawn 一家、fexecve、execveat、system、popen）：漏一个，那一队就整个绕过去。
 //   3. 子进程的环境里必须有这一层：env -i、exec -c 把它去掉的，exec 的时候补回去；unset LD_PRELOAD 无效。
+//      护栏自己的配置（规则文件、「只记录」的开关）在进程里也不许改；system() / popen() 在 libc 里面起子进程，
+//      起之前把全局的环境换成重新给出的那一份（见 swap_environ）。
 //   4. 再叠一层系统调用过滤（seccomp）：重启、挂载、装内核模块、ptrace、建命名空间这些直接 EPERM。
 //      这一层所有后代进程都继承、去不掉，静态链接的程序也逃不开。
 //
@@ -39,6 +54,10 @@ __attribute__((used)) static const char zc_source_fp[] = "zc-native-fp: " ZC_SOU
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <dlfcn.h>
+#ifdef ZC_GLIBC
+#include <stddef.h>
+#include <link.h>
+#endif
 #include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -59,6 +78,9 @@ __attribute__((used)) static const char zc_source_fp[] = "zc-native-fp: " ZC_SOU
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 
+/** 本进程的全局环境。system() / popen() 起子进程用的就是它（见 swap_environ）。 */
+extern char **environ;
+
 #define VIS __attribute__((visibility("default")))
 
 #define MODE_OFF 0
@@ -72,6 +94,14 @@ static char g_log[PATH_MAX];
 static char g_lib[PATH_MAX];
 /** 启动器的路径（执行「编成共享库的程序」时转交给它）。 */
 static char g_runner[PATH_MAX];
+/** CLI 的启动器（glibc 程序只能经它跑：它核对程序在已装的工具目录里，并带上 glibc 版护栏和垫片；见 ldlaunch.c）。 */
+static char g_cli_launcher[PATH_MAX];
+/** glibc 的加载器（安装库目录里的 libld231.so）。它自己谁都能直接执行，所以「直接执行加载器」也归到启动器那里去（见 execve）。 */
+static char g_glibc_loader[PATH_MAX];
+/** 安卓版护栏（和这一份在同一个目录）。glibc 版起安卓程序时，子进程要带的是它。 */
+static char g_android_guard[PATH_MAX];
+/** CLI 的垫片（libzcshim.so，和这一份在同一个目录）。它是给 glibc 程序用的：起安卓程序时不能留在预加载串里。 */
+static char g_shim[PATH_MAX];
 /** 规则文件的位置（子进程的环境里被清掉的话，起它的时候要补回去，否则子进程成了「没有规则」的状态）。 */
 static char g_rules[PATH_MAX];
 
@@ -134,11 +164,23 @@ static int under(const char *path, const char *root) {
 /** 这些写法都是同一个目录：先归一，判定不依赖文件系统里有没有这些符号链接（和 file-guard.cjs 的 STORAGE_ALIASES 一致）。 */
 static const char *const STORAGE_ALIASES[] = { "/storage/self/primary", "/mnt/pass_through/0/emulated", "/mnt/user/0/emulated", "/sdcard" };
 
-/** 把一条绝对路径理干净：归一共享存储的写法，收掉多余的斜杠、`.` 和 `..`。 */
-static void normalize(const char *path, char *out, size_t capacity) {
+/**
+ * 把一条绝对路径理干净：归一共享存储的写法，收掉多余的斜杠。
+ *
+ * **不碰 `.` 和 `..`**（2026-12-13 改）。以前这里按字面把 `..` 退一级，再去解析链接；内核是逐段走的——
+ * 先跟到符号链接指向的地方，再处理后面的 `..`。两边在「链接后面跟 `..`」的路径上不是同一个文件：工作区里一个指向
+ * App 目录下 files 的链接 l，`l/../shared_prefs/engine.xml` 字面上是工作区上一层的某个文件（在可写范围里，放行），
+ * 内核打开的却是偏好里的令牌；写同理（`l/../files/engine/x` 能写进引擎目录）。所以 `..` 原样留给 resolve_real 里的
+ * realpath——它逐段跟链接，和内核一个规矩。多余的斜杠可以收：内核把连续的斜杠当一个，末尾的斜杠也不改变目标是哪个文件。
+ *
+ * 放不下（整条超过缓冲区）返回 -1，不再悄悄截断。以前截掉的是最后一段，`..` 已经折叠掉了，截完还是同一个目录区域里的东西；
+ * 现在 `..` 留着，一条贴着 PATH_MAX 的长路径（工作区/sub/../ 重复几百次，最后退五级进秘密目录——每一段都真实存在，
+ * 内核解析得了）被截掉尾部之后，护栏看到的是「工作区里的某条路径」，内核打开的却是秘密文件。
+ */
+static int normalize(const char *path, char *out, size_t capacity) {
     char buffer[PATH_MAX];
     size_t length = strlen(path);
-    if (length >= sizeof buffer) length = sizeof buffer - 1;
+    if (length >= sizeof buffer) return -1;
     memcpy(buffer, path, length);
     buffer[length] = 0;
     for (size_t i = 0; i < sizeof STORAGE_ALIASES / sizeof STORAGE_ALIASES[0]; i++) {
@@ -147,11 +189,11 @@ static void normalize(const char *path, char *out, size_t capacity) {
         if (strncmp(buffer, alias, alias_length) == 0 && (buffer[alias_length] == 0 || buffer[alias_length] == '/')) {
             char rest[PATH_MAX];
             snprintf(rest, sizeof rest, "%s", buffer + alias_length);
-            snprintf(buffer, sizeof buffer, "/storage/emulated/0%s", rest);
+            if (snprintf(buffer, sizeof buffer, "/storage/emulated/0%s", rest) >= (int)sizeof buffer) return -1;
             break;
         }
     }
-    // 逐段拼：跳过空段和 `.`，遇到 `..` 就退一级（已经退到根就不动）。
+    // 逐段拼：跳过空段（多余的斜杠、末尾的斜杠），其余的段——包括 `.` 和 `..`——原样照抄。
     out[0] = 0;
     size_t used = 0;
     const char *cursor = buffer;
@@ -161,33 +203,26 @@ static void normalize(const char *path, char *out, size_t capacity) {
         const char *end = cursor;
         while (*end && *end != '/') end++;
         size_t part = (size_t)(end - cursor);
-        if (part == 1 && cursor[0] == '.') {
-            // 不变
-        } else if (part == 2 && cursor[0] == '.' && cursor[1] == '.') {
-            while (used > 0 && out[used - 1] != '/') used--;
-            if (used > 0) used--;
-            out[used] = 0;
-        } else {
-            if (used + 1 + part + 1 >= capacity) break;
-            out[used++] = '/';
-            memcpy(out + used, cursor, part);
-            used += part;
-            out[used] = 0;
-        }
+        if (used + 1 + part + 1 >= capacity) return -1;
+        out[used++] = '/';
+        memcpy(out + used, cursor, part);
+        used += part;
+        out[used] = 0;
         cursor = end;
     }
     if (out[0] == 0) strcpy(out, "/");
+    return 0;
 }
 
 /**
  * 把一条路径参数变成绝对路径。相对路径的起点：给了目录描述符就是那个目录（/proc/self/fd/N 指到哪儿），
- * 没给就是当前目录。认不出来（描述符关了之类）返回 -1，调用方就不拦这一下。
+ * 没给就是当前目录。`.` 和 `..` 原样留着（见 normalize）：怎么解析是 resolve_real 的事，交给 realpath。
+ * 返回 0 是算出来了；-1 是认不出起点（描述符关了之类），调用方不拦这一下；-2 是整条放不进缓冲区，调用方必须拦
+ * （以前这种情况也按「认不出」放行：一条四千来字、带着 `../` 的相对路径就能从工作区爬进秘密目录——内核并不要求
+ * 「当前目录 + 相对路径」合起来短于 PATH_MAX）。
  */
 static int make_absolute(int dirfd, const char *path, char *out, size_t capacity) {
-    if (path[0] == '/') {
-        normalize(path, out, capacity);
-        return 0;
-    }
+    if (path[0] == '/') return normalize(path, out, capacity) == 0 ? 0 : -2;
     char base[PATH_MAX];
     if (dirfd != AT_FDCWD) {
         char link[64];
@@ -199,9 +234,9 @@ static int make_absolute(int dirfd, const char *path, char *out, size_t capacity
         if (!getcwd(base, sizeof base)) return -1;
     }
     char joined[PATH_MAX];
-    if (snprintf(joined, sizeof joined, "%s/%s", base, path) >= (int)sizeof joined) return -1;
-    normalize(joined, out, capacity);
-    return 0;
+    int written = snprintf(joined, sizeof joined, "%s/%s", base, path);
+    if (written >= (int)sizeof joined) return -2;
+    return normalize(joined, out, capacity) == 0 ? 0 : -2;
 }
 
 /**
@@ -229,11 +264,25 @@ static int canonical_alias(const char *in, char *out, size_t capacity) {
     return 0;
 }
 
-static void resolve_real(const char *absolute, char *out, size_t capacity) {
+/**
+ * [absolute] 里带着原样的 `.` 和 `..`（见 normalize）。先让 realpath 解析整条：它逐段跟链接，和内核一个规矩，
+ * 目标存在时给出的就是内核真正会打开的那条路径。解析不出来（目标还不存在、中间有一级不在）才一级级往上截，
+ * 找到第一个存在的目录把它解析掉，再把截掉的尾部**原样拼回去**（拼接，不折叠）。拼回来还带着 `..` 的，只可能是
+ * 中间有一级不存在：内核打开它也是不存在，判错方向的可能性没有；字面上落在受保护目录里的照旧按受保护判，更严。
+ *
+ * 返回 0 是算出来了；-1 是说不清它真正指向哪儿，调用方必须拦（2026-12-13 起。以前这几种情形都是拿没解析的那条路径
+ * 按字面前缀去判，然后照常放行）。说不清有三种：
+ *   - realpath 报了意料之外的错（比如进程的文件描述符用光了，安卓的 realpath 自己也要开一个）；
+ *   - 退到根还解析不了；
+ *   - 拼回去放不下，或者要截的段数超过了存放的上限——截掉尾部再来判，判的就不是那条路径了。
+ * `..` 折叠的时候这些还是「同目录区域里的另一条路径」，留着 `..` 之后就可能是「从可写范围爬进受保护目录」的那几级。
+ */
+static int resolve_real(const char *absolute, char *out, size_t capacity) {
     char current[PATH_MAX];
     char mapped[PATH_MAX];
-    if (canonical_alias(absolute, mapped, sizeof mapped)) snprintf(current, sizeof current, "%s", mapped);
-    else snprintf(current, sizeof current, "%s", absolute);
+    const char *start = absolute;
+    if (canonical_alias(absolute, mapped, sizeof mapped)) start = mapped;
+    if (snprintf(current, sizeof current, "%s", start) >= (int)sizeof current) return -1;
     const char *tail[96];
     int count = 0;
     t_inside = 1;
@@ -241,34 +290,39 @@ static void resolve_real(const char *absolute, char *out, size_t capacity) {
         if (realpath(current, out)) break;
         int code = errno;
         if (code != ENOENT && code != ENOTDIR && code != EACCES && code != EPERM && code != ELOOP && code != ENAMETOOLONG) {
-            snprintf(out, capacity, "%s", absolute);
             t_inside = 0;
-            return;
+            return -1;
         }
         char *slash = strrchr(current, '/');
-        if (!slash) break;
-        if (count < (int)(sizeof tail / sizeof tail[0])) tail[count++] = slash + 1;
+        if (!slash || count >= (int)(sizeof tail / sizeof tail[0])) {
+            t_inside = 0;
+            return -1;
+        }
+        tail[count++] = slash + 1;
         if (slash == current) current[1] = 0;
         else *slash = 0;
         if (current[0] == 0) strcpy(current, "/");
-        // 已经退到根还解析不了：没法再往上，按原样算。
+        // 已经退到根还解析不了：没法再往上。
         if (strcmp(current, "/") == 0 && (!realpath(current, out))) {
-            snprintf(out, capacity, "%s", absolute);
             t_inside = 0;
-            return;
+            return -1;
         }
     }
     size_t used = strlen(out);
-    while (count > 0 && used + 1 < capacity) {
+    while (count > 0) {
         count--;
         size_t part = strlen(tail[count]);
-        if (used + 1 + part + 1 >= capacity) break;
+        if (used + 1 + part + 1 >= capacity) {
+            t_inside = 0;
+            return -1;
+        }
         out[used++] = '/';
         memcpy(out + used, tail[count], part);
         used += part;
         out[used] = 0;
     }
     t_inside = 0;
+    return 0;
 }
 
 enum { READ = 0, WRITE = 1 };
@@ -292,6 +346,127 @@ static int is_protected(const char *real) {
 static int is_secret(const char *real) {
     for (int i = 0; i < g_nsecret; i++) if (under(real, g_secret[i])) return 1;
     return 0;
+}
+
+/** CLI 的工具目录和它们的家（1.6.6）：例外只给「正在跑 files/cli 下某个工具」的进程。 */
+static char g_cli_root[PATH_MAX];
+static char g_cli_home[PATH_MAX];
+
+/** 这个进程真正在执行的程序是哪个文件（内核记的 /proc/self/exe）。 */
+static int process_executable(char *out, size_t capacity) {
+    ssize_t length = syscall(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", out, capacity - 1);
+    if (length <= 0) return 0;
+    out[length] = 0;
+    return 1;
+}
+
+/** 记下一个文件的身份（设备号 + inode）：之后比对只要 stat 一回，起进程那条路上每次都要用。文件不存在返回 0。 */
+static int remember_file(const char *path, dev_t *device, ino_t *inode) {
+    struct stat info;
+    if (!path || !path[0] || syscall(SYS_newfstatat, AT_FDCWD, path, &info, 0) != 0) return 0;
+    *device = info.st_dev;
+    *inode = info.st_ino;
+    return 1;
+}
+
+/**
+ * [path]（相对 [dirfd] 的那一个；AT_FDCWD 就是当前目录）指的是不是当初记下的那个文件
+ * （符号链接、改了名都认得出来：比的是设备号和 inode）。
+ * 让内核按它自己的规矩解析——跟着符号链接走、再退 `..`——和真正打开、真正执行时看到的是同一个文件。
+ * 这里不用 make_absolute 收过 `..` 的那一条：按字面把 `..` 消掉，和内核的解析可能不是同一个文件。
+ */
+static int is_remembered(int dirfd, const char *path, int known, dev_t device, ino_t inode) {
+    struct stat info;
+    return known && path && path[0] && syscall(SYS_newfstatat, dirfd, path, &info, 0) == 0 && info.st_dev == device && info.st_ino == inode;
+}
+
+/** glibc 的加载器（libld231.so）和 CLI 的启动器（libzccli.so）：安装包里有没有、是哪两个文件。 */
+static dev_t g_loader_device, g_cli_device;
+static ino_t g_loader_inode, g_cli_inode;
+static int g_loader_known, g_cli_known;
+
+#define IS_GLIBC_LOADER(dirfd, path) is_remembered(dirfd, path, g_loader_known, g_loader_device, g_loader_inode)
+#define IS_CLI_LAUNCHER(dirfd, path) is_remembered(dirfd, path, g_cli_known, g_cli_device, g_cli_inode)
+
+/**
+ * maps 的一行是「起-止 权限 偏移 设备 inode  路径」。可执行的那一段（r-xp）路径在 root/ 下面：这个进程在执行的就是它。
+ * 把 root/ 后面、下一个斜杠之前的那一段（工具名）放进 [name]。
+ */
+static int executable_line_names_tool(const char *line, const char *root, size_t used, char *name, size_t capacity) {
+    const char *permissions = strchr(line, ' ');
+    if (!permissions || strncmp(permissions, " r-xp ", 6) != 0) return 0;
+    const char *cursor = permissions + 6;
+    for (int field = 0; field < 3 && *cursor; field++) {  // 偏移、设备号、inode
+        while (*cursor == ' ') cursor++;
+        while (*cursor && *cursor != ' ') cursor++;
+    }
+    while (*cursor == ' ') cursor++;
+    if (strncmp(cursor, root, used) != 0 || cursor[used] != '/') return 0;
+    const char *rest = cursor + used + 1;
+    const char *slash = strchr(rest, '/');
+    size_t length = slash ? (size_t)(slash - rest) : strlen(rest);
+    if (length == 0 || length >= capacity) return 0;
+    memcpy(name, rest, length);
+    name[length] = 0;
+    return 1;
+}
+
+/** 在内存映射里找「正在执行的那段代码」来自 root/<名字>/ 下的哪个文件。只用系统调用，不经过门口的包装。 */
+static int tool_of_executable_mapping(const char *root, char *name, size_t capacity) {
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, "/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    size_t used = strlen(root);
+    char text[8192];
+    char line[PATH_MAX];
+    size_t kept = 0;
+    int found = 0;
+    while (!found) {
+        ssize_t got = syscall(SYS_read, fd, text, sizeof text);
+        if (got <= 0) break;
+        size_t at = 0;
+        while (at < (size_t)got && !found) {
+            char *end = memchr(text + at, '\n', (size_t)got - at);
+            size_t take = end ? (size_t)(end - (text + at)) : (size_t)got - at;
+            if (kept + take < sizeof line) {
+                memcpy(line + kept, text + at, take);
+                kept += take;
+                line[kept] = 0;
+                if (end) {
+                    found = executable_line_names_tool(line, root, used, name, capacity);
+                    kept = 0;
+                }
+            } else {
+                kept = 0;  // 这一行放不下：不是要找的那种，丢掉
+            }
+            at += take + (end ? 1 : 0);
+        }
+    }
+    syscall(SYS_close, fd);
+    return found;
+}
+
+/**
+ * 这个进程是不是正在跑 files/cli 下的某个工具？是就把工具名放进 [name]。
+ * 认两件事，都是内核记的、模型伪造不了：
+ *   ① 这个进程是经 glibc 加载器起来的（/proc/self/exe 就是加载器）；
+ *   ② 它正在执行的那段代码来自 files/cli/<名字>/ 下面的文件（看内存映射）。
+ * 不看命令行参数。以前认的是「参数里出现过 files/cli/<名字>/」：cat 带一个这样的参数，就被当成了那个工具的进程。
+ */
+static int cli_tool_name(char *name, size_t capacity) {
+    static int looked;  // 一个进程只看一次：它在执行什么代码，启动之后不会再变
+    static char found[128];
+    if (!g_cli_root[0]) return 0;
+    if (!looked) {
+        looked = 1;
+        found[0] = 0;
+        char executable[PATH_MAX];
+        if (process_executable(executable, sizeof executable) && IS_GLIBC_LOADER(AT_FDCWD, executable)) {
+            tool_of_executable_mapping(g_cli_root, found, sizeof found);
+        }
+    }
+    if (!found[0]) return 0;
+    snprintf(name, capacity, "%s", found);
+    return 1;
 }
 
 /** 这个路径（或者相对 dirfd 的那个）是不是一个已经存在的目录。只用系统调用，不经过门口的包装。 */
@@ -319,19 +494,41 @@ static int verdict(int allowed_errno) {
 static int judge(int dirfd, const char *path, int need, int flags) {
     if (g_mode == MODE_OFF || t_inside || !path || !path[0]) return 0;
     char absolute[PATH_MAX];
-    if (make_absolute(dirfd, path, absolute, sizeof absolute) != 0) return 0;
-    t_inside = 1;
+    int located = make_absolute(dirfd, path, absolute, sizeof absolute);
+    if (located == -1) return 0;
     char real[PATH_MAX];
-    resolve_real(absolute, real, sizeof real);
+    t_inside = 1;
+    int unclear = located != 0 || resolve_real(absolute, real, sizeof real) != 0;
     t_inside = 0;
+    // 说不清它真正指向哪儿（路径太长放不下、realpath 报了意料之外的错）：拦。路径里带着没折叠的 `..`，
+    // 按字面前缀判或者截掉尾部再判，都可能是另一条路径——宁可错拦一个本来就打不开的，不能放过一条爬进受保护目录的。
+    if (unclear) {
+        logf("%s %s %s（说不清它真正指向哪儿：路径太长，或者解析不出真实路径；宁可拦住）",
+             g_mode == MODE_OBSERVE ? "WOULD-DENY" : "DENY", (flags & AS_MISSING) ? "probe" : need == WRITE ? "write" : "read", path);
+        return verdict(need == READ ? ENOENT : EACCES);
+    }
     int grade = grade_of(real);
     int denied = 0;
     if (need == WRITE) denied = grade != GRADE_RW || is_protected(real);
     else denied = grade == GRADE_NONE || is_secret(real);
+    if (!denied) return 0;
+    // CLI 工具自己的家（1.6.6）：正在跑 files/cli/<名字>/ 下面某个工具的进程，对 files/cli-home/<名字> 可读写。
+    // 别的进程（模板的 Read 工具、模型的命令、Python）照旧按秘密目录拒——模型读不到里面的凭据。
+    if (g_cli_home[0] && under(real, g_cli_home)) {
+        char tool[128];
+        if (cli_tool_name(tool, sizeof tool)) {
+            char home[PATH_MAX];
+            if (snprintf(home, sizeof home, "%s/%s", g_cli_home, tool) < (int)sizeof home && under(real, home)) return 0;
+        }
+    }
     // 目标本来就是个目录：放行。不然会误伤——工具逐级往上找配置、解析路径里的链接、逐级建目录，都要碰范围外的目录
     // （比如 /data/user 那个指向 /data/data 的链接，还有「建目录」时从根往下一层层试）。只读的探测放行不泄露任何东西。
-    if (!denied) return 0;
-    if ((flags & DIRS_OK) && existing_directory(AT_FDCWD, real)) return 0;
+    //
+    // **秘密目录不适用这条**（2026-12-13 真机实测补）：只读的 open 打开一个目录就能把里面的文件名全列出来（toybox 的 ls 就是
+    // open(O_DIRECTORY) + fdopendir + readdir），秘密目录「连读都不许」就包括不许列。实测 `ls <App>/files/cli-home/libtv/` 是成功的。
+    // 这条豁免原来对所有秘密目录都生效（偏好、数据库、签名密钥、证书清单），只是那时没测到「列目录」这一种读法。
+    // 引擎护栏（file-guard.cjs）那边对秘密目录连 stat 都不放，两层应当一致。
+    if ((flags & DIRS_OK) && !is_secret(real) && existing_directory(AT_FDCWD, real)) return 0;
     // 要读的东西本来就不存在：照实回答「不存在」，不记——没有保护到任何东西，记下来只会把真正的拦截淹掉
     // （bash 这类程序每次启动都会去找几个并不存在的配置文件）。
     if (need == READ && !existing_file(real)) return verdict(ENOENT);
@@ -415,6 +612,8 @@ DEFINE_REAL(int, execve, (const char *, char *const[], char *const[]));
 DEFINE_REAL(int, fexecve, (int, char *const[], char *const[]));
 DEFINE_REAL(int, posix_spawn, (pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const[], char *const[]));
 DEFINE_REAL(int, posix_spawnp, (pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const[], char *const[]));
+DEFINE_REAL(int, system, (const char *));
+DEFINE_REAL(FILE *, popen, (const char *, const char *));
 DEFINE_REAL(int, unsetenv, (const char *));
 DEFINE_REAL(int, setenv, (const char *, const char *, int));
 DEFINE_REAL(int, putenv, (char *));
@@ -656,14 +855,21 @@ VIS BEGIN(int, renameat2, (int fromfd, const char *from, int tofd, const char *t
     return REAL(renameat2)(fromfd, from, tofd, to, flags);
 }
 
+/*
+ * 硬链接：源那一下按**写**判（2026-12-13 改，以前按读判）。受保护目录是可读的，按读判就放行了：把 files/run/guard-rules.json、
+ * 引擎代码、装好的工具硬链接到工作区，再往工作区里那个名字写——硬链接有自己的路径，之后每一下判的都是工作区那条，
+ * 看不出是同一个文件，受保护的内容就这样被改掉。所以只有可写范围里的文件才许被硬链接；受保护的、秘密的、范围外的一律不许。
+ * 普通用法不受影响：pnpm 从它的 store 往 node_modules 里链，store 在主目录下（可写范围），照常。
+ * rename / renameat 的源本来就是按写判的：把一个东西从受保护目录挪走，就是改它。
+ */
 VIS BEGIN(int, link, (const char *from, const char *to))
-    int refused = judge(AT_FDCWD, from, READ, 0) ?: judge(AT_FDCWD, to, WRITE, 0);
+    int refused = judge(AT_FDCWD, from, WRITE, 0) ?: judge(AT_FDCWD, to, WRITE, 0);
     if (refused) DENY(refused);
     return REAL(link)(from, to);
 }
 
 VIS BEGIN(int, linkat, (int fromfd, const char *from, int tofd, const char *to, int flags))
-    int refused = judge(fromfd, from, READ, 0) ?: judge(tofd, to, WRITE, 0);
+    int refused = judge(fromfd, from, WRITE, 0) ?: judge(tofd, to, WRITE, 0);
     if (refused) DENY(refused);
     return REAL(linkat)(fromfd, from, tofd, to, flags);
 }
@@ -806,11 +1012,12 @@ VIS int zc_guard_allows_load(const char *path) {
     if (g_mode == MODE_OFF || !path || !path[0]) return 1;
     char absolute[PATH_MAX];
     if (make_absolute(AT_FDCWD, path, absolute, sizeof absolute) != 0) return 0;
-    t_inside = 1;
     char real[PATH_MAX];
-    resolve_real(absolute, real, sizeof real);
+    t_inside = 1;
+    int resolved = resolve_real(absolute, real, sizeof real);
     t_inside = 0;
-    return grade_of(real) == GRADE_RW && !is_protected(real);
+    // 解析不出真实路径（见 resolve_real）：说不清就不给加载。
+    return resolved == 0 && grade_of(real) == GRADE_RW && !is_protected(real);
 }
 
 /* ── 启动别的程序 ───────────────────────────────────────────────────────── */
@@ -911,54 +1118,81 @@ static const char *exec_refusal(const char *path, char *const argv[]) {
     return NULL;
 }
 
-/** 这个环境里有没有这一层（看 LD_PRELOAD 里有没有本库的路径）。 */
-static int environment_has_guard(char *const environment[]) {
-    if (!environment) return 0;
-    for (size_t i = 0; environment[i]; i++) {
+/**
+ * 「LD_PRELOAD=<guard>:<原来那串里剩下的库>」。原来那串按冒号或空格切开，去掉护栏自己的那两个库和垫片，其余按原顺序接在后面
+ * （模型或工具自己要预加载的库照旧有效，只是永远排在护栏后面）。[guard] 为空（给 CLI 启动器的环境）就一条不留：它随后会给工具重新设。
+ */
+static char *preload_entry(const char *guard, char *const environment[]) {
+    if (!guard || !guard[0]) return NULL;
+    char rest[PATH_MAX * 2];
+    size_t used = 0;
+    rest[0] = 0;
+    for (size_t i = 0; environment && environment[i]; i++) {
         if (!starts_with(environment[i], "LD_PRELOAD=")) continue;
-        if (g_lib[0] && strstr(environment[i], g_lib)) return 1;
+        char copy[PATH_MAX * 2];
+        snprintf(copy, sizeof copy, "%s", environment[i] + strlen("LD_PRELOAD="));
+        for (char *item = copy, *next = NULL; item && *item; item = next) {
+            next = strpbrk(item, ": \t");
+            if (next) *next++ = 0;
+            if (!item[0]) continue;
+            // 自己这一份、同一目录下的安卓版护栏、垫片都去掉：护栏由这里重新给（永远在最前）；
+            // 垫片是给 glibc 程序用的（SIGSYS、路径重定向、DNS），glibc 工具起安卓程序时不能把它带过去。
+            if ((g_lib[0] && strcmp(item, g_lib) == 0) || (g_android_guard[0] && strcmp(item, g_android_guard) == 0) || (g_shim[0] && strcmp(item, g_shim) == 0)) continue;
+            size_t length = strlen(item);
+            if (used + length + 2 >= sizeof rest) continue;
+            if (used) rest[used++] = ':';
+            memcpy(rest + used, item, length);
+            used += length;
+            rest[used] = 0;
+        }
     }
-    return 0;
+    char *entry = NULL;
+    if (used > 0) {
+        if (asprintf(&entry, "LD_PRELOAD=%s:%s", guard, rest) < 0) entry = NULL;
+    } else if (asprintf(&entry, "LD_PRELOAD=%s", guard) < 0) entry = NULL;
+    return entry;
 }
 
 /**
- * 复制一份环境，把 LD_PRELOAD 换成「本库 + 用户自己原来设的那些」，并且保证规则文件的位置和模式在里面：
- * env -i、exec -c 会把它们一起清掉——只补回本库、不补规则，子进程就成了「没有规则、什么都不判」的样子（真机探针抓到过）。
+ * 给子进程的环境，按本进程加载时的可信值重新给出护栏的配置，其余照旧（文件头「子进程的环境里护栏的配置是多少」那一段）：
+ *   LD_PRELOAD         [preload_entry]。
+ *   ZCODE_GUARD_RULES  永远是本进程读的那一份；本进程没有规则文件，子进程也不许有。
+ *   ZCODE_GUARD_MODE   只有本进程在「只记录」时才给（那一轮上下要一致）；否则不给，子进程一律真拦。
+ * 环境里原来的这三项原样丢弃。env -i、exec -c 会把它们整个清掉——只补回本库、不补规则，子进程就成了
+ * 「没有规则、什么都不判」的样子（真机探针抓到过）。
+ * 返回的环境里那三项是新拼的，用完由 [free_environment] 放掉；内存不够时返回 NULL（调用方就按原环境起）。
  */
-static char **environment_with_guard(char *const environment[]) {
+static char **fixed_environment(const char *guard, char *const environment[]) {
     size_t count = 0;
     while (environment && environment[count]) count++;
     char **copy = calloc(count + 4, sizeof(char *));
     if (!copy) return NULL;
-    char *entry = NULL;
-    if (asprintf(&entry, "LD_PRELOAD=%s", g_lib) < 0 || !entry) { free(copy); return NULL; }
-    copy[0] = entry;
-    size_t used = 1;
-    int has_rules = 0, has_mode = 0;
-    const char *mode = g_mode == MODE_OBSERVE ? "observe" : NULL;
+    size_t used = 0;
+    char *preload = preload_entry(guard, environment);
+    if (preload) copy[used++] = preload;
     for (size_t i = 0; i < count; i++) {
-        if (starts_with(environment[i], "ZCODE_GUARD_RULES=")) has_rules = 1;
-        if (starts_with(environment[i], "ZCODE_GUARD_MODE=")) has_mode = 1;
+        if (starts_with(environment[i], "LD_PRELOAD=")) continue;
+        if (starts_with(environment[i], "ZCODE_GUARD_RULES=") || starts_with(environment[i], "ZCODE_GUARD_MODE=")) continue;
+        copy[used++] = environment[i];
     }
-    if (g_rules[0] && !has_rules) {
+    if (g_rules[0]) {
         char *rules = NULL;
         if (asprintf(&rules, "ZCODE_GUARD_RULES=%s", g_rules) >= 0 && rules) copy[used++] = rules;
     }
-    if (mode && !has_mode) {
-        char *value = NULL;
-        if (asprintf(&value, "ZCODE_GUARD_MODE=%s", mode) >= 0 && value) copy[used++] = value;
-    }
-    for (size_t i = 0; i < count; i++) {
-        // 原来那串 LD_PRELOAD 不要了：本库会加在最前面，用户自己设的别的库接在它后面。
-        if (starts_with(environment[i], "LD_PRELOAD=")) {
-            const char *rest = strchr(environment[i], ':');
-            if (rest && rest[1] && asprintf(&entry, "%s:%s", g_lib, rest + 1) >= 0 && entry) copy[0] = entry;
-            continue;
-        }
-        copy[used++] = environment[i];
+    if (g_mode == MODE_OBSERVE) {
+        char *mode = NULL;
+        if (asprintf(&mode, "ZCODE_GUARD_MODE=observe") >= 0 && mode) copy[used++] = mode;
     }
     copy[used] = NULL;
     return copy;
+}
+
+static void free_environment(char **fixed) {
+    if (!fixed) return;
+    for (size_t i = 0; fixed[i]; i++) {
+        if (starts_with(fixed[i], "LD_PRELOAD=") || starts_with(fixed[i], "ZCODE_GUARD_RULES=") || starts_with(fixed[i], "ZCODE_GUARD_MODE=")) free(fixed[i]);
+    }
+    free(fixed);
 }
 
 /** 这个文件是不是「编成共享库的程序」：ELF、ET_DYN、没有解释器（有解释器的是普通的可执行文件），而且导出了 main。 */
@@ -1029,6 +1263,172 @@ static int is_so_program(const char *path) {
  * 执行「编成共享库的程序」时转交给启动器：argv 变成 [启动器, 程序的绝对路径, 原来的参数…]，
  * 程序看到的 argv[0] 还是用户敲的那个名字（启动器负责）。别的程序照常启动。
  */
+/** 这个文件的解释器是不是 glibc 的加载器（ld-linux-*）。glibc 程序既不能直接执行（数据目录），也不能经安卓的 linker64 跑。
+ *  [path] 相对 [dirfd]（AT_FDCWD 就是当前目录），打开时让内核自己解析。 */
+static int glibc_program_on_fd(int fd);
+
+static int is_glibc_program(int dirfd, const char *path) {
+    int fd = (int)syscall(SYS_openat, dirfd, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    int answer = glibc_program_on_fd(fd);
+    syscall(SYS_close, fd);
+    return answer;
+}
+
+/**
+ * 这个已经打开的文件是不是 glibc 程序：和上面同一回事，只是看描述符不看路径（fexecve 用：那里只有描述符靠得住）。
+ * 读不出文件头返回 -1（读不了的文件说不清它是什么，调用方该按「认不出」处理），不是 glibc 程序返回 0，是返回 1。
+ */
+static int glibc_program_on_fd(int fd) {
+    int answer = 0;
+    Elf64_Ehdr header;
+    if (pread(fd, &header, sizeof header, 0) != (ssize_t)sizeof header) return -1;
+    if (memcmp(header.e_ident, ELFMAG, SELFMAG) == 0 && header.e_phnum < 128) {
+        Elf64_Phdr *programs = calloc(header.e_phnum, sizeof(Elf64_Phdr));
+        if (programs) {
+            if (pread(fd, programs, header.e_phnum * sizeof(Elf64_Phdr), header.e_phoff) == (ssize_t)(header.e_phnum * sizeof(Elf64_Phdr))) {
+                for (int i = 0; i < header.e_phnum; i++) {
+                    if (programs[i].p_type != PT_INTERP) continue;
+                    char interpreter[256];
+                    size_t size = programs[i].p_filesz < sizeof interpreter - 1 ? (size_t)programs[i].p_filesz : sizeof interpreter - 1;
+                    if (pread(fd, interpreter, size, programs[i].p_offset) == (ssize_t)size) {
+                        interpreter[size] = 0;
+                        if (strstr(interpreter, "ld-linux") || strstr(interpreter, "ld-2.")) answer = 1;
+                    }
+                }
+            }
+            free(programs);
+        }
+    }
+    return answer;
+}
+
+/** 这个进程自己就是 CLI 的启动器（内核记的 /proc/self/exe）：它把工具交给加载器的那一下要认得出来。 */
+static int launched_by_cli_launcher(void) {
+    char executable[PATH_MAX];
+    return process_executable(executable, sizeof executable) && IS_CLI_LAUNCHER(AT_FDCWD, executable);
+}
+
+/**
+ * `libld231.so [--library-path 目录] [别的选项] 程序 参数…`：「程序」是第几个参数。看不出来返回 -1。
+ * 加载器的选项里带参数的只有 --library-path、--audit、--preload、--argv0；`--` 之后的第一个就是程序。
+ */
+static int loader_program_index(char *const argv[]) {
+    if (!argv || !argv[0]) return -1;
+    for (int i = 1; argv[i]; i++) {
+        const char *argument = argv[i];
+        if (strcmp(argument, "--") == 0) return argv[i + 1] && argv[i + 1][0] ? i + 1 : -1;
+        if (strcmp(argument, "--library-path") == 0 || strcmp(argument, "--audit") == 0 || strcmp(argument, "--preload") == 0 || strcmp(argument, "--argv0") == 0) { i++; continue; }
+        if (argument[0] != '-') return i;
+    }
+    return -1;
+}
+
+/** 一次起进程的最终样子：可能只是环境被重新给出，也可能整个转交给了别的程序（CLI 启动器、zc-run）。 */
+typedef struct {
+    const char *path;
+    char *const *argv;
+    char *const *environment;
+    char **arguments;  // 转交时新拼的 argv
+    char **fixed;      // 重新给出的环境
+} exec_plan;
+
+static void free_plan(exec_plan *plan) {
+    free(plan->arguments);
+    free_environment(plan->fixed);
+    plan->arguments = NULL;
+    plan->fixed = NULL;
+}
+
+/**
+ * 转交给 CLI 的启动器：argv 变成 [启动器, 程序, 从 [first] 起原来的参数…]。内存不够返回 -1。
+ *
+ * 每一次都记一行。它不受「只记录」的开关控制，这是对的：这是改道、不是拦截——转过去之后工具照样带着 glibc 版护栏跑，
+ * 只记录那一轮里 CLI 也得能用。可是改道这件事得在护栏日志里看得见（不然排查「为什么直接敲加载器，出来的是启动器的提示」
+ * 没有依据）。每跑一次 CLI 工具一条，量不大。
+ */
+static int hand_to_cli_launcher(exec_plan *plan, const char *program, char *const argv[], size_t first) {
+    size_t count = 0;
+    while (argv && argv[count]) count++;
+    char **forwarded = calloc(count + 2, sizeof(char *));
+    if (!forwarded) return -1;
+    size_t used = 0;
+    forwarded[used++] = g_cli_launcher;
+    forwarded[used++] = (char *)program;
+    for (size_t i = first; i < count; i++) forwarded[used++] = argv[i];
+    forwarded[used] = NULL;
+    plan->arguments = forwarded;
+    plan->argv = forwarded;
+    logf("交给 CLI 启动器（要执行的是 %s，glibc 程序是 %s）", plan->path, program);
+    plan->path = g_cli_launcher;
+    return 0;
+}
+
+/** 起安卓程序时子进程要带的护栏：安卓版就是自己这一份；glibc 版给自己这一份它加载不了，要带同一目录下的安卓版。 */
+#ifdef ZC_GLIBC
+#define GUARD_FOR_CHILDREN g_android_guard
+#else
+#define GUARD_FOR_CHILDREN g_lib
+#endif
+
+/**
+ * 起进程之前统一要做的（execve、posix_spawn、execveat 都走这里）。返回 0 就按 [plan] 起；-1 是拒绝，errno 已设、记录已写。
+ * [path] 是相对 [dirfd] 的那一个（AT_FDCWD 就是当前目录）：查它是不是加载器、是不是 glibc 程序，都让内核按同样的规矩解析。
+ *
+ * glibc 的程序和 glibc 的加载器只能经 CLI 启动器跑（它核对程序在已装的工具目录里，并带上 glibc 版护栏和垫片）。
+ * 加载器自己谁都能直接执行，所以「直接执行加载器」也算在内，`linker64 加载器`、`linker64 glibc 程序` 同理：
+ *   - 这个进程就是启动器：那是它把核对过的工具交给加载器，照常；
+ *   - 别的进程：转交给启动器。
+ * 执行启动器本身时，子进程的环境里不带护栏：启动器要给工具换上另一层，身上带着这一层的话，换的那一步会被
+ * 「不许改写 LD_PRELOAD」拦掉（2026-12-13 查到：命令行里跑 libtv，护栏和垫片都没带上，工具等于没有护栏）。
+ * 其余的照常起，环境按本进程的可信值重新给出（[fixed_environment]）。
+ */
+static int plan_exec(int dirfd, const char *path, char *const argv[], char *const environment[], exec_plan *plan) {
+    plan->path = path;
+    plan->argv = argv;
+    plan->environment = environment;
+    plan->arguments = NULL;
+    plan->fixed = NULL;
+    const char *guard = GUARD_FOR_CHILDREN;
+    if (g_loader_known && g_cli_known) {
+        int loader = IS_GLIBC_LOADER(dirfd, path);
+        const char *guest = NULL;  // `linker64 glibc 程序`：要跑的那个程序
+        if (!loader && argv && argv[1] && argv[1][0]) {
+            const char *name = base_name(path);
+            if (strcmp(name, "linker64") == 0 || strcmp(name, "linker") == 0) {
+                // argv[1] 是 linker64 自己按它的当前目录去解析的，和 [dirfd] 无关。
+                if (IS_GLIBC_LOADER(AT_FDCWD, argv[1])) loader = 1;
+                else if (is_glibc_program(AT_FDCWD, argv[1]) == 1) guest = argv[1];
+            }
+        }
+        if (loader) {
+            // 加载器的参数里「程序」那一个（`linker64 加载器 …` 时它在 argv[1]）
+            int at = argv && argv[1] && argv[1][0] && IS_GLIBC_LOADER(AT_FDCWD, argv[1]) ? 1 : loader_program_index(argv);
+            if (launched_by_cli_launcher()) {
+                guard = NULL;
+            } else {
+                const char *program = at >= 0 ? argv[at] : NULL;
+                if (!program || !program[0]) {
+                    logf("%s exec %s（glibc 的加载器：看不出要跑哪个程序）", g_mode == MODE_OBSERVE ? "WOULD-DENY" : "DENY", path);
+                    errno = EACCES;
+                    return -1;
+                }
+                if (hand_to_cli_launcher(plan, program, argv, (size_t)at + 1) != 0) { errno = ENOMEM; return -1; }
+                guard = NULL;
+            }
+        } else if (guest || is_glibc_program(dirfd, path) == 1) {
+            // 数据目录里的 glibc 程序直接执行本来就不行（退出码 126）：交给启动器带着护栏跑
+            if (hand_to_cli_launcher(plan, guest ? guest : path, argv, guest ? 2 : 1) != 0) { errno = ENOMEM; return -1; }
+            guard = NULL;
+        } else if (IS_CLI_LAUNCHER(dirfd, path)) {
+            guard = NULL;
+        }
+    }
+    if (g_mode != MODE_OFF && g_lib[0]) plan->fixed = fixed_environment(guard, environment);
+    plan->environment = plan->fixed ? plan->fixed : environment;
+    return 0;
+}
+
 VIS int execve(const char *path, char *const argv[], char *const environment[]) {
     if (t_inside || !path || !path[0]) return REAL(execve)(path, argv, environment);
     const char *refused = exec_refusal(path, argv);
@@ -1037,44 +1437,47 @@ VIS int execve(const char *path, char *const argv[], char *const environment[]) 
         if (g_mode == MODE_OBSERVE) refused = NULL;
         else DENY(EACCES);
     }
-    if (g_runner[0] && is_so_program(path)) {
+    // glibc 的程序和加载器只能经 CLI 启动器跑、执行启动器时不带这一层、其余子进程的环境按可信值重新给出：都在 plan_exec 里。
+    exec_plan plan;
+    if (plan_exec(AT_FDCWD, path, argv, environment, &plan) != 0) DENY(EACCES);
+    if (g_runner[0] && is_so_program(plan.path)) {
         size_t count = 0;
-        while (argv && argv[count]) count++;
+        while (plan.argv && plan.argv[count]) count++;
         char **forwarded = calloc(count + 4, sizeof(char *));
         if (forwarded) {
             char absolute[PATH_MAX];
             char real[PATH_MAX];
             // 只有在允许写的范围里（工作区、Download）的程序才转交：别处的共享库不是「程序」，不去加载它。
-            int inside = make_absolute(AT_FDCWD, path, absolute, sizeof absolute) == 0;
+            int inside = make_absolute(AT_FDCWD, plan.path, absolute, sizeof absolute) == 0;
             if (inside) {
                 t_inside = 1;
-                resolve_real(absolute, real, sizeof real);
+                // 解析不出真实路径（见 resolve_real）就不转交：说不清就不加载。
+                inside = resolve_real(absolute, real, sizeof real) == 0 && grade_of(real) == GRADE_RW && !is_protected(real);
                 t_inside = 0;
-                inside = grade_of(real) == GRADE_RW && !is_protected(real);
             }
             if (inside) {
                 // 启动器的参数：启动器 -- 程序自己的名字（用户敲的那个） 程序的真实路径 参数…
                 forwarded[0] = g_runner;
                 forwarded[1] = (char *)"--";
-                forwarded[2] = count > 0 && argv[0] ? argv[0] : (char *)path;
+                forwarded[2] = count > 0 && plan.argv[0] ? plan.argv[0] : (char *)plan.path;
                 forwarded[3] = real;
-                for (size_t i = 1; i < count; i++) forwarded[i + 3] = argv[i];
-                if (g_verbose) logf("exec %s → 启动器（它是编成共享库的程序）", path);
-                int result = REAL(execve)(g_runner, forwarded, environment);
+                for (size_t i = 1; i < count; i++) forwarded[i + 3] = plan.argv[i];
+                if (g_verbose) logf("exec %s → 启动器（它是编成共享库的程序）", plan.path);
+                int result = REAL(execve)(g_runner, forwarded, plan.environment);
                 int code = errno;
                 free(forwarded);
+                free_plan(&plan);
                 errno = code;
                 return result;
             }
             free(forwarded);
         }
     }
-    // 子进程的环境里必须有这一层：env -i、exec -c 把它去掉的，这里补回去。
-    if (g_mode != MODE_OFF && g_lib[0] && !environment_has_guard(environment)) {
-        char **fixed = environment_with_guard(environment);
-        if (fixed) return REAL(execve)(path, argv, fixed);
-    }
-    return REAL(execve)(path, argv, environment);
+    int result = REAL(execve)(plan.path, plan.argv, plan.environment);
+    int code = errno;
+    free_plan(&plan);
+    errno = code;
+    return result;
 }
 
 VIS int execv(const char *path, char *const argv[]) { return execve(path, argv, environ); }
@@ -1105,33 +1508,167 @@ VIS int execvpe(const char *file, char *const argv[], char *const environment[])
     return -1;
 }
 
+/**
+ * 按描述符起进程（fexecve）：描述符背后是哪个文件，只有内核说得清——是不是加载器，比设备号和 inode；
+ * 是不是 glibc 程序，读它的内容。读不出内容（O_PATH 打开的描述符，连 /proc/self/fd 也打不开），就说不清它是什么：
+ * 说不清就不给起（2026-12-13 之前，读不到 /proc/self/fd 的时候这里什么都不查就放过去了）。
+ */
 VIS int fexecve(int fd, char *const argv[], char *const environment[]) {
     char link[64], target[PATH_MAX];
     snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
-    ssize_t length = syscall(SYS_readlinkat, AT_FDCWD, link, target, sizeof target - 1);
-    if (length > 0) {
-        target[length] = 0;
-        const char *refused = exec_refusal(target, argv);
-        if (refused && g_mode == MODE_ENFORCE) { logf("DENY fexecve %s (命令底线：%s)", target, refused); DENY(EACCES); }
+    struct stat info;
+    if (syscall(SYS_fstat, fd, &info) != 0) {
+        logf("DENY fexecve %s（认不出描述符背后是哪个文件）", link);
+        DENY(EACCES);
     }
-    char **fixed = (g_mode != MODE_OFF && g_lib[0] && !environment_has_guard(environment)) ? environment_with_guard(environment) : NULL;
+    // 名字：/proc/self/fd 指到哪儿（命令底线按名字判）。读不到名字就没有按名字判的依据，也不给起。
+    ssize_t length = syscall(SYS_readlinkat, AT_FDCWD, link, target, sizeof target - 1);
+    if (length <= 0) {
+        logf("DENY fexecve %s（认不出描述符背后是哪个文件）", link);
+        DENY(EACCES);
+    }
+    target[length] = 0;
+    const char *refused = exec_refusal(target, argv);
+    if (refused && g_mode == MODE_ENFORCE) { logf("DENY fexecve %s (命令底线：%s)", target, refused); DENY(EACCES); }
+    // 按描述符起进程没法改参数转交：glibc 的程序和加载器只能走 execve 那条路（会被交给 CLI 启动器带着护栏跑）。
+    // 这一条不看「只记录」的开关：放过去就是一个没有护栏的进程。
+    int is_loader = g_loader_known && info.st_dev == g_loader_device && info.st_ino == g_loader_inode;
+    int probe = (int)syscall(SYS_openat, AT_FDCWD, link, O_RDONLY | O_CLOEXEC);
+    int guest = probe >= 0 ? glibc_program_on_fd(probe) : -1;
+    if (probe >= 0) syscall(SYS_close, probe);
+    if (guest < 0) {
+        logf("DENY fexecve %s（读不出它的内容，说不清是不是 glibc 程序）", target);
+        DENY(EACCES);
+    }
+    if (is_loader || guest == 1) {
+        logf("DENY fexecve %s（glibc 的程序和加载器不能这样起：它们只能经 CLI 启动器跑）", target);
+        DENY(EACCES);
+    }
+    char **fixed = (g_mode != MODE_OFF && g_lib[0]) ? fixed_environment(GUARD_FOR_CHILDREN, environment) : NULL;
     int result = REAL(fexecve)(fd, argv, fixed ? fixed : environment);
     int code = errno;
-    free(fixed);
+    free_environment(fixed);
     errno = code;
     return result;
 }
 
-/** posix_spawn 不经过 execve（它在 libc 里面自己起进程），所以这里也要把环境补上、也要过命令底线。 */
+/**
+ * 真的 execveat。不能只靠 dlsym(RTLD_NEXT)：glibc 里没有这个函数（2.31 不导出它，glibc 的程序要用只能自己发系统调用——
+ * 那就不经过 libc 的门口，这里本来也拦不着），安卓也是 11 起才有。找不到就自己发系统调用；不然一调就是跳到空指针上。
+ */
+static int real_execveat(int dirfd, const char *path, char *const argv[], char *const environment[], int flags) {
+    int (*real)(int, const char *, char *const[], char *const[], int) = dlsym(RTLD_NEXT, "execveat");
+    if (real) return real(dirfd, path, argv, environment, flags);
+    return (int)syscall(SYS_execveat, dirfd, path, argv, environment, flags);
+}
+
+/**
+ * execveat：execve 的另一个入口（按目录描述符起进程）。glibc 的程序调不到它（见上），这里是为安卓那一边包的。
+ * 不包它的话，编个小程序用它起进程，三件事一起绕过去：命令底线、glibc 的转交、环境重新给出（从 1.5.8 起一直没包，2026-12-13 查到）。
+ *
+ * 要执行的是哪个文件，全让内核说了算：查加载器、查 glibc 程序，都用原来的参数（相对描述符的，就用「描述符接上原参数」）
+ * 让内核去解析，和真正执行时看到的是同一个文件。不拿 make_absolute 收过 `..` 的那一条去查：那条是按字面把 `..` 消掉的，
+ * 中间有符号链接时和内核的解析不是一回事（`链接/../../x`：字面上退回到上两层，内核是先跟到链接指向的地方、再一层层退）。
+ * 日志里记的是调用方给的原样路径。连它是哪个文件都问不出内核（描述符关了、名字是空的又没带 AT_EMPTY_PATH）：拒绝——
+ * 真正的 execveat 遇到这些也执行不了，这里只是把「说不清」和「不行」都当成不给起。
+ */
+VIS int execveat(int dirfd, const char *path, char *const argv[], char *const environment[], int flags) {
+    if (t_inside) return real_execveat(dirfd, path, argv, environment, flags);
+    char absolute[PATH_MAX], link[64];
+    const char *shown = path ? path : "";   // 记日志用的：原样的路径（make_absolute 收过 `..` 的那一条不一定真被执行，不拿它记）
+    const char *named = path;               // 命令底线按名字判，名字从这里来
+    const char *file = path;                // 查的时候交给内核解析的
+    int at = dirfd;
+    if (!path || !path[0]) {
+        // 名字是空的、带了 AT_EMPTY_PATH：要执行的就是 dirfd 这个文件本身。path 自己不动：最后真正执行时用的还是它。
+        if (!(flags & AT_EMPTY_PATH)) {
+            logf("DENY execveat（名字是空的，又没带 AT_EMPTY_PATH：看不出要执行哪个文件）");
+            DENY(EACCES);
+        }
+        snprintf(link, sizeof link, "/proc/self/fd/%d", dirfd);
+        ssize_t length = syscall(SYS_readlinkat, AT_FDCWD, link, absolute, sizeof absolute - 1);
+        if (length <= 0) {
+            logf("DENY execveat %s（认不出描述符背后是哪个文件）", link);
+            DENY(EACCES);
+        }
+        absolute[length] = 0;
+        shown = absolute;
+        named = absolute;
+        file = link;
+        at = AT_FDCWD;
+    }
+    struct stat info;
+    if (syscall(SYS_newfstatat, at, file, &info, 0) != 0) {
+        logf("DENY execveat %s（认不出要执行的是哪个文件）", shown);
+        DENY(EACCES);
+    }
+    const char *refused = exec_refusal(named, argv);
+    if (refused) {
+        logf("%s execveat %s (命令底线：%s)", g_mode == MODE_OBSERVE ? "WOULD-DENY" : "DENY", shown, refused);
+        if (g_mode == MODE_OBSERVE) refused = NULL;
+        else DENY(EACCES);
+    }
+    int guest = is_glibc_program(at, file);
+    if (IS_GLIBC_LOADER(at, file) || guest == 1) {
+        logf("DENY execveat %s（glibc 的程序和加载器不能这样起：它们只能经 CLI 启动器跑）", shown);
+        DENY(EACCES);
+    }
+    if (guest < 0) {
+        // 读不出它的内容，说不清是不是 glibc 程序：说不清就不给起。
+        logf("DENY execveat %s（读不出它的内容，说不清是不是 glibc 程序）", shown);
+        DENY(EACCES);
+    }
+    exec_plan plan;
+    if (plan_exec(at, file, argv, environment, &plan) != 0) DENY(EACCES);
+    // 这条路上不做「编成共享库的程序」那个转交（那要改参数，这里不碰调用方给的参数）。
+    int result = real_execveat(dirfd, path, argv, plan.environment, flags);
+    int code = errno;
+    free_plan(&plan);
+    errno = code;
+    return result;
+}
+
+/**
+ * 在 PATH 里找 [name]（照 execvpe 的规矩：空目录当 `.`），找到第一个「普通文件、并且可执行」的，把它的路径写进 [out]。
+ * PATH 取 [environment] 里的（调用方要给子进程的那一份；没有就用 /system/bin）。
+ * 只用系统调用，不经过门口的包装：这里只是看一眼，不是真的去访问它。
+ */
+static int find_on_path(const char *name, char *const environment[], char *out, size_t capacity) {
+    const char *search = NULL;
+    for (size_t i = 0; !search && environment && environment[i]; i++) {
+        if (starts_with(environment[i], "PATH=")) search = environment[i] + 5;
+    }
+    char *copy = strdup(search && search[0] ? search : "/system/bin");
+    if (!copy) return 0;
+    int found = 0;
+    for (char *item = copy, *next = NULL; !found; item = next) {
+        next = strchr(item, ':');
+        if (next) *next++ = 0;
+        if (!item[0]) item = (char *)".";
+        char candidate[PATH_MAX];
+        struct stat info;
+        if (snprintf(candidate, sizeof candidate, "%s/%s", item, name) < (int)sizeof candidate
+            && syscall(SYS_newfstatat, AT_FDCWD, candidate, &info, 0) == 0 && S_ISREG(info.st_mode)
+            && syscall(SYS_faccessat, AT_FDCWD, candidate, X_OK, 0) == 0) {
+            found = snprintf(out, capacity, "%s", candidate) < (int)capacity;
+        }
+        if (!next) break;
+    }
+    free(copy);
+    return found;
+}
+
+/** posix_spawn 不经过 execve（它在 libc 里面自己起进程），所以这里的检查一个都不能少：命令底线、glibc 的转交、环境。 */
 static int spawn_checked(int (*real_spawn)(pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const[], char *const[]), pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attributes, char *const argv[], char *const environment[]) {
     const char *refused = t_inside ? NULL : exec_refusal(path, argv);
     if (refused) {
         logf("%s spawn %s (命令底线：%s)", g_mode == MODE_OBSERVE ? "WOULD-DENY" : "DENY", path, refused);
         if (g_mode == MODE_ENFORCE) return EACCES;
     }
-    char **fixed = (g_mode != MODE_OFF && g_lib[0] && !environment_has_guard(environment)) ? environment_with_guard(environment) : NULL;
-    int result = real_spawn(pid, path, actions, attributes, argv, fixed ? fixed : environment);
-    free(fixed);
+    exec_plan plan = { path, argv, environment, NULL, NULL };
+    if (!t_inside && plan_exec(AT_FDCWD, path, argv, environment, &plan) != 0) return EACCES;
+    int result = real_spawn(pid, plan.path, actions, attributes, plan.argv, plan.environment);
+    free_plan(&plan);
     return result;
 }
 
@@ -1140,13 +1677,71 @@ VIS int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions
 }
 
 VIS int posix_spawnp(pid_t *pid, const char *file, const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attributes, char *const argv[], char *const environment[]) {
-    return spawn_checked(REAL(posix_spawnp), pid, file, actions, attributes, argv, environment);
+    // 不带斜杠的名字：真的 posix_spawnp 会到 PATH 里去找那个文件，可到了 plan_exec 那里只剩一个名字，认不出它其实是 glibc 的
+    // 加载器——把安装库目录放进 PATH，再 posix_spawnp("libld231.so", …)，加载器就直接被执行了（2026-12-13 查到）。
+    // 所以先照它的规矩在 PATH 里找到那个文件（find_on_path），再按带路径的 posix_spawn 走同一套检查：命令底线、glibc 的转交、环境。
+    // 名字里带斜杠的、名字是空的、或者自己内部在用的，照旧交给真的 posix_spawnp；PATH 里一个都找不到也交给它，让它照常报错。
+    if (t_inside || !file || !file[0] || strchr(file, '/')) return spawn_checked(REAL(posix_spawnp), pid, file, actions, attributes, argv, environment);
+    char found[PATH_MAX];
+    if (!find_on_path(file, environment, found, sizeof found)) return spawn_checked(REAL(posix_spawnp), pid, file, actions, attributes, argv, environment);
+    return spawn_checked(REAL(posix_spawn), pid, found, actions, attributes, argv, environment);
 }
 
-/* 这一层不许从环境里拿掉（子进程会丢）；拿掉的动作本身当没发生。真正的保证在 execve 那里：就算环境被整个换掉，起子进程时也会补回来。 */
+/**
+ * 把全局的 environ 换成「按本进程的可信值重新给出的那一份」，给 system() / popen() 用：它们在 libc 里面自己起 /system/bin/sh，
+ * 多半不经过这里拦着的 execve / posix_spawn，子进程拿到的是本进程当前的 environ——里面要是被塞进一个 ZCODE_GUARD_MODE=observe，
+ * 下一层就成了只记录不拦。换的这一份和原来的一样，只是护栏那三项按可信值重新给（见 fixed_environment）。
+ * 返回原来那一份，调用方收尾时换回去（unswap_environ）；不该换（没有规则、正在自己内部用）或者内存不够时返回 NULL，环境没动。
+ * 换的那一小会儿里别的线程读 environ，读到的内容是一样的；只有某个线程恰好同时在改环境时，它那一下改动会丢——可以接受。
+ */
+static char **swap_environ(void) {
+    if (g_mode == MODE_OFF || !g_lib[0] || t_inside) return NULL;
+    char **fixed = fixed_environment(GUARD_FOR_CHILDREN, environ);
+    if (!fixed) return NULL;
+    char **saved = environ;
+    environ = fixed;
+    return saved;
+}
+
+static void unswap_environ(char **saved) {
+    if (!saved) return;
+    char **fixed = environ;
+    environ = saved;
+    free_environment(fixed);
+}
+
+VIS int system(const char *command) {
+    char **saved = swap_environ();
+    int result = REAL(system)(command);
+    unswap_environ(saved);
+    return result;
+}
+
+VIS FILE *popen(const char *command, const char *mode) {
+    char **saved = swap_environ();
+    FILE *result = REAL(popen)(command, mode);
+    unswap_environ(saved);
+    return result;
+}
+
+/** 护栏自己的配置：规则文件在哪、「只记录不拦」的开关。它们不该是进程里能改的东西（理由见下面三个包装）。 */
+static int is_guard_setting(const char *name) {
+    return name && (strcmp(name, "ZCODE_GUARD_RULES") == 0 || strcmp(name, "ZCODE_GUARD_MODE") == 0);
+}
+
+/*
+ * 这一层不许从环境里拿掉（子进程会丢）；拿掉的动作本身当没发生。真正的保证在 execve 那里：就算环境被整个换掉，起子进程时也会补回来。
+ * 护栏自己的配置（ZCODE_GUARD_RULES、ZCODE_GUARD_MODE）也一样不许改、不许拿掉，改和拿掉都当没发生：
+ * 起子进程那一步本来就会按可信值重新给出这三项，这里先一步挡掉，是因为 system() / popen() 那条路交接的就是本进程当前的环境，
+ * 而且日志里看得到是谁想改。（直接改 environ 数组挡不住，那一条靠 system() / popen() 起进程前的 swap_environ 和 execve 那里兜。）
+ */
 VIS BEGIN(int, unsetenv, (const char *name))
     if (name && strcmp(name, "LD_PRELOAD") == 0 && g_lib[0]) {
         logf("忽略 unset LD_PRELOAD");
+        return 0;
+    }
+    if (is_guard_setting(name) && g_lib[0]) {
+        logf("忽略 unset %s（护栏的配置不许改）", name);
         return 0;
     }
     return REAL(unsetenv)(name);
@@ -1157,6 +1752,10 @@ VIS BEGIN(int, setenv, (const char *name, const char *value, int overwrite))
         logf("忽略改写 LD_PRELOAD");
         return 0;
     }
+    if (is_guard_setting(name) && g_lib[0]) {
+        logf("忽略改写 %s=%s（护栏的配置不许改）", name, value ? value : "");
+        return 0;
+    }
     return REAL(setenv)(name, value, overwrite);
 }
 
@@ -1164,6 +1763,18 @@ VIS BEGIN(int, putenv, (char *entry))
     if (entry && starts_with(entry, "LD_PRELOAD=") && g_lib[0] && !strstr(entry, g_lib)) {
         logf("忽略改写 LD_PRELOAD");
         return 0;
+    }
+    if (entry && g_lib[0]) {
+        char name[64];
+        size_t length = strcspn(entry, "=");
+        if (length < sizeof name) {
+            memcpy(name, entry, length);
+            name[length] = 0;
+            if (is_guard_setting(name)) {
+                logf("忽略改写 %s（护栏的配置不许改）", entry);
+                return 0;
+            }
+        }
     }
     return REAL(putenv)(entry);
 }
@@ -1250,6 +1861,22 @@ static char **read_array(const char *json, const char *key, int *count) {
     return items;
 }
 
+/** 从 JSON 里取一个字符串值（"key": "value"）。格式不对就不动 [out]。 */
+static void read_string(const char *json, const char *key, char *out, size_t capacity) {
+    char pattern[64];
+    snprintf(pattern, sizeof pattern, "\"%s\"", key);
+    const char *position = strstr(json, pattern);
+    if (!position) return;
+    const char *colon = strchr(position + strlen(pattern), ':');
+    if (!colon) return;
+    const char *quote = strchr(colon, '"');
+    if (!quote) return;
+    quote++;
+    size_t used = 0;
+    while (*quote && *quote != '"' && used + 1 < capacity) out[used++] = *quote++;
+    out[used] = 0;
+}
+
 static char *read_file(const char *path) {
     int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return NULL;
@@ -1277,6 +1904,9 @@ static void load_rules(void) {
     g_ro = read_array(text, "ro", &g_nro);
     g_protected = read_array(text, "protected", &g_nprotected);
     g_secret = read_array(text, "secret", &g_nsecret);
+    // CLI 的工具目录和它们的家（1.6.6）
+    read_string(text, "cliRoot", g_cli_root, sizeof g_cli_root);
+    read_string(text, "cliHome", g_cli_home, sizeof g_cli_home);
     const char *log = strstr(text, "\"log\"");
     if (log) {
         const char *start = strchr(log + 5, '"');
@@ -1298,14 +1928,51 @@ static void load_rules(void) {
 
 /* ── 启动 ───────────────────────────────────────────────────────────────── */
 
-__attribute__((constructor)) static void guard_start(void) {
-    Dl_info info;
-    if (dladdr((void *)guard_start, &info) && info.dli_fname) {
-        snprintf(g_lib, sizeof g_lib, "%s", info.dli_fname);
-        // 启动器就在同一个目录里（安装包的库目录）。
-        char *slash = strrchr(g_lib, '/');
-        if (slash) snprintf(g_runner, sizeof g_runner, "%.*s/libzcrun.so", (int)(slash - g_lib), g_lib);
+/** 自己这一份在哪：按「本模块里一个函数的地址落在哪个已加载对象里」找（内核记的加载信息，不是环境变量——那是模型能改的东西）。 */
+#ifdef ZC_GLIBC
+static int in_this_module(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    const uintptr_t address = (uintptr_t)data;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *segment = &info->dlpi_phdr[i];
+        if (segment->p_type != PT_LOAD) continue;
+        uintptr_t start = info->dlpi_addr + segment->p_vaddr;
+        if (address >= start && address < start + segment->p_memsz) {
+            // glibc 2.31 的头文件里没有 Dl_info 的定义，dladdr 用不了，所以走这条路。
+            if (info->dlpi_name && info->dlpi_name[0]) snprintf(g_lib, sizeof g_lib, "%s", info->dlpi_name);
+            return 1;
+        }
     }
+    return 0;
+}
+#endif
+
+static void locate_self(void) {
+#ifdef ZC_GLIBC
+    dl_iterate_phdr(in_this_module, (void *)(uintptr_t)&in_this_module);
+#else
+    Dl_info info;
+    if (dladdr((void *)locate_self, &info) && info.dli_fname) snprintf(g_lib, sizeof g_lib, "%s", info.dli_fname);
+#endif
+    if (!g_lib[0]) return;
+    // 几个启动器都在同一个目录里（安装包的库目录）。没有的不硬凑：对应的转交就不做。
+    const char *slash = strrchr(g_lib, '/');
+    if (!slash) return;
+    int used = (int)(slash - g_lib);
+    snprintf(g_runner, sizeof g_runner, "%.*s/libzcrun.so", used, g_lib);
+    snprintf(g_cli_launcher, sizeof g_cli_launcher, "%.*s/libzccli.so", used, g_lib);
+    snprintf(g_glibc_loader, sizeof g_glibc_loader, "%.*s/libld231.so", used, g_lib);
+    snprintf(g_android_guard, sizeof g_android_guard, "%.*s/libzcguard.so", used, g_lib);
+    snprintf(g_shim, sizeof g_shim, "%.*s/libzcshim.so", used, g_lib);
+    // 文件不在（这一版安装包没带）就当没有：对应的转交不做，别留着一个指向不存在文件的路径。
+    g_cli_known = remember_file(g_cli_launcher, &g_cli_device, &g_cli_inode);
+    g_loader_known = remember_file(g_glibc_loader, &g_loader_device, &g_loader_inode);
+    if (!g_cli_known) g_cli_launcher[0] = 0;
+    if (!g_loader_known) g_glibc_loader[0] = 0;
+}
+
+__attribute__((constructor)) static void guard_start(void) {
+    locate_self();
     load_rules();
     if (g_log[0] == 0) {
         // 规则里没给记录的位置：规则文件在 files/run/ 里，记录就放 files/logs/。

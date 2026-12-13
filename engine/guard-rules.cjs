@@ -62,13 +62,16 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
     // 路径要写成「解析后的真实路径」：安卓上 /data/user/0/<包名> 是指向 /data/data/<包名> 的链接，
     // 原生那一层判定时用的是解析过的路径；两边写法不一致就永远匹配不上（2026-12-12 第一次加 secret 时踩到：
     // 规则里写的是 /data/user/0，判断时是 /data/data，结果 lxml 照样读到了 shared_prefs 里的密钥）。
-    const secret = rules.secretRoots.map(root => {
+    // 解析后的真实路径。还不存在的目录（规则刚写、东西还没装）按原样比：rules.appDir 自己已经是解析过的。
+    const resolved = (root, ...parts) => {
+      const full = parts.length ? path.join(root, ...parts) : root;
       try {
-        return fs.realpathSync(root);
+        return fs.realpathSync(full);
       } catch {
-        return root;
+        return full;
       }
-    });
+    };
+    const secret = rules.secretRoots.map(root => resolved(root));
     const payload = {
       scope,
       rw: scope === "storage" ? ["/"] : [...rules.rwRoots, "/dev"],
@@ -76,6 +79,12 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       protected: rules.protectedRoots,
       secret,
       log: path.join(appDir, "files", "logs", "zcguard.log"),
+      // CLI（1.6.6）：工具装在 files/cli 下，每个工具的家在 files/cli-home/<名字>；
+      // 这个例外只对「正在跑某个已装工具」的进程生效（原生那一层看进程真正在执行的代码来自哪里，见 guard.c 的 cli_tool_name）。
+      // 这两个也要是解析后的真实路径，理由同上。2026-12-13 查到第一版漏了这一步（写的是 /data/user/0/… 的原始写法），
+      // 和原生那一层判定用的 /data/data/… 永远对不上：例外不生效，工具读不了自己的家。
+      cliRoot: resolved(rules.appDir, "files", "cli"),
+      cliHome: resolved(rules.appDir, "files", "cli-home"),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.tmp`;

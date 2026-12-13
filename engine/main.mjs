@@ -127,6 +127,15 @@ async function main() {
   }
   const token = readOrCreateToken();
   const preloadArg = ["--require", preload];
+  // 给 CLI 的 glibc 程序：安卓没有 /etc/resolv.conf，垫片要自己发 UDP DNS 查询（tools/native/glibc-shim.c）。
+  // 用 Node 看到的系统 DNS；取不到就不设，垫片用它自己的缺省值。
+  try {
+    const { getServers } = await import("node:dns");
+    const servers = getServers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server));
+    if (servers.length > 0) process.env.ZC_DNS = servers.join(",");
+  } catch {
+    // 取不到就不设
+  }
 
   // 与官方启动器（scripts/zcode-distribution/runner.mjs）给服务端的环境变量一致，
   // 只是不设网页静态目录（界面是原生的），并把智能体子进程的命令换成 node 启动器。
@@ -182,8 +191,46 @@ async function main() {
     log("adbw service failed:", error && error.stack ? error.stack : error);
   }
 
-  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。
-  // 现在有十份（名单见 builtin-skills.mjs）。
+  // 媒体的桥（1.6.6）：真正的活在 :media 进程里（安卓的媒体 API），这里只转发。模型要用而它不在时，
+  // 桥经界面连接发 start，界面再把 :media 绑起来（和 Python 那条一样：平时不跑，用到时才拉）。
+  // 把引擎自己的环境传给它：每条命令在桥里过文件护栏，范围（ZCODE_P26_FILE_SCOPE）和 App 目录从环境里拿（见 media-bridge.mjs 的文件头）。
+  let mediaBridge = { port: 0, token: "" };
+  try {
+    const { startMediaBridge } = await import("./media-bridge.mjs");
+    mediaBridge = await startMediaBridge({ home, nodeBin, engineDir, env: process.env, log });
+  } catch (error) {
+    log("media bridge failed:", error && error.stack ? error.stack : error);
+  }
+
+  // CLI（1.6.6）：工具装在 App 私有目录里，装和删在引擎进程里做（files/cli 是护栏的受保护目录，模型那一侧写不进去）。
+  // 模型经回环上的 MCP 接口调（cli_list / cli_install / cli_run）；设置页用 /cli/list、/cli/remove（只有看和删）。
+  // 要在服务端启动之前登记——服务端一起来就读 MCP 配置。
+  let cliService = { port: 0, token: "" };
+  try {
+    if (process.env.ZCODE_P26_APP_DIR && process.env.ZCODE_NATIVE_DIR) {
+      const { startCliHttp } = await import("./cli/http.mjs");
+      const { registerCliServer } = await import("./cli/server.mjs");
+      const { prepareCliTools } = await import("./cli-tools.mjs");
+      const service = await startCliHttp({
+        appDir: process.env.ZCODE_P26_APP_DIR,
+        engineDir,
+        nativeDir: process.env.ZCODE_NATIVE_DIR,
+        cacheDir: join(home, "cache"),
+        log,
+      });
+      registerCliServer({ home, url: service.url, token: service.token, log });
+      cliService = { port: service.port, token: service.token };
+      try {
+        prepareCliTools({ home, log });
+      } catch (error) {
+        log("cli shell functions failed:", error && error.message);
+      }
+    }
+  } catch (error) {
+    log("cli service failed:", error && error.stack ? error.stack : error);
+  }
+
+  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十份（名单见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");
@@ -321,6 +368,9 @@ async function main() {
     adbw: { port: adbwService.port, token: adbwService.token },
     // 终端网关（说明见 terminal-gateway.mjs）：终端页拿它去连。
     terminalGateway: { port: terminalGateway.port, token: terminalGateway.token },
+    // CLI（说明见 cli/http.mjs）：设置页拿它去看已装的、删（只有看和删；装由模型发起）。
+    cli: { port: cliService.port, token: cliService.token },
+    mediaBridge: { port: mediaBridge.port, token: mediaBridge.token },
   });
   log(`ready: http://${HOST}:${port}`);
   // 诊断包的自检（files/diag.flag 存在时）：在 App 自己的进程里试一遍自带命令，结果写 files/logs/diag.log。

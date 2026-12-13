@@ -24,8 +24,8 @@ import { createServer } from "node:net";
 import { allowTools } from "./allowlist.mjs";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "./zcode-config.mjs";
 
 const HOST = "127.0.0.1";
 const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
@@ -64,21 +64,6 @@ function sameToken(a, b) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function readJson(file) {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writeJson(file, value) {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value, null, 2));
-  renameSync(tmp, file);
-}
-
 /**
  * 把 MCP 服务器登记进 ZCode 的配置（`~/.zcode/cli/config.json` 的 `mcp.servers`），开关关着就写成停用。
  * node 启动器的路径每次重装 App 都会变，所以每次启动都重写这一条；配置里的其它内容原样保留。
@@ -86,10 +71,10 @@ function writeJson(file, value) {
  * 再把服务器级的超时放宽：ZCode 调 MCP 工具默认 30 秒就放弃，整页转 PDF 赶不上。
  */
 function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log }) {
-  const file = join(home, ".zcode", "cli", "config.json");
-  const config = readJson(file) ?? {};
-  if (!config || typeof config !== "object" || Array.isArray(config)) {
-    log("cannot read the ZCode config; the browser tools are not registered");
+  const { config, state, reason } = readZcodeConfig(home);
+  if (state === "broken") {
+    // 读不懂就当成空配置写回去，会把用户别的 MCP、免确认清单、登录令牌一起冲掉；原文件一个字节都不动。
+    log(`cannot read the ZCode config (${zcodeConfigPath(home)}): ${reason}; the browser tools are not registered and the file was left untouched`);
     return;
   }
   const servers = (config.mcp && typeof config.mcp === "object" && config.mcp.servers) || {};
@@ -103,7 +88,7 @@ function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log
   };
   allowTools(config, browserToolNames());
   try {
-    writeJson(file, config);
+    writeZcodeConfig(home, config);
     log(`browser tools ${enabled ? "registered" : "registered but disabled"} (${browserToolNames().length} tools)`);
   } catch (error) {
     log(`cannot write the ZCode config; the browser tools are not registered: ${error.message}`);

@@ -6,7 +6,8 @@
 // 原生护栏本体（tools/native/guard.c）是 arm64 的程序，开发机上跑不了，那部分在手机上验（见 docs/1.5.8-方案与实测.md）。
 // 这里钉住的是它和引擎之间的接口：
 //   1. 规则文件（engine/guard-rules.cjs）里的目录必须和 file-guard.cjs 的判定函数算出来的一模一样——两层永远一致；
-//      借判定函数的时候不能把护栏装进本进程；「整个存储」那一档不限制范围；
+//      借判定函数的时候不能把护栏装进本进程；「整个存储」那一档不限制范围；CLI 的两个目录（cliRoot / cliHome）
+//      必须是解析后的真实路径（没解析的话原生那一层「工具读写自己的家」那个例外永远对不上，2026-12-13 补）；
 //   2. file-guard.cjs 起 shell 的时候，开了开关就把护栏库和规则文件放进子进程的环境；没开、库不在、范围不设限时都不放。
 'use strict'
 const assert = require('node:assert/strict')
@@ -36,6 +37,29 @@ function test(name, body) {
   passed++
 }
 
+/** ELF64 的动态符号表里导出了哪些名字：定义了的、没藏起来的。直接读文件，不用 readelf。 */
+function elfExports(file) {
+  const data = fs.readFileSync(file)
+  assert.equal(data.readUInt32LE(0), 0x464c457f, `${file} 不是 ELF`)   // 魔数 7f 45 4c 46，按小端读
+  const shoff = Number(data.readBigUInt64LE(0x28)), shentsize = data.readUInt16LE(0x3a), shnum = data.readUInt16LE(0x3c)
+  let symbols = null
+  for (let i = 0; i < shnum; i++) {
+    const at = shoff + i * shentsize
+    if (data.readUInt32LE(at + 4) === 11) symbols = { offset: Number(data.readBigUInt64LE(at + 0x18)), size: Number(data.readBigUInt64LE(at + 0x20)), link: data.readUInt32LE(at + 0x28) }   // SHT_DYNSYM
+  }
+  assert.ok(symbols, `${file} 没有动态符号表`)
+  const stringsAt = shoff + symbols.link * shentsize
+  const strings = Number(data.readBigUInt64LE(stringsAt + 0x18))
+  const names = new Set()
+  for (let at = symbols.offset; at < symbols.offset + symbols.size; at += 24) {
+    const nameAt = data.readUInt32LE(at), other = data.readUInt8(at + 5), defined = data.readUInt16LE(at + 6) !== 0
+    if (!defined || (other & 3) === 2) continue   // 只是引用的（UND）、藏起来的（HIDDEN）
+    const start = strings + nameAt
+    names.add(data.subarray(start, data.indexOf(0, start)).toString())
+  }
+  return names
+}
+
 // 电脑上的 node 在这个进程里本来就不受 AT_SECURE 的影响，file-guard.cjs 会照常把护栏装进 require 它的进程。
 // 借判定函数的那一步只认 ZCODE_P26_FILE_GUARD_DRY，和这个无关。
 
@@ -54,9 +78,10 @@ try {
     assert.deepEqual(written.rw, [...rules.rwRoots, '/dev'])
     assert.deepEqual(written.ro, rules.roRoots)
     assert.deepEqual(written.protected, rules.protectedRoots)
-    // 秘密目录：受保护里头的这几处连读都拦（偏好、数据库、无线调试私钥、签名、证书）。
+    // 秘密目录：受保护里头的这几处连读都拦（偏好、数据库、无线调试私钥、签名、证书、命令行工具的家）。
+    // files/cli-home（1.6.6）原来只在秘密名单里：三层护栏对它都是「拦读不拦写」，往里塞一个配置或凭据文件工具下次就照它行事。
     assert.deepEqual(written.secret.map(item => item.slice(appDir.length + 1)),
-      ['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs'])
+      ['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs', 'files/cli-home'])
     for (const item of written.secret) assert.ok(written.protected.includes(item), `${item} 应当在受保护名单里`)
     assert.equal(written.scope, 'downloads')
     assert.equal(written.log, path.join(appDir, 'files', 'logs', 'zcguard.log'))
@@ -67,6 +92,44 @@ try {
     assert.equal(fs.statSync(file).mode & 0o777, 0o600)
     // 写的时候不留下临时文件。
     assert.deepEqual(fs.readdirSync(path.join(appDir, 'files', 'run')), ['guard-rules.json'])
+  })
+
+  test('规则里的 cliRoot / cliHome 是解析后的真实路径（没解析的话「工具读写自己的家」那个例外永远不生效）', () => {
+    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    // 安卓上 App 目录那一层就有一个链接（/data/user/0/<包名> 指到 /data/data/<包名>），原生那一层判定用的是解析后的路径。
+    // 这里照着造：给护栏的 App 目录经过一个符号链接，两个目录本身也各做成链接。于是「原来的写法」和「解析后的写法」
+    // 处处都不一样——有没有解析、解析到哪一步，一眼就看得出来。（不造链接的话这个临时目录本来就是解析过的，两者相同，测不出。）
+    const alias = path.join(root, 'alias-to-app')
+    const real = path.join(root, 'real')
+    fs.symlinkSync(appDir, alias)
+    const env = { ZCODE_P26_APP_DIR: alias, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    try {
+      const written = () => JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8'))
+      // 目录还不存在（刚装好 App、还没装过工具）：至少是解析过的 App 目录 + 剩下那一段，不能是原来带链接的写法。
+      const before = written()
+      assert.equal(before.cliRoot, path.join(appDir, 'files', 'cli'))
+      assert.equal(before.cliHome, path.join(appDir, 'files', 'cli-home'))
+      assert.notEqual(before.cliRoot, path.join(alias, 'files', 'cli'))
+      // 存在了：就是它们的真实路径（最后那一段链接也要解析掉，不能解析到 App 目录就停）。
+      for (const name of ['cli', 'cli-home']) {
+        fs.mkdirSync(path.join(real, name), { recursive: true })
+        fs.symlinkSync(path.join(real, name), path.join(appDir, 'files', name))
+      }
+      const after = written()
+      assert.equal(after.cliRoot, fs.realpathSync(path.join(appDir, 'files', 'cli')))
+      assert.equal(after.cliHome, fs.realpathSync(path.join(appDir, 'files', 'cli-home')))
+      assert.equal(after.cliRoot, path.join(real, 'cli'))
+      assert.notEqual(after.cliRoot, path.join(appDir, 'files', 'cli'))
+      // 受保护名单里这两处都在：files/cli 只许读（装好的程序不能让模型改写）；files/cli-home 读写都不许——
+      // 它在秘密名单里（上面那条测试），也得在受保护名单里，不然只拦得住读。
+      assert.ok(after.protected.includes(path.join(appDir, 'files', 'cli')), '受保护名单里没有 files/cli')
+      assert.ok(after.protected.includes(path.join(appDir, 'files', 'cli-home')), '受保护名单里没有 files/cli-home')
+    } finally {
+      // 链接和别处的那两个目录只给这一条测试用：后面几条还按「这两个目录不存在」算秘密名单。
+      for (const name of ['cli', 'cli-home']) fs.rmSync(path.join(appDir, 'files', name), { force: true })
+      fs.rmSync(alias, { force: true })
+      fs.rmSync(real, { recursive: true, force: true })
+    }
   })
 
   test('借判定函数不会把护栏装进本进程', () => {
@@ -90,6 +153,24 @@ try {
     assert.match(notes[0], /no app dir/)
     assert.equal(writeGuardRules({ env: { ZCODE_P26_APP_DIR: appDir }, engineDir: path.join(root, 'no-such-engine'), log: line => notes.push(line) }), null)
     assert.ok(notes.some(line => /did not provide/.test(line)))
+  })
+
+  test('编出来的护栏和启动器把起进程的入口都导出了，垫片把自己的包装都导出了', () => {
+    // 编出来的 C 程序是加载进 zc-run 跑的，它调的 execve、system 这些要能绑到护栏的包装上：包装没导出就等于没有。
+    // 2026-12-13 查到两处：execveat、system、popen 以前根本没有包装；垫片编的时候带着 -fvisibility=hidden、函数没标可见性，
+    // 结果一个符号都没导出，路径重定向和 DNS 其实是空的。
+    const jni = path.resolve(__dirname, '..', 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')   // 这个文件里的 root 是临时目录，仓库根目录要另取
+    const entries = ['execve', 'execveat', 'fexecve', 'posix_spawn', 'posix_spawnp', 'system', 'popen', 'setenv', 'putenv', 'unsetenv']
+    for (const file of ['libzcguard.so', 'libzcrun.so', 'libzcguard31.so']) {
+      const exported = elfExports(path.join(jni, file))
+      for (const name of entries) assert.ok(exported.has(name), `${file} 没有导出 ${name}`)
+    }
+    const shim = elfExports(path.join(jni, 'libzcshim.so'))
+    for (const name of ['open', 'open64', 'openat', 'openat64', '__open_2', '__openat_2', 'fopen', 'fopen64', 'getaddrinfo']) {
+      assert.ok(shim.has(name), `libzcshim.so 没有导出 ${name}`)
+    }
+    // glibc 版护栏起安卓程序时要把垫片从预加载串里去掉：它得知道垫片叫什么（和自己同一个目录下的 libzcshim.so）。
+    for (const file of ['libzcguard.so', 'libzcguard31.so']) assert.ok(fs.readFileSync(path.join(jni, file)).includes(Buffer.from('/libzcshim.so')), `${file} 里没有垫片的名字`)
   })
 
   // ── 2. 引擎护栏起子进程 ─────────────────────────────────────────────────
@@ -203,7 +284,7 @@ try {
     assert.match(check.stdout, /都和源码对得上/)
   })
 
-  console.log(`ok：${passed} 组检查全部通过（规则文件和判定函数一致、不把护栏装进本进程、起子进程时按开关带上）`)
+  console.log(`ok：${passed} 组检查全部通过（规则文件和判定函数一致、CLI 的两个目录是解析后的真实路径、不把护栏装进本进程、起子进程时按开关带上）`)
 } finally {
   fs.rmSync(root, { recursive: true, force: true })
 }

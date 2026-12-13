@@ -164,7 +164,7 @@ PDF 里的表格**不能自动解析**（没有 PDF 表格解析库）。只能�
 
 ## 六、大文件和内存
 
-上限：一次 `python_run` 最多 **300 秒、约 500 MB（512000 KB）**（整个 Python 进程），stdout / stderr 各留 100 KB；超了进程会被结束。
+上限：一次 `python_run` 最多 **300 秒、约 1 GB（1048576 KB）**（整个 Python 进程），stdout / stderr 各留 100 KB；超了进程会被结束。
 不能起子进程、不能用 `ctypes`；`multiprocessing` 能 import 但起不了进程。
 
 - 超过 10 万行：用 `read_only=True` / `write_only=True`，或者 pandas 分批读 CSV（`chunksize=`）。

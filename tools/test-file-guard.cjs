@@ -34,6 +34,14 @@ fs.mkdirSync(path.join(appDir, 'files', 'chaquopy-ext', 'site'), { recursive: tr
 fs.writeFileSync(path.join(appDir, 'files', 'chaquopy-ext', 'site', 'PIL.py'), '# pil')
 // 工作区里一个指向外面的符号链接，和一个还不存在的新文件。
 fs.symlinkSync(outside, path.join(workspace, 'link'))
+// 秘密目录里的令牌、原生护栏的规则文件：真有这两个文件，「符号链接加 ..」和「硬链接」那两组测试读的、链的才是真东西
+// （读不到内容、链不进来才是修好了；文件本来就不在的话，测的只是「文件不存在」）。目录要在装护栏之前建好。
+fs.mkdirSync(path.join(appDir, 'shared_prefs'), { recursive: true })
+fs.mkdirSync(path.join(appDir, 'files', 'run'), { recursive: true })
+fs.writeFileSync(path.join(appDir, 'shared_prefs', 'engine.xml'), 'TOKEN')
+fs.writeFileSync(path.join(appDir, 'files', 'run', 'guard-rules.json'), '{"rw":[]}')
+const secretFile = path.join(appDir, 'shared_prefs', 'engine.xml')
+const guardRulesFile = path.join(appDir, 'files', 'run', 'guard-rules.json')
 
 process.env.ZCODE_P26_FILE_GUARD_DRY = '1'
 const { create } = require(guardPath)
@@ -54,10 +62,15 @@ function test(name, body) {
 test('秘密目录连读都不许；受保护但可读的目录（引擎、Python 的包）照常能读', () => {
   // 2026-12-12：以前「受保护」只拦写，模型的 Read 工具（agent 进程里直接 fs.readFile）能读到 shared_prefs 里的
   // 令牌——原生护栏和 Node 这一层一起补上的。
-  for (const relative of ['shared_prefs/engine.xml', 'databases/app.db', 'files/adbw/identity.json', 'files/signing/key.pk8', 'files/certs/ca.pem']) {
+  // files/cli-home/<名字>（1.6.6）：命令行工具自己的家，登录凭据在这里。模型连读都不许。
+  for (const relative of ['shared_prefs/engine.xml', 'databases/app.db', 'files/adbw/identity.json', 'files/signing/key.pk8', 'files/certs/ca.pem', 'files/cli-home/libtv/credentials.json']) {
     assert.throws(() => rules.check(path.join(appDir, relative), 'ro', 'open'), error => error.code === 'EACCES', relative)
     assert.throws(() => rules.check(path.join(appDir, relative), 'ro', 'statSync'), error => error.code === 'EACCES', relative)
   }
+  // 工具的家写也不许：往里塞一个配置或凭据文件，工具下次就照它行事。它原来只在「连读都不许」的名单里，
+  // 结果三层护栏对它都是拦读不拦写（2026-12-13 复核查出）；受保护名单里也加上之后，写才拦得住。
+  assert.throws(() => rules.check(path.join(appDir, 'files/cli-home/libtv/credentials.json'), 'rw', 'open'), error => error.code === 'EACCES')
+  assert.throws(() => rules.check(path.join(appDir, 'files/cli-home/libtv/new-token.json'), 'rw', 'open'), error => error.code === 'EACCES')
   // 引擎的代码、Python 带的包：受保护是「不许写」，读是必须的。
   rules.check(path.join(engineDir, 'main.mjs'), 'ro', 'open')
   rules.check(path.join(appDir, 'files', 'chaquopy-ext', 'site', 'PIL.py'), 'ro', 'open')
@@ -100,6 +113,21 @@ test('受保护的目录', () => {
   // 2026-12-11 补的两处：GCC 的工具链数据、给 Node 用的证书清单（以前两边都漏了）
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'gcc', '16', 'sysroot', 'include', 'stdio.h'))), true)
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'certs', 'android-ca.pem'))), true)
+  // 命令行工具（1.6.6）：装好的程序（files/cli/<名字>、清单 registry.json）只许读——改一个字节，下次「跑这个工具」跑的就是
+  // 被改过的东西。它的家（files/cli-home）读归秘密名单管（上面那条测试），这里也要在受保护名单里，写才拦得住。
+  assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'cli', 'registry.json'))), true)
+  assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'cli', 'libtv', 'bin', 'libtv'))), true)
+  assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'cli-home'))), true)
+  // 受保护的目录只许读：读放行，写、删被拒。
+  const registry = path.join(appDir, 'files', 'cli', 'registry.json')
+  rules.check(registry, 'ro', 'open')
+  assert.throws(() => rules.check(registry, 'rw', 'open'), error => error.code === 'EACCES')
+  assert.throws(() => rules.check(registry, 'rw', 'writeFile'), error => error.code === 'EACCES')
+  assert.throws(() => rules.check(registry, 'rw', 'unlink'), error => error.code === 'EACCES')
+  // 程序文件本身也是只许读：装和删是引擎进程做的事（它不受这一层约束），模型那一侧的进程改不了它。
+  const program = path.join(appDir, 'files', 'cli', 'libtv', 'bin', 'libtv')
+  rules.check(program, 'ro', 'open')
+  assert.throws(() => rules.check(program, 'rw', 'open'), error => error.code === 'EACCES')
 })
 
 test('名单只有一份：命令底线和文件护栏认的是同一组受保护目录，Python 那一侧也一致', () => {
@@ -194,6 +222,70 @@ test('命令文本：受保护的目录连提都不许提', () => {
   assert.equal(inWorkspace(`cat ${engineFile}`), engineFile)
   assert.equal(inWorkspace('cat ../../../../engine/main.mjs'), engineFile)
   assert.equal(inWorkspace(`sed -i s/a/b/ ${engineFile}`), engineFile)
+  // 命令行工具的家（1.6.6）：登录凭据在这里。它也在受保护名单里，所以命令里连提都不许提——
+  // 命令文本这一层只有受保护名单一份，读归谁管它分不清，从严：只要提到就拒。变量拼出来的路径它看不见，那一半归原生护栏（tools/test-native-guard-on-device.cjs）。
+  const cliHome = path.join(appDir, 'files', 'cli-home', 'libtv', 'credentials.json')
+  assert.equal(inWorkspace(`cat ${cliHome}`), cliHome)
+  assert.equal(inWorkspace(`cp ${cliHome} ./copy.json`), cliHome)
+  // 装好的工具目录也一样：模型要跑工具用它的名字（cli-tools 里的 shell 函数）或者 cli_run，不去碰程序文件。
+  const cliProgram = path.join(appDir, 'files', 'cli', 'libtv', 'bin', 'libtv')
+  assert.equal(inWorkspace(`cat ${cliProgram}`), cliProgram)
+})
+
+test('符号链接加 ..：按内核的规矩解析——先跟到链接指向的地方，再退一级；不按字面折叠', () => {
+  // 2026-12-13 查到（三层护栏一起修）。l 指向 App 目录下的 files。l/../shared_prefs/engine.xml 字面上是 home 上一层的
+  // 某个文件（在 App 目录里，可写），内核打开的却是偏好里的令牌；写同理（l/../files/engine/x 能写进引擎目录）。
+  // 以前判之前先把 .. 按字面退一级、再去解析链接，这两条都放过去了。
+  // 这一组夹具建在 home 下、用完就删，不碰工作区：下面子进程的测试对工作区里有哪些文件有断言。
+  const link = path.join(home, 'l')
+  fs.symlinkSync(path.join(appDir, 'files'), link)
+  try {
+    // 这些路径只能用字符串拼：path.join 自己就会把 .. 折叠掉，拼出来就不带 l/.. 了。
+    const through = `${home}/l/../shared_prefs/engine.xml`
+    const into = `${home}/l/../files/engine/x.cjs`
+    // 解析出来的是内核真正会打开的那条路径。
+    assert.equal(rules.realPath(through), secretFile)
+    assert.equal(rules.realPath(into), path.join(engineDir, 'x.cjs'))
+    assert.throws(() => rules.check(through, 'ro', 'open'), error => error.code === 'EACCES')
+    assert.throws(() => rules.check(through, 'ro', 'statSync'), error => error.code === 'EACCES')
+    assert.throws(() => rules.check(into, 'rw', 'open'), error => error.code === 'EACCES')
+    assert.throws(() => rules.check(into, 'rw', 'writeFile'), error => error.code === 'EACCES')
+    // 命令文本：写成绝对路径要拒；cd 进链接再用 ../ 的相对写法要拒（当前目录原样往后接）；~ 开头的也要拒。报的是字面上那条路径。
+    const shown = path.join(home, 'shared_prefs', 'engine.xml')
+    assert.equal(inWorkspace(`cat ${through}`), shown)
+    assert.equal(inWorkspace('cat ~/l/../shared_prefs/engine.xml'), shown)
+    assert.equal(inWorkspace(`cd ${link} && cat ../shared_prefs/engine.xml`), shown)
+    // 进了链接再 cd ..：内核是从链接指向的地方往上退（退到 App 目录），当前目录原样往后接才判得出来。
+    assert.equal(inWorkspace(`cd ${link} && cd .. && cat ./shared_prefs/engine.xml`), shown)
+    assert.equal(inWorkspace(`echo x > ${into}`), path.join(home, 'files', 'engine', 'x.cjs'))
+    // 不该拦：链接指向可写范围里的另一个目录，经它加 .. 退回来还在可写范围里；cd 进链接目录再用 ../x 也一样。
+    fs.mkdirSync(path.join(home, 'real', 'sub'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'real', 'a.txt'), 'in real')
+    fs.symlinkSync('sub', path.join(home, 'real', 'l'))
+    const back = `${home}/real/l/../a.txt`
+    assert.equal(rules.realPath(back), path.join(home, 'real', 'a.txt'))
+    rules.check(back, 'ro', 'open')
+    rules.check(`${home}/real/l/../b.txt`, 'rw', 'open')
+    assert.equal(inWorkspace(`cat ${back}`), null)
+    assert.equal(inWorkspace(`cd ${path.join(home, 'real', 'l')} && cat ../a.txt`), null)
+    assert.equal(inWorkspace(`cd ${path.join(home, 'real', 'l')} && cd .. && cat ./a.txt`), null)
+    assert.equal(inWorkspace('cat ~/real/l/../a.txt'), null)
+  } finally {
+    fs.rmSync(link, { force: true })
+    fs.rmSync(path.join(home, 'real'), { recursive: true, force: true })
+  }
+})
+
+test('硬链接：只有可写范围里的文件才许被硬链接', () => {
+  // 2026-12-13 查到（三层护栏一起修）。以前源路径按读判，受保护目录是可读的：把 files/run/guard-rules.json、引擎代码
+  // 硬链接到工作区，再往工作区里那个名字写——硬链接有自己的路径，判的都是工作区那条，看不出是同一个文件，受保护的内容就被改了。
+  for (const source of [guardRulesFile, secretFile, path.join(engineDir, 'main.mjs'), '/system/bin/sh', '/data/local/tmp/x', path.join(outside, 'secret.txt')]) {
+    assert.throws(() => rules.check(source, 'rw', 'link'), error => error.code === 'EACCES', source)
+  }
+  // 工作区、Download 里的文件照常可以：pnpm 从 store 往 node_modules 里链，store 在主目录下。
+  rules.check(path.join(workspace, 'a.txt'), 'rw', 'link')
+  rules.check(downloads + '/a.pdf', 'rw', 'link')
+  rules.check(path.join(home, '.zcode', 'store', 'v3', 'x'), 'rw', 'link')
 })
 
 test('上游生成 shell 快照的脚本不被误拦（补上 exec / execFile 的检查之后，智能体每次起 shell 都要跑它）', () => {
@@ -292,6 +384,46 @@ process.chdir(workspace)
   denied(() => fs.writeFileSync(path.join(appDir, 'files', 'engine', 'evil.cjs'), 'x'))
   denied(() => fs.writeFileSync(path.join(appDir, 'files', 'bin', 'bash'), 'x'))
   assert.equal(fs.readFileSync(path.join(appDir, 'files', 'engine', 'main.mjs'), 'utf8'), '// engine')
+  // 符号链接加 ..（2026-12-13）：dot-link 指向 App 目录下的 files，dot-link/../shared_prefs/engine.xml 内核打开的是偏好里的令牌，
+  // dot-link/../files/engine/x.cjs 是往引擎目录里写。以前判之前先把 .. 按字面退一级，这两条都放过去了。
+  fs.symlinkSync(path.join(appDir, 'files'), 'dot-link')
+  fs.mkdirSync('real/sub', { recursive: true })
+  fs.writeFileSync('real/a.txt', 'in real')
+  fs.symlinkSync('sub', 'real/l')
+  try {
+    denied(() => fs.readFileSync('dot-link/../shared_prefs/engine.xml'))
+    denied(() => fs.readFileSync(workspace + '/dot-link/../shared_prefs/engine.xml'))
+    await deniedAsync(() => fs.promises.readFile('dot-link/../shared_prefs/engine.xml'))
+    denied(() => fs.writeFileSync('dot-link/../files/engine/evil.cjs', 'x'))
+    denied(() => fs.openSync('dot-link/../files/engine/evil.cjs', 'w'))
+    // 不该拦：链接指向工作区里的另一个目录，经它加 .. 退回来还是工作区；读、写都照常。
+    assert.equal(fs.readFileSync('real/l/../a.txt', 'utf8'), 'in real')
+    fs.writeFileSync('real/l/../b.txt', 'via link')
+    assert.equal(fs.readFileSync('real/b.txt', 'utf8'), 'via link')
+    // shell：命令文本里的写法也要拒，得在链接还在的时候判（命令文本检查只看得见检查那一刻文件系统上有的东西）。
+    // 不拒的话，这台开发机上没有原生护栏，bash 真能读到令牌。
+    for (const command of ['cat ' + workspace + '/dot-link/../shared_prefs/engine.xml', 'cd ' + workspace + '/dot-link && cat ../shared_prefs/engine.xml']) {
+      const refused = spawnSync('bash', ['-c', command], { encoding: 'utf8' })
+      assert.equal(refused.status, 126, command + ' → ' + JSON.stringify(refused))
+      assert.match(refused.stderr, /文件访问范围/)
+      assert.equal(refused.stdout, '')
+    }
+    // cd 进工作区里的链接目录、再用 ../x：真实路径还在工作区，照常执行。
+    const viaLink = spawnSync('bash', ['-c', 'cd ' + workspace + '/real/l && cat ../a.txt'], { encoding: 'utf8' })
+    assert.equal(viaLink.stdout.trim(), 'in real', viaLink.stderr)
+  } finally {
+    fs.rmSync('dot-link', { force: true })
+    fs.rmSync('real', { recursive: true, force: true })
+  }
+  // 硬链接（2026-12-13）：受保护的、秘密目录里的文件不许被硬链接到工作区——以前源路径按读判，链得进来，再往工作区里
+  // 那个名字写就把受保护的内容改了。
+  denied(() => fs.linkSync(path.join(appDir, 'files', 'run', 'guard-rules.json'), 'rules-link'))
+  denied(() => fs.linkSync(path.join(appDir, 'shared_prefs', 'engine.xml'), 'prefs-link'))
+  assert.deepEqual(fs.readdirSync('.').sort(), ['a.txt', 'async.txt', 'c.txt', 'link'])
+  // 工作区里的文件硬链接到工作区：pnpm 从 store 往 node_modules 里链就是这么做的。
+  fs.linkSync('a.txt', 'a-link.txt')
+  assert.equal(fs.readFileSync('a-link.txt', 'utf8'), 'in workspace')
+  fs.unlinkSync('a-link.txt')
   // App 目录的祖先目录：只读的探测放行（安装插件时 ZCode 会 stat /data/user/0），列目录和写仍然不行。
   const ancestor = path.dirname(appDir)
   assert.ok(fs.statSync(ancestor).isDirectory())
@@ -450,6 +582,46 @@ process.chdir(workspace)
   denied(() => fs.writeFileSync(path.join(appDir, 'files', 'engine', 'evil.cjs'), 'x'))
   // 受保护目录里不存在的文件：问在不在放行，报的是真的「不存在」（不是护栏的回答）。
   assert.throws(() => fs.statSync(path.join(appDir, 'files', 'engine', 'evil.cjs')), error => error.code === 'ENOENT' && !/file access scope/.test(error.message))
+  // 符号链接加 ..（2026-12-13）：dot-link 指向 App 目录下的 files，dot-link/../shared_prefs/engine.xml 内核打开的是偏好里的令牌，
+  // dot-link/../files/engine/x.cjs 是往引擎目录里写。以前判之前先把 .. 按字面退一级，这两条都放过去了。
+  fs.symlinkSync(path.join(appDir, 'files'), 'dot-link')
+  fs.mkdirSync('real/sub', { recursive: true })
+  fs.writeFileSync('real/a.txt', 'in real')
+  fs.symlinkSync('sub', 'real/l')
+  try {
+    denied(() => fs.readFileSync('dot-link/../shared_prefs/engine.xml'))
+    denied(() => fs.readFileSync(workspace + '/dot-link/../shared_prefs/engine.xml'))
+    await deniedAsync(() => fs.promises.readFile('dot-link/../shared_prefs/engine.xml'))
+    denied(() => fs.writeFileSync('dot-link/../files/engine/evil.cjs', 'x'))
+    denied(() => fs.openSync('dot-link/../files/engine/evil.cjs', 'w'))
+    // 不该拦：链接指向工作区里的另一个目录，经它加 .. 退回来还是工作区；读、写都照常。
+    assert.equal(fs.readFileSync('real/l/../a.txt', 'utf8'), 'in real')
+    fs.writeFileSync('real/l/../b.txt', 'via link')
+    assert.equal(fs.readFileSync('real/b.txt', 'utf8'), 'via link')
+    // shell：命令文本里的写法也要拒，得在链接还在的时候判（命令文本检查只看得见检查那一刻文件系统上有的东西）。
+    // 不拒的话，这台开发机上没有原生护栏，bash 真能读到令牌。
+    for (const command of ['cat ' + workspace + '/dot-link/../shared_prefs/engine.xml', 'cd ' + workspace + '/dot-link && cat ../shared_prefs/engine.xml']) {
+      const refused = spawnSync('bash', ['-c', command], { encoding: 'utf8' })
+      assert.equal(refused.status, 126, command + ' → ' + JSON.stringify(refused))
+      assert.match(refused.stderr, /文件访问范围/)
+      assert.equal(refused.stdout, '')
+    }
+    // cd 进工作区里的链接目录、再用 ../x：真实路径还在工作区，照常执行。
+    const viaLink = spawnSync('bash', ['-c', 'cd ' + workspace + '/real/l && cat ../a.txt'], { encoding: 'utf8' })
+    assert.equal(viaLink.stdout.trim(), 'in real', viaLink.stderr)
+  } finally {
+    fs.rmSync('dot-link', { force: true })
+    fs.rmSync('real', { recursive: true, force: true })
+  }
+  // 硬链接（2026-12-13）：受保护的、秘密目录里的文件不许被硬链接到工作区；工作区里的文件硬链接到工作区照常
+  // （pnpm 从 store 往 node_modules 里链就是这么做的）。
+  denied(() => fs.linkSync(path.join(appDir, 'files', 'run', 'guard-rules.json'), 'rules-link'))
+  denied(() => fs.linkSync(path.join(appDir, 'shared_prefs', 'engine.xml'), 'prefs-link'))
+  assert.equal(fs.existsSync('rules-link'), false)
+  assert.equal(fs.existsSync('prefs-link'), false)
+  fs.linkSync('a.txt', 'a-link.txt')
+  assert.equal(fs.readFileSync('a-link.txt', 'utf8'), 'in workspace')
+  fs.unlinkSync('a-link.txt')
   // 内置 Python 的运行时和随包带的包（files/chaquopy、files/chaquopy-ext）：和 Python 那一侧的护栏一样只许读——
   // 不然模型能把一个 .py / .so 写进去，Python 下次 import 的就是它（2026-12-07 补）。
   const site = path.join(appDir, 'files', 'chaquopy-ext', 'site')

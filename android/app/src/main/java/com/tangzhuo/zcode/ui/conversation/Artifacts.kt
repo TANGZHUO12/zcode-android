@@ -61,7 +61,11 @@ internal object ArtifactReferences {
 
     private val DOCUMENTS = setOf("docx", "xlsx", "pptx", "pdf")
     private val IMAGES = setOf("png", "jpg", "jpeg", "gif", "webp", "svg")
-    private val OTHERS = setOf("md", "html", "htm", "txt", "csv", "json", "zip", "apk")
+    // 媒体工具（1.6.6）做出来的视频、音频、字幕也算产物：卡片上认得出、能点开播。
+    private val VIDEOS = setOf("mp4", "m4v", "mov", "webm", "mkv")
+    private val AUDIOS = setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus")
+    private val SUBTITLES = setOf("srt", "vtt")
+    private val OTHERS = setOf("md", "html", "htm", "txt", "csv", "json", "zip", "apk", "srt", "vtt")
 
     /** 显示正文用：把「产物引用」那句指令去掉（它不是写给用户看的）。别的用途的引用原样留着。 */
     fun clean(text: String): String = CITATION.replace(text) { match ->
@@ -90,6 +94,9 @@ internal object ArtifactReferences {
     fun iconFor(path: String): androidx.compose.ui.graphics.vector.ImageVector = when (extension(path)) {
         in DOCUMENTS -> if (extension(path) == "pdf" || extension(path) == "docx") ZIcons.FileText else ZIcons.File
         in IMAGES -> ZIcons.Image
+        in VIDEOS -> ZIcons.Image
+        in AUDIOS -> ZIcons.File
+        in SUBTITLES -> ZIcons.FileText
         in OTHERS -> ZIcons.File
         else -> ZIcons.File
     }
@@ -109,7 +116,9 @@ internal object ArtifactReferences {
         if (text.isEmpty()) return null
         // 链接里的地址是转义过的（空格写成 %20）。用查看面板里那个同一个实现（纯 Kotlin，单测里能跑）。
         text = com.tangzhuo.zcode.ui.panel.DocumentViewer.percentDecode(text)
-        if (extension(text) !in DOCUMENTS && extension(text) !in IMAGES && extension(text) !in OTHERS) return null
+        // 视频、音频也要在这里放行：它们原来只在挑图标时认得，这里不放行，媒体工具做出来的 mp4 / m4a 就出不了卡片
+        //（2026-12-13 复核时发现）。查看面板里有视频、音频的播放器，点开能播。
+        if (extension(text) !in DOCUMENTS && extension(text) !in IMAGES && extension(text) !in VIDEOS && extension(text) !in AUDIOS && extension(text) !in OTHERS) return null
         // Windows 的反斜杠路径在这里没有意义，不认。
         if (text.contains('\\')) return null
         return if (text.startsWith("/")) text else workspace?.let { "$it/${text.removePrefix("./")}" }

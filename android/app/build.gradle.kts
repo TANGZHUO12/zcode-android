@@ -30,8 +30,10 @@ android {
         // 1.6.0：修「存到下载」崩溃；工作流写进引导技能；多模态读 PDF / 图片；JDK 项目级依赖；C++。
         // 1.6.1：Python 装包（py-data，和 JDK 一个方案，matplotlib 一组）、PDF 导出修复、7zz 压缩解压、
         //        体验套餐（权益查询 + 个人中心领取）、中间产物按会话存、状态胶囊面板可滚、浏览器标签页崩溃、
-        //        进程空闲回收照官方收紧（补丁 0003）、Python 进程也预加载原生护栏（先 observe）。
-        versionName = "1.6.5"
+    //        进程空闲回收照官方收紧（补丁 0003）、Python 进程也预加载原生护栏（先 observe）。
+    // 1.6.6：CLI 环境（能跑官方 Linux / 安卓版的命令行工具，设置里装和删）、图片 / 视频 / 音频 / 字幕工具、
+    //        Python 进程的内存上限从 500MB 改成 1GB。
+    versionName = "1.6.6"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -148,7 +150,7 @@ chaquopy {
             // 前后的老构建）：见下面那一行。
             // 它们的文件读写都走 Python 自己的接口，Python 那一侧的护栏看得见（2026-12-08 电脑上逐个验过）；
             // lxml 不一样——它自己在底层读写文件，护栏看不见，所以不给 python-docx、python-pptx 开门。
-            // 只导入这两个库，Python 进程的常驻内存约 65MB；100 万行数据做分组统计约 210MB（上限 512MB，见 PythonHost.kt）。
+            // 只导入这两个库，Python 进程的常驻内存约 65MB；100 万行数据做分组统计约 210MB（上限 1GB，见 PythonHost.kt）。
             // numpy 还依赖几个带原生代码的包，同样只有 Chaquopy 的仓库有，也一起放在本地（不然每次构建都要去那台慢仓库拉）。
             install("wheels/chaquopy_libcxx-180000-0-py3-none-android_24_arm64_v8a.whl")
             install("wheels/chaquopy_openblas-0.2.20-5-py3-none-android_21_arm64_v8a.whl")
@@ -189,6 +191,14 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.markdown.m3)
     implementation(libs.highlights)
+    // 媒体处理（1.6.6）：在 :media 进程里跑（见 docs/1.6.6 的「媒体」一节）。
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
+    implementation(libs.media3.common)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.muxer)
+    implementation(libs.heifwriter)
+    implementation(libs.exifinterface)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 }

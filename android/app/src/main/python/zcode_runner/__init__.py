@@ -165,9 +165,9 @@ def _make_hook(rules, blocked, ext_dirs, ext_blocked, load_dirs=()):
     """做审计钩子。它用到的一切都在这个函数的闭包里：规则是不可变的元组，函数和类是装钩子那一刻取到的。
     这样之后用户代码怎么改 os、改 builtins 都影响不到它（改 os.path.realpath 让护栏看错路径，是最容易想到的绕法）。
     [load_dirs] 是额外允许加载原生模块的目录（项目级 Python 包所在的根，也不预加载），和 [ext_dirs] 一样要 realpath 过。"""
-    abspath, realpath, dirname, basename, join, isabs, readlink, fsdecode, pathsep = (
-        os.path.abspath, os.path.realpath, os.path.dirname, os.path.basename, os.path.join, os.path.isabs,
-        os.readlink, os.fsdecode, os.pathsep,
+    realpath, dirname, basename, join, isabs, normpath, readlink, fsdecode, pathsep, getcwd = (
+        os.path.realpath, os.path.dirname, os.path.basename, os.path.join, os.path.isabs, os.path.normpath,
+        os.readlink, os.fsdecode, os.pathsep, os.getcwd,
     )
     O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND = os.O_WRONLY, os.O_RDWR, os.O_CREAT, os.O_TRUNC, os.O_APPEND
     isinstance_, str_, int_, bytes_ = isinstance, str, int, bytes
@@ -194,17 +194,44 @@ def _make_hook(rules, blocked, ext_dirs, ext_blocked, load_dirs=()):
         "os.setuid", "os.setgid", "os.setgroups", "os.setreuid", "os.setregid", "os.setresuid", "os.setresgid",
     )
 
+    ORDER = {"deny": 0, "ro": 1, "rw": 2}  # 哪条规则更严：deny 最严（给 real 里「两条写法取严的」用）
+
+    def mode_of(path):
+        """一条路径落在哪条规则里（最长前缀优先；rules 已经按长度排好）。不在任何一条里就是 deny。"""
+        for root, rule_mode in rules:
+            if path == root or path.startswith(root + "/"):
+                return rule_mode
+        return "deny"
+
     def real(path):
-        path = abspath(path)
+        # 不用 abspath：它就是 normpath，会把 `..` 按字面先折叠掉，再去解析链接；内核是逐段走的——先跟到符号链接
+        # 指向的地方，再处理后面的 `..`。两边在「链接后面跟 `..`」的路径上不是同一个文件：工作区里一个指向 App 目录下
+        # files 的链接 l，`l/../shared_prefs/engine.xml` 字面上是工作区上一层的某个文件，内核打开的却是偏好里的令牌
+        # （2026-12-13 查到，三层护栏一起改）。相对路径用字符串接在当前目录后面；末尾多余的斜杠去掉（它们不改变目标是
+        # 哪个文件，留着会让下面的截法把最后一段数两遍）。
+        if not isabs(path):
+            try:
+                path = join(getcwd(), path)
+            except OSError:  # 当前目录已经没了
+                return path
+        path = path.rstrip("/") or "/"
         for alias, target in aliases:
             if path == alias or path.startswith(alias + "/"):
                 path = target + path[len(alias):]
-        # 从整条路径往上找到第一个存在的祖先，把它解析掉符号链接，再接上余下的部分（和 Node 护栏同一个思路）。
+        # 先让 realpath 解析整条（严格模式：有一级不在就抛）。它逐段跟链接，和内核一个规矩，目标都在时给出的就是内核
+        # 真正会打开的那条路径。解析不出来才从整条路径往上找第一个存在的祖先，把它解析掉，再把截掉的尾部原样拼回去
+        # （拼接，不折叠；dirname / basename 只按最后一个斜杠切开）。和 Node 护栏、原生护栏同一个思路。
         tail = []
         while True:
             try:
-                resolved = realpath(path)
-                return join(resolved, *tail) if tail else resolved
+                resolved = realpath(path, strict=True)
+                joined = join(resolved, *tail) if tail else resolved
+                # 拼回来还带着 `.`、`..`：中间有一级不存在，内核打不开它。这种路径的字面写法（normpath）也一起判，哪条更严
+                # 算哪条。不这样的话，「可写范围的根/../外面」在根目录本身不存在的机器上字面上看还在那个根里，会被当成范围内
+                # 放过去——以前按字面判是拒的，这里不能比以前松。反正内核也打不开它，取严的不会误伤任何打得开的东西。
+                if normpath(joined) != joined and ORDER[mode_of(normpath(joined))] < ORDER[mode_of(joined)]:
+                    return normpath(joined)
+                return joined
             except OSError:
                 parent = dirname(path)
                 if parent == path:
@@ -280,7 +307,10 @@ def _make_hook(rules, blocked, ext_dirs, ext_blocked, load_dirs=()):
                 check(value, need, event)
             return
         if event in ("os.rename", "os.link"):
-            check(with_fd(args[0], args[2]), "ro" if event == "os.link" else "rw", event)
+            # 硬链接的源也按写判（2026-12-13 改，以前按读判）：受保护的目录读得到，按读判就放行了——把 files/run 里的
+            # 规则文件、引擎代码硬链接到工作区，再往工作区里那个名字写，判的都是工作区那条路径，看不出是同一个文件。
+            # 只有可写范围里的文件才许被硬链接；rename 的源本来就是按写判的（把东西从受保护目录挪走就是改它）。
+            check(with_fd(args[0], args[2]), "rw", event)
             check(with_fd(args[1], args[3]), "rw", event)
             return
         if event == "os.symlink":

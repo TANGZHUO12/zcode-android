@@ -7,9 +7,8 @@
 //     只是每次调用都回「先到设置里配对」（tools.mjs）。所以在设置里配完马上能用，不用重启引擎；
 //   - 这些工具**不进免确认清单**：它们能执行命令、装应用，必须每次走 App 自己的权限确认。
 //     旧版本（九个工具那一版）就算写进去过，这里也主动拿掉。
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { disallowTools } from "../allowlist.mjs";
+import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "../zcode-config.mjs";
 
 export const ADBW_SERVER_NAME = "zcode_adbw";
 /** 现在给模型的六个工具（不带 mcp__ 前缀）。 */
@@ -29,9 +28,12 @@ export const MCP_SERVER_TIMEOUT_MS = 360_000;
  * }} options url 是引擎进程里 http.mjs 的 MCP 地址（http://127.0.0.1:端口/mcp），token 是它的令牌。
  */
 export function registerAdbwServer({ home, url, token, log = () => {} } = {}) {
-  const file = join(home, ".zcode", "cli", "config.json");
-  const config = read(file) ?? {};
-  if (!config || typeof config !== "object" || Array.isArray(config)) return undefined;
+  const { config, state, reason } = readZcodeConfig(home);
+  if (state === "broken") {
+    // 读不懂就当成空配置写回去，会把用户别的 MCP、免确认清单、登录令牌一起冲掉；原文件一个字节都不动。
+    log(`cannot read the ZCode config (${zcodeConfigPath(home)}): ${reason}; the adb tools are not registered and the file was left untouched`);
+    return undefined;
+  }
   const servers = (config.mcp && typeof config.mcp === "object" && config.mcp.servers) || {};
   config.mcp = { ...(config.mcp || {}), servers };
 
@@ -41,7 +43,7 @@ export function registerAdbwServer({ home, url, token, log = () => {} } = {}) {
   if (typeof url !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(url) || typeof token !== "string" || !token) {
     log("cannot register the adb tools: the engine's adb service has no usable address");
     delete servers[ADBW_SERVER_NAME];
-    if (write(file, config)) log("adb tools removed from the ZCode config (no service)");
+    if (write(home, config)) log("adb tools removed from the ZCode config (no service)");
     return undefined;
   }
   servers[ADBW_SERVER_NAME] = {
@@ -51,7 +53,7 @@ export function registerAdbwServer({ home, url, token, log = () => {} } = {}) {
     enabled: true,
     timeoutMs: MCP_SERVER_TIMEOUT_MS,
   };
-  if (!write(file, config)) {
+  if (!write(home, config)) {
     log("cannot write the ZCode config; the adb tools are not registered");
     return undefined;
   }
@@ -59,20 +61,10 @@ export function registerAdbwServer({ home, url, token, log = () => {} } = {}) {
   return servers[ADBW_SERVER_NAME];
 }
 
-function read(file) {
+/** 真正的写入在共用模块里；这里只把失败变成 false（原文件不动），调用方照原来的分支处理。 */
+function write(home, config) {
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function write(file, config) {
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(config, null, 2));
-    renameSync(tmp, file);
+    writeZcodeConfig(home, config);
     return true;
   } catch {
     return false;

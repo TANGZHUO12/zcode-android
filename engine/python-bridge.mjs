@@ -24,9 +24,10 @@
 // 超时：MCP 那边有自己的超时（比这里长一点）；这里到点先给 MCP 回一个超时结果。
 import { createServer } from "node:net";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
+import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "./zcode-config.mjs";
 
 const HOST = "127.0.0.1";
 export const MCP_SERVER_NAME = "zcode_python";
@@ -46,14 +47,7 @@ function sameToken(a, b) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function readJson(file) {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
+// 桥自己的状态文件（不是 ZCode 的配置）：调试用的脚本从 HOME 下读端口和令牌。
 function writeJson(file, value) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
@@ -66,10 +60,10 @@ function writeJson(file, value) {
  * 交给 ZCode 自己的审批（用户点一次「始终允许」之后就不弹了）。
  */
 function registerMcpServer({ home, nodeBin, engineDir, port, token, log }) {
-  const file = join(home, ".zcode", "cli", "config.json");
-  const config = readJson(file) ?? {};
-  if (!config || typeof config !== "object" || Array.isArray(config)) {
-    log("cannot read the ZCode config; the python tool is not registered");
+  const { config, state, reason } = readZcodeConfig(home);
+  if (state === "broken") {
+    // 读不懂就当成空配置写回去，会把用户别的 MCP、免确认清单、登录令牌一起冲掉；原文件一个字节都不动。
+    log(`cannot read the ZCode config (${zcodeConfigPath(home)}): ${reason}; the python tool is not registered and the file was left untouched`);
     return;
   }
   const servers = (config.mcp && typeof config.mcp === "object" && config.mcp.servers) || {};
@@ -82,7 +76,7 @@ function registerMcpServer({ home, nodeBin, engineDir, port, token, log }) {
     timeoutMs: MCP_SERVER_TIMEOUT_MS,
   };
   try {
-    writeJson(file, config);
+    writeZcodeConfig(home, config);
     log(`python tool registered (${PYTHON_TOOLS.length} tool; needs approval)`);
   } catch (error) {
     log(`cannot write the ZCode config; the python tool is not registered: ${error.message}`);

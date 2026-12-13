@@ -1,0 +1,11 @@
+glibc 2.31（Debian 11 bullseye）的运行库与加载器，给官方 Linux 版的命令行工具用。
+来源：Debian 官方软件源（镜像：清华 TUNA / 中科大 USTC / 阿里云），包与校验值见下表。
+libpthread.so.0 改过：3 处 set_robust_list 的 svc 换成 mov x0, xzr（见 tools/fetch-glibc.py 的文件头）。
+许可证：LGPL-2.1-or-later（glibc）、GPL-3.0-with-GCC-exception（libgcc/libstdc++）。
+加载器另有一份原样放在安装库目录里（android/prebuilts/jniLibs/arm64-v8a/libld231.so）：它必须由内核直接执行，实际跑工具用的是那一份。
+
+libc6 2.31-13+deb11u11  sha256 baaa9aa184e2f21738c5819055e6740cc5b22f198e3f416e33f82b40ff6933d8  pool/main/g/glibc/libc6_2.31-13+deb11u11_arm64.deb
+libgcc-s1 10.2.1-6  sha256 e2fcdb378d3c1ad1bcb64d4fb6b37aab44011152beca12a4944f435a2582df1f  pool/main/g/gcc-10/libgcc-s1_10.2.1-6_arm64.deb
+libstdc++6 10.2.1-6  sha256 7869aa540cc46e9f3d4267d5bde2af0e5b429a820c1d6f1a4cfccfe788c31890  pool/main/g/gcc-10/libstdc++6_10.2.1-6_arm64.deb
+libc6-dev 2.31-13+deb11u11  sha256 28d478134722dcd4b0bd2045a199301d18713bf95947b9fce66634e7aeacab2e  pool/main/g/glibc/libc6-dev_2.31-13+deb11u11_arm64.deb
+linux-libc-dev 5.10.223-1  sha256 8b6374a64412d33eac61d74f77b8f932da4b8a707ea8a614791e2a35b8917618  pool/main/l/linux/linux-libc-dev_5.10.223-1_arm64.deb
