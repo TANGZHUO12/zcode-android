@@ -20,6 +20,7 @@
 
 **在手机上直接干活**
 - 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，压缩解压 7z / zip 等，rar / zstd 也能解）。
+- 命令行工具：能让模型装「官方 Linux 版」的程序（第一版是 `libtv`），装完在命令里直接写名字就能用；程序和登录凭据都在 App 私有目录，凭据模型读不到，删除在「设置 → CLI」。
 - 终端：设置里开关，默认关；每行命令先过护栏。
 - Python：内置 CPython 3.13（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow；asyncio 完整可用。
 - Python 扩展（项目级，按需装、可清理）：`py-data` 画图（matplotlib，PNG / SVG / PDF）；`py-pdf` 处理 PDF；`py-office` 读写 Office（lxml / python-docx / python-pptx / XlsxWriter）；`py-db` 连数据库（纯 Python 驱动）。
@@ -32,6 +33,7 @@
 - Office 转 PDF：`document_pdf` 把 Word / Excel / PPT / PDF / 图片转成 PDF（图片型，文字不能选中）。
 - 浏览器：内置浏览器，模型能打开网页、读内容、点击、输入、转 PDF、截图（面板没显示时走离屏渲染）。
 - 看文件：项目页「文件」标签下的「查看」面板能看 PDF / Word / Excel / PPT；对话里的产物可以点开预览、分享、存到下载文件夹。
+- 图片 / 视频 / 音频 / 字幕（15 个工具，全部本地处理、不联网）：图片格式互转（HEIC / WebP / AVIF）、压缩、裁剪旋转调色加水印、拼图、取主色；视频抽帧、图片序列做视频、剪辑 / 拼接 / 转码 / 压缩 / 变速 / 旋转 / 改比例、成片质检；音频提取、配音轨、混音、归一、淡入淡出、转码；文字稿生成 SRT、改字幕时间、烧进画面。长任务可后台跑、查进度、取消；同一时刻只跑一个重活，开工前查内存预算。
 - **编安卓 App**：自带 aapt2、javac（项目 JDK）、d8、apksigner，能在手机上把纯 Java + XML 的工程编成 APK 并安装，也能把 `jniLibs` 里的 `.so` 一起打进包；Kotlin + Compose 的工程走 `zc init --gradle` 模板 + `gradle assembleDebug`（AGP / Kotlin / Compose / SDK 骨架都是项目级依赖，Gradle 的内存按设备预算自动定）。
 - 无线调试：像电脑上的 adb——在「设置 → 权限 → 对外调试 → 无线调试」里配对一次（填另一台设备的 IP 地址和端口、6 位配对码），之后模型一直能用；只连一台。模型拿它看日志、跑命令、推拉文件、装应用（6 个 `adbw_*` 工具，每一步都要你点确认）；远程命令同样先过本机命令底线。配对用的私钥由 App 自己保管，用系统密钥库加密后存在 App 私有目录里。
 - NAS 辅助：连局域网里的 NAS 工具站，把手机干不了的重活（大编译、ffmpeg、Chromium）分过去跑。
@@ -104,6 +106,20 @@ docs/             开发文档（不随仓库分发）
 ```
 
 ## 更新记录
+
+**1.6.6** — 两件大功能（命令行工具、图片视频音频字幕），外加护栏补五处早就存在的缺口。
+
+- **命令行工具**：能让模型在对话里装「官方 Linux 版」的程序（第一版是 `libtv`：操作 LibTV 画布、生成图片和视频、下载产物）。装完当场就能用——命令里直接写 `libtv …`，或者让模型用 `cli_run` 跑。glibc 运行时和加载器随包带，程序放在 App 私有目录、它的「家」（登录凭据、缓存）单独放一处：**模型读不到那里的凭据**，只有那个工具自己的进程读写得了。删除和「清除登录」在「设置 → CLI」里（装不在这里，删也不在模型手里）。
+- **图片 / 视频 / 音频 / 字幕，15 个工具，全部在手机本地做、不联网**：
+  - 图片：HEIC / WebP / AVIF 互转、压到指定体积、裁剪旋转调色滤镜加水印、拼长图 / 九宫格、动图取第一帧、取主色。超过 1200 万像素的图自动先缩小再做，返回里会写「原图 X 万像素、已按 Y 万像素处理」。
+  - 视频：看底子、抽帧（抽出来的图直接给模型看）、图片序列做成视频（AI 生成视频走这条路）、剪辑 / 拼接 / 转码 / 压到指定大小 / 变速 / 旋转 / 改比例 / 去音轨、成片质检。输出默认 1080p（不做 4K），长任务可以后台跑、查进度、取消。
+  - 音频：看底子、画波形、从视频里提取音轨、给视频配音轨、裁剪拼接混音调音量淡入淡出转码。
+  - 字幕：文字稿生成 SRT（断句、每行字数、时间都由工具算好）、改已有字幕的时间、烧进画面（长句自动缩字号或拆行，一个字都不丢）。MP4 装不了字幕轨，软字幕只能把 `.srt` 和成片一起给。
+  - 产物会出现在对话里的产物卡片上，视频音频点开能直接播。
+- **Python 进程的内存上限从 500MB 提到 1GB**，处理大一点的数据不会再轻易被结束。
+- **护栏补了五处缺口**（都是从更早版本就有的）：环境变量改不掉护栏自己的规则（以前命令前加一个变量就能让它只记录不拦）；几种起程序的路子补上（`execveat`、按名字起的 `posix_spawnp`、`system` / `popen`，以前能借它们绕过去）；符号链接里带「..」绕不进受保护的目录（以前能读到偏好里的令牌）；硬链接不能再把受保护的文件链到工作区改写；受保护的目录连列目录都不行了。
+- 修：媒体工具起不来（媒体进程拉不起来）；命令行工具把子命令多传一遍（`libtv status` 报错）；给视频配音轨失败；图片序列做成视频失败；没音轨的视频剪完凭空多一条静音轨。
+- 出包检查加关卡：安装包里的引擎必须是刚打的那份、关键文件和技能齐全、CLI 的原生库在安装库里，对不上就不出包（这一版就是被这类问题咬过一次）。
 
 **1.6.5** — 五件新东西，外加三处只有真机上才暴露的修复。
 
@@ -185,6 +201,8 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | 智能体与服务端 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 内置 Python | [Chaquopy](https://chaquo.com/chaquopy/) + CPython | MIT / PSF |
 | 文档解析 | pdfjs 等 | Apache-2.0 |
+| 媒体处理 | [AndroidX Media3](https://github.com/androidx/media) 1.11.1（transformer / effect / common / exoplayer / muxer）、androidx.heifwriter 1.2.0、androidx.exifinterface 1.3.7 | Apache-2.0 |
+| glibc 2.31 运行时与加载器（给官方 Linux 版命令行工具用；libpthread 改了 3 处 4 字节，见 `tools/fetch-glibc.py`） | Debian 11（bullseye）官方包 | LGPL-2.1-or-later / GPL-3.0-with-GCC-exception |
 | freetype 2.9.1、libxml2 2.9.8、libxslt 1.1.32（改过：只重编成 16KB 页对齐，版本和接口不变） | 本项目从上游同版本源码用 NDK 编译（`tools/build-python-libs.py`）；上游构建来自 Chaquopy 的 `chaquopy-freetype` / `chaquopy-libxml2` / `chaquopy-libxslt` | FTL / MIT（libxml2、libxslt）；改动说明见本表这一行 |
 | libgfortran 4.9（重编的简化版：只导出 openblas 要的 11 个符号，按 16KB 页对齐；见 `tools/build-gfortran-wheel.py` 和 `tools/gfortran/`） | 上游 GCC 4.9.4 源码（官方 tarball） | GPL-3.0（带 GCC Runtime Library Exception）；改动说明见本表这一行 |
 | 手写体 | [站酷庆科黄油体](https://github.com/googlefonts/zcool-qingke-huangyou) | SIL Open Font License 1.1 |
