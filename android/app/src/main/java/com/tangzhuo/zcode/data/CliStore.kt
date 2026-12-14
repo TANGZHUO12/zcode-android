@@ -741,6 +741,8 @@ class CliStore {
             "libtv" -> "LibTV 命令行：操作画布、生成图片和视频、下载产物。"
             "python" -> "独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。"
             "ffmpeg" -> "专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。"
+            "rust" -> "官方 Rust 工具链（rustc / cargo / 标准库）：写、编、跑 Rust 工程。"
+            "curl" -> "完整的命令行 HTTP / HTTPS 客户端：上传、断点续传、cookie、看响应头。"
             else -> ""
         }
 
@@ -748,6 +750,8 @@ class CliStore {
             "libtv" -> 27_907_178L
             "python" -> 27_394_787L
             "ffmpeg" -> 54_513_760L
+            "rust" -> 189_056_720L
+            "curl" -> 6_219_334L
             else -> 0L
         }
 
@@ -755,6 +759,8 @@ class CliStore {
             "libtv" -> 69L * 1024L * 1024L
             "python" -> 75L * 1024L * 1024L
             "ffmpeg" -> 130L * 1024L * 1024L
+            "rust" -> 490L * 1024L * 1024L
+            "curl" -> 15L * 1024L * 1024L
             else -> 0L
         }
 

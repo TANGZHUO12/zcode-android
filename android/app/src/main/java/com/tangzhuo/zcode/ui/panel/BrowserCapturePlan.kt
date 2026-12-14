@@ -236,4 +236,33 @@ internal object BrowserCapturePlan {
     private val INLINE_QUALITIES = listOf(85, 75, 65, 55, 45)
     private const val INLINE_SCALE_ROUNDS = 3
     private const val INLINE_SHRINK = 0.7
+
+    // ── 这张图是怎么抓到的（captureMethod，1.6.8 加的）──────────────────────
+
+    /**
+     * 给模型的截图结果里的 `captureMethod`：图是用什么办法取到像素的。`mode` 说的是截的哪一个页面（面板里的、还是后台重新加载的），
+     * 这个说的是取像素的办法——办法不同，图里能有什么不一样：
+     *  - [CAPTURE_PIXEL_COPY]：面板显示着，从 App 窗口里把浏览器那一块拷出来（系统的 PixelCopy）。页面上有的都有，WebGL、视频也在。
+     *  - [CAPTURE_PICTURE]：面板显示着，但窗口里那块拷不出来（WebView 不在窗口里、窗口没在画），退到 WebView 自己按需出的一张画面
+     *    （已废弃的 capturePicture，软件绘制）。文字、图片正常，WebGL 和视频的区域是空白的。
+     *  - [CAPTURE_OFFSCREEN]：面板没显示，在后台把地址重新加载画出来的。页面里操作过的状态不在。
+     *
+     * 这几个值原样进了模型看到的结果，和 engine/browser-mcp.mjs 里 browser_screenshot 的说明对得上
+     * （tools/test-browser-bridge.mjs 核对）。改名要两边一起。
+     */
+    const val CAPTURE_PIXEL_COPY = "pixelCopy"
+    const val CAPTURE_PICTURE = "capturePicture"
+    const val CAPTURE_OFFSCREEN = "offscreen"
+
+    /**
+     * 整页是分几屏抓的，各屏的办法可能不一样（截到一半面板被收起了，后面几屏拷不到窗口，只能退到 capturePicture）。
+     * 结果里只报一个：报差的那种。有一屏是软件绘制出来的，图里就有一块可能是空白，得让模型知道，不能按好的那种报。
+     * null 是「这一屏还没抓到」，不参与比；两边都是 null 才是 null。
+     */
+    fun weakerCaptureMethod(first: String?, second: String?): String? = when {
+        first == null -> second
+        second == null -> first
+        first == CAPTURE_PICTURE || second == CAPTURE_PICTURE -> CAPTURE_PICTURE
+        else -> first
+    }
 }

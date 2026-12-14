@@ -13,7 +13,9 @@
 //
 // 怎么介入（2026-12-13 改）：**只有要重定向的那一下才自己发系统调用**，其余原样交给真正的 open / fopen。
 // 第一版是所有 open / fopen 都自己实现，fopen 的打开模式要自己解析，"w+" / "a+" 被解成了只写。
-// 取「真正的函数」用 dlsym(RTLD_NEXT)：glibc 2.31 把它导出在 libc 里（护栏的 glibc 版一直这么用，真机上验过）。
+// 取「真正的函数」用 next-symbol.h 里的 next_symbol（自己查符号表，不经过 libdl、不分配内存）。1.6.8 之前是
+// dlsym(RTLD_NEXT)，当时的注释写「glibc 2.31 把它导出在 libc 里」——那是错的：dlsym 只在 libdl.so.2 里，所以不链 libdl 的
+// 程序（Rust 编出来的就是）一调这里的包装就崩；而且 dlsym 内部要 calloc，撞上正在初始化的分配器会自锁卡死（官方 rustc）。
 // 加固版本的打开（__open_2 / __openat_2）也包着：编译器开着检查时，只读的 open 会换成这两个，不包的话重定向在这一条路上不生效。
 //
 // 两条实现约束（施工说明第六节，都是踩出来的）：
@@ -22,7 +24,6 @@
 
 #define _GNU_SOURCE
 #include <arpa/inet.h>
-#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -38,6 +39,10 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+
+/* 这个库只给 glibc 的程序用，所以直接要 next_symbol。 */
+#define ZC_NEXT_SYMBOL 1
+#include "next-symbol.h"
 
 #ifndef ZC_SOURCE_FP
 #define ZC_SOURCE_FP "unknown"
@@ -61,7 +66,7 @@ static int raw_open(const char *path, int flags, mode_t mode) {
 }
 
 /** 真正的 open / openat / fopen（glibc 自己的）。 */
-#define REAL(name) (r_##name ? r_##name : (r_##name = (typeof(r_##name))dlsym(RTLD_NEXT, #name)))
+#define REAL(name) (r_##name ? r_##name : (r_##name = (typeof(r_##name))next_symbol(#name)))
 #define DEFINE_REAL(type, name, parameters) static type (*r_##name) parameters
 DEFINE_REAL(int, open, (const char *, int, ...));
 DEFINE_REAL(int, openat, (int, const char *, int, ...));

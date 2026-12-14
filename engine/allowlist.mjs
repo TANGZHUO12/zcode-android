@@ -9,7 +9,8 @@
 // 上游从来不读。结果是这些工具在「变更前确认」模式下第一次调用都要用户点确认（2026-12-08 查明并改正）。
 // 旧版本留在顶层的那份不搬：界面从不让用户改它，里面只可能是这三个模块自己写进去的名字，而它们每次启动都会重新登记。
 //
-// 浏览器（browser-bridge.mjs）、文档（documents/register.mjs）、git（git/register.mjs）共用这里。
+// 浏览器（browser-bridge.mjs）、文档（documents/register.mjs）、媒体（media-bridge.mjs）、CLI（cli/server.mjs）、
+// 无线调试（adbwifi/register.mjs）共用这里。git 那套工具 1.6.2 起退役了，不再登记。
 // python_run 不进清单：它执行的是任意代码，交给 ZCode 自己的审批。
 
 function object(value) {

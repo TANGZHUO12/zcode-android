@@ -29,7 +29,9 @@ const TOOL = {
     "改已有的 Word / PPT：先 `zc_dep_ensure py-office`（lxml + python-docx + python-pptx），之后用 docx / pptx 库改，版式保留；lxml 只在原生护栏开着时可用（默认开）。新建 Word / PPT 仍可用 documents 技能里随包的 docx / pptxgenjs。脚本不能起子进程、不能用 ctypes、multiprocessing 能 import 但起不了进程、不能 import java；" +
     "文件只能在 App 自己的目录和 Download 里读写（和别的工具一样）。" +
     "默认 60 秒超时（最多 300 秒），超时或内存超过约 1 GB 会结束 Python 进程、下次调用自动重启。" +
-    "asyncio 可以用（1.6.5 修好了：TaskGroup、超时、回环 socket 都行）。",
+    "asyncio 可以用（1.6.5 修好了：TaskGroup、超时、回环 socket 都行）。" +
+    // 内置 / 外置的分工（用户 2026-12-14 定：分工规则要写进模型总能看到的工具说明）。写死的一句，不带开关状态——这个进程读不到清单。
+    "这是内置 Python；需要 pip、内置没有的库、子进程时才用外置（见 `cli-python` 技能，用户装了才有）。",
   inputSchema: {
     type: "object",
     properties: {

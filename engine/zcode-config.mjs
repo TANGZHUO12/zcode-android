@@ -1,4 +1,4 @@
-// ZCode 配置（~/.zcode/cli/config.json）的读写。浏览器、Python、文档、无线调试四个登记模块共用。
+// ZCode 配置（~/.zcode/cli/config.json）的读写。浏览器、Python、文档、媒体、无线调试、CLI 的登记模块共用。
 //
 // 这个文件是用户数据：里面有登录令牌、模型配置、别的 MCP、技能开关。四个模块每次启动都要往 mcp.servers 和
 // permission.allowedTools 里改一条再写回，所以「读不出来」的时候绝不能当成空配置——那样写回去的是一份只剩自己

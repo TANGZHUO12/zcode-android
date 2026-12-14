@@ -210,6 +210,66 @@ object BrowserScripts {
     /** CSS 属性选择器里用的带引号的值。 */
     private fun quote(value: String): String = literal(value)
 
+    // ── 离屏截图等页面的第一帧（1.6.8；只有 browser_screenshot 走这里，见 OffscreenPageRenderer.awaitCanvasFrames）────
+
+    /** [countFrames] 把数记在页面的 `window` 的哪一个属性上。 */
+    private const val FRAMES_KEY = "__zcodeFrames"
+
+    /**
+     * 页面上有没有看得见的 `<canvas>`。**只读**：只看元素的位置和样式，不改页面里的任何东西，也不调 getContext
+     * （那是写：对还没有上下文的画布，一调就给它建了一个）。
+     * 「看得见」= 排了版（宽高不为 0，display: none 的不算）、没有 visibility: hidden、和第一屏有交集。
+     * 回 `canvases`（页面里 canvas 的总数）、`visible`（看得见的个数）、`cover`（看得见的里面最大的一个盖住第一屏的比例，0–1）。
+     * 只看得到主框架里的（和别的脚本一样）：iframe 里的画布不算。
+     */
+    fun visibleCanvas(): String = """
+(function () {
+  var nodes = document.querySelectorAll('canvas');
+  var width = window.innerWidth;
+  var height = window.innerHeight;
+  var area = width * height;
+  var visible = 0;
+  var cover = 0;
+  for (var i = 0; i < nodes.length; i++) {
+    var el = nodes[i];
+    var rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    var style = window.getComputedStyle(el);
+    if (style && style.visibility === 'hidden') continue;
+    var overlapWidth = Math.min(rect.right, width) - Math.max(rect.left, 0);
+    var overlapHeight = Math.min(rect.bottom, height) - Math.max(rect.top, 0);
+    if (overlapWidth <= 0 || overlapHeight <= 0) continue;
+    visible++;
+    if (area > 0) cover = Math.max(cover, Math.round(overlapWidth * overlapHeight / area * 1000) / 1000);
+  }
+  return JSON.stringify({ canvases: nodes.length, visible: visible, cover: cover });
+})()
+""".trimIndent()
+
+    /**
+     * 数页面自己的动画帧（requestAnimationFrame，页面里 3D、动画画一帧就是在它的回调里画的）。
+     * 第一次跑：从现在起数 [total] 帧，数记在 `window` 的一个属性上（[FRAMES_KEY]），数够了就停，不占页面的帧。
+     * 之后每跑一次只回报数到了第几帧（`frames`）、数够了没有（`done`）。
+     * 除了 `window` 上那一个属性不碰页面里的任何东西。页面的动画不来（被系统停了）就数不到：由调用方设上限。
+     */
+    fun countFrames(total: Int): String = """
+(function (total) {
+  var key = ${literal(FRAMES_KEY)};
+  var state = window[key];
+  if (!state || typeof state.left !== 'number' || state.total !== total) {
+    state = { total: total, left: total, done: 0 };
+    window[key] = state;
+    var tick = function () {
+      state.left -= 1;
+      state.done = total - Math.max(state.left, 0);
+      if (state.left > 0) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  return JSON.stringify({ done: state.done >= total, frames: state.done });
+})(${total.coerceAtLeast(1)})
+""".trimIndent()
+
     /** 一段 JS 字面量：字符串就加引号并转义，null 就是 null。 */
     private fun literal(value: String?): String = json.encodeToString(JsonElement.serializer(), value?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
 }

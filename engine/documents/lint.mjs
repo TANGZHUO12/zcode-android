@@ -2,7 +2,7 @@
 //
 // 上游桌面端的文档插件也有一套自检脚本（postcheck.py、xlsx.py），但那些是 Python 写的，靠 python-docx、LibreOffice，
 // 这个 App 里都没有。这里用 Node 自己查：引擎已有的最小 zip 读取器把文档拆开，直接看里面的 XML。
-// 不引第三方库，也不做公式重算和版面渲染（没有渲染器）——要「看一眼效果」用 document_screenshot。
+// 不引第三方库，也不做公式重算和版面渲染（没有渲染器）——要算公式用 xlsx_calc，要「看一眼效果」用 document_screenshot。
 //
 // 查什么：结构能不能打开（部件齐不齐、关系对不对、XML 合不合法），以及几类最常见的排版坑：
 // 中文字体、行距、表格和图片超宽、目录、占位符文字；Excel 的错误值、合并单元格重叠、列宽、冻结表头；PPT 的比例、溢出、占位符。
@@ -12,6 +12,7 @@ import { statSync } from "node:fs";
 import { extname } from "node:path";
 import { LIMITS } from "./limits.mjs";
 import { openZip } from "./zip.mjs";
+import { hasCachedValue, scanSheet } from "./xlsx.mjs";
 
 const TWIPS_PER_CM = 567;
 const EMU_PER_TWIP = 635;
@@ -306,14 +307,22 @@ function lintXlsx(zip, report) {
 
   report.checked.push("公式", "错误值", "合并单元格", "列宽", "冻结表头");
   let formulas = 0;
+  let uncached = 0;
   let errors = 0;
   let noColumns = 0;
   let noFreeze = 0;
   let overlapping = 0;
   for (const name of sheets) {
     const xml = zip.readText(name) ?? "";
-    formulas += [...xml.matchAll(/<f\b/g)].length;
-    errors += [...xml.matchAll(/<c\b[^>]*\bt="e"[^>]*>\s*<v>[^<]*<\/v>/g)].length;
+    // 公式和错误值按单元格数（和 read_document、xlsx_calc 共用 scanSheet）。以前用正则数「<c t="e"> 后面紧跟 <v>」，
+    // 公式格的 <c> 和 <v> 之间隔着 <f>，全漏了——xlsx_calc_write 把算出来的 #DIV/0! 写进文件之后 lint 反而查不出（1.6.8 修）。
+    for (const cell of scanSheet(xml).cells) {
+      if (cell.formula !== null) {
+        formulas++;
+        if (!hasCachedValue(cell)) uncached++;
+      }
+      if (cell.type === "e" && hasCachedValue(cell)) errors++;
+    }
     if (!/<col\b/.test(xml)) noColumns++;
     if (!/<pane\b[^>]*\bstate="frozen"/.test(xml) && [...xml.matchAll(/<row\b/g)].length > 10) noFreeze++;
     const ranges = [...xml.matchAll(/<mergeCell\b[^>]*\bref="([A-Z]+\d+):([A-Z]+\d+)"/g)].map((match) => [...cells(match[1]), ...cells(match[2])]);
@@ -321,9 +330,14 @@ function lintXlsx(zip, report) {
       for (let j = i + 1; j < ranges.length && j < 500; j++) if (overlap(ranges[i], ranges[j])) overlapping++;
     }
   }
-  if (errors > 0) report.must.push(`有 ${errors} 个错误值（#REF!、#VALUE!、#DIV/0! 这些）：公式引用的位置不对，或者用了这里算不出来的函数`);
+  if (errors > 0) report.must.push(`有 ${errors} 个错误值（#REF!、#VALUE!、#DIV/0! 这些）：公式引用的位置不对，或者用了这里算不出来的函数。调 xlsx_calc 能看到每一格的公式和结果`);
   if (overlapping > 0) report.must.push(`有 ${overlapping} 对合并单元格互相重叠：打开会提示需要修复`);
-  if (formulas > 0) report.should.push(`有 ${formulas} 个公式。这里不做重算：新写的公式没有算好的结果（read_document 读到的是公式文本，Excel 打开才算），只有真正需要活表时才用公式，其余直接写算好的值`);
+  // lint 自己不重算，只查文件里确定的事实；要结果让模型调 xlsx_calc。
+  if (uncached > 0) {
+    report.should.push(`有 ${formulas} 个公式，其中 ${uncached} 个还没有算好的结果（openpyxl 这类库写出来的公式格就是这样，read_document 读到的是公式文本）：调 xlsx_calc 算一遍，核对错误值和这里没有的函数；要在打开前就有数，用 xlsx_calc_write 把结果补进文件。只有真正需要活表时才用公式，其余直接写算好的值`);
+  } else if (formulas > 0) {
+    report.should.push(`有 ${formulas} 个公式（都有算好的结果）。只有真正需要活表时才用公式，其余直接写算好的值`);
+  }
   if (noColumns > 0) report.should.push(`有 ${noColumns} 张工作表没设列宽：打开时是默认宽度，长内容会被截断或挤在一起`);
   if (noFreeze > 0) report.should.push(`有 ${noFreeze} 张超过 10 行的工作表没冻结表头：往下翻就看不到列名了`);
   const fonts = unsafeFonts([...styles.matchAll(/<name\b[^>]*\bval="([^"]+)"/g)].map((match) => match[1]));

@@ -32,7 +32,7 @@ const { safeRemoveDirectory, syncDirectory } = await import(
   join(engineDir, "builtin-skills.mjs")
 );
 
-const EXPECTED_SKILLS = ["cli-ffmpeg", "cli-libtv", "cli-python"];
+const EXPECTED_SKILLS = ["cli-curl", "cli-ffmpeg", "cli-libtv", "cli-python", "cli-rust"];
 const root = realpathSync(mkdtempSync(join(tmpdir(), "zcode-cli-skills-")));
 let passed = 0;
 
@@ -233,6 +233,73 @@ try {
       "默认 OpenSSL 校验必然失败",
     ]) {
       assert.ok(!text.includes(stale), `cli-ffmpeg 里还有草稿旧说法：「${stale}」`);
+    }
+  });
+
+  test("cli-curl：版本与来源、只有开关、证书铁律、.curlrc 硬规矩、代理与 DNS 边界、清除旧说法", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-curl", "SKILL.md"), "utf8");
+    for (const needed of [
+      "7.74.0",
+      "Debian 11 的官方软件包在电脑上重打包",
+      "没有档位",
+      "64 MB",
+      "没有运行期看门狗",
+      "没有项目依赖目录",
+      "curl -q ",
+      "\"args\": [\"-q\", ",
+      ".curlrc",
+      "严禁 `-k` / `--insecure`",
+      "--max-time",
+      "不主动访问内网和回环地址",
+      "SSL_CERT_FILE",
+      "cli-certs/cacert.pem",
+      "`-6` 解析不了",
+      "127.0.0.1",
+      "没有 HTTP/3",
+      "ALL_PROXY",
+      "命令底线",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      "退出码 60",
+      "退出码 77",
+    ]) {
+      assert.ok(text.includes(needed), `cli-curl 缺少「${needed}」`);
+    }
+    for (const stale of ["depsSubdir", "省着用", "大活优先", "待填", "不传 `ALL_PROXY`", "两档"]) {
+      assert.ok(!text.includes(stale), `cli-curl 里还有草稿旧说法：「${stale}」`);
+    }
+  });
+
+  test("cli-rust：体积与内存写明、cargo run / test 的口径、rust-cache、证书铁律、只有开关、清除旧说法", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-rust", "SKILL.md"), "utf8");
+    for (const needed of [
+      "cargo test --tests",
+      "rust-cache",
+      "SSL_CERT_FILE",
+      "严禁关闭证书校验",
+      "cli-certs/cacert.pem",
+      "500 MB",
+      "181 MB",
+      "12 GB",
+      "2 GB",
+      "3 GB",
+      "并行度默认是 1",
+      "\"program\": \"cargo\"",
+      "\"program\": \"rustc\"",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      "`rustup`",
+      "`rustfmt`",
+      "`clippy`",
+      "`rust-docs`",
+      "`*-sys`",
+    ]) {
+      assert.ok(text.includes(needed), `cli-rust 缺少「${needed}」`);
+    }
+    for (const stale of ["落地前", "落地后", "尚未落地", "CHECK_REVOKE", "-j 2", "112 MB"]) {
+      assert.ok(!text.includes(stale), `cli-rust 里还有草稿旧说法：「${stale}」`);
     }
   });
 

@@ -17,6 +17,8 @@
 // browser_screenshot 的结果里带 `images`：界面进程把压好的 JPEG（base64）放在结果里，这里把它拆成 MCP 的图片内容，
 // **排在文字前面**——上游会直接把图片给模型看（200KB 以内的），而且图片必须在最前面，后面跟一个文字说明
 // （文字领先后面的图会被有的网关丢掉）。文字里只留 JSON 的其余部分，不把一大串 base64 打给模型看。
+// 其余的部分原样带过去，其中 `mode`（visible / offscreen）说的是截的哪一个页面，`captureMethod`（pixelCopy / capturePicture / offscreen）
+// 说是图怎么取到的（1.6.8 加的，值和界面里 BrowserCapturePlan 的 CAPTURE_* 三个常量一致）。
 //
 // 智能体按 ~/.zcode/cli/config.json 里登记的命令把它起来；它把每个工具调用经引擎里的桥（browser-bridge.mjs）
 // 交给 App 的界面进程，那里才是真的 WebView。说明见 browser-bridge.mjs 的文件头。
@@ -45,7 +47,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        url: { type: "string", description: "要打开的网址（https）；或者本地开发服务器的地址（http://127.0.0.1:<端口>、http://localhost）；或者工作区里 HTML 文件的绝对路径" },
+        url: { type: "string", description: "要打开的网址（http / https 都可以，公网网站优先用 https）；或者工作区里 HTML 文件的绝对路径" },
         newTab: { type: "boolean", description: "新开一个你自己的标签页来打开（默认在当前标签里打开）。标签页总数有上限，开不了会回 too_many_tabs" },
       },
       required: ["url"],
@@ -84,7 +86,9 @@ const TOOLS = [
     name: "browser_pdf",
     description:
       "把当前页面转成 PDF 文件存下来（整页，按纸张分页），回文件路径和页数。网页太长、要保存或分享、要打印时用。" +
-      "PDF 的每一页是一张画面：版面和屏幕上一样，但文字不能选中。涂鸦zcode 要在前台（浏览器面板关着时会自动展开）。",
+      "PDF 的每一页是一张画面：版面和屏幕上一样，但文字不能选中。涂鸦zcode 要在前台（浏览器面板关着时会自动展开）。" +
+      "用户正在看自己的页面时转不了（会报错），这时改用 browser_screenshot，或请用户打开浏览器面板。" +
+      "页面特别长（超过 30 屏）时只截前一段，结果里 truncated 是 true。",
     inputSchema: {
       type: "object",
       properties: {
@@ -103,11 +107,16 @@ const TOOLS = [
       "要检查版面、图片、图表、样式，或者确认自己做的网页长什么样时用——browser_read 只能读文字，看不到样子。" +
       "你这个标签正显示在面板上时，截的就是你现在操作的这个页面（点过、填过的状态都在）；" +
       "没有显示出来时（用户在看自己的页面、面板关着、App 在后台），不会去抢屏幕，而是在后台把这个地址重新加载画一遍" +
-      "（结果里 mode 是 offscreen：页面里操作过的状态不会保留，视口宽度可以用 width 定）。",
+      "（结果里 mode 是 offscreen：页面里操作过的状态不会保留，视口宽度可以用 width 定）。" +
+      // 1.6.8：结果里的 captureMethod。面板显示着也可能拷不到窗口（退到软件绘制，WebGL 是空的），以前这一步是悄悄发生的；
+      // 3D 页面、要带着操作过的状态看的页面，得在面板显示着时截。
+      "结果里的 captureMethod 写明这张图是怎么取到的：pixelCopy 是面板上现在的画面（WebGL、视频都在）；" +
+      "capturePicture 是面板显示着但拷不出来、退到了软件绘制，WebGL 和视频的区域会是空白；offscreen 是后台重新加载画的。" +
+      "3D（WebGL）页面、要带着操作过的状态看的页面，请用户把浏览器面板打开、显示着你的标签，再截。",
     inputSchema: {
       type: "object",
       properties: {
-        fullPage: { type: "boolean", description: "截整页（从上到下的长图），默认只截看得见的一屏。长图会切成几片发给你，只发前 3 片，整张在文件里" },
+        fullPage: { type: "boolean", description: "截整页（从上到下的长图），默认只截看得见的一屏。长图会切成几片发给你，只发前 3 片，整张在文件里；页面特别长（超过 30 屏）时只截前一段，结果里 truncated 是 true" },
         width: { type: "number", description: "只在后台重新加载画的时候有用：视口多宽（CSS 像素），默认 393，范围 320–960" },
       },
     },
@@ -135,7 +144,7 @@ const TOOLS = [
     name: "browser_tabs",
     description:
       "管理浏览器标签页：列出现在开着哪些（包括用户的）、新开一个自己的、关掉自己的一个、切换自己当前用的那个。" +
-      "你只能动自己开的标签：关不掉、也切不了用户的页面（会回 not_owned）。其它工具都落在「你当前用的那个标签」上。",
+      "你只能动自己开的标签：关不掉、也切不了用户的页面（会回 not_owned）。其它工具都落在「你当前用的那个标签」上。只剩一个标签时关不掉（会报错）。",
     inputSchema: {
       type: "object",
       properties: {

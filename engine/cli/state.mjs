@@ -30,6 +30,16 @@ const FFMPEG_URL =
   "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz";
 const FFMPEG_MIRRORS = [`https://ghproxy.net/${FFMPEG_URL}`, `https://gh-proxy.com/${FFMPEG_URL}`];
 
+// curl 是本项目自己重打包、放在 GitHub Releases 的（tools/build-curl-package.py 出包，用户自己发 Release）：
+// 官方地址 + 一个 ghproxy 镜像，和 Python / ffmpeg 同一个模式。Debian 11 的 27 个包原文件未改，许可全文在包内 LICENSES/。
+const CURL_URL = "https://github.com/TANGZHUO12/zcode-android/releases/download/cli-curl-v1/curl-7.74.0-deb11-arm64.tar.gz";
+const CURL_MIRRORS = [`https://ghproxy.net/${CURL_URL}`];
+
+// Rust：官方的合并安装包（rustc + rust-std + cargo + rust-docs + rustfmt + clippy 都在里面），只取要用的三个组件；
+// 镜像 rsproxy.cn 是同一份字节（真机实测 2.2 MB/s，官方源只有 20 KB/s），下完照样按 sha256 和字节数核对。
+const RUST_URL = "https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz";
+const RUST_MIRRORS = ["https://rsproxy.cn/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz"];
+
 export const CATALOG = [
   {
     name: "libtv",
@@ -59,7 +69,6 @@ export const CATALOG = [
     license: "LibTV 官方条款",
     upstream: "https://www.liblib.art/",
     memoryNote: "",
-    note: "第一次用要先 `libtv login`（浏览器或手机号），登录凭据存在它自己的家里。",
   },
   {
     name: "python",
@@ -90,7 +99,6 @@ export const CATALOG = [
     license: "PSF-2.0",
     upstream: "https://github.com/astral-sh/python-build-standalone",
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
-    note: "安装第三方包请用 `python -m pip install --user`，包会存到当前项目的依赖目录。",
   },
   {
     name: "ffmpeg",
@@ -123,7 +131,77 @@ export const CATALOG = [
     license: "GPL-3.0-or-later",
     upstream: "https://github.com/FFmpeg-Builds/FFmpeg-Builds",
     memoryNote: "建议 12 GB 内存及以上的手机使用，尤其是处理高分辨率视频时。",
-    note: "独立下载、独立子进程执行（GPL-3.0-or-later）。",
+  },
+  {
+    name: "curl",
+    displayName: "curl",
+    kind: "glibc",
+    version: "7.74.0",
+    displayVersion: "7.74.0",
+    description: "外置 curl 7.74.0（Debian 11 官方包重打包）：完整的命令行 HTTP / HTTPS 客户端，能上传、断点续传、带 cookie、看响应头和握手耗时，补足内置 fetch 做不到的。",
+    url: CURL_URL,
+    mirrors: CURL_MIRRORS,
+    urls: makeUrls(CURL_URL, CURL_MIRRORS),
+    sha256: "71947c5806c04b4bb0ee32dc6981c78bb85505382750ef2eb837e3ca7d7cbfbe",
+    bytes: 6219334,
+    downloadBytes: 6219334,
+    installedBytes: 15 * MB,
+    archive: "tar-gz-tree",
+    stripPrefix: "curl/",
+    executable: "bin/curl",
+    hasAuth: false,
+    skill: "cli-curl",
+    modes: null,
+    defaultMode: null,
+    memoryMb: 64,
+    rssLimitKb: null,
+    license: "curl 许可（MIT 式）+ 各依赖库许可见包内 LICENSES/",
+    upstream: "https://curl.se/",
+    // 没装或被停用时，命令行里的 curl 回落到系统自带的那个（系统有才回；cli_run 那条路不回落）。
+    systemFallback: "/system/bin/curl",
+    memoryNote: "",
+  },
+  {
+    name: "rust",
+    displayName: "Rust（外置）",
+    kind: "glibc",
+    version: "1.100.1",
+    displayVersion: "1.100.1",
+    description: "官方 Rust 工具链（rustc / cargo / 标准库）：写、编、跑 Rust 工程；编出来的程序可以在当前工作区里直接运行。",
+    url: RUST_URL,
+    mirrors: RUST_MIRRORS,
+    urls: makeUrls(RUST_URL, RUST_MIRRORS),
+    sha256: "480fe52727ce7372f0b2597c24e462bb3f25d1dc534a05c3e003cf7254e69153",
+    bytes: 189056720,
+    downloadBytes: 189056720,
+    installedBytes: 506 * MB,
+    archive: "tar-xz-pick",
+    // 只取 rustc、rust-std、cargo 三个组件，叠到工具目录根上（官方的 install.sh 也是这么装的：rustc 靠自己的路径找 sysroot）。
+    // rust-docs（解压后 1.2 GB）、rustfmt、clippy、rust-analyzer 这些不要。
+    pick: [
+      { subtree: "rustc", dest: "" },
+      { subtree: "rust-std-aarch64-unknown-linux-gnu/lib", dest: "lib" },
+      { subtree: "cargo", dest: "" },
+    ],
+    // 入口是包装程序（工具自带的附件里）：它负责把链接器和依赖目录告诉真正的 cargo / rustc。
+    executable: "bin/cargo-shim",
+    programs: { rustc: "bin/rustc-shim", cargo: "bin/cargo-shim" },
+    support: "rust-support",
+    hasAuth: false,
+    skill: "cli-rust",
+    modes: null,
+    defaultMode: null,
+    memoryMb: 2048,
+    rssLimitKb: 3_145_728,
+    depsSubdir: "rust-cache",
+    // 会编译：启动器放行「当前工作区里编出来的 glibc 程序」（cargo run / cargo test / build script）。
+    builds: true,
+    // 嵌套启动（cargo 起 rustc、rustc 起链接器、cargo 起 build script）时原样传给子进程的环境变量前缀：
+    // cargo 给 build script 的 CARGO_* / OUT_DIR / TARGET / HOST / OPT_LEVEL / PROFILE / DEBUG，给 rustc 的 RUSTC / RUSTFLAGS。
+    passthrough: ["CARGO", "RUST", "OUT_DIR", "TARGET", "HOST", "OPT_LEVEL", "PROFILE", "DEBUG"],
+    license: "MIT OR Apache-2.0",
+    upstream: "https://www.rust-lang.org/",
+    memoryNote: "建议 12 GB 内存及以上的手机使用。",
   },
 ];
 
@@ -272,6 +350,8 @@ export function installedTools(appDir) {
       displayName: entry?.displayName ?? name,
       displayVersion: entry?.displayVersion ?? normalized.version,
       modes: entry?.modes ?? null,
+      // 多个入口（相对工具目录的路径）：cli_run 用 program 选，shell 函数一个入口一个函数。
+      programs: entry?.programs ?? null,
       hasAuth: Boolean(entry?.hasAuth),
       installedBytes,
       homeBytes,

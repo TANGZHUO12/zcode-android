@@ -75,7 +75,7 @@ export function workspaceKeys({ storeDir = join(PNPM_HOME, "store"), gate = GATE
     // 拷贝安装：安卓的共享存储上硬链接不一定可用，复制最稳。
     packageImportMethod: "copy",
     storeDir: JSON.stringify(storeDir),
-    // 安装脚本永远不跑：手机上没有编译器，跑脚本只会失败或者去下电脑用的二进制。
+    // 安装脚本永远不跑：手机上没有编这种模块要的工具链，也没有对应的安卓二进制，装不了；跑脚本只会失败或者去下电脑用的二进制。
     ignoreScripts: "true",
     // 原生包闸门（pnpmfile.cjs）。
     pnpmfile: JSON.stringify(gate),

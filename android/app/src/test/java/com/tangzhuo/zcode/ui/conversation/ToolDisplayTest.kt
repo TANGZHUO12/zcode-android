@@ -3,8 +3,10 @@ package com.tangzhuo.zcode.ui.conversation
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.tangzhuo.zcode.data.BuiltinMcp
 import com.tangzhuo.zcode.data.ConversationRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -39,10 +41,23 @@ class ToolDisplayTest {
         assertEquals("版本管理", ToolDisplay.kind("mcp__zcode_git__git_status"))
         assertEquals("Python", ToolDisplay.kind("mcp__zcode_python__python_run"))
         assertEquals("NAS", ToolDisplay.kind("mcp__nas__nas_run"))
+        // 1.6.8：1.6.5 的无线调试、1.6.6 的 CLI 和媒体三个内置服务补上中文名（以前显示成「调用 zcode_adbw」）。
+        assertEquals("无线调试", ToolDisplay.kind("mcp__zcode_adbw__adbw_shell"))
+        assertEquals("媒体", ToolDisplay.kind("mcp__zcode_media__video_edit"))
+        assertEquals("命令行工具", ToolDisplay.kind("mcp__zcode_cli__cli_run"))
         // 认不出的（插件、以后新加的工具）回退成一句中文，不把英文工具名糊上去。
         assertEquals("调用工具", ToolDisplay.kind("some_future_tool"))
         assertEquals("调用工具", ToolDisplay.kind(null))
         assertEquals("调用 zcode_plugin_x", ToolDisplay.kind("mcp__zcode_plugin_x__do_it"))
+    }
+
+    @Test
+    fun `every builtin MCP server has a Chinese kind`() {
+        // 名单以 data/BuiltinMcp.kt 为准：以后往那里加服务时，这里必须有对应的中文名，否则新服务的工具在对话里又显示成「调用 zcode_xxx」。
+        for (server in BuiltinMcp.SERVER_NAMES) {
+            val kind = ToolDisplay.kind("mcp__${server}__whatever")
+            assertFalse("$server 的工具在对话里显示成了「$kind」，ToolDisplay.kind 里要补上它的中文名", kind.startsWith("调用"))
+        }
     }
 
     @Test

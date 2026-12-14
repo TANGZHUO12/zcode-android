@@ -20,7 +20,7 @@
 
 **在手机上直接干活**
 - 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，压缩解压 7z / zip 等，rar / zstd 也能解）。
-- 命令行工具：在「设置 → CLI」里按需安装**官方 Linux 版**的程序，装完在命令里直接写名字就能用。三个：`libtv`（LibTV 画布与生成）、`Python（外置）`（CPython 3.13 + pip，按项目装包）、`ffmpeg`（9.1，补齐内置媒体做不到的无损快剪 / MP3 / GIF / MKV / 软字幕轨 / 4K / 不变调变速）。每个工具有独立开关；Python 和 ffmpeg 与内置工具重叠，配「省着用 / 大活优先」两档。程序在 App 私有目录、登录凭据只有它自己的进程读得到；装、删、开关都在设置里由你自己管，模型只能列和跑。
+- 命令行工具：在「设置 → CLI」里按需安装**官方 Linux 版**的程序，装完在命令里直接写名字就能用。五个：`libtv`（LibTV 画布与生成）、`Python（外置）`（CPython 3.13 + pip，按项目装包）、`ffmpeg`（9.1，补齐内置媒体做不到的无损快剪 / MP3 / GIF / MKV / 软字幕轨 / 4K / 不变调变速）、`curl`（7.74.0，上传、断点续传、cookie、看响应头；没装或关掉时命令里的 `curl` 回落到系统自带的）、`Rust（外置）`（1.100.1，`rustc` / `cargo` / 标准库，约 500 MB，建议 12 GB 内存及以上的手机；编出来的程序可以在当前工作区里直接跑）。每个工具有独立开关；Python 和 ffmpeg 与内置工具重叠，配「省着用 / 大活优先」两档。程序在 App 私有目录、登录凭据只有它自己的进程读得到；装、删、开关都在设置里由你自己管，模型只能列和跑。
 - 终端：设置里开关，默认关；每行命令先过护栏。
 - Python：内置 CPython 3.13（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow；asyncio 完整可用。
 - Python 扩展（项目级，按需装、可清理）：`py-data` 画图（matplotlib，PNG / SVG / PDF）；`py-pdf` 处理 PDF；`py-office` 读写 Office（lxml / python-docx / python-pptx / XlsxWriter）；`py-db` 连数据库（纯 Python 驱动）。
@@ -29,7 +29,7 @@
 - Java / Kotlin / Gradle：JDK、kotlinc、Gradle 是项目级依赖，第一次用时自动下载。
 - 前端：内置 pnpm，能装纯 JS 的 npm 包；`vite build`、`vitest`、`tsc` 都能跑。
 - Git：真的 git 命令（2.56.1，随安装包带），clone / commit / push / pull / 分支 / 合并 / 变基 / 暂存 / 子模块 / 标签都能用，http 和 https 都行（没有 ssh）。
-- 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub；写 Word / Excel / PPT（随包带 `docx`、`pptxgenjs`，Excel 用 openpyxl 或 pandas）；写完能自检（`docx_lint` / `xlsx_lint` / `pptx_lint`），能让模型看任意一页（`document_screenshot`）。
+- 文档：`read_document` 读 docx / xlsx / pptx / pdf / rtf / odt / epub；写 Word / Excel / PPT（随包带 `docx`、`pptxgenjs`，Excel 用 openpyxl 或 pandas）；写完能自检（`docx_lint` / `xlsx_lint` / `pptx_lint`），能让模型看任意一页（`document_screenshot`）；Excel 公式能算（`xlsx_calc` 只算不写，`xlsx_calc_write` 把结果补进文件、要确认；只认常用函数）。
 - Office 转 PDF：`document_pdf` 把 Word / Excel / PPT / PDF / 图片转成 PDF（图片型，文字不能选中）。
 - 浏览器：内置浏览器，模型能打开网页、读内容、点击、输入、转 PDF、截图（面板没显示时走离屏渲染）。
 - 看文件：项目页「文件」标签下的「查看」面板能看 PDF / Word / Excel / PPT；对话里的产物可以点开预览、分享、存到下载文件夹。
@@ -43,6 +43,7 @@
 - 项目列表页三个标签：对话 / 预览 / 文件（不同屏，切换不影响引擎）。
 - 17 个设置分区；深色浅色两套皮肤。
 - 连续的工具调用自动折叠成一行「已执行 N 项」，点开逐条展开。
+- 对话里的文字能长按选一部分复制（助手回复、用户消息、思考过程、工具输出、报错详情），整轮复制按钮照旧。
 
 **运行方式**
 - 引擎是前台服务（`specialUse`），常驻通知显示运行状态。
@@ -106,6 +107,19 @@ docs/             开发文档（不随仓库分发）
 ```
 
 ## 更新记录
+
+**1.6.8** — 外置 curl 和 Rust 进「设置 → CLI」；Excel 公式能算；对话里能选字复制；浏览器截图修根因；无线调试补本机路径护栏；护栏补丁（不再依赖 dlsym）。
+
+- **外置 curl**：Debian 11 官方包重打包的 curl 7.74.0（上传、断点续传、cookie、看响应头）；没装或关掉时，命令里的 `curl` 回落到系统自带的。
+- **外置 Rust**：官方 1.100.1（`rustc` / `cargo` / 标准库），装好约 500 MB，建议 12 GB 内存及以上的手机；**编出来的程序可以在当前工作区里直接运行**（`cargo run` / `cargo test`、build script），权限比装好的工具更窄；cargo 的缓存按项目放在「项目管理 → 项目依赖」。
+- **Excel 公式**：`read_document` 以前把公式格读成「公式 + 数值」（每个真实 Excel 都读错），已修；新增 `xlsx_calc`（只算不写）和 `xlsx_calc_write`（把结果补进文件，要确认）。
+- **对话里能选字复制**：长按助手回复、用户消息、展开的思考过程和工具输出、报错详情，拖水滴选一部分，用系统菜单复制；整轮「复制」照旧，且不再夹带内部的引用指令。
+- **浏览器截图**：`window()` 自 1.5.8 起恒为空、面板显示着时一次都没截到（静默退到离屏重载），已修；结果里多了 `captureMethod`；离屏截图遇到 WebGL 页面会等它画出两帧。
+- **无线调试**：`push` / `pull` / `install` 的本机路径现在过文件护栏的判定（以前只做了解析，模型能把本机任意可读的文件推走）。
+- **护栏**：glibc 版护栏和垫片不再用 `dlsym`（自己查符号表），官方 rustc 不再卡死、不链 libdl 的程序不再崩；判定规则没变。
+- **启动器**：工作区两种写法都认（以前命令行那条路会静默退回默认工作区），不对就拒绝；工具自带的 `lib` 进库搜索路径；嵌套启动按小值预留内存。
+- **顺手修**：模型用命令起的子进程里，文件护栏自己的拦截记录以前写不进去，现在能写了；`build-native.sh --check` 现在会重算源码哈希（改了原生代码没重编会被拦住）。
+- 内置技能和 MCP 工具说明按 1.6.7 / 1.6.8 的实现对了一遍；设置页新增两个工具的图标。
 
 **1.6.7** — 换图标（桌面图标、主题层、常驻通知），CLI 重构（外置 Python 3.13 / ffmpeg 9.1、设置页安装、每工具开关与两档、随行技能、窄权限、内存保护、公共 CA 证书）。
 
@@ -211,14 +225,18 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | 智能体与服务端 | [zai-org/ZCode](https://github.com/zai-org/ZCode) v4.0.0 | Apache-2.0 |
 | 内置 Python | [Chaquopy](https://chaquo.com/chaquopy/) + CPython | MIT / PSF |
 | 文档解析 | pdfjs 等 | Apache-2.0 |
+| 写文档的库和公式引擎（全文见 `engine/vendor/office/LICENSES.txt`） | npm 包 `docx` 9.16.2、`pptxgenjs` 4.0.1 及依赖；`xlsx-calc` 0.9.2 + `@formulajs/formulajs` 4.6.1（`bessel`、`jstat`）。代码没改，用 esbuild 打成 CommonJS 单文件 | MIT；bessel 是 Apache-2.0；jszip 是 MIT OR GPL-3.0-or-later（按 MIT 用） |
 | 媒体处理 | [AndroidX Media3](https://github.com/androidx/media) 1.11.1（transformer / effect / common / exoplayer / muxer）、androidx.heifwriter 1.2.0、androidx.exifinterface 1.3.7 | Apache-2.0 |
 | glibc 2.31 运行时与加载器（给官方 Linux 版命令行工具用；libpthread 改了 3 处 4 字节，见 `tools/fetch-glibc.py`） | Debian 11（bullseye）官方包 | LGPL-2.1-or-later / GPL-3.0-with-GCC-exception |
 | freetype 2.9.1、libxml2 2.9.8、libxslt 1.1.32（改过：只重编成 16KB 页对齐，版本和接口不变） | 本项目从上游同版本源码用 NDK 编译（`tools/build-python-libs.py`）；上游构建来自 Chaquopy 的 `chaquopy-freetype` / `chaquopy-libxml2` / `chaquopy-libxslt` | FTL / MIT（libxml2、libxslt）；改动说明见本表这一行 |
 | libgfortran 4.9（重编的简化版：只导出 openblas 要的 11 个符号，按 16KB 页对齐；见 `tools/build-gfortran-wheel.py` 和 `tools/gfortran/`） | 上游 GCC 4.9.4 源码（官方 tarball） | GPL-3.0（带 GCC Runtime Library Exception）；改动说明见本表这一行 |
 | 外置命令行工具（用户自己在「设置 → CLI」里从上游下载，不随包分发）：CPython 3.13.18（`python-build-standalone`） | [astral-sh/python-build-standalone](https://github.com/astral-sh/python-build-standalone) | PSF-2.0 及 CPython 内置各库的许可 |
 | 外置命令行工具（同上）：FFmpeg 9.1 月末构建，只装 `ffmpeg` 单程序 | [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds)（原 BtbN） | GPL-3.0-or-later（`--enable-gpl --enable-version3`）；独立下载、独立子进程执行，不与本 App 链接 |
+| 外置命令行工具（本项目自己重打包、放在本项目的 GitHub Releases，不随包分发）：curl 7.74.0 及随带的 29 个共享库 | Debian 11（bullseye）官方包 `curl` `libcurl4` `libssl1.1` `libnghttp2-14` 等 27 个，原文件未改、动态链接；由 `tools/build-curl-package.py` 在电脑上重打成一个 tar.gz（每个文件来自哪个包、校验值见包内 `LICENSES/SOURCES.txt`） | curl 许可（MIT 式）；OpenSSL License + SSLeay License；MIT；BSD-3-Clause；BSD-4-Clause；OpenLDAP Public License 2.8；LGPL-2+ / LGPL-2.1+ / LGPL-3+ 或 GPL-2+（都是独立文件的动态库）。27 份 copyright 和 GPL / LGPL / Apache 全文随包带在 `LICENSES/` 里；对应源码是 Debian 的源码包，取法见包内 `LICENSES/README.txt` |
+| 外置命令行工具（同上）：Rust 1.100.1 官方工具链（`rustc` / `cargo` / `rust-std` / `rustdoc`，`aarch64-unknown-linux-gnu`） | [rust-lang/rust](https://github.com/rust-lang/rust)、[rust-lang/cargo](https://github.com/rust-lang/cargo) | MIT OR Apache-2.0（Rust 自身）；内含 LLVM（Apache-2.0 with LLVM-exception）、libbacktrace（BSD-2-Clause 等）、cargo 内静态链接的 OpenSSL / libcurl / libgit2 / libssh2 等，全文在工具目录的 `COPYRIGHT`、`LICENSE-*`、`share/doc/rust/licenses/`；独立下载、独立子进程执行 |
+| 外置 Rust 的链接环境（**随引擎包分发** `engine/cli/rust-support/`，装 Rust 时拷进工具目录的 `sysroot/`）：Debian 11 的 `libc6-dev` / `libgcc-10-dev` 里的 11 个 crt 对象和静态库，加 8 个 glibc 运行库副本（和上面 glibc 那行同一份字节，只给链接器解析符号用）；文本链接脚本和三个包装程序是本项目写的（`tools/rust-support/`） | Debian 11（bullseye）官方包 | LGPL-2.1-or-later（glibc 的 crt 对象、运行库副本；libz 是 zlib）；GPL-3.0-with-GCC-exception（libgcc 的 crt 对象和静态库）；MIT（包装程序、文本链接脚本）。许可全文见 `engine/cli/rust-support/licenses/` |
 | 公共 CA 根证书包（给外置工具做 HTTPS 校验：`engine/cli-certs/cacert.pem`） | [curl 官方 caextract](https://curl.se/ca/cacert.pem)（取自 Mozilla 根证书） | MPL-2.0 |
 | 手写体 | [站酷庆科黄油体](https://github.com/googlefonts/zcool-qingke-huangyou) | SIL Open Font License 1.1 |
 
 GPL 组件的对应源码可从 [Termux packages](https://github.com/termux/termux-packages) 与
-[Alpine](https://git.alpinelinux.org/aports/) 取得。
+[Alpine](https://git.alpinelinux.org/aports/) 取得外置 curl 带的 LGPL / GPL 库的对应源码是 Debian 的源码包，在 Debian 归档（`https://archive.debian.org/`），每个包的 `.dsc` 地址写在包内 `LICENSES/SOURCES.txt`。

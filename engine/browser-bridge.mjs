@@ -40,7 +40,7 @@ export const BROWSER_TOOLS = [
   "browser_screenshot",
   // 1.5.8：后退前进刷新、等页面里的元素、标签页（用户 2026-12-08 提的「总是重复加载、会被占用」）。
   "browser_navigate", "browser_wait", "browser_tabs",
-  // 1.5.9：把一份文档（PDF、Word、Excel、PPT）的第一页画成图给模型看。借这条桥，但不碰网页和标签页。
+  // 1.5.9：把一份文档（PDF、Word、Excel、PPT）的某一页画成图给模型看（1.6.0 起能指定页，也能看图片文件）。借这条桥，但不碰网页和标签页。
   "document_screenshot",
   // 1.6.1：把一份文档（PDF / Word / Excel / PPT）或图片转成 PDF 文件（实现在 DocumentPdfExport.kt）。同样不碰网页和标签页。
   "document_pdf",

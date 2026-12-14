@@ -25,6 +25,8 @@ internal object ToolDisplay {
         val name = toolName.orEmpty()
         if (name.isEmpty()) return "调用工具"
         // MCP 工具的写法是 mcp__<服务>__<工具>：服务名就是它的种类（文档、浏览器、Python、NAS…）。
+        // 内置的几个服务都有中文名，名单和 data/BuiltinMcp.kt 的 SERVER_NAMES 对齐（1.6.8 补上 zcode_adbw、zcode_cli、zcode_media：
+        // 1.6.5、1.6.6 加服务时都漏了这里，对话里显示成「调用 zcode_adbw」这种；单测钉着以后新加服务漏不了）。
         // zcode_git 是 1.6.1 及之前的版本管理工具，1.6.2 起换成了真的 git 命令；这一行留着是为了旧对话还能照原样显示。
         if (name.startsWith("mcp__")) {
             val server = name.removePrefix("mcp__").substringBefore("__")
@@ -33,6 +35,9 @@ internal object ToolDisplay {
                 server.startsWith("zcode_browser") -> "浏览器"
                 server.startsWith("zcode_git") -> "版本管理"
                 server.startsWith("zcode_python") -> "Python"
+                server == "zcode_adbw" -> "无线调试"
+                server == "zcode_media" -> "媒体"
+                server == "zcode_cli" -> "命令行工具"
                 server == "nas" -> "NAS"
                 server.isEmpty() -> "调用工具"
                 else -> "调用 $server"

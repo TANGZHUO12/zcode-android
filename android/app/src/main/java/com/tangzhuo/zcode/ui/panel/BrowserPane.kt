@@ -599,7 +599,9 @@ class BrowserController(
     /**
      * 给模型的截图（`browser_screenshot`）。浏览器面板在窗口里显示着：截的就是现在的画面（点过、填过的状态都在）。
      * 面板没显示、或者 App 在后台窗口没画：截不到，改走离屏渲染（[OffscreenPageRenderer]）——把这个地址在后台重新加载画一遍，
-     * 页面里的状态不会带过来。结果里 `mode` 写明是哪一种（`visible` / `offscreen`）。
+     * 页面里的状态不会带过来。结果里 `mode` 写明是哪一种（`visible` / `offscreen`），
+     * `captureMethod` 写明图是怎么取到像素的（`pixelCopy` / `capturePicture` / `offscreen`，见 [BrowserCapturePlan.CAPTURE_PIXEL_COPY] 那三个）：
+     * 面板显示着也可能拷不到窗口、退到软件绘制（WebGL、视频的区域是空的），得让模型看得出来。
      *
      * 图存成 PNG（`path`）；`images` 是随结果直接发给模型看的几张小图（整页的长图只发前几片，见 [BrowserCapturePlan.inlineSlices]），
      * 这一段不在给模型看的文字里，由工具服务（engine/browser-mcp.mjs）拆成图片内容。
@@ -612,7 +614,8 @@ class BrowserController(
         val title = webView.title
         // 在窗口里、窗口可见、有大小：才算显示着，能截到现在的画面。
         val onScreen = webView.isShown && webView.windowVisibility == View.VISIBLE && webView.width > 0 && webView.height > 0
-        var shot = if (onScreen) runCatching { capture.shot(fullPage) }.getOrNull() else null
+        // 面板显示着却截不到、要退到离屏重载的：原因写进日志（以前这一步是悄悄退的，1.5.8 起 PixelCopy 从没跑成过也没人发现）。
+        var shot = if (onScreen) runCatching { capture.shot(fullPage) }.onFailure { Log.w(TAG, "the visible page could not be captured; rendering it offscreen instead", it) }.getOrNull() else null
         val mode: String
         if (shot != null) {
             mode = "visible"
@@ -636,6 +639,7 @@ class BrowserController(
                 "tiles" to shot.tiles,
                 "truncated" to shot.truncated,
                 "mode" to mode,
+                "captureMethod" to shot.method,
                 "url" to url,
                 "title" to title,
                 "slices" to BrowserCapturePlan.inlineSliceCount(shot.bitmap.width, shot.bitmap.height),

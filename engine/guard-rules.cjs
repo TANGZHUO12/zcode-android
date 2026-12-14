@@ -82,6 +82,10 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       const item = { memoryMb: entry.memoryMb };
       if (entry.depsSubdir) item.deps = entry.depsSubdir;
       if (entry.userBase) item.userBase = true;
+      // 1.6.8：会编译的工具（builds）——启动器放行「当前工作区里编出来的程序」；passthrough 是嵌套启动时原样传给
+      // 子进程的环境变量前缀（cargo 给 rustc / build script 的那些）。两项都只是启动器的行为，护栏的判定规则不变。
+      if (entry.builds) item.builds = true;
+      if (Array.isArray(entry.passthrough) && entry.passthrough.length) item.passthrough = entry.passthrough;
       tools[entry.name] = item;
     }
     const cliPolicy = {
@@ -100,6 +104,9 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       protected: rules.protectedRoots,
       secret,
       log: path.join(appDir, "files", "logs", "zcguard.log"),
+      // Node 文件护栏自己的拦截记录（1.6.8）：原生那一层只给「本 App 的 Node 进程、只追加、只这一个文件」放行，
+      // 否则模型用命令起的子进程那一份记录全丢（files/logs 在受保护名单里）。和 file-guard.cjs 里写的是同一个路径。
+      fileGuardLog: path.join(appDir, "files", "logs", "file-guard.log"),
       // CLI（1.6.6）：工具装在 files/cli 下，每个工具的家在 files/cli-home/<名字>；
       // 这个例外只对「正在跑某个已装工具」的进程生效（原生那一层看进程真正在执行的代码来自哪里，见 guard.c 的 cli_tool_name）。
       // 这两个也要是解析后的真实路径，理由同上。2026-12-13 查到第一版漏了这一步（写的是 /data/user/0/… 的原始写法），

@@ -14,6 +14,7 @@
 // 删的过程：只删这个工具自己的程序目录、家目录、.disabled 标记和注册表那一条，并核对真的没了。
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -174,6 +175,19 @@ function entryUrls(entry) {
   return [];
 }
 
+/**
+ * 把引擎包里给这个工具自带的目录原样叠到 staging 上（1.6.8；Rust 的三个包装程序 + 最小 glibc 链接环境，都是普通文件，没有软链）。
+ * bin/ 下的给可执行位——shell 函数用 -x 判断装没装。和官方包里的文件撞了名就报错（errorOnExist），不悄悄盖掉。
+ */
+function copySupport(from, staging, name) {
+  if (!existsSync(from)) throw new Error(`引擎包里没有这个工具自带的附件（${name}）`);
+  cpSync(from, staging, { recursive: true, force: false, errorOnExist: true });
+  for (const item of readdirSync(join(staging, "bin"))) {
+    const file = join(staging, "bin", item);
+    if (statSync(file).isFile()) chmodSync(file, 0o755);
+  }
+}
+
 /** 按清单声明的 archive 类型解包到 staging。 */
 async function unpackArchive(entry, archivePath, staging) {
   const archiveType = entry.archive ?? "zip-single";
@@ -319,6 +333,10 @@ async function installOne(
     // 3 解包
     onProgress?.({ phase: "unpack", received: downloaded.bytes, total: entry.bytes });
     await unpackArchive(entry, archive, staging);
+
+    // 3.5 工具自带的附件（1.6.8；Rust：三个包装程序 + 最小 glibc 链接环境）：叠到 staging 上。
+    // 放在核对入口之前——Rust 的入口 bin/cargo-shim 就在附件里；也在原子切换之前，所以工具目录要么完整、要么不存在。
+    if (entry.support) copySupport(join(import.meta.dirname, entry.support), staging, entry.support);
 
     // 4 核对入口存在且非空
     const staged = join(staging, entry.executable);

@@ -525,7 +525,8 @@ test("参数校验：地址 / 端口 / 配对码 / 模式 / 路径", async () =>
     outcome = await callOverHttp(token, "adbw_pull", { remotePath: "x", localPath: " " });
     assert.match(outcome.text, /缺少 localPath/);
     outcome = await callOverHttp(token, "adbw_install", { apkPath: join(root, "没有这个.apk") });
-    assert.match(outcome.text, /文件不存在/);
+    // 1.6.8 起本机路径先过范围判定；这一组的 server 没给判定函数，所以是「拿不到判定函数就一律不做」。
+    assert.match(outcome.text, /范围判定拿不到/);
 
     assert.equal(remotePathOf("a.bin"), "/data/local/tmp/a.bin");
     assert.equal(remotePathOf("/sdcard/a.bin"), "/sdcard/a.bin");
@@ -915,6 +916,70 @@ test("登记：引擎里的接口没有起来（地址或令牌不对）时移�
     assert.equal(config.mcp.servers[ADBW_SERVER_NAME], undefined, JSON.stringify(bad));
     assert.ok(config.mcp.servers.zcode_documents, "别的服务器配置不能动");
     assert.deepEqual(config.permission.allowedTools, ["Read"]);
+  }
+});
+
+// ── 7. 本机路径的范围判定（1.6.8）──────────────────────────────────────────
+test("本机路径的范围判定：push / pull / install 的本机路径要过文件护栏的判定；拿不到判定函数就一律不做", async () => {
+  // 这三个工具跑在引擎进程里，不受两层护栏约束。1.6.8 之前只把路径 resolve 了一下：模型能把偏好里的令牌、
+  // 无线调试的私钥推到对方设备，或者把文件写进任意目录——工具说明里却写着「本机文件要在工作区或 Download 里」。
+  const appDir = join(root, "path-app");
+  const workspace = join(appDir, "files/home/.zcode/workspace/ws-1");
+  const prefs = join(appDir, "shared_prefs");
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(prefs, { recursive: true });
+  writeFileSync(join(workspace, "ok.txt"), "ok");
+  writeFileSync(join(prefs, "engine.xml"), "<x/>");
+  const { borrowPathRules } = await import("../engine/path-judge.mjs");
+  const borrowed = borrowPathRules({
+    engineDir,
+    env: { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: "downloads", HOME: join(appDir, "files/home"), TMPDIR: join(appDir, "cache/tmp") },
+  });
+  assert.ok(borrowed.rules, `判定函数没借出来：${borrowed.error}`);
+  const home = tempHome("home-paths");
+  paired(home);
+  const server = createAdbwServer({ home, log: () => {}, scanOptions: TINY_SCAN, pathRules: borrowed });
+  currentServer = server;
+  const token = "e".repeat(64);
+  try {
+    // 范围外（读）：push 和 install 都要拒，并说清是「读不了」。
+    for (const [name, args] of [["adbw_push", { localPath: join(prefs, "engine.xml"), remotePath: "/sdcard/x" }], ["adbw_install", { apkPath: join(prefs, "engine.xml") }]]) {
+      const outcome = await callOverHttp(token, name, args);
+      assert.equal(outcome.isError, true, name);
+      assert.match(outcome.text, /读不了/, name);
+      assert.match(outcome.text, /受保护的目录/, name);
+    }
+    // 范围外（写）：pull 要拒——受保护的目录、范围外的共享存储。
+    for (const target of [join(prefs, "x"), "/storage/emulated/0/Movies/x"]) {
+      const outcome = await callOverHttp(token, "adbw_pull", { remotePath: "/sdcard/x", localPath: target });
+      assert.equal(outcome.isError, true, target);
+      assert.match(outcome.text, /写不了/, target);
+    }
+    // 范围里：过了判定，往下走（这里没有真的设备，走到连接那一步失败——不是路径的拒绝）。
+    // 「仅 Download」这一档里 Download 是可写的（工具说明里也写着「工作区或 Download 里」）。
+    for (const [name, args] of [["adbw_push", { localPath: join(workspace, "ok.txt"), remotePath: "/sdcard/x" }], ["adbw_pull", { remotePath: "/sdcard/x", localPath: "/storage/emulated/0/Download/x" }]]) {
+      const inside = await callOverHttp(token, name, args);
+      assert.ok(!/读不了|写不了/.test(inside.text), `${name}：范围里的路径不该被路径判定拒：${inside.text}`);
+    }
+    // 没给判定函数：一律不做（判不了就不放）。这台要配过对，不然先停在「还没有配对设备」那一步，到不了路径判定。
+    const blindHome = tempHome("home-paths-blind");
+    paired(blindHome);
+    const blind = createAdbwServer({ home: blindHome, log: () => {}, scanOptions: TINY_SCAN });
+    const previous = currentServer;
+    currentServer = blind;
+    try {
+      for (const [name, args] of [["adbw_push", { localPath: join(workspace, "ok.txt") }], ["adbw_pull", { remotePath: "/sdcard/x", localPath: join(workspace, "x") }], ["adbw_install", { apkPath: join(workspace, "ok.txt") }]]) {
+        const outcome = await callOverHttp(token, name, args);
+        assert.equal(outcome.isError, true, name);
+        assert.match(outcome.text, /范围判定拿不到/, name);
+      }
+    } finally {
+      currentServer = previous;
+      blind.close();
+    }
+  } finally {
+    server.close();
+    currentServer = null;
   }
 });
 

@@ -297,6 +297,8 @@ private fun CliToolIcon(name: String, size: Dp = 28.dp) {
         "libtv" -> DoodleIcon.ToolLibtv
         "python" -> DoodleIcon.ToolPython
         "ffmpeg" -> DoodleIcon.ToolFfmpeg
+        "rust" -> DoodleIcon.ToolRust
+        "curl" -> DoodleIcon.ToolCurl
         else -> DoodleIcon.SetCli
     }
     DoodleImage(icon = icon, size = size)

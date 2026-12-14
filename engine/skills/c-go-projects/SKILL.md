@@ -1,6 +1,6 @@
 ---
 name: c-go-projects
-description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc 秒编译、gcc / g++ 做 C17/C++17 与 -O2、as/ld/ar 建库、Makefile）和 Go（go build 交叉编译、gofmt、go vet、go-run / go-test 跑 wasm）时用。说明哪些能编、编出来的程序能不能运行、不支持什么。用户提到 C、C++、GCC、g++、clang、tcc、Makefile、Go、golang、go build、go test、wasm 时看这一份。
+description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc 秒编译、gcc / g++ 做 C17/C++17 与 -O2、Makefile）和 Go（go build 交叉编译、gofmt、go vet、go-run / go-test 跑 wasm）时用。说明哪些能编、编出来的能不能跑、不支持什么；要写 Rust 用外置 Rust（设置 → CLI 里装，见 cli-rust 技能）。用户提到 C、C++、GCC、clang、Go、golang、Rust 时看这一份。
 ---
 
 # 写 C / C++、用 Go
@@ -8,12 +8,14 @@ description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc 秒�
 这台手机上有三套：
 
 - **GCC 16.2.0**（`gcc`、`g++`）：GNU 的正式编译器，C17、C++17、`-O2`、as/ld/ar 全套，随安装包带。
-  **编出来的程序不能直接执行**（安卓不让 App 执行数据目录里的文件），要编成共享库用 `zc-run` 跑。
+  **编出来的程序不能直接执行**（安卓不让 App 执行数据目录里的文件），要编成共享库用 `zc-run` 跑（这里说的是这三套编出来的安卓程序，外置 Rust 编的不在此列，见下）。
 - **TinyCC**（`cc`、`tcc`）：秒级编译，适合小 C 程序、改一下看一眼。**写 `cc`**：它是垫片，编出来的「程序」是导出了 `main` 的共享库，
   `./程序` 由 `zc-run` 接管。**直接叫 `tcc` 时是原样转给 TinyCC 本体**，链接出来的是普通可执行文件，手机上跑不了——
   `tcc` 只适合 `-c`（编目标文件）。
   `gcc` 这个名字 1.6.0 起属于 GNU GCC，不再是 TinyCC 的别名。
 - **Go**（`go`、`gofmt`）：能编、能格式化、能做静态检查；原生程序跑不了，要看运行就编 wasm 用 `go-run` / `go-test`。
+
+Rust 不在这三套里：要写 Rust 用外置 Rust（「设置 → CLI」里装，见 `cli-rust` 技能）；它编出来的程序走的是另一条路，能不能跑以 `cli-rust` 里写的为准。
 
 选哪套：C++ 或要 `-O2` / 严格 C17 → `gcc` / `g++`；小 C 程序想 `./程序` 直接跑 → `cc`（不是 `tcc`，见下面）；
 C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物。

@@ -502,13 +502,16 @@ class CliLogicTest {
         assertEquals("共 71.0 MB · 凭据和缓存 2.00 MB · 装于 2026-12-14", libtv.metaLine)
         assertFalse(libtv.showModeSelector)
 
-        // 卡片摘要与 12 GB 内存建议按定稿文案展示
+        // 卡片摘要与 12 GB 内存建议按定稿文案展示。1.6.8 起 Python 和 ffmpeg 各用自己那句：Python 的确认框里不再带着
+        // 「ffmpeg 做 4K 软编」——那是别的工具的事。
         val pyCard = page.availableCards[0]
         assertEquals("独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。", pyCard.summary)
-        assertTrue(cliInstallConfirmDialog(pyCard.item).description.contains("适合 12 GB 内存及以上的手机；内存小的手机可能带不动（ffmpeg 做 4K 软编时尤其吃内存）。"))
+        assertTrue(cliInstallConfirmDialog(pyCard.item).description.contains("适合 12 GB 内存及以上的手机；内存小的手机跑大表或重计算时可能带不动。"))
+        assertFalse(cliInstallConfirmDialog(pyCard.item).description.contains("ffmpeg"))
 
         val ffCard = page.availableCards[1]
         assertEquals("专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。", ffCard.summary)
+        assertTrue(cliInstallConfirmDialog(ffCard.item).description.contains("（ffmpeg 做 4K 软编时尤其吃内存）"))
         assertTrue(cliToolDetail(ffCard.item).subtitle.contains("GPL-3.0-or-later"))
     }
 }

@@ -24,6 +24,30 @@ export const LIMITS = {
    * 和界面那边截图的压缩上限（BrowserCapturePlan）是同一个数。
    */
   inlineImageBytes: 150_000,
+  /**
+   * 算公式（xlsx_calc / xlsx_calc_write，1.6.8）。计算放在 worker 里，到点就 terminate，所以超时是硬闸；
+   * 下面几个静态限额只是让常见的重活提前被拦下来。实测（电脑上，真机约 3.5 倍）：
+   *   5000 行 × 5 列、25004 个普通公式：0.3 秒；5000 个「整列求和」：3 秒，20000 个：56 秒；
+   *   一个范围里 SUM 很快（30 万格 0.16 秒），AVERAGE / MAX / COUNT 是平方级的慢（6.5 万格 1.4 秒、30 万格 30 秒）。
+   */
+  /** 一个工作簿最多交给引擎多少个公式（实测 5000 行 × 5 列正好 25004 个；2 万行会触顶，后面的报「没算」）。 */
+  maxFormulaCells: 50_000,
+  /** 一个引用范围最多覆盖多少格。整列 A:A、半截的 A2:A 按这张表的已用区域封顶。 */
+  maxRangeCells: 400_000,
+  /** 公式文本的上限（和 Excel 一样）。 */
+  maxFormulaLength: 8192,
+  /** 默认算多久、最长算多久（毫秒）。 */
+  calcTimeoutMs: 20_000,
+  calcMaxTimeoutMs: 60_000,
+  /** worker 的老生代上限（MB）。超了 worker 带着内存超限的错退出，原文件不动。 */
+  calcMemoryMb: 256,
+  /** worker 的栈（MB）。默认栈下 30 万格的范围会栈溢出，16 MB 实测能过。 */
+  calcStackMb: 16,
+  /** 报告里最多列多少格的结果（maxRows 参数的默认值和上限）。 */
+  calcDefaultRows: 200,
+  calcMaxRows: 2000,
+  /** 没算出来的公式，最多单独试多少条去找原因（「没有这个函数」）。 */
+  calcMaxDiagnose: 2000,
 };
 
 /** outline 列不下时的那句说明；列得下返回空串。 */

@@ -16,7 +16,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 | `browser_scroll` | 上下滚动，或者滚到顶 / 底 | `deltaY` 或 `to`（top / bottom） |
 | `browser_state` | 现在页面的地址和标题；页面打不开时有 `lastError`（比如 `HTTP 404`） | 无 |
 | `browser_pdf` | 把网页转成 PDF 文件 | `format`、`landscape`、`scale`、`pages`、`margins` |
-| `browser_screenshot` | 把当前页面画成图：图直接随结果发给你，同时存成 PNG | `fullPage`（截整页的长图）、`width`（只在后台重新加载画的时候用，320–960）。要截哪个标签：先 `browser_tabs activate` 切过去，再截——这一版没有 `tabId`（工具定义里虽然列着这个参数，实现会忽略它），截的永远是你当前用的那个标签 |
+| `browser_screenshot` | 把当前页面画成图：图直接随结果发给你，同时存成 PNG | `fullPage`（截整页的长图）、`width`（只在后台重新加载画的时候用，320–960）。要截哪个标签：先 `browser_tabs activate` 切过去，再截——`browser_screenshot` 没有 `tabId` 参数，截的永远是你当前用的那个标签 |
 | `browser_navigate` | 在当前标签里后退、前进、刷新 | `action`（back / forward / reload） |
 | `browser_wait` | 等页面上出现某个元素或某段文字；到时间没等到回 `ok: false`，不报错 | `selector`、`text`（至少给一个）、`timeoutMs`（默认 10000，最长 60000） |
 | `browser_tabs` | 标签页：列出、新开、关掉、切换自己当前用的 | `action`（list / new / close / activate）、`tabId` |
@@ -56,6 +56,8 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 - 默认只截看得见的一屏。`fullPage: true` 截整页的长图：长图会切成几片发给你，只发前 3 片（结果里 `slices` 是总片数）；要看后面的，就 `browser_scroll` 翻过去再截一屏，或者读那张 PNG。
 - 你的标签正显示在面板上时，截的就是你现在操作的这个页面：点过、填过的都在。
 - 你的标签没有显示出来时（用户在看自己的页面、面板关着、**App 在后台**）：不会去抢屏幕，而是把当前地址在后台重新加载画一遍，结果里 `mode` 是 `offscreen`——页面里操作过的状态（点了什么、填了什么）不会保留，登录状态是共用的。想指定宽度用 `width`（CSS 像素，默认 393）。
+- **3D（WebGL）页面、或者要带着操作过的状态看的页面，要在面板显示着的时候截**：离屏那条路是把这个地址重新加载画出来的，截到的是页面刚加载、才跑了几帧的样子——你转过的视角、加载好的模型、点过的状态都不在，还在慢慢加载的模型多半是空的。先请用户打开浏览器面板（显示着你的标签），再截；不要为了让图里有内容去页面里手写 `toDataURL()`。
+- 结果里的 `captureMethod` 写明图是怎么取到的：`pixelCopy` 是面板上现在的画面（WebGL、视频都在）；`capturePicture` 是面板显示着、但没拷到窗口，退到了软件绘制——WebGL 和视频的区域是空白的，把 App 留在前台、面板展开着再截一次；`offscreen` 是后台重新加载画的（就是上一条说的那种）。
 - 只有「还没打开过任何页面」才回 `renderer_unreachable`：先 `browser_open`。后台截图走的是离屏渲染（`mode` 是 `offscreen`），不用请用户切回前台，也不要反复重试。
 - 存下来的图在**工作区里的 `.zcode/artifacts/<本次会话ID>/`**（结果里的 `path` 是完整路径），名字是 `预览-页面标题-年月日-时分秒.png`。那里在 App 私有目录里，不会进手机相册。没有会话时（浏览器面板在没有任务的页面上用）退到 App 专属外部目录 `Android/data/…/files/Download/涂鸦zcode浏览器/`，媒体库同样不扫。
 
@@ -80,7 +82,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
   ls -t .zcode/artifacts/*/*.mp4 | head -3
   ```
 
-- 录屏是 MP4。要看里面录到了什么，用 `media` 技能的 `video_frames` 抽几帧——带时间标注的网格图直接回到你这里，你的模型不支持视频输入也能看；只是想看页面的话，在不同时刻各截一张（`browser_screenshot`）更省事。要剪辑、压缩、变速、换音轨、加字幕，也用 `media`（它做不了 GIF）。
+- 录屏是 MP4。要看里面录到了什么，用 `media` 技能的 `video_frames` 抽几帧——带时间标注的网格图直接回到你这里，你的模型不支持视频输入也能看；只是想看页面的话，在不同时刻各截一张（`browser_screenshot`）更省事。要剪辑、压缩、变速、换音轨、加字幕，也用 `media`（它做不了 GIF；用户装了外置 `ffmpeg` 的话见 `cli-ffmpeg` 技能）。
 - 面板上还有一个「截图」按钮，那是给用户自己存的，也落在同一个会话文件夹里；你要看画面用它不如直接 `browser_screenshot`。
 
 ## 转 PDF

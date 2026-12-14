@@ -14,6 +14,7 @@ set-usage set-projects set-archives
 set-terminal set-nas set-documents set-cli tab-terminal
 browser-screenshot browser-record
 tool-libtv tool-python tool-ffmpeg
+tool-rust tool-curl
 "
 
 # prompt_of <id> [序号]：序号 2 是自己决定的那次重生成，可以换一个更明确的说法（见 retry_subject_of）。
@@ -82,6 +83,9 @@ subject_of() {
     tool-libtv) echo "一块手绘的画板：圆角的画框（米白），画框里画着一座小山（灰绿）和一个圆圆的太阳（芥末黄），画框右下角斜靠着一支短画笔（陶土红）" ;;
     tool-python) echo "一个手绘的小终端窗口：圆角方框（雾霭蓝），顶上一条深色标题栏和三个小圆点，框里盘着一条 S 形的小蛇（芥末黄），蛇头朝上、两只小圆眼睛" ;;
     tool-ffmpeg) echo "一卷手绘的胶片（米白，上下两排小方孔），胶片正中一个陶土红的播放三角，胶片下面三道高低不一的雾霭蓝音轨波形" ;;
+    # ---- 1.6.8：设置 → CLI 里新增的两个工具 ----
+    tool-rust) echo "一个手绘的齿轮：芥末黄的八齿齿轮，齿是圆头的，齿轮正中一个米白的圆孔；齿轮右下角斜靠着一把小小的陶土红扳手，扳手横过来压在齿轮边上" ;;
+    tool-curl) echo "两支并排的手绘箭头：上面一支雾霭蓝的向右箭头，下面一支陶土红的向左箭头，箭头都是粗粗的圆头、略带手绘的抖动感，两支箭头之间留一点空隙" ;;
     *) return 1 ;;
   esac
 }

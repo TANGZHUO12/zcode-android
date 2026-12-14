@@ -1,6 +1,6 @@
 ---
 name: documents
-description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub，以及 GBK/GB18030 的 txt、csv 等纯文本（用户发来文件、或 Read 读出来是乱码时用）。写：Word/docx（报告、合同、公文、简历、论文）、Excel/xlsx（表格、预算、数据分析、汇总）、PPT/pptx（演示文稿、汇报、路演、培训课件）；也用来改已有的 Office 文件、自检、转图片型 PDF、截图看版面。
+description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub，以及 GBK/GB18030 的 txt、csv 等纯文本（用户发来文件、或 Read 读出来是乱码时用）。写：Word/docx（报告、合同、公文、简历、论文）、Excel/xlsx（表格、预算、数据分析、汇总）、PPT/pptx（演示文稿、汇报、路演、培训课件）；也用来改已有的 Office 文件、自检、算 Excel 公式（xlsx_calc，核对公式结果）、转图片型 PDF、截图看版面。
 ---
 
 # 读和写文档
@@ -10,14 +10,16 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 - **读**：用户发来一个文件，或让你看里面写了什么 → 用 `read_document`，见下面第一节。
 - **写**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
 
-写出来的产物一律放**当前工作区**，用相对路径；只有用户明确说「放到我能找到的地方」才放 `Download`。
+写出来的产物一律放**当前工作区**：Word / PPT 脚本用 Bash 跑，相对路径就是工作区；Excel 和「改已有的 Word / PPT」走 `python_run`，要把 `cwd` 指到工作区（不写 `cwd` 时文件会落到 App 的主目录，见下面「写 Excel」）。只有用户明确说「放到我能找到的地方」才放 `Download`。
 
-### 六个工具（全名带 `mcp__zcode_…` 前缀）
+### 八个工具（全名带 `mcp__zcode_…` 前缀）
 
 | 工具 | 参数（默认） | 回什么 |
 |---|---|---|
 | `read_document` | `path`；`pages`（PDF 页范围）、`slide`（pptx 页范围，`pages` 也认）、`sheet`（xlsx 表名或从 1 起的序号）、`range`（xlsx 单元格范围 / txt、csv、rtf 行范围）、`maxChars`（默认和上限都是 204800）、`mode`（`auto` / `info` / `outline`） | 一段文字：第一行元信息，后面正文；图片够小时附一张图 |
 | `docx_lint` / `xlsx_lint` / `pptx_lint` | `path` | 一段「必须改 / 建议改 / 查了」的报告；文件打不开算「必须改」 |
+| `xlsx_calc` | `path`；`sheet`（只列这张表的结果，表名或序号；别的表照算）、`maxRows`（默认 200，上限 2000）、`timeoutMs`（默认 20000，上限 60000） | 一段文字：一共多少个公式、算了多久；错误值、这里没有的函数、没算出来的各列出来；最后是前若干格的结果。只算不写 |
+| `xlsx_calc_write` | 同上 | 同上，并把算出来的结果写回这个文件（每次调用都要用户确认） |
 | `document_screenshot` | `path`；`page`（从 1 起，默认 1）；`width`（240–960，默认 960） | PNG 路径、宽高、页号，并把压过的图随结果发给你 |
 | `document_pdf` | `path`；`paper`（`a4` / `letter`，默认 a4）；`landscape`（默认竖版）；`scale`（0.5–2，默认 1）；`pages`（`"1-3"` / `"2"` / `"1,3,5-7"`，默认全部）；`quality`（1–3，默认 2） | PDF 路径、这次写了几页、总页数；一次最多 200 页、150 秒 |
 
@@ -61,7 +63,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 ### 注意
 
 - 表格优先整表读，不要一列一列反复读。
-- `xlsx` 里公式有缓存值就给缓存值（上一次算出来的），没有缓存值就给公式文本（不带 `=`）；它不会重新计算。
+- `xlsx` 里公式有缓存值就给缓存值（Excel / WPS 存过的文件就是这样），没有缓存值就给公式文本（不带 `=`），第一行会提示有几个这样的格子——要结果调 `xlsx_calc`。`read_document` 自己不重新计算。
 - 编码：UTF-8（含 BOM）、UTF-16、GB18030 自动识别；GB18030 里四字节的生僻字可能变成 `�`。
 - `pdf` 里没有文字层的页（扫描件、纯图片页）读不出字，这里**没有 OCR**：能看图的模型用 `mcp__zcode_browser__document_screenshot`
   （`path` 指向这个 PDF，`page` 填页码）一页一页看；页数多的先看 `mode="outline"` 的页数，挑关键的页看。不能看图的，如实告诉用户
@@ -84,21 +86,21 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 
 1. **定文件**：要几个文件、叫什么名字、放工作区哪里。默认不动用户给的原文件；要改就另存 `原名_updated.xxx`。
 2. **读规范**：先读 `references/common-rules.md`（字体、字号、行距、页边距、占位符、通用禁令），再读对应格式的参考资料；有匹配的场景就读 `scenes/` 里那一份。
-3. **写**：Word / PPT 用 Write 工具写 `.cjs` 脚本；Excel 直接用 `python_run` 写 Python。
-4. **跑**：Word / PPT 用 Bash 执行 `node 脚本.cjs`；Excel 用 `python_run`。看输出和退出码，报错就改脚本重跑，不要手改产物。
-5. **自检**：`mcp__zcode_documents__docx_lint` / `xlsx_lint` / `pptx_lint`，参数 `path`（工作区相对路径或绝对路径）。结果分「必须改」和「建议改」，带数量；**先把「必须改」清零**，再挑「建议改」。
+3. **写**：Word / PPT 用 Write 工具写 `.cjs` 脚本；Excel 直接用 `python_run` 写 Python（带 `cwd` 指到工作区）。
+4. **跑**：Word / PPT 用 Bash 执行 `node 脚本.cjs`；Excel 用 `python_run`（同样带 `cwd`）。看输出和退出码，报错就改脚本重跑，不要手改产物。
+5. **自检**：`mcp__zcode_documents__docx_lint` / `xlsx_lint` / `pptx_lint`，参数 `path`（工作区相对路径或绝对路径）。结果分「必须改」和「建议改」，带数量；**先把「必须改」清零**，再挑「建议改」。Excel 里写了公式的，lint 之后调 `xlsx_calc` 核对一遍（错误值、这里没有的函数、循环引用当场能看到）。
 6. **看版面**：`mcp__zcode_browser__document_screenshot`，参数 `path`（可选 `page`：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页——工具描述里也叫「第几屏」，实际按分页标记切，可能和 Word 里显示的页码不同，不给就是第一页；`width` 240–960、默认 960；一页最多等 30 秒）。一次画一页，图直接给你看，存下来的 PNG 在 `.zcode/artifacts/<本次会话ID>/` 里；篇幅长的挑关键页多点几次。
 7. **回读核对**：`read_document` 再读一遍产物，核对标题层级、章节顺序、表格行数、关键数字、占位符有没有漏。注意 docx 的 Heading 1 读出来是 `##`，不是 `#`。lint 查结构，回读查内容，截图查观感，三样都要。
 8. **交付**：一句话说清文件名、几页/几张表/几张幻灯片、哪些是占位符要用户填、有没有需要用户手动做的（比如更新目录页码）。
 
-`docx_lint` 会对每个没写 `w:lineRule` 的 `w:line` 提一条建议——1.3 / 1.5 倍行距本来就不写 `lineRule`（默认 auto 才是倍数），这条可以忽略；只有固定磅值（如公文 28pt：`line: 560, lineRule: "exact"`）才要写 `lineRule`。它还会提醒没写文档标题：`new Document({ title: "…" })` 写上就没了。`pptx_lint` 的字体检查只扫第 1 页幻灯片，别以为整个 deck 都查过。lint 也不是全查：`xlsx_lint` 的占位符只扫共享字符串（内联字符串可能漏），`docx_lint` 的字体只看正文和 `styles.xml`（页眉页脚、脚注里的字体不查）；这几处自己再看一眼。
+`docx_lint` 会提醒没写文档标题：`new Document({ title: "…" })` 写上就没了；倍数行距（`line: 312` 这种不写 `lineRule` 的）它不会报。`pptx_lint` 的字体检查扫每一页幻灯片，母版和主题里的字体不查。lint 也不是全查：`docx_lint` 的字体只看正文和 `styles.xml`（页眉页脚、脚注里的字体不查），`xlsx_lint` 的占位符查共享字符串和各张工作表里的文字；这几处自己再看一眼。
 
 不要派子智能体做文档质检；这条链路就是 lint + 截图 + 回读，自己做完。
 
 ### 三条硬规矩
 
-1. **不装东西**：不能 `npm` / `pip` 装任意包（也没有 `bun`），也不能联网下字体；项目级包组用 `zc_dep_ensure`
-   装（`py-data` 画图、`py-pdf` 处理 PDF、`py-office` 改已有的 Word / PPT）。
+1. **内置环境不装东西**：不能 `npm` / `pip` 装任意包（也没有 `bun`），也不能联网下字体；项目级包组用 `zc_dep_ensure`
+   装（`py-data` 画图、`py-pdf` 处理 PDF、`py-office` 改已有的 Word / PPT）。用户已经在「设置 → CLI」里装了并打开「Python（外置）」的话，缺的库按 `cli-python` 技能里的分工去装；没装就不要主动劝装。
 2. **字体只用白名单里的名字**：中文写 `宋体`、`黑体`、`仿宋`、`楷体`、`微软雅黑`、`等线`、`华文小标宋`、`方正小标宋`、`思源宋体`、`思源黑体`。
    **代码里也写中文名**（`font: { eastAsia: "宋体" }`、PPT 的 `fontFace: "黑体"`）——`docx_lint` / `pptx_lint` 的字体自检只认
    白名单里的名字，写 `SimSun`、`Microsoft YaHei` 这类内部名会被当成「多数电脑上没有的字体」报出来；`苹方` 不在白名单里。
@@ -108,9 +110,9 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 ### 这台手机上做不到的事
 
 - **转 PDF 只能出「图片型」**：用 `document_pdf`（全名 `mcp__zcode_browser__document_pdf`）转（Word / Excel / PPT / PDF / 图片都行；纸型 A4 / Letter、横竖、缩放 0.5–2、页码范围、清晰度 1–3 都能指定；**一次最多 200 页、单次最多 150 秒**，超了用 `pages` 分几段），每一页是一张图，文字不能选中、不能搜索。Excel 按纸张窗口切块（`scale` 调小，一页装更多列），渲染最多 2000 行 × 64 列，超出部分不会进 PDF；Word 的页也按分页标记切，没有分页标记的长文可能整篇算一页。产物在 `.zcode/artifacts/<会话ID>/`，工具会回路径。看版面用 `document_screenshot`（`page` 可以看任意一页）。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Word / Excel / PPT 转。
-- **Excel 公式不会有人重算**：openpyxl 只写公式文本。示例里不要写 `=SUM(...)`，能写值就写值；要公式的，说明「打开后由 Excel/WPS 计算」。
+- **Excel 公式这里能算，但只算常用的**：内置的公式引擎认识 450 多个函数（SUM / IF / VLOOKUP / SUMIF / COUNTIF 这些都在），没有 XLOOKUP、INDIRECT、LET、SEQUENCE，动态数组（FILTER / UNIQUE / SORT）只在第一格出结果。所以默认还是**能写值就写值**；写了公式的，交之前调一次 `xlsx_calc` 核对——错误值、没有的函数、循环引用当场就能看到。算不了的格子留着不动，Excel / WPS 打开照常能算。
 - **`document_screenshot` 一次只画一页**：默认第一页，可以用 `page` 指定。页数多的别一页一页全看：挑关键的页（封面、有表格或图表的页），其余用 `read_document` 回读核对。
-- **Excel 一次只截当前工作表的第一屏**：数据多时下面的行看不到，要看全就用 `read_document` 回读；要看别的工作表就换 `page`（工作表序号）。
+- **Excel 一次只截当前工作表的第一屏**：数据多时下面的行看不到，要看全就用 `read_document` 回读；要看别的工作表就换 `page`（工作表序号）。查看页和截图**不画图表**，只画单元格：图表对不对，要到 Excel / WPS 里看。
 - **Word 的批注和修订能写，PPT 的不行**：新建时 `docx` 库有 `CommentRangeStart` / `CommentReference` 写批注，`InsertedTextRun` /
   `DeletedTextRun` 写修订（文件里是 `w:ins` / `w:del`）；改已有的 `.docx` 时 python-docx 1.2 也能加批注
   （`Document.add_comment(run, text=..., author=...)`），但 python-docx 没有改修订的接口。写完要在 Word / WPS 里打开确认显示效果。
@@ -122,7 +124,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 ### 改已有的 Word / PPT（比重新生成好）
 
 用户给的是现成的 `.docx` / `.pptx`，要改里面的文字、换图、调页序、拿一页当模板：用 `python_run` 里的
-`python-docx` / `python-pptx`，不要重新生成一份（版式、样式会丢），也不要用「解压替换文字」（Word 会把一个词拆到几个文字块里）。
+`python-docx` / `python-pptx`（`python_run` 带 `cwd` 指到工作区，下面的相对路径才落在工作区里），不要重新生成一份（版式、样式会丢），也不要用「解压替换文字」（Word 会把一个词拆到几个文字块里）。
 
     zc_dep_ensure py-office      # 第一次用：lxml（带 libxml2 / libxslt）+ python-docx + python-pptx + XlsxWriter，约 3 MB，一个项目装一次
 
@@ -201,9 +203,11 @@ Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` /
 用 `python_run`（全名 `mcp__zcode_python__python_run`）跑 Python 3.13，有 `openpyxl 3.1.5`、`numpy 1.26.2`、`pandas 2.1.3`。
 参数：`code` 或 `path`（二选一）、`args`、`cwd`、`stdin`、`timeoutMs`（默认 60000，上限 300000）。一次最多 300 秒、约 1 GB
 （1048576 KB），stdout / stderr 各留 100 KB；不能起子进程、不能用 `ctypes`，`multiprocessing` 能 import 但起不了进程。
-产物写相对路径（落在当前工作区），要用别的目录就传 `cwd`。
+**不写 `cwd` 时，当前目录是 App 的主目录、不是工作区**（和 `python-run` 技能里说的一样）。读写工作区里的文件就带上 `cwd`，填工作区的绝对路径（就是跑 Bash 命令时的当前目录，`echo $ZCODE_PROJECT_DIR` 能看到）；不带的话 `wb.save("汇总.xlsx")` 会存到主目录去，后面的 `xlsx_lint` / `read_document` 在工作区里找不到它。
 
 视频 / 音频 / 字幕不在这份技能里：看 `media` 技能（先探测再动手；合成、剪辑、提换音轨、生成 SRT、烧字幕；长任务用 jobId 查进度）。HEIC / AVIF 的图这里的工具也不认，先用 `media` 的 `image_convert` 转成 JPEG 再读。
+
+调用 `python_run` 时带上 `cwd="<工作区>"`，下面的相对路径才落在工作区里：
 
 ```python
 import openpyxl
@@ -216,7 +220,7 @@ wb.save("汇总.xlsx")
 print("已写出 汇总.xlsx")
 ```
 
-合计、占比这些**先算好写数字**（示例里不要写 `=SUM(...)`）；openpyxl 不重算，公式单元格在 Excel / WPS 打开前没有算好的结果（`read_document` 读到的是公式文本）。
+合计、占比这些仍然**先算好写数字**（默认不写公式）。确实写了公式的：openpyxl 自己不算，交之前调 `xlsx_calc(path="…")` 算一遍核对（只算、不改文件）；要让文件在打开前就有数（截图、别的看表软件不用重算就能看到），用 `xlsx_calc_write` 把结果补进文件——只补没有缓存值的格子，Excel / WPS 存过的数一律不碰，它每次都要用户确认。
 
 接着读：
 
@@ -224,7 +228,7 @@ print("已写出 汇总.xlsx")
 - 公式策略、读写、pandas、CSV 转换、大文件、核对 → `references/xlsx-data.md`
 - 按场景 → `scenes/xlsx-scene-create.md`、`xlsx-scene-edit.md`、`xlsx-scene-analyze.md`、`xlsx-scene-finance.md`
 
-Excel 这条路上**做不到**：重算公式（**能写值就写值**，合计、占比、同比都用 Python 算好写数字；确实要公式的，打开后由 Excel/WPS 计算）；生成 VBA 宏；解析 PDF 表格。图表用 openpyxl 原生图表。
+Excel 这条路上**做不到**：XLOOKUP / INDIRECT / LET / SEQUENCE 和动态数组（这些格子留给 Excel 打开再算）；生成 VBA 宏；解析 PDF 表格（说的是内置环境）。图表用 openpyxl 原生图表。
 
 ### 写 PPT（pptx）
 
@@ -288,6 +292,9 @@ PPT 这条路上**做不到**：动画、切换、SmartArt。套用用户给的�
 | `ModuleNotFoundError` | Python 里没有这个包 | 随 App 带的有 openpyxl / pandas / numpy / Pillow / requests / PyYAML 等；matplotlib 要先 `zc_dep_ensure py-data`，pypdf 先 `py-pdf`，python-docx / python-pptx 先 `py-office` |
 | Python 超时 / 内存超限 | 一次处理太多 | 拆段、分批、只读需要的列；单次最多 300 秒、约 1 GB |
 | `[文件访问范围]` | 越界了 | 如实告诉用户想碰哪个路径、为什么，不要绕 |
+| Python 说写好了，`xlsx_lint` / `read_document` 却说找不到文件 | `python_run` 没带 `cwd`，文件存到了 App 的主目录 | 带 `cwd` 指到工作区重跑（见「写 Excel」） |
+| `xlsx_lint` 报「必须改：有 N 个错误值」 | 公式算出来是 `#DIV/0!`、`#REF!` 这些，或者引用的位置已经坏了 | 调 `xlsx_calc` 看是哪几格；多半是数据或引用不对，回去改 |
+| `xlsx_calc` 说超时、内存超限、公式太多 | 表太大、公式太重（很多格引用很大的范围，整列的 AVERAGE / MAX / COUNT 尤其慢） | 把 `timeoutMs` 调大（最长 60 秒）再试一次；还不行就让用户在 Excel / WPS 里打开让它算 |
 
 ## 三、一句话总结
 

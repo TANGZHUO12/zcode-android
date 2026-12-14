@@ -82,11 +82,13 @@ export function toolDefinitions(appDir) {
       description:
         "跑一次已装且开着的命令行工具，参数和命令行一样（args 是数组）。例如 args: [\"--version\"]。要跑很久的可以给 timeoutMs（最多 600000）。" +
         "路径写绝对路径，或者相对当前工作区的路径。只在工具已装且开关开着时能用；没装或已停用时不要换别的路子，如实告诉用户。" +
+        "有的工具有好几个入口（比如 Rust 的 rustc 和 cargo），用 program 选，名字见 cli_list 里那一项的 programs；只有一个入口的不用给。" +
         `外置 Python 和 ffmpeg 各自和内置工具分工：按下面的档位说明选。\n${status}`,
       inputSchema: {
         type: "object",
         properties: {
           name: { type: "string", description: "已装的工具名" },
+          program: { type: "string", description: "入口名（只有清单里给了多个入口的工具才用；见 cli_list 里的 programs）。不给就是默认入口" },
           args: { type: "array", items: { type: "string" }, description: "传给工具的参数" },
           timeoutMs: { type: "number", description: "超时（毫秒），默认 120000，最多 600000" },
         },
@@ -116,6 +118,8 @@ export function listView(appDir) {
       modeLabel: tool.mode ? MODE_LABELS[tool.mode] : null,
       modeRule: tool.mode ? modeRule(tool.name, tool.mode) : null,
       skill: tool.skill,
+      // 有多个入口的工具（Rust 的 rustc / cargo）：cli_run 用 program 选其中一个。
+      programs: tool.programs && Object.keys(tool.programs).length ? Object.keys(tool.programs) : null,
     })),
     available: CATALOG.filter((entry) => !names.has(entry.name)).map((entry) => ({
       name: entry.name,
@@ -153,7 +157,7 @@ export async function callTool(name, args, { appDir, engineDir, nativeDir, works
       const wanted = String(args?.name ?? "").trim();
       if (!wanted) return text(`要跑哪个工具？已装的是：${installedTools(appDir).map((tool) => tool.name).join("、") || "（一个都没有）"}。`);
       const argv = checkArgs(args?.args);
-      const result = await runTool(wanted, argv, { appDir, engineDir, nativeDir, env: process.env, timeoutMs: args?.timeoutMs, workspace, log });
+      const result = await runTool(wanted, argv, { appDir, engineDir, nativeDir, env: process.env, timeoutMs: args?.timeoutMs, workspace, program: args?.program, log });
       const tool = installedTools(appDir).find((item) => item.name === wanted);
       const mode = tool && tool.enabled && tool.mode ? `；${wanted} 当前档位：${MODE_LABELS[tool.mode]}` : "";
       const lines = [`$ ${result.command}（退出码 ${result.code}${result.timedOut ? "，超时" : ""}${mode}）`];

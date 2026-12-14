@@ -50,6 +50,11 @@ const PIXEL_NOTE =
   "超过的工具自动先缩小（2 倍、4 倍地缩，缩到 1200 万以内）再做，裁剪、旋转也是在缩小后的那张图上做，返回的 note 里会写「原图 X 万像素，已按 Y 万像素处理」，" +
   "如实转告用户、不要当原尺寸交货；往大放（resize）、拼接出来的整张图、做视频的每一帧——不超过 2400 万像素。";
 
+/** 内置 / 外置的分工（用户 2026-12-14 定：分工规则要写进模型总能看到的工具说明；1.6.8 补上）。写死的一句，不带开关状态——这个进程读不到清单。
+ *  加在「做不到」最扎眼的四个工具上（video_edit / audio_edit / subtitle_burn / image_frames），和 engine/cli/server.mjs 的 MODE_RULES、
+ *  media 技能最后一段是同一个口径：装没装外置 ffmpeg 由用户定，内置够用不主动劝装。 */
+const FFMPEG_NOTE = "内置做不到的（无损快剪、MP3/GIF/MKV、软字幕轨、4K、不变调变速）由外置 ffmpeg 补位（见 cli-ffmpeg 技能）。";
+
 /** 路径的统一说法（相对的在这里按项目目录解析成绝对路径）。 */
 const PATH = (what) => ({ type: "string", description: `${what}的绝对路径，或者相对当前项目目录的路径` });
 /** out 的统一说法。[ext] 是不给 format 时用的扩展名。 */
@@ -121,7 +126,7 @@ const TOOLS = [
     name: "image_frames",
     description:
       "动图（GIF / 动图 WebP）只能取到第一帧，存成一张静态图随结果发给你看——安卓没有逐帧的接口，要逐帧请用 python_run + Pillow 拆；" +
-      "或者只取一张图的主色 / 配色（palette）。" + PIXEL_NOTE,
+      "或者只取一张图的主色 / 配色（palette）。" + FFMPEG_NOTE + "动图逐帧拆解外置 ffmpeg 也能做。" + PIXEL_NOTE,
     inputSchema: {
       type: "object",
       properties: {
@@ -190,7 +195,7 @@ const TOOLS = [
       "剪、拼、转码、压缩到指定体积、变速、旋转/镜像、改比例（放不下的地方加黑边，不裁画面）、去掉音轨。用 Media3 Transformer（一段 Composition 串起来）。" +
       "这个工具总会重新编码，所以剪辑是精确的。输出默认按 1080p 封顶（画面长边超过 1920 的等比缩到 1920，见 scale）。" +
       "音轨：原片没有音轨的，成片也不带音轨；拼接时只要有一段带音轨，没有音轨的那几段会补静音（为了音画对齐）。" +
-      "返回里有成品的 width / height，有 note 就照着转告用户。长任务给 background:true。",
+      "返回里有成品的 width / height，有 note 就照着转告用户。长任务给 background:true。" + FFMPEG_NOTE,
     inputSchema: {
       type: "object",
       properties: {
@@ -256,7 +261,7 @@ const TOOLS = [
     name: "audio_edit",
     description:
       "音频处理：裁剪、拼接、混音（背景+人声，调音量/偏移）、音量归一（按峰值）、淡入淡出、采样率/声道转换（线性插值，质量一般；要更高品质请在电脑上做）、" +
-      "转码（AAC/FLAC/Opus/WAV；MP3 只能作输入）。不生成配音、不做录音转文字（如实告诉用户这两样不做）。长任务给 background:true。",
+      "转码（AAC/FLAC/Opus/WAV；MP3 只能作输入）。不生成配音、不做录音转文字（如实告诉用户这两样不做）。长任务给 background:true。" + FFMPEG_NOTE,
     inputSchema: {
       type: "object",
       properties: {
@@ -322,7 +327,7 @@ const TOOLS = [
       "把字幕烧进画面（硬字幕）；也支持整段固定文字/水印。样式（字体、字号、描边、底部安全区）由工具定，你不要自己算排版。" +
       "烧字幕要重新编码，输出默认按 1080p 封顶：输入画面长边超过 1920 的等比缩到 1920，返回的 note 里写「输入是 X×Y，已按 1080p 输出」，" +
       "width / height 是成品的尺寸。原来的音轨照旧带着，原片没有音轨的成片也不带音轨。" +
-      "MP4 装不了字幕轨：软字幕只能把 .srt 和成片一起给用户。长任务给 background:true。",
+      "MP4 装不了字幕轨：软字幕只能把 .srt 和成片一起给用户。长任务给 background:true。" + FFMPEG_NOTE,
     inputSchema: {
       type: "object",
       properties: {

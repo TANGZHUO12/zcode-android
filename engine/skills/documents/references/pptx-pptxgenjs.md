@@ -214,7 +214,7 @@ s.addNotes("开场先讲结论：Q4 营收 1600 万，全年目标完成 108%。
 ## 十一、改一份已有的 pptx
 
 pptxgenjs **只能新建，不能打开旧文件**。要改用户给的 `.pptx`（换文字、换图、调页序、按 layout 增页、拿一页当模板），
-用 `python_run` 里的 python-pptx（先 `zc_dep_ensure py-office`，版式保留）：
+用 `python_run` 里的 python-pptx（先 `zc_dep_ensure py-office`，版式保留；`python_run` 带 `cwd` 指到工作区）：
 
 ```python
 from pptx import Presentation

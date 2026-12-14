@@ -18,6 +18,7 @@ import { AdbConnection, pair } from "./lib/adbw.mjs";
 import { pull as syncPull, push as syncPush } from "./lib/sync.mjs";
 import * as state from "./state.mjs";
 import { assertServiceName, checkRemoteCommand, HardlineRefusal } from "./guard.mjs";
+import { judgeLocalPath } from "../path-judge.mjs";
 
 /** 设备上 shell 用户一定能写的目录；不以 / 开头的设备路径都落在这里。 */
 export const REMOTE_TMP = "/data/local/tmp";
@@ -115,11 +116,27 @@ export function remotePathOf(value) {
   return text;
 }
 
-function localPathOf(value, label) {
+/**
+ * 本机路径：整理成绝对路径，并过一遍范围判定（1.6.8）。这三个工具跑在引擎进程里，不受两层护栏约束——1.6.8 之前
+ * 这里只 resolve 了一下，模型能把本机任意可读的文件推到对方设备、或把文件写进任意目录（工具说明里却写着
+ * 「本机文件要在工作区或 Download 里」）。判定和媒体桥是同一个（engine/path-judge.mjs，规则只有 file-guard.cjs 那一份）。
+ * [pathRules] 是 borrowPathRules 给回来的 { scope, rules }；拿不到判定函数就一律不做：判不了就不放。
+ */
+function localPathOf(value, label, writing, pathRules) {
   const text = String(value ?? "").trim();
   if (!text) throw new Error(`缺少 ${label} 参数：本机文件的路径（工作区或 Download 里）。`);
   if (text.includes("\0")) throw new Error("本机路径不能包含 \\0。");
-  return resolve(text);
+  const resolved = resolve(text);
+  checkLocalPath(resolved, label, writing, pathRules);
+  return resolved;
+}
+
+function checkLocalPath(path, label, writing, pathRules) {
+  if (!pathRules || !pathRules.rules) {
+    throw new Error("本机路径的范围判定拿不到（文件护栏的判定函数没借出来），带本机路径的操作一律不做。");
+  }
+  const { problem } = judgeLocalPath({ rules: pathRules.rules, scope: pathRules.scope, value: path, writing, where: `参数 ${label} 的本机路径` });
+  if (problem) throw new Error(problem);
 }
 
 /** 从设备 CNXN 的横幅里取型号：`device::ro.product.name=…;ro.product.model=…;features=…`。 */
@@ -317,7 +334,7 @@ export const TOOLS = [
     description:
       "连上（或重新连上）那台已配对的安卓设备，返回它的型号。连接会保持，后面的 adbw_shell / adbw_push / adbw_pull / adbw_install 直接复用。" +
       "对方重开「无线调试」之后端口会变，这时用它重新连；别的工具连不上时也会自己重连一次，所以一般不用先调这个。" +
-      "找不到上次的端口时会在对方的 IP 上扫一遍（约 20 秒），扫的时候告诉用户在等。" +
+      "找不到上次的端口时会在对方的 IP 上扫一遍（通常二十秒左右，网络不通时可能要一分多钟），扫的时候告诉用户在等。" +
       "连不上按顺序检查：对方的无线调试开着吗、两台在同一个局域网吗、路由器的「AP 隔离」关了吗。" +
       "提示设备不接受这把钥匙时，让用户到设置里重新配对，不要尝试绕过。",
     inputSchema: { type: "object", properties: {} },
@@ -406,11 +423,14 @@ function formatTime(value) {
  *   log?: (message: string) => void,
  *   checkCommand?: Function,
  *   refusalText?: Function,
+ *   pathRules?: { scope: string, rules: object | null },
  *   checkPermission?: (request: object) => boolean | { allow: boolean, reason?: string } | Promise<...>,
  *   now?: () => number,
  *   scanOptions?: object,
  * }} options vault 见 keyvault.mjs（私钥加密存）。没有 vault 时要看 [plainOk]：false 就拒绝启动——
  *   App 里通道没起来时宁可没有无线调试，也不把私钥明文存盘（电脑上的测试才是 true）。
+ *   [pathRules] 是本机路径的范围判定（engine/path-judge.mjs 的 borrowPathRules 给回来的）：push / pull / install 的本机路径
+ *   要过它；不给或者 rules 是 null，这三个工具一律不做（1.6.8）。
  */
 export function createRunner({
   home,
@@ -419,6 +439,7 @@ export function createRunner({
   log = () => {},
   checkCommand,
   refusalText,
+  pathRules = null,
   checkPermission = async () => true,
   now = () => Date.now(),
   scanOptions = {},
@@ -600,7 +621,7 @@ export function createRunner({
       `配对时间 ${formatTime(record.pairedAt)}，上次连上 ${formatTime(record.lastConnectedAt)}。\n` +
       (live
         ? "连接保持着，可以直接执行命令。"
-        : "现在没连着：下一条命令会自动连（几秒；要重新找端口的话约 20 秒）。")
+        : "现在没连着：下一条命令会自动连（几秒；要重新找端口的话通常二十秒左右，网络不通时可能要一分多钟）。")
     );
   }
 
@@ -648,7 +669,7 @@ export function createRunner({
   }
 
   async function pushTool(args) {
-    const localPath = localPathOf(args.localPath, "localPath");
+    const localPath = localPathOf(args.localPath, "localPath", false, pathRules);
     const remotePath = remotePathOf(args.remotePath || basename(localPath));
     let info;
     try {
@@ -682,7 +703,7 @@ export function createRunner({
 
   async function pullTool(args) {
     const remotePath = remotePathOf(args.remotePath);
-    const localPath = localPathOf(args.localPath, "localPath");
+    const localPath = localPathOf(args.localPath, "localPath", true, pathRules);
     try {
       if (!statSync(dirname(localPath)).isDirectory()) throw new Error("不是目录");
     } catch {
@@ -691,7 +712,9 @@ export function createRunner({
     await requirePermission(permissionRequest("pull", { detail: `${remotePath} → ${localPath}` }));
     const timeoutMs = number(args.timeoutMs, DEFAULT_TRANSFER_TIMEOUT_MS, 5000, MAX_TRANSFER_TIMEOUT_MS);
     const { conn, record } = await openDevice();
+    // 先落在一个临时文件里再改名：中途断了不会留下半截的 localPath。临时文件和它同目录，名字不同——同样过一遍判定。
     const tmp = `${localPath}.part-${process.pid}`;
+    checkLocalPath(tmp, "localPath", true, pathRules);
     const out = createWriteStream(tmp);
     let got;
     try {
@@ -725,7 +748,7 @@ export function createRunner({
   }
 
   async function installTool(args) {
-    const apkPath = localPathOf(args.apkPath, "apkPath");
+    const apkPath = localPathOf(args.apkPath, "apkPath", false, pathRules);
     let info;
     try {
       info = statSync(apkPath);

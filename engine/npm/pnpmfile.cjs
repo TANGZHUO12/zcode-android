@@ -2,7 +2,7 @@
 // 原生包闸门。pnpm 解析依赖时每读到一份包的清单都会经过 readPackage；在这里 throw，它就在下载任何文件之前停下。
 // 由 launch.mjs 把这个文件的路径写进工作区 pnpm-workspace.yaml 的 pnpmfile 配置，工作区里不用放任何文件。
 //
-// 这台手机上没有编译器，安装脚本也从来不跑（ignore-scripts），所以原生模块一般装上也用不了：
+// 这台手机上没有编 node 原生模块的那套工具链（有 GCC，但缺 Node 头文件和 NDK），安装脚本也从来不跑（ignore-scripts），所以原生模块一般装上也用不了：
 //   - 硬依赖里有原生模块、桌面浏览器这类东西 → 直接拒，一句话说清是哪个包、为什么；
 //   - 只在可选依赖里出现的（比如别的平台的预编译二进制包）→ 从清单里去掉，上游本来就有退路。
 //   - esbuild、rollup、typescript 这三个有别的办法（App 自带 / 换 wasm 版 / 退回纯 JS 的版本），见下面「自带或替换」那一段。
@@ -24,7 +24,8 @@ const PLATFORM_BINARY = new RegExp(rules.platformBinary)
 const SCRIPT_MARKER = new RegExp(`(^|[\\s/;&|(])(${rules.scriptMarkers.map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})($|[\\s;&|)])`)
 
 const CODE_TEXT = {
-  'native-addon': '它依赖原生模块（要为电脑编译的二进制程序），手机上没有编译器和对应的二进制，装不了',
+  // 1.6.8 改：以前写「手机上没有编译器」——1.6.0 起手机上有 GCC 了，拦着的不是「没有编译器」，而是没有编 node 原生模块的那套工具链。
+  'native-addon': '它依赖原生模块（要为电脑编译的二进制程序），手机上没有编这种模块要的工具链，也没有对应的安卓二进制，装不了',
   'needs-desktop-browser': '它要操控电脑上的浏览器，手机上没有',
   'native-version': '这个原生包的版本不在核对过的名单里（名单钉死的是某一个版本，不默认信任以后的版本）'
 }

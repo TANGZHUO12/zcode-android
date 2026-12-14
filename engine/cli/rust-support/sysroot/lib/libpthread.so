@@ -1,0 +1,3 @@
+/* 文本链接脚本（tools/rust-support/build.sh 生成）：rust-lld 找 -lpthread 时，按名字找同一目录下的 libpthread.so.0。 */
+OUTPUT_FORMAT(elf64-littleaarch64)
+GROUP ( libpthread.so.0 )

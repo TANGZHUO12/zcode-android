@@ -207,24 +207,99 @@ static int tool_is_disabled(const char *tools, const char *name) {
     return access(marker, F_OK) == 0;
 }
 
+/** [path] 是不是在 [dir] 下面（两边都是解析过的真实路径；[path] 正好等于 [dir] 不算）。 */
+static int under_dir(const char *path, const char *dir) {
+    size_t length = strlen(dir);
+    return length > 0 && strncmp(path, dir, length) == 0 && path[length] == '/';
+}
+
 /**
- * 当前工作区的写法对不对：必须是 <App 目录>/files/home/.zcode/workspace/ 下面正好一层（default 或 ws-…）。
- * 只看字面；它是不是真的落在那儿（有没有被换成指向别处的链接）由护栏按解析后的真实路径再核一遍。
- * [prefixes] 是 App 目录的几种写法（/data/data/<包名>、/data/user/0/<包名>）。
+ * 当前工作区的写法对不对（只看字面）：必须是 <App 目录>/files/home/.zcode/workspace/ 下面正好一层（default 或 ws-…）。
+ * App 目录的两种写法都认：解析后的 /data/data/<包名>，和 /data/user/0/<包名>（上游给命令行的是后者，Node 的 cwd 是前者；
+ * 1.6.7 只认前者，命令行那条路上的工具于是静默退回默认工作区——在 A 工作区干活、却只能读写 B 工作区）。
+ * 它是不是真的落在那儿（有没有被换成指向别处的链接）由 resolve_project_dir 里的 zc_workspace_real 再核一遍。
  */
-static int project_dir_shape_ok(const char *raw, const char *const *prefixes, int count) {
-    if (!raw || !raw[0]) return 0;
-    for (int i = 0; i < count; i++) {
-        char prefix[PATH_MAX];
-        int length = snprintf(prefix, sizeof prefix, "%s/files/home/.zcode/workspace/", prefixes[i]);
-        if (length <= 0 || (size_t)length >= sizeof prefix) continue;
-        size_t used = (size_t)length;
-        if (strncmp(raw, prefix, used) != 0) continue;
-        const char *leaf = raw + used;
+static int project_dir_shape_ok(const char *raw, const char *data_dir) {
+    if (!raw || !raw[0] || !data_dir || !data_dir[0]) return 0;
+    char other[PATH_MAX];
+    other[0] = 0;
+    if (strncmp(data_dir, "/data/data/", 10) == 0) {
+        int length = snprintf(other, sizeof other, "/data/user/0%s", data_dir + 10);
+        if (length < 0 || (size_t)length >= sizeof other) other[0] = 0;
+    }
+    static const char tail[] = "/files/home/.zcode/workspace/";
+    size_t tail_length = sizeof tail - 1;
+    const char *prefixes[2] = { data_dir, other };
+    for (int i = 0; i < 2; i++) {
+        if (!prefixes[i][0]) continue;
+        size_t used = strlen(prefixes[i]);
+        if (strncmp(raw, prefixes[i], used) != 0 || strncmp(raw + used, tail, tail_length) != 0) continue;
+        const char *leaf = raw + used + tail_length;
         return leaf[0] && !strchr(leaf, '/') && strcmp(leaf, ".") != 0 && strcmp(leaf, "..") != 0;
     }
     return 0;
 }
+
+/** realpath 包一层，签名对上 zc_workspace_real 要的 resolve。 */
+static int launch_resolve(const char *path, char *out, size_t capacity) {
+    (void)capacity;
+    return realpath(path, out) != NULL;
+}
+
+/**
+ * 当前工作区怎么定：0 = 没设，用默认工作区；1 = 设了而且合法（[project_dir] 原样保留，解析后的真实路径进 [workspace_real]）；
+ * -1 = 设了但不合法，不运行。1.6.8 起「设了但不合法」不再静默退回默认工作区。
+ */
+static int resolve_project_dir(const char *given, const char *data_dir, char *project_dir, size_t project_capacity, char *workspace_real, size_t real_capacity) {
+    char workspace_root[PATH_MAX];
+    if (snprintf(workspace_root, sizeof workspace_root, "%s/files/home/.zcode/workspace", data_dir) >= (int)sizeof workspace_root) return -1;
+    if (!given || !given[0]) {
+        if (snprintf(project_dir, project_capacity, "%s/default", workspace_root) >= (int)project_capacity) return -1;
+        if (snprintf(workspace_real, real_capacity, "%s", project_dir) >= (int)real_capacity) return -1;
+        return 0;
+    }
+    if (!project_dir_shape_ok(given, data_dir)
+        || !zc_workspace_real(given, workspace_root, workspace_real, real_capacity, launch_resolve)
+        || snprintf(project_dir, project_capacity, "%s", given) >= (int)project_capacity) return -1;
+    return 1;
+}
+
+/** 路径里有没有 `..` 这一段。调用方给的本来就是 realpath（不会有），这里再挡一道，让这个纯函数自己站得住。 */
+static int has_dotdot(const char *path) {
+    for (const char *cursor = path; cursor && *cursor;) {
+        if (cursor[0] == '.' && cursor[1] == '.' && (cursor[2] == '/' || cursor[2] == 0) && (cursor == path || cursor[-1] == '/')) return 1;
+        cursor = strchr(cursor, '/');
+        if (cursor) cursor++;
+    }
+    return 0;
+}
+
+/**
+ * 程序能不能跑、在哪儿：0 = 在已装的工具目录里；1 = 在当前工作区里（只对 builds 为真的工具）；-1 = 都不在，不运行。
+ * 「当前工作区里编出来的程序」是用户 2026-12-14 定的放行（docs/01 的 A123）：还是同一把启动器、同一套窄权限，
+ * 而且拿不到「工具自己的家」，比装好的工具更窄。
+ */
+static int program_place(const char *program, const char *tools, const char *workspace_real, int builds) {
+    if (has_dotdot(program)) return -1;
+    if (under_dir(program, tools)) return 0;
+    if (builds && under_dir(program, workspace_real)) return 1;
+    return -1;
+}
+
+/** 嵌套启动时工具自己设的环境变量留不留：规则文件里这个工具的 passthrough 列的前缀（见 main）。 */
+static int passthrough_for_tool(const char *entry, const char passthrough[][64], int count) {
+    const char *equal = strchr(entry, '=');
+    if (!equal || count <= 0) return 0;
+    size_t length = (size_t)(equal - entry);
+    for (int i = 0; i < count; i++) {
+        size_t width = strlen(passthrough[i]);
+        if (width && width <= length && strncmp(entry, passthrough[i], width) == 0) return 1;
+    }
+    return 0;
+}
+
+/** 父进程已经是工具进程的嵌套启动：内存预算只按一个小值预留（见 main 里那一段）。 */
+#define NESTED_RESERVE_MB 256
 
 /**
  * 本项目的缓存目录 <projects_root>/<sha256(工作区) 前 16 位>：不在就建，并让里面的 project 文件记着它属于哪个项目
@@ -328,33 +403,49 @@ int main(int argc, char **argv) {
         return 127;
     }
     size_t tools_length = strlen(tools);
-    // 两边都是解析过的真实路径再比（安卓上 /data/user/0/… 和 /data/data/… 是同一处的两种写法，不解析永远比不上）
-    if (strncmp(program, tools, tools_length) != 0 || program[tools_length] != '/') {
-        fprintf(stderr, "libzccli：不运行 %s：它不在已装的工具目录（%s）里。装工具请到「设置 → CLI」里装。\n", program, tools);
+    // App 的数据目录（解析后的真实写法）：工具目录去掉最后一段 /files/cli。
+    const size_t cli_suffix = sizeof "/files/cli" - 1;
+    char data_dir[PATH_MAX];
+    if (tools_length <= cli_suffix || strcmp(tools + tools_length - cli_suffix, "/files/cli") != 0 || tools_length - cli_suffix >= sizeof data_dir) {
+        fprintf(stderr, "libzccli：工具目录的形状不对（%s）。\n", tools);
         return 126;
     }
-    const char *named = program + tools_length + 1;
-    size_t name_length = strcspn(named, "/");
-    if (name_length == 0) {
-        fprintf(stderr, "libzccli：程序的位置不对（%s）：应该在 files/cli/<工具名>/ 下面。\n", program);
-        return 126;
-    }
+    memcpy(data_dir, tools, tools_length - cli_suffix);
+    data_dir[tools_length - cli_suffix] = 0;
+    // 工具名：程序在已装的工具目录 files/cli/<工具名>/ 下面就从路径取（两边都是解析过的真实路径再比——安卓上
+    // /data/user/0/… 和 /data/data/… 是同一处的两种写法，不解析永远比不上）。
+    // 「当前工作区里编出来的程序」（1.6.8，只对规则里 builds 为真的工具放行）不在工具目录里，名字从 ZCODE_CLI_HOME 的末段取。
+    int in_tools = under_dir(program, tools);
     char name[128];
-    if (name_length >= sizeof name) name_length = sizeof name - 1;
-    memcpy(name, named, name_length);
-    name[name_length] = 0;
-    if (!plain_name(name)) {
-        fprintf(stderr, "libzccli：程序的位置不对（%s）：应该在 files/cli/<工具名>/ 下面，工具名不能是 . 或 ..。\n", program);
+    char given[PATH_MAX], leaf[256];
+    if (!split_parent(home_given, given, sizeof given, leaf, sizeof leaf) || !plain_name(leaf) || strlen(leaf) >= sizeof name) {
+        fprintf(stderr, "libzccli：这个工具的家不对（%s）：必须是这个 App 的 files/cli-home/<工具名>。\n", home_given);
         return 126;
+    }
+    if (in_tools) {
+        const char *named = program + tools_length + 1;
+        size_t name_length = strcspn(named, "/");
+        if (name_length == 0) {
+            fprintf(stderr, "libzccli：程序的位置不对（%s）：应该在 files/cli/<工具名>/ 下面。\n", program);
+            return 126;
+        }
+        if (name_length >= sizeof name) name_length = sizeof name - 1;
+        memcpy(name, named, name_length);
+        name[name_length] = 0;
+        if (!plain_name(name)) {
+            fprintf(stderr, "libzccli：程序的位置不对（%s）：应该在 files/cli/<工具名>/ 下面，工具名不能是 . 或 ..。\n", program);
+            return 126;
+        }
+    } else {
+        snprintf(name, sizeof name, "%s", leaf);
     }
     // 家目录：<App 数据目录>/files/cli-home/<工具名>。核的是它的上一级——ZCODE_CLI_HOME 的最后一段必须正好是工具名，
     // 上一级解析后的真实路径必须正好是这个 App 的 files/cli-home。不要求家目录本身已经存在：设置页「清除登录」会把它删掉，
     // 删完工具还得能跑。所以是「上一级对了，目录不在就建一个（0700，别人读不了里面的凭据）」。
     // 建好了再核一遍它解析后的真实路径还得是 files/cli-home/<工具名>：它要是被换成了一个指向别处的链接，这里过不了。
-    char expected[PATH_MAX], given[PATH_MAX], base[PATH_MAX], real[PATH_MAX], leaf[256];
+    char expected[PATH_MAX], base[PATH_MAX], real[PATH_MAX];
     snprintf(expected, sizeof expected, "files/cli-home/%s", name);
-    if (!split_parent(home_given, given, sizeof given, leaf, sizeof leaf) || strcmp(leaf, name) != 0
-        || !is_app_dir(given, package, "files/cli-home", base)) {
+    if (strcmp(leaf, name) != 0 || !is_app_dir(given, package, "files/cli-home", base)) {
         fprintf(stderr, "libzccli：这个工具的家不对（%s）：必须是这个 App 的 files/cli-home/%s。\n", home_given, name);
         return 126;
     }
@@ -401,12 +492,29 @@ int main(int argc, char **argv) {
         free(rules_text);
         return 126;
     }
+    // 这个工具会不会编译（builds）：会的话，「当前工作区里编出来的程序」也放行（见下面「程序在哪」）。
+    int builds = 0;
+    const char *builds_value = zc_json_key(tool_open, tool_close, "builds");
+    if (builds_value) {
+        const char *cursor = zc_json_skip_space(builds_value, tool_close);
+        builds = cursor < tool_close && strncmp(cursor, "true", 4) == 0;
+    }
+    // 嵌套启动时工具自己设的环境变量哪些原样传给子进程（见下面「环境换成白名单」）。
+    char passthrough[8][64];
+    int passthrough_count = 0;
+    const char *passthrough_value = zc_json_key(tool_open, tool_close, "passthrough");
+    if (passthrough_value) passthrough_count = zc_json_string_array(passthrough_value, tool_close, &passthrough[0][0], sizeof passthrough[0], 8);
     // 45% 后台内存预算（和 JDK 启动器同一个算法）：已占的 + 这次预估的，超过就不启动。
+    // 嵌套启动（父进程已经是工具进程：rustc 起链接器、cargo 起 build script）不按整笔预留，只按一个小值——否则工具自己
+    // 编译时一超过预算的一半，链接器和 build script 就被挡下起不来（docs/01 的 A124）。
+    const char *parent_tool = getenv("ZCODE_CLI_TOOL");
+    int nested = parent_tool && parent_tool[0];
+    long reserve_mb = nested ? NESTED_RESERVE_MB : memory_mb;
     long used_kb = -1, budget_kb = -1;
-    if (zc_memory_budget_allows(memory_mb * 1024, &used_kb, &budget_kb) == 0) {
+    if (zc_memory_budget_allows(reserve_mb * 1024, &used_kb, &budget_kb) == 0) {
         fprintf(stderr, "libzccli：内存不够，不启动「%s」：后台已占 %ld MB，加上这次预估的 %ld MB，超过设备内存 45%% 的预算（%ld MB）。"
                         "请先等别的重任务结束。\n",
-                name, (used_kb + 512) / 1024, memory_mb, (budget_kb + 512) / 1024);
+                name, (used_kb + 512) / 1024, reserve_mb, (budget_kb + 512) / 1024);
         free(rules_text);
         return 126;
     }
@@ -420,13 +528,41 @@ int main(int argc, char **argv) {
         user_base = cursor < tool_close && strncmp(cursor, "true", 4) == 0;
     }
     free(rules_text);
+    // 当前工作区（1.6.8）：两种写法都认；设了但不是「workspace 下面正好一层、已经存在的目录」就拒绝（126），不再静默退回
+    // 默认工作区——那会让工具在 A 工作区干活、却只能读写 B 工作区，而且不报错。没设就还是默认工作区（嵌套启动会走到这里：
+    // 工具给链接器那一层的环境里可能没有这一项）。
+    char workspace_real[PATH_MAX], project_dir[PATH_MAX];
+    const char *project_given = getenv("ZCODE_PROJECT_DIR");
+    if (resolve_project_dir(project_given, data_dir, project_dir, sizeof project_dir, workspace_real, sizeof workspace_real) < 0) {
+        fprintf(stderr, "libzccli：当前工作区不对（%s）：它必须是 <App>/files/home/.zcode/workspace/ 下面正好一层、已经存在的目录（default 或 ws-…）。\n", project_given);
+        return 126;
+    }
+    // 程序在哪：已装的工具目录里；或者（只对 builds 为真的工具）当前工作区里。别的目录一律不运行。
+    if (program_place(program, tools, workspace_real, builds) < 0) {
+        if (!builds) {
+            fprintf(stderr, "libzccli：不运行 %s：它不在已装的工具目录（%s）里。装工具请到「设置 → CLI」里装。\n", program, tools);
+        } else {
+            fprintf(stderr, "libzccli：不运行 %s：它不在已装的工具目录（%s）里，也不在当前工作区（%s）里。「%s」只能运行自己编出来、放在当前工作区里的程序。\n",
+                    program, tools, workspace_real, name);
+        }
+        return 126;
+    }
     if (access(program, R_OK) != 0) {
         fprintf(stderr, "libzccli：%s 读不了（%s）\n", program, strerror(errno));
         return 127;
     }
 
+    // 父进程给的 LD_LIBRARY_PATH：只在嵌套启动、且这个工具的 passthrough 里点了名时才接在后面（见下面）。
+    char parent_library_path[PATH_MAX] = "";
+    if (nested && passthrough_for_tool("LD_LIBRARY_PATH=", passthrough, passthrough_count)) {
+        const char *inherited = getenv("LD_LIBRARY_PATH");
+        if (inherited && inherited[0]) snprintf(parent_library_path, sizeof parent_library_path, "%s", inherited);
+    }
     // 环境换成白名单（见文件头和 keep_for_tool）：只带工具用得着的那些，其余一律不带。
     // LD_LIBRARY_PATH、LD_PRELOAD、ZCODE_GUARD_RULES、HOME、XDG_*、ZC_OPEN_REDIRECT 下面由这里重新设，所以不用留原来的。
+    // 嵌套启动（父进程已经是工具进程）时，这个工具的 passthrough 里点名的前缀原样带着：cargo 给 rustc / build script 的
+    // RUSTFLAGS、OUT_DIR、CARGO_* 这些只走环境变量，白名单一丢，嵌套的那一层就不知道该怎么编、往哪儿写。
+    // 护栏的配置不靠环境变量（LD_PRELOAD、ZCODE_GUARD_RULES 下面重新设；ZCODE_GUARD_MODE 不在名单上），所以这不是放宽。
     size_t count = 0;
     while (environ && environ[count]) count++;
     char **kept = calloc(count + 1, sizeof(char *));
@@ -436,7 +572,7 @@ int main(int argc, char **argv) {
     }
     size_t used = 0;
     for (size_t i = 0; i < count; i++) {
-        if (keep_for_tool(environ[i])) kept[used++] = environ[i];
+        if (keep_for_tool(environ[i]) || (nested && passthrough_for_tool(environ[i], passthrough, passthrough_count))) kept[used++] = environ[i];
     }
     kept[used] = NULL;
     environ = kept;
@@ -446,8 +582,20 @@ int main(int argc, char **argv) {
     char inner[PATH_MAX];
     snprintf(preload, sizeof preload, "%s:%s", guard, shim);
     snprintf(mapping, sizeof mapping, "%s|%s", loader, program);
-    // 先把 LD_LIBRARY_PATH 清掉再设：原来那串是给安卓程序看的，留给 glibc 的加载器只会捣乱
-    setenv("LD_LIBRARY_PATH", glibc, 1);
+    // 工具自己的库目录 files/cli/<工具名>/lib（curl 把它的依赖库放在这里）：是真实路径、是个目录才放进库搜索路径。
+    // 整个工具目录本来就在护栏的只读名单里，所以不用另外放行；是软链或者不存在就当没有，行为和 1.6.7 一样。
+    char lib_dir[PATH_MAX] = "";
+    {
+        char candidate[PATH_MAX], lib_suffix[PATH_MAX], lib_real[PATH_MAX];
+        snprintf(candidate, sizeof candidate, "%s/%s/lib", tools, name);
+        snprintf(lib_suffix, sizeof lib_suffix, "files/cli/%s/lib", name);
+        if (is_app_dir(candidate, package, lib_suffix, lib_real)) snprintf(lib_dir, sizeof lib_dir, "%s", lib_real);
+    }
+    // 库搜索路径：glibc 在最前，然后是工具自己的 lib，最后（只在嵌套启动且工具点了名时）是父进程给的那串。
+    // 先把原来的清掉再设：原来那串是给安卓程序看的，留给 glibc 的加载器只会捣乱。
+    char library_path[PATH_MAX * 3];
+    snprintf(library_path, sizeof library_path, "%s%s%s%s%s", glibc, lib_dir[0] ? ":" : "", lib_dir, parent_library_path[0] ? ":" : "", parent_library_path);
+    setenv("LD_LIBRARY_PATH", library_path, 1);
     setenv("LD_PRELOAD", preload, 1);
     setenv("ZCODE_GUARD_RULES", rules, 1);
     setenv("HOME", home, 1);
@@ -475,36 +623,10 @@ int main(int argc, char **argv) {
     setenv("TMPDIR", real_tmp, 1);
     // Python 不往受保护的安装目录里写 __pycache__（否则每次导入都被护栏拦下、刷屏 zcguard.log）。
     setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
-    // App 目录的可信写法：环境给的 ZCODE_P26_APP_DIR 解析后必须正好是这个 App 的数据目录才认它（模型能改环境）；
-    // 不认就用工具目录推出来的那个（解析后的写法）。之后工具和护栏看到的都是这一个。
-    const size_t cli_suffix = sizeof "/files/cli" - 1;
-    size_t tools_used = strlen(tools);
-    char data_dir[PATH_MAX], app_dir[PATH_MAX];
-    if (tools_used <= cli_suffix || strcmp(tools + tools_used - cli_suffix, "/files/cli") != 0 || tools_used - cli_suffix >= sizeof data_dir) {
-        fprintf(stderr, "libzccli：工具目录的形状不对（%s）。\n", tools);
-        return 126;
-    }
-    memcpy(data_dir, tools, tools_used - cli_suffix);
-    data_dir[tools_used - cli_suffix] = 0;
-    const char *app_given = getenv("ZCODE_P26_APP_DIR");
-    char app_real[PATH_MAX];
-    const char *app_rest = NULL;
-    if (app_given && app_given[0] && real_in_app(app_given, package, app_real, &app_rest) && app_rest[0] == 0
-        && strlen(app_given) < sizeof app_dir) {
-        size_t length = strlen(app_given);
-        while (length > 1 && app_given[length - 1] == '/') length--;
-        memcpy(app_dir, app_given, length);
-        app_dir[length] = 0;
-    } else {
-        snprintf(app_dir, sizeof app_dir, "%s", data_dir);
-    }
-    setenv("ZCODE_P26_APP_DIR", app_dir, 1);
-    // 当前工作区：必须是 <App>/files/home/.zcode/workspace/ 下面正好一层；不是（没设、指向 files/home、是 /、带 ..）就用默认工作区。
-    const char *const app_prefixes[2] = { app_dir, data_dir };
-    const char *project_given = getenv("ZCODE_PROJECT_DIR");
-    char project_dir[PATH_MAX];
-    if (project_dir_shape_ok(project_given, app_prefixes, 2)) snprintf(project_dir, sizeof project_dir, "%s", project_given);
-    else snprintf(project_dir, sizeof project_dir, "%s/files/home/.zcode/workspace/default", app_dir);
+    // App 目录：统一用解析后的真实写法（工具目录推出来的那个）。环境里给的 ZCODE_P26_APP_DIR 不再参与——1.6.7 里那段
+    // 「解析后必须正好是这个 App 的数据目录才认它」是个死分支（real_in_app 要求包名后面还有一段，而数据目录本身后面没有），
+    // 认不认都是同一个结果；模型能改环境，索性不用它。之后工具和护栏看到的都是这一个。
+    setenv("ZCODE_P26_APP_DIR", data_dir, 1);
     setenv("ZCODE_PROJECT_DIR", project_dir, 1);
     // 本项目依赖目录里属于这个工具的那一块：建好 <projects>/<哈希>/ 并记上 project 文件；
     // 工具装的第三方包（外置 Python 的 pip --user）就落在这里，和 node_modules、Go、JDK 一起在「项目管理 → 项目依赖」里管。
@@ -552,12 +674,12 @@ int main(int argc, char **argv) {
         return 126;
     }
     checked = getenv("LD_LIBRARY_PATH");
-    if (!checked || strcmp(checked, glibc) != 0) {
+    if (!checked || strcmp(checked, library_path) != 0) {
         fprintf(stderr, "libzccli：glibc 的库目录设不上（LD_LIBRARY_PATH 没有变成要求的值），不运行 %s。\n", name);
         return 126;
     }
 
-    // 加载器的参数：加载器 --library-path <glibc 目录> <程序> [参数…]。程序的 argv[0] 用它自己的路径。
+    // 加载器的参数：加载器 --library-path <库搜索路径> <程序> [参数…]。程序的 argv[0] 用它自己的路径。
     char **forwarded = calloc((size_t)argc + 4, sizeof(char *));
     if (!forwarded) {
         fprintf(stderr, "libzccli：内存不够\n");
@@ -565,7 +687,7 @@ int main(int argc, char **argv) {
     }
     forwarded[0] = loader;
     forwarded[1] = (char *)"--library-path";
-    forwarded[2] = glibc;
+    forwarded[2] = library_path;
     forwarded[3] = program;
     for (int i = 2; i < argc; i++) forwarded[i + 2] = argv[i];
     forwarded[argc + 2] = NULL;

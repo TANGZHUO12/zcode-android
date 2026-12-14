@@ -41,7 +41,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 - **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
 - **multiprocessing 用不了**：`import multiprocessing` 能过，但起不了进程（这个 Python 没带 `_multiprocessing`）。要并行就分成几次跑，或者交给 Node 那边。
 - **文件只能在 App 自己的目录和 Download 里读写**，和别的工具一样：`files/engine`、`files/bin`、`files/run`、`files/build-tools`、
-  `files/go`、`files/gcc`、`files/certs`、`files/adbw`、`files/logs`、`files/signing`、`~/.zcode/v2`、`shared_prefs`、`databases`、`lib`
+  `files/go`、`files/gcc`、`files/certs`、`files/adbw`、`files/logs`、`files/signing`、`files/cli`、`files/cli-home`（外置命令行工具的程序目录和它们的家）、`~/.zcode/v2`、`shared_prefs`、`databases`、`lib`
   这几处读写都不行；`files/chaquopy`、`files/chaquopy-ext`（Python 自己的运行时和包）只许读。
   **系统目录是只读的**（`/system`、`/vendor`、`/product`、`/odm`、`/oem`、`/apex`、`/data/app`、`/proc`）：
   读允许、写会被拒——读 `/system/fonts` 里的中文字体就是这么用的。
@@ -195,8 +195,8 @@ if names:
 
 ## 出错了怎么办
 
-- **超时**：把 `timeoutMs` 调大（最多 300000），或者拆段。读到 `timedOut: true` 说明进程被结束了，下次调用会自动重启。
-- **内存超限**：读到 `memoryLimit: true`，别一次把大文件读进内存，分批处理。
+- **超时**：把 `timeoutMs` 调大（最多 300000），或者拆段。回话以「超时：」开头说明进程被结束了，下次调用会自动重启。
+- **内存超限**：回话以「内存超限：」开头，别一次把大文件读进内存，分批处理。
 - **`[文件访问范围]`**：这个前缀三个地方都用，先看括号里说的是什么。说「脚本想在允许范围之外读写 …」才是路径越界：
   告诉用户你想碰哪里、为什么，由用户决定要不要到「设置 → 权限 → 文件访问范围」里放宽。说「这个环境里不能 import …」
   「不能起别的进程」「不能用 ctypes」的，和设置无关，是这个环境真做不了——如实说，换写法。

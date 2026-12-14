@@ -575,10 +575,12 @@ export async function extractTarGzTree(
 }
 
 /**
- * 流式从 tar.xz 中只提取指定的若干文件到 destDir，其余条目流过即丢弃（绝不落盘）。
+ * 流式从 tar.xz 中只提取指定的若干文件（或整棵子树）到 destDir，其余条目流过即丢弃（绝不落盘）。
  * @param {string} archivePath
  * @param {string} destDir
- * @param {Array<{ suffix?: string, exact?: string, dest: string, mode?: number }>} picks
+ * @param {Array<{ suffix?: string, exact?: string, subtree?: string, dest: string, mode?: number }>} picks
+ *   subtree（1.6.8，官方 Rust 合并安装包用）：取「压缩包顶层目录下面」名字是它的那一整棵子树，原样落到 dest 下面
+ *   （dest 为空串就是工具目录根）。子树里只收普通文件：软链、硬链一律拒绝——官方 Rust 包里没有，不给以后留口子。
  */
 export async function extractTarXzPick(
   archivePath,
@@ -590,7 +592,12 @@ export async function extractTarXzPick(
     throw new Error("未指定要从压缩包中提取的文件");
   }
   mkdirSync(destDir, { recursive: true });
-  const extracted = new Set();
+  const extracted = new Set();   // 已经命中过的规则下标
+  const subtreeBase = (rule) => rule.subtree.replace(/^\/+|\/+$/g, "");
+  const insideSubtree = (rule, inner) => {
+    const base = subtreeBase(rule);
+    return inner === base || inner.startsWith(`${base}/`);
+  };
 
   await withCompressedTarStream(archivePath, compression, async (stream) => {
     await readTarStream(stream, async (entry, readData, skipData) => {
@@ -599,6 +606,14 @@ export async function extractTarXzPick(
         throw new Error(`压缩包里包含设备节点（${entry.name}），拒绝解包`);
       }
       const rel = sanitizeEntryPath(entry.name);
+      const normalized = posix.normalize(rel);
+      // 压缩包顶层目录之后的部分：子树规则按它比（官方安装包都是「一个顶层目录 + 里面的组件」）。
+      const inner = normalized.includes("/") ? normalized.slice(normalized.indexOf("/") + 1) : "";
+      if (entry.typeflag === "2" || entry.typeflag === "1") {
+        if (picks.some((rule) => rule.subtree && insideSubtree(rule, inner))) {
+          throw new Error(`要取的那棵子树里有${entry.typeflag === "2" ? "软链" : "硬链"}（${entry.name}），拒绝解包`);
+        }
+      }
       if (entry.typeflag === "2") {
         validateSymlinkTarget(destDir, rel, entry.linkname);
         await skipData();
@@ -614,9 +629,10 @@ export async function extractTarXzPick(
         return;
       }
 
-      const normalized = posix.normalize(rel);
-      const matched = picks.find((rule) => {
-        if (extracted.has(rule.dest)) return false;
+      const index = picks.findIndex((rule, at) => {
+        // 子树规则要把整棵树都取出来，所以命中过也照样匹配；单文件规则（exact / suffix）一条只对一个文件。
+        if (rule.subtree) return insideSubtree(rule, inner);
+        if (extracted.has(at)) return false;
         if (rule.exact) return normalized === rule.exact;
         if (rule.suffix) {
           const cleanSuffix = rule.suffix.replace(/^\/+/, "");
@@ -625,17 +641,26 @@ export async function extractTarXzPick(
         return false;
       });
 
-      if (!matched) {
+      if (index < 0) {
         // 未命中的文件直接流过丢弃，不写磁盘
         await skipData();
         return;
       }
-
-      if (entry.size > maxFileBytes) {
-        throw new Error(`文件「${matched.dest}」解压后超过上限，拒绝解包`);
+      const matched = picks[index];
+      // 目标路径：单文件规则是 dest；子树规则是 dest 后面接上它在子树里的相对路径。
+      const destination = matched.subtree
+        ? posix.join(matched.dest ?? "", inner.slice(subtreeBase(matched).length).replace(/^\/+/, ""))
+        : matched.dest;
+      if (!destination) {
+        await skipData();   // 子树根本身（那条目录项）不是文件
+        return;
       }
 
-      const targetPath = assertInsideRoot(destDir, join(destDir, matched.dest), `目标文件（${matched.dest}）`);
+      if (entry.size > maxFileBytes) {
+        throw new Error(`文件「${destination}」解压后超过上限，拒绝解包`);
+      }
+
+      const targetPath = assertInsideRoot(destDir, join(destDir, destination), `目标文件（${destination}）`);
       mkdirSync(dirname(targetPath), { recursive: true });
       const out = createWriteStream(targetPath);
       try {
@@ -648,13 +673,13 @@ export async function extractTarXzPick(
       }
       const fileMode = matched.mode ?? ((entry.mode & 0o111) !== 0 ? 0o755 : 0o644);
       chmodSync(targetPath, fileMode);
-      extracted.add(matched.dest);
+      extracted.add(index);
     });
   });
 
-  const missing = picks.filter((rule) => !extracted.has(rule.dest)).map((rule) => rule.dest);
+  const missing = picks.filter((rule, at) => !extracted.has(at)).map((rule) => rule.subtree ?? rule.dest);
   if (missing.length > 0) {
     throw new Error(`压缩包里缺少必需的文件：${missing.join("、")}`);
   }
-  return { extracted: [...extracted] };
+  return { extracted: picks.map((rule) => rule.subtree ?? rule.dest) };
 }

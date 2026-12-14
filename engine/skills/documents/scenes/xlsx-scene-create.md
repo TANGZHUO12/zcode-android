@@ -70,6 +70,8 @@ ws.print_title_rows = "4:4"            # 每页重复表头
 
 ## 五、代码骨架
 
+`python_run` 带 `cwd="<工作区绝对路径>"`，下面的相对路径才落在工作区里（不带的话当前目录是 App 的主目录）。
+
 ```python
 from openpyxl import Workbook
 from openpyxl.worksheet.datavalidation import DataValidation

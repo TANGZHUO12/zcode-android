@@ -77,6 +77,33 @@ static inline int zc_json_long(const char *value, const char *end, long *out) {
     return 1;
 }
 
+/**
+ * [value] 是一个字符串数组：每一项解进 [items]（每项 [width] 字节），返回解出来的项数。
+ * 不是数组、没闭合、或者项数超过 [capacity]（宁可当它没有），都返回 0。
+ */
+static inline int zc_json_string_array(const char *value, const char *end, char *items, size_t width, int capacity) {
+    const char *cursor = zc_json_skip_space(value, end);
+    if (cursor >= end || *cursor != '[') return 0;
+    cursor++;
+    int count = 0;
+    for (;;) {
+        cursor = zc_json_skip_space(cursor, end);
+        if (cursor >= end) return 0;
+        if (*cursor == ']') return count;
+        if (*cursor != '"' || count >= capacity) return 0;
+        const char *scan = cursor + 1;
+        while (scan < end && *scan != '"') {
+            if (*scan == '\\' && scan + 1 < end) scan++;
+            scan++;
+        }
+        if (scan >= end || !zc_json_string(cursor, end, items + (size_t)count * width, width)) return 0;
+        count++;
+        cursor = zc_json_skip_space(scan + 1, end);
+        if (cursor < end && *cursor == ',') cursor++;
+        else if (cursor >= end || *cursor != ']') return 0;
+    }
+}
+
 /** 规则文件里 cliPolicy.tools.<工具名> 这个对象的范围；没有这个工具就返回 0。 */
 static inline int zc_cli_policy_tool(const char *json, const char *tool, const char **open, const char **close) {
     const char *end = json + strlen(json);

@@ -124,7 +124,7 @@ new Paragraph({
 
 ## 六、改一份已有的 docx
 
-用 `python_run` 里的 python-docx（先 `zc_dep_ensure py-office`）：按段落 / run / 表格单元格改，样式和版式保留，
+用 `python_run` 里的 python-docx（先 `zc_dep_ensure py-office`；`python_run` 带 `cwd` 指到工作区，下面的相对路径才落在工作区里）：按段落 / run / 表格单元格改，样式和版式保留，
 比重新生成一份好。**不要解压改 XML**（`word/document.xml` 里的文字常被拆在好几个 `<w:t>` 里，`[Content_Types].xml`
 和 `_rels` 也很容易被弄坏）。
 

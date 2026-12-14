@@ -316,6 +316,8 @@ async function main() {
   await cp(join(engineDir, "deps"), join(stageDir, "deps"), { recursive: true });
   await cp(join(engineDir, "go-wasi.mjs"), join(stageDir, "go-wasi.mjs"));
   await cp(join(engineDir, "guard-rules.cjs"), join(stageDir, "guard-rules.cjs"));
+  // 本机路径的范围判定（1.6.8）：媒体桥和无线调试共用，规则只有 file-guard.cjs 那一份。
+  await cp(join(engineDir, "path-judge.mjs"), join(stageDir, "path-judge.mjs"));
   await cp(join(engineDir, "build-tools"), join(stageDir, "build-tools"), { recursive: true });
   // npm 包管理：pnpm 本体（engine/vendor/pnpm，tools/fetch-pnpm.mjs 生成，先核对清单）、薄封装和原生包闸门（engine/npm）。
   const pnpmProblem = await verifyPnpmVendor();

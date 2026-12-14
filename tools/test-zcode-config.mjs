@@ -322,7 +322,9 @@ test("文档：配置正常时登记的内容和改动前一致（并进已有�
     "mcp__zcode_documents__docx_lint",
     "mcp__zcode_documents__xlsx_lint",
     "mcp__zcode_documents__pptx_lint",
+    "mcp__zcode_documents__xlsx_calc",   // 1.6.8：只算不写的那个免确认；写回版 xlsx_calc_write 要用户确认
   ]);
+  assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc_write"), "写回版不该免确认");
   assert.equal(config.allowedTools, undefined);
 });
 

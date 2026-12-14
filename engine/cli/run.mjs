@@ -54,9 +54,11 @@ const INHERITED_ENV = [
   "HTTP_PROXY",
   "HTTPS_PROXY",
   "NO_PROXY",
+  "ALL_PROXY",
   "http_proxy",
   "https_proxy",
   "no_proxy",
+  "all_proxy",
   "ZC_DNS",
   "ZCODE_P26_APP_DIR",
   "ZCODE_ENGINE_DIR",
@@ -91,7 +93,7 @@ export function toolEnvironment({ appDir, engineDir, nativeDir, name, base = {},
   env.ZCODE_CLI_TOOLS = join(appDir, "files", "cli");
   env.ZCODE_CLI_HOME = homeDir(appDir, name);
   env.ZCODE_GUARD_RULES = guardRulesFile(appDir);
-  // 当前工作区（启动器会核它是不是 <App>/files/home/.zcode/workspace/ 下面正好一层；不是就改成默认工作区）。
+  // 当前工作区（启动器会核它是不是 <App>/files/home/.zcode/workspace/ 下面正好一层、已经存在的目录；不是就拒绝运行）。
   if (workspaceRaw) env.ZCODE_PROJECT_DIR = workspaceRaw;
   return env;
 }
@@ -169,7 +171,7 @@ export function groupRssKb(leader) {
  * 不抛错：跑不起来也变成 code=127 / 126 和一段 stderr（模型那边好读）。
  * [workspace] 是 { raw, dir }（当前工作区，见 workspace.mjs）；不给就按环境里的 ZCODE_PROJECT_DIR 认定，再不行用默认工作区。
  */
-export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, timeoutMs, workspace, log = () => {} }) {
+export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, timeoutMs, workspace, program: wanted, log = () => {} }) {
   const refused = (code, stderr) => Promise.resolve({ code, signal: null, stdout: "", stderr, timedOut: false, overLimit: false, command: name });
   const record = readRegistry(appDir)[name];
   const entry = catalogEntry(name);
@@ -184,7 +186,24 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
   if (!record.executable) {
     return refused(127, `「${name}」的安装记录不完整（没有入口）。请到「设置 → CLI」里删掉再装一次。`);
   }
-  const program = join(dir, record.executable);
+  // 入口：默认是注册表里记的那个；清单里给了 programs 的工具（Rust 的 rustc / cargo）可以用 program 选其中一个。
+  // programs 的值是工具目录里的相对路径：不能是绝对路径、不能带 ..（清单是引擎自己的，但这里再挡一道）。
+  let executable = record.executable;
+  if (wanted !== undefined && wanted !== null && String(wanted).trim() !== "") {
+    const programs = entry?.programs && typeof entry.programs === "object" ? entry.programs : null;
+    const key = String(wanted).trim();
+    if (!programs || !Object.prototype.hasOwnProperty.call(programs, key)) {
+      return refused(127, programs
+        ? `「${name}」没有叫「${key}」的入口。可以用的：${Object.keys(programs).join("、")}。`
+        : `「${name}」只有一个入口，不能指定 program。`);
+    }
+    const chosen = String(programs[key]);
+    if (!chosen || chosen.startsWith("/") || chosen.split("/").includes("..")) {
+      return refused(127, `「${name}」的入口「${key}」写得不对（${chosen}）。请到「设置 → CLI」里删掉再装一次。`);
+    }
+    executable = chosen;
+  }
+  const program = join(dir, executable);
   if (!existsSync(program)) {
     return refused(127, `「${name}」的程序文件不见了（${program}）。请到「设置 → CLI」里删掉再装一次。`);
   }
@@ -208,7 +227,7 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
   const where = workspace ?? workspaceOrDefault(appDir, (base ?? process.env).ZCODE_PROJECT_DIR);
   const environment = toolEnvironment({ appDir, engineDir, nativeDir, name, base: base ?? process.env, workspaceRaw: where.raw });
   const command = join(nativeDir, "libzccli.so");
-  const shown = [name, ...args].join(" ");
+  const shown = [wanted ? `${name} ${String(wanted).trim()}` : name, ...args].join(" ");
   log(`cli run: ${shown}（glibc，cwd ${where.dir}）`);
   return new Promise((resolve) => {
     let stdout = "";

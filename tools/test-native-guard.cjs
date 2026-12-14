@@ -37,8 +37,8 @@ function test(name, body) {
   passed++
 }
 
-/** ELF64 的动态符号表里导出了哪些名字：定义了的、没藏起来的。直接读文件，不用 readelf。 */
-function elfExports(file) {
+/** ELF64 动态符号表里的每一项：名字、st_info（低 4 位是类型）、st_shndx（0 = 只是引用）。直接读文件，不用 readelf。 */
+function elfDynsyms(file) {
   const data = fs.readFileSync(file)
   assert.equal(data.readUInt32LE(0), 0x464c457f, `${file} 不是 ELF`)   // 魔数 7f 45 4c 46，按小端读
   const shoff = Number(data.readBigUInt64LE(0x28)), shentsize = data.readUInt16LE(0x3a), shnum = data.readUInt16LE(0x3c)
@@ -50,14 +50,22 @@ function elfExports(file) {
   assert.ok(symbols, `${file} 没有动态符号表`)
   const stringsAt = shoff + symbols.link * shentsize
   const strings = Number(data.readBigUInt64LE(stringsAt + 0x18))
-  const names = new Set()
+  const entries = []
   for (let at = symbols.offset; at < symbols.offset + symbols.size; at += 24) {
-    const nameAt = data.readUInt32LE(at), other = data.readUInt8(at + 5), defined = data.readUInt16LE(at + 6) !== 0
-    if (!defined || (other & 3) === 2) continue   // 只是引用的（UND）、藏起来的（HIDDEN）
-    const start = strings + nameAt
-    names.add(data.subarray(start, data.indexOf(0, start)).toString())
+    const start = strings + data.readUInt32LE(at)
+    entries.push({ name: data.subarray(start, data.indexOf(0, start)).toString(), info: data.readUInt8(at + 4), other: data.readUInt8(at + 5), shndx: data.readUInt16LE(at + 6) })
   }
-  return names
+  return entries
+}
+
+/** ELF64 的动态符号表里导出了哪些名字：定义了的、没藏起来的。 */
+function elfExports(file) {
+  return new Set(elfDynsyms(file).filter(entry => entry.shndx !== 0 && (entry.other & 3) !== 2).map(entry => entry.name))   // 排除只是引用的（UND）、藏起来的（HIDDEN）
+}
+
+/** ELF64 的动态符号表里引用了哪些外部名字（UND）。 */
+function elfImports(file) {
+  return new Set(elfDynsyms(file).filter(entry => entry.shndx === 0).map(entry => entry.name))
 }
 
 // 电脑上的 node 在这个进程里本来就不受 AT_SECURE 的影响，file-guard.cjs 会照常把护栏装进 require 它的进程。
@@ -198,6 +206,31 @@ try {
     }
     // glibc 版护栏起安卓程序时要把垫片从预加载串里去掉：它得知道垫片叫什么（和自己同一个目录下的 libzcshim.so）。
     for (const file of ['libzcguard.so', 'libzcguard31.so']) assert.ok(fs.readFileSync(path.join(jni, file)).includes(Buffer.from('/libzcshim.so')), `${file} 里没有垫片的名字`)
+  })
+
+  test('glibc 版的护栏和垫片不再依赖 dlsym；被钩的名字在 glibc 里不是 IFUNC、也没有第二个版本', () => {
+    // 1.6.8：glibc 版改成自己查符号表（tools/native/next-symbol.h）。原因两个：dlsym 只在 libdl.so.2 里，不链 libdl 的
+    // 程序一调被钩住的函数就崩；dlsym 内部还要 calloc，撞上正在初始化的分配器会自锁卡死（官方 rustc 的 jemalloc）。
+    // 设备上跑不了 glibc 版（arm64 的 glibc 程序），这里钉住它的前提；卡不卡死由 tools/test-glibc-guard-on-device.cjs 验。
+    const jni = path.resolve(__dirname, '..', 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')
+    for (const file of ['libzcguard31.so', 'libzcshim.so']) {
+      const imports = elfImports(path.join(jni, file))
+      assert.ok(!imports.has('dlsym'), `${file} 还引用着 dlsym`)
+      assert.ok(imports.has('dl_iterate_phdr'), `${file} 没有引用 dl_iterate_phdr（next_symbol 靠它）`)
+    }
+    // 安卓版不动（bionic 那边链着 libdl，没有这两个问题；换掉等于让最关键的那一层重跑全套）。
+    assert.ok(elfImports(path.join(jni, 'libzcguard.so')).has('dlsym'), 'libzcguard.so 不该跟着换')
+    // next_symbol 查符号表时不看版本、也不调 IFUNC 的解析函数（dlsym 两样都做）。所以被钩的名字在 libc.so.6 里
+    // 必须是唯一的、而且是普通函数——否则「真正的 open」可能取到另一个版本或者一个解析函数。
+    const source = fs.readFileSync(path.resolve(__dirname, 'native', 'guard.c'), 'utf8')
+    const hooked = [...source.matchAll(/^DEFINE_REAL\([^,]+,\s*([A-Za-z0-9_]+),/gm)].map(match => match[1])
+    assert.ok(hooked.length >= 60, `从 guard.c 里只认出了 ${hooked.length} 个被钩的函数`)
+    const libc = elfDynsyms(path.join(engineDir, 'glibc', 'libc.so.6')).filter(entry => entry.shndx !== 0)
+    for (const name of new Set(hooked)) {
+      const found = libc.filter(entry => entry.name === name)
+      assert.ok(found.length <= 1, `libc.so.6 里有 ${found.length} 个 ${name}（next_symbol 不看版本，取到哪一个不确定）`)
+      for (const entry of found) assert.notEqual(entry.info & 0xf, 10, `libc.so.6 的 ${name} 是 IFUNC（next_symbol 不调它的解析函数）`)
+    }
   })
 
   // ── 2. 引擎护栏起子进程 ─────────────────────────────────────────────────

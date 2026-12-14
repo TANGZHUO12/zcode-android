@@ -1,5 +1,7 @@
 package com.tangzhuo.zcode.ui.theme
 
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -8,6 +10,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
@@ -374,6 +377,19 @@ fun ZCodeTheme(
         LocalZCodeColors provides zcode,
         LocalDoodleColors provides if (darkTheme) DarkDoodle else LightDoodle,
     ) {
-        MaterialTheme(colorScheme = material(darkTheme), typography = zCodeTypography(), content = content)
+        MaterialTheme(colorScheme = material(darkTheme), typography = zCodeTypography()) {
+            // MaterialTheme 内部会用 colorScheme.primary（纯黑/纯白）覆写 LocalTextSelectionColors，
+            // 所以必须在 MaterialTheme 内部再提供一套清晰可读的选区配色。
+            val selectionColors = remember(zcode, darkTheme) {
+                TextSelectionColors(
+                    handleColor = zcode.iconBlue,
+                    backgroundColor = zcode.iconBlue.copy(alpha = if (darkTheme) 0.30f else 0.22f),
+                )
+            }
+            CompositionLocalProvider(
+                LocalTextSelectionColors provides selectionColors,
+                content = content,
+            )
+        }
     }
 }

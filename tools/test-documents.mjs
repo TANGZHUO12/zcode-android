@@ -1,20 +1,25 @@
 #!/usr/bin/env node
-// 验证文档读取：engine/documents 下的各个格式解析 + MCP 服务（一个工具 read_document）。
+// 验证文档读取：engine/documents 下的各个格式解析 + MCP 服务（六个工具：read_document、三个自检、xlsx_calc / xlsx_calc_write）。
 //
 //   node tools/test-documents.mjs
 //
 // 全部在开发机上跑：现场造样例文件（docx/xlsx/pptx/odt/epub 用最小 zip 写出来，PDF 手写），
-// 不需要手机、不需要网络、不碰真实用户数据。
+// 不需要手机、不需要网络、不碰真实用户数据。算公式的那几个用例要用随仓库带的公式引擎
+// （engine/vendor/office/node_modules/xlsx-calc，没有就先跑 node tools/build-office-bundles.mjs）。
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { readDocument, imageSize } from "../engine/documents/index.mjs";
-import { decodeGbkTable } from "../engine/documents/zip.mjs";
+import { decodeGbkTable, openZip, rewriteZip, ZipError } from "../engine/documents/zip.mjs";
 import { readErrorText } from "../engine/documents/errors.mjs";
+import { LIMITS } from "../engine/documents/limits.mjs";
+import { lintDocument } from "../engine/documents/lint.mjs";
+import { calculate, formatNumber, loadModel, normalizeFormula, isHalfOpenRange, formulaProblem, rangeTooBig, serializeValue, shiftFormula, writeBack } from "../engine/documents/calc.mjs";
 import { registerDocumentsServer } from "../engine/documents/register.mjs";
-import { readFileSync } from "node:fs";
 
 const engineDir = resolve(import.meta.dirname, "..", "engine");
 const root = mkdtempSync(join(tmpdir(), "zcode-documents-"));
@@ -23,8 +28,22 @@ const test = (name, body) => {
   body();
   passed += 1;
 };
+/** 失败：打印原因，把临时目录清掉再退出（不清的话每失败一轮就在系统临时目录里留一份样例）。 */
+function fail(name, error) {
+  console.error(`失败：${name}\n${error && error.stack ? error.stack : error}`);
+  rmSync(root, { recursive: true, force: true });
+  process.exit(1);
+}
+const testAsync = async (name, body) => {
+  try {
+    await body();
+    passed += 1;
+  } catch (error) {
+    fail(name, error);
+  }
+};
 
-// ── 最小的 zip 写入器（只 store，不压缩）─────────────────────────────────────
+// ── 最小的 zip 写入器（默认只 store，不压缩）─────────────────────────────────
 const CRC_TABLE = new Uint32Array(256).map((_, index) => {
   let value = index;
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
@@ -35,45 +54,101 @@ function crc32(buffer) {
   for (const byte of buffer) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8);
   return (value ^ 0xffffffff) >>> 0;
 }
-function zip(files) {
+/**
+ * zip(files, options)：options.deflate 条目用 deflate 压缩；options.descriptor 本地文件头里不写 crc 和大小、数据后面跟一个
+ * 数据描述符（流式写入的 zip 是这个样子）；options.comment 给压缩包加注释。
+ */
+function zip(files, { deflate = false, descriptor = false, comment = "" } = {}) {
   const locals = [];
   const central = [];
   let offset = 0;
   for (const [name, content] of Object.entries(files)) {
-    const data = Buffer.isBuffer(content) ? content : Buffer.from(String(content), "utf8");
+    const raw = Buffer.isBuffer(content) ? content : Buffer.from(String(content), "utf8");
+    const data = deflate ? deflateRawSync(raw) : raw;
     const nameBuffer = Buffer.from(name, "utf8");
-    const crc = crc32(data);
+    const crc = crc32(raw);
+    const method = deflate ? 8 : 0;
+    const flags = 0x0800 | (descriptor ? 0x0008 : 0);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(0, 8);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(flags, 6);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(descriptor ? 0 : crc, 14);
+    local.writeUInt32LE(descriptor ? 0 : data.length, 18);
+    local.writeUInt32LE(descriptor ? 0 : raw.length, 22);
     local.writeUInt16LE(nameBuffer.length, 26);
     locals.push(local, nameBuffer, data);
+    if (descriptor) {
+      const trailer = Buffer.alloc(16);
+      trailer.writeUInt32LE(0x08074b50, 0);
+      trailer.writeUInt32LE(crc, 4);
+      trailer.writeUInt32LE(data.length, 8);
+      trailer.writeUInt32LE(raw.length, 12);
+      locals.push(trailer);
+    }
     const entry = Buffer.alloc(46);
     entry.writeUInt32LE(0x02014b50, 0);
     entry.writeUInt16LE(0x031e, 4);
     entry.writeUInt16LE(20, 6);
-    entry.writeUInt16LE(0x0800, 8);
+    entry.writeUInt16LE(flags, 8);
+    entry.writeUInt16LE(method, 10);
     entry.writeUInt32LE(crc, 16);
     entry.writeUInt32LE(data.length, 20);
-    entry.writeUInt32LE(data.length, 24);
+    entry.writeUInt32LE(raw.length, 24);
     entry.writeUInt16LE(nameBuffer.length, 28);
     entry.writeUInt32LE(offset, 42);
     central.push(entry, nameBuffer);
-    offset += 30 + nameBuffer.length + data.length;
+    offset += 30 + nameBuffer.length + data.length + (descriptor ? 16 : 0);
   }
   const directory = Buffer.concat(central);
+  const commentBuffer = Buffer.from(comment, "utf8");
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
   end.writeUInt16LE(Object.keys(files).length, 8);
   end.writeUInt16LE(Object.keys(files).length, 10);
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, directory, end]);
+  end.writeUInt16LE(commentBuffer.length, 20);
+  return Buffer.concat([...locals, directory, end, commentBuffer]);
+}
+
+/**
+ * 严格核对一个 zip 的中央目录：结尾记录里的条目数、大小、偏移要和实际对得上，每一项指向的本地文件头签名要对。
+ * 仓库的读取器和 unzip 都不靠「中央目录大小」这个数，Python 的 zipfile 靠——1.6.8 写 rewriteZip 时这里错过一次，
+ * unzip -t 说没问题，Python 读出来是 0 个条目。返回每项的 { name, flags, method, localOffset }。
+ */
+function strictDirectory(bytes) {
+  const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.ok(eocd >= 0, "找不到结尾记录");
+  assert.equal(bytes.readUInt16LE(eocd + 20), bytes.length - eocd - 22, "结尾记录里写的注释长度和实际的对不上");
+  const count = bytes.readUInt16LE(eocd + 10);
+  const size = bytes.readUInt32LE(eocd + 12);
+  const offset = bytes.readUInt32LE(eocd + 16);
+  assert.equal(offset + size, eocd, "中央目录的偏移 + 大小应该正好到结尾记录");
+  assert.equal(bytes.readUInt16LE(eocd + 4), 0, "分卷号应该是 0");
+  const records = [];
+  let at = offset;
+  for (let index = 0; index < count; index++) {
+    assert.equal(bytes.readUInt32LE(at), 0x02014b50, `第 ${index + 1} 个中央目录项签名不对`);
+    const nameLength = bytes.readUInt16LE(at + 28);
+    const extraLength = bytes.readUInt16LE(at + 30);
+    const commentLength = bytes.readUInt16LE(at + 32);
+    const record = {
+      name: bytes.toString("utf8", at + 46, at + 46 + nameLength),
+      flags: bytes.readUInt16LE(at + 8),
+      method: bytes.readUInt16LE(at + 10),
+      crc: bytes.readUInt32LE(at + 16),
+      compressedSize: bytes.readUInt32LE(at + 20),
+      size: bytes.readUInt32LE(at + 24),
+      localOffset: bytes.readUInt32LE(at + 42),
+    };
+    assert.equal(bytes.readUInt32LE(record.localOffset), 0x04034b50, `「${record.name}」的本地文件头签名不对`);
+    records.push(record);
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  assert.equal(at, offset + size, "按条目数走完中央目录，应该正好走完它的大小");
+  return records;
 }
 
 /** 手写一个最小的 PDF：一页一行英文；给数组就一页一项（空串 = 这一页一个字都没有，像扫描页）。 */
@@ -204,6 +279,55 @@ const cases = [
     assert.match(text, /\| 月份 \| 金额 \|/);
     assert.match(text, /\| 一月 \| 100 \| 2025-01-01 \|/);
     await assert.rejects(() => readDocument(files.xlsx, { sheet: "没有这张表" }), /没有叫「没有这张表」的工作表/);
+  }],
+  ["xlsx 的公式格：有缓存值给缓存值，没有缓存值给公式文本（2026-12-15 修；以前公式文本会拼在值前面）", async () => {
+    files.formulas = join(root, "formulas.xlsx");
+    writeFileSync(
+      files.formulas,
+      zip({
+        "[Content_Types].xml": "<Types/>",
+        "xl/workbook.xml": `<workbook><sheets><sheet name="表一" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+        "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+        // 一行一种情况，右边的注释是期望读到的值。
+        "xl/worksheets/sheet1.xml": `<worksheet><dimension ref="A1:F5"/><sheetData>
+          <row r="1"><c r="A1"><v>10</v></c><c r="B1"><v>20</v></c></row>
+          <row r="2">
+            <c r="A2"><f>A1*2</f><v>999</v></c>
+            <c r="B2"><f>A1+A1</f><v>30</v></c>
+            <c r="C2" t="e"><f>1/0</f><v>#DIV/0!</v></c>
+            <c r="D2" t="b"><f>A1&gt;5</f><v>1</v></c>
+            <c r="E2" t="b"><f>A1&gt;50</f><v>0</v></c>
+            <c r="F2" t="str"><f>CONCATENATE(A1,"-x")</f><v>10-x</v></c>
+          </row>
+          <row r="3">
+            <c r="A3"><f>A1*2</f><v></v></c>
+            <c r="B3" t="b"><f>A1&gt;5</f><v></v></c>
+            <c r="C3" t="e"><f>1/0</f><v></v></c>
+            <c r="D3"><f>A1*2</f><v/></c>
+          </row>
+          <row r="4"><c r="A4"><v>3</v></c><c r="B4"><f t="shared" ref="B4:B5" si="0">A4*3</f><v>9</v></c></row>
+          <row r="5"><c r="A5"><v>30</v></c><c r="B5"><f t="shared" si="0"/><v>90</v></c><c r="C5"><f t="shared" si="0"/></c></row>
+          </sheetData></worksheet>`,
+      }),
+    );
+    const { text } = await readDocument(files.formulas, {});
+    const lines = text.split("\n");
+    assert.equal(lines[2], "## 表一（5 行 × 6 列）");
+    // 第 1 行是普通值；第 2 行是带缓存值的公式格：999（不是 A1*2999）、30（不是 A1+A230）、#DIV/0!（不是 #1/0#DIV/0!，
+    // 也不是 ##DIV/0!）、TRUE（不是 FALSE）、10-x（不是 CONCATENATE(…)10-x）。
+    assert.equal(lines[4], "| 10 | 20 |  |  |  |  |");
+    assert.equal(lines[6], "| 999 | 30 | #DIV/0! | TRUE | FALSE | 10-x |");
+    // 空 <v></v>、自闭合 <v/> 都算没有缓存值：给公式文本。t="b" / t="e" 的也要先过这一条（以前读成 FALSE 和 #）。
+    assert.equal(lines[7], "| A1*2 | A1>5 | 1/0 | A1*2 |  |  |");
+    // 共享公式：主格 B4 带文本，从属格只有 <f t="shared" si="0"/>。有缓存值给缓存值（B5 是 90）；
+    // 从属格没有缓存值时公式文本是空的，读出来是空格（C5）。
+    assert.equal(lines[8], "| 3 | 9 |  |  |  |  |");
+    assert.equal(lines[9], "| 30 | 90 |  |  |  |  |");
+    assert.equal(lines.length, 10, text);
+    // 第一行说明有几个公式还没算，并指一下 xlsx_calc。
+    assert.match(lines[0], /共 5 行.*；5 个公式还没有算好的结果（读到的是公式文本）：要结果就调 xlsx_calc，要把结果补进文件用 xlsx_calc_write$/);
+    // 全都有缓存值的表不带这一句。
+    assert.doesNotMatch((await readDocument(files.xlsx, {})).text.split("\n")[0], /公式/);
   }],
   ["pptx 的标题和要点", async () => {
     const { text } = await readDocument(files.pptx, {});
@@ -379,12 +503,12 @@ for (const [name, body] of cases) {
     await body();
     passed += 1;
   } catch (error) {
-    console.error(`失败：${name}\n${error && error.stack ? error.stack : error}`);
-    process.exit(1);
+    fail(name, error);
   }
 }
 
-test("登记进 ZCode 配置：一个服务器、一个工具在免确认清单（permission.allowedTools）里", () => {
+
+test("登记进 ZCode 配置：一个服务器；读、自检和只算不写的 xlsx_calc 在免确认清单里，写回的 xlsx_calc_write 不在", () => {
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
   registerDocumentsServer({ home, nodeBin: process.execPath, engineDir, log: () => {} });
@@ -395,12 +519,15 @@ test("登记进 ZCode 配置：一个服务器、一个工具在免确认清单�
   assert.deepEqual(server.args, [join(engineDir, "documents", "server.mjs")]);
   assert.ok(server.timeoutMs >= 60000);
   assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__read_document"));
+  // 1.6.8：只算不写的 xlsx_calc 免确认；会改用户文件的 xlsx_calc_write 每次都要用户确认，不能进清单。
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc"), "xlsx_calc 只算不写，应该免确认");
+  assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc_write"), "xlsx_calc_write 会就地改用户的文件，不能免确认");
   assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
 });
 
 // 1.6.1：浏览器的 document_pdf 和文档服务登记在同一个清单里。登记文档服务只能「并进去」，
 // 不能把浏览器已经登记的工具（包括 document_pdf）冲掉，否则那些工具又会变成每次都要用户点确认。
-test("登记文档服务时不冲掉已经登记的浏览器工具（含 document_pdf）", () => {
+test("登记文档服务时不冲掉已经登记的浏览器工具（含 document_pdf），并把以前可能留下的写回工具从免确认里拿掉", () => {
   const home = join(root, "home-merge");
   const file = join(home, ".zcode", "cli", "config.json");
   mkdirSync(join(home, ".zcode", "cli"), { recursive: true });
@@ -408,25 +535,380 @@ test("登记文档服务时不冲掉已经登记的浏览器工具（含 documen
     file,
     JSON.stringify({
       mcp: { servers: { zcode_browser: { enabled: true, timeoutMs: 190000 } } },
-      permission: { allowedTools: ["mcp__zcode_browser__browser_open", "mcp__zcode_browser__document_pdf"] },
+      permission: {
+        allowedTools: ["mcp__zcode_browser__browser_open", "mcp__zcode_browser__document_pdf", "mcp__zcode_documents__xlsx_calc_write"],
+      },
     }),
   );
   registerDocumentsServer({ home, nodeBin: process.execPath, engineDir, log: () => {} });
   const config = JSON.parse(readFileSync(file, "utf8"));
   assert.ok(config.permission.allowedTools.includes("mcp__zcode_browser__browser_open"));
-
   assert.ok(config.permission.allowedTools.includes("mcp__zcode_browser__document_pdf"), "登记文档服务不能把 document_pdf 从免确认清单里冲掉");
   assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__read_document"));
+  // 1.6.8：以前的配置里要是留过写回那个工具的名字，登记时要拿掉（回到「每次要确认」）。
+  assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc_write"), "xlsx_calc_write 不能留在免确认清单里");
   // 浏览器那条服务器配置本身也原样留着。
   assert.deepEqual(config.mcp.servers.zcode_browser, { enabled: true, timeoutMs: 190000 });
   assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
 });
 
+// ── 算公式（1.6.8）：适配层、写回、改写 zip ──────────────────────────────────
+
+const enginePackage = join(engineDir, "vendor", "office", "node_modules", "xlsx-calc");
+assert.ok(existsSync(join(enginePackage, "index.js")), `缺少公式引擎（${enginePackage}）：先跑 node tools/build-office-bundles.mjs`);
+const engine = createRequire(import.meta.url)(enginePackage);
+
+/** 只有一张表的工作簿。names：定义名称 [名字, 引用, localSheetId?]。 */
+function simpleWorkbook(sheetXml, { name = "表", names = [] } = {}) {
+  const defined = names.map(([definedName, ref, localSheetId]) => `<definedName name="${definedName}"${localSheetId === undefined ? "" : ` localSheetId="${localSheetId}"`}>${ref}</definedName>`).join("");
+  return zip({
+    "[Content_Types].xml": "<Types/>",
+    "xl/workbook.xml": `<workbook><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets>${defined ? `<definedNames>${defined}</definedNames>` : ""}</workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/worksheets/sheet1.xml": sheetXml,
+  });
+}
+
+/**
+ * 一份覆盖各种公式格的工作簿（表一 + 汇总）：
+ * 数字 / 布尔 / 错误 / 文字 / 日期、共享公式的主格和从属格（从属格只有自闭合的 <f t="shared" si="0"/>）、
+ * 原来就有缓存值的、这里没有的函数、跨表引用和定义名称。
+ */
+const CALC_SHEET = `<worksheet><dimension ref="A1:D7"/><sheetData>
+<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c><c r="D1" t="e"><f>1/0</f><v>#DIV/0!</v></c></row>
+<row r="2"><c r="A2"><f>A1+B1</f><v></v></c><c r="B2"><f>A1&gt;B1</f></c><c r="C2" t="e"><f>1/0</f><v></v></c></row>
+<row r="3"><c r="A3" t="str"><f>CONCATENATE("a","&amp;","b")</f><v></v></c><c r="B3"><f>0.1+0.2</f><v></v></c><c r="C3"><f>DATE(2026,12,14)</f><v></v></c></row>
+<row r="4"><c r="A4"><v>10</v></c><c r="B4"><f t="shared" ref="B4:B6" si="0">A4*3</f><v></v></c></row>
+<row r="5"><c r="A5"><v>20</v></c><c r="B5"><f t="shared" si="0"/><v></v></c></row>
+<row r="6"><c r="A6"><v>7</v></c><c r="B6"><f t="shared" si="0"/></c></row>
+<row r="7"><c r="A7"><f>A1*2</f><v>999</v></c><c r="C7"><f>XLOOKUP(A1,A1:A1,B1:B1)</f><v></v></c><c r="D7"><f>A7+B1</f><v></v></c></row>
+</sheetData></worksheet>`;
+function calcWorkbook() {
+  return zip({
+    "[Content_Types].xml": "<Types/>",
+    "_rels/.rels": `<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "docProps/app.xml": "<Properties><Application>x</Application></Properties>",
+    "xl/workbook.xml": `<workbook><sheets><sheet name="表一" sheetId="1" r:id="rId1"/><sheet name="汇总" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="倍数">表一!$C$1</definedName></definedNames></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>`,
+    "xl/styles.xml": `<styleSheet><fonts><font><sz val="11"/></font></fonts></styleSheet>`,
+    "xl/worksheets/sheet1.xml": CALC_SHEET,
+    "xl/worksheets/sheet2.xml": `<worksheet><sheetData><row r="1"><c r="A1" s="0"><f>表一!A2*倍数</f><v></v></c></row></sheetData></worksheet>`,
+  });
+}
+
+/** 让引擎算很久的表：rows 行数值，formulaCount 个「整列求和」（每一格都把整列走一遍）。 */
+function heavyWorkbook(rows, formulaCount) {
+  let data = "";
+  for (let row = 1; row <= rows; row++) {
+    data += `<row r="${row}"><c r="A${row}"><v>${row}</v></c>${row <= formulaCount ? `<c r="B${row}"><f>SUM($A$1:$A$${rows})</f><v></v></c>` : ""}</row>`;
+  }
+  return simpleWorkbook(`<worksheet><sheetData>${data}</sheetData></worksheet>`);
+}
+
+/** 在本进程里（不开 worker）算一份工作簿的字节。 */
+function calcOf(bytes) {
+  const zip = openZipFromBytes(bytes);
+  const model = loadModel(zip);
+  const result = calculate(model, engine);
+  return { zip, model, result };
+}
+/** openZip 只收路径：写进临时文件再打开。用完要 close。 */
+function openZipFromBytes(bytes, name = "in.xlsx") {
+  const file = join(root, name);
+  writeFileSync(file, bytes);
+  return openZip(file, LIMITS);
+}
+/** 工作表里的一个格子（原样的 XML）。 */
+function cellXml(xml, ref) {
+  const match = new RegExp(`<c r="${ref}"(?:[^>]*>[\\s\\S]*?</c>|[^>]*/>)`).exec(xml);
+  assert.ok(match, `找不到格子 ${ref}`);
+  return match[0];
+}
+const stripCells = (xml) => xml.replace(/<c r="[A-Z]+\d+"[^>]*>[\s\S]*?<\/c>/g, "").replace(/<c r="[A-Z]+\d+"[^>]*\/>/g, "");
+
+await testAsync("算公式：交给引擎之前的规范化、半截范围、范围限额、共享公式平移", () => {
+  assert.equal(normalizeFormula('_xlfn.SUMIFS(a1:a4,">2")'), 'SUMIFS(A1:A4,">2")');
+  assert.equal(normalizeFormula("_xlfn.SINGLE.MAX(a1:a4)"), "MAX(A1:A4)");
+  assert.equal(normalizeFormula("sum(a1:a4)+if(a1>0,1,0)"), "SUM(A1:A4)+IF(A1>0,1,0)");
+  // 字符串里、带引号的表名、定义名称都不动。
+  assert.equal(normalizeFormula("'My Sheet'!a1+税率*a1+myName1"), "'My Sheet'!A1+税率*A1+myName1");
+  assert.equal(normalizeFormula('"a1 & SUM" & a1'), '"a1 & SUM" & A1');
+  for (const [formula, expected] of [["SUM(A2:A)", true], ["SUM(A1:B)", true], ["SUM(A:A)", false], ["SUM(A1:A4)", false], ['CONCATENATE("A2:A")', false]]) {
+    assert.equal(isHalfOpenRange(normalizeFormula(formula)), expected, formula);
+  }
+  // 范围限额：开放式的按这张表的已用区域封顶，写死的按写的算。
+  assert.equal(rangeTooBig("SUM(A1:A1048576)", null), "A1:A1048576");
+  assert.equal(rangeTooBig("SUM(A:A)", { maxRow: 100, maxCol: 5 }), null);
+  assert.equal(rangeTooBig("SUM(A1:A300000)", { maxRow: 300000, maxCol: 5 }), null);
+  assert.match(rangeTooBig("SUM(A1:B2,Sheet9!C1:C4000000)", { maxRow: 10, maxCol: 3 }), /C1:C4000000/);
+  // 共享公式的从属格：相对引用跟着挪，带 $ 的不动，字符串里的不动。
+  assert.equal(shiftFormula("A$1+B2+$C3", 2, 1), "B$1+C4+$C5");
+  assert.equal(shiftFormula('"A1"&A1', 0, 1), '"A1"&B1');
+});
+
+await testAsync("算公式：记号校验——引擎会悄悄给错值的写法不算（没定义的名字、空格交集、全角标点、原型成员名）", () => {
+  const names = { exact: new Set(["税率", "Pi", "区域", "Tax.Rate"]), lower: new Map([["税率", "税率"], ["pi", "Pi"], ["区域", "区域"], ["tax.rate", "Tax.Rate"]]), local: new Set(["局部名"]) };
+  const problem = (formula) => formulaProblem(normalizeFormula(formula), names);
+  // 正常写法都要放过，不然好端端的公式被报成「算不了」。
+  for (const formula of [
+    "SUM(A:A)", "SUM($A:$C)", "SUM(明细!A:A)", "SUM(1:1)", "SUM(A1:A4)", "A1+B2", "IF(A1>0,\"是\",\"否\")", "税率*A1", "Pi*2", "SUM(区域)", "SUM(A1, B2)",
+    "IF(A1 > 0, 1, 2)", "$A$1:$B$2", "明细!A1", "'My Sheet'!A1+1", "'A:B'!A1", "TRUE", "1e5", ".5", "A1%", "SUM($A$1:$A$5000)", "IFERROR(1/0,0)",
+    '_xlfn.SUMIFS(A1:A4,">2")', 'TEXT(D22,"0.00")', "IF(A1,\"(\",\")\")", "IF(A1,\"，{@[#]}\")", 'IF(A1,"它\'s","“x”")', "A1<>\"\"", "SUM(A1:A2)\n+B1",
+  ]) {
+    assert.equal(problem(formula), null, `不该拦：=${formula}`);
+  }
+  // 引擎遇到这些不报错：整条公式是它不认的记号时把公式当文字返回（=FOO → "FOO"、=A1 B1 → "A1B1"），在函数参数里当成空格
+  // （SUM(FOO) → 0）、SUM(A1，A2) 算成 0。Excel 里是 #NAME? / #VALUE!。只算不写只是报告里一个错值，写回就是往用户文件里写错值。
+  for (const [formula, reason] of [
+    ["FOO", /名字「FOO」没有定义/],
+    ["总计", /名字「总计」没有定义/],
+    ["CONSTRUCTOR", /名字「CONSTRUCTOR」没有定义/],
+    ["A1.constructor", /名字「A1.constructor」没有定义/],
+    ["SUM(FOO)", /名字「FOO」没有定义/],
+    ["IF(A1,是,否)", /名字「是」没有定义/],
+    ["A1 B1", /空格表示交集/],
+    ["SUM(A1:A2 B1:B2)", /空格表示交集/],
+    ["SUM(A1，A2)", /认不了的字符「，」/],
+    ["SUM(A1（A2）)", /认不了的字符「（」/],
+    ["=#REF!".slice(1), /直接写着 #REF!/],
+    ["A1#", /# 号的引用/],
+    ["Table1[金额]", /结构化引用/],
+    ["A1..A2", /范围写法不对/],
+    ["SUM(@A1:A5)", /隐式交集/],
+    ["SUM({1,2,3})", /数组常量/],
+    ["PI*2", /大小写不一样/],
+    ["局部名+1", /局部名称/],
+    ["Tax.Rate*10", /名字「Tax.Rate」里带点或空格/],
+  ]) {
+    assert.match(problem(formula) ?? "", reason, `=${formula}`);
+  }
+});
+
+await testAsync("算公式：数字按 15 位有效数字写，错误名走白名单，写不进文件的结果不写", () => {
+  assert.equal(formatNumber(0.1 + 0.2), "0.3", "不写 JS 的原文 0.30000000000000004");
+  assert.equal(formatNumber(1965.6000000000001), "1965.6");
+  assert.equal(formatNumber(0.000992063492063492), "0.000992063492063492", "本来就在 15 位有效数字以内的原样写");
+  assert.equal(formatNumber(630), "630");
+  assert.equal(formatNumber(1.5), "1.5");
+  assert.equal(formatNumber(1e21), "1" + "0".repeat(21), "不写 1e+21 这种科学计数法");
+  assert.equal(formatNumber(1.5e-8), "0.000000015");
+  assert.equal(formatNumber(Infinity), null);
+  assert.equal(formatNumber(NaN), null);
+  // 错误值：Excel 认的 7 个才写进文件；引擎自己的 #GETTING_DATA / #CALC! / #ERROR! 只在报告里列，不写。
+  assert.deepEqual(serializeValue({ t: "e", w: "#DIV/0!" }, 7), { type: "e", text: "#DIV/0!" });
+  for (const name of ["#GETTING_DATA", "#CALC!", "#ERROR!"]) assert.equal(serializeValue({ t: "e", w: name }, 0), null, name);
+  assert.deepEqual(serializeValue({ t: "b" }, false), { type: "b", text: "0" });
+  assert.deepEqual(serializeValue({ t: "str" }, "a<&>b"), { type: "str", text: "a&lt;&amp;&gt;b" });
+  assert.deepEqual(serializeValue({ t: "str" }, "a\u0000\u0008b\u001fc"), { type: "str", text: "abc" }, "XML 不许的控制字符去掉");
+  assert.equal(serializeValue({ t: "str" }, "x".repeat(32768)), null, "超过 32767 个字符的不写");
+  assert.deepEqual(serializeValue({ t: "n" }, [42]), { type: "n", text: "42" }, "只有一个元素的数组拆出来（INDEX 给的是 [值]）");
+  assert.equal(serializeValue({ t: "n" }, [[1, 2]]), null, "矩阵不写");
+  assert.equal(serializeValue({ t: "n" }, NaN), null);
+  // 日期按本地时间的年月日算序列号（直接减 UTC 的 1899-12-30，东八区的日期会倒退一天）。
+  assert.deepEqual(serializeValue({ t: "n" }, new Date(2026, 11, 14)), { type: "n", text: "46370" });
+});
+
+await testAsync("算公式并写回：只补没有缓存值的格子，自闭合的 <f/> 不丢，别的字节不动", async () => {
+  const file = join(root, "calc.xlsx");
+  writeFileSync(file, calcWorkbook());
+  // lint 查得出公式格里的错误值（<c t="e"> 和 <v> 之间隔着 <f>，以前用正则匹配不到），提示语指到 xlsx_calc。
+  const before = lintDocument(file);
+  assert.match(before.text, /必须改：\n1\. 有 1 个错误值.*调 xlsx_calc/);
+  assert.match(before.text, /建议改：\n1\. 有 14 个公式，其中 12 个还没有算好的结果.*xlsx_calc_write/s);
+
+  const { zip, model, result } = calcOf(calcWorkbook());
+  assert.equal(result.targets.length, 12, "交给引擎的应该正好是没有缓存值的 12 个公式格");
+  assert.equal(result.cachedFormulas, 2, "D1 和 A7 原来就有缓存值，不重算");
+  assert.deepEqual(result.counted, { computed: 10, errors: 1, untouched: 1 });
+  assert.deepEqual(result.unsupported.map((item) => item.functions), [["XLOOKUP"]]);
+  // D7 = A7+B1 用的是文件里缓存的 999（不是 A1*2 算出来的 2）：Excel 存下来的数优先。
+  const valueOf = (ref) => {
+    const target = result.targets.find((item) => item.sheet === "表一" && item.ref === ref);
+    return target ? showValueForTest(target.entry) : undefined;
+  };
+  assert.equal(valueOf("D7"), 1001);
+
+  const out = join(root, "calc.out.xlsx");
+  const written = writeBack(model, result, out);
+  zip.close();
+  assert.equal(written.written.length, 11, "算出来的 10 个加上错误值那 1 个写回去（#DIV/0! 也是合法的缓存值）；没有的函数那格不写");
+  assert.equal(written.replaced, 2, "只改了两个工作表这两个 zip 条目");
+  const a = openZip(file, LIMITS);
+  const b = openZip(out, LIMITS);
+  assert.deepEqual(b.names, a.names, "条目不能多也不能少");
+  for (const name of a.names) {
+    const changed = ["xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"].includes(name);
+    assert.equal(Buffer.compare(a.read(name), b.read(name)) !== 0, changed, `${name}${changed ? "应该变了" : "应该逐字节不变"}`);
+  }
+  const sheet = b.readText("xl/worksheets/sheet1.xml");
+  assert.equal(cellXml(sheet, "A2"), '<c r="A2"><f>A1+B1</f><v>3</v></c>', "数字：空的 <v></v> 换成值，不带 t");
+  assert.equal(cellXml(sheet, "B2"), '<c r="B2" t="b"><f>A1&gt;B1</f><v>0</v></c>', '布尔：没有 <v> 的插在 <f> 后面，t="b"；公式里的 &gt; 原样');
+  assert.equal(cellXml(sheet, "C2"), '<c r="C2" t="e"><f>1/0</f><v>#DIV/0!</v></c>');
+  assert.equal(cellXml(sheet, "A3"), '<c r="A3" t="str"><f>CONCATENATE("a","&amp;","b")</f><v>a&amp;b</v></c>', "文字：XML 转义");
+  assert.equal(cellXml(sheet, "B3"), '<c r="B3"><f>0.1+0.2</f><v>0.3</v></c>', "15 位有效数字");
+  assert.equal(cellXml(sheet, "C3"), '<c r="C3"><f>DATE(2026,12,14)</f><v>46370</v></c>', "日期是序列号");
+  // 共享公式：从属格只有自闭合的 <f t="shared" si="0"/>。原型里这种格子的 <f/> 写回时会丢（用户以后改数，这格就不跟着变了）。
+  assert.equal(cellXml(sheet, "B4"), '<c r="B4"><f t="shared" ref="B4:B6" si="0">A4*3</f><v>30</v></c>');
+  assert.equal(cellXml(sheet, "B5"), '<c r="B5"><f t="shared" si="0"/><v>60</v></c>', "自闭合的 <f/> 要留着");
+  assert.equal(cellXml(sheet, "B6"), '<c r="B6"><f t="shared" si="0"/><v>21</v></c>');
+  // 原来就有缓存值的不碰；这里没有的函数那格原样不动。
+  assert.equal(cellXml(sheet, "A7"), '<c r="A7"><f>A1*2</f><v>999</v></c>');
+  assert.equal(cellXml(sheet, "C7"), '<c r="C7"><f>XLOOKUP(A1,A1:A1,B1:B1)</f><v></v></c>');
+  assert.equal(cellXml(sheet, "D7"), '<c r="D7"><f>A7+B1</f><v>1001</v></c>');
+  assert.equal(cellXml(sheet, "D1"), '<c r="D1" t="e"><f>1/0</f><v>#DIV/0!</v></c>');
+  assert.equal(cellXml(b.readText("xl/worksheets/sheet2.xml"), "A1"), '<c r="A1" s="0"><f>表一!A2*倍数</f><v>9</v></c>', "跨表引用、定义名称、样式号保留");
+  // 格子之外一个字节都没动：把格子挖掉之后和原文件一样。
+  assert.equal(stripCells(sheet), stripCells(a.readText("xl/worksheets/sheet1.xml")));
+  // 写出来的 zip 结构是对的（中央目录的大小、偏移、条目数都对得上）。
+  strictDirectory(readFileSync(out));
+  // 写回之后：read_document 读得到数；lint 把算出来的 #DIV/0! 报成「必须改」，没算的那 1 个还提示去算。
+  const { text } = await readDocument(out, { sheet: "表一" });
+  assert.equal(text.split("\n")[4], "| 1 | 2 | 3 | #DIV/0! |");
+  assert.equal(text.split("\n")[6], "| 3 | FALSE | #DIV/0! |  |");
+  assert.equal(text.split("\n")[7], "| a&b | 0.3 | 46370 |  |");
+  assert.equal(text.split("\n")[11], "| 999 |  | XLOOKUP(A1,A1:A1,B1:B1) | 1001 |");
+  assert.match(text.split("\n")[0], /；1 个公式还没有算好的结果/);
+  const after = lintDocument(out);
+  assert.match(after.text, /必须改：\n1\. 有 2 个错误值/);
+  assert.match(after.text, /有 14 个公式，其中 1 个还没有算好的结果/);
+  a.close();
+  b.close();
+});
+
+await testAsync("算公式：循环引用、这里没有的函数、引擎会算错写法的格子都不动；全都有缓存值时一个字节都不写", () => {
+  const { zip, model, result } = calcOf(
+    simpleWorkbook(`<worksheet><sheetData>
+<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>A2+1</f><v></v></c></row>
+<row r="2"><c r="A2"><f>B1+1</f><v></v></c><c r="B2"><f>SUM(A2:A)</f><v></v></c></row>
+<row r="3"><c r="A3"><f>NOPE(1)</f><v></v></c><c r="B3"><f>SUM({1,2,3})</f><v></v></c><c r="C3"><f>FOO+1</f><v></v></c><c r="D3"><f>A1 B1</f><v></v></c></row>
+<row r="4"><c r="A4"><f>SUM(A1:A10)</f><v></v></c></row>
+</sheetData></worksheet>`),
+  );
+  // 交给引擎 4 个：两个循环引用、一个没有的函数、一个引用了自己所在的列（A4 = SUM(A1:A10)）；另外 4 个在交给引擎之前就拦下了。
+  assert.deepEqual(
+    result.skipped.map((item) => `${item.ref}：${item.reason}`),
+    ["B2：半截范围（像 A2:A），这里算不了", "B3：带数组常量 {…}，这里算不了", "C3：名字「FOO」没有定义（Excel 里是 #NAME?），这里不算", "D3：用空格表示交集（像 A1 B1），这里算不了"],
+  );
+  // 没算出的 4 个 = 两个循环引用 + 一个没有的函数（后者单独记在 unsupported 里）+ 一个引用了自己所在列的。
+  assert.deepEqual(result.counted, { computed: 0, errors: 0, untouched: 4 });
+  assert.deepEqual(result.unsupported.map((item) => item.functions), [["NOPE"]]);
+  assert.match(result.targets.find((item) => item.ref === "A2").reason, /循环引用/);
+  // 引擎对这种递归到栈溢出的公式会盖上它自己的 #ERROR!：不算错误值（不写进文件），算「没算出」并说明原因。
+  const selfRange = result.targets.find((item) => item.ref === "A4");
+  assert.equal(selfRange.engineError, true);
+  assert.match(selfRange.reason, /引用了自己所在的整行或整列/);
+  assert.equal(selfRange.entry.v, undefined);
+  // 一个能写的都没有：不产生文件。
+  const out = join(root, "nothing.xlsx");
+  const written = writeBack(model, result, out);
+  assert.deepEqual([written.written.length, written.replaced, written.bytes], [0, 0, 0]);
+  assert.equal(existsSync(out), false);
+  zip.close();
+
+  // 全都有缓存值（Excel / WPS 存过的文件）：一个格子都不交给引擎，也就不写。
+  const { zip: zip2, model: model2, result: result2 } = calcOf(
+    simpleWorkbook(`<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>A1*2</f><v>999</v></c></row></sheetData></worksheet>`),
+  );
+  assert.deepEqual([result2.targets.length, result2.cachedFormulas], [0, 1]);
+  assert.equal(writeBack(model2, result2, join(root, "all-cached.xlsx")).bytes, 0);
+  zip2.close();
+});
+
+await testAsync("改写 zip：没改的条目整段照搬（store、deflate、带数据描述符的），压缩包注释留着，中央目录对得上", () => {
+  for (const [label, options] of [["store", {}], ["deflate", { deflate: true }], ["deflate+数据描述符", { deflate: true, descriptor: true }], ["带注释", { deflate: true, comment: "测试注释" }]]) {
+    const payload = "<b>新的内容，比原来的长一些</b>";
+    const original = zip({ "[Content_Types].xml": "<Types/>", "a.txt": "aaaa".repeat(50), "中文/b.xml": "<b>原来</b>", "c.bin": Buffer.from([1, 2, 3, 0, 255]) }, options);
+    const file = join(root, `rewrite-${options.comment ? "comment" : options.descriptor ? "descriptor" : options.deflate ? "deflate" : "store"}.zip`);
+    writeFileSync(file, original);
+    const source = openZip(file, LIMITS);
+    const out = `${file}.out`;
+    rewriteZip(source, new Map([["中文/b.xml", Buffer.from(payload, "utf8")]]), out);
+    source.close();
+    const a = openZip(file, LIMITS);
+    const b = openZip(out, LIMITS);
+    assert.deepEqual(b.names, a.names, label);
+    for (const name of a.names) {
+      const expected = name === "中文/b.xml" ? Buffer.from(payload, "utf8") : a.read(name);
+      assert.ok(b.read(name).equals(expected), `${label}：${name}`);
+    }
+    const records = strictDirectory(readFileSync(out));
+    assert.deepEqual(records.map((record) => record.name), ["[Content_Types].xml", "a.txt", "中文/b.xml", "c.bin"], label);
+    const replaced = records.find((record) => record.name === "中文/b.xml");
+    assert.equal(replaced.method, 8, "改过的条目用 deflate");
+    assert.equal(replaced.flags & 0x0008, 0, "改过的条目不用数据描述符");
+    assert.ok(replaced.flags & 0x0800, "改过的条目名字按 UTF-8");
+    assert.equal(replaced.size, Buffer.byteLength(payload));
+    assert.equal(replaced.crc, crc32(Buffer.from(payload, "utf8")));
+    // 没改的条目：标志位、压缩方式都没变（带数据描述符的照样带着）。
+    for (const record of records.filter((item) => item.name !== "中文/b.xml")) {
+      const was = strictDirectory(original).find((item) => item.name === record.name);
+      assert.equal(record.flags, was.flags, `${label}：${record.name} 的标志位`);
+      assert.equal(record.method, was.method, `${label}：${record.name} 的压缩方式`);
+    }
+    if (options.comment) assert.ok(readFileSync(out, "utf8").endsWith(options.comment), "压缩包的注释要留着");
+    a.close();
+    b.close();
+  }
+});
+
+await testAsync("改写 zip：ZIP64、不存在的条目明确拒绝，不产出半个文件", () => {
+  const base = zip({ "a.txt": "aaaa", "b.txt": "bbbb" });
+  // 把结尾记录换成 ZIP64 那一套：结尾记录里写满 0xffff / 0xffffffff，真值在 ZIP64 结尾记录里。
+  const eocd = base.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const centralSize = base.readUInt32LE(eocd + 12);
+  const centralOffset = base.readUInt32LE(eocd + 16);
+  const record = Buffer.alloc(56);
+  record.writeUInt32LE(0x06064b50, 0);
+  record.writeBigUInt64LE(44n, 4);
+  record.writeUInt16LE(45, 12);
+  record.writeUInt16LE(45, 14);
+  record.writeUInt32LE(2, 24);
+  record.writeUInt32LE(2, 32);
+  record.writeBigUInt64LE(BigInt(centralSize), 40);
+  record.writeBigUInt64LE(BigInt(centralOffset), 48);
+  const locator = Buffer.alloc(20);
+  locator.writeUInt32LE(0x07064b50, 0);
+  locator.writeBigUInt64LE(BigInt(centralOffset + centralSize), 8);
+  locator.writeUInt32LE(1, 16);
+  const eocd64 = Buffer.from(base.subarray(eocd, eocd + 22));
+  eocd64.writeUInt16LE(0xffff, 8);
+  eocd64.writeUInt16LE(0xffff, 10);
+  eocd64.writeUInt32LE(0xffffffff, 12);
+  eocd64.writeUInt32LE(0xffffffff, 16);
+  const zip64 = join(root, "zip64.zip");
+  writeFileSync(zip64, Buffer.concat([base.subarray(0, eocd), record, locator, eocd64]));
+  const zip64Open = openZip(zip64, LIMITS);
+  assert.deepEqual(zip64Open.names, ["a.txt", "b.txt"], "读还是读得了");
+  assert.throws(() => rewriteZip(zip64Open, new Map([["a.txt", Buffer.from("x")]]), `${zip64}.out`), /ZIP64.*这里不改写/);
+  assert.equal(existsSync(`${zip64}.out`), false);
+  zip64Open.close();
+
+  const plain = join(root, "plain.zip");
+  writeFileSync(plain, base);
+  const plainOpen = openZip(plain, LIMITS);
+  assert.throws(() => rewriteZip(plainOpen, new Map([["nope.txt", Buffer.from("x")]]), `${plain}.out`), /「nope.txt」不在压缩包里/);
+  assert.equal(existsSync(`${plain}.out`), false);
+  plainOpen.close();
+});
+
+/** 给测试用的：一个格子算出来的值（数字按写进文件的写法）。 */
+function showValueForTest(entry) {
+  if (entry.v === undefined) return undefined;
+  const serialized = serializeValue(entry, entry.v);
+  return serialized && serialized.type === "n" ? Number(serialized.text) : serialized ? serialized.text : null;
+}
+
 // ── MCP 服务 ────────────────────────────────────────────────────────────────
-await new Promise((resolveDone, reject) => {
+/**
+ * 起一个文档服务（stdio），像 ZCode 那样一行一个 JSON-RPC 地说话。
+ * stdout 是协议通道：上面只要出现一行不是 JSON-RPC 的，记进 stats.bad，每组用例结尾都要断言它是空的。
+ */
+function startServer() {
   const child = spawn(process.execPath, [join(engineDir, "documents", "server.mjs")], { stdio: ["pipe", "pipe", "pipe"] });
   const replies = [];
+  const stats = { lines: 0, bad: [] };
   let buffer = "";
+  let stderr = "";
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
     buffer += chunk;
@@ -434,54 +916,222 @@ await new Promise((resolveDone, reject) => {
     while ((newline = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, newline).trim();
       buffer = buffer.slice(newline + 1);
-      if (line) replies.push(JSON.parse(line));
+      if (!line) continue;
+      stats.lines += 1;
+      let reply;
+      try {
+        reply = JSON.parse(line);
+        if (!reply || reply.jsonrpc !== "2.0") throw new Error("不是 JSON-RPC");
+      } catch {
+        stats.bad.push(line);
+        continue;
+      }
+      replies.push(reply);
     }
   });
-  child.stderr.on("data", () => {});
-  const request = (message) => new Promise((resolveReply, rejectReply) => {
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-    const deadline = setTimeout(() => rejectReply(new Error(`没有回复：${message.method}`)), 15000);
-    const tick = () => {
-      const index = replies.findIndex((reply) => reply.id === message.id);
-      if (index === -1) return setTimeout(tick, 20);
-      clearTimeout(deadline);
-      resolveReply(replies.splice(index, 1)[0]);
-    };
-    tick();
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
   });
-  (async () => {
-    const init = await request({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  let nextId = 1;
+  const request = (method, params, timeoutMs = 15000) =>
+    new Promise((resolveReply, rejectReply) => {
+      const id = nextId++;
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      const deadline = setTimeout(() => rejectReply(new Error(`没有回复：${method}（服务的 stderr：${stderr.slice(-400)}）`)), timeoutMs);
+      const tick = () => {
+        const index = replies.findIndex((item) => item.id === id);
+        if (index === -1) return setTimeout(tick, 20);
+        clearTimeout(deadline);
+        resolveReply(replies.splice(index, 1)[0]);
+      };
+      tick();
+    });
+  /**
+   * 调一个工具，取出 { isError, text }。工具自己报的错在 result 里（isError=true）；
+   * 协议层面的错（比如调一个不存在的工具）是 JSON-RPC 的 error，这里也归成 isError=true、text 是那句说明。
+   */
+  const call = (name, args, timeoutMs) =>
+    request("tools/call", { name, arguments: args }, timeoutMs).then((reply) =>
+      reply.result
+        ? { isError: reply.result.isError, text: reply.result.content[0].text }
+        : { isError: true, protocolError: reply.error, text: reply.error ? String(reply.error.message) : "" },
+    );
+  return { request, call, stats, close: () => child.kill(), stderr: () => stderr };
+}
+
+const leftOvers = () => readdirSync(root).filter((name) => name.endsWith(".tmp"));
+
+await testAsync("MCP：initialize、tools/list、read_document、三个自检", async () => {
+  const io = startServer();
+  try {
+    const init = await io.request("initialize", { protocolVersion: "2025-06-18" });
     assert.equal(init.result.serverInfo.name, "zcode-documents");
-    const listed = await request({ id: 2, method: "tools/list" });
-    // 1.5.9 起还有三个自检工具（写完 Word / Excel / PPT 之后跑一遍）。
-    assert.deepEqual(listed.result.tools.map((tool) => tool.name), ["read_document", "docx_lint", "xlsx_lint", "pptx_lint"]);
+    const listed = await io.request("tools/list");
+    // 1.5.9 起有三个自检工具（写完 Word / Excel / PPT 之后跑一遍）；1.6.8 起有算公式的两个（下面单独测）。
+    assert.deepEqual(
+      listed.result.tools.map((tool) => tool.name),
+      ["read_document", "docx_lint", "xlsx_lint", "pptx_lint", "xlsx_calc", "xlsx_calc_write"],
+    );
     // 自检工具真的能跑：拿刚才那份 docx 试一次，返回一段中文结论。
-    const linted = await request({ id: 5, method: "tools/call", params: { name: "docx_lint", arguments: { path: files.docx } } });
-    assert.equal(linted.result.isError, false);
-    assert.match(linted.result.content[0].text, /Word 文档自检/);
+    const linted = await io.call("docx_lint", { path: files.docx });
+    assert.equal(linted.isError, false);
+    assert.match(linted.text, /Word 文档自检/);
     // 自检一份不存在的文件：如实报错，不是崩掉。
-    const missingLint = await request({ id: 6, method: "tools/call", params: { name: "pptx_lint", arguments: { path: files.docx + ".missing.pptx" } } });
-    assert.equal(missingLint.result.isError, true);
-    const called = await request({ id: 3, method: "tools/call", params: { name: "read_document", arguments: { path: files.docx } } });
-    assert.equal(called.result.isError, false);
-    assert.match(called.result.content[0].text, /季度报告/);
-    const failed = await request({ id: 4, method: "tools/call", params: { name: "read_document", arguments: { path: files.legacy } } });
-    assert.equal(failed.result.isError, true);
-    assert.match(failed.result.content[0].text, /旧版 Office 格式/);
+    const missingLint = await io.call("pptx_lint", { path: `${files.docx}.missing.pptx` });
+    assert.equal(missingLint.isError, true);
+    assert.match(missingLint.text, /^没法自检这个文档：/);
+    const called = await io.call("read_document", { path: files.docx });
+    assert.equal(called.isError, false);
+    assert.match(called.text, /季度报告/);
+    const failed = await io.call("read_document", { path: files.legacy });
+    assert.equal(failed.isError, true);
+    assert.match(failed.text, /^读不了这个文档：.*旧版 Office 格式/);
     // 1.6.0：读一张小图，结果里先是一个图片内容块（上游会把它变成模型的图片输入），后面才是文字。
-    const pictured = await request({ id: 7, method: "tools/call", params: { name: "read_document", arguments: { path: files.png } } });
+    const pictured = await io.request("tools/call", { name: "read_document", arguments: { path: files.png } });
     assert.equal(pictured.result.isError, false);
     assert.deepEqual(pictured.result.content, [{ type: "image", data: TINY_PNG.toString("base64"), mimeType: "image/png" }, { type: "text", text: "[png] tiny.png，70 字节，1×1\n\n（图随这条结果一起发给你了。）" }]);
     // 工具的说明里要教模型：扫描页和图片怎么办。
     assert.match(listed.result.tools[0].description, /document_screenshot 的 page 参数逐页看/);
-  })().then(() => {
-    child.kill();
-    passed += 1;
-    resolveDone();
-  }, (error) => {
-    child.kill();
-    reject(error);
-  });
+    // 1.6.8：read_document 读带缓存值的公式格，给的是缓存值（回归，走的是真正的工具）。
+    const formulas = await io.call("read_document", { path: files.formulas });
+    assert.equal(formulas.text.split("\n")[6], "| 999 | 30 | #DIV/0! | TRUE | FALSE | 10-x |");
+    const unknown = await io.call("xlsx_calc_all", { path: files.formulas });
+    assert.match(unknown.text, /^unknown tool: xlsx_calc_all（只有 .*\/ xlsx_calc \/ xlsx_calc_write）$/);
+    assert.deepEqual(io.stats.bad, [], "stdout 上出现了不是 JSON-RPC 的行");
+  } finally {
+    io.close();
+  }
+});
+
+await testAsync("MCP：xlsx_calc 只算不写、xlsx_calc_write 写回；sheet 参数、报错前缀各归各的", async () => {
+  const io = startServer();
+  try {
+    const listed = await io.request("tools/list");
+    const tools = Object.fromEntries(listed.result.tools.map((tool) => [tool.name, tool]));
+    for (const name of ["xlsx_calc", "xlsx_calc_write"]) {
+      assert.deepEqual(Object.keys(tools[name].inputSchema.properties).sort(), ["maxRows", "path", "sheet", "timeoutMs"], name);
+      assert.deepEqual(tools[name].inputSchema.required, ["path"], name);
+    }
+    // 说明里要讲清楚：一个不写文件，一个每次要确认、只补缺的、不覆盖。
+    assert.match(tools.xlsx_calc.description, /只算、不写文件/);
+    assert.match(tools.xlsx_calc_write.description, /就地改，每次调用都要用户确认/);
+    assert.match(tools.xlsx_calc_write.description, /原有的缓存值一律不碰、不重算、不覆盖/);
+
+    const file = join(root, "calc-copy.xlsx");
+    const original = calcWorkbook();
+    writeFileSync(file, original);
+    const dry = await io.call("xlsx_calc", { path: file, maxRows: 4 });
+    assert.equal(dry.isError, false, dry.text);
+    assert.match(
+      dry.text,
+      /^\[xlsx_calc\] calc-copy\.xlsx：公式 14 个，其中 2 个原来就有缓存值（没有重算，以文件里的为准）；交给引擎 12 个：算出 10 个，错误值 1 个，没算出结果 1 个（其中 1 个是因为这里没有那个函数），另有 0 个没交给引擎。读 \d+ ms，算 \d+ ms，总 \d+ ms$/m,
+    );
+    assert.match(dry.text, /^（只算不写，文件没动。要把结果补进文件，调 xlsx_calc_write。）$/m);
+    assert.match(dry.text, /错误值 1 个（交付前要改）：\n  表一!C2  =1\/0  →  #DIV\/0!/);
+    assert.match(dry.text, /这里没有的函数：XLOOKUP（Excel \/ WPS 打开后能算；这里不算，写回时这些格子也不动）\n  表一!C7  =XLOOKUP\(A1,A1:A1,B1:B1\)/);
+    assert.match(dry.text, /^结果（前 4 个，共 10 个）：$/m);
+    assert.match(dry.text, /表一!A2\s+3    =A1\+B1/);
+    assert.ok(readFileSync(file).equals(original), "只算不写，文件不能动");
+    assert.deepEqual(leftOvers(), []);
+
+    // sheet 参数：只列那张表的结果（表名或序号都认）；别的表照算。
+    const only = await io.call("xlsx_calc", { path: file, sheet: "汇总", maxRows: 5 });
+    assert.equal(only.isError, false, only.text);
+    assert.match(only.text, /汇总!A1\s+9    =表一!A2\*倍数/);
+    assert.doesNotMatch(only.text, /表一!A2\s/);
+    const wrongSheet = await io.call("xlsx_calc", { path: file, sheet: "没有" });
+    assert.equal(wrongSheet.isError, true);
+    assert.match(wrongSheet.text, /^没法计算这份 Excel：没有叫「没有」的工作表。有的是：表一、汇总$/);
+
+    // 写回。
+    const wrote = await io.call("xlsx_calc_write", { path: file, maxRows: 2 });
+    assert.equal(wrote.isError, false, wrote.text);
+    assert.match(wrote.text, /^\[xlsx_calc_write\] calc-copy\.xlsx：公式 14 个/m);
+    assert.match(wrote.text, /^已写回 calc-copy\.xlsx：补了 11 个格子的缓存值。$/m);
+    assert.deepEqual(leftOvers(), [], "目录里不能留临时文件");
+    const read = await io.call("read_document", { path: file, sheet: "表一" });
+    assert.equal(read.text.split("\n")[6], "| 3 | FALSE | #DIV/0! |  |");
+    assert.equal(read.text.split("\n")[11], "| 999 |  | XLOOKUP(A1,A1:A1,B1:B1) | 1001 |");
+    const linted = await io.call("xlsx_lint", { path: file });
+    assert.match(linted.text, /必须改：\n1\. 有 2 个错误值/);
+    // 再写一次：没有要补的格，文件不变（修改时间都不动）。
+    const statAfter = statSync(file);
+    const again = await io.call("xlsx_calc_write", { path: file, maxRows: 2 });
+    assert.equal(again.isError, false, again.text);
+    assert.match(again.text, /^没有需要补的格（文件没变）。$/m);
+    assert.equal(statSync(file).mtimeMs, statAfter.mtimeMs);
+    assert.deepEqual(leftOvers(), []);
+
+    // 报错的前缀按工具分。
+    const missing = await io.call("xlsx_calc", { path: join(root, "没有这个.xlsx") });
+    assert.match(missing.text, /^没法计算这份 Excel：找不到文件：/);
+    const oldXls = join(root, "old.xls");
+    writeFileSync(oldXls, "not really");
+    const wrongType = await io.call("xlsx_calc_write", { path: oldXls });
+    assert.match(wrongType.text, /^没法计算并写回这份 Excel：只支持 \.xlsx/);
+    // 后缀是 .xlsx、里面却不是工作簿（拿 docx 的内容冒充）：打开之后如实说，不是崩掉。
+    const fake = join(root, "fake.xlsx");
+    writeFileSync(fake, readFileSync(files.docx));
+    const notWorkbook = await io.call("xlsx_calc", { path: fake });
+    assert.match(notWorkbook.text, /^没法计算这份 Excel：.*xl\/workbook\.xml/);
+    const noPath = await io.call("xlsx_calc", {});
+    assert.match(noPath.text, /^没法计算这份 Excel：缺少 path 参数/);
+    assert.deepEqual(io.stats.bad, [], "stdout 上出现了不是 JSON-RPC 的行");
+  } finally {
+    io.close();
+  }
+});
+
+await testAsync("MCP：很重的表到点被停掉；同一时刻只算一个；算的期间文件被改就不写回；大范围在 worker 里能算", async () => {
+  const io = startServer();
+  try {
+    // 超时：几千万次单元格访问，1 秒上限。worker 到点被 terminate，之后这个服务照常能算。
+    const heavy = join(root, "heavy.xlsx");
+    writeFileSync(heavy, heavyWorkbook(8000, 6000));
+    const started = Date.now();
+    const slow = await io.call("xlsx_calc", { path: heavy, timeoutMs: 1000, maxRows: 1 }, 60000);
+    const elapsed = Date.now() - started;
+    assert.equal(slow.isError, true, slow.text);
+    assert.match(slow.text, /^没法计算这份 Excel：算到 1 秒还没完，已停止。/);
+    assert.ok(elapsed >= 900 && elapsed < 20000, `应该在 1 秒附近停掉，实际 ${elapsed} ms`);
+    const fine = await io.call("xlsx_calc", { path: join(root, "calc.xlsx"), maxRows: 1 });
+    assert.equal(fine.isError, false, fine.text);
+
+    // 同一时刻只算一个：先来一个要算几秒的，马上再来一个，第二个回「正忙」；这期间 ping 照常回。
+    const changing = join(root, "changing.xlsx");
+    writeFileSync(changing, heavyWorkbook(5000, 5000));
+    const first = io.call("xlsx_calc_write", { path: changing, maxRows: 1, timeoutMs: 60000 }, 90000);
+    await new Promise((done) => setTimeout(done, 120));
+    const second = await io.call("xlsx_calc", { path: join(root, "calc.xlsx"), maxRows: 1 });
+    assert.equal(second.isError, true);
+    assert.match(second.text, /^没法计算这份 Excel：正在算另一份 Excel，等它算完再调这一个$/);
+    const ping = await io.request("ping", {}, 3000);
+    assert.equal(ping.result && typeof ping.result === "object", true, "算的时候主线程要能回 ping");
+    // 算的这几秒里，别的程序把这个文件存成了另一份：算完发现大小或修改时间变了，就放弃写回。
+    const replacement = calcWorkbook();
+    writeFileSync(changing, replacement);
+    const outcome = await first;
+    assert.equal(outcome.isError, false, outcome.text);
+    assert.match(outcome.text, /^没有写回：计算期间这个文件被别的程序改过（大小或修改时间变了），这次没有写回，免得盖掉刚存的内容。/m);
+    assert.ok(readFileSync(changing).equals(replacement), "文件应该还是被改之后的样子");
+    assert.deepEqual(leftOvers(), [], "放弃写回时临时文件也要删掉");
+
+    // 30 万格的范围在 worker 里能算（主线程默认的栈下，调研记的是栈溢出）。
+    const wide = join(root, "wide.xlsx");
+    writeFileSync(
+      wide,
+      simpleWorkbook(`<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c></row><row r="2"><c r="B2"><f>SUM(A1:A300000)</f><v></v></c></row></sheetData></worksheet>`),
+    );
+    // 公式在 B 列：范围 A1:A300000 不包含它自己（放在 A 列的话就是引用了自己所在的列，Excel 也当循环引用）。
+    const summed = await io.call("xlsx_calc", { path: wide, maxRows: 5 });
+    assert.equal(summed.isError, false, summed.text);
+    assert.match(summed.text, /交给引擎 1 个：算出 1 个，错误值 0 个，没算出结果 0 个/);
+    assert.match(summed.text, /表!B2\s+1    =SUM\(A1:A300000\)/);
+    assert.deepEqual(io.stats.bad, [], "stdout 上出现了不是 JSON-RPC 的行");
+  } finally {
+    io.close();
+  }
 });
 
 rmSync(root, { recursive: true, force: true });

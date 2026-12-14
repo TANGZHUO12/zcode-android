@@ -17,7 +17,7 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
     kotlinc Hello.kt                # 编 Kotlin（第一次自动下载 Kotlin 编译器）
     gradle assembleDebug            # 编安卓工程（第一次自动下载 Gradle 和 SDK 骨架）
 
-> 这里说的是 **Java / Kotlin / 安卓 App**。写 C 程序、用 Go 工具链看 `c-go-projects` 技能（`cc` / `make`、`go build`），那是另外几套。
+> 这里说的是 **Java / Kotlin / 安卓 App**。写 C 程序、用 Go 工具链看 `c-go-projects` 技能（`cc` / `make`、`go build`），那是另外几套；要写 Rust 用外置 Rust（「设置 → CLI」里装，见 `cli-rust` 技能）。
 
 ## 两条路：先分清用户要哪种 App
 

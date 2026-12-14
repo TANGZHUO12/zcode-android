@@ -48,4 +48,6 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     ToolLibtv(R.drawable.doodle_tool_libtv),
     ToolPython(R.drawable.doodle_tool_python),
     ToolFfmpeg(R.drawable.doodle_tool_ffmpeg),
+    ToolRust(R.drawable.doodle_tool_rust),
+    ToolCurl(R.drawable.doodle_tool_curl),
 }

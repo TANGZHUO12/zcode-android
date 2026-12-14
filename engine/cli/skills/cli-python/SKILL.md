@@ -16,7 +16,7 @@ when_to_use: "手机上已安装并开启外置 Python，且任务涉及 Python 
 
 | 维度 | 内置 Python（`python_run`） | 外置 Python（CLI `python`） |
 |---|---|---|
-| 启动方式 | 常驻预热进程，短脚本极快 | 每次调用经启动器冷启动，反复跑小脚本明显更慢 |
+| 启动方式 | 用到时才拉起（平时不保活），起来以后短脚本极快 | 每次调用经启动器冷启动，反复跑小脚本明显更慢 |
 | 自带库与装包 | 自带 numpy / pandas / openpyxl / Pillow / requests / PyYAML / black / isort / sqlite3，外加 4 个免 pip 项目包组（`py-data`/`py-pdf`/`py-db`/`py-office`）；**没有 pip** | 官方 Linux 完整 CPython 3.13.18，**自带 pip**，可装清单外纯 Python 包与兼容 `aarch64` `glibc <= 2.31` 的预编译 wheel |
 | 禁用与限制 | 不能起子进程；不能用 `ctypes`、`multiprocessing`、`gc`；单次上限 **300 秒 / 约 1 GB** 内存（有进程保险丝） | 可在命令行/管道/脚本里组合；可起子进程；`cli_run` 最长 **600 秒**；启动前过 45% 后台内存预算检查（预估 256 MB），`cli_run` 有 **1 GB** `VmRSS` 看门狗（终端直跑无运行期看门狗） |
 | 文件权限 | 工作区 + Download（跟随权限设置） | **更窄**：仅当前工作区、自己家、本项目依赖目录专属块（`py-ext`）、自己程序目录（只读）、CA 证书目录与系统只读；**绝不碰下载文件夹（Download）** |
@@ -40,7 +40,7 @@ when_to_use: "手机上已安装并开启外置 Python，且任务涉及 Python 
 ### 两档的区别（只在「内置勉强能做但偏重的活」上分叉）
 
 - **省着用（默认）**：默认一律走内置 `python_run`。只有遇到上面第 3 条（内置明确做不到），或者内置实际撞到 300 秒超时 / 1 GB 内存上限，才改用外置。
-- **大活优先**：装包项目、预计跑超过 **1–2 分钟**的数据处理或批处理、几百 MB 级大文件运算、一次性长脚本，**直接走外置**，不必先在内置里试错；反复跑的小脚本和常规小活仍走内置 `python_run`。
+- **大活优先**：装包项目、预计要跑**几分钟**的数据处理或批处理、几百 MB 级大文件运算、一次性长脚本，**直接走外置**，不必先在内置里试错；反复跑的小脚本和常规小活仍走内置 `python_run`。
 
 ### 两条防踩坑铁律
 
@@ -54,7 +54,7 @@ when_to_use: "手机上已安装并开启外置 Python，且任务涉及 Python 
 | 简单计算、正则、中小 CSV / JSON / Excel、SQLite、少量改图、代码格式化 | 内置 `python_run` | 内置 `python_run` |
 | 画常规图表（matplotlib）、处理 PDF、改 Word / PPT、连 MySQL / PG / Redis | 内置 `python_run` + `zc_dep_ensure` | 内置 `python_run` + `zc_dep_ensure` |
 | 需要 `scipy` 等清单外库、按 `requirements.txt` 跑项目、shell 管道串联 | **外置 Python** | **外置 Python** |
-| 内置库也能做，但预计跑超 1–2 分钟、大表批处理或接近 1 GB 内存的长脚本 | 先用内置 `python_run`，真撞上限再切外置 | **外置 Python** |
+| 内置库也能做，但预计要跑几分钟、大表批处理或接近 1 GB 内存的长脚本 | 先用内置 `python_run`，真撞上限再切外置 | **外置 Python** |
 | 用户自己在内置终端里交互跑 Python / 跑项目命令 | **外置 Python**（开关开着时） | **外置 Python**（开关开着时） |
 | 需要操作下载文件夹（`Download`）里的文件 | 内置 `python_run`；若必须外置，由你先把文件搬进工作区再跑 | 同左（外置绝不直接碰下载文件夹） |
 

@@ -1,13 +1,21 @@
 // 把文档读取服务登记进 ZCode 的 MCP 配置（和 browser-bridge.mjs 登记浏览器工具是同一种做法）。
 // 配置里其它内容原样保留；每次启动重写这一条（node 启动器和引擎目录每次重装都会变）。
 import { join } from "node:path";
-import { allowTools } from "../allowlist.mjs";
+import { allowTools, disallowTools } from "../allowlist.mjs";
 import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "../zcode-config.mjs";
 
 export const DOCUMENTS_SERVER_NAME = "zcode_documents";
-export const DOCUMENT_TOOLS = ["read_document", "docx_lint", "xlsx_lint", "pptx_lint"];
-/** ZCode 调 MCP 工具默认 30 秒就放弃；读大文档要更久。 */
+/** 进免确认清单的工具：读和自检不改动任何东西；xlsx_calc 只算不写文件（1.6.8）。 */
+export const DOCUMENT_TOOLS = ["read_document", "docx_lint", "xlsx_lint", "pptx_lint", "xlsx_calc"];
+/**
+ * 每次调用都要用户确认的工具（用户 2026-12-15 定）：xlsx_calc_write 会就地改用户的文件，是文档服务里唯一一个会动文件的工具。
+ * 登记时把它从免确认清单里拿掉——以前的配置里要是留过这个名字，也不再免确认。
+ */
+export const DOCUMENT_CONFIRMED_TOOLS = ["xlsx_calc_write"];
+/** ZCode 调 MCP 工具默认 30 秒就放弃；读大文档、算公式要更久。 */
 const SERVER_TIMEOUT_MS = 120_000;
+
+const fullName = (tool) => `mcp__${DOCUMENTS_SERVER_NAME}__${tool}`;
 
 /** 登记（enabled 固定为 true：文档读取没有开关，它是基础能力）。返回 server 配置。 */
 export function registerDocumentsServer({ home, nodeBin, engineDir, log = () => {} }) {
@@ -25,10 +33,11 @@ export function registerDocumentsServer({ home, nodeBin, engineDir, log = () => 
     enabled: true,
     timeoutMs: SERVER_TIMEOUT_MS,
   };
-  allowTools(config, DOCUMENT_TOOLS.map((tool) => `mcp__${DOCUMENTS_SERVER_NAME}__${tool}`));
+  allowTools(config, DOCUMENT_TOOLS.map(fullName));
+  disallowTools(config, DOCUMENT_CONFIRMED_TOOLS.map(fullName));
   try {
     writeZcodeConfig(home, config);
-    log(`documents tools registered (${DOCUMENT_TOOLS.length} tool)`);
+    log(`documents tools registered (${DOCUMENT_TOOLS.length + DOCUMENT_CONFIRMED_TOOLS.length} tools)`);
   } catch (error) {
     log(`cannot write the ZCode config; the document tool is not registered: ${error.message}`);
   }

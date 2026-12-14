@@ -36,6 +36,7 @@ export function plainIdentityAllowed(env = process.env) {
  * 建处理器（引擎进程里的 http.mjs 和测试都用它，不用起子进程）。
  * @param {{
  *   home?: string, vault?: object | null, plainOk?: boolean, log?: Function, checkCommand?: Function, refusalText?: Function,
+ *   pathRules?: { scope: string, rules: object | null },
  *   checkPermission?: Function, now?: Function, scanOptions?: object,
  * }} options
  */

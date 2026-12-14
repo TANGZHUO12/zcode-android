@@ -736,7 +736,7 @@ tick();
 </body></html>`;
 }
 
-// ── MCP：模型能看到的七个工具 ────────────────────────────────────────────────
+// ── MCP：模型能看到的八个工具 ────────────────────────────────────────────────
 /**
  * 手机这次连进来时带的档位：请求头 x-nas-mode 是 strong 就是「强配合」，其余一律「必要配合」。
  * 档位是 App 的 NAS 设置页里的开关；它改的就是请求头里这一个标记，用户看不到。
@@ -758,7 +758,7 @@ function buildServer() {
     const strong = preferStrong(entry);
     const server = new McpServer({ name: "zcode-nas", version: VERSION }, { instructions: strong ? GUIDE_STRONG : GUIDE_NECESSARY });
     const readOnly = { readOnlyHint: true };
-    /** 给手机那边看的声明：这七个工具始终放在模型的工具表里，不用靠「工具搜索」才发现。 */
+    /** 给手机那边看的声明：这八个工具始终放在模型的工具表里，不用靠「工具搜索」才发现。 */
     const alwaysVisible = { "anthropic/alwaysLoad": true };
     /** 手机那边调用工具有个默认时限（通常 30 秒）。跑命令的自己声明更长的，用户就不用去改设置。 */
     const longRunning = { ...alwaysVisible, timeoutMs: (RUN_MAX_SEC + 30) * 1000 };

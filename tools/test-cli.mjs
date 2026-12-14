@@ -158,9 +158,16 @@ function nativeLogic() {
     "        printf(\"%s|%s\\n\", parent, leaf);",
     "        return 0;",
     "    }",
-    '    if (strcmp(argv[1], "shape") == 0) {',
-    "        const char *prefixes[2] = { argv[3], argv[4] };",
-    "        return project_dir_shape_ok(argv[2], prefixes, 2) ? 0 : 1;",
+    '    if (strcmp(argv[1], "shape") == 0) return project_dir_shape_ok(argv[2], argv[3]) ? 0 : 1;',
+    '    if (strcmp(argv[1], "workspace") == 0) {',
+    "        char project[PATH_MAX], real[PATH_MAX];",
+    "        int state = resolve_project_dir(argv[2][0] ? argv[2] : NULL, argv[3], project, sizeof project, real, sizeof real);",
+    "        printf(\"state=%d\\nproject=%s\\nreal=%s\\n\", state, project, real);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "place") == 0) {',
+    "        printf(\"place=%d\\n\", program_place(argv[2], argv[3], argv[4], atoi(argv[5])));",
+    "        return 0;",
     "    }",
     '    if (strcmp(argv[1], "disabled") == 0) return tool_is_disabled(argv[2], argv[3]) ? 0 : 1;',
     '    if (strcmp(argv[1], "sha") == 0) { char full[65]; zc_sha256_hex(argv[2], full); printf("%s\\n", full); return 0; }',
@@ -171,7 +178,9 @@ function nativeLogic() {
     "        int found = zc_cli_policy_tool(json, argv[3], &open, &close);",
     "        long memory = -1;",
     "        char deps[64] = \"\";",
-    "        int user_base = 0;",
+    "        int user_base = 0, builds = 0;",
+    "        char items[8][64];",
+    "        int item_count = 0;",
     "        if (found) {",
     "            const char *value = zc_json_key(open, close, \"memoryMb\");",
     "            if (value) zc_json_long(value, close, &memory);",
@@ -179,10 +188,28 @@ function nativeLogic() {
     "            if (value) zc_json_string(value, close, deps, sizeof deps);",
     "            value = zc_json_key(open, close, \"userBase\");",
     "            if (value) { const char *cursor = zc_json_skip_space(value, close); user_base = cursor < close && strncmp(cursor, \"true\", 4) == 0; }",
+    "            value = zc_json_key(open, close, \"builds\");",
+    "            if (value) { const char *cursor = zc_json_skip_space(value, close); builds = cursor < close && strncmp(cursor, \"true\", 4) == 0; }",
+    "            value = zc_json_key(open, close, \"passthrough\");",
+    "            if (value) item_count = zc_json_string_array(value, close, &items[0][0], sizeof items[0], 8);",
     "        }",
-    "        printf(\"policy=%d\\nmemory=%ld\\ndeps=%s\\nuserBase=%d\\n\", found, memory, deps[0] ? deps : \"-\", user_base);",
+    "        printf(\"policy=%d\\nmemory=%ld\\ndeps=%s\\nuserBase=%d\\nbuilds=%d\\n\", found, memory, deps[0] ? deps : \"-\", user_base, builds);",
+    "        for (int i = 0; i < item_count; i++) printf(\"item=%s\\n\", items[i]);",
     "        free(json);",
     "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "nested") == 0) {',
+    "        char *json = slurp(argv[3]);",
+    "        if (!json) return 66;",
+    "        const char *open = NULL, *close = NULL;",
+    "        char items[8][64];",
+    "        int item_count = 0;",
+    "        if (zc_cli_policy_tool(json, argv[4], &open, &close)) {",
+    "            const char *value = zc_json_key(open, close, \"passthrough\");",
+    "            if (value) item_count = zc_json_string_array(value, close, &items[0][0], sizeof items[0], 8);",
+    "        }",
+    "        free(json);",
+    "        return passthrough_for_tool(argv[2], (const char (*)[64])items, item_count) ? 0 : 1;",
     "    }",
     '    if (strcmp(argv[1], "cache") == 0) {',
     "        char dir[PATH_MAX], deps[PATH_MAX];",
@@ -233,7 +260,7 @@ function nativeLogic() {
       const at = line.indexOf("=");
       if (at < 0) continue;
       const key = line.slice(0, at), value = line.slice(at + 1);
-      if (key === "rw" || key === "ro" || key === "anc") (out[key] ||= []).push(value);
+      if (key === "rw" || key === "ro" || key === "anc" || key === "item") (out[key] ||= []).push(value);
       else out[key] = value;
     }
     return out;
@@ -242,7 +269,10 @@ function nativeLogic() {
     keeps: (entry) => ask("keep", entry).status === 0,
     nameOk: (name) => ask("name", name).status === 0,
     split: (path) => ask("split", path).stdout.trim(),
-    shapeOk: (raw, appA, appB) => ask("shape", raw, appA, appB).status === 0,
+    shapeOk: (raw, dataDir) => ask("shape", raw, dataDir).status === 0,
+    workspace: (given, dataDir) => parse(ask("workspace", given ?? "", dataDir).stdout),
+    place: (program, tools, workspace, builds) => Number(parse(ask("place", program, tools, workspace, builds ? 1 : 0).stdout).place),
+    nestedKeeps: (entry, jsonFile, tool) => ask("nested", entry, jsonFile, tool).status === 0,
     disabled: (tools, name) => ask("disabled", tools, name).status === 0,
     sha: (text) => ask("sha", text).stdout.trim(),
     policy: (jsonFile, tool) => parse(ask("policy", jsonFile, tool).stdout),
@@ -294,8 +324,8 @@ function narrowFixture() {
 async function main() {
   let logic;
 
-  await test("清单：三个工具，字段齐全；python / ffmpeg 有两档和内存上限，libtv 只有开关", () => {
-    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg"]);
+  await test("清单：四个工具，字段齐全；python / ffmpeg 有两档和内存上限，libtv / curl 只有开关", () => {
+    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust"]);
     for (const entry of CATALOG) {
       assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
       assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
@@ -313,6 +343,31 @@ async function main() {
     assert.equal(catalogEntry("python").userBase, true);
     assert.equal(catalogEntry("python").depsSubdir, "py-ext");
     assert.equal(catalogEntry("ffmpeg").depsSubdir, "ffmpeg-cache");
+    // curl（1.6.8）：Debian 11 的 27 个包重打包成 tar.gz，只有开关、没有看门狗、没有项目依赖目录；没装或停用时命令行回落系统 curl。
+    const curl = catalogEntry("curl");
+    assert.equal(curl.modes, null);
+    assert.equal(curl.rssLimitKb, null);
+    assert.equal(curl.depsSubdir, undefined);
+    assert.equal(curl.memoryMb, 64);
+    assert.equal(curl.archive, "tar-gz-tree");
+    assert.equal(curl.stripPrefix, "curl/");
+    assert.equal(curl.executable, "bin/curl");
+    assert.equal(curl.systemFallback, "/system/bin/curl");
+    assert.equal(curl.urls.length, 2);
+    assert.ok(curl.urls[1].endsWith(curl.urls[0]), "curl 的镜像地址不是「镜像站 + 官方地址」");
+    // rust（1.6.8）：官方合并安装包只取三个组件；入口是包装程序；会编译（放行工作区里编出来的程序）；嵌套启动透传 8 个前缀。
+    const rust = catalogEntry("rust");
+    assert.equal(rust.modes, null);
+    assert.equal(rust.memoryMb, 2048);
+    assert.equal(rust.rssLimitKb, 3_145_728);
+    assert.equal(rust.depsSubdir, "rust-cache");
+    assert.equal(rust.builds, true);
+    assert.equal(rust.support, "rust-support");
+    assert.equal(rust.executable, "bin/cargo-shim");
+    assert.deepEqual(rust.programs, { rustc: "bin/rustc-shim", cargo: "bin/cargo-shim" });
+    assert.equal(rust.passthrough.length, 8);
+    for (const prefix of ["CARGO", "RUST", "OUT_DIR"]) assert.ok(rust.passthrough.includes(prefix), `passthrough 少了 ${prefix}`);
+    assert.deepEqual(rust.pick.map((rule) => rule.subtree), ["rustc", "rust-std-aarch64-unknown-linux-gnu/lib", "cargo"]);
   });
 
   await test("清单：GitHub 的两个工具各带镜像地址（镜像站 + 官方地址）；libtv 是国内静态站，不带", () => {
@@ -366,7 +421,7 @@ async function main() {
     installFake("libtv");
     const view = listView(appDir);
     assert.deepEqual(view.installed.map((tool) => tool.name), ["libtv"]);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust"]);
     assert.match(view.hint, /设置 → CLI/);
     assert.equal(view.hint.includes("cli_install"), false);
   });
@@ -521,18 +576,80 @@ async function main() {
     for (const path of ["x", "/", ""]) assert.equal(logic.split(path), "ERR", `${JSON.stringify(path)} 该切不开`);
   });
 
-  await test("启动器（原生）：当前工作区的写法只认 <App>/files/home/.zcode/workspace/ 下面正好一层", () => {
-    const a = "/data/user/0/pkg", b = "/data/data/pkg";
-    const ok = (raw) => logic.shapeOk(raw, a, b);
-    assert.equal(ok(`${a}/files/home/.zcode/workspace/default`), true);
-    assert.equal(ok(`${b}/files/home/.zcode/workspace/ws-1a2b`), true);
+  await test("启动器（原生）：当前工作区的写法只认 <App>/files/home/.zcode/workspace/ 下面正好一层，App 目录的两种写法都认", () => {
+    const data = "/data/data/pkg", other = "/data/user/0/pkg";
+    const ok = (raw) => logic.shapeOk(raw, data);
+    assert.equal(ok(`${data}/files/home/.zcode/workspace/default`), true);
+    assert.equal(ok(`${data}/files/home/.zcode/workspace/ws-1a2b`), true);
+    assert.equal(ok(`${other}/files/home/.zcode/workspace/ws-1a2b`), true, "上游给命令行的 /data/user/0/… 写法也该认（1.6.7 只认 /data/data/…，那条路静默退回默认工作区）");
     for (const bad of [
-      "", `${a}/files/home`, `${a}/files/home/.zcode`, `${a}/files/home/.zcode/workspace`, `${a}/files/home/.zcode/workspace/`,
-      `${a}/files/home/.zcode/workspace/ws-1/sub`, `${a}/files/home/.zcode/workspace/..`, `${a}/files/home/.zcode/workspace/../..`,
-      "/", "/data/local/tmp", "/data/user/0/other/files/home/.zcode/workspace/default", "files/home/.zcode/workspace/default",
+      "", `${data}/files/home`, `${data}/files/home/.zcode`, `${data}/files/home/.zcode/workspace`, `${data}/files/home/.zcode/workspace/`,
+      `${data}/files/home/.zcode/workspace/ws-1/sub`, `${data}/files/home/.zcode/workspace/..`, `${data}/files/home/.zcode/workspace/../..`,
+      "/", "/data/local/tmp", "/data/user/0/other/files/home/.zcode/workspace/default", "/data/user/x/pkg/files/home/.zcode/workspace/default",
+      "/data/user/0/files/home/.zcode/workspace/default", "files/home/.zcode/workspace/default",
     ]) {
       assert.equal(ok(bad), false, `${bad} 不该算工作区`);
     }
+  });
+
+  await test("启动器（原生）：工作区怎么定——没设用默认；设了必须是 workspace 下面正好一层、已经存在的目录；不对就拒绝（不再静默退回）", () => {
+    mkdirSync(join(root, "ws-app", "files/home/.zcode/workspace", "ws-a", "sub"), { recursive: true });
+    mkdirSync(join(root, "outside"), { recursive: true });
+    const dataDir = realpathSync(join(root, "ws-app"));   // 临时目录在 macOS 上是 /var → /private/var 的链接；后面的路径都按解析后的写
+    const wsRoot = join(dataDir, "files/home/.zcode/workspace");
+    symlinkSync(join(wsRoot, "ws-a"), join(wsRoot, "ws-link"));   // 指回工作区里的目录：真实路径还是 ws-a，该认
+    symlinkSync(join(root, "outside"), join(wsRoot, "ws-out"));   // 指向工作区外面：该拒
+    const unset = logic.workspace("", dataDir);
+    assert.equal(unset.state, "0");
+    assert.equal(unset.project, join(wsRoot, "default"));
+    const good = logic.workspace(join(wsRoot, "ws-a"), dataDir);
+    assert.equal(good.state, "1");
+    assert.equal(good.project, join(wsRoot, "ws-a"), "原样保留（项目依赖目录的哈希按原始写法算）");
+    assert.equal(good.real, join(wsRoot, "ws-a"));
+    const viaLink = logic.workspace(join(wsRoot, "ws-link"), dataDir);
+    assert.equal(viaLink.state, "1");
+    assert.equal(viaLink.real, join(wsRoot, "ws-a"), "经链接进来：真实路径按解析后的算");
+    for (const bad of [join(wsRoot, "ws-b"), join(wsRoot, "ws-a", "sub"), wsRoot, dataDir, "/", join(dataDir, "files/home"), join(wsRoot, "ws-out"), join(wsRoot, "ws-a", "..")]) {
+      assert.equal(logic.workspace(bad, dataDir).state, "-1", `${bad} 不该算工作区`);
+    }
+  });
+
+  await test("启动器（原生）：程序只能在已装的工具目录里，或者（只对会编译的工具）当前工作区里", () => {
+    const tools = "/data/data/pkg/files/cli", ws = "/data/data/pkg/files/home/.zcode/workspace/ws-a";
+    assert.equal(logic.place(`${tools}/rust/bin/rustc`, tools, ws, true), 0);
+    assert.equal(logic.place(`${tools}/rust/bin/rustc`, tools, ws, false), 0);
+    assert.equal(logic.place(`${ws}/target/debug/hello`, tools, ws, true), 1);
+    assert.equal(logic.place(`${ws}/target/debug/hello`, tools, ws, false), -1, "不会编译的工具不能跑工作区里的程序");
+    for (const bad of [ws, `${ws}-other/x`, `${ws}/../ws-b/x`, "/data/data/pkg/files/engine/x", "/sdcard/Download/x", `${tools}x/y`, tools]) {
+      assert.equal(logic.place(bad, tools, ws, true), -1, `${bad} 不该运行`);
+    }
+  });
+
+  await test("启动器（原生）：嵌套启动只透传这个工具的 passthrough 里点名的前缀", () => {
+    const file = join(root, "passthrough.json");
+    writeFileSync(file, JSON.stringify({
+      cliPolicy: {
+        tools: {
+          rust: { memoryMb: 2048, builds: true, passthrough: ["CARGO_", "RUST", "OUT_DIR", "LD_LIBRARY_PATH"] },
+          libtv: { memoryMb: 128 },
+          tooMany: { memoryMb: 1, passthrough: ["A", "B", "C", "D", "E", "F", "G", "H", "I"] },
+          notArray: { memoryMb: 1, passthrough: "CARGO_" },
+        },
+      },
+    }));
+    for (const kept of ["CARGO_HOME=/x", "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=/x", "RUSTFLAGS=-C x", "RUSTC=/x/rustc", "OUT_DIR=/x", "LD_LIBRARY_PATH=/x", "OUT_DIRX=1"]) {
+      assert.equal(logic.nestedKeeps(kept, file, "rust"), true, `${kept} 该透传`);
+    }
+    for (const dropped of ["PATH=/x", "LD_PRELOAD=/x", "NODE_OPTIONS=--x", "ZCODE_GUARD_MODE=observe", "HOME=/x", "SECRET=1", "CARGO=x"]) {
+      assert.equal(logic.nestedKeeps(dropped, file, "rust"), false, `${dropped} 不该透传`);
+    }
+    assert.equal(logic.nestedKeeps("CARGO_HOME=/x", file, "libtv"), false, "没点名的工具一项都不透传");
+    assert.equal(logic.nestedKeeps("A=1", file, "tooMany"), false, "超过 8 项的数组宁可当没有");
+    assert.equal(logic.nestedKeeps("CARGO_HOME=/x", file, "notArray"), false, "不是数组的当没有");
+    const policy = logic.policy(file, "rust");
+    assert.equal(policy.builds, "1");
+    assert.deepEqual(policy.item, ["CARGO_", "RUST", "OUT_DIR", "LD_LIBRARY_PATH"]);
+    assert.equal(logic.policy(file, "libtv").builds, "0");
   });
 
   await test("启动器（原生）：停用标记 files/cli/.disabled/<名字> 存在就是停用；sha256 和系统的一致", () => {
@@ -558,9 +675,9 @@ async function main() {
         },
       },
     }));
-    assert.deepEqual(logic.policy(file, "python"), { policy: "1", memory: "256", deps: "py-ext", userBase: "1" });
-    assert.deepEqual(logic.policy(file, "libtv"), { policy: "1", memory: "128", deps: "-", userBase: "0" });
-    assert.deepEqual(logic.policy(file, "ffmpeg"), { policy: "1", memory: "512", deps: "ffmpeg-cache", userBase: "0" });
+    assert.deepEqual(logic.policy(file, "python"), { policy: "1", memory: "256", deps: "py-ext", userBase: "1", builds: "0" });
+    assert.deepEqual(logic.policy(file, "libtv"), { policy: "1", memory: "128", deps: "-", userBase: "0", builds: "0" });
+    assert.deepEqual(logic.policy(file, "ffmpeg"), { policy: "1", memory: "512", deps: "ffmpeg-cache", userBase: "0", builds: "0" });
     assert.equal(logic.policy(file, "ghost").policy, "0");
     writeFileSync(file, JSON.stringify({ rw: ["/"] }));
     assert.equal(logic.policy(file, "python").policy, "0", "1.6.6 的旧规则（没有 cliPolicy）不该认");
@@ -730,7 +847,7 @@ async function main() {
     assert.equal(view.installed[0].enabled, true);
     assert.equal(view.installed[0].hasAuth, true);
     assert.equal(view.installed[0].modes, null);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust"]);
     const ffmpeg = view.available.find((tool) => tool.name === "ffmpeg");
     assert.equal(ffmpeg.license, "GPL-3.0-or-later");
     assert.equal(ffmpeg.hasAuth, false);
@@ -791,12 +908,12 @@ async function main() {
     assert.equal(readFileSync(file, "utf8"), before);
   });
 
-  await test("shell 函数：三个工具各一个同名函数；没装 127、被停用 126、清单外 127；装了就把入口和参数原样交给启动器", () => {
+  await test("shell 函数：每个工具一个同名函数；没装 127、被停用 126、清单外 127；装了就把入口和参数原样交给启动器", () => {
     resetAll();
     const shellHome = join(root, "shell-home");
     installShellFunctions(shellHome);
     const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
-    for (const name of ["libtv", "python", "ffmpeg", "zc_cli"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
+    for (const name of ["libtv", "python", "ffmpeg", "curl", "rust", "rustc", "cargo", "zc_cli"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
     assert.equal(script.includes("cli_install"), false, "shell 函数里还在提 cli_install");
     const run = (line) => spawnSync("/bin/sh", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
       encoding: "utf8",

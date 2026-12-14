@@ -146,7 +146,7 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 「设置 → 权限 → 对外调试 → 无线调试」（1.6.5）：配对那一台设备、看状态。引擎就绪后由 init 里接上。 */
     val adbw = com.tangzhuo.zcode.engine.AdbwSetup(viewModelScope)
 
-    /** 「设置 → CLI」（1.6.6）：看已装的、删。装由模型在对话里发起（用户 2026-12-13 定）。 */
+    /** 「设置 → CLI」（1.6.6）：看已装的、删。1.6.7 起装、删、开关、换档全在这里由用户做（用户 2026-12-14 定）。 */
     val cli = com.tangzhuo.zcode.data.CliStore()
 
     /** 输入框面板要用的候选数据（技能、插件、子智能体目录，文件搜索）。 */

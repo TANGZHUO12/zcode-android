@@ -51,6 +51,12 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
     /**
      * 把 [url] 画成图。视口宽 [cssWidth] 个 CSS 像素。[fullPage] 时把整页滚一遍拼成长图。
      * 加载不了、显示开不出来都抛 [BrowserFailure]。
+     *
+     * 加载完之后等多久再取图，看调用方给没给 [waitFor]（两条路互斥）：
+     *  - 给了（文档查看页）：等页面自己报告「画完了」，最多 30 秒；
+     *  - 没给（`browser_screenshot`）：页面上有看得见的 canvas 就再等页面自己的两帧动画（见 [awaitCanvasFrames]），没有就不等。
+     *    1.6.8 以前是固定的「加载完成 → 等一帧 + 120 毫秒」就取图，取到的是页面刚重新加载、才跑了几帧的样子
+     *    （2026-12-14 平板实测：截图里的帧号是 31～33）。
      */
     suspend fun render(
         url: String,
@@ -59,7 +65,10 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
         isLoadable: (android.net.Uri) -> Boolean,
         /** 拦下页面要的请求自己回（文档查看页就是这样：页面和文档字节都从安装包和手机本地取，不联网）。 */
         intercept: ((WebResourceRequest) -> WebResourceResponse?)? = null,
-        /** 等页面里的这段脚本返回真（页面自己报告「画完了」）再取图；不给就按页面加载完算。 */
+        /**
+         * 等页面里的这段脚本返回真（页面自己报告「画完了」）再取图；不给就按页面加载完算，再加上有 canvas 时等两帧动画
+         * （[awaitCanvasFrames]）。文档那两个工具（`document_screenshot` / `document_pdf`）给的是查看页的 READY_SCRIPT。
+         */
         waitFor: String? = null,
         /** 视口多高（CSS 像素）。不给按常见竖屏手机的 [BrowserCapturePlan.OFFSCREEN_ASPECT] 倍宽度（转文档时按纸张给）。 */
         cssHeight: Int? = null,
@@ -153,7 +162,10 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
                 val failure = runCatching { withTimeoutOrNull(LOAD_TIMEOUT_MS) { loaded.await() } }.exceptionOrNull()
                 if (failure is BrowserFailure) throw failure
                 // 等页面「可以画了」（VisualStateCallback 回来之后，下一次画的就是完整的状态）。
-                awaitVisual(view)
+                view.awaitVisualState(VISUAL_TIMEOUT_MS)
+                // 没给 waitFor（browser_screenshot）：页面上有看得见的 canvas（3D、动画、图表）就再等页面自己的两帧动画，
+                // 让第一帧画出来。**只在没给 waitFor 时做**：文档那两个工具给了 waitFor，由页面自己报告画完了，不能被这一步拖慢。
+                if (waitFor == null) awaitCanvasFrames(view)
                 // 给了 waitFor 的（文档查看页）：页面是异步画出来的，再等它自己报告画完（最多 30 秒）。
                 if (waitFor != null) {
                     val deadline = SystemClock.uptimeMillis() + WAIT_FOR_TIMEOUT_MS
@@ -201,19 +213,42 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
             }
         }
 
-    /** 等页面报告「现在的状态可以画了」（之后画的才是完整的页面）。等不到也往下走，最多是多画一次。 */
-    private suspend fun awaitVisual(view: WebView) {
-        withTimeoutOrNull(VISUAL_TIMEOUT_MS) {
-            suspendCancellableCoroutine { continuation ->
-                runCatching {
-                    view.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
-                        override fun onComplete(requestId: Long) {
-                            if (continuation.isActive) continuation.resume(Unit)
-                        }
-                    })
-                }.onFailure { if (continuation.isActive) continuation.resume(Unit) }
-            }
+    /**
+     * 等页面的第一帧动画（只在 [render] 没拿到 `waitFor` 时做，也就是 `browser_screenshot`）。
+     *
+     * 「加载完成」不等于「画出来了」：3D、动画的每一帧是页面在自己的动画回调（requestAnimationFrame）里画的，取图的时候回调
+     * 跑没跑过不一定，刚加载完就取，拿到的可能是画布还空着的那一帧。所以先看页面上有没有看得见的 `<canvas>`
+     * （[BrowserScripts.visibleCanvas]，只读）：有，就等页面自己的动画再走 [CANVAS_FRAMES] 帧（[BrowserScripts.countFrames]）；没有，不等
+     * （只多跑一段只读脚本，几毫秒）。两种情况各打一行日志，真机上核对它到底等没等、等了多久。
+     *
+     * 等不到也照样往下走：页面卡住不回答脚本、或者它的动画一直不来（被系统停了），最多各等一个上限。
+     * 这一步只能把「已经画出来了」的机会放大一点，管不了慢慢加载的：模型、贴图要下载好几秒的页面，两帧过后多半还是空的。
+     * 那样的页面（还有要带着操作过的状态看的）得在面板显示着的时候截（captureMethod 是 pixelCopy 那一路），这里不做保状态。
+     */
+    private suspend fun awaitCanvasFrames(view: WebView) {
+        // 页面卡住时 evaluateJson 会一直等：给它一个上限，等不到就当没有 canvas。
+        val probe = withTimeoutOrNull(CANVAS_PROBE_TIMEOUT_MS) { view.evaluateJson(BrowserScripts.visibleCanvas()) }
+        val canvases = probe?.get("canvases").asNumber()?.toInt() ?: 0
+        val visible = probe?.get("visible").asNumber()?.toInt() ?: 0
+        if (visible <= 0) {
+            Log.i(TAG, "offscreen page has no visible canvas (canvas elements: $canvases, script answered: ${probe != null}): not waiting for its first frame")
+            return
         }
+        val cover = probe?.get("cover").asNumber() ?: 0.0
+        val started = SystemClock.uptimeMillis()
+        var counted = 0
+        val finished = withTimeoutOrNull(CANVAS_FRAME_TIMEOUT_MS) {
+            while (true) {
+                // 第一遍是开始数，之后每一遍读数到了第几帧。
+                val answer = view.evaluateJson(BrowserScripts.countFrames(CANVAS_FRAMES))
+                counted = answer?.get("frames").asNumber()?.toInt() ?: 0
+                if (answer?.get("done").isJsonTrue() == true) break
+                delay(CANVAS_POLL_MS)
+            }
+            true
+        } == true
+        val gaveUp = if (finished) "" else " (gave up: the page's animation did not come)"
+        Log.i(TAG, "offscreen page shows a canvas (covering $cover of the first screen): waited ${SystemClock.uptimeMillis() - started} ms for $counted frame(s) of the page's own animation$gaveUp")
     }
 
     /** 画面缓冲里的一帧拷成位图。行末可能有填充（rowStride 比像素宽），连着填充一起拷再裁掉。 */
@@ -243,6 +278,34 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
         const val WAIT_FOR_TIMEOUT_MS = 30_000L
         /** 新的一帧来了之后再等的一拍：操作之前就在路上的那一帧会被更新的顶掉。 */
         const val GRACE_MS = 120L
+        /** browser_screenshot 的页面上有看得见的 canvas 时，等页面自己的动画走这么多帧（见 [awaitCanvasFrames]）。 */
+        const val CANVAS_FRAMES = 2
+        /** 那两帧最多等多久：动画不来（页面被停了）也得往下走。 */
+        const val CANVAS_FRAME_TIMEOUT_MS = 1_500L
+        /** 看页面上有没有 canvas 的那段脚本最多等多久（页面卡住不回答就当没有）。 */
+        const val CANVAS_PROBE_TIMEOUT_MS = 500L
+        /** 数帧的那段脚本多久问一次（60 赫兹的屏一帧约 16 毫秒，两帧约 33 毫秒）。 */
+        const val CANVAS_POLL_MS = 33L
+    }
+}
+
+/**
+ * 等页面报告「现在的状态可以画了」（VisualStateCallback：回来之后，下一次画的就是完整、最新的页面——刚跑完的脚本、
+ * 刚加载的图都算在内，不是上一帧留下的旧画面）。
+ * 页面没挂在窗口上、窗口没在画、或者卡住了，就等不到：到 [timeoutMs] 照样往下走，最多是多等了一会儿、多画一次。
+ * 只能在主线程上调。面板里的截图（BrowserCapture.awaitDrawn）和离屏渲染（OffscreenPageRenderer.render）用的是同一个。
+ */
+internal suspend fun WebView.awaitVisualState(timeoutMs: Long) {
+    withTimeoutOrNull(timeoutMs) {
+        suspendCancellableCoroutine { continuation ->
+            runCatching {
+                postVisualStateCallback(1, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                })
+            }.onFailure { if (continuation.isActive) continuation.resume(Unit) }
+        }
     }
 }
 

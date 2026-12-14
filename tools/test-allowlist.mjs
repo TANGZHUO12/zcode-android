@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 验证免确认清单的读写（engine/allowlist.mjs）：浏览器、文档两个登记模块和 git-tools.mjs（清理旧登记）共用的那一小块。
+// 验证免确认清单的读写（engine/allowlist.mjs）：浏览器、文档、媒体、CLI、无线调试几个登记模块和 git-tools.mjs（清理旧登记）共用的那一小块。
 //
 //   node tools/test-allowlist.mjs
 //

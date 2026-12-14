@@ -79,6 +79,7 @@ __attribute__((used)) static const char zc_source_fp[] = "zc-native-fp: " ZC_SOU
 #include <linux/seccomp.h>
 #ifdef ZC_GLIBC
 #include "cli-policy.h"
+#include "next-symbol.h"
 #endif
 
 /** 本进程的全局环境。system() / popen() 起子进程用的就是它（见 swap_environ）。 */
@@ -93,6 +94,10 @@ extern char **environ;
 static int g_mode = MODE_OFF;
 static int g_verbose;
 static char g_log[PATH_MAX];
+/** Node 文件护栏自己的拦截记录（规则文件里的 fileGuardLog）：只给「本 App 的 Node 进程、只追加、只这一个文件」放行，见 judge。 */
+static char g_guard_log[PATH_MAX];
+/** 这一下 open 用的原始标志：只有 open 那一族会在调 judge 之前设，judge 读完就清（别留给后面的调用）。 */
+static __thread int t_open_flags;
 /** 这一层自己的路径（补进子进程的环境时用）。 */
 static char g_lib[PATH_MAX];
 /** 启动器的路径（执行「编成共享库的程序」时转交给它）。 */
@@ -361,6 +366,7 @@ static int g_cli_narrow;                  /* 这个进程已经按外置工具�
 static int g_ncli_ancestors;
 static char g_cli_ancestors[96][PATH_MAX];
 static char g_cli_tmp[PATH_MAX];          /* <家>/<工具>/tmp：工具起的子进程可写 */
+static char g_cli_project_raw[PATH_MAX];  /* 本进程启动时的工作区（原始写法）：给子进程的环境里盖回去，见 fixed_environment */
 
 static int is_cli_ancestor(const char *real) {
     for (int i = 0; i < g_ncli_ancestors; i++) if (under(real, g_cli_ancestors[i])) return 1;
@@ -511,7 +517,20 @@ static int verdict(int allowed_errno) {
  * 判一次。返回 0 是放行，否则是该报的 errno：写是「没权限」（EACCES），读是「不存在」（ENOENT，见下面）。
  * [flags] 里的 [DIRS_OK]：目标本来就是个目录就放行；[AS_MISSING] 只影响记录里怎么称呼这一下。
  */
+/** 这个进程是不是本 App 的 Node：/proc/self/exe 是安装库目录里的 node 启动器（内核记的，不是环境变量——那是模型能改的东西）。 */
+static int is_app_node_process(void) {
+    char exe[PATH_MAX];
+    long length = syscall(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", exe, sizeof exe - 1);
+    if (length <= 0) return 0;
+    exe[length] = 0;
+    const char *base = strrchr(exe, '/');
+    base = base ? base + 1 : exe;
+    return strncmp(base, "libdshnode", 10) == 0 || strcmp(base, "node") == 0;
+}
+
 static int judge(int dirfd, const char *path, int need, int flags) {
+    int open_flags = t_open_flags;
+    t_open_flags = 0;
     if (g_mode == MODE_OFF || t_inside || !path || !path[0]) return 0;
     char absolute[PATH_MAX];
     int located = make_absolute(dirfd, path, absolute, sizeof absolute);
@@ -532,6 +551,12 @@ static int judge(int dirfd, const char *path, int need, int flags) {
     if (need == WRITE) denied = grade != GRADE_RW || is_protected(real);
     else denied = grade == GRADE_NONE || is_secret(real);
     if (!denied) return 0;
+    // Node 文件护栏自己的拦截记录（1.6.8）：它用普通的写调用往 files/logs/file-guard.log 追加，而 files/logs 在受保护
+    // 名单里，于是模型用命令起的子进程（同时带两层护栏）那一份记录全丢了（1.6.5 起）。这里只给「本 App 的 Node 进程、
+    // 只追加（O_APPEND，没有 O_TRUNC / O_RDWR）、只这一个文件」放行；截断、删除、改名、往别的文件写照旧拒绝，
+    // shell / Python 这些进程一点没变。路径由规则文件给（guard-rules.cjs 的 fileGuardLog）。
+    if (need == WRITE && g_guard_log[0] && strcmp(real, g_guard_log) == 0
+        && (open_flags & O_APPEND) && !(open_flags & (O_TRUNC | O_RDWR)) && is_app_node_process()) return 0;
     // CLI 工具自己的家（1.6.6）：正在跑 files/cli/<名字>/ 下面某个工具的进程，对 files/cli-home/<名字> 可读写。
     // 别的进程（模板的 Read 工具、模型的命令、Python）照旧按秘密目录拒——模型读不到里面的凭据。
     if (g_cli_home[0] && under(real, g_cli_home)) {
@@ -571,7 +596,13 @@ static int judge(int dirfd, const char *path, int need, int flags) {
 
 /* ── libc 门口的包装 ────────────────────────────────────────────────────── */
 
+/* 「真正的函数」怎么找：glibc 版用 next-symbol.h 里的 next_symbol（自己查符号表，不经过 libdl、不分配内存，
+ * 1.6.8 起；原因见那个文件头）；安卓版还是 dlsym。 */
+#ifdef ZC_GLIBC
+#define REAL(name) (r_##name ? r_##name : (r_##name = (typeof(r_##name))next_symbol(#name)))
+#else
 #define REAL(name) (r_##name ? r_##name : (r_##name = (typeof(r_##name))dlsym(RTLD_NEXT, #name)))
+#endif
 #define DEFINE_REAL(type, name, parameters) static type (*r_##name) parameters
 
 static int flags_need_write(int flags) {
@@ -654,10 +685,32 @@ DEFINE_REAL(int, putenv, (char *));
 #define BEGIN(return_type, name, parameters) return_type name parameters {
 #define DENY(code) do { errno = (code); return -1; } while (0)
 
+/** fopen 的模式串对应的打开标志（只分「追加 / 截断 / 读写」这几样，够 judge 里那一条用）。 */
+static int mode_open_flags(const char *mode) {
+    int flags = O_WRONLY;
+    if (mode && strchr(mode, 'a')) flags = (flags & ~O_WRONLY) | O_APPEND;
+    if (mode && strchr(mode, 'w')) flags |= O_TRUNC;
+    if (mode && strchr(mode, '+')) flags |= O_RDWR;
+    return flags;
+}
+
+/* open 那一族：把这一下的原始标志也告诉 judge（只有「Node 文件护栏自己的记录、只追加」那一条用，见 judge）。 */
+static int judge_open(int dirfd, const char *path, int flags) {
+    int write = flags_need_write(flags);
+    t_open_flags = write ? flags : 0;
+    return judge(dirfd, path, write ? WRITE : READ, write ? 0 : DIRS_OK);
+}
+
+static int judge_mode(int dirfd, const char *path, const char *mode) {
+    int write = mode_need_write(mode);
+    t_open_flags = write ? mode_open_flags(mode) : 0;
+    return judge(dirfd, path, write ? WRITE : READ, write ? 0 : DIRS_OK);
+}
+
 VIS BEGIN(int, open, (const char *path, int flags, ...))
     mode_t mode = 0;
     if (flags & O_CREAT) { va_list arguments; va_start(arguments, flags); mode = va_arg(arguments, mode_t); va_end(arguments); }
-    int refused = judge(AT_FDCWD, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    int refused = judge_open(AT_FDCWD, path, flags);
     if (refused) DENY(refused);
     return REAL(open)(path, flags, mode);
 }
@@ -665,7 +718,7 @@ VIS BEGIN(int, open, (const char *path, int flags, ...))
 VIS BEGIN(int, openat, (int dirfd, const char *path, int flags, ...))
     mode_t mode = 0;
     if (flags & O_CREAT) { va_list arguments; va_start(arguments, flags); mode = va_arg(arguments, mode_t); va_end(arguments); }
-    int refused = judge(dirfd, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    int refused = judge_open(dirfd, path, flags);
     if (refused) DENY(refused);
     return REAL(openat)(dirfd, path, flags, mode);
 }
@@ -673,7 +726,7 @@ VIS BEGIN(int, openat, (int dirfd, const char *path, int flags, ...))
 VIS BEGIN(int, open64, (const char *path, int flags, ...))
     mode_t mode = 0;
     if (flags & O_CREAT) { va_list arguments; va_start(arguments, flags); mode = va_arg(arguments, mode_t); va_end(arguments); }
-    int refused = judge(AT_FDCWD, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    int refused = judge_open(AT_FDCWD, path, flags);
     if (refused) DENY(refused);
     return REAL(open64)(path, flags, mode);
 }
@@ -681,7 +734,7 @@ VIS BEGIN(int, open64, (const char *path, int flags, ...))
 VIS BEGIN(int, openat64, (int dirfd, const char *path, int flags, ...))
     mode_t mode = 0;
     if (flags & O_CREAT) { va_list arguments; va_start(arguments, flags); mode = va_arg(arguments, mode_t); va_end(arguments); }
-    int refused = judge(dirfd, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    int refused = judge_open(dirfd, path, flags);
     if (refused) DENY(refused);
     return REAL(openat64)(dirfd, path, flags, mode);
 }
@@ -705,37 +758,37 @@ VIS BEGIN(int, creat64, (const char *path, mode_t mode))
  * 它们的参数里没有 mode，按约定 flags 不可能带 O_CREAT，所以一律按读取判。判定和 open 一模一样，规则还是同一份。
  */
 VIS BEGIN(int, __open_2, (const char *path, int flags))
-    int refused = judge(AT_FDCWD, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    int refused = judge_open(AT_FDCWD, path, flags);
     if (refused) DENY(refused);
     return REAL(__open_2)(path, flags);
 }
 
 VIS BEGIN(int, __openat_2, (int dirfd, const char *path, int flags))
-    int refused = judge(dirfd, path, flags_need_write(flags) ? WRITE : READ, flags_need_write(flags) ? 0 : DIRS_OK);
+    int refused = judge_open(dirfd, path, flags);
     if (refused) DENY(refused);
     return REAL(__openat_2)(dirfd, path, flags);
 }
 
 VIS BEGIN(FILE *, fopen, (const char *path, const char *mode))
-    int refused = judge(AT_FDCWD, path, mode_need_write(mode) ? WRITE : READ, mode_need_write(mode) ? 0 : DIRS_OK);
+    int refused = judge_mode(AT_FDCWD, path, mode);
     if (refused) { errno = refused; return NULL; }
     return REAL(fopen)(path, mode);
 }
 
 VIS BEGIN(FILE *, fopen64, (const char *path, const char *mode))
-    int refused = judge(AT_FDCWD, path, mode_need_write(mode) ? WRITE : READ, mode_need_write(mode) ? 0 : DIRS_OK);
+    int refused = judge_mode(AT_FDCWD, path, mode);
     if (refused) { errno = refused; return NULL; }
     return REAL(fopen64)(path, mode);
 }
 
 VIS BEGIN(FILE *, freopen, (const char *path, const char *mode, FILE *stream))
-    int refused = judge(AT_FDCWD, path, mode_need_write(mode) ? WRITE : READ, mode_need_write(mode) ? 0 : DIRS_OK);
+    int refused = judge_mode(AT_FDCWD, path, mode);
     if (refused) { errno = refused; return NULL; }
     return REAL(freopen)(path, mode, stream);
 }
 
 VIS BEGIN(FILE *, freopen64, (const char *path, const char *mode, FILE *stream))
-    int refused = judge(AT_FDCWD, path, mode_need_write(mode) ? WRITE : READ, mode_need_write(mode) ? 0 : DIRS_OK);
+    int refused = judge_mode(AT_FDCWD, path, mode);
     if (refused) { errno = refused; return NULL; }
     return REAL(freopen64)(path, mode, stream);
 }
@@ -1212,14 +1265,23 @@ static char *preload_entry(const char *guard, char *const environment[]) {
 static char **fixed_environment(const char *guard, char *const environment[]) {
     size_t count = 0;
     while (environment && environment[count]) count++;
-    char **copy = calloc(count + 4, sizeof(char *));
+    char **copy = calloc(count + 5, sizeof(char *));
     if (!copy) return NULL;
     size_t used = 0;
     char *preload = preload_entry(guard, environment);
     if (preload) copy[used++] = preload;
+#ifdef ZC_GLIBC
+    /* 外置工具这一支：工作区也按本进程启动时的值重新给出。工具（以及工作区里编出来的程序）能改自己的环境，
+     * 改完再起一个已装的工具，就能让那个工具按另一个工作区的窄权限跑——护栏只认环境里的 ZCODE_PROJECT_DIR。
+     * 这里盖回启动器给本进程的那一个（原始写法，依赖目录的哈希按它算，和启动器、shell 函数一致）。 */
+    int pin_project = g_cli_project_raw[0] != 0;
+#endif
     for (size_t i = 0; i < count; i++) {
         if (starts_with(environment[i], "LD_PRELOAD=")) continue;
         if (starts_with(environment[i], "ZCODE_GUARD_RULES=") || starts_with(environment[i], "ZCODE_GUARD_MODE=")) continue;
+#ifdef ZC_GLIBC
+        if (pin_project && starts_with(environment[i], "ZCODE_PROJECT_DIR=")) continue;
+#endif
         copy[used++] = environment[i];
     }
     if (g_rules[0]) {
@@ -1230,6 +1292,12 @@ static char **fixed_environment(const char *guard, char *const environment[]) {
         char *mode = NULL;
         if (asprintf(&mode, "ZCODE_GUARD_MODE=observe") >= 0 && mode) copy[used++] = mode;
     }
+#ifdef ZC_GLIBC
+    if (pin_project) {
+        char *project = NULL;
+        if (asprintf(&project, "ZCODE_PROJECT_DIR=%s", g_cli_project_raw) >= 0 && project) copy[used++] = project;
+    }
+#endif
     copy[used] = NULL;
     return copy;
 }
@@ -1600,11 +1668,16 @@ VIS int fexecve(int fd, char *const argv[], char *const environment[]) {
 }
 
 /**
- * 真的 execveat。不能只靠 dlsym(RTLD_NEXT)：glibc 里没有这个函数（2.31 不导出它，glibc 的程序要用只能自己发系统调用——
+ * 真的 execveat。不能只靠「问系统」：glibc 里没有这个函数（2.31 不导出它，glibc 的程序要用只能自己发系统调用——
  * 那就不经过 libc 的门口，这里本来也拦不着），安卓也是 11 起才有。找不到就自己发系统调用；不然一调就是跳到空指针上。
+ * glibc 版从 1.6.8 起连 dlsym 都不用了（见 next-symbol.h）：这一处是 glibc 版里最后一个直接 dlsym 的地方。
  */
 static int real_execveat(int dirfd, const char *path, char *const argv[], char *const environment[], int flags) {
+#ifdef ZC_GLIBC
+    int (*real)(int, const char *, char *const[], char *const[], int) = next_symbol("execveat");
+#else
     int (*real)(int, const char *, char *const[], char *const[], int) = dlsym(RTLD_NEXT, "execveat");
+#endif
     if (real) return real(dirfd, path, argv, environment, flags);
     return (int)syscall(SYS_execveat, dirfd, path, argv, environment, flags);
 }
@@ -1972,6 +2045,8 @@ static void narrow_fail(const char *why) {
 static void narrow_for_cli_tool(const char *json) {
     static zc_cli_plan plan;  // 一次收窄几十条路径；放静态区，不占栈
     const char *why = "";
+    const char *project_raw = getenv("ZCODE_PROJECT_DIR");
+    if (project_raw && project_raw[0]) snprintf(g_cli_project_raw, sizeof g_cli_project_raw, "%s", project_raw);
     t_inside = 1;
     int ok = zc_cli_narrow_plan(json, getenv("ZCODE_CLI_TOOL"), getenv("ZCODE_PROJECT_DIR"), g_cli_root, g_cli_home,
                                 g_ro, g_nro, policy_resolve, &plan, &why);
@@ -2031,6 +2106,14 @@ static void load_rules(void) {
             memcpy(g_log, start + 1, (size_t)(end - start - 1));
             g_log[end - start - 1] = 0;
         }
+    }
+    // Node 文件护栏自己的记录（1.6.8）：和判定用的路径一样按解析后的真实路径比（规则里可能是 /data/user/0/… 的写法）。
+    read_string(text, "fileGuardLog", g_guard_log, sizeof g_guard_log);
+    if (g_guard_log[0]) {
+        char resolved[PATH_MAX];
+        t_inside = 1;
+        if (resolve_real(g_guard_log, resolved, sizeof resolved) == 0) snprintf(g_guard_log, sizeof g_guard_log, "%s", resolved);
+        t_inside = 0;
     }
 #ifdef ZC_GLIBC
     // glibc 版只跑在启动器拉起来的外置工具里：按 cliPolicy 把范围收窄（收窄失败就是全拒）。

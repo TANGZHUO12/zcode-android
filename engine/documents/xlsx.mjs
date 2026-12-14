@@ -1,5 +1,6 @@
 // xlsx：读工作表名、单元格和日期，输出 markdown 表格。
-// 只读值，不计算公式：xlsx 里公式的结果一般带着缓存值（<v>），读到什么给什么。
+// 只读值，不计算公式：公式格有缓存值（<v>，上一次算出来的结果）就给缓存值，没有缓存值就给公式文本。
+// 要算公式走 calc.mjs（xlsx_calc / xlsx_calc_write 工具），它和这里共用 scanSheet——两边对「什么是缓存值」才是同一个判断。
 import { attr, decodeEntities, localName, tokens } from "./xml.mjs";
 import { LIMITS } from "./limits.mjs";
 
@@ -23,6 +24,7 @@ export function readXlsx(zip, options = {}) {
   const maxRows = Number.isFinite(options.maxRows) && options.maxRows > 0 ? options.maxRows : LIMITS.defaultRows;
   const chunks = [];
   let rowsRead = 0;
+  let uncached = 0; // 读到的表里，有公式、但没有缓存值的格子数
 
   for (const sheet of wanted) {
     const xml = zip.readText(sheet.path);
@@ -30,14 +32,19 @@ export function readXlsx(zip, options = {}) {
       chunks.push(outline ? `## ${sheet.name}（读不到工作表内容）` : `## ${sheet.name}\n（读不到工作表内容：${sheet.path} 不在包里）`);
       continue;
     }
-    const parsed = parseSheet(xml, shared, dateStyleIds);
+    const parsed = scanSheet(xml);
     if (outline) {
       const merges = parsed.merges.length > 0 ? `；合并单元格 ${parsed.merges.length} 处` : "";
       chunks.push(`## ${sheet.name}（${parsed.rows.length} 行 × ${parsed.width} 列${merges}）`);
       continue;
     }
+    const all = parsed.rows.map((line) => Array.from({ length: parsed.width }, (_, index) => {
+      const cell = line[index];
+      return cell ? resolveCell(cell, shared, dateStyleIds) : "";
+    }));
+    uncached += parsed.cells.filter((cell) => cell.formula !== null && !hasCachedValue(cell)).length;
     const range = options.range ? parseCellRange(options.range) : null;
-    const rows = range ? sliceRange(parsed.rows, range, maxRows) : parsed.rows.slice(0, maxRows);
+    const rows = range ? sliceRange(all, range, maxRows) : all.slice(0, maxRows);
     rowsRead += rows.length;
     const more = parsed.rows.length > rows.length ? `；还有 ${parsed.rows.length - rows.length} 行没读（给 range 继续）` : "";
     const merges = parsed.merges.length > 0 ? `；合并单元格 ${parsed.merges.length} 处（值放在左上角）` : "";
@@ -53,8 +60,10 @@ export function readXlsx(zip, options = {}) {
   }
   const only = wanted.length === 1 ? wanted[0].name : `${wanted.length} 张表`;
   const list = sheets.length > wanted.length ? `；全部工作表：${sheets.map((sheet) => sheet.name).join("、")}（用 sheet 参数读别的）` : "";
+  // 没有缓存值的公式格读到的是公式文本，在第一行说明并指一下路（openpyxl 这类库写出来的公式格都是这样）。
+  const hint = uncached > 0 ? `；${uncached} 个公式还没有算好的结果（读到的是公式文本）：要结果就调 xlsx_calc，要把结果补进文件用 xlsx_calc_write` : "";
   return {
-    summary: `[xlsx] ${sheets.length} 张工作表，本次读「${only}」，共 ${rowsRead} 行${list}`,
+    summary: `[xlsx] ${sheets.length} 张工作表，本次读「${only}」，共 ${rowsRead} 行${list}${hint}`,
     markdown: chunks.join("\n\n"),
   };
 }
@@ -72,7 +81,8 @@ function pickSheets(sheets, spec) {
   throw new Error(`没有叫「${text}」的工作表。有的是：${sheets.map((sheet) => sheet.name).join("、")}`);
 }
 
-function relationships(xml) {
+/** xl/_rels/workbook.xml.rels：关系 Id → 目标路径。 */
+export function relationships(xml) {
   const map = new Map();
   for (const token of tokens(xml)) {
     if (token.type !== "self" && token.type !== "open") continue;
@@ -84,7 +94,7 @@ function relationships(xml) {
   return map;
 }
 
-function listSheets(workbook, rels) {
+export function listSheets(workbook, rels) {
   const sheets = [];
   for (const token of tokens(workbook)) {
     if (token.type !== "self" && token.type !== "open") continue;
@@ -105,7 +115,7 @@ function normalizeTarget(target) {
 }
 
 /** 共享字符串：每个 <si> 里的 <t> 拼起来；跳过音标（rPh）。 */
-function sharedStrings(xml) {
+export function sharedStrings(xml) {
   const list = [];
   let current = null;
   let phonetic = 0;
@@ -157,89 +167,178 @@ function dateStyleSet(xml) {
   return dateStyleIds;
 }
 
-/** 一个工作表：行（每行是文字数组）、最大列数、合并单元格列表。 */
-function parseSheet(xml, shared, dateStyleIds) {
-  const rows = [];
-  const merges = [];
-  let width = 0;
-  let row = null;
-  let pending = null; // 正在读的单元格
-
+/** 工作簿里的定义名称：<definedName name="税率">汇总!$B$6</definedName>。带 localSheetId 的只属于那一张表，没带的是全局的。 */
+export function definedNames(xml) {
+  const names = [];
+  let current = null;
+  let text = "";
   for (const token of tokens(xml)) {
     const name = localName(token.name ?? "");
-    if (name === "mergeCell" && (token.type === "self" || token.type === "open")) {
-      const ref = attr(token.attrs, "ref");
-      if (ref) merges.push(ref);
-      continue;
-    }
-    if (token.type === "open" && name === "row") {
-      row = [];
-      pending = null;
-      continue;
-    }
-    if (token.type === "close" && name === "row") {
-      if (row) {
-        width = Math.max(width, row.length);
-        rows.push(row);
-        row = null;
+    if ((token.type === "open" || token.type === "self") && name === "definedName") {
+      const item = { name: attr(token.attrs, "name") ?? "", ref: "", localSheetId: attr(token.attrs, "localSheetId") };
+      if (token.type === "self") names.push(item);
+      else {
+        current = item;
+        text = "";
       }
-      continue;
-    }
-    if (!row) continue;
-    if ((token.type === "self" || token.type === "open") && name === "c") {
-      const cell = {
-        column: columnIndex(attr(token.attrs, "r") ?? ""),
-        type: attr(token.attrs, "t") ?? "n",
-        style: Number(attr(token.attrs, "s") ?? -1),
-        value: "",
-        inline: null,
-      };
-      if (token.type === "self") {
-        place(row, cell.column, "");
-        pending = null;
-      } else {
-        pending = cell;
-      }
-      continue;
-    }
-    if (token.type === "close" && name === "c") {
-      if (pending) {
-        const raw = pending.inline !== null ? pending.inline : pending.value;
-        place(row, pending.column, resolveCell(raw, pending, shared, dateStyleIds));
-        pending = null;
-      }
-      continue;
-    }
-    if (token.type === "open" && name === "is" && pending) {
-      pending.inline = "";
-      continue;
-    }
-    if (token.type === "text" && pending) {
-      const text = decodeEntities(token.text);
-      if (pending.inline !== null) pending.inline += text;
-      else pending.value += text;
+    } else if (token.type === "text" && current) text += token.text;
+    else if (token.type === "close" && name === "definedName" && current) {
+      current.ref = decodeEntities(text);
+      names.push(current);
+      current = null;
     }
   }
-
-  // 中间有空列时补空字符串，保证 markdown 表每行列数一致。
-  const normalized = rows.map((line) => Array.from({ length: width }, (_, index) => line[index] ?? ""));
-  return { rows: normalized, width, merges };
+  return names;
 }
 
-function place(row, column, value) {
-  if (column < 0) row.push(value);
-  else row[column] = value;
+/**
+ * 扫一张工作表：每个单元格在 XML 里的位置、类型、公式和值，外加合并单元格。
+ * readXlsx（读给人看）和 calc.mjs（算公式、把结果写回）共用这一份。
+ * 返回 { cells, rows, width, merges, dimension }：
+ *   cells  按出现顺序的单元格；rows[i][列号] 是同一个对象（列号从 0 起，中间有空列就是空位）；width 是最大的列数。
+ * 每个单元格：{ ref, row, column, type, style, valueText, formula, formulaAttrs, inline, …位置 }。
+ *   valueText  <v> 里的文字（已反转义）；没有 <v> 是 null，有但是空的是 ""。
+ *   formula    <f> 里的文字；没有 <f> 是 null，自闭合的 <f/>（共享公式的从属格）是 ""。
+ */
+export function scanSheet(xml) {
+  const cells = [];
+  const rows = [];
+  const merges = [];
+  let dimension = null;
+  let rowNumber = 0; // 当前行号（从 1 起）
+  let line = null; // 当前行的单元格
+  let lastColumn = -1; // 当前行上一个单元格的列号：没写 r 的单元格跟着它排
+  let cell = null;
+  let part = null; // 正在读 <c> 里的哪一段：f / v / is
+  let texts = [];
+
+  const closePart = (name, end) => {
+    const text = decodeEntities(texts.join(""));
+    if (name === "f") {
+      cell.formula = text;
+      cell.fEnd = end;
+    } else if (name === "v") {
+      cell.valueText = text;
+      cell.vEnd = end;
+    } else cell.inline = text;
+  };
+  const finishCell = (end) => {
+    cell.end = end;
+    cells.push(cell);
+    line[cell.column] = cell;
+    lastColumn = cell.column;
+    cell = null;
+  };
+
+  for (const token of tokens(xml)) {
+    if (token.type === "text") {
+      // 只记 <f> / <v> / <is> 里面的文字；标签之间的换行和缩进不算。
+      if (cell && part) texts.push(token.text);
+      continue;
+    }
+    const name = localName(token.name ?? "");
+    if (token.type === "close") {
+      if (cell && name === "c") {
+        if (part) closePart(part, token.end);
+        part = null;
+        finishCell(token.end);
+      } else if (cell && part && name === part) {
+        closePart(name, token.end);
+        part = null;
+      } else if (name === "row") line = null;
+      continue;
+    }
+    // 下面是 open / self。
+    if (name === "dimension") dimension = attr(token.attrs, "ref") ?? dimension;
+    else if (name === "mergeCell") {
+      const ref = attr(token.attrs, "ref");
+      if (ref) merges.push(ref);
+    } else if (name === "row" && token.type === "open") {
+      rowNumber = Number(attr(token.attrs, "r")) || 0;
+      line = [];
+      rows.push(line);
+      lastColumn = -1;
+      cell = null;
+      part = null;
+    } else if (name === "c" && line) {
+      const ref = attr(token.attrs, "r") ?? "";
+      let column = ref ? columnIndex(ref) : lastColumn + 1;
+      if (column < 0) column = lastColumn + 1;
+      cell = {
+        ref: ref || (rowNumber > 0 ? `${colName(column + 1)}${rowNumber}` : ""),
+        row: rowNumber,
+        column,
+        type: attr(token.attrs, "t") ?? "n",
+        style: Number(attr(token.attrs, "s") ?? -1),
+        valueText: null,
+        formula: null,
+        formulaAttrs: null,
+        inline: null,
+        // 改写时要用的位置（都是 xml 的字符串下标）：整个 <c>…</c> 的 [start, end)，开头标签的原文，
+        // 以及 <f>、<v> 两段的范围。没有的就是 -1。
+        start: token.start,
+        end: token.end,
+        openTag: token.raw,
+        openTagEnd: token.end,
+        selfClosing: token.type === "self",
+        fStart: -1,
+        fEnd: -1,
+        vStart: -1,
+        vEnd: -1,
+      };
+      part = null;
+      texts = [];
+      if (token.type === "self") finishCell(token.end);
+    } else if (cell) {
+      if (name === "f") {
+        cell.formulaAttrs = token.attrs;
+        cell.formula = "";
+        cell.fStart = token.start;
+        if (token.type === "self") cell.fEnd = token.end;
+        else {
+          part = "f";
+          texts = [];
+        }
+      } else if (name === "v") {
+        cell.valueText = "";
+        cell.vStart = token.start;
+        if (token.type === "self") cell.vEnd = token.end;
+        else {
+          part = "v";
+          texts = [];
+        }
+      } else if (name === "is") {
+        cell.inline = "";
+        if (token.type === "open") {
+          part = "is";
+          texts = [];
+        }
+      }
+    }
+  }
+  const width = rows.reduce((most, row) => Math.max(most, row.length), 0);
+  return { cells, rows, width, merges, dimension };
 }
 
-function resolveCell(raw, cell, shared, dateStyleIds) {
-  const text = String(raw ?? "").trim();
+/** 公式格有没有缓存值：<v> 里有东西才算（openpyxl 写出来的公式格带着一个空的 <v/>，那是「没算过」）。 */
+export function hasCachedValue(cell) {
+  return cell.valueText !== null && cell.valueText.trim() !== "";
+}
+
+/** 一个格子读成文字。公式格：有缓存值给缓存值，没有缓存值给公式文本（不带 =）。 */
+function resolveCell(cell, shared, dateStyleIds) {
+  // 这一条必须排在下面所有类型分支的前面：t="b" / t="e" 的公式格带着空的 <v></v> 时，排到后面会先被类型分支吃掉。
+  // （2026-12-15 修；在那之前 <f> 和 <v> 里的文字还会被拼在一起，Excel / WPS 存过的公式格读出来是「公式文本 + 数值」。）
+  if (cell.formula !== null && !hasCachedValue(cell)) return cell.formula.trim();
+  const text = String(cell.inline ?? cell.valueText ?? "").trim();
   if (cell.type === "s") {
     const index = Number(text);
     return Number.isFinite(index) ? shared[index] ?? "" : "";
   }
   if (text === "") return "";
   if (cell.type === "b") return text === "1" ? "TRUE" : "FALSE";
-  if (cell.type === "e") return `#${text}`;
+  // 文件里存的错误值本来就带 #（#DIV/0!）；以前无条件再加一个，读出来是 ##DIV/0!（2026-12-15 修）。
+  if (cell.type === "e") return text.startsWith("#") ? text : `#${text}`;
   if (cell.type === "str" || cell.type === "inlineStr") return text;
   // 数字：样式是日期就转日期，否则去掉无意义的 .0
   if (dateStyleIds.has(cell.style)) {
@@ -267,6 +366,13 @@ export function columnIndex(ref) {
   let value = 0;
   for (const ch of letters[0].toUpperCase()) value = value * 26 + (ch.charCodeAt(0) - 64);
   return value - 1;
+}
+
+/** 1 → "A"，27 → "AA"（columnIndex 的反函数，列号从 1 起）。 */
+export function colName(column) {
+  let name = "";
+  for (let value = column; value > 0; value = Math.floor((value - 1) / 26)) name = String.fromCharCode(65 + ((value - 1) % 26)) + name;
+  return name;
 }
 
 /** "A1:H50" → { colFrom, rowFrom, colTo, rowTo }（0 基）。 */

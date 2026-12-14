@@ -1,0 +1,35 @@
+外置 Rust 工具（files/cli/rust/）自带的三个小程序和「最小 glibc 链接环境」，随引擎包带；装 Rust 时由安装器拷进 files/cli/rust/
+下同样相对的位置（bin/ 和 sysroot/）。生成：tools/rust-support/build.sh；出包前核对：tools/rust-support/build.sh --check。
+源码指纹：fef0eba58c0d9fd8
+
+bin/cargo-shim  bin/rustc-shim  bin/lld-wrapper
+  本项目自己写的（tools/rust-support/；Android (12470979, +pgo, -bolt, +lto, -mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)；NDK 27.2.12479018）。
+  aarch64 的 glibc 程序，只依赖 libc.so.6。MIT。
+
+sysroot/lib/
+  链接 rustc 编出来的程序要用的开发文件，来自 Debian 11（bullseye）arm64 的两个官方包。版本和 sha256 钉在 build.sh 里；
+  下载地址：清华 TUNA / 中科大 USTC / 阿里云 / deb.debian.org 的 debian 池，归档池 aliyun debian-archive / archive.debian.org。
+    libc6-dev 2.31-13+deb11u11   sha256 28d478134722dcd4b0bd2045a199301d18713bf95947b9fce66634e7aeacab2e
+      Scrt1.o crt1.o crti.o crtn.o libc_nonshared.a
+      和 ../glibc/SOURCES.txt 里的 glibc 2.31 是同一个包，所以 crt 对象和 App 带的运行库是同一份。
+    libgcc-10-dev 10.2.1-6       sha256 80fc73d339ada2e194175afe83cd89014565242153b6e3c2128849d8817da367
+      crtbeginS.o crtendS.o crtbegin.o crtend.o libgcc.a libgcc_eh.a
+      和 ../glibc/SOURCES.txt 里的 libgcc-s1 是同一个源码包（gcc-10 10.2.1-6）。
+  运行库副本 8 个：libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1 libutil.so.1 libgcc_s.so.1 libz.so.1
+    engine/glibc/ 里原样的字节（校验值见 ../glibc/manifest.json；libpthread.so.0 是那边打过补丁的那一份）。
+    只给链接器按名字解析符号用；运行时加载的仍是 engine/glibc/ 那一份。
+  文本链接脚本 7 个（libc.so，和不带版本号的 libgcc_s.so libutil.so librt.so libpthread.so libm.so libdl.so）：
+    本项目写的，普通文件，不是软链（引擎包里不许有软链）。
+
+许可证
+  glibc 的 crt 对象、libc_nonshared.a、运行库副本：LGPL-2.1-or-later（libz 是 zlib）。全文和例外说明见 licenses/libc6-dev-copyright。
+  libgcc 的 crt 对象和静态库：GPL-3.0-or-later，带 GCC 运行库例外 3.1（SPDX：GPL-3.0-with-GCC-exception）。
+    全文见 licenses/gcc-10-copyright（Debian 给源码包 gcc-10 10.2.1-6 写的版权说明，原样）。
+  链接时 Scrt1.o crti.o crtn.o crtbeginS.o crtendS.o 和用到的 libc_nonshared.a / libgcc.a 成员会被链进用户编出来的程序；
+  上面两份许可允许这样用（运行库例外就是为这个设的）。
+  对应源码
+    glibc   https://deb.debian.org/debian/pool/main/g/glibc/glibc_2.31.orig.tar.xz
+            https://deb.debian.org/debian/pool/main/g/glibc/glibc_2.31-13+deb11u11.debian.tar.xz
+    gcc-10  https://gcc.gnu.org/pub/gcc/releases/gcc-10.2.0/gcc-10.2.0.tar.xz
+            https://sources.debian.org/src/gcc-10/10.2.1-6/（Debian 源码包 gcc-10 10.2.1-6 的改动）
+    两个源码包在 Debian 里的页面：https://sources.debian.org/src/glibc/2.31-13+deb11u11/、https://sources.debian.org/src/gcc-10/10.2.1-6/

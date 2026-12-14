@@ -8,7 +8,7 @@ description: 在这台手机上给项目装 npm 包（第三方 JS 库）时用�
 这台手机上没有 npm、npx、yarn，用的是 pnpm（随 App 自带，纯 JS，由 App 自带的 node 运行）。命令里直接写 `pnpm …`。
 
 **写文档用的 `docx`、`pptxgenjs` 已经随 App 带了**：引擎给 Node 设了 `NODE_PATH`，脚本里直接 `require("docx")` / `require("pptxgenjs")` 就行，
-**不要 `pnpm add`**（装了也用不上，只多占地方）。Excel 用 `python_run` 的 openpyxl（或 pandas），也不用装。
+**不要 `pnpm add`**（装了也用不上，只多占地方）。Excel 用 `python_run` 的 openpyxl（或 pandas），公式用文档工具 `xlsx_calc` 核对，都不用装。
 
 ## 怎么装
 

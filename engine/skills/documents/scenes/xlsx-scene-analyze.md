@@ -19,6 +19,8 @@
 
 ### 1. 读
 
+`python_run` 带 `cwd="<工作区绝对路径>"`，下面的相对路径才落在工作区里（不带的话当前目录是 App 的主目录）。
+
 ```python
 import pandas as pd
 
@@ -52,8 +54,8 @@ pivot = df.pivot_table(values="金额", index="渠道", columns="月份",
 
 # 趋势
 df["日期"] = pd.to_datetime(df["日期"], errors="coerce")
-monthly = df.resample("M", on="日期")["金额"].sum()
-monthly["环比"] = monthly.pct_change()
+monthly = df.resample("M", on="日期").agg({"金额": "sum"})   # 先 agg 出 DataFrame，再给它加列
+monthly["环比"] = monthly["金额"].pct_change()
 
 # 对比
 merged = this_month.merge(last_month, on="渠道", suffixes=("_新", "_旧"))
@@ -107,7 +109,7 @@ for label, value, fmt in kpis:
 - 用 openpyxl 原生图表，代码见 `xlsx-design.md` 第九节。
 - 趋势用折线，类别对比用柱状，占比用饼图（≤5 类），分布用柱状。
 - 单序列用主色；多序列不超过 5 种颜色。
-- 图表引用公式单元格时，打开 Excel 后才算数；截图不一定能看到图，别用截图判断图表对不对。
+- 图表引用公式单元格时，打开 Excel 后才算数；这台手机的查看页和截图里不画图表，别用截图判断图表对不对。
 
 ## 五、数据来源
 

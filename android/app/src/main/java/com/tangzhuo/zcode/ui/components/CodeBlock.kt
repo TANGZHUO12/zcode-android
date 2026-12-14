@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.components
 
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,12 +26,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,6 +57,7 @@ import dev.snipme.highlights.model.SyntaxLanguage
 import dev.snipme.highlights.model.SyntaxTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 代码的行高：上游代码查看器里 13px 的字配 20px 的行高，按这个比例随字号走。 */
@@ -146,7 +151,8 @@ fun ZCodeBlock(code: String, language: String?, streaming: Boolean, modifier: Mo
     val style = LocalCodeStyle.current
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     var wrap by remember(style.wrapLongLines) { mutableStateOf(style.wrapLongLines) }
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -164,25 +170,28 @@ fun ZCodeBlock(code: String, language: String?, streaming: Boolean, modifier: Mo
             .background(colors.card)
             .border(1.dp, material.outline, RoundedCornerShape(12.dp)),
     ) {
-        Row(
-            Modifier.fillMaxWidth().height(36.dp).padding(start = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (label != null) {
-                Icon(ZIcons.FileCode2, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))
-                Text(label.lowercase(), style = ZCodeType.uiBase.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // 顶栏（语言标签与操作按钮）不进正文选区，避免拖选或全选代码时把语言标签带进剪贴板。
+        DisableSelection {
+            Row(
+                Modifier.fillMaxWidth().height(36.dp).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (label != null) {
+                    Icon(ZIcons.FileCode2, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))
+                    Text(label.lowercase(), style = ZCodeType.uiBase.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.weight(1f))
+                ZIconButton(ZIcons.WrapText, selected = wrap, onClick = { wrap = !wrap }, contentDescription = Zh.CODE_BLOCK_WRAP_LINES)
+                ZIconButton(
+                    if (copied) ZIcons.Check else ZIcons.Copy,
+                    onClick = {
+                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("code", code))) }
+                        copied = true
+                    },
+                    contentDescription = Zh.CODE_BLOCK_COPY_CODE,
+                )
             }
-            Spacer(Modifier.weight(1f))
-            ZIconButton(ZIcons.WrapText, selected = wrap, onClick = { wrap = !wrap }, contentDescription = Zh.CODE_BLOCK_WRAP_LINES)
-            ZIconButton(
-                if (copied) ZIcons.Check else ZIcons.Copy,
-                onClick = {
-                    clipboard.setText(AnnotatedString(code))
-                    copied = true
-                },
-                contentDescription = Zh.CODE_BLOCK_COPY_CODE,
-            )
         }
         Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
             CodeText(code, language, style.themeId, style.fontSizePx, wrap, highlight = !streaming)

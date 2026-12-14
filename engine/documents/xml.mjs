@@ -45,6 +45,8 @@ export function attributes(tag) {
 /**
  * 扫一段 XML，依次吐出 open / close / self / text。
  * 只认普通标签；注释、处理指令、CDATA 跳过（CDATA 当文本）。
+ * 每个记号都带它在原文里的范围 [start, end)（字符串下标）；标签还带原文 raw。只读内容的调用方不用管这几样，
+ * 要按位置改写 XML 的调用方（calc.mjs 把算出来的值写回 <v>）靠它们做到「没动的地方一个字节不变」。
  */
 export function* tokens(xml) {
   let at = 0;
@@ -52,10 +54,10 @@ export function* tokens(xml) {
   while (at < length) {
     const next = xml.indexOf("<", at);
     if (next === -1) {
-      if (at < length) yield { type: "text", text: xml.slice(at) };
+      if (at < length) yield { type: "text", text: xml.slice(at), start: at, end: length };
       return;
     }
-    if (next > at) yield { type: "text", text: xml.slice(at, next) };
+    if (next > at) yield { type: "text", text: xml.slice(at, next), start: at, end: next };
     if (xml.startsWith("<!--", next)) {
       const end = xml.indexOf("-->", next + 4);
       at = end === -1 ? length : end + 3;
@@ -63,7 +65,8 @@ export function* tokens(xml) {
     }
     if (xml.startsWith("<![CDATA[", next)) {
       const end = xml.indexOf("]]>", next + 9);
-      yield { type: "text", text: xml.slice(next + 9, end === -1 ? length : end) };
+      const stop = end === -1 ? length : end;
+      yield { type: "text", text: xml.slice(next + 9, stop), start: next + 9, end: stop };
       at = end === -1 ? length : end + 3;
       continue;
     }
@@ -77,11 +80,11 @@ export function* tokens(xml) {
     const raw = xml.slice(next, end + 1);
     at = end + 1;
     if (raw.startsWith("</")) {
-      yield { type: "close", name: tagName(raw) };
+      yield { type: "close", name: tagName(raw), start: next, end: at };
     } else if (raw.endsWith("/>")) {
-      yield { type: "self", name: tagName(raw), attrs: attributes(raw) };
+      yield { type: "self", name: tagName(raw), attrs: attributes(raw), raw, start: next, end: at };
     } else {
-      yield { type: "open", name: tagName(raw), attrs: attributes(raw) };
+      yield { type: "open", name: tagName(raw), attrs: attributes(raw), raw, start: next, end: at };
     }
   }
 }

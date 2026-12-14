@@ -5,7 +5,7 @@
 // 装着的和项目里的文件不一样就重写。这些技能由 App 自己维护：用户改了，下次启动会被还原；要改给模型看的说明，
 // 改 engine/skills/ 下对应的文件（改完跑 node tools/test-builtin-skills.cjs）。
 //
-// 现在有十份（名单以 tools/test-builtin-skills.cjs 为准）：
+// 现在有十二份（名单以 tools/test-builtin-skills.cjs 为准）：
 //   java-projects        Java / Kotlin / Gradle，以及在手机上编安卓 App（1.6.0 起；JDK 等是项目级依赖）
 //   c-go-projects        怎么写 C 程序（cc / tcc / make）、怎么用 Go 工具链（go build / gofmt / go-run / go-test）
 //   documents            怎么读文档，怎么用随 App 带的 docx / pptxgenjs 写文档并自检
@@ -15,6 +15,8 @@
 //   npm-packages         用 pnpm 装包，前端工具链怎么用（写文档的两个库已经随 App 带，不用装）
 //   python-run           用 python_run 跑 Python（含 numpy / pandas / matplotlib 和 py-* 项目级包组）
 //   zcode-browser        怎么用内置浏览器（十三个工具，含看文档的任意一页）
+//   cli                  外置命令行工具的通用规矩（装、删、开关都在「设置 → CLI」，模型只有 cli_list / cli_run）
+//   media                内置的图片 / 视频 / 音频 / 字幕工具怎么用（15 个，全部在手机本地做）
 //   涂鸦zcode使用引导     在这个 App 里工作的基本规矩：文件范围、PATH 上有什么、命令底线、踩过的坑（入口性质，另外几份管各自的那一块）
 //
 // 无线调试（1.6.5）没有单独的一份：用法和规矩写在六个 adbw_ 工具自己的说明里（模型每次都看得到），

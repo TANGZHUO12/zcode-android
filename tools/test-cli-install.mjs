@@ -229,9 +229,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 try {
   // 1. 清单与归一化
-  await test("清单：包含 libtv / python / ffmpeg 三个工具，字段完整", () => {
+  await test("清单：包含 libtv / python / ffmpeg / curl 四个工具，字段完整", () => {
     const names = CATALOG.map((e) => e.name);
-    assert.deepEqual(names, ["libtv", "python", "ffmpeg"]);
+    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust"]);
     for (const name of names) {
       const e = catalogEntry(name);
       assert.ok(e.displayName && e.version && e.sha256 && e.bytes > 0);
@@ -247,6 +247,8 @@ try {
     assert.equal(catalogEntry("python").userBase, true);
     assert.equal(catalogEntry("ffmpeg").displayVersion, "9.1");
     assert.equal(catalogEntry("ffmpeg").userBase, undefined);
+    assert.equal(catalogEntry("curl").modes, null);
+    assert.equal(catalogEntry("curl").stripPrefix, "curl/");
   });
 
   await test("注册表归一化：1.6.6 老用户 libtv 缺字段默认开着、无档位、随行技能 cli-libtv，且不重写注册表", () => {
@@ -389,6 +391,44 @@ try {
     assert.equal(readFileSync(join(out, "LICENSE.txt"), "utf8"), "GPL-3.0-or-later\n");
     assert.equal(existsSync(join(out, "bin", "ffprobe")), false, "ffprobe 不应落盘");
     assert.equal(existsSync(join(out, "bin", "ffplay")), false, "ffplay 不应落盘");
+  });
+
+  await test("解包：tar-xz-pick 的 subtree 规则取整棵子树（Rust 的三个组件），其余流过丢弃；子树里有软链就拒绝", async () => {
+    // 夹具里的路径都不到 100 个字符（这个测试的 makeTar 不写 GNU 长名）；真正的官方包（长名、6 万多个条目）用引擎的
+    // 解包器在开发机上单独跑过：三个组件 5 秒取完，装好 506 MB，布局是 bin/rustc、bin/cargo、lib/rustlib/<目标>/lib。
+    const rust = catalogEntry("rust");
+    const arc = join(root, "rust.tar.xz");
+    const out = join(root, "out-rust");
+    writeFileSync(arc, makeTarXz([
+      { name: "rust-1.100.1/rustc/bin/rustc", typeflag: "0", mode: 0o755, content: "rustc" },
+      { name: "rust-1.100.1/rustc/lib/librustc_driver.so", typeflag: "0", mode: 0o644, content: "driver" },
+      { name: "rust-1.100.1/rustc/lib/rustlib/t/bin/rust-lld", typeflag: "0", mode: 0o755, content: "lld" },
+      { name: "rust-1.100.1/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/t/lib/std.rlib", typeflag: "0", mode: 0o644, content: "std" },
+      { name: "rust-1.100.1/rust-std-aarch64-unknown-linux-gnu/share/doc/x", typeflag: "0", mode: 0o644, content: "NOT_WANTED" },
+      { name: "rust-1.100.1/cargo/bin/cargo", typeflag: "0", mode: 0o755, content: "cargo" },
+      { name: "rust-1.100.1/rust-docs/html/index.html", typeflag: "0", mode: 0o644, content: "NOT_WANTED_2" },
+    ]));
+    await extractTarXzPick(arc, out, rust.pick);
+    assert.equal(readFileSync(join(out, "bin", "rustc"), "utf8"), "rustc");
+    assert.equal(readFileSync(join(out, "lib", "librustc_driver.so"), "utf8"), "driver");
+    assert.equal(readFileSync(join(out, "lib", "rustlib", "t", "bin", "rust-lld"), "utf8"), "lld");
+    assert.equal(readFileSync(join(out, "lib", "rustlib", "t", "lib", "std.rlib"), "utf8"), "std");
+    assert.equal(readFileSync(join(out, "bin", "cargo"), "utf8"), "cargo");
+    assert.equal(statSync(join(out, "bin", "rustc")).mode & 0o111, 0o111, "可执行的照旧可执行");
+    assert.equal(statSync(join(out, "lib", "librustc_driver.so")).mode & 0o111, 0, "普通文件不该带可执行位");
+    assert.equal(existsSync(join(out, "share")), false, "rust-std 的 share/ 不该落盘");
+    assert.equal(existsSync(join(out, "html")), false, "rust-docs 不该落盘");
+    // 子树里有软链：一律拒绝（官方 Rust 包里没有，不给以后留口子）。
+    const bad = join(root, "rust-link.tar.xz");
+    writeFileSync(bad, makeTarXz([
+      { name: "rust-1.100.1/rustc/bin/rustc", typeflag: "0", mode: 0o755, content: "rustc" },
+      { name: "rust-1.100.1/rustc/lib/link", typeflag: "2", linkname: "librustc_driver.so" },
+    ]));
+    await assert.rejects(extractTarXzPick(bad, join(root, "out-rust-link"), rust.pick), /软链/);
+    // 清单里的子树一个都没有：报「缺少」。
+    const empty = join(root, "rust-empty.tar.xz");
+    writeFileSync(empty, makeTarXz([{ name: "rust-1.100.1/rust-docs/html/index.html", typeflag: "0", mode: 0o644, content: "x" }]));
+    await assert.rejects(extractTarXzPick(empty, join(root, "out-rust-empty"), rust.pick), /缺少必需的文件/);
   });
 
   await test("解包安全：绝对路径 / .. / 逃逸软链 / 设备节点一律拒绝", async () => {

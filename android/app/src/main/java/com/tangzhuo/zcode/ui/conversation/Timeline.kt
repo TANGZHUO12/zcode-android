@@ -1,5 +1,7 @@
 package com.tangzhuo.zcode.ui.conversation
 
+import android.content.ClipData
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +16,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -29,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -49,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,7 +115,8 @@ import com.tangzhuo.zcode.ui.components.zClickable
  * 这里是瞬时滚动、不播动画：`animateScrollToItem` 会先把目标那一组对齐到视口顶部再动画，流式输出时会闪一下，
  * 而且对高过一屏的那一轮会卡在它的开头，看不到最新的文字。
  * 跟随只由下面一处驱动（免得两个滚动互相打断）。用户的滚动（手指拖动、鼠标滚轮、触控板、键盘翻页都算）一开始就停止跟随，
- * 时间线底部出现「滚动到底部」按钮；滚回底部（或点它）再恢复。打开一个任务时直接落在最新的消息上（赶路期间先不画，免得闪一下历史开头）。
+ * 时间线底部出现「滚动到底部」按钮；滚回底部（或点它）再恢复。长按选字期间同样停止跟随（选区出现等同滚动开始），
+ * 选区消失时按同一条规矩恢复——不然选过一次字之后发新消息就不再跟底（1.6.8）。打开一个任务时直接落在最新的消息上（赶路期间先不画，免得闪一下历史开头）。
  */
 @Composable
 fun Timeline(
@@ -126,6 +134,11 @@ fun Timeline(
     val showTodos = AgentBehaviorSettings.showTodos(settings)
     // 是不是贴着底部跟随新内容。
     var following by remember { mutableStateOf(true) }
+    // 有选区的文字块（SelectableBlock）的登记处：选区的出现、消失在这里换成跟底事件，和滚动走同一套规则（followingAfter）。
+    val selections = remember { SelectionRegistry() }
+    val onSelection: (Any, Boolean) -> Unit = { block, selecting ->
+        selections.update(block, selecting)?.let { following = followingAfter(it, listState.canScrollForward) }
+    }
     // 打开任务后有没有落到过底部。
     var settled by remember { mutableStateOf(false) }
 
@@ -155,17 +168,18 @@ fun Timeline(
     // （平板连着鼠标时滚不上去，2026-12-10 用户实测）。顺序是：滚动开始 → 先停止跟随（用户正要离开底部，不等它停下）；
     // 滚动停下 → 落在底部就恢复，不在就不打扰；之后才轮到跟随。三步在同一条协程里顺序执行，
     // 所以没有「两个监听同时醒、谁先谁后」的空档，也不需要一个提前置位的标记。
+    // 文字选区的出现、消失走同一套规则（followingAfter），在 onSelection 里处理：选区出现等同滚动开始，消失等同滚动停下。
     LaunchedEffect(listState) {
         var wasBusy = false
         snapshotFlow { Triple(listState.isScrollInProgress, listState.layoutInfo, following) }.collect { (busy, _, _) ->
             if (busy) {
-                if (!wasBusy) following = false
+                if (!wasBusy) following = followingAfter(FollowEvent.ScrollStarted, listState.canScrollForward)
                 wasBusy = true
                 return@collect
             }
             val stopped = wasBusy
             wasBusy = false
-            if (stopped) following = !listState.canScrollForward
+            if (stopped) following = followingAfter(FollowEvent.ScrollStopped, listState.canScrollForward)
             if (!following) return@collect
             // 布局一变就算出离贴底还差多少，一直滚到贴底为止。不能只滚一次再等布局变化来触发：
             // 整屏赶路时每次算出的距离可能相同，监听不会再次触发。
@@ -193,7 +207,17 @@ fun Timeline(
         ) {
             groups.forEachIndexed { index, group ->
                 item(key = group.key) {
-                    TurnGroup(app, model, session, group.rows, showReasoning, showTodos, loadAttachment, lastTurn = index == groups.lastIndex)
+                    TurnGroup(
+                        app = app,
+                        model = model,
+                        session = session,
+                        rows = group.rows,
+                        showReasoning = showReasoning,
+                        showTodos = showTodos,
+                        loadAttachment = loadAttachment,
+                        lastTurn = index == groups.lastIndex,
+                        onSelection = onSelection,
+                    )
                 }
             }
             if (model.running) item(key = "working") { WorkingIndicator() }
@@ -242,6 +266,65 @@ private fun distanceToBottom(listState: LazyListState): Int {    val info = list
     }
 }
 
+/** 能改变「贴不贴底」的四件事。规则在 [followingAfter]，单测在 TurnCopyLogicTest。 */
+internal enum class FollowEvent { ScrollStarted, ScrollStopped, SelectionStarted, SelectionEnded }
+
+/**
+ * 跟底走一步之后的「贴不贴底」。
+ *  - 滚动开始、选区出现：先停止跟随。用户正要离开底部，或者正在选字——不等它停下，免得流式输出把文字顶离手指。
+ *  - 滚动停下、最后一个选区消失：贴着底部（往下已经滚不动）就恢复，不在就不打扰，等「滚动到底部」按钮或下一次滚动。
+ *
+ * 选区消失后必须在这里恢复（1.6.8，A128）：它不经过「滚动停下」那一步来接手，不恢复的话选过一次字之后
+ * 发新消息就不再自动跟底，只冒「滚动到底部」按钮。
+ */
+internal fun followingAfter(event: FollowEvent, canScrollForward: Boolean): Boolean = when (event) {
+    FollowEvent.ScrollStarted, FollowEvent.SelectionStarted -> false
+    FollowEvent.ScrollStopped, FollowEvent.SelectionEnded -> !canScrollForward
+}
+
+/**
+ * 有选区的文字块的登记处。时间线上可选文字块有很多个，选区各自出现、各自消失；对跟底来说只关心「现在有没有选区」：
+ * 从没有到有报一次 [FollowEvent.SelectionStarted]，从有到没有报一次 [FollowEvent.SelectionEnded]，其余时候不报。
+ * 不能让每个块各报各的：在 A 里选着字又去长按 B，B 的选区先出现、A 的要等失焦之后才自己消失，
+ * A 那一下要是算成「选区结束」，就会在 B 还选着字的时候恢复跟底。
+ */
+internal class SelectionRegistry {
+    private val active = HashSet<Any>()
+
+    /** [token] 这个块有选区了（true）或没有了（false）。返回由此产生的跟底事件；「有没有选区」没变时返回 null。 */
+    fun update(token: Any, selecting: Boolean): FollowEvent? {
+        val had = active.isNotEmpty()
+        if (selecting) active += token else active -= token
+        val has = active.isNotEmpty()
+        return when {
+            had == has -> null
+            has -> FollowEvent.SelectionStarted
+            else -> FollowEvent.SelectionEnded
+        }
+    }
+}
+
+/**
+ * 可选文字块：长按出系统选择手柄与浮动菜单（复制 / 全选）。
+ * 选区出现、消失时用 [onSelection] 告诉时间线改跟底状态（第一个参数是这个块自己的 SelectionState，登记处靠它认人），
+ * 免得流式输出把正在选的文字顶走；同时拦截返回键先取消选区，免得按一下就退出了当前会话。
+ */
+@Composable
+private fun SelectableBlock(
+    onSelection: (Any, Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val state = rememberSelectionState()
+    val hasSelection = state.selectedTexts.isNotEmpty()
+    LaunchedEffect(hasSelection) { onSelection(state, hasSelection) }
+    // 块自己没了（思考过程收起、换了任务）时选区跟着没了，不会经过「消失」那一步：替它注销，不然跟底再也恢复不了。
+    DisposableEffect(state) {
+        onDispose { if (state.selectedTexts.isNotEmpty()) onSelection(state, false) }
+    }
+    BackHandler(enabled = hasSelection) { state.clear() }
+    SelectionContainer(state = state, content = content)
+}
+
 @Composable
 private fun TurnGroup(
     app: AppModel,
@@ -253,9 +336,11 @@ private fun TurnGroup(
     loadAttachment: suspend (JsonObject) -> ByteArray?,
     /** 这是不是时间线上的最后一轮：整轮还在跑的时候，只有最后一轮的最后一组算「还在跑」（见 ToolCollapse.kt）。 */
     lastTurn: Boolean = true,
+    onSelection: (Any, Boolean) -> Unit = { _, _ -> },
 ) {
-    // 一轮里最后一段助手正文下面带操作栏（复制、分叉）。
-    val lastAssistant = rows.lastOrNull { it.kind == "assistantText" }
+    // 一轮里最后一段助手正文下面带操作栏（复制、分叉）。整轮「复制」用的是清掉产物引用指令之后的正文。
+    val lastAssistantId = remember(rows) { lastAssistantRowId(rows) }
+    val copyText = remember(rows) { turnCopyableAssistantText(rows) }
     val visible = remember(rows, showReasoning, showTodos) { visibleStreamRows(rows, showReasoning, showTodos) }
     // 连续的思考和工具调用折成一行（规矩见 ToolCollapse.kt）：不止一项就收起，点开展开。
     val grouped = remember(visible) { groupToolRows(visible) }
@@ -264,26 +349,26 @@ private fun TurnGroup(
         for (group in grouped) {
             if (group.collapsible) {
                 val running = model.running && lastTurn && group.rows.last().rowId == tailRowId
-                CollapsedToolGroup(app, session, group.rows, turnRows = rows, running = running)
+                CollapsedToolGroup(app, session, group.rows, turnRows = rows, running = running, onSelection = onSelection)
                 continue
             }
             for (row in group.rows) {
                 when (row.kind) {
-                    "userInput" -> UserBubble(app, row, loadAttachment)
+                    "userInput" -> UserBubble(app, row, onSelection = onSelection, loadAttachment = loadAttachment)
                     "assistantText" -> {
-                        AssistantText(row)
-                        if (row == lastAssistant && row.state == "complete") {
+                        AssistantText(row, onSelection)
+                        if (shouldShowAssistantActions(row, lastAssistantId, copyText)) {
                             // 这一轮说完了：正文里引用到的、还在工作区里的文件列成产物卡片（1.5.9，Artifacts.kt）。
-                            // 相对路径按这个会话的工作区补全。
-                            ArtifactCards(app, rows.filter { it.kind == "assistantText" }.joinToString("\n\n") { it.text }, session?.workspacePath)
+                            // 相对路径按这个会话的工作区补全。中途停下（interrupted）的那一轮只出「复制」，不出卡片（1.6.8，A128）。
+                            if (turnFinished(row)) ArtifactCards(app, turnRawAssistantText(rows), session?.workspacePath)
                             if (session != null) {
-                                AssistantActions(app, session, rows.filter { it.kind == "assistantText" }.joinToString("\n\n") { it.text }, row)
+                                AssistantActions(app, session, copyText, row, canFork = canForkAssistant(row))
                             }
                         }
                     }
                     // 耗时按紧跟在后面的那一行算（不管它显不显示）。
-                    "reasoning" -> ReasoningBlock(row, rows.getOrNull(rows.indexOfFirst { it === row } + 1)?.createdAt)
-                    "toolCall" -> ToolCallRow(app, row, session)
+                    "reasoning" -> ReasoningBlock(row, rows.getOrNull(rows.indexOfFirst { it === row } + 1)?.createdAt, onSelection)
+                    "toolCall" -> ToolCallRow(app, row, session, onSelection)
                     "subagent" -> SubagentRow(row)
                     "artifact" -> SimpleRow(ZIcons.File, row.json.str("displayName") ?: row.kind)
                     "hookInvocation" -> SimpleRow(ZIcons.Zap, row.json.str("hookEventName") ?: "Hook")
@@ -303,7 +388,14 @@ private fun TurnGroup(
  * [turnRows] 是这一轮完整的行：展开后思考行的耗时按「紧跟在后面的那一行」算，那一行可能没显示，所以不能只用组里的。
  */
 @Composable
-private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, work: List<ConversationRow>, turnRows: List<ConversationRow>, running: Boolean) {
+private fun CollapsedToolGroup(
+    app: AppModel,
+    session: ConversationSession?,
+    work: List<ConversationRow>,
+    turnRows: List<ConversationRow>,
+    running: Boolean,
+    onSelection: (Any, Boolean) -> Unit = { _, _ -> },
+) {
     val key = remember(work) { work.first().rowId }
     var open by rememberSaveable(key) { mutableStateOf(false) }
     val colors = ZCodeTheme.colors
@@ -376,8 +468,8 @@ private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, wor
             Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (row in work) {
                     when (row.kind) {
-                        "reasoning" -> ReasoningBlock(row, turnRows.getOrNull(turnRows.indexOfFirst { it === row } + 1)?.createdAt)
-                        else -> ToolCallRow(app, row, session)
+                        "reasoning" -> ReasoningBlock(row, turnRows.getOrNull(turnRows.indexOfFirst { it === row } + 1)?.createdAt, onSelection)
+                        else -> ToolCallRow(app, row, session, onSelection)
                     }
                 }
             }
@@ -388,7 +480,8 @@ private fun CollapsedToolGroup(app: AppModel, session: ConversationSession?, wor
 /** 消息下面的小操作：复制，点了一下变成勾，过一会儿变回去。 */
 @Composable
 private fun CopyButton(text: String) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -401,21 +494,25 @@ private fun CopyButton(text: String) {
         iconSize = 14.dp,
         enabled = text.isNotEmpty(),
         tint = if (copied) ZCodeTheme.colors.success else ZCodeTheme.colors.foregroundSubtle,
+        contentDescription = Zh.CHAT_MESSAGE_COPY,
         onClick = {
-            clipboard.setText(AnnotatedString(text))
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", text))) }
             copied = true
         },
     )
 }
 
-/** 助手正文下方的操作栏：复制（整轮的正文合在一起）、分叉（从这条消息另开一个任务）。 */
+/**
+ * 助手正文下方的操作栏：复制（整轮的正文合在一起）、分叉（从这条消息另开一个任务）。
+ * [canFork] 为假时只出「复制」：中途停下（interrupted）的那一轮不出分叉，分叉只从说完的那条分（1.6.8，A128）。
+ */
 @Composable
-private fun AssistantActions(app: AppModel, session: ConversationSession, copyText: String, row: ConversationRow) {
+private fun AssistantActions(app: AppModel, session: ConversationSession, copyText: String, row: ConversationRow, canFork: Boolean) {
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         CopyButton(copyText)
-        if (row.canFork && row.entityId != null) {
-            ZIconButton(ZIcons.TrendingUpDown, iconSize = 14.dp, tint = ZCodeTheme.colors.foregroundSubtle, onClick = {
+        if (canFork) {
+            ZIconButton(ZIcons.TrendingUpDown, iconSize = 14.dp, tint = ZCodeTheme.colors.foregroundSubtle, contentDescription = Zh.CHAT_MESSAGE_FORK, onClick = {
                 scope.launch {
                     val outcome = session.forkAssistant(row)
                     val newId = (outcome as? CommandOutcome.Accepted)?.ack?.sub("result")?.str("sessionId")
@@ -472,15 +569,28 @@ private fun UserActions(app: AppModel, row: ConversationRow) {
                 Text(Zh.CHAT_COMPOSER_EDIT_IN_COMPOSER_HINT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface)
             }
 
-            row.canEdit && row.entityId != null -> ZIconButton(ZIcons.Pencil, iconSize = 14.dp, tint = ZCodeTheme.colors.foregroundSubtle, onClick = {
-                beginEditUserQuery(app, scopeKey, row)
-            })
+            row.canEdit && row.entityId != null -> ZIconButton(
+                ZIcons.Pencil,
+                iconSize = 14.dp,
+                tint = ZCodeTheme.colors.foregroundSubtle,
+                contentDescription = Zh.CHAT_MESSAGE_EDIT,
+                onClick = { beginEditUserQuery(app, scopeKey, row) },
+            )
         }
     }
 }
 
+/**
+ * [onSelection] 必须排在 [loadAttachment] 前面：`PendingGuideList` 用尾随 lambda 调这个函数，尾随 lambda 绑到最后一个参数上；
+ * 放在后面的话 lambda 会绑到它身上，`loadAttachment` 就没人传了，必然编译不过（1.6.8，A128）。
+ */
 @Composable
-internal fun UserBubble(app: AppModel, row: ConversationRow, loadAttachment: suspend (JsonObject) -> ByteArray?) {
+internal fun UserBubble(
+    app: AppModel,
+    row: ConversationRow,
+    onSelection: (Any, Boolean) -> Unit = { _, _ -> },
+    loadAttachment: suspend (JsonObject) -> ByteArray?,
+) {
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth()) {
@@ -495,7 +605,9 @@ internal fun UserBubble(app: AppModel, row: ConversationRow, loadAttachment: sus
                     .border(1.dp, material.outline, RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text(mentionText(row.text), style = ZCodeType.uiBase, color = material.onBackground)
+                SelectableBlock(onSelection) {
+                    Text(mentionText(row.text), style = ZCodeType.uiBase, color = material.onBackground)
+                }
             }
             UserActions(app, row)
         }
@@ -538,14 +650,20 @@ private fun SentAttachments(refs: List<JsonObject>, loadAttachment: suspend (Jso
 
 /** 助手正文：Markdown。流式输出时末尾带一个光标。模型引用产物用的那句指令（`::zcode-file-citation{…}`）不显示，产物由卡片列出。 */
 @Composable
-private fun AssistantText(row: ConversationRow) {
+private fun AssistantText(row: ConversationRow, onSelection: (Any, Boolean) -> Unit = { _, _ -> }) {
     Column(Modifier.widthIn(max = 720.dp)) {
         val shown = remember(row.text) { ArtifactReferences.clean(row.text) }
-        if (shown.isNotEmpty()) ZMarkdown(shown, Modifier.fillMaxWidth(), streaming = row.isStreaming)
+        if (shown.isNotEmpty()) {
+            SelectableBlock(onSelection) {
+                ZMarkdown(shown, Modifier.fillMaxWidth(), streaming = row.isStreaming)
+            }
+        }
         if (row.isStreaming) {
             Text("▍", style = ZCodeType.body, color = MaterialTheme.colorScheme.onSurface)
         } else if (row.text.isEmpty() && row.state == "failed") {
-            Text(row.json.pathStr("error", "message") ?: Texts.TASK_FAILED, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.error)
+            SelectableBlock(onSelection) {
+                Text(row.json.pathStr("error", "message") ?: Texts.TASK_FAILED, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
@@ -559,7 +677,7 @@ private fun AssistantText(row: ConversationRow) {
  * 点标题行展开全文；输出结束自动收起，但用户自己点过开合的就尊重他的选择。文本还是空的时候整行不显示。
  */
 @Composable
-private fun ReasoningBlock(row: ConversationRow, nextCreatedAt: Long?) {
+private fun ReasoningBlock(row: ConversationRow, nextCreatedAt: Long?, onSelection: (Any, Boolean) -> Unit = { _, _ -> }) {
     if (row.isStreaming && row.text.isEmpty()) return
     var expanded by rememberSaveable(row.rowId) { mutableStateOf(false) }
     var userToggled by rememberSaveable(row.rowId) { mutableStateOf(false) }
@@ -601,11 +719,13 @@ private fun ReasoningBlock(row: ConversationRow, nextCreatedAt: Long?) {
         }
         Crossfade(expanded, label = "reasoning") { open ->
             if (open && row.text.isNotEmpty()) {
-                Text(
-                    row.text,
-                    style = ZCodeType.uiBase.copy(color = colors.foregroundSubtle),
-                    modifier = Modifier.padding(start = 6.dp, top = 4.dp, end = 6.dp),
-                )
+                SelectableBlock(onSelection) {
+                    Text(
+                        row.text,
+                        style = ZCodeType.uiBase.copy(color = colors.foregroundSubtle),
+                        modifier = Modifier.padding(start = 6.dp, top = 4.dp, end = 6.dp),
+                    )
+                }
             }
         }
     }
@@ -667,7 +787,7 @@ private fun StreamingSummary(text: String, modifier: Modifier = Modifier) {
 
 /** 工具调用行：图标、工具名和一行摘要；点开看输入和输出。 */
 @Composable
-private fun ToolCallRow(app: AppModel, row: ConversationRow, session: ConversationSession?) {
+private fun ToolCallRow(app: AppModel, row: ConversationRow, session: ConversationSession?, onSelection: (Any, Boolean) -> Unit = { _, _ -> }) {
     var expanded by rememberSaveable(row.rowId) { mutableStateOf(false) }
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
@@ -711,25 +831,27 @@ private fun ToolCallRow(app: AppModel, row: ConversationRow, session: Conversati
                 )
             }
         }
-        if (expanded) ToolCallBody(row)
+        if (expanded) ToolCallBody(row, onSelection)
     }
 }
 
 @Composable
-private fun ToolCallBody(row: ConversationRow) {
+private fun ToolCallBody(row: ConversationRow, onSelection: (Any, Boolean) -> Unit = { _, _ -> }) {
     val colors = ZCodeTheme.colors
     val mono = ZCodeType.monoSm.copy(color = MaterialTheme.colorScheme.onSurface)
-    Column(
-        Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        row.errorMessage?.let { Text(it, style = mono, color = MaterialTheme.colorScheme.error) }
-        row.outputText?.takeIf { it.isNotBlank() }?.let { output ->
-            Text(
-                output.trimEnd().take(MAX_OUTPUT_CHARS),
-                style = mono,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
-            )
+    SelectableBlock(onSelection) {
+        Column(
+            Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            row.errorMessage?.let { Text(it, style = mono, color = MaterialTheme.colorScheme.error) }
+            row.outputText?.takeIf { it.isNotBlank() }?.let { output ->
+                Text(
+                    output.trimEnd().take(MAX_OUTPUT_CHARS),
+                    style = mono,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                )
+            }
         }
     }
 }

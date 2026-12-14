@@ -114,6 +114,29 @@ class BrowserCapturePlanTest {
         assertEquals(6_000_000, BrowserCapturePlan.videoBitrate(4000, 3000, 30))
     }
 
+    // ── captureMethod（1.6.8）：图是怎么抓到的 ──────────────────────────────
+
+    @Test
+    fun `capture method names match what the tool description tells the model`() {
+        assertEquals("pixelCopy", BrowserCapturePlan.CAPTURE_PIXEL_COPY)
+        assertEquals("capturePicture", BrowserCapturePlan.CAPTURE_PICTURE)
+        assertEquals("offscreen", BrowserCapturePlan.CAPTURE_OFFSCREEN)
+    }
+
+    @Test
+    fun `a full page reports the weakest way any of its screens was captured`() {
+        // 只抓到一屏：就是那一屏的办法；一屏都没抓到是 null。
+        assertEquals("pixelCopy", BrowserCapturePlan.weakerCaptureMethod(null, "pixelCopy"))
+        assertEquals("capturePicture", BrowserCapturePlan.weakerCaptureMethod("capturePicture", null))
+        assertNull(BrowserCapturePlan.weakerCaptureMethod(null, null))
+        // 几屏都是窗口拷的：pixelCopy。
+        assertEquals("pixelCopy", BrowserCapturePlan.weakerCaptureMethod("pixelCopy", "pixelCopy"))
+        // 截到一半面板被收起，后面一屏退到了软件绘制：按差的报，先后都一样。
+        assertEquals("capturePicture", BrowserCapturePlan.weakerCaptureMethod("pixelCopy", "capturePicture"))
+        assertEquals("capturePicture", BrowserCapturePlan.weakerCaptureMethod("capturePicture", "pixelCopy"))
+        assertEquals("capturePicture", BrowserCapturePlan.weakerCaptureMethod("capturePicture", "capturePicture"))
+    }
+
     @Test
     fun `file names drop path characters and survive empty titles`() {
         assertEquals("Example Domain", BrowserCapturePlan.safeName("Example Domain"))

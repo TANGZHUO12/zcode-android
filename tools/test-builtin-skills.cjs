@@ -88,7 +88,7 @@ try {
 
   test('涂鸦zcode使用引导：android-cli 的内容都并进来了；CLI 与外置 Python 说法对齐 1.6.7', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/', 'Python（外置）', 'ffmpeg', '设置 → CLI', 'cli-libtv', 'cli-python', 'cli-ffmpeg']) {
+    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', '设置 → CLI', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
     }
     // 命令底线那一段必须把「不许绕」说死：模型换个写法去试，比不拦还糟。
@@ -104,7 +104,7 @@ try {
 
   test('cli：1.6.7 只留通用规矩、无安装工具、三工具清单、窄权限与停用排障', () => {
     const cli = byName['cli'].content
-    for (const needed of ['cli_list', 'cli_run', 'libtv', 'Python（外置）', 'ffmpeg', 'cli-libtv', 'cli-python', 'cli-ffmpeg', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装']) {
+    for (const needed of ['cli_list', 'cli_run', 'libtv', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', '"program": "cargo"', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装']) {
       assert.ok(cli.includes(needed), `cli 技能里缺少「${needed}」`)
     }
     // 模型不再有 cli_install；libtv 专属内容已迁到随行技能 cli-libtv。
@@ -112,7 +112,7 @@ try {
       assert.ok(!cli.includes(stale), `cli 技能里不该再出现：「${stale}」`)
     }
     // 随行技能在 engine/cli/skills/，不该混进内置 12 份名单。
-    for (const companion of ['cli-libtv', 'cli-python', 'cli-ffmpeg']) {
+    for (const companion of ['cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust']) {
       assert.ok(!skills.some(skill => skill.name === companion), `随行技能 ${companion} 不该出现在 builtinSkills() 里`)
     }
   })
@@ -145,6 +145,17 @@ try {
     // 读的那一节要原样保留。
     for (const needed of ['read_document', 'GB18030', 'mode="outline"']) {
       assert.ok(docs.includes(needed), `documents 的读文档部分缺少「${needed}」`)
+    }
+    // 1.6.8：公式用内置的 xlsx_calc 核对；「不会有人重算」这类旧说法不许再有。
+    for (const needed of ['xlsx_calc', 'xlsx_calc_write', '主目录、不是工作区', '不画图表', '不要主动劝装']) {
+      assert.ok(docs.includes(needed), `documents 里缺少「${needed}」`)
+    }
+    for (const file of markdownFiles.filter(file => !isVendored(file))) {
+      const text = fs.readFileSync(file, 'utf8')
+      const name = path.relative(skillsRoot, file)
+      for (const stale of ['不会有人重算', '没有人会重算公式', '这里不做重算', '这台手机不重算', '图是空的', '不一定能看到图', '不保证图落在可见范围里']) {
+        assert.ok(!text.includes(stale), `${name} 里出现了过时的说法：「${stale}」`)
+      }
     }
     // 旧的 ESM 引用写法一条都不许留（references / scenes 一起查）。
     for (const file of markdownFiles.filter(file => !isVendored(file))) {
@@ -196,7 +207,7 @@ try {
 
   test('zcode-browser：十三个工具，含 document_screenshot（1.5.9）', () => {
     const browser = byName['zcode-browser'].content
-    for (const needed of ['document_screenshot', '十三个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', '第一页']) {
+    for (const needed of ['document_screenshot', '十三个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', '第一页', 'captureMethod', '面板显示着的时候截']) {
       assert.ok(browser.includes(needed), `zcode-browser 里缺少「${needed}」`)
     }
     assert.ok(!browser.includes('十一个'), 'zcode-browser 里还写着「十一个」工具')
@@ -252,7 +263,10 @@ try {
       assert.ok(!text.includes('/Users/'), `${name} 里有本机路径`)
       assert.ok(!/P26|Redmi|HyperOS/.test(text), `${name} 里有设备型号`)
       // 「还没定的东西」只查我们自己写的：上游那份说明提不提什么是上游的事。
-      if (!isVendored(file)) assert.ok(!/Rust|\bcargo\b|build\.rs/.test(text), `${name} 里提了还没定的事`)
+      // 1.6.8 起外置 Rust 已经落地（docs/01 的 A123）：会指路到外置 Rust 的那几份技能允许提；
+      // 其余技能里出现 Rust / cargo 仍然是不该有的承诺。
+      const rustOk = /^(c-go-projects|java-projects|nas|cli|涂鸦zcode使用引导)\//.test(name)
+      if (!isVendored(file) && !rustOk) assert.ok(!/Rust|\bcargo\b|build\.rs/.test(text), `${name} 里提了还没定的事`)
     }
   })
 

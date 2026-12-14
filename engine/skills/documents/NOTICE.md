@@ -24,5 +24,6 @@
 3. 示例代码改成这台手机上可用的导入方式（`docx` 与 `pptxgenjs` 随 App 携带），Excel 示例改成 `python_run` 里的 openpyxl / pandas。
 4. 删掉了用子智能体/外部视觉模型做验收、VBA 生成、模板克隆等在这台手机上做不到的能力，并补充了如实说明。文档转 PDF 后来由 `document_pdf` 补上（图片型 PDF，文字不能选中）。
 5. 通用规范（中文字体、字号、页边距、占位符、兼容性）合并成一份 `references/common-rules.md`，三个格式共用。
+6. Excel 公式的说法改过两轮：先是「交给 Excel 打开再算」，1.6.8 起写成「能写值就写值；写了公式用内置的 `xlsx_calc` 核对，`xlsx_calc_write` 把结果补进文件」。
 
 上游版权归其作者所有；本目录的改编文本同样按 Apache License 2.0 提供。

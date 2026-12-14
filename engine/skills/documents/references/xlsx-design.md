@@ -185,7 +185,7 @@ def auto_fit_row_heights(ws, header_row=4, data_start=5):
         ws.row_dimensions[row].height = max(22, 22 + 16 * (lines - 1))
 ```
 
-用法：
+用法（`python_run` 带 `cwd` 指到工作区，下面的相对路径才落在工作区里）：
 
 ```python
 from openpyxl import Workbook
@@ -206,13 +206,13 @@ for idx, row in enumerate(rows):
     r = 5 + idx
     for i, v in enumerate(row, start=2):
         ws.cell(row=r, column=i, value=v)
-    # 合计用 Python 算好写数字（公式不会有人重算，见 xlsx-data.md 的「先算后写」）
+    # 合计用 Python 算好写数字（默认不写公式，见 xlsx-data.md 的「先算后写」）
     ws.cell(row=r, column=last_col, value=row[1] + row[2])
     style_data_row(ws, r, 2, last_col, idx)
 
 total = 5 + len(rows)
 ws.cell(row=total, column=2, value="合计")
-# 合计写算好的值（公式不会有人重算，见 xlsx-data.md）
+# 合计写算好的值（默认不写公式，见 xlsx-data.md）
 ws.cell(row=total, column=3, value=2180)
 ws.cell(row=total, column=4, value=2450)
 ws.cell(row=total, column=5, value=4630)
@@ -307,7 +307,7 @@ ws.add_chart(chart, "B12")
 
 - 多张图纵向排：每张约 15 行高 + 2 行间隔，锚点自己算，别叠在一起。
 - 单序列用主色；多序列依次用 `PRIMARY / ACCENT_POSITIVE / ACCENT_WARNING / ACCENT_NEGATIVE / NEUTRAL_600`，不超过 5 种。
-- 图表引用公式单元格时，打开 Excel/WPS 后才会算出数；截图能用 `page` 选到对应的工作表，但不保证图落在可见范围里，别只拿截图判断图表对不对。
+- 图表引用公式单元格时，Excel / WPS 打开会自己算（要让看表软件不用重算就有图，先调 `xlsx_calc_write` 把结果补进文件，或者让图表引用写算好的值的格子）；这台手机的查看页和截图里不画图表，只画单元格，图表对不对要到 Excel / WPS 里看。
 - 图表优先用 openpyxl 的原生图表（Excel 里还能改）；要 PNG 也可以用 matplotlib（`py-data`）。
 
 ## 十、自检

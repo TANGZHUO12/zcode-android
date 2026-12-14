@@ -1,15 +1,22 @@
-docx / pptxgenjs CommonJS 包的来源
+docx / pptxgenjs / xlsx-calc CommonJS 包的来源
 
 包的位置（Node 按 NODE_PATH 找到的就是这里）：
   node_modules/docx/package.json、node_modules/docx/index.js
   node_modules/pptxgenjs/package.json、node_modules/pptxgenjs/index.js
+  node_modules/xlsx-calc/package.json、node_modules/xlsx-calc/index.js
 
-两个 index.js 的入口都是 module.exports = require("包名")，由 esbuild 把库和它的依赖打进去：
+docx / pptxgenjs 的 index.js 入口只有一行 module.exports = require("包名")；xlsx-calc 的入口是 tools/office-entries/xlsx-calc.entry.cjs
+（我们自己的胶水：同名函数以 @formulajs/formulajs 为准、新旧函数名接别名、几个要接住错误的函数登记成 raw 函数），
+库和它的依赖都由 esbuild 打进去：
   docx 9.16.2（MIT）
   pptxgenjs 4.0.1（MIT）
+  xlsx-calc 0.9.2（MIT），入口另外 require：@formulajs/formulajs 4.6.1
 
-  @types/node 26.6.11（MIT）
-  @types/node 22.20.7（MIT）
+临时工程的锁文件里解析出来的运行依赖（版本是精确的；@types/* 是类型声明，不会被打进去）：
+  @formulajs/formulajs 4.6.1（MIT）
+  @types/node 26.6.12（MIT）
+  @types/node 22.20.8（MIT）
+  bessel 1.0.2（Apache-2.0）
   core-util-is 1.0.3（MIT）
   docx 9.16.2（MIT）
   fflate 0.8.4（MIT）
@@ -18,6 +25,7 @@ docx / pptxgenjs CommonJS 包的来源
   immediate 3.0.6（MIT）
   inherits 2.0.4（ISC）
   isarray 1.0.0（MIT）
+  jstat 1.9.6（MIT）
   jszip 3.10.2（(MIT OR GPL-3.0-or-later)）
   lie 3.3.0（MIT）
   nanoid 6.0.2（MIT）
@@ -32,10 +40,14 @@ docx / pptxgenjs CommonJS 包的来源
   undici-types 6.21.0（MIT）
   undici-types 8.9.0（MIT）
   util-deprecate 1.0.2（MIT）
+  xlsx-calc 0.9.2（MIT）
 
 打包工具：esbuild 0.25.12（用上游 ZCode 自带的那个）
 下载源：https://registry.npmmirror.com（锁文件里记的是官方源 https://registry.npmjs.org/ 的地址，装的时候按配置换成镜像）
 node_modules/docx/index.js 的 sha256：98b829d47b5a0de74149abc0679ab2d8d51cc6c893aea2b72a0f70ae6b11224e（289 KB）
 node_modules/pptxgenjs/index.js 的 sha256：eec69bf7a02ae84c82a22cbfa07263acc49840b6ecf0b36be5e3126f57f9c4dc（393 KB）
+node_modules/xlsx-calc/index.js 的 sha256：36fd63b0375b5219c3a17c01afbdff2ab73c0cbb42a8dca983526429c80333c2（165 KB）
+xlsx-calc 只给文档服务的 xlsx_calc / xlsx_calc_write 用（engine/documents/calc-worker.cjs 按引擎目录的固定位置 require，不靠 NODE_PATH）；
+它的函数库是 @formulajs/formulajs，间接依赖 bessel（Apache-2.0）和 jstat（MIT）。
 由 tools/build-office-bundles.mjs 生成，不要手改。每个包的许可证全文见 LICENSES.txt；
-两个 index.js 的末尾还带着各个包自己的许可注释。
+每个 index.js 的末尾还带着各个包自己的许可注释。

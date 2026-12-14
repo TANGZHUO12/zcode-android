@@ -197,9 +197,14 @@ async function main() {
       const { keyVaultFromEnv } = await import("./adbwifi/keyvault.mjs");
       const { startAdbwHttp } = await import("./adbwifi/http.mjs");
       const { registerAdbwServer } = await import("./adbwifi/register.mjs");
+      // 本机路径的范围判定（1.6.8）：push / pull / install 的本机路径要过它——这三个工具跑在引擎进程里，不受两层护栏约束。
+      // 拿不到判定函数就照实记一行：那三个工具会一律拒绝（判不了就不放）。
+      const { borrowPathRules } = await import("./path-judge.mjs");
+      const pathRules = borrowPathRules({ engineDir, env: process.env });
+      if (!pathRules.rules) log(`adbw: the local path check is unavailable (${pathRules.error}): push / pull / install are refused`);
       const token = randomBytes(32).toString("hex");
       const service = await startAdbwHttp({
-        server: createAdbwServer({ home: process.env.ZCODE_ADBW_HOME, vault: keyVaultFromEnv(), log }),
+        server: createAdbwServer({ home: process.env.ZCODE_ADBW_HOME, vault: keyVaultFromEnv(), log, pathRules }),
         token,
         log,
       });
@@ -257,7 +262,7 @@ async function main() {
     log("cli service failed:", error && error.stack ? error.stack : error);
   }
 
-  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十份（名单见 builtin-skills.mjs）。
+  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十二份（名单见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");
@@ -395,7 +400,7 @@ async function main() {
     adbw: { port: adbwService.port, token: adbwService.token },
     // 终端网关（说明见 terminal-gateway.mjs）：终端页拿它去连。
     terminalGateway: { port: terminalGateway.port, token: terminalGateway.token },
-    // CLI（说明见 cli/http.mjs）：设置页拿它去看已装的、删（只有看和删；装由模型发起）。
+    // CLI（说明见 cli/http.mjs）：设置页拿它去装、删、开关、换档（1.6.7 起全在设置页；模型只有 cli_list / cli_run）。
     // 管理接口的端口（设置页用）。令牌不在这里：它由界面进程启动引擎时传进来，只在引擎进程的内存里。
     cli: { port: cliService.port },
     mediaBridge: { port: mediaBridge.port, token: mediaBridge.token },

@@ -26,15 +26,18 @@ internal const val CLI_EMPTY_INSTALLED_TEXT =
     "还没有装任何工具。点下面的条目看介绍，按需要在这里直接安装。不装不影响 App 原本的功能。"
 internal const val CLI_BROKEN_WARNING = "程序文件已经不在了（装了一半，或者被删过），只剩一条记录"
 internal const val CLI_AVAILABLE_HEADER = "能装的"
-internal const val CLI_AVAILABLE_SUBTITLE_ALL = "下面三个工具按需要点开看介绍再装。不装不影响 App 原本的功能。"
+internal const val CLI_AVAILABLE_SUBTITLE_ALL = "下面这些工具按需要点开看介绍再装。不装不影响 App 原本的功能。"
 internal const val CLI_AVAILABLE_SUBTITLE_PARTIAL = "点开下面条目看介绍再装。不装不影响 App 原本的功能。"
-internal const val CLI_ALL_INSTALLED_TEXT = "清单里的三个工具都已经装好了。"
+internal const val CLI_ALL_INSTALLED_TEXT = "清单里的工具都已经装好了。"
 internal const val CLI_MODE_SECTION_TITLE = "使用方式"
 internal const val CLI_INSTALLING_TITLE = "正在下载并安装…"
 internal const val CLI_INSTALLING_BUTTON_TEXT = "正在下载安装…"
 internal const val CLI_INSTALLING_HINT = "大包最多允许下载 10 分钟；核对校验值并装好后会自动删掉下载包。"
 internal const val CLI_MEMORY_ADVICE =
     "适合 12 GB 内存及以上的手机；内存小的手机可能带不动（ffmpeg 做 4K 软编时尤其吃内存）。"
+/** 外置 Python 的那一句（1.6.8）：以前和 ffmpeg 共用一句，Python 的介绍和确认框里就带着「ffmpeg 做 4K 软编」——那是别的工具的事。 */
+internal const val CLI_MEMORY_ADVICE_PYTHON =
+    "适合 12 GB 内存及以上的手机；内存小的手机跑大表或重计算时可能带不动。"
 
 data class CliInstalledCard(
     val tool: CliStore.Tool,
@@ -325,7 +328,7 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
                 ),
                 CliDetailSection(
                     "设备内存建议",
-                    listOf(CLI_MEMORY_ADVICE),
+                    listOf(CLI_MEMORY_ADVICE_PYTHON),
                 ),
                 CliDetailSection(
                     "哪些装不了",
@@ -406,7 +409,7 @@ fun cliInstallConfirmDialog(item: CliStore.Available): CliConfirmDialog {
             "需要联网下载约 $dlMb MB，装好约占 $instMb MB（装完自动删掉下载包）。装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失；第一次用前需要自己登录 LibTV 账号。"
 
         "python" ->
-            "需要联网下载约 $dlMb MB，装好本体约占 $instMb MB（装完自动删掉下载包）。${CLI_MEMORY_ADVICE}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份分工说明，关掉开关或卸载时会一起消失。"
+            "需要联网下载约 $dlMb MB，装好本体约占 $instMb MB（装完自动删掉下载包）。${CLI_MEMORY_ADVICE_PYTHON}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份分工说明，关掉开关或卸载时会一起消失。"
 
         "ffmpeg" ->
             "需要联网下载约 $dlMb MB，只安装 ffmpeg 程序（约占 $instMb MB，装完自动删掉下载包）。${CLI_MEMORY_ADVICE}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"

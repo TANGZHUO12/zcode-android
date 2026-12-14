@@ -1,0 +1,3 @@
+/* 文本链接脚本（tools/rust-support/build.sh 生成）：rust-lld 找 -ldl 时，按名字找同一目录下的 libdl.so.2。 */
+OUTPUT_FORMAT(elf64-littleaarch64)
+GROUP ( libdl.so.2 )

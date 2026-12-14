@@ -14,6 +14,8 @@
 
 ## 二、先看结构（不要只看表头）
 
+`python_run` 带 `cwd="<工作区绝对路径>"`（后面几段代码沿用同一次调用的写法）；不带的话相对路径指向的是 App 的主目录。
+
 ```python
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
@@ -78,7 +80,7 @@ for c in range(1, ws.max_column + 1):
 |---|---|
 | 追加行 | 找到最后一行（注意别把合计行当数据），写下一行，复制样式 |
 | 插入列 | `ws.insert_cols(idx)`，再把表头、公式、列宽补上 |
-| 改公式 | 用户明确要活表时才写公式，比如 `ws["F5"] = "=C5*D5"`；改完要检查引用范围。能算的先算好写值 |
+| 改公式 | 用户明确要活表时才写公式，比如 `ws["F5"] = "=C5*D5"`；改完要检查引用范围，再调 `xlsx_calc` 核对错误值。能算的先算好写值 |
 | 改格式 | 只改目标区域；不要整表刷默认样式 |
 | 拆表 | 按某列的值分组，写进不同的 sheet 或不同的文件 |
 | 合并多表 | 统一列名和类型，加一列「来源」，再拼 |
@@ -93,9 +95,9 @@ wb = load_workbook("带宏.xlsm", keep_vba=True)
 wb.save("带宏_updated.xlsm")   # 保持 .xlsm，不要另存 .xlsx
 ```
 
-- `read_document`、`xlsx_lint`、`document_screenshot`、`document_pdf` 都只认 `.xlsx`，不认 `.xlsm`；核对 `.xlsm` 用 openpyxl 读回来自己比，或者复制一份另存 `.xlsx` 去跑 lint / 回读（副本不要覆盖原文件，另存 `.xlsx` 会丢宏）。
+- `read_document`、`xlsx_lint`、`xlsx_calc`、`document_screenshot`、`document_pdf` 都只认 `.xlsx`，不认 `.xlsm`；核对 `.xlsm` 用 openpyxl 读回来自己比，或者复制一份另存 `.xlsx` 去跑 lint / `xlsx_calc` / 回读（副本不要覆盖原文件，另存 `.xlsx` 会丢宏）。
 - `data_only=True` 只在只读核对时用，**不要保存**，否则公式会被缓存值替换。
-- 新写的公式没有缓存值，`data_only=True` 读出来是 `None`，这是正常的。
+- 新写的公式没有缓存值，`data_only=True` 读出来是 `None`，这是正常的；调 `xlsx_calc_write` 把结果补进文件之后就不是 `None` 了。
 - 合计、占比这些能算的，直接写 Python 算好的数字（见 `xlsx-data.md`）。
 
 ## 七、输出和备份
@@ -109,7 +111,7 @@ wb.save("带宏_updated.xlsm")   # 保持 .xlsm，不要另存 .xlsx
 1. 行数：改完多少行，和预期差多少，差在哪。
 2. 合计：改前改后的总额对不对（允许 0.01 误差）。
 3. 抽查：挑 2–3 行，把源和目标并排打印。
-4. 结构：`xlsx_lint` 查 zip、部件、关系、XML、错误值、合并重叠、列宽、冻结表头、字体、占位符，并提醒有公式（不重算）；它只认 `.xlsx`，`.xlsm` 见第六节。
+4. 结构：`xlsx_lint` 查 zip、部件、关系、XML、错误值、合并重叠、列宽、冻结表头、字体、占位符，并提醒有公式、几个还没算过（跟着调一次 `xlsx_calc`）；它只认 `.xlsx`，`.xlsm` 见第六节。
 5. 打开看一眼：`document_screenshot` 的 `page` 填工作表序号，任意一张表都能看；它只截当前表的第一屏，下面的行要用 `read_document` 回读核对。
 
 ## 九、交付前自检
@@ -117,7 +119,7 @@ wb.save("带宏_updated.xlsm")   # 保持 .xlsm，不要另存 .xlsx
 - [ ] 原文件没动（或已备份）
 - [ ] 新文件的表名、列名、表头位置和原表一致
 - [ ] 新加的行列样式跟原表一致
-- [ ] 公式引用范围对，没有 `#REF!` 风险
+- [ ] 公式引用范围对，没有 `#REF!` 风险（写了公式的已用 `xlsx_calc` 核对）
 - [ ] 合计是算好的值
 - [ ] 合并单元格没被破坏
 - [ ] 数据验证、条件格式、冻结窗格还在

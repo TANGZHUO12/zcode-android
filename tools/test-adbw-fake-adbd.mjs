@@ -33,6 +33,7 @@ import {
   A_VERSION, A_STLS_VERSION, message,
 } from "../engine/adbwifi/lib/adbw.mjs";
 import { createAdbwServer, TOOL_NAMES } from "../engine/adbwifi/server.mjs";
+import { borrowPathRules } from "../engine/path-judge.mjs";
 
 const TLS13 = { minVersion: "TLSv1.3", maxVersion: "TLSv1.3" };
 const EXIT_MARKER = "__ZCODE_ADBW_EXIT__";
@@ -506,6 +507,15 @@ export class FakeDevice {
 async function runEndToEnd() {
 const root = mkdtempSync(join(tmpdir(), "zcode-adbw-e2e-"));
 const home = join(root, "home");
+// 1.6.8 起 push / pull / install 的本机路径要过范围判定（和媒体桥同一个判定）：测试文件放在一个「工作区」里。
+const appDir = join(root, "app");
+const workspace = join(appDir, "files/home/.zcode/workspace/ws-1");
+mkdirSync(workspace, { recursive: true });
+const pathRules = borrowPathRules({
+  engineDir: resolve(import.meta.dirname, "..", "engine"),
+  env: { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: "downloads", HOME: join(appDir, "files/home"), TMPDIR: join(appDir, "cache/tmp") },
+});
+if (!pathRules.rules) throw new Error(`本机路径的判定函数没借出来：${pathRules.error}`);
 let passed = 0;
 const check = (name, ok, extra = "") => {
   if (ok) {
@@ -542,6 +552,7 @@ try {
     home,
     log: () => {},
     scanOptions: FAST_SCAN,
+    pathRules,
     checkPermission: async (request) => {
       permissions.push(request);
       return true;
@@ -608,7 +619,7 @@ try {
   // 7) 推文件、拉文件
   const payload = Buffer.alloc(150000);
   for (let i = 0; i < payload.length; i++) payload[i] = (i * 31) & 0xff;
-  const localPath = join(root, "payload.bin");
+  const localPath = join(workspace, "payload.bin");
   writeFileSync(localPath, payload);
   const pushed = await server.callTool("adbw_push", { localPath, remotePath: "payload.bin" });
   say("推文件", pushed);
@@ -617,19 +628,19 @@ try {
   check("假设备收到完整内容", remoteFile && remoteFile.data.equals(payload));
   check("推送权限是 0644（带前导 0）", remoteFile && remoteFile.mode === "0644", remoteFile && remoteFile.mode);
 
-  const pulledPath = join(root, "pulled.bin");
+  const pulledPath = join(workspace, "pulled.bin");
   const pulled = await server.callTool("adbw_pull", { remotePath: "/data/local/tmp/payload.bin", localPath: pulledPath });
   say("拉文件", pulled);
   check("拉回的内容逐字节一致", readFileSync(pulledPath).equals(payload));
   check("拉取字节数对", pulled.text.includes(String(payload.length)));
 
-  const missingPath = join(root, "missing.bin");
+  const missingPath = join(workspace, "missing.bin");
   const missingPull = await server.callTool("adbw_pull", { remotePath: "no-such-file.bin", localPath: missingPath });
   check("拉不存在的文件如实报错", missingPull.isError === true && /拉取失败/.test(missingPull.text), missingPull.text);
   check("拉取失败不留本地文件（临时文件也清掉）", !existsSync(missingPath));
 
   // 8) 装 APK
-  const apkPath = join(root, "fake-app.apk");
+  const apkPath = join(workspace, "fake-app.apk");
   writeFileSync(apkPath, Buffer.concat([Buffer.from("PK\u0003\u0004"), Buffer.alloc(4096, 7)]));
   const installed = await server.callTool("adbw_install", { apkPath });
   check("安装调用成功", installed.isError === false, installed.text);

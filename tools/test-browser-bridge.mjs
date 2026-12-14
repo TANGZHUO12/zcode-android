@@ -6,6 +6,8 @@
 // 在开发机上起一个真的桥，再起一个真的工具服务进程，自己扮演界面进程和智能体：
 //   智能体（stdin/stdout 的 JSON-RPC）→ browser-mcp.mjs → 桥 → 界面进程（这里的假 WebView）→ 原路回来
 // 顺带检查登记进 ZCode 配置的内容、令牌不对的连接被拒、界面没连上时的回音、超时。不碰任何真实的 ZCode 数据（home 是临时目录）。
+// 界面进程里和截图有关的几段代码（WebGL 截图，1.6.8）这里也钉着：离屏截图等第一帧用的两段页面脚本在一套假的页面环境里原样跑，
+// 另有几条对着源码的核对（开发机上没有 WebView，这些只能在真机上看行为）。
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -13,9 +15,12 @@ import { createConnection } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import vm from "node:vm";
 import { startBrowserBridge, browserToolNames, commandTimeoutMs, MCP_SERVER_TIMEOUT_MS } from "../engine/browser-bridge.mjs";
 
 const engineDir = resolve(import.meta.dirname, "..", "engine");
+/** 界面进程里内置浏览器的那几个文件（android/…/ui/panel）。 */
+const panelDir = resolve(engineDir, "..", "android", "app", "src", "main", "java", "com", "tangzhuo", "zcode", "ui", "panel");
 const home = mkdtempSync(join(tmpdir(), "zcode-p26-bridge-"));
 const logs = [];
 const log = (line) => logs.push(String(line));
@@ -168,6 +173,115 @@ try {
   assert.match(offline.result.content[0].text, /renderer_unreachable/);
   passed++;
 
+  // 3b. WebGL 截图（1.6.8）。面板显示着的时候，PixelCopy 从 1.5.8 起一次都没跑成过：BrowserCapture.window() 只从
+  //     webView.context（Application）里找 Activity，恒为 null，每一次都悄悄退到软件绘制（WebGL 是空的）。
+  //     开发机上没有 WebView，这里能钉的是：找窗口的办法没有被改回去、结果里带得出 captureMethod、说明和界面里的值对得上。
+  {
+    const capture = readFileSync(join(panelDir, "BrowserCapture.kt"), "utf8");
+    const pane = readFileSync(join(panelDir, "BrowserPane.kt"), "utf8");
+    const capturePlan = readFileSync(join(panelDir, "BrowserCapturePlan.kt"), "utf8");
+    // 找窗口要沿着 View 的父链往上找（WebView 自己的 context 是 Application，里面没有 Activity）。只钉这一个动作，不钉别的结构。
+    assert.match(capture, /node = node\.parent as\? (android\.view\.)?View/, "BrowserCapture.window() 不沿 View 父链找了：WebView 是用 Application 建的，只看它自己的 context 永远找不到窗口");
+    // 退到软件绘制时不许静默：那一步要打日志。
+    assert.match(capture, /Log\.w\(TAG,[^\n]*capturePicture/, "退到 capturePicture 时要打日志：以前这一步悄悄退了六个版本");
+    // captureMethod 从截图一路带到给模型的结果里。
+    assert.match(pane, /"captureMethod" to shot\.method/, "BrowserPane.screenshot 要把 captureMethod 写进结果");
+    const methods = [...capturePlan.matchAll(/const val CAPTURE_[A-Z_]+ = "([A-Za-z]+)"/g)].map((match) => match[1]).sort();
+    assert.deepEqual(methods, ["capturePicture", "offscreen", "pixelCopy"], "BrowserCapturePlan 里 captureMethod 的三个值变了：browser-mcp.mjs 的说明要跟着改");
+    assert.match(tools.browser_screenshot.description, /captureMethod/);
+    for (const method of methods) assert.ok(tools.browser_screenshot.description.includes(method), `browser_screenshot 的说明里没有写 ${method}：模型看不出图是怎么取到的`);
+    // 给模型的图有上限，不许突破（单张 JPEG 不超过 150 KB、最长边 1568、整页长图最多发 3 片）。
+    const limit = (name) => {
+      const match = new RegExp(`const val ${name} = ([\\d_]+)`).exec(capturePlan);
+      assert.ok(match, `BrowserCapturePlan 里找不到 ${name}：换了写法的话，这里的读法要跟着改`);
+      return Number(match[1].replace(/_/g, ""));
+    };
+    assert.equal(limit("INLINE_MAX_BYTES"), 150_000);
+    assert.equal(limit("INLINE_MAX_EDGE"), 1568);
+    assert.equal(limit("INLINE_MAX_SLICES"), 3);
+    // 不许给离屏 WebView 设软件层：WebGL 会整个消失（全仓只有登录授权页设过）。
+    const offscreen = readFileSync(join(panelDir, "OffscreenPageRenderer.kt"), "utf8");
+    for (const [name, text] of [["BrowserCapture.kt", capture], ["BrowserPane.kt", pane], ["OffscreenPageRenderer.kt", offscreen]]) {
+      assert.ok(!text.includes("setLayerType"), `${name} 里设了软件层：WebView 在软件层下画不出 WebGL`);
+    }
+    // 等页面第一帧只在没给 waitFor 时做：document_screenshot / document_pdf 走的是同一个 render()，它们给了 waitFor，不能被拖慢。
+    assert.match(offscreen, /if \(waitFor == null\)\s*\n?\s*awaitCanvasFrames\(view\)/, "OffscreenPageRenderer 里等第一帧要以 waitFor == null 为条件：文档那两个工具不能被拖慢");
+    passed++;
+
+    // 3c. 离屏截图等页面的第一帧：两段页面脚本从 BrowserScripts.kt 里原样取出来，在一套假的页面环境里跑
+    //     （和 tools/test-terminal-page.cjs 是同一个办法）。evaluateJavascript 的结果不回传脚本抛的错，脚本里有一个字母写错，
+    //     界面上只会表现为「不等了」，没有任何动静——所以在这里跑一遍。
+    const scriptsKt = readFileSync(join(panelDir, "BrowserScripts.kt"), "utf8");
+    const framesKeyMatch = /const val FRAMES_KEY = "([^"]+)"/.exec(scriptsKt);
+    assert.ok(framesKeyMatch, "BrowserScripts.kt 里找不到 FRAMES_KEY：换了写法的话，这里的读法要跟着改");
+    const framesKey = framesKeyMatch[1];
+    const pageScript = (name) => {
+      const head = scriptsKt.indexOf(`fun ${name}(`);
+      assert.ok(head >= 0, `BrowserScripts.kt 里找不到 ${name}`);
+      const open = scriptsKt.indexOf('"""', head);
+      const close = scriptsKt.indexOf('"""', open + 3);
+      // Kotlin 的字符串模板在 JS 里没法直接跑：只认那两处，换成它们在界面上实际的值。还有别的就说明脚本变了，这个测试要跟着改。
+      const code = scriptsKt.slice(open + 3, close)
+        .replace(/\$\{literal\(FRAMES_KEY\)\}/g, JSON.stringify(framesKey))
+        .replace(/\$\{total\.coerceAtLeast\(1\)\}/g, "2");
+      assert.ok(!code.includes("${"), `${name} 里还有别的 Kotlin 模板：这个测试读不懂，要跟着改`);
+      return code;
+    };
+    /**
+     * 一套假的页面环境：一块 393×825 的第一屏和几个 canvas（[左, 上, 宽, 高, visibility]）。
+     * canvas 上凡是「写」的方法一被调用就记进 writes：只读的脚本碰不得。
+     * run 把脚本的结果（一段 JSON 文字）解析成对象交回来。
+     */
+    const openPage = (canvases) => {
+      const writes = [];
+      const elements = canvases.map(([left, top, width, height, visibility]) => ({
+        visibility,
+        getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }),
+        getContext: (kind) => { writes.push(`getContext(${kind})`); return null; },
+        setAttribute: (name) => { writes.push(`setAttribute(${name})`); },
+        toDataURL: () => { writes.push("toDataURL()"); return ""; },
+      }));
+      const window = { innerWidth: 393, innerHeight: 825, getComputedStyle: (element) => ({ visibility: element.visibility || "visible" }) };
+      const document = { querySelectorAll: (selector) => { assert.equal(selector, "canvas"); return elements; } };
+      const run = (code, globals = {}) => JSON.parse(vm.runInNewContext(code, { window, document, ...globals }));
+      return { window, writes, run };
+    };
+    const probe = pageScript("visibleCanvas");
+    const count = pageScript("countFrames");
+    // 探测是只读的；藏起来的（display: none 量出来是 0×0；visibility: hidden）、在第一屏外面的、贴着第一屏边线一点没进来的
+    // （交集是 0），都算看不见。
+    assert.deepEqual(openPage([]).run(probe), { canvases: 0, visible: 0, cover: 0 });
+    const hidden = openPage([[10, 10, 0, 0], [10, 10, 300, 150, "hidden"], [0, 900, 300, 150], [0, 825, 300, 150], [-300, 0, 300, 150]]);
+    assert.deepEqual(hidden.run(probe), { canvases: 5, visible: 0, cover: 0 });
+    assert.deepEqual(hidden.writes, [], "visibleCanvas 是只读的：不许碰画布的上下文和属性");
+    // 在第一屏里的算看得见；盖住第一屏的比例按和第一屏的交集算（伸出一屏之外的部分不算）。
+    const shown = openPage([[46, 300, 300, 150], [0, 800, 300, 150]]);
+    assert.deepEqual(shown.run(probe), { canvases: 2, visible: 2, cover: Math.round((300 * 150) / (393 * 825) * 1000) / 1000 });
+    assert.deepEqual(shown.writes, [], "visibleCanvas 是只读的：不许碰画布的上下文和属性");
+    // 数两帧动画：第一遍是开始数（登记一个动画回调），之后每问一次读数；数够两帧就停、不再登记，不占页面的帧。
+    const page = openPage([]);
+    const callbacks = [];
+    const globals = { requestAnimationFrame: (callback) => callbacks.push(callback) };
+    const ask = () => page.run(count, globals);
+    assert.deepEqual(ask(), { done: false, frames: 0 });
+    assert.equal(callbacks.length, 1);
+    callbacks.shift()();
+    assert.deepEqual(ask(), { done: false, frames: 1 });
+    assert.equal(callbacks.length, 1, "第二帧还没到：得再登记一个回调");
+    callbacks.shift()();
+    assert.deepEqual(ask(), { done: true, frames: 2 });
+    assert.equal(callbacks.length, 0, "数够了就停：别让页面的动画停不下来");
+    assert.deepEqual(ask(), { done: true, frames: 2 }, "数够了再问只是读数，不重新开始数");
+    assert.equal(callbacks.length, 0);
+    // 除了 window 上那一个属性，页面上没多出任何东西。
+    const own = ["innerWidth", "innerHeight", "getComputedStyle"];
+    assert.deepEqual(Object.keys(page.window), [...own, framesKey]);
+    // 动画不来（页面被系统停了）：一直是没数够。界面上等到上限就往下走。
+    const stalled = openPage([]);
+    assert.deepEqual(stalled.run(count, { requestAnimationFrame: () => {} }), { done: false, frames: 0 });
+    passed++;
+  }
+
   // 4. 界面连上：命令转过来，结果原路回去。
   const ui = await connect(bridge.port, bridge.token, "ui");
   assert.equal((await ui.next()).kind, "welcome");
@@ -211,12 +325,13 @@ try {
   assert.equal(shot.clientId, commandClientId, "同一个进程的命令 clientId 要一样");
   const { clientId: shotClientId, ...shotRest } = shot;
   assert.deepEqual(shotRest, { kind: "cmd", id: shot.id, tool: "browser_screenshot", args: {} });
-  ui.socket.write(`${JSON.stringify({ kind: "result", id: shot.id, ok: true, result: { path: "/x/预览-20261207.png", width: 786, height: 1652, mode: "visible", images: [{ mime: "image/jpeg", data: "QUJD", quality: 85 }, { mime: "image/jpeg", data: "REVG", quality: 75 }] } })}\n`);
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: shot.id, ok: true, result: { path: "/x/预览-20261207.png", width: 786, height: 1652, mode: "visible", captureMethod: "pixelCopy", images: [{ mime: "image/jpeg", data: "QUJD", quality: 85 }, { mime: "image/jpeg", data: "REVG", quality: 75 }] } })}\n`);
   const shotReply = (await callShot).result;
   assert.deepEqual(shotReply.content, [
     { type: "image", data: "QUJD", mimeType: "image/jpeg" },
     { type: "image", data: "REVG", mimeType: "image/jpeg" },
-    { type: "text", text: '{"path":"/x/预览-20261207.png","width":786,"height":1652,"mode":"visible"}' },
+    // captureMethod（1.6.8：这张图是怎么取到的）和 mode 一样原样带给模型。
+    { type: "text", text: '{"path":"/x/预览-20261207.png","width":786,"height":1652,"mode":"visible","captureMethod":"pixelCopy"}' },
   ]);
   // 页面没在显示、后台也画不出来：原样把原因回去，isError。
   const callBadShot = request({ id: 32, method: "tools/call", params: { name: "browser_screenshot", arguments: { fullPage: true } } });
@@ -227,6 +342,15 @@ try {
   const badShotReply = (await callBadShot).result;
   assert.equal(badShotReply.isError, true);
   assert.match(badShotReply.content[0].text, /renderer_unreachable.*offscreen display did not come up/);
+  // 后台重新加载画的那一路：mode 和 captureMethod 都是 offscreen。一片图都压不到 150 KB 以内时 images 是空的，只有一段文字。
+  const callOffscreenShot = request({ id: 33, method: "tools/call", params: { name: "browser_screenshot", arguments: { width: 768 } } });
+  const offscreenShot = await ui.next();
+  const { clientId: offscreenShotClientId, ...offscreenShotRest } = offscreenShot;
+  assert.deepEqual(offscreenShotRest, { kind: "cmd", id: offscreenShot.id, tool: "browser_screenshot", args: { width: 768 } });
+  ui.socket.write(`${JSON.stringify({ kind: "result", id: offscreenShot.id, ok: true, result: { path: "/x/预览-20261215.png", width: 1536, height: 3225, mode: "offscreen", captureMethod: "offscreen", slices: 2, images: [] } })}\n`);
+  const offscreenShotReply = (await callOffscreenShot).result;
+  assert.equal(offscreenShotReply.isError, false);
+  assert.deepEqual(offscreenShotReply.content, [{ type: "text", text: '{"path":"/x/预览-20261215.png","width":1536,"height":3225,"mode":"offscreen","captureMethod":"offscreen","slices":2}' }]);
   passed++;
 
   // 4d. 转文档（1.6.1）：参数原样送到界面进程，结果（文件路径、页数）原路回去；失败也说中文原因。

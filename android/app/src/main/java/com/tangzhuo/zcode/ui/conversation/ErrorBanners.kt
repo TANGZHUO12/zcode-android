@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.conversation
 
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,11 +22,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +38,7 @@ import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
@@ -57,7 +62,8 @@ fun ChatErrorBanner(model: AppModel, conversation: ConversationModel, sessionId:
     if (fingerprint in dismissed) return
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     var showDetail by remember(fingerprint) { mutableStateOf(false) }
     val text = when (code) {
         "model_config_missing", "MODEL_CONFIG_MISSING", "ModelConfigMissing" -> Zh.CHAT_ERROR_NO_AVAILABLE_MODEL
@@ -74,18 +80,21 @@ fun ChatErrorBanner(model: AppModel, conversation: ConversationModel, sessionId:
         Text(text, style = ZCodeType.uiBase, color = material.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 4.dp))
         if (detail != null) ZButton(Zh.CHAT_ERROR_EXPAND_DETAILS, onClick = { showDetail = true })
         ZButton(Zh.CHAT_ERROR_COPY_FULL, onClick = {
-            clipboard.setText(AnnotatedString(listOfNotNull(text, error.str("traceId")?.let { "TraceID: $it" }, detail).joinToString("\n\n")))
+            val full = errorBannerCopyText(text, error.str("traceId"), detail)
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("error", full))) }
             model.store.notify(Notice.Message(Zh.CHAT_ERROR_COPY_FULL_COPIED))
         })
         ZIconButton(ZIcons.X, onClick = { model.dismissError(fingerprint) })
     }
     if (showDetail && detail != null) {
         ZDialog(onDismissRequest = { showDetail = false }, title = Zh.CHAT_ERROR_EXPAND_DETAILS) {
-            Text(
-                detail,
-                style = ZCodeType.uiSm.copy(fontFamily = FontFamily.Monospace, color = material.onSurface),
-                modifier = Modifier.widthIn(max = 560.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-            )
+            SelectionContainer {
+                Text(
+                    detail,
+                    style = ZCodeType.uiSm.copy(fontFamily = FontFamily.Monospace, color = material.onSurface),
+                    modifier = Modifier.widthIn(max = 560.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                )
+            }
         }
     }
 }
@@ -117,11 +126,13 @@ fun SubscriptionErrorPanel(message: String?, onReconnect: () -> Unit, modifier: 
     val material = MaterialTheme.colorScheme
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                message ?: Zh.CHAT_ERROR_CONNECTION_LOST,
-                style = ZCodeType.uiBase.copy(fontFamily = FontFamily.Monospace, color = material.error),
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
+            SelectionContainer {
+                Text(
+                    message ?: Zh.CHAT_ERROR_CONNECTION_LOST,
+                    style = ZCodeType.uiBase.copy(fontFamily = FontFamily.Monospace, color = material.error),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
             ZButton(Zh.WORKSPACE_SIDEBAR_RECONNECT, onClick = onReconnect)
         }
     }
