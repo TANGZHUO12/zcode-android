@@ -35,7 +35,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
   **前提是原生护栏开着**（设置 → 权限 → 命令行增强保护，默认开）：lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒——
   这是有意的（「文件访问范围」选「整个存储」时这一层也不装，lxml 同样用不了）。lxml 的依赖库（libxml2 / libxslt）已在 1.6.5
   换成 16 KB 对齐的版本；16 KB 内存页的手机上如果仍失败，如实说，不要硬试。
-- **没有 `pip`**：手机上不跑 pip、也不做依赖解析。能加的包只有 App 清单里钉死的那一组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度）；`scipy` 这类不在清单里的仍然没有。
+- **内置环境没有 `pip`**：内置 `python_run` 不跑 pip、也不做依赖解析，能加的包只有 App 清单里钉死的那四个项目级包组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度），`scipy` 这类不在清单里的内置没有。如果用户已经在「设置 → CLI」里装了并打开「Python（外置）」，会出现 `cli-python` 随行技能，需要 pip 装清单外库或起子进程时按 `cli-python` 里的分工规则改用外置 Python；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「Python（外置）」看介绍（你没有安装工具），内置够用时不要主动劝装。
 - **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP；HEIC / AVIF / TIFF / SVG 也打不开。WebP / HEIC / AVIF 先用 `media` 技能里的 `image_convert`（系统解码）转成 JPEG / PNG 再交给 Python；TIFF / SVG 那边也解不了，如实告诉用户。要小体积就用 JPEG 调质量，或者 PNG；要 WebP 就先存 PNG，再用 `image_convert` 转。动图（GIF）要逐帧也从这里走：`media` 那边只能取到第一帧，这里用 Pillow 一帧一帧读出来存成 PNG（别都留在内存里）。
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
 - **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
@@ -201,4 +201,4 @@ if names:
   告诉用户你想碰哪里、为什么，由用户决定要不要到「设置 → 权限 → 文件访问范围」里放宽。说「这个环境里不能 import …」
   「不能起别的进程」「不能用 ctypes」的，和设置无关，是这个环境真做不了——如实说，换写法。
 - **`ModuleNotFoundError`**：那个包不在随 App 带的清单里。先看是不是四个项目级包组没装（`zc_dep_ensure py-data` /
-  `py-pdf` / `py-db` / `py-office`，见上面各节）；都不是就用标准库或者上面列出的库替代。
+  `py-pdf` / `py-db` / `py-office`，见上面各节）；都不是就先看能否用标准库或已有库替代；确实需要该第三方库时，如果用户已装并开启外置 Python 则按 `cli-python` 技能走外置，没装则提示用户去「设置 → CLI」看「Python（外置）」介绍（内置够用就不要主动劝装）。

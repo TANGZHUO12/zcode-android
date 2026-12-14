@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.Parcel
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
@@ -21,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import java.security.SecureRandom
 
 sealed interface EngineState {
     /** 已请求启动，等待服务端开始监听。 */
@@ -44,12 +46,14 @@ sealed interface EngineState {
         /** 无线调试在引擎里的接口（engine/adbwifi/http.mjs）：设置页拿它去配对、忘记、看状态；没起来就是 0 和空串。 */
         val adbwPort: Int = 0,
         val adbwToken: String = "",
-        /** CLI（engine/cli/http.mjs，1.6.6）：设置页拿它看已装的、删；没起来就是 0 和空串。 */
+        /** CLI（engine/cli/http.mjs，1.6.6）：端口和给模型用的令牌来自状态文件；设置页改用独立的 [cliAdminToken]。 */
         val cliPort: Int = 0,
         val cliToken: String = "",
         /** 媒体的桥（engine/media-bridge.mjs，1.6.6）：界面进程用它把 :media 拉起来；没起来就是 0 和空串。 */
         val mediaPort: Int = 0,
         val mediaToken: String = "",
+        /** CLI 管理接口（`/cli/` 路径，1.6.7）的独立令牌：只放内存、经 Intent 传给引擎进程，绝不写进任何文件。 */
+        val cliAdminToken: String = "",
     ) : EngineState {
         val httpUrl: String get() = "http://$host:$port"
     }
@@ -78,8 +82,21 @@ class EngineController(private val context: Context) {
     private var failures = 0
     private var firstFailureAt = 0L
 
+    /** CLI 管理令牌（32 字节 hex，只留内存不写盘）：界面进程启动时生成，经 Intent 传给 EngineService。 */
+    private var cliAdminToken: String = generateCliAdminToken()
+
     private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            // 如果 `:engine` 在界面进程被回收期间一直活着，这里把引擎实际拿着的那把管理令牌同步回来。
+            val runningToken = fetchCliAdminToken(service)
+            if (!runningToken.isNullOrBlank() && runningToken != cliAdminToken) {
+                cliAdminToken = runningToken
+                val current = _state.value
+                if (current is EngineState.Ready) {
+                    _state.value = current.copy(cliAdminToken = runningToken)
+                }
+            }
+        }
 
         /** 只在 :engine 进程意外消失时被调用（正常 unbind 不会）。 */
         override fun onServiceDisconnected(name: ComponentName?) = onEngineLost()
@@ -102,6 +119,7 @@ class EngineController(private val context: Context) {
         startedAt = SystemClock.elapsedRealtime()
         pollJob?.cancel()
         val intent = Intent(context, EngineService::class.java)
+            .putExtra(EngineService.EXTRA_CLI_ADMIN_TOKEN, cliAdminToken)
         runCatching { context.startForegroundService(intent) }
             .onFailure {
                 Log.e(TAG, "startForegroundService failed", it)
@@ -223,7 +241,27 @@ class EngineController(private val context: Context) {
     private fun bind() {
         if (bound) return
         // BIND_IMPORTANT：引擎崩溃时界面进程立刻得到通知，同时提高引擎进程的优先级。
-        bound = context.bindService(Intent(context, EngineService::class.java), connection, Context.BIND_IMPORTANT)
+        val intent = Intent(context, EngineService::class.java)
+            .putExtra(EngineService.EXTRA_CLI_ADMIN_TOKEN, cliAdminToken)
+        bound = context.bindService(intent, connection, Context.BIND_IMPORTANT)
+    }
+
+    private fun fetchCliAdminToken(service: IBinder?): String? {
+        if (service == null) return null
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(EngineService.BINDER_DESCRIPTOR)
+            if (!service.transact(EngineService.TRANSACTION_GET_CLI_ADMIN_TOKEN, data, reply, 0)) return null
+            reply.readException()
+            reply.readString()?.takeIf { it.isNotBlank() }
+        } catch (error: Throwable) {
+            Log.w(TAG, "cannot read cli admin token from running engine", error)
+            null
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
     }
 
     private fun unbind() {
@@ -263,10 +301,23 @@ class EngineController(private val context: Context) {
     )
 
     private fun readyState(status: Status): EngineState.Ready = EngineState.Ready(
-        status.host, status.port, status.token, status.version,
-        status.browserPort, status.browserToken, status.pythonPort, status.pythonToken,
-        status.terminalPort, status.terminalToken, status.adbwPort, status.adbwToken,
-        status.cliPort, status.cliToken, status.mediaPort, status.mediaToken,
+        host = status.host,
+        port = status.port,
+        token = status.token,
+        version = status.version,
+        browserPort = status.browserPort,
+        browserToken = status.browserToken,
+        pythonPort = status.pythonPort,
+        pythonToken = status.pythonToken,
+        terminalPort = status.terminalPort,
+        terminalToken = status.terminalToken,
+        adbwPort = status.adbwPort,
+        adbwToken = status.adbwToken,
+        cliPort = status.cliPort,
+        cliToken = status.cliToken,
+        mediaPort = status.mediaPort,
+        mediaToken = status.mediaToken,
+        cliAdminToken = cliAdminToken,
     )
 
     /** 读引擎写下的状态文件，并确认那个进程还活着（防止读到上一次运行的残留）。 */
@@ -318,5 +369,12 @@ class EngineController(private val context: Context) {
         private const val RESTART_WAIT_MS = 10_000L
         private const val BREAKER_COUNT = 3
         private const val BREAKER_WINDOW_MS = 10 * 60_000L
+
+        /** 生成 32 字节随机十六进制管理令牌（64 位小写 hex）。 */
+        internal fun generateCliAdminToken(): String {
+            val bytes = ByteArray(32)
+            SecureRandom().nextBytes(bytes)
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
     }
 }

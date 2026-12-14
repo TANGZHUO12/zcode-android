@@ -1,35 +1,47 @@
-// 跑一个已装的 CLI 工具。1.6.6。
+// 跑一个已装的 CLI 工具。1.6.7。
 //
-// 这一版只支持官方 Linux 版（glibc）的工具：清单条目的 kind 不是 "glibc" 的一律不跑。安卓版工具要直接用系统的
-// linker64 跑，那条路不带任何护栏（第七节 A6），所以分支删掉了——宁可明说「这一版只支持官方 Linux 版」。
+// 这一版只支持官方 Linux 版（glibc）的工具：清单条目的 kind 不是 "glibc" 的一律不跑。
 //
 // 怎么跑：交给安装库目录里的 libzccli.so（启动器）。它按自己的位置推加载器、glibc 版护栏和垫片，设好
-// LD_LIBRARY_PATH / LD_PRELOAD / HOME 再 exec glibc 2.31 的加载器。加载器、护栏库、垫片**不再从环境里给**：
-// 环境变量模型能改，启动器给了也不认（第七节 A1b）。
+// LD_LIBRARY_PATH / LD_PRELOAD / HOME 再 exec glibc 2.31 的加载器；它还会核停用标记、过 45% 内存预算、
+// 把 ZCODE_PROJECT_DIR 核成合法的工作区、设好 CA 证书和项目依赖目录。加载器、护栏库、垫片**不从环境里给**：
+// 环境变量模型能改，启动器给了也不认。
 //
-// 环境变量只给下面白名单里的这些：引擎的全部环境变量不能透给第三方工具（里面有 API 密钥之类的）。
-// PATH 只留系统目录；HOME 是这个工具自己的家（files/cli-home/<名字>，模型读不到）；代理和 DNS 从引擎继承。
-// ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR 是启动器和 shell 函数认路用的。
+// 环境变量只给白名单里的这些（引擎或智能体的全部环境变量不能透给第三方工具，里面有 API 密钥之类的）。
+// PATH 只留系统目录；HOME 是这个工具自己的家（files/cli-home/<名字>，模型读不到）；代理和 DNS 继承。
+// ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR 是启动器和 shell 函数认路用的；
+// ZCODE_PROJECT_DIR 是当前工作区（启动器会再核一遍，不合法就改成默认工作区）。
 //
-// 参数里的相对路径是按模型当前的工作目录（不是工作区），技能里让模型在 cli_run 下给绝对路径。
+// 工作目录：工具的 cwd 就是当前工作区（不是引擎或智能体进程的目录）；相对路径按它解析。
 //
 // 超时：工具和它起的子进程一起杀。spawn 时 detached: true 让它自己一个进程组，超时用 process.kill(-pid, SIGKILL)
-// 把整组带走；它退出后再确认一次进程组真的没了（process.kill(-pid, 0) 抛错才算没了），等不到就如实写进返回。
+// 把整组带走；它退出后再确认一次进程组真的没了，等不到就如实写进返回。
+//
+// 内存看门狗：清单里给了 rssLimitKb 的工具（外置 Python 1 GB、ffmpeg 1.5 GB），每秒把进程组的 VmRSS 加起来看一次，
+// 超了就杀整组并说清楚。命令行直跑（shell 函数那条路）没有这个看门狗，只有启动器里的 45% 预算检查。
+//
+// 退出码：工具自己的退出码原样返回；超时 124；内存超限 125；被信号杀死 128+信号号（并写明是哪个信号——
+// 1.6.6 把「被信号杀死」静默折成 126，和「工具已停用」混在一起，这次分开）。
 //
 // 输出限长：stdout / stderr 各留 200 KB（模型看的是文字，再多也没有意义），超出部分标出来。
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { constants as osConstants } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { CATALOG, catalogEntry, homeDir, readRegistry, toolDir } from "./state.mjs";
+import { catalogEntry, homeDir, isDisabled, normalizeRecord, readRegistry, toolDir } from "./state.mjs";
+import { workspaceOrDefault } from "./workspace.mjs";
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
 export const MAX_TIMEOUT_MS = 600_000;
+export const EXIT_TIMEOUT = 124;
+export const EXIT_OVER_MEMORY = 125;
 const OUTPUT_LIMIT = 200 * 1024;
 /** 超时杀掉进程组之后，等它真的没了的时限。 */
 const GROUP_GONE_MS = 1_000;
+const WATCHDOG_INTERVAL_MS = 1_000;
 
 /**
- * 从引擎环境里继承的变量：只有这些（值是引擎启动时拿到的那个）。
+ * 从引擎（或智能体）环境里继承的变量：只有这些（值是进程启动时拿到的那个）。
  * 路径类的三项在没给的时候回落到本进程拿到的目录，免得 shell 函数找不到路。
  */
 const INHERITED_ENV = [
@@ -57,11 +69,11 @@ export function guardRulesFile(appDir) {
 }
 
 /**
- * 跑一次的工具环境（给 libzccli 用）。只给白名单，不透引擎的全部变量。
+ * 跑一次的工具环境（给 libzccli 用）。只给白名单，不透本进程的全部变量。
  * 规则文件的位置按固定地方找，不从环境里继承：它在哪儿是定死的（引擎启动时写的那一份），跟着环境走没有好处，
  * 还要防着被指到别处。文件不在就不跑（见下面 runTool）。
  */
-export function toolEnvironment({ appDir, engineDir, nativeDir, name, base = {} }) {
+export function toolEnvironment({ appDir, engineDir, nativeDir, name, base = {}, workspaceRaw }) {
   const env = {
     PATH: "/system/bin:/system/xbin",
     // 工具自己的家：凭据、缓存都写在这里（护栏对这个工具的进程放行，模型读不到）
@@ -79,6 +91,8 @@ export function toolEnvironment({ appDir, engineDir, nativeDir, name, base = {} 
   env.ZCODE_CLI_TOOLS = join(appDir, "files", "cli");
   env.ZCODE_CLI_HOME = homeDir(appDir, name);
   env.ZCODE_GUARD_RULES = guardRulesFile(appDir);
+  // 当前工作区（启动器会核它是不是 <App>/files/home/.zcode/workspace/ 下面正好一层；不是就改成默认工作区）。
+  if (workspaceRaw) env.ZCODE_PROJECT_DIR = workspaceRaw;
   return env;
 }
 
@@ -116,71 +130,94 @@ async function waitGroupGone(pid, limitMs) {
   }
 }
 
+/** 进程组 [leader] 里所有进程的 VmRSS 之和（kB）。读不到 /proc 就当 0（看门狗不误杀）。 */
+export function groupRssKb(leader) {
+  let names;
+  try {
+    names = readdirSync("/proc");
+  } catch {
+    return 0;
+  }
+  let total = 0;
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat;
+    try {
+      stat = readFileSync(`/proc/${name}/stat`, "utf8");
+    } catch {
+      continue;
+    }
+    // 「pid (名字) 状态 ppid pgrp …」：名字里可能有空格和括号，从最后一个右括号往后数。
+    const close = stat.lastIndexOf(")");
+    if (close < 0) continue;
+    const fields = stat.slice(close + 2).split(" ");
+    if (Number(fields[2]) !== leader) continue;
+    let status;
+    try {
+      status = readFileSync(`/proc/${name}/status`, "utf8");
+    } catch {
+      continue;
+    }
+    const match = /^VmRSS:\s+(\d+) kB$/m.exec(status);
+    if (match) total += Number(match[1]);
+  }
+  return total;
+}
+
 /**
- * 跑一次。返回 Promise<{ code, stdout, stderr, timedOut, command }>。
+ * 跑一次。返回 Promise<{ code, signal, stdout, stderr, timedOut, overLimit, command }>。
  * 不抛错：跑不起来也变成 code=127 / 126 和一段 stderr（模型那边好读）。
+ * [workspace] 是 { raw, dir }（当前工作区，见 workspace.mjs）；不给就按环境里的 ZCODE_PROJECT_DIR 认定，再不行用默认工作区。
  */
-export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, timeoutMs, log = () => {} }) {
+export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, timeoutMs, workspace, log = () => {} }) {
+  const refused = (code, stderr) => Promise.resolve({ code, signal: null, stdout: "", stderr, timedOut: false, overLimit: false, command: name });
   const record = readRegistry(appDir)[name];
   const entry = catalogEntry(name);
   if (!record) {
-    return Promise.resolve({
-      code: 127,
-      stdout: "",
-      stderr: `没有装「${name}」。先调 cli_install 装它（能装的是：${CATALOG.map((item) => item.name).join("、")}）。`,
-      timedOut: false,
-      command: name,
-    });
+    return refused(127, `没有装「${name}」。请到「设置 → CLI」里点开它的介绍安装。`);
+  }
+  // 停用：停用标记（启动器和 shell 函数认这个）或者注册表里 enabled 是 false，任一处说停用就不跑。
+  if (isDisabled(appDir, name) || normalizeRecord(entry, record).enabled === false) {
+    return refused(126, `「${name}」在「设置 → CLI」里被停用了，现在不能用。请到那里把开关打开。`);
   }
   const dir = toolDir(appDir, name);
   if (!record.executable) {
-    return Promise.resolve({ code: 127, stdout: "", stderr: `「${name}」的安装记录不完整（没有入口）。重新调 cli_install 装一次。`, timedOut: false, command: name });
+    return refused(127, `「${name}」的安装记录不完整（没有入口）。请到「设置 → CLI」里删掉再装一次。`);
   }
   const program = join(dir, record.executable);
   if (!existsSync(program)) {
-    return Promise.resolve({ code: 127, stdout: "", stderr: `「${name}」的程序文件不见了（${program}）。重新调 cli_install 装一次。`, timedOut: false, command: name });
+    return refused(127, `「${name}」的程序文件不见了（${program}）。请到「设置 → CLI」里删掉再装一次。`);
   }
   // 这一版只跑官方 Linux 版（glibc）：没有清单条目、或者 kind 不是 glibc 的，不跑。
   const kind = entry?.kind ?? record.kind;
   if (kind !== "glibc") {
-    return Promise.resolve({
-      code: 127,
-      stdout: "",
-      stderr: `「${name}」不是官方 Linux 版（glibc）的程序，跑不了。这一版只支持官方 Linux 版的工具。`,
-      timedOut: false,
-      command: name,
-    });
+    return refused(127, `「${name}」不是官方 Linux 版（glibc）的程序，跑不了。这一版只支持官方 Linux 版的工具。`);
   }
   // 护栏的规则文件还没写出来（引擎刚启动的那一下）：没有规则，工具就不带护栏——不跑，说清楚。
   if (!existsSync(guardRulesFile(appDir))) {
-    return Promise.resolve({
-      code: 127,
-      stdout: "",
-      stderr: `护栏的规则文件还没写出来（${guardRulesFile(appDir)}）。没有它工具不带护栏，所以不运行。等引擎启动完再试。`,
-      timedOut: false,
-      command: name,
-    });
+    return refused(127, `护栏的规则文件还没写出来（${guardRulesFile(appDir)}）。没有它工具不带护栏，所以不运行。等引擎启动完再试。`);
   }
-  // 这个工具的家目录要在：设置页「清除登录」会把它删掉，删完再跑不能停在「家目录不对」上。两头都管：
-  // 这里（cli_run 这条路）先建一道；启动器自己也会建（命令行那条路不经过这里，靠的是启动器那一头）。
-  const home = homeDir(appDir, name);
+  // 这个工具的家目录最好在：设置页「清除登录」会把它删掉，删完再跑不能停在「家目录不对」上。
+  // 这里建一道，建不了也不要紧——启动器自己会建（它不受这边的文件护栏约束）。
   try {
-    mkdirSync(home, { recursive: true });
-  } catch (error) {
-    return Promise.resolve({ code: 126, stdout: "", stderr: `建不出「${name}」的家目录（${home}）：${error && error.message ? error.message : error}\n`, timedOut: false, command: name });
+    mkdirSync(homeDir(appDir, name), { recursive: true });
+  } catch {
+    // 交给启动器
   }
   const limit = Math.min(Math.max(Number(timeoutMs) || DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
-  const environment = toolEnvironment({ appDir, engineDir, nativeDir, name, base: base ?? process.env });
+  const where = workspace ?? workspaceOrDefault(appDir, (base ?? process.env).ZCODE_PROJECT_DIR);
+  const environment = toolEnvironment({ appDir, engineDir, nativeDir, name, base: base ?? process.env, workspaceRaw: where.raw });
   const command = join(nativeDir, "libzccli.so");
   const shown = [name, ...args].join(" ");
-  log(`cli run: ${shown}（glibc）`);
+  log(`cli run: ${shown}（glibc，cwd ${where.dir}）`);
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let truncated = false;
     let timedOut = false;
+    let overLimit = false;
     // detached：工具和它起的子进程自己一组，超时能整组杀掉（不然只杀工具自己，子进程留着）。
-    const child = spawn(command, [program, ...args], { env: environment, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn(command, [program, ...args], { env: environment, cwd: where.dir, stdio: ["ignore", "pipe", "pipe"], detached: true });
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child.pid);
@@ -191,6 +228,24 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
         // 已经退出了
       }
     }, limit);
+    // 内存看门狗：清单里给了 rssLimitKb 的工具才装。
+    const rssLimitKb = Number(entry?.rssLimitKb) || 0;
+    const watchdog = rssLimitKb > 0
+      ? setInterval(() => {
+          if (timedOut || overLimit) return;
+          const rss = groupRssKb(child.pid);
+          if (rss > rssLimitKb) {
+            overLimit = true;
+            log(`cli run: ${name} 的内存超过上限（${Math.round(rss / 1024)} MB > ${Math.round(rssLimitKb / 1024)} MB），停掉`);
+            killGroup(child.pid);
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // 已经退出了
+            }
+          }
+        }, WATCHDOG_INTERVAL_MS)
+      : null;
     const collect = (chunk, append) => {
       const text = chunk.toString("utf8");
       if (append.length + text.length > OUTPUT_LIMIT) {
@@ -206,22 +261,38 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
     child.stderr.on("data", (chunk) => { stderr = collect(chunk, stderr); });
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve({ code: 126, stdout, stderr: `${stderr}启动失败：${error.message}\n`, timedOut: false, command: shown });
+      if (watchdog) clearInterval(watchdog);
+      resolve({ code: 126, signal: null, stdout, stderr: `${stderr}启动失败：${error.message}\n`, timedOut: false, overLimit: false, command: shown });
     });
-    child.on("close", async (code) => {
+    child.on("close", async (code, signal) => {
       clearTimeout(timer);
+      if (watchdog) clearInterval(watchdog);
       let note = "";
+      let exitCode;
       if (timedOut) {
+        exitCode = EXIT_TIMEOUT;
         // 超时后确认一次：进程组真的没了才算杀干净；没等到就如实说，别假装干净。
         if (!(await waitGroupGone(child.pid, GROUP_GONE_MS))) {
           note = `\n（超时后没能确认它起的子进程都结束了：进程组 ${child.pid} 还在）`;
         }
+      } else if (overLimit) {
+        exitCode = EXIT_OVER_MEMORY;
+        note = `\n（内存超过上限 ${Math.round(rssLimitKb / 1024)} MB，已经停止。请分批处理或降低规格。）`;
+      } else if (typeof code === "number") {
+        exitCode = code;
+      } else {
+        // 被信号杀死：如实报，不要折成 126（那会和「工具已停用」混在一起）。
+        const number = signal ? osConstants.signals[signal] : undefined;
+        exitCode = 128 + (typeof number === "number" ? number : 0);
+        note = `\n（被信号 ${signal || "未知"} 终止，不是正常退出。）`;
       }
       resolve({
-        code: typeof code === "number" ? code : 126,
+        code: exitCode,
+        signal: signal ?? null,
         stdout,
-        stderr: timedOut ? `${stderr}\n（超过 ${Math.round(limit / 1000)} 秒，已经结束）${note}` : stderr,
+        stderr: timedOut ? `${stderr}\n（超过 ${Math.round(limit / 1000)} 秒，已经结束）${note}` : `${stderr}${note}`,
         timedOut,
+        overLimit,
         command: shown,
       });
     });

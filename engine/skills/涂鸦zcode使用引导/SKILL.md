@@ -20,7 +20,7 @@ Java / Kotlin / Gradle（`java`、`javac`、`kotlinc`、`gradle`），1.6.2 起�
 Python 脚本用 `python_run` 跑，是真的 CPython 3.13（见 python-run 技能）。要写安卓 App 又有 Kotlin / Compose / AndroidX 的，
 用 `zc init 名字 --gradle` 建 Kotlin + Compose 工程，之后一律 `gradle assembleDebug` 编（见 java-projects 技能）。
 能运行的程序只有系统命令、App 自带的程序和工具，以及用 `cc` / `gcc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-go-projects 技能）；
-Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。**命令行工具**这一版只支持**官方 Linux 版（glibc）**的（清单里现在只有 `libtv`）。装由你来发起：用户说「装个 libtv」，你调 `cli_install`（只能装清单里的名字，不能传网址），装完直接写名字就能跑——那是经启动器带着护栏跑的；删不在你手里，「设置 → CLI」里只能看、删、清除登录，没有安装按钮。安卓版的、自己随手下载的二进制仍然不能运行，脚本可以。细节见 `cli` 技能。不要用 busybox。
+Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。**命令行扩展工具**这一版只支持**官方 Linux 版（glibc）**的，清单里有 `libtv`、`Python（外置）`、`ffmpeg` 三个，全部由用户在「设置 → CLI」里按需安装、开关、切换使用方式和删除（你没有安装或删除工具）；装好且开关开着时直接写命令名或用 `cli_run` 经启动器带着窄护栏跑（不碰下载文件夹），并会自动出现对应的随行技能（`cli-libtv`、`cli-python`、`cli-ffmpeg`）。安卓版的、自己随手下载的二进制仍然不能运行，脚本可以。细节见 `cli` 技能。不要用 busybox。
 用户可能同时开着界面里的「终端」，你们在同一个工作区里动文件时要留意（他敲的命令你看不到；你改的文件他可能正看着）。
 还有一条底线：有几类灾难性的命令永远不会运行（比如递归删掉整个 `Download` 文件夹、删光工作区），见下面「命令底线」。
 
@@ -85,13 +85,13 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 `zc`、`aapt2`、`d8`、`apksigner`、`sqlite3`、`pnpm`、`java` / `javac` / `jar` / `keytool` / `jshell`、`kotlinc`、`gradle`、
 `gcc` / `g++` / `zc-run`、`go` / `go-run` / `go-test`、`zc_dep_dir` / `zc_dep_ensure` / `zc_dep_install` / `zc_dep_status` /
-`zc_dep_sources`、`zc_project_cache`、`libtv` / `zc_cli`（已装的命令行工具）这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
+`zc_dep_sources`、`zc_project_cache`、`libtv` / `python` / `ffmpeg` / `zc_cli`（外置命令行工具）这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
 「这台手机上没有，用 pnpm」。**写进脚本文件时要按各技能里给的路径调**，不能直接写函数名，比如
 `node "$ZCODE_BUILD_TOOLS_CLI" javac …`、`node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`、
 `node "$ZCODE_ENGINE_DIR/npm/launch.mjs" add lodash`。Go 的 `go-run` / `go-test` 脚本里的写法见 c-go-projects 技能。
 例外是 `zc-run`：它背后是自带程序，脚本里直接写 `zc-run 程序 参数` 就能跑（函数只是替它补 `LD_LIBRARY_PATH`）。
 
-**没有**：`python3`、`wget`、`ssh`、`adb`，也没有完整的 Android SDK（Gradle 那条路用的是项目级拼出来的 SDK 骨架，见 java-projects 技能）。`curl` 有的机器系统自带（这台有 `/system/bin/curl`），**不要依赖它**——换了手机可能没有，下载一律用 `node -e "fetch(url)…"`。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
+**没有**：`wget`、`ssh`、`adb`，也没有完整的 Android SDK（Gradle 那条路用的是项目级拼出来的 SDK 骨架，见 java-projects 技能）。Python 默认只有内置 `python_run`（没有命令行 `python` / `python3`），只有在「设置 → CLI」里装了并打开「Python（外置）」后才有命令行 `python`（见 `cli` 技能和随行技能 `cli-python`）。`curl` 有的机器系统自带（这台有 `/system/bin/curl`），**不要依赖它**——换了手机可能没有，下载一律用 `node -e "fetch(url)…"`。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
 Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩解压用 `7zz`（`7zz a` 压、`7zz x` 解，rar / zstd 这些也能解；`zip -r`、`tar -czf` 留着当补充）；JS 脚本用 node，shell 脚本用 bash。
 手机确实做不了的重活可以借 NAS 干（工具表里有 `nas_*` 才是连上了），什么该上 NAS、什么不该，见 nas 技能。
 
@@ -149,7 +149,7 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 - 查数据库、写 SQL（本地的用 `sqlite3` 命令或 Python 的 `sqlite3`；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`；改远程库之前先问用户）→ `python-run`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，http / https 都行、没有 ssh；推送要先告诉用户、得到同意）→ `git`
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
-- 装和用命令行工具（只支持官方 Linux 版；清单里现在只有 `libtv`：LibTV 画布、生成图片视频）→ `cli`
+- 外置命令行工具（官方 Linux 版；清单里有 `libtv`、`Python（外置）`、`ffmpeg`，安装、开关、换档和删除都在「设置 → CLI」由用户管，装好且开着时各有随行技能 `cli-libtv` / `cli-python` / `cli-ffmpeg`）→ `cli`
 - 图片 / 视频 / 音频 / 字幕（先探测再动手；转格式、压图、改图、抽帧、做视频、剪辑转码、提换音轨、混音、生成 SRT、烧字幕；长任务用 jobId 查进度；不生成配音、不做听写）→ `media`
 - 连着另一台安卓设备看日志、跑命令、装 App、传文件（无线调试，六个 `adbw_` 工具；用法和规矩写在工具自己的说明里。那台设备由用户在「设置 → 权限 → 对外调试」里配对一次，之后一直能用；工具说「还没有配对设备」就请用户去那里配，你没有配对的工具，也不要猜配对码）→ 直接用 `adbw_*` 工具
 - 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）

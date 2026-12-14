@@ -778,7 +778,7 @@ test("拷贝里删掉一行已有的 cp → 报出来，import 它的每一处�
   // 根下的脚本和子目录里的脚本（../allowlist.mjs）都靠它。
   for (const [script, text] of [
     ["browser-bridge.mjs", 'import { allowTools } from "./allowlist.mjs";'],
-    ["cli/server.mjs", 'import { disallowTools, allowTools } from "../allowlist.mjs";'],
+    ["cli/server.mjs", 'import { allowTools, disallowTools } from "../allowlist.mjs";'],
   ]) {
     assert.ok(problem.includes(`  ${script} 第 ${lineOf(join(engineDir, script), text)} 行：${text.replace(/;$/, "")}`), problem);
   }

@@ -1,35 +1,46 @@
-// CLI 环境（1.6.6）：清单、装、删、更新、跑、接口。电脑上能测的部分都测；真机上跑 glibc 程序的部分在 `npm run` 之外
-// （要平板，见 docs/1.6.6 的实测节）。
+// CLI 环境（1.6.7）：清单、开关与档位、随行技能、跑、管理接口、启动器和窄权限的纯逻辑。电脑上能测的部分都测；
+// 真机上跑 glibc 程序的部分在 `npm run` 之外（要平板，见 docs/1.6.7 的实测节）。
 //
 //   node tools/test-cli.mjs
 //
+// 安装器（下载、解包、原子切换、互斥）单独在 tools/test-cli-install.mjs。
+//
 // 钉住的规矩：
-//   - 清单里的条目完整（名字、版本、sha256、大小、入口），只能装清单里的名字（不能传网址）；listNames 从清单派生
-//   - 装：下载 → 核对大小/sha256 → 解包 → 核对入口 → 原子改名 → 注册表写新读回核对
-//   - 装：同一时刻只装一个（并发第二次立刻回「正在装」）
-//   - 装：下载流式计数（超过清单大小就停）、总超时 / 没数据超时都抛中文原因；失败不留半截包和半个工具
-//   - 装：装之前清掉上次留下的 .staging-* / .old-*；更新（旧→新）换程序、家不动；清单更旧时不降级
-//   - 跑：只跑 glibc；环境变量只给白名单（不带 NODE_OPTIONS）；超时把整个进程组带走
-//   - 启动器给工具的环境也是白名单（电脑上把 ldlaunch.c 编一份，直接问它哪一项留）；cli_run 给的变量都在这份白名单里
-//   - 跑之前把这个工具的家目录建回来（设置页「清除登录」会把它删掉）
-//   - shell 函数自己设 ZCODE_GUARD_RULES，不靠模型 shell 的环境里碰巧有
-//   - 删：目录、注册表条目、它的家一起删，删完核对真的没了（真删，不是藏起来）
-//   - 清除登录凭据：只删家，程序留着；没装过的报错
-//   - 设置页只有看、删、清凭据（settingsView 里没有安装动作；installable 不含已装的），模型手里只有三个工具、没有删除
-//   - 接口：令牌不对拒绝；/cli/list、/cli/remove、/cli/clear-home、/mcp 的 tools/list 和 tools/call
+//   - 模型手里只有 cli_list 和 cli_run；没有 cli_install，装、删、开关、换档只在「设置 → CLI」里由用户做
+//   - 清单三个工具：libtv（只有开关）、python 和 ffmpeg（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
+//   - 老用户 1.6.6 的 libtv（注册表里没有 enabled / mode / skill）升级后照样开着、随行技能自动补上
+//   - 停用是三层硬拦：cli_run、shell 函数、启动器（files/cli/.disabled/<名字> 存在就拦，退出码 126）
+//   - 随行技能跟着「已装且开着」走：装好/打开 → 同步；停用/卸载 → 删掉并清 skillOverrides
+//   - cli_run 的工作目录是当前工作区；工作区必须是 <App>/files/home/.zcode/workspace/ 下面正好一层，不合法就退回默认工作区
+//   - 工具的环境只有白名单（不带 NODE_OPTIONS、令牌这些）；被信号杀死如实报 128+信号号，超时 124，内存超限 125
+//   - 管理接口用独立的令牌；没有令牌就不接受请求；模型那一侧没有这个接口
+//   - 启动器（ldlaunch.c）和窄权限方案（cli-policy.h）是 C 写的：在这里编成小程序直接问
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { installShellFunctions } from "../engine/cli-tools.mjs";
-import { CATALOG, homeDir, installedTools, readRegistry, toolDir } from "../engine/cli/state.mjs";
-import { installTool, listNames, removeTool } from "../engine/cli/install.mjs";
-import { runTool, toolEnvironment } from "../engine/cli/run.mjs";
-import { CLI_TOOLS, callTool, settingsView } from "../engine/cli/server.mjs";
 import { respond } from "../engine/cli/http.mjs";
+import { runTool, toolEnvironment, EXIT_TIMEOUT } from "../engine/cli/run.mjs";
+import {
+  callTool,
+  CLI_TOOLS,
+  listView,
+  registerCliServer,
+  settingsClearHome,
+  settingsInstall,
+  settingsRemove,
+  settingsSetEnabled,
+  settingsSetMode,
+  settingsView,
+  statusLine,
+  toolDefinitions,
+} from "../engine/cli/server.mjs";
+import { CATALOG, catalogEntry, disabledFile, homeDir, installedTools, isDisabled, readRegistry, setDisabled, toolDir, writeRegistry } from "../engine/cli/state.mjs";
+import { resolveWorkspace, workspaceOrDefault } from "../engine/cli/workspace.mjs";
 
 let passed = 0;
 const failures = [];
@@ -44,68 +55,163 @@ function test(name, body) {
     });
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sha = (text) => createHash("sha256").update(text).digest("hex");
 
-/** 造一个最小 zip（单条目、store 方式，不压缩）。 */
-function zipOf(name, content) {
-  const fileName = Buffer.from(name, "utf8");
-  const body = Buffer.from(content);
-  const header = Buffer.alloc(30);
-  header.writeUInt32LE(0x04034b50, 0);
-  header.writeUInt16LE(20, 4);
-  header.writeUInt16LE(0, 6);
-  header.writeUInt16LE(0, 8); // store
-  header.writeUInt32LE(0, 14);
-  header.writeUInt32LE(body.length, 18);
-  header.writeUInt32LE(body.length, 22);
-  header.writeUInt16LE(fileName.length, 26);
-  header.writeUInt16LE(0, 28);
-  const local = Buffer.concat([header, fileName, body]);
-  const central = Buffer.alloc(46);
-  central.writeUInt32LE(0x02014b50, 0);
-  central.writeUInt16LE(20, 4);
-  central.writeUInt16LE(20, 6);
-  central.writeUInt16LE(0, 10);
-  central.writeUInt32LE(0, 16);
-  central.writeUInt32LE(body.length, 20);
-  central.writeUInt32LE(body.length, 24);
-  central.writeUInt16LE(fileName.length, 28);
-  central.writeUInt32LE(0, 42); // 本地头在文件开头
-  const directory = Buffer.concat([central, fileName]);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(local.length, 16);
-  return Buffer.concat([local, directory, end]);
+const root = mkdtempSync(join(tmpdir(), "zc-cli-"));
+const appDir = join(root, "app");
+const cacheDir = join(root, "cache");
+const nativeDir = join(root, "native");
+const home = join(appDir, "files", "home");
+const engineDir = fileURLToPath(new URL("../engine", import.meta.url));
+const workspaces = join(home, ".zcode", "workspace");
+const defaultWorkspace = join(workspaces, "default");
+const otherWorkspace = join(workspaces, "ws-1a2b3c4d");
+for (const dir of [
+  join(appDir, "files", "run"), join(appDir, "files", "cli"), join(appDir, "files", "cli-home"), nativeDir,
+  defaultWorkspace, otherWorkspace, join(home, ".zcode", "skills"), join(home, ".zcode", "cli"),
+]) {
+  mkdirSync(dir, { recursive: true });
+}
+const rulesFile = join(appDir, "files", "run", "guard-rules.json");
+writeFileSync(rulesFile, '{"rw":["/"]}');
+
+/** 往注册表里写一条「已装」记录，并真的把入口文件建出来。 */
+function installFake(name, { version = "1.0.0", enabled, mode, withHome = true } = {}) {
+  const entry = catalogEntry(name);
+  const executable = entry ? entry.executable : `bin/${name}`;
+  const file = join(toolDir(appDir, name), executable);
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(file, "#!/bin/sh\n");
+  chmodSync(file, 0o755);
+  if (withHome) mkdirSync(homeDir(appDir, name), { recursive: true });
+  const registry = readRegistry(appDir);
+  const record = { name, version, kind: "glibc", installedAt: "2026-12-01T00:00:00.000Z", executable, sha256: "0".repeat(64) };
+  if (enabled !== undefined) record.enabled = enabled;
+  if (mode !== undefined) record.mode = mode;
+  registry[name] = record;
+  writeRegistry(appDir, registry);
+  return file;
 }
 
-const sha = (buffer) => createHash("sha256").update(buffer).digest("hex");
+function uninstallFake(name) {
+  rmSync(toolDir(appDir, name), { recursive: true, force: true });
+  rmSync(homeDir(appDir, name), { recursive: true, force: true });
+  setDisabled(appDir, name, false);
+  const registry = readRegistry(appDir);
+  delete registry[name];
+  writeRegistry(appDir, registry);
+}
+
+/** 每个用例从干净状态开始：一个工具都没装、随行技能和配置都没有。 */
+function resetAll() {
+  for (const name of ["libtv", "python", "ffmpeg", "demo"]) uninstallFake(name);
+  rmSync(join(home, ".zcode", "skills"), { recursive: true, force: true });
+  mkdirSync(join(home, ".zcode", "skills"), { recursive: true });
+  rmSync(join(home, ".zcode", "cli", "config.json"), { force: true });
+}
+
+/** 假的启动器：把拿到的程序、参数、当前目录和环境原样打出来。 */
+function fakeLauncher(lines) {
+  writeFileSync(join(nativeDir, "libzccli.so"), ["#!/bin/sh", ...lines, ""].join("\n"));
+  chmodSync(join(nativeDir, "libzccli.so"), 0o755);
+}
 
 /**
- * 启动器的三段纯逻辑——给工具的环境白名单（keep_for_tool）、拆路径（split_parent）、工具名（plain_name）——在电脑上直接问。
- * 做法是把它编成一个小程序，一条一条地问。它的 main 跑不了（要 /proc/self/exe 在 /data/app 下面），所以把 main 换个名字带着、不调。
- * 要这台机器上的 C 编译器（cc）：编不出来是环境问题，直接报错，不要悄悄跳过——跳过了启动器的白名单就没人验。
+ * 启动器（ldlaunch.c）和窄权限方案（cli-policy.h）的纯逻辑——在电脑上编成一个小程序，一条一条地问。
+ * 它的 main 跑不了（要 /proc/self/exe 在 /data/app 下面），所以把 main 换个名字带着、不调。
+ * 要这台机器上的 C 编译器（cc）：编不出来是环境问题，直接报错，不要悄悄跳过。
  */
-function launcherLogic() {
-  const native = new URL("../tools/native/", import.meta.url).pathname;
+function nativeLogic() {
+  const native = fileURLToPath(new URL("../tools/native/", import.meta.url));
   const source = join(root, "launcher-logic.c");
   const program = join(root, "launcher-logic");
   writeFileSync(source, [
-    "/* 由 tools/test-cli.mjs 生成。电脑上验启动器的三段纯逻辑；不跑它的 main。 */",
+    "/* 由 tools/test-cli.mjs 生成。电脑上验启动器和窄权限方案的纯逻辑；不跑启动器的 main。 */",
     "#define main launcher_main",
     '#include "ldlaunch.c"',
     "#undef main",
     "#include <stdio.h>",
+    "#include <stdlib.h>",
+    "static int host_resolve(const char *path, char *out, size_t capacity) {",
+    "    char *resolved = realpath(path, out);",
+    "    return resolved != NULL && strlen(resolved) < capacity;",
+    "}",
+    "static char *slurp(const char *path) {",
+    "    FILE *file = fopen(path, \"rb\");",
+    "    if (!file) return NULL;",
+    "    fseek(file, 0, SEEK_END);",
+    "    long size = ftell(file);",
+    "    fseek(file, 0, SEEK_SET);",
+    "    char *text = malloc((size_t)size + 1);",
+    "    size_t got = fread(text, 1, (size_t)size, file);",
+    "    fclose(file);",
+    "    text[got] = 0;",
+    "    return text;",
+    "}",
     "int main(int argc, char **argv) {",
-    "    if (argc != 3) return 64;",
+    "    if (argc < 3) return 64;",
     '    if (strcmp(argv[1], "keep") == 0) return keep_for_tool(argv[2]) ? 0 : 1;',
     '    if (strcmp(argv[1], "name") == 0) return plain_name(argv[2]) ? 0 : 1;',
     '    if (strcmp(argv[1], "split") == 0) {',
     "        char parent[PATH_MAX], leaf[256];",
     "        if (!split_parent(argv[2], parent, sizeof parent, leaf, sizeof leaf)) { printf(\"ERR\\n\"); return 0; }",
     "        printf(\"%s|%s\\n\", parent, leaf);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "shape") == 0) {',
+    "        const char *prefixes[2] = { argv[3], argv[4] };",
+    "        return project_dir_shape_ok(argv[2], prefixes, 2) ? 0 : 1;",
+    "    }",
+    '    if (strcmp(argv[1], "disabled") == 0) return tool_is_disabled(argv[2], argv[3]) ? 0 : 1;',
+    '    if (strcmp(argv[1], "sha") == 0) { char full[65]; zc_sha256_hex(argv[2], full); printf("%s\\n", full); return 0; }',
+    '    if (strcmp(argv[1], "policy") == 0) {',
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        const char *open = NULL, *close = NULL;",
+    "        int found = zc_cli_policy_tool(json, argv[3], &open, &close);",
+    "        long memory = -1;",
+    "        char deps[64] = \"\";",
+    "        int user_base = 0;",
+    "        if (found) {",
+    "            const char *value = zc_json_key(open, close, \"memoryMb\");",
+    "            if (value) zc_json_long(value, close, &memory);",
+    "            value = zc_json_key(open, close, \"deps\");",
+    "            if (value) zc_json_string(value, close, deps, sizeof deps);",
+    "            value = zc_json_key(open, close, \"userBase\");",
+    "            if (value) { const char *cursor = zc_json_skip_space(value, close); user_base = cursor < close && strncmp(cursor, \"true\", 4) == 0; }",
+    "        }",
+    "        printf(\"policy=%d\\nmemory=%ld\\ndeps=%s\\nuserBase=%d\\n\", found, memory, deps[0] ? deps : \"-\", user_base);",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "cache") == 0) {',
+    "        char dir[PATH_MAX], deps[PATH_MAX];",
+    "        int ok = ensure_project_cache(argv[2], argv[3], dir, sizeof dir) && zc_project_deps(argv[2], argv[3], \"py-ext\", deps, sizeof deps);",
+    "        if (!ok) { printf(\"ERR\\n\"); return 0; }",
+    "        char marker[PATH_MAX];",
+    "        snprintf(marker, sizeof marker, \"%s/project\", dir);",
+    "        char *content = slurp(marker);",
+    "        printf(\"dir=%s\\ndeps=%s\\nproject=%s\\n\", dir, deps, content ? content : \"\");",
+    "        free(content);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "plan") == 0) {',
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        static zc_cli_plan plan;",
+    "        const char *why = \"\";",
+    "        int ok = zc_cli_narrow_plan(json, argv[3], argv[4][0] ? argv[4] : NULL, argv[5], argv[6], argv + 7, argc - 7, host_resolve, &plan, &why);",
+    "        printf(\"ok=%d\\nwhy=%s\\n\", ok, why);",
+    "        if (ok) {",
+    "            printf(\"tool=%s\\nworkspace=%s\\ndeps=%s\\ntool_dir=%s\\ntmp=%s\\n\", plan.tool, plan.workspace, plan.deps, plan.tool_dir, plan.tmp);",
+    "            for (int i = 0; i < plan.nrw; i++) printf(\"rw=%s\\n\", plan.rw[i]);",
+    "            for (int i = 0; i < plan.nro; i++) printf(\"ro=%s\\n\", plan.ro[i]);",
+    "            static char ancestors[96][PATH_MAX];",
+    "            int count = 0;",
+    "            zc_cli_plan_ancestors(&plan, ancestors, 96, &count);",
+    "            for (int i = 0; i < count; i++) printf(\"anc=%s\\n\", ancestors[i]);",
+    "        }",
+    "        free(json);",
     "        return 0;",
     "    }",
     "    return 65;",
@@ -116,668 +222,618 @@ function launcherLogic() {
   if (built.error) throw new Error(`找不到 C 编译器 cc，编不出启动器的逻辑测试：${built.error.message}`);
   assert.equal(built.status, 0, `编不出启动器的逻辑测试：\n${built.stderr}`);
   assert.equal(built.stderr, "", `编启动器有警告：\n${built.stderr}`);
-  const ask = (command, argument) => {
-    const result = spawnSync(program, [command, argument], { encoding: "utf8" });
-    assert.ok(result.status === 0 || result.status === 1, `问启动器 ${command} ${JSON.stringify(argument)} 没答上来：${result.stderr}`);
+  const ask = (...args) => {
+    const result = spawnSync(program, args.map(String), { encoding: "utf8" });
+    assert.ok(result.status === 0 || result.status === 1, `问原生逻辑 ${args.join(" ")} 没答上来：${result.stderr}`);
     return result;
+  };
+  const parse = (stdout) => {
+    const out = {};
+    for (const line of stdout.split("\n")) {
+      const at = line.indexOf("=");
+      if (at < 0) continue;
+      const key = line.slice(0, at), value = line.slice(at + 1);
+      if (key === "rw" || key === "ro" || key === "anc") (out[key] ||= []).push(value);
+      else out[key] = value;
+    }
+    return out;
   };
   return {
     keeps: (entry) => ask("keep", entry).status === 0,
     nameOk: (name) => ask("name", name).status === 0,
     split: (path) => ask("split", path).stdout.trim(),
+    shapeOk: (raw, appA, appB) => ask("shape", raw, appA, appB).status === 0,
+    disabled: (tools, name) => ask("disabled", tools, name).status === 0,
+    sha: (text) => ask("sha", text).stdout.trim(),
+    policy: (jsonFile, tool) => parse(ask("policy", jsonFile, tool).stdout),
+    cache: (projectsRoot, raw) => parse(ask("cache", projectsRoot, raw).stdout),
+    plan: (jsonFile, tool, project, cliRoot, cliHome, baseRo) => parse(ask("plan", jsonFile, tool, project ?? "", cliRoot, cliHome, ...baseRo).stdout),
   };
 }
 
-const root = mkdtempSync(join(tmpdir(), "zc-cli-"));
-const appDir = join(root, "app");
-const cacheDir = join(root, "cache");
-const cliRoot = join(appDir, "files", "cli");
-const engineDir = new URL("../engine/", import.meta.url).pathname;
-const nativeDir = join(root, "native");
-mkdirSync(join(appDir, "files"), { recursive: true });
-// 跑之前护栏的规则文件要在（引擎启动时写的那一份）；没有它工具不带护栏，run.mjs 不肯跑。
-mkdirSync(join(appDir, "files", "run"), { recursive: true });
-writeFileSync(join(appDir, "files", "run", "guard-rules.json"), '{"rw":["/"]}');
-mkdirSync(nativeDir, { recursive: true });
+const ADMIN = "a".repeat(64);
+const adminHeaders = { authorization: `Bearer ${ADMIN}` };
+const context = () => ({ appDir, engineDir, nativeDir, cacheDir, log: () => {} });
 
-// 一个本地 http 服务器：提供假安装包（测装的过程，不联网）。
-// 每个路径针对一条规矩：正常、更新版、太大、卡住、中途断开、一直有数据但总超时。
-const demoBody = Buffer.from("#!/bin/sh\necho demo-ok\n" + "#".repeat(2048) + "\n");
-const demoZip = zipOf("demo-1.0/demo", demoBody);
-const demoV2Body = Buffer.from("#!/bin/sh\necho demo-v2\n" + "#".repeat(2048) + "\n");
-const demoV2Zip = zipOf("demo-2.0/demo", demoV2Body);
-const server = createServer((req, res) => {
-  if (req.url === "/demo.zip") {
-    res.writeHead(200, { "content-type": "application/zip" });
-    res.end(demoZip);
-    return;
-  }
-  if (req.url === "/demo-v2.zip") {
-    res.writeHead(200, { "content-type": "application/zip" });
-    res.end(demoV2Zip);
-    return;
-  }
-  if (req.url === "/huge.zip") {
-    // 不报 content-length（分块发），逼出「边下边计字节」那一段检查。
-    res.writeHead(200, { "content-type": "application/zip" });
-    res.write(demoZip);
-    res.end(Buffer.alloc(4096, 1));
-    return;
-  }
-  if (req.url === "/stall.zip") {
-    res.writeHead(200, { "content-type": "application/zip" });
-    res.write(demoZip.subarray(0, 128));
-    // 客户端会在「没有新数据」超时里中止；这里晚点收尾，别让测试进程挂在连接上。
-    setTimeout(() => {
-      try {
-        res.end();
-      } catch {
-        // 已经断了
-      }
-    }, 1500);
-    return;
-  }
-  if (req.url === "/broken.zip") {
-    res.writeHead(200, { "content-type": "application/zip" });
-    res.write(demoZip.subarray(0, 128));
-    setTimeout(() => res.destroy(), 30);
-    return;
-  }
-  if (req.url === "/drip.zip") {
-    res.writeHead(200, { "content-type": "application/zip" });
-    res.write(demoZip.subarray(0, 8));
-    const timer = setInterval(() => {
-      try {
-        res.write(Buffer.from([1]));
-      } catch {
-        clearInterval(timer);
-      }
-    }, 40);
-    res.on("close", () => clearInterval(timer));
-    res.on("error", () => clearInterval(timer));
-    return;
-  }
-  res.writeHead(404);
-  res.end();
-});
-await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-const port = server.address().port;
-const baseDemo = {
-  name: "demo",
-  kind: "glibc",
-  version: "1.0",
-  description: "测试用的假工具",
-  url: `http://127.0.0.1:${port}/demo.zip`,
-  sha256: sha(demoZip),
-  bytes: demoZip.length,
-  entry: "demo-1.0/demo",
-  executable: "bin/demo",
-};
-CATALOG.push(baseDemo);
-// 互斥测试用的第二个工具（同一个包，装到另一个入口）。
-CATALOG.push({ ...baseDemo, name: "demo2", executable: "bin/demo2" });
-// 已经装好、但清单说它不是 glibc：跑的时候必须拒绝。
-CATALOG.push({ ...baseDemo, name: "demoandroid", kind: "android", executable: "bin/demoandroid" });
-// 下载测试用的条目：都拿 demo 包当参照，但各自的下载路径不一样。
-CATALOG.push({ ...baseDemo, name: "huge", url: `http://127.0.0.1:${port}/huge.zip`, executable: "bin/huge" });
-CATALOG.push({ ...baseDemo, name: "stall", url: `http://127.0.0.1:${port}/stall.zip`, executable: "bin/stall" });
-CATALOG.push({ ...baseDemo, name: "broken", url: `http://127.0.0.1:${port}/broken.zip`, executable: "bin/broken" });
-CATALOG.push({ ...baseDemo, name: "drip", url: `http://127.0.0.1:${port}/drip.zip`, executable: "bin/drip" });
-// 校验值对不上的条目。
-CATALOG.push({ ...baseDemo, name: "bad", sha256: "0".repeat(64), executable: "bin/bad" });
-
-/** 失败之后：不该留下临时目录、半截包、工具目录、注册表条目。 */
-function assertNoLeftovers(name) {
-  const staging = readdirSync(cliRoot).filter((entry) => entry.startsWith(".staging-") || entry.startsWith(".old-"));
-  assert.deepEqual(staging, [], `不该留下临时目录：${staging.join("、")}`);
-  assert.equal(existsSync(toolDir(appDir, name)), false, `${name} 的目录不该留下`);
-  assert.equal(readRegistry(appDir)[name], undefined, `${name} 不该进注册表`);
-  const archives = existsSync(join(cacheDir, "cli")) ? readdirSync(join(cacheDir, "cli")) : [];
-  assert.equal(archives.some((file) => file.startsWith(`${name}-`)), false, `${name} 的半截包不该留下`);
+/** 窄权限方案测试用的一棵目录树（和真机上的形状一样：App 目录、工作区、项目依赖、引擎、工具目录和家）。只建一次。 */
+let narrowTree = null;
+function narrowFixture() {
+  if (narrowTree) return narrowTree;
+  // 临时目录在 macOS 上是 /var → /private/var 的链接；规则里的路径和护栏解析出来的真实路径要同一种写法（真机上引擎写规则时也解析过）。
+  mkdirSync(join(root, "narrow-app"), { recursive: true });
+  const dataDir = realpathSync(join(root, "narrow-app"));
+  const wsRoot = join(dataDir, "files/home/.zcode/workspace");
+  const projects = join(dataDir, "files/home/.zcode/projects");
+  const engine = join(dataDir, "files/engine/v1");
+  const cliRoot = join(dataDir, "files/cli");
+  const cliHome = join(dataDir, "files/cli-home");
+  const ws = join(wsRoot, "ws-1");
+  mkdirSync(ws, { recursive: true });
+  mkdirSync(join(wsRoot, "ws-2"), { recursive: true });
+  mkdirSync(join(engine, "glibc"), { recursive: true });
+  const elsewhere = realpathSync(join(root, "elsewhere"));
+  mkdirSync(elsewhere, { recursive: true });
+  symlinkSync(elsewhere, join(wsRoot, "ws-escape"));
+  const file = join(root, "narrow.json");
+  writeFileSync(file, JSON.stringify({
+    cliPolicy: {
+      appDir: dataDir, workspaceRoot: wsRoot, defaultWorkspace: join(wsRoot, "default"), projectsRoot: projects,
+      glibcDir: join(engine, "glibc"), certsDir: join(engine, "cli-certs"),
+      tools: { libtv: { memoryMb: 128 }, python: { deps: "py-ext", memoryMb: 256, userBase: true }, ffmpeg: { deps: "ffmpeg-cache", memoryMb: 512 } },
+    },
+  }));
+  const baseRo = [
+    "/system", "/vendor", "/product", "/odm", "/oem", "/apex", "/data/app", "/proc", "/dev",
+    join(dataDir, "files/engine"), join(dataDir, "files/bin"), join(dataDir, "files/run"), join(dataDir, "files/logs"),
+    join(dataDir, "shared_prefs"), join(dataDir, "databases"), cliRoot, cliHome,
+  ];
+  narrowTree = { dataDir, wsRoot, projects, engine, cliRoot, cliHome, ws, file, baseRo };
+  return narrowTree;
 }
 
-try {
-  await test("清单：条目完整，名字唯一，sha256 是 64 位十六进制，大小是正数；listNames 从清单派生", () => {
-    const names = new Set();
+async function main() {
+  let logic;
+
+  await test("清单：三个工具，字段齐全；python / ffmpeg 有两档和内存上限，libtv 只有开关", () => {
+    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg"]);
     for (const entry of CATALOG) {
-      assert.ok(entry.name && !names.has(entry.name), `名字重复或为空：${entry.name}`);
-      names.add(entry.name);
-      assert.ok(entry.version, `${entry.name} 没有版本`);
-      assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${entry.name} 的 sha256 不对`);
-      assert.ok(entry.bytes > 0, `${entry.name} 的大小不对`);
-      if (!entry.url.startsWith("http://127.0.0.1:")) assert.ok(entry.url.startsWith("https://"), `${entry.name} 的地址必须是 https`);
-      assert.ok(entry.entry && entry.executable, `${entry.name} 缺入口`);
+      assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
+      assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
+      assert.ok(entry.bytes > 0 && entry.installedBytes > 0 && entry.memoryMb > 0, `${entry.name} 的体积或内存预估不对`);
+      assert.equal(entry.kind, "glibc");
+      assert.ok(entry.urls.length >= 1 && entry.urls[0].startsWith("https://"), `${entry.name} 的下载地址不对`);
+      assert.equal(typeof entry.hasAuth, "boolean");
     }
-    assert.ok(CATALOG.some((entry) => entry.name === "libtv"), "清单里应当有 libtv");
-    assert.deepEqual(listNames(), CATALOG.map((entry) => entry.name), "listNames 应当从 CATALOG 派生");
+    assert.equal(catalogEntry("libtv").modes, null);
+    assert.deepEqual(catalogEntry("python").modes, ["necessary", "heavy"]);
+    assert.equal(catalogEntry("python").defaultMode, "necessary");
+    assert.equal(catalogEntry("python").rssLimitKb, 1_048_576);
+    assert.equal(catalogEntry("ffmpeg").rssLimitKb, 1_572_864);
+    assert.equal(catalogEntry("libtv").rssLimitKb, null);
+    assert.equal(catalogEntry("python").userBase, true);
+    assert.equal(catalogEntry("python").depsSubdir, "py-ext");
+    assert.equal(catalogEntry("ffmpeg").depsSubdir, "ffmpeg-cache");
   });
 
-  await test("装：下载、核对、解包、写注册表；重复装返回 already", async () => {
-    const result = await installTool("demo", { appDir, cacheDir });
-    assert.equal(result.ok, true);
-    assert.equal(result.version, "1.0");
-    assert.ok(existsSync(join(toolDir(appDir, "demo"), "bin", "demo")), "程序没落地");
-    assert.equal(readFileSync(join(toolDir(appDir, "demo"), "bin", "demo"), "utf8"), demoBody.toString());
-    assert.equal(readRegistry(appDir).demo.version, "1.0");
-    assert.ok(existsSync(homeDir(appDir, "demo")), "装完应当有家目录");
-    const again = await installTool("demo", { appDir, cacheDir });
-    assert.equal(again.already, true);
+  await test("清单：GitHub 的两个工具各带镜像地址（镜像站 + 官方地址）；libtv 是国内静态站，不带", () => {
+    for (const name of ["python", "ffmpeg"]) {
+      const entry = catalogEntry(name);
+      assert.equal(entry.urls.length, 3, `${name} 应当是官方 + 两个镜像`);
+      for (const mirror of entry.urls.slice(1)) {
+        assert.ok(mirror.endsWith(entry.urls[0]), `${name} 的镜像地址不是「镜像站 + 官方地址」：${mirror}`);
+        assert.ok(/^https:\/\/[^/]+\/https:\/\/github\.com\//.test(mirror), `${name} 的镜像地址形状不对：${mirror}`);
+      }
+    }
+    assert.equal(catalogEntry("libtv").urls.length, 1);
   });
 
-  await test("装：清单里没有的名字拒绝，并说清只能装清单里的", async () => {
-    await assert.rejects(() => installTool("nope", { appDir, cacheDir }), /清单里没有/);
-    await assert.rejects(() => installTool("https://evil.example/x.zip", { appDir, cacheDir }), /清单里没有/);
+  await test("模型手里只有 cli_list 和 cli_run：没有 cli_install，说明里带着已装工具的开关和档位", () => {
+    resetAll();
+    installFake("libtv");                              // 老用户的记录：没有 enabled / mode / skill
+    installFake("python", { mode: "heavy" });
+    installFake("ffmpeg", { enabled: false });
+    assert.deepEqual(CLI_TOOLS, ["cli_list", "cli_run"]);
+    const tools = toolDefinitions(appDir);
+    assert.deepEqual(tools.map((tool) => tool.name), ["cli_list", "cli_run"]);
+    for (const tool of tools) {
+      assert.equal(tool._meta["anthropic/alwaysLoad"], true, `${tool.name} 该带 alwaysLoad`);
+      assert.ok(tool.description.includes("【已装工具状态】"), `${tool.name} 的说明里没有已装工具状态`);
+      assert.equal(tool.description.includes("cli_install"), false, `${tool.name} 的说明里还在说 cli_install`);
+    }
+    const status = statusLine(appDir);
+    assert.match(status, /libtv：已启用/);
+    assert.match(status, /Python（外置）：已启用（当前档位：大活优先/);
+    assert.match(status, /ffmpeg：已停用/);
+    assert.match(tools[0].description, /没有安装或删除工具/);
+    assert.match(tools[0].description, /不要主动劝/);
   });
 
-  await test("装：校验值对不上就整份回滚，不留半个工具", async () => {
-    await assert.rejects(() => installTool("bad", { appDir, cacheDir }), /校验值|大小/);
-    assertNoLeftovers("bad");
+  await test("老用户 1.6.6 的 libtv（记录里没有 enabled / mode / skill）升级后照样开着、随行技能是 cli-libtv", () => {
+    resetAll();
+    installFake("libtv");
+    const before = readFileSync(join(appDir, "files", "cli", "registry.json"), "utf8");
+    const [tool] = installedTools(appDir);
+    assert.equal(tool.name, "libtv");
+    assert.equal(tool.enabled, true);
+    assert.equal(tool.mode, null);
+    assert.equal(tool.skill, "cli-libtv");
+    assert.equal(tool.broken, false);
+    assert.equal(readFileSync(join(appDir, "files", "cli", "registry.json"), "utf8"), before, "读的时候不该重写注册表");
   });
 
-  await test("装：同一时刻只装一个，并发第二次立刻回「正在装」", async () => {
-    const first = installTool("demo2", { appDir, cacheDir }).then(
-      (value) => ({ value }),
-      (error) => ({ error }),
-    );
-    const startedAt = Date.now();
-    await assert.rejects(() => installTool("demo", { appDir, cacheDir }), /正在装/);
-    assert.ok(Date.now() - startedAt < 500, "第二次调用应当立刻返回，不能等第一次装完");
-    const outcome = await first;
-    assert.equal(outcome.error, undefined, `第一次装不该失败：${outcome.error?.message}`);
-    assert.equal(outcome.value.ok, true);
-    assert.ok(existsSync(join(toolDir(appDir, "demo2"), "bin", "demo2")), "第二次并发调用不该把第一次搅黄");
-    removeTool("demo2", { appDir });
+  await test("listView：已装的带开关和档位，能装的是清单里还没装的；提示只说「设置 → CLI」", () => {
+    resetAll();
+    installFake("libtv");
+    const view = listView(appDir);
+    assert.deepEqual(view.installed.map((tool) => tool.name), ["libtv"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg"]);
+    assert.match(view.hint, /设置 → CLI/);
+    assert.equal(view.hint.includes("cli_install"), false);
   });
 
-  await test("装：下载超过清单里记的大小就中止，不留半截包和半个工具", async () => {
-    await assert.rejects(() => installTool("huge", { appDir, cacheDir }), /比清单里记的大/);
-    assertNoLeftovers("huge");
+  await test("callTool：cli_list 给清单；cli_run 没装回 127、停用回 126，都说人话；cli_install 和别的名字不认", async () => {
+    resetAll();
+    installFake("libtv");
+    const listed = await callTool("cli_list", {}, context());
+    assert.equal(listed.content[0].type, "text");
+    assert.deepEqual(JSON.parse(listed.content[0].text).installed.map((tool) => tool.name), ["libtv"]);
+    const missing = await callTool("cli_run", { name: "python", args: ["--version"] }, context());
+    assert.match(missing.content[0].text, /没有装「python」/);
+    assert.match(missing.content[0].text, /设置 → CLI/);
+    assert.equal(missing.content[0].text.includes("cli_install"), false, "还在让模型调 cli_install");
+    installFake("ffmpeg", { enabled: false });
+    const disabled = await callTool("cli_run", { name: "ffmpeg", args: ["-version"] }, context());
+    assert.match(disabled.content[0].text, /退出码 126/);
+    assert.match(disabled.content[0].text, /被停用/);
+    assert.equal(await callTool("cli_install", { name: "libtv" }, context()), undefined);
+    assert.equal(await callTool("cli_remove", { name: "libtv" }, context()), undefined);
   });
 
-  await test("装：下载中途断开抛中文原因，不留半截包和半个工具", async () => {
-    await assert.rejects(() => installTool("broken", { appDir, cacheDir }), /下载失败|下载中断|大小不对/);
-    assertNoLeftovers("broken");
+  await test("工作区：必须是 <App>/files/home/.zcode/workspace/ 下面正好一层；files/home、根、更深、软链逃逸都不算", () => {
+    const real = (path) => realpathSync(path);
+    assert.deepEqual(resolveWorkspace(appDir, defaultWorkspace), { raw: defaultWorkspace, dir: real(defaultWorkspace) });
+    assert.deepEqual(resolveWorkspace(appDir, otherWorkspace), { raw: otherWorkspace, dir: real(otherWorkspace) });
+    const escape = join(workspaces, "ws-escape");
+    mkdirSync(join(root, "elsewhere"), { recursive: true });
+    symlinkSync(join(root, "elsewhere"), escape);
+    for (const bad of [
+      home, workspaces, join(workspaces, "ws-1a2b3c4d", "sub"), join(appDir, "files"), "/", "/data/local/tmp", "",
+      "relative/path", join(workspaces, "nope"), join(workspaces, "..", ".."), escape,
+    ]) {
+      assert.equal(resolveWorkspace(appDir, bad), null, `${bad} 不该算工作区`);
+    }
+    assert.deepEqual(workspaceOrDefault(appDir, home), { raw: defaultWorkspace, dir: real(defaultWorkspace) });
+    assert.deepEqual(workspaceOrDefault(appDir, undefined), { raw: defaultWorkspace, dir: real(defaultWorkspace) });
   });
 
-  await test("装：30 秒没有新数据（测试里调小）就中止并清理", async () => {
-    await assert.rejects(
-      () => installTool("stall", { appDir, cacheDir, idleTimeoutMs: 200 }),
-      /卡住|超时/,
-    );
-    assertNoLeftovers("stall");
-  });
-
-  await test("装：总超时（测试里调小）就中止并清理", async () => {
-    await assert.rejects(
-      () => installTool("drip", { appDir, cacheDir, downloadTimeoutMs: 250, idleTimeoutMs: 1_000 }),
-      /下载超时/,
-    );
-    assertNoLeftovers("drip");
-  });
-
-  await test("装：装之前清掉上次留下的 .staging-* / .old-*", async () => {
-    mkdirSync(join(cliRoot, ".staging-demo-999999", "bin"), { recursive: true });
-    writeFileSync(join(cliRoot, ".staging-demo-999999", "bin", "half"), "x");
-    mkdirSync(join(cliRoot, ".old-demo", "bin"), { recursive: true });
-    writeFileSync(join(cliRoot, ".old-demo", "bin", "old"), "x");
-    const result = await installTool("demo", { appDir, cacheDir });
-    assert.equal(result.already, true);
-    assert.equal(existsSync(join(cliRoot, ".staging-demo-999999")), false, "残留的 staging 没清掉");
-    assert.equal(existsSync(join(cliRoot, ".old-demo")), false, "残留的 old 没清掉");
-  });
-
-  await test("已装的列表：只列目录和入口都在的；占用算得出来", () => {
-    const list = installedTools(appDir);
-    const demoOne = list.find((tool) => tool.name === "demo");
-    assert.ok(demoOne, "demo 应当在已装列表里");
-    assert.ok(demoOne.bytes >= demoBody.length, "占用算错了");
-  });
-
-  await test("跑：没装的工具返回 127 并让去装，不崩", async () => {
-    const result = await runTool("nope", [], { appDir, engineDir, nativeDir, env: process.env });
-    assert.equal(result.code, 127);
-    assert.match(result.stderr, /没有装|cli_install/);
-  });
-
-  await test("跑：kind 不是 glibc 的条目不跑，说清这一版只支持官方 Linux 版", async () => {
-    await installTool("demoandroid", { appDir, cacheDir });
-    const result = await runTool("demoandroid", ["--version"], { appDir, engineDir, nativeDir, env: process.env });
-    assert.equal(result.code, 127);
-    assert.match(result.stderr, /只支持官方 Linux 版/);
-    removeTool("demoandroid", { appDir });
-  });
-
-  await test("跑：环境变量只给白名单，不带引擎的其它变量（NODE_OPTIONS 等）", () => {
-    const env = toolEnvironment({
-      appDir,
-      engineDir,
-      nativeDir,
-      name: "demo",
-      base: {
-        PATH: "/evil/bin",
-        HOME: "/evil/home",
-        NODE_OPTIONS: "--require /evil.js",
-        ZCODE_STATUS_FILE: "/evil/status.json",
-        LD_PRELOAD: "/evil/preload.so",
-        ZCODE_CLI_PRELOAD: "/evil/guard.so",
-        ZCODE_CLI_LAUNCHER: "/evil/launcher.so",
-        HTTP_PROXY: "http://proxy:1",
-        LANG: "C.UTF-8",
-        TMPDIR: "/tmp/x",
-        ZC_DNS: "1.1.1.1",
-        ZCODE_GUARD_RULES: "/rules.json",
-        ZCODE_P26_APP_DIR: appDir,
-        ZCODE_ENGINE_DIR: engineDir,
-        ZCODE_NATIVE_DIR: nativeDir,
-      },
-    });
-    assert.deepEqual(
-      Object.keys(env).sort(),
-      [
-        "HOME",
-        "HTTP_PROXY",
-        "LANG",
-        "PATH",
-        "TMPDIR",
-        "ZC_DNS",
-        "ZCODE_CLI_GLIBC",
-        "ZCODE_CLI_HOME",
-        "ZCODE_CLI_TOOLS",
-        "ZCODE_ENGINE_DIR",
-        "ZCODE_GUARD_RULES",
-        "ZCODE_NATIVE_DIR",
-        "ZCODE_P26_APP_DIR",
-      ].sort(),
-      "环境变量白名单不对（多给了或者少给了）",
-    );
+  await test("跑：工作目录是当前工作区，环境只有白名单（不带 NODE_OPTIONS、令牌），ZCODE_PROJECT_DIR 给的是原始写法", async () => {
+    resetAll();
+    installFake("libtv");
+    // PATH 只有 /system/bin（白名单的规矩），测试机上没有；env 和 sort 用绝对路径。
+    fakeLauncher(['echo "pwd=$(pwd)"', 'echo "project=$ZCODE_PROJECT_DIR"', 'echo "program=$1"', 'echo "arg=$2"', "/usr/bin/env | /usr/bin/sort"]);
+    const base = {
+      ...process.env,
+      NODE_OPTIONS: "--require /evil.js",
+      ZCODE_SERVER_AUTH_TOKEN: "secret-token",
+      ZCODE_GUARD_MODE: "observe",
+      PYTHONPATH: "/evil",
+    };
+    const result = await runTool("libtv", ["--version"], { appDir, engineDir, nativeDir, env: base, workspace: { raw: otherWorkspace, dir: realpathSync(otherWorkspace) }, log: () => {} });
+    assert.equal(result.code, 0, result.stderr);
+    const lines = result.stdout.split("\n");
+    assert.equal(lines[0], `pwd=${realpathSync(otherWorkspace)}`);
+    assert.equal(lines[1], `project=${otherWorkspace}`);
+    assert.equal(lines[2], `program=${join(toolDir(appDir, "libtv"), "bin", "libtv")}`);
+    assert.equal(lines[3], "arg=--version");
+    const env = Object.fromEntries(lines.slice(4).filter(Boolean).map((line) => { const at = line.indexOf("="); return [line.slice(0, at), line.slice(at + 1)]; }));
+    assert.equal("NODE_OPTIONS" in env, false);
+    assert.equal("ZCODE_SERVER_AUTH_TOKEN" in env, false);
+    assert.equal("ZCODE_GUARD_MODE" in env, false);
+    assert.equal("PYTHONPATH" in env, false);
     assert.equal(env.PATH, "/system/bin:/system/xbin");
-    assert.equal(env.HOME, homeDir(appDir, "demo"));
+    assert.equal(env.HOME, homeDir(appDir, "libtv"));
     assert.equal(env.ZCODE_CLI_GLIBC, join(engineDir, "glibc"));
+    assert.equal(env.ZCODE_GUARD_RULES, rulesFile);
     assert.equal(env.ZCODE_CLI_TOOLS, join(appDir, "files", "cli"));
-    assert.equal(env.ZCODE_CLI_HOME, homeDir(appDir, "demo"));
-    assert.equal(env.NODE_OPTIONS, undefined);
-    assert.equal(env.ZCODE_STATUS_FILE, undefined);
-    // 规则文件的位置按固定地方找，不从环境里继承（引擎自己的环境里没有这个变量）。
-    assert.equal(env.ZCODE_GUARD_RULES, join(appDir, "files", "run", "guard-rules.json"));
-    const text = JSON.stringify(env);
-    assert.equal(text.includes("/evil"), false, "引擎的环境变量透给工具了");
-    assert.equal(text.includes("/rules.json"), false, "规则文件的位置跟着环境走了");
-    assert.equal("ZCODE_CLI_PRELOAD" in env, false);
-    assert.equal("ZCODE_CLI_LAUNCHER" in env, false);
   });
 
-  await test("启动器给工具的环境是白名单：电脑上把 ldlaunch.c 编一份，一条条问它哪一项留、哪一项不带", () => {
-    const logic = launcherLogic();
-    // 留给工具的：程序找命令、找家、定语言时区要用的；系统程序要用的；代理；垫片发 DNS 用的；启动器和 shell 函数认路用的。
+  await test("跑：不传工作区时按环境里的 ZCODE_PROJECT_DIR 认定，不合法就用默认工作区", async () => {
+    fakeLauncher(['echo "pwd=$(pwd)"', 'echo "project=$ZCODE_PROJECT_DIR"']);
+    const good = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: { ...process.env, ZCODE_PROJECT_DIR: otherWorkspace } });
+    assert.equal(good.stdout.split("\n")[0], `pwd=${realpathSync(otherWorkspace)}`);
+    const bad = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: { ...process.env, ZCODE_PROJECT_DIR: home } });
+    assert.equal(bad.stdout.split("\n")[0], `pwd=${realpathSync(defaultWorkspace)}`);
+    assert.equal(bad.stdout.split("\n")[1], `project=${defaultWorkspace}`);
+  });
+
+  await test("跑：被信号杀死如实报 128+信号号并写明是哪个信号（不折成 126）；超时是 124 并把整个进程组带走", async () => {
+    fakeLauncher(["kill -SEGV $$"]);
+    const crashed = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: process.env });
+    assert.equal(crashed.code, 128 + 11, `被 SIGSEGV 杀死应当是 139，实际 ${crashed.code}`);
+    assert.equal(crashed.signal, "SIGSEGV");
+    assert.match(crashed.stderr, /被信号 SIGSEGV 终止/);
+
+    const pidFile = join(root, "grandchild.pid");
+    fakeLauncher(["/bin/sleep 300 &", `echo $! > ${JSON.stringify(pidFile)}`, "/bin/sleep 300"]);
+    const timedOut = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: process.env, timeoutMs: 1_000 });
+    assert.equal(timedOut.timedOut, true);
+    assert.equal(timedOut.code, EXIT_TIMEOUT);
+    assert.match(timedOut.stderr, /超过 1 秒/);
+    assert.equal(/进程组.*还在/.test(timedOut.stderr), false, `进程组没杀干净：${timedOut.stderr}`);
+    const grandchild = Number(readFileSync(pidFile, "utf8").trim());
+    let alive = true;
+    try {
+      process.kill(grandchild, 0);
+    } catch {
+      alive = false;
+    }
+    assert.equal(alive, false, "工具起的子进程还活着");
+  });
+
+  await test("跑：规则文件不在就不跑（工具不能不带护栏）；安装记录里的入口不见了也不跑", async () => {
+    const saved = readFileSync(rulesFile, "utf8");
+    rmSync(rulesFile);
+    try {
+      const noRules = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: process.env });
+      assert.equal(noRules.code, 127);
+      assert.match(noRules.stderr, /规则文件还没写出来/);
+    } finally {
+      writeFileSync(rulesFile, saved);
+    }
+    rmSync(join(toolDir(appDir, "libtv"), "bin", "libtv"));
+    const gone = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: process.env });
+    assert.equal(gone.code, 127);
+    assert.match(gone.stderr, /程序文件不见了/);
+  });
+
+  await test("启动器（原生）：给工具的环境是白名单；cli_run 给的变量都在这份白名单里", () => {
+    logic = nativeLogic();
     for (const entry of [
       "PATH=/system/bin", "HOME=/h", "TMPDIR=/t", "PWD=/w", "SHELL=/bin/sh", "USER=u", "LOGNAME=u", "TERM=xterm",
       "LANG=zh_CN.UTF-8", "LC_ALL=C", "LC_NUMERIC=1", "TZ=Asia/Shanghai", "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
       "HTTP_PROXY=http://p:1", "HTTPS_PROXY=http://p:1", "NO_PROXY=localhost", "ALL_PROXY=socks://p:1",
       "http_proxy=http://p:1", "https_proxy=http://p:1", "no_proxy=localhost", "all_proxy=socks://p:1",
       "ZC_DNS=223.5.5.5",
-      "ZCODE_P26_APP_DIR=/a", "ZCODE_ENGINE_DIR=/e", "ZCODE_NATIVE_DIR=/n",
+      "ZCODE_P26_APP_DIR=/a", "ZCODE_ENGINE_DIR=/e", "ZCODE_NATIVE_DIR=/n", "ZCODE_PROJECT_DIR=/w",
       "ZCODE_CLI_GLIBC=/g", "ZCODE_CLI_TOOLS=/c", "ZCODE_CLI_HOME=/h", "ZCODE_GUARD_RULES=/r",
     ]) {
       assert.equal(logic.keeps(entry), true, `${entry} 该留给工具，启动器的白名单里没有它`);
     }
-    // 不带的：能改变加载行为的、能改变程序行为的、护栏「只记录不拦」的开关；还有只是前缀碰巧像的、连 = 都没有的。
-    // NODE_EXTRA_CA_CERTS 也不带（2026-12-13 真机实测后改）：引擎把它指向 App 的 files/certs/android-ca.pem，那是护栏的秘密目录，
-    // 工具的进程读不到，Node 每次启动都打一行「Warning: Ignoring extra certs from …, load failed」。
     for (const entry of [
       "LD_PRELOAD=/evil.so", "LD_LIBRARY_PATH=/evil", "LD_AUDIT=/evil.so", "GLIBC_TUNABLES=glibc.malloc.check=1",
       "GCONV_PATH=/evil", "LOCPATH=/evil", "NLSPATH=/evil/%N", "NODE_OPTIONS=--require /evil.js", "PYTHONPATH=/evil",
-      "NODE_EXTRA_CA_CERTS=/c/ca.pem",
-      "ZCODE_GUARD_MODE=observe", "ZC_OPEN_REDIRECT=/a|/b", "IFS=x", "NOTHING",
-      "PATHLIKE=/x", "HOMEDIR=/x", "TERMINAL=x", "ZC_DNSX=1", "LC_=x", "ZCODE_=x",
+      "NODE_EXTRA_CA_CERTS=/c/ca.pem", "PYTHONUSERBASE=/evil", "SSL_CERT_FILE=/evil", "ZCODE_CLI_TOOL=python",
+      "ZCODE_SERVER_AUTH_TOKEN=t", "ZCODE_ADBW_KEYVAULT=x", "ZCODE_GUARD_MODE=observe", "ZC_OPEN_REDIRECT=/a|/b",
+      "IFS=x", "NOTHING", "PATHLIKE=/x", "HOMEDIR=/x", "TERMINAL=x", "ZC_DNSX=1", "LC_=x", "ZCODE_=x",
     ]) {
       assert.equal(logic.keeps(entry), false, `${entry} 不该带给工具，启动器的白名单里有它`);
     }
-    // 工具名：不空、不带斜杠、不是 . 或 ..
+    const env = toolEnvironment({ appDir, engineDir, nativeDir, name: "libtv", base: { ...process.env, LANG: "C.UTF-8", TZ: "Asia/Shanghai", TMPDIR: "/tmp/x", ZC_DNS: "1.1.1.1", HTTPS_PROXY: "http://p:1", no_proxy: "localhost" }, workspaceRaw: otherWorkspace });
+    assert.equal(Object.keys(env).length >= 12, true, "这一条要测的那几个变量没给全，测不到");
+    for (const [key, value] of Object.entries(env)) {
+      assert.equal(logic.keeps(`${key}=${value}`), true, `cli_run 给了 ${key}，可启动器的白名单不留它`);
+    }
     for (const name of ["libtv", "a", "a.b", "a-b_c"]) assert.equal(logic.nameOk(name), true, `工具名 ${name} 该认`);
     for (const name of ["", ".", "..", "a/b", "../x", "/x"]) assert.equal(logic.nameOk(name), false, `工具名 ${name} 不该认`);
-    // 拆路径：上一级目录 + 最后一段。末尾多余的斜杠不算；切不开的报 ERR。
     assert.equal(logic.split("/data/data/pkg/files/cli-home/libtv"), "/data/data/pkg/files/cli-home|libtv");
     assert.equal(logic.split("/data/user/0/pkg/files/cli-home/libtv/"), "/data/user/0/pkg/files/cli-home|libtv");
-    assert.equal(logic.split("/data/data/pkg/files/cli-home/libtv/../libtv"), "/data/data/pkg/files/cli-home/libtv/..|libtv");
     assert.equal(logic.split("/x"), "/|x");
     for (const path of ["x", "/", ""]) assert.equal(logic.split(path), "ERR", `${JSON.stringify(path)} 该切不开`);
   });
 
-  await test("cli_run 给工具的变量都在启动器的白名单里（两条路一个规矩，不然启动器会把它们丢掉）", () => {
-    const logic = launcherLogic();
-    const env = toolEnvironment({
-      appDir,
-      engineDir,
-      nativeDir,
-      name: "demo",
-      base: { ...process.env, LANG: "C.UTF-8", TZ: "Asia/Shanghai", TMPDIR: "/tmp/x", ZC_DNS: "1.1.1.1", HTTPS_PROXY: "http://p:1", no_proxy: "localhost" },
-    });
-    assert.ok(Object.keys(env).length >= 12, "这一条要测的那几个变量没给全，测不到");
-    for (const [key, value] of Object.entries(env)) {
-      assert.equal(logic.keeps(`${key}=${value}`), true, `cli_run 给了 ${key}，可启动器的白名单不留它`);
+  await test("启动器（原生）：当前工作区的写法只认 <App>/files/home/.zcode/workspace/ 下面正好一层", () => {
+    const a = "/data/user/0/pkg", b = "/data/data/pkg";
+    const ok = (raw) => logic.shapeOk(raw, a, b);
+    assert.equal(ok(`${a}/files/home/.zcode/workspace/default`), true);
+    assert.equal(ok(`${b}/files/home/.zcode/workspace/ws-1a2b`), true);
+    for (const bad of [
+      "", `${a}/files/home`, `${a}/files/home/.zcode`, `${a}/files/home/.zcode/workspace`, `${a}/files/home/.zcode/workspace/`,
+      `${a}/files/home/.zcode/workspace/ws-1/sub`, `${a}/files/home/.zcode/workspace/..`, `${a}/files/home/.zcode/workspace/../..`,
+      "/", "/data/local/tmp", "/data/user/0/other/files/home/.zcode/workspace/default", "files/home/.zcode/workspace/default",
+    ]) {
+      assert.equal(ok(bad), false, `${bad} 不该算工作区`);
     }
   });
 
-  await test("跑：护栏的规则文件还没写出来就不跑（没有它工具不带护栏）", async () => {
-    await installTool("demo", { appDir, cacheDir });
-    const rules = join(appDir, "files", "run", "guard-rules.json");
-    rmSync(rules);
-    try {
-      const result = await runTool("demo", [], { appDir, engineDir, nativeDir, env: process.env, timeoutMs: 5_000 });
-      assert.equal(result.code, 127);
-      assert.match(result.stderr, /规则文件还没写出来/);
-      assert.equal(result.timedOut, false);
-    } finally {
-      writeFileSync(rules, '{"rw":["/"]}');
+  await test("启动器（原生）：停用标记 files/cli/.disabled/<名字> 存在就是停用；sha256 和系统的一致", () => {
+    const tools = join(root, "disabled-tools");
+    mkdirSync(join(tools, ".disabled"), { recursive: true });
+    assert.equal(logic.disabled(tools, "libtv"), false);
+    writeFileSync(join(tools, ".disabled", "libtv"), "");
+    assert.equal(logic.disabled(tools, "libtv"), true);
+    assert.equal(logic.disabled(tools, "python"), false);
+    for (const text of ["", "abc", "/data/user/0/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-1a2b3c4d", "x".repeat(200)]) {
+      assert.equal(logic.sha(text), sha(text), `sha256("${text.slice(0, 20)}") 不对`);
     }
   });
 
-  await test("shell 函数：不再设置 ZCODE_CLI_PRELOAD / ZCODE_CLI_LAUNCHER", () => {
-    const source = readFileSync(new URL("../engine/cli-tools.mjs", import.meta.url), "utf8");
-    assert.equal(source.includes("ZCODE_CLI_PRELOAD"), false, "shell 函数里还在设 ZCODE_CLI_PRELOAD");
-    assert.equal(source.includes("ZCODE_CLI_LAUNCHER"), false, "shell 函数里还在设 ZCODE_CLI_LAUNCHER");
+  await test("启动器（原生）：规则文件里的 cliPolicy 按工具给出内存预估、依赖子目录和 PYTHONUSERBASE；没有就认不出", () => {
+    const file = join(root, "policy.json");
+    writeFileSync(file, JSON.stringify({
+      cliPolicy: {
+        tools: {
+          libtv: { memoryMb: 128 },
+          python: { deps: "py-ext", memoryMb: 256, userBase: true },
+          ffmpeg: { deps: "ffmpeg-cache", memoryMb: 512 },
+        },
+      },
+    }));
+    assert.deepEqual(logic.policy(file, "python"), { policy: "1", memory: "256", deps: "py-ext", userBase: "1" });
+    assert.deepEqual(logic.policy(file, "libtv"), { policy: "1", memory: "128", deps: "-", userBase: "0" });
+    assert.deepEqual(logic.policy(file, "ffmpeg"), { policy: "1", memory: "512", deps: "ffmpeg-cache", userBase: "0" });
+    assert.equal(logic.policy(file, "ghost").policy, "0");
+    writeFileSync(file, JSON.stringify({ rw: ["/"] }));
+    assert.equal(logic.policy(file, "python").policy, "0", "1.6.6 的旧规则（没有 cliPolicy）不该认");
   });
 
-  await test("shell 函数：自己设 ZCODE_GUARD_RULES，启动器拿得到（模型的 shell 环境里没有这一项也行）", () => {
-    const home = join(root, "shell-home"), native = join(root, "shell-native");
-    const name = "shelltool";   // 没装过的名字也行：shell 函数只看程序在不在、能不能执行
-    mkdirSync(join(toolDir(appDir, name), "bin"), { recursive: true });
-    mkdirSync(native, { recursive: true });
-    // 假的程序、假的启动器：启动器把它拿到的几个变量原样打出来。
-    writeFileSync(join(toolDir(appDir, name), "bin", name), "#!/bin/sh\n");
-    writeFileSync(join(native, "libzccli.so"), [
-      "#!/bin/sh",
-      'echo "ZCODE_GUARD_RULES=$ZCODE_GUARD_RULES"',
-      'echo "ZCODE_CLI_HOME=$ZCODE_CLI_HOME"',
-      'echo "ZCODE_CLI_TOOLS=$ZCODE_CLI_TOOLS"',
-      'echo "ZCODE_CLI_GLIBC=$ZCODE_CLI_GLIBC"',
-      'echo "program=$1"',
-      "",
-    ].join("\n"));
-    chmodSync(join(toolDir(appDir, name), "bin", name), 0o755);
-    chmodSync(join(native, "libzccli.so"), 0o755);
-    installShellFunctions(home);
-    // 环境里故意不给 ZCODE_GUARD_RULES：原生护栏关着、或者「整个存储」那一档时，模型的 shell 就是这样。
-    // engineDir 这个值结尾带着斜杠（上面按网址取的），真机上没有，拼出来会多一个；去掉再给。
-    const ran = spawnSync("/bin/sh", ["-c", `. ${JSON.stringify(join(home, ".zcode", "cli-tools.sh"))}; zc_cli ${name} --version`], {
-      encoding: "utf8",
-      env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir.replace(/\/+$/, ""), ZCODE_NATIVE_DIR: native },
-    });
-    assert.equal(ran.status, 0, ran.stderr);
-    assert.equal(ran.stdout, [
-      `ZCODE_GUARD_RULES=${join(appDir, "files", "run", "guard-rules.json")}`,
-      `ZCODE_CLI_HOME=${homeDir(appDir, name)}`,
-      `ZCODE_CLI_TOOLS=${join(appDir, "files", "cli")}`,
-      `ZCODE_CLI_GLIBC=${join(engineDir, "glibc")}`,
-      `program=${join(toolDir(appDir, name), "bin", name)}`,
-      "",
-    ].join("\n"));
+  await test("启动器（原生）：项目依赖目录 = ~/.zcode/projects/<sha256(工作区) 前 16 位>/，project 文件记着工作区", () => {
+    const projects = join(root, "projects");
+    const first = logic.cache(projects, otherWorkspace);
+    const hash = sha(otherWorkspace).slice(0, 16);
+    assert.equal(first.dir, join(projects, hash));
+    assert.equal(first.deps, join(projects, hash, "py-ext"));
+    assert.equal(first.project, otherWorkspace);
+    assert.equal(readFileSync(join(first.dir, "project"), "utf8"), `${otherWorkspace}\n`);
+    assert.equal(statSync(first.dir).isDirectory(), true);
+    // 换一个工作区：另一个目录；原来那个的 project 文件不动。
+    const second = logic.cache(projects, defaultWorkspace);
+    assert.equal(second.dir, join(projects, sha(defaultWorkspace).slice(0, 16)));
+    assert.equal(readFileSync(join(first.dir, "project"), "utf8"), `${otherWorkspace}\n`);
+    // project 文件被改过就改回来。
+    writeFileSync(join(first.dir, "project"), "stale\n");
+    assert.equal(logic.cache(projects, otherWorkspace).project, otherWorkspace);
   });
 
-  await test("shell 函数：参数原样交给工具，工具名不会被多传一遍（2026-12-13 真机实测：libtv status 变成了 libtv libtv status）", () => {
-    const home = join(root, "shell-args-home"), native = join(root, "shell-args-native");
-    const name = "libtv";
-    mkdirSync(join(toolDir(appDir, name), "bin"), { recursive: true });
-    mkdirSync(native, { recursive: true });
-    writeFileSync(join(toolDir(appDir, name), "bin", name), "#!/bin/sh\n");
-    // 假的启动器：第一个参数是程序本身，其余的是工具该收到的参数——原样打出来。
-    writeFileSync(join(native, "libzccli.so"), ["#!/bin/sh", "shift", 'echo "argc=$#"', 'for a in "$@"; do echo "arg=$a"; done', ""].join("\n"));
-    chmodSync(join(toolDir(appDir, name), "bin", name), 0o755);
-    chmodSync(join(native, "libzccli.so"), 0o755);
-    installShellFunctions(home);
-    const cases = [
-      ["libtv --version", ["--version"]],
-      ["libtv status", ["status"]],
-      ["libtv download -n node-1 -o .", ["download", "-n", "node-1", "-o", "."]],
-      ["zc_cli libtv status --json", ["status", "--json"]],
-      ["libtv", []],
+  await test("窄权限方案（原生）：只给当前工作区、/dev、本项目依赖目录；只读的是自己的程序目录、glibc、证书和系统目录", () => {
+    const { dataDir, wsRoot, projects, engine, cliRoot, cliHome, ws, file, baseRo } = narrowFixture();
+    const wsReal = realpathSync(ws);
+    const plan = logic.plan(file, "python", ws, cliRoot, cliHome, baseRo);
+    assert.equal(plan.ok, "1", plan.why);
+    assert.equal(plan.tool, "python");
+    assert.equal(plan.workspace, wsReal);
+    assert.equal(plan.deps, join(projects, sha(ws).slice(0, 16), "py-ext"));
+    assert.equal(plan.tool_dir, join(cliRoot, "python"));
+    assert.equal(plan.tmp, join(cliHome, "python", "tmp"));
+    assert.deepEqual(plan.rw, [wsReal, "/dev", plan.deps]);
+    assert.deepEqual(plan.ro, [join(cliRoot, "python"), join(engine, "glibc"), join(engine, "cli-certs"), "/system", "/vendor", "/product", "/odm", "/oem", "/apex", "/data/app", "/proc", "/dev"]);
+    // 工作区本来就在 files/home 下面，所以不能拿 files/home 整棵当「不许碰」；列的是具体的几处。
+    const forbidden = [
+      "/storage/emulated/0/Download", join(wsRoot, "ws-2"), join(dataDir, "files/home/.zcode/cli"), join(engine, "main.mjs"),
+      join(dataDir, "files/logs"), join(cliHome, "libtv"), join(cliRoot, "libtv"), join(dataDir, "shared_prefs"),
     ];
-    for (const [line, expected] of cases) {
-      const ran = spawnSync("/bin/sh", ["-c", `. ${JSON.stringify(join(home, ".zcode", "cli-tools.sh"))}; ${line}`], {
-        encoding: "utf8",
-        env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir.replace(/\/+$/, ""), ZCODE_NATIVE_DIR: native },
-      });
-      assert.equal(ran.status, 0, `${line}：${ran.stderr}`);
-      const lines = ran.stdout.split("\n");
-      assert.equal(lines[0], `argc=${expected.length}`, `${line}：参数的个数不对（工具名被多传了？）\n${ran.stdout}`);
-      assert.deepEqual(lines.filter((part) => part.startsWith("arg=")).map((part) => part.slice(4)), expected, `${line}：工具收到的参数不对\n${ran.stdout}`);
+    for (const path of [...plan.rw, ...plan.ro]) {
+      for (const bad of forbidden) assert.equal(path === bad || path.startsWith(`${bad}/`), false, `${path} 不该在允许范围里`);
     }
+    // 「目标是个目录就放行」只对允许范围的长辈成立：工作区的各级祖先、依赖目录的上一级在；下载文件夹、别的项目不在。
+    for (const ancestor of [dataDir, join(dataDir, "files"), join(dataDir, "files/home"), join(dataDir, "files/home/.zcode"), wsRoot, projects, join(projects, sha(ws).slice(0, 16))]) {
+      assert.equal(plan.anc.includes(ancestor), true, `长辈目录 ${ancestor} 该放行`);
+    }
+    for (const bad of ["/storage/emulated/0", "/storage/emulated/0/Download", join(wsRoot, "ws-2"), join(dataDir, "files/home/.zcode/cli"), join(dataDir, "files/logs")]) {
+      assert.equal(plan.anc.includes(bad), false, `${bad} 不该放行`);
+    }
+    assert.equal(plan.anc.includes("/"), false);
+
+    // libtv 没有依赖子目录；ffmpeg 的是 ffmpeg-cache。
+    assert.equal(logic.plan(file, "libtv", ws, cliRoot, cliHome, baseRo).deps, "");
+    assert.equal(logic.plan(file, "ffmpeg", ws, cliRoot, cliHome, baseRo).deps, join(projects, sha(ws).slice(0, 16), "ffmpeg-cache"));
   });
 
-  await test("跑：超时时把工具起的子进程一起杀掉（进程组）", async () => {
-    const launcher = join(nativeDir, "libzccli.so");
-    const pidFile = join(root, "grandchild.pid");
-    writeFileSync(
-      launcher,
-      // PATH 只给了 /system/bin:/system/xbin（白名单的规矩），测试机上的 sleep 要用绝对路径。
-      `#!/bin/sh\n/bin/sleep 300 &\necho $! > ${JSON.stringify(pidFile)}\n/bin/sleep 300\n`,
-    );
-    chmodSync(launcher, 0o755);
+  await test("窄权限方案（原生）：工作区不合法就退回默认工作区、且不给依赖目录；规则不全、工具不明就失败（全拒）", () => {
+    const { dataDir, wsRoot, cliRoot, cliHome, ws, file, baseRo } = narrowFixture();
+    const systemOnly = ["/system", "/proc"];
+    for (const bad of [join(dataDir, "files/home"), wsRoot, join(ws, "sub"), "/", "", join(wsRoot, "ws-escape")]) {
+      const plan = logic.plan(file, "python", bad, cliRoot, cliHome, systemOnly);
+      assert.equal(plan.ok, "1", `${bad}：${plan.why}`);
+      assert.equal(plan.workspace, join(wsRoot, "default"), `${bad} 该退回默认工作区`);
+      assert.equal(plan.deps, "", `${bad} 不该给依赖目录`);
+      assert.deepEqual(plan.rw, [join(wsRoot, "default"), "/dev"]);
+    }
+    assert.equal(logic.plan(file, "python", ws, "", cliHome, systemOnly).ok, "0", "没有工具目录该失败");
+    assert.equal(logic.plan(file, "ghost", ws, cliRoot, cliHome, systemOnly).ok, "0", "清单里没有的工具该失败");
+    assert.equal(logic.plan(file, "../x", ws, cliRoot, cliHome, systemOnly).ok, "0", "工具名带斜杠该失败");
+    assert.equal(logic.plan(file, "", ws, cliRoot, cliHome, systemOnly).ok, "0", "没有工具名该失败");
+    const old = join(root, "narrow-old.json");
+    writeFileSync(old, JSON.stringify({ rw: ["/"], cliRoot, cliHome }));
+    const plan = logic.plan(old, "python", ws, cliRoot, cliHome, systemOnly);
+    assert.equal(plan.ok, "0", "1.6.6 的旧规则（没有 cliPolicy）该失败");
+    assert.match(plan.why, /cliPolicy/);
+    const partial = join(root, "narrow-partial.json");
+    writeFileSync(partial, JSON.stringify({ cliPolicy: { workspaceRoot: wsRoot, tools: { python: { memoryMb: 256 } } } }));
+    assert.equal(logic.plan(partial, "python", ws, cliRoot, cliHome, systemOnly).ok, "0", "cliPolicy 缺路径该失败");
+  });
+
+  await test("设置页：开关——关掉写停用标记和注册表、随行技能删掉并清残留；打开再同步回来；没装的报错", () => {
+    resetAll();
+    installFake("python");
+    const skill = join(home, ".zcode", "skills", "cli-python");
+    const override = `${skill}/SKILL.md`;
+    writeFileSync(join(home, ".zcode", "cli", "config.json"), JSON.stringify({ skillOverrides: { [override]: { enable: false }, "/other/SKILL.md": { enable: false } } }));
+    assert.equal(existsSync(disabledFile(appDir, "python")), false);
+
+    const off = settingsSetEnabled("python", false, context());
+    assert.deepEqual(off, { ok: true, name: "python", enabled: false });
+    assert.equal(isDisabled(appDir, "python"), true);
+    assert.equal(existsSync(disabledFile(appDir, "python")), true);
+    assert.equal(readRegistry(appDir).python.enabled, false);
+    assert.equal(existsSync(skill), false, "停用后随行技能该删掉");
+    const overrides = JSON.parse(readFileSync(join(home, ".zcode", "cli", "config.json"), "utf8")).skillOverrides;
+    assert.equal(override in overrides, false, "skillOverrides 里该清掉这份技能的残留");
+    assert.equal("/other/SKILL.md" in overrides, true, "别的技能的开关不该动");
+    assert.equal(installedTools(appDir).find((tool) => tool.name === "python").enabled, false);
+
+    const on = settingsSetEnabled("python", true, context());
+    assert.deepEqual(on, { ok: true, name: "python", enabled: true });
+    assert.equal(existsSync(disabledFile(appDir, "python")), false);
+    assert.equal(readRegistry(appDir).python.enabled, true);
+    assert.equal(readFileSync(join(skill, "SKILL.md"), "utf8"), readFileSync(join(engineDir, "cli", "skills", "cli-python", "SKILL.md"), "utf8"), "打开后随行技能该同步回来");
+    assert.throws(() => settingsSetEnabled("ffmpeg", true, context()), /没有装/);
+    assert.throws(() => settingsSetEnabled("../x", true, context()), /工具名不对/);
+  });
+
+  await test("设置页：开关——注册表写不进去就把停用标记改回原样，不留半截状态", () => {
+    resetAll();
+    installFake("python");
+    mkdirSync(join(appDir, "files", "cli", ".disabled"), { recursive: true });
+    chmodSync(join(appDir, "files", "cli"), 0o555);
     try {
-      const result = await runTool("demo", [], { appDir, engineDir, nativeDir, env: process.env, timeoutMs: 1_000 });
-      assert.equal(result.timedOut, true);
-      assert.match(result.stderr, /超过 1 秒/);
-      assert.equal(/进程组.*还在/.test(result.stderr), false, `进程组没杀干净：${result.stderr}`);
-      let grandchild = 0;
-      for (let index = 0; index < 40 && !grandchild; index += 1) {
-        await sleep(25);
-        try {
-          const text = readFileSync(pidFile, "utf8").trim();
-          if (text) grandchild = Number(text);
-        } catch {
-          // 还没写出来
-        }
-      }
-      assert.ok(grandchild > 0, "假启动器没把子进程的 pid 写出来");
-      let alive = true;
-      for (let index = 0; index < 40; index += 1) {
-        try {
-          process.kill(grandchild, 0);
-          await sleep(25);
-        } catch {
-          alive = false;
-          break;
-        }
-      }
-      assert.equal(alive, false, "工具起的子进程还活着");
+      assert.throws(() => settingsSetEnabled("python", false, context()), /开关没有切过去/);
+      assert.equal(isDisabled(appDir, "python"), false, "写注册表失败后不该留着停用标记");
     } finally {
-      rmSync(launcher, { force: true });
+      chmodSync(join(appDir, "files", "cli"), 0o755);
     }
+    assert.equal(readRegistry(appDir).python.enabled, undefined, "注册表不该被改过");
   });
 
-  await test("设置页：installable 只列没装的；已装的带 homeBytes", () => {
-    writeFileSync(join(homeDir(appDir, "demo"), "credentials.json"), '{"token":"x"}');
+  await test("设置页：换档只对有两档的工具；非法档、没装的都报错；换完注册表里是那一档", () => {
+    resetAll();
+    installFake("python");
+    installFake("libtv");
+    assert.deepEqual(settingsSetMode("python", "heavy", context()), { ok: true, name: "python", mode: "heavy" });
+    assert.equal(readRegistry(appDir).python.mode, "heavy");
+    assert.equal(installedTools(appDir).find((tool) => tool.name === "python").mode, "heavy");
+    assert.match(statusLine(appDir), /Python（外置）：已启用（当前档位：大活优先/);
+    assert.throws(() => settingsSetMode("python", "turbo", context()), /没有「turbo」这一档/);
+    assert.throws(() => settingsSetMode("libtv", "heavy", context()), /没有档位/);
+    assert.throws(() => settingsSetMode("ffmpeg", "heavy", context()), /没有装/);
+    assert.equal(readRegistry(appDir).python.mode, "heavy", "失败的换档不该改动注册表");
+  });
+
+  await test("设置页：清除登录只给要登录的工具；删工具连程序、家、注册表、停用标记、随行技能一起删，别的工具不动", () => {
+    resetAll();
+    installFake("libtv");
+    installFake("python");
+    writeFileSync(join(homeDir(appDir, "libtv"), "credentials.json"), "{}");
+    assert.throws(() => settingsClearHome("python", context()), /没有登录凭据/);
+    const cleared = settingsClearHome("libtv", context());
+    assert.deepEqual(cleared, { ok: true, name: "libtv" });
+    assert.equal(existsSync(homeDir(appDir, "libtv")), false);
+    assert.equal(existsSync(join(toolDir(appDir, "libtv"), "bin", "libtv")), true, "清登录不该删程序");
+    setDisabled(appDir, "python", true);
+    const removed = settingsRemove("python", context());
+    assert.equal(removed.ok, true);
+    assert.equal(existsSync(toolDir(appDir, "python")), false);
+    assert.equal(existsSync(homeDir(appDir, "python")), false);
+    assert.equal(existsSync(disabledFile(appDir, "python")), false);
+    assert.equal("python" in readRegistry(appDir), false);
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-python")), false, "卸载后随行技能该删掉");
+    assert.equal("libtv" in readRegistry(appDir), true, "别的工具的注册表条目不该动");
+    assert.equal(existsSync(join(toolDir(appDir, "libtv"), "bin", "libtv")), true);
+    assert.throws(() => settingsClearHome("python", context()), /没有登录凭据|没有装/);
+  });
+
+  await test("设置页：列表给已装（开关、档位、登录）和能装的（体积、许可、内存提醒）；装只能装清单里的名字", () => {
+    resetAll();
+    installFake("libtv");
     const view = settingsView(appDir);
-    assert.ok(Array.isArray(view.installed));
-    assert.ok(Array.isArray(view.broken));
-    assert.ok(Array.isArray(view.installable));
-    const demoOne = view.installed.find((tool) => tool.name === "demo");
-    assert.ok(demoOne, "demo 应当在已装列表里");
-    assert.ok(demoOne.homeBytes > 0, "家目录占用应当算出来");
-    assert.equal(view.installable.some((entry) => entry.name === "demo"), false, "已装的还列在「能装的」下面");
-    assert.ok(view.installable.some((entry) => entry.name === "libtv"), "没装的 libtv 应当列在「能装的」下面");
-    const keys = Object.keys(view);
-    // 「可装的」是给用户看的说明，不是安装动作：没有任何 install / add 这类能触发安装的函数。
-    assert.equal(keys.some((key) => ["install", "add", "installTool"].includes(key)), false, "设置页不该有安装入口");
+    assert.equal(view.ok, true);
+    assert.deepEqual(view.installed.map((tool) => tool.name), ["libtv"]);
+    assert.equal(view.installed[0].enabled, true);
+    assert.equal(view.installed[0].hasAuth, true);
+    assert.equal(view.installed[0].modes, null);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg"]);
+    const ffmpeg = view.available.find((tool) => tool.name === "ffmpeg");
+    assert.equal(ffmpeg.license, "GPL-3.0-or-later");
+    assert.equal(ffmpeg.hasAuth, false);
+    assert.ok(ffmpeg.downloadBytes > 0 && ffmpeg.installedBytes > 0 && /12 GB/.test(ffmpeg.memoryNote));
+    assert.equal(view.job, null);
+    const unknown = settingsInstall("ghost", context());
+    assert.equal(unknown.ok, false);
+    assert.match(unknown.error, /清单里没有/);
   });
 
-  await test("更新：清单版本更新时重新装，程序换成新的，家目录（凭据）不动", async () => {
-    const entry = CATALOG.find((item) => item.name === "demo");
-    const saved = { ...entry };
-    Object.assign(entry, {
-      version: "2.0",
-      url: `http://127.0.0.1:${port}/demo-v2.zip`,
-      sha256: sha(demoV2Zip),
-      bytes: demoV2Zip.length,
-      entry: "demo-2.0/demo",
+  await test("管理接口：没有令牌 503、令牌不对 401；/cli/* 认管理令牌；/mcp 已经没有了", async () => {
+    resetAll();
+    installFake("libtv");
+    const list = await respond(ADMIN, { method: "GET", url: "/cli/list", authorization: `Bearer ${ADMIN}` }, context());
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.installed.map((tool) => tool.name), ["libtv"]);
+    assert.equal((await respond(ADMIN, { method: "GET", url: "/cli/list", authorization: "Bearer wrong" }, context())).status, 401);
+    assert.equal((await respond(ADMIN, { method: "GET", url: "/cli/list" }, context())).status, 401);
+    assert.equal((await respond("", { method: "GET", url: "/cli/list", authorization: `Bearer ${ADMIN}` }, context())).status, 503);
+    const status = await respond(ADMIN, { method: "GET", url: "/cli/install-status", ...adminHeaders }, context());
+    assert.deepEqual(status.body, { ok: true, job: null });
+    const off = await respond(ADMIN, { method: "POST", url: "/cli/set-enabled", ...adminHeaders, body: JSON.stringify({ name: "libtv", enabled: false }) }, context());
+    assert.deepEqual(off.body, { ok: true, name: "libtv", enabled: false });
+    assert.equal(isDisabled(appDir, "libtv"), true);
+    const bad = await respond(ADMIN, { method: "POST", url: "/cli/set-mode", ...adminHeaders, body: JSON.stringify({ name: "libtv", mode: "heavy" }) }, context());
+    assert.equal(bad.body.ok, false);
+    assert.match(bad.body.error, /没有档位/);
+    const garbage = await respond(ADMIN, { method: "POST", url: "/cli/remove", ...adminHeaders, body: "{" }, context());
+    assert.equal(garbage.body.ok, false);
+    assert.equal((await respond(ADMIN, { method: "GET", url: "/cli/remove", ...adminHeaders }, context())).status, 405);
+    for (const url of ["/mcp", "/", "/cli/unknown"]) {
+      const gone = await respond(ADMIN, { method: "POST", url, ...adminHeaders, body: "{}" }, context());
+      assert.equal(gone.status, 404, `${url} 不该有`);
+    }
+  });
+
+  await test("登记：模型那一侧是 stdio 的 MCP（命令 + 脚本，没有地址和令牌）；免确认只有 cli_list；配置读不懂就不动", () => {
+    const configHome = join(root, "register-home");
+    mkdirSync(join(configHome, ".zcode", "cli"), { recursive: true });
+    const file = join(configHome, ".zcode", "cli", "config.json");
+    writeFileSync(file, JSON.stringify({ mcp: { servers: { other: { type: "stdio", command: "x" } } }, permission: { allowedTools: ["mcp__zcode_cli__cli_install"] }, token: "keep-me" }));
+    const registered = registerCliServer({ home: configHome, nodeBin: "/data/app/libnode.so", engineDir, log: () => {} });
+    assert.equal(registered.command, "/data/app/libnode.so");
+    assert.deepEqual(registered.args, [join(engineDir, "cli", "agent-server.mjs")]);
+    assert.equal("url" in registered, false);
+    assert.equal("headers" in registered, false);
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(config.token, "keep-me");
+    assert.deepEqual(config.mcp.servers.other, { type: "stdio", command: "x" });
+    assert.deepEqual(config.permission.allowedTools, ["mcp__zcode_cli__cli_list"]);
+    // 没有 node 启动器：把这一条删掉（不登记一个起不来的服务）。
+    registerCliServer({ home: configHome, nodeBin: "", engineDir, log: () => {} });
+    assert.equal("zcode_cli" in JSON.parse(readFileSync(file, "utf8")).mcp.servers, false);
+    // 读不懂的配置：一个字节都不动。
+    writeFileSync(file, "{ not json");
+    const before = readFileSync(file, "utf8");
+    assert.equal(registerCliServer({ home: configHome, nodeBin: "/x", engineDir, log: () => {} }), undefined);
+    assert.equal(readFileSync(file, "utf8"), before);
+  });
+
+  await test("shell 函数：三个工具各一个同名函数；没装 127、被停用 126、清单外 127；装了就把入口和参数原样交给启动器", () => {
+    resetAll();
+    const shellHome = join(root, "shell-home");
+    installShellFunctions(shellHome);
+    const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
+    for (const name of ["libtv", "python", "ffmpeg", "zc_cli"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
+    assert.equal(script.includes("cli_install"), false, "shell 函数里还在提 cli_install");
+    const run = (line) => spawnSync("/bin/sh", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir, ZCODE_NATIVE_DIR: nativeDir },
     });
-    try {
-      const result = await installTool("demo", { appDir, cacheDir });
-      assert.equal(result.ok, true);
-      assert.equal(result.updated, true);
-      assert.equal(result.from, "1.0");
-      assert.equal(result.to, "2.0");
-      assert.equal(readFileSync(join(toolDir(appDir, "demo"), "bin", "demo"), "utf8"), demoV2Body.toString());
-      assert.equal(readRegistry(appDir).demo.version, "2.0");
-      assert.equal(readFileSync(join(homeDir(appDir, "demo"), "credentials.json"), "utf8"), '{"token":"x"}', "家目录被动了");
-      assert.equal(existsSync(join(cliRoot, ".old-demo")), false, "换完应当删掉 .old-demo");
-    } finally {
-      Object.assign(entry, saved);
-    }
+    const missing = run("python --version");
+    assert.equal(missing.status, 127);
+    assert.match(missing.stderr, /还没有装/);
+    assert.match(missing.stderr, /设置 → CLI/);
+    const ghost = run("zc_cli ghost --version");
+    assert.equal(ghost.status, 127);
+    assert.match(ghost.stderr, /清单里没有这个工具/);
+
+    installFake("python");
+    installFake("libtv");
+    fakeLauncher(['echo "rules=$ZCODE_GUARD_RULES"', 'echo "home=$ZCODE_CLI_HOME"', 'echo "program=$1"', "shift", 'echo "argc=$#"', 'for a in "$@"; do echo "arg=$a"; done']);
+    const ok = run("python -m pip --version");
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(ok.stdout.split("\n").slice(0, 5), [
+      `rules=${rulesFile}`,
+      `home=${homeDir(appDir, "python")}`,
+      `program=${join(toolDir(appDir, "python"), "bin", "python3.13")}`,
+      "argc=3",
+      "arg=-m",
+    ]);
+    assert.equal(run("zc_cli libtv status --json").stdout.split("\n")[2], `program=${join(toolDir(appDir, "libtv"), "bin", "libtv")}`);
+    setDisabled(appDir, "libtv", true);
+    const disabled = run("libtv --version");
+    assert.equal(disabled.status, 126);
+    assert.match(disabled.stderr, /被停用/);
   });
 
-  await test("更新：清单版本比已装的旧时不降级，如实说明", async () => {
-    const entry = CATALOG.find((item) => item.name === "demo");
-    const saved = { ...entry };
-    Object.assign(entry, { version: "0.9", url: `http://127.0.0.1:${port}/demo.zip`, sha256: sha(demoZip), bytes: demoZip.length, entry: "demo-1.0/demo" });
-    try {
-      const result = await installTool("demo", { appDir, cacheDir });
-      assert.equal(result.catalogOlder, true);
-      assert.equal(result.version, "2.0");
-      assert.equal(result.catalogVersion, "0.9");
-      assert.equal(readFileSync(join(toolDir(appDir, "demo"), "bin", "demo"), "utf8"), demoV2Body.toString(), "不该被旧版覆盖");
-      assert.equal(readRegistry(appDir).demo.version, "2.0");
-    } finally {
-      Object.assign(entry, saved);
-    }
-  });
-
-  await test("清除登录凭据：真删家目录，程序留着；没装过的报错", async () => {
-    const context = { appDir, engineDir, nativeDir, cacheDir };
-    const home = homeDir(appDir, "demo");
-    assert.ok(existsSync(home), "清之前家目录应当在");
-    const cleared = await respond("t", {
-      method: "POST",
-      url: "/cli/clear-home",
-      authorization: "Bearer t",
-      body: JSON.stringify({ name: "demo" }),
-    }, context);
-    assert.equal(cleared.body.ok, true);
-    assert.equal(cleared.body.name, "demo");
-    assert.equal(existsSync(home), false, "家目录还在");
-    assert.ok(existsSync(join(toolDir(appDir, "demo"), "bin", "demo")), "程序不该被删");
-    assert.equal(readRegistry(appDir).demo.version, "2.0", "注册表不该被清");
-    const listed = await respond("t", { method: "GET", url: "/cli/list", authorization: "Bearer t" }, context);
-    const demoOne = listed.body.installed.find((tool) => tool.name === "demo");
-    assert.equal(demoOne.homeBytes, 0, "清完 homeBytes 应当是 0");
-    const missing = await respond("t", {
-      method: "POST",
-      url: "/cli/clear-home",
-      authorization: "Bearer t",
-      body: JSON.stringify({ name: "nope" }),
-    }, context);
-    assert.equal(missing.body.ok, false);
-    assert.match(missing.body.error, /没有装/);
-    // 名字里带 .. 的不能拿来越出工具目录删东西。
-    const evil = await respond("t", {
-      method: "POST",
-      url: "/cli/clear-home",
-      authorization: "Bearer t",
-      body: JSON.stringify({ name: "../../.." }),
-    }, context);
-    assert.equal(evil.body.ok, false);
-    assert.match(evil.body.error, /工具名不对/);
-    assert.ok(existsSync(appDir), "App 目录不该被越界删掉");
-  });
-
-  await test("清除登录之后再跑：家目录被建回来（启动器那一头也会建；命令行那条路靠启动器，这里验的是 cli_run）", async () => {
-    const home = homeDir(appDir, "demo");
-    assert.equal(existsSync(home), false, "上一条清完，家目录不该在");
-    // 假的启动器：HOME 被设成这个工具的家，看看它在不在。
-    const launcher = join(nativeDir, "libzccli.so");
-    writeFileSync(launcher, '#!/bin/sh\n[ -d "$HOME" ] && echo home-there\n');
-    chmodSync(launcher, 0o755);
-    try {
-      const result = await runTool("demo", [], { appDir, engineDir, nativeDir, env: process.env, timeoutMs: 5_000 });
-      assert.equal(result.code, 0, JSON.stringify(result));
-      assert.equal(result.stdout, "home-there\n", "启动器跑的时候家目录还不存在");
-      assert.equal(existsSync(home), true, "跑之前没把家目录建回来");
-    } finally {
-      rmSync(launcher, { force: true });
-    }
-  });
-
-  await test("删：目录、注册表条目、它的家一起删，删完核对真的没了", () => {
-    mkdirSync(homeDir(appDir, "demo"), { recursive: true });
-    writeFileSync(join(homeDir(appDir, "demo"), "credentials.json"), '{"token":"x"}');
-    const result = removeTool("demo", { appDir });
-    assert.equal(result.ok, true);
-    assert.equal(existsSync(toolDir(appDir, "demo")), false, "目录还在");
-    assert.equal(existsSync(homeDir(appDir, "demo")), false, "它的家还在");
-    assert.equal(readRegistry(appDir).demo, undefined, "注册表条目还在");
-    assert.equal(installedTools(appDir).some((tool) => tool.name === "demo"), false);
-  });
-
-  await test("删：没装过的报错，不假装成功", () => {
-    assert.throws(() => removeTool("demo", { appDir }), /没有装/);
-  });
-
-  await test("模型手里的工具：三个，没有删除", () => {
-    assert.deepEqual(CLI_TOOLS.slice().sort(), ["cli_install", "cli_list", "cli_run"]);
-    assert.equal(CLI_TOOLS.some((name) => /remove|delete|uninstall/i.test(name)), false);
-  });
-
-  await test("接口：令牌不对一律 401", async () => {
-    const context = { appDir, engineDir, nativeDir, cacheDir };
-    for (const url of ["/cli/list", "/cli/clear-home", "/mcp"]) {
-      const outcome = await respond("good-token", { method: url === "/mcp" ? "POST" : "GET", url, authorization: "Bearer bad", body: "" }, context);
-      assert.equal(outcome.status, 401, `${url} 应当拒绝错令牌`);
-    }
-  });
-
-  await test("接口：/cli/list 给出已装和可装；/cli/remove 真删", async () => {
-    const context = { appDir, engineDir, nativeDir, cacheDir };
-    await installTool("demo", { appDir, cacheDir });
-    const listed = await respond("t", { method: "GET", url: "/cli/list", authorization: "Bearer t" }, context);
-    assert.equal(listed.status, 200);
-    assert.ok(listed.body.installed.some((tool) => tool.name === "demo"));
-    assert.ok(listed.body.installable.some((tool) => tool.name === "libtv"));
-    assert.equal(listed.body.installable.some((tool) => tool.name === "demo"), false);
-    const removed = await respond("t", { method: "POST", url: "/cli/remove", authorization: "Bearer t", body: '{"name":"demo"}' }, context);
-    assert.equal(removed.body.ok, true);
-    const after = await respond("t", { method: "GET", url: "/cli/list", authorization: "Bearer t" }, context);
-    assert.equal(after.body.installed.some((tool) => tool.name === "demo"), false);
-    assert.ok(after.body.installable.some((tool) => tool.name === "demo"), "删掉后应当重新出现在「能装的」里");
-  });
-
-  await test("/mcp：tools/list 三个工具；tools/call 的 cli_list 能出结果；没有的工具报错", async () => {
-    const context = { appDir, engineDir, nativeDir, cacheDir };
-    const list = await respond("t", {
-      method: "POST",
-      url: "/mcp",
-      authorization: "Bearer t",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    }, context);
-    const names = list.body.result.tools.map((tool) => tool.name);
-    assert.deepEqual(names.sort(), ["cli_install", "cli_list", "cli_run"]);
-    const called = await respond("t", {
-      method: "POST",
-      url: "/mcp",
-      authorization: "Bearer t",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "cli_list", arguments: {} } }),
-    }, context);
-    assert.match(called.body.result.content[0].text, /available/);
-    const unknown = await respond("t", {
-      method: "POST",
-      url: "/mcp",
-      authorization: "Bearer t",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "cli_remove", arguments: {} } }),
-    }, context);
-    assert.equal(unknown.body.error.code, -32602, "cli_remove 不该是模型的工具");
-  });
-
-  await test("callTool：cli_install 只认清单里的名字", async () => {
-    const context = { appDir, engineDir, nativeDir, cacheDir, log: () => {} };
-    const result = await callTool("cli_install", { name: "https://evil.example/x.zip" }, context);
-    assert.match(result.content[0].text, /清单里没有/);
-    assert.equal(result.isError, true);
-  });
-} finally {
-  server.closeAllConnections?.();
-  server.close();
-  rmSync(root, { recursive: true, force: true });
+  console.log(failures.length ? `\n${failures.length} 组没过：\n${failures.map((line) => `  - ${line}`).join("\n")}` : `\nok：${passed} 组全部通过`);
+  process.exit(failures.length ? 1 : 0);
 }
 
-console.log(`\n${failures.length === 0 ? `ok：${passed} 组全部通过` : `${failures.length} 组没过（共 ${passed} 组）`}`);
-for (const failure of failures) console.log(`  - ${failure}`);
-process.exit(failures.length === 0 ? 0 : 1);
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

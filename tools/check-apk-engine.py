@@ -30,7 +30,9 @@ DEFAULT_APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release"
 ENGINE_FILES = [
     "main.mjs", "file-guard.cjs", "hardline.cjs", "guard-rules.cjs", "allowlist.mjs", "zcode-config.mjs",
     "media-bridge.mjs", "media-mcp.mjs", "media-paths.mjs", "cli-tools.mjs",
-    "cli/state.mjs", "cli/install.mjs", "cli/run.mjs", "cli/server.mjs", "cli/http.mjs",
+    "cli/state.mjs", "cli/install.mjs", "cli/install-job.mjs", "cli/download.mjs", "cli/tar.mjs", "cli/run.mjs",
+    "cli/server.mjs", "cli/http.mjs", "cli/agent-server.mjs", "cli/skills.mjs", "cli/workspace.mjs",
+    "cli-certs/cacert.pem",
     "glibc/ld-2.31.so", "glibc/libc.so.6", "glibc/libpthread.so.0",
 ]
 NATIVE_LIBS = ["libld231.so", "libzccli.so", "libzcguard31.so", "libzcshim.so", "libzcguard.so", "libzcrun.so"]
@@ -83,6 +85,14 @@ def main():
             for name in sorted(in_zip - on_disk):
                 problems.append(f"引擎包里多出内置技能 {name}（engine/skills 下已经没有它了）")
             skills = len(on_disk & in_zip)
+            # 外置工具的随行技能（engine/cli/skills/）：引擎包里要和磁盘上逐个对得上。
+            cli_in_zip = {n.split("/")[2] for n in engine_names if n.startswith("cli/skills/") and n.count("/") == 3 and n.endswith("/SKILL.md")}
+            cli_on_disk = {p.parent.name for p in (ROOT / "engine" / "cli" / "skills").glob("*/SKILL.md")}
+            for name in sorted(cli_on_disk - cli_in_zip):
+                problems.append(f"引擎包里少了随行技能 {name}")
+            for name in sorted(cli_in_zip - cli_on_disk):
+                problems.append(f"引擎包里多出随行技能 {name}（engine/cli/skills 下已经没有它了）")
+            cli_skills = len(cli_on_disk & cli_in_zip)
             glibc = len([n for n in engine_names if n.startswith("glibc/") and n.rsplit("/", 1)[-1] not in ("SOURCES.txt", "manifest.json")])
 
     if problems:
@@ -91,7 +101,7 @@ def main():
             print(f"  - {problem}", file=sys.stderr)
         return 1
     print(f"ok：APK 里的引擎包就是刚打的那份（sha256 {expected[:16]}…，{len(engine_bytes)} 字节，"
-          f"{skills} 份内置技能、{glibc} 个 glibc 运行库）；安装库里 CLI 的 {len(NATIVE_LIBS)} 个原生文件都在")
+          f"{skills} 份内置技能、{cli_skills} 份随行技能、{glibc} 个 glibc 运行库）；安装库里 CLI 的 {len(NATIVE_LIBS)} 个原生文件都在")
     return 0
 
 

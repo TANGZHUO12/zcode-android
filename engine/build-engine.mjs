@@ -33,7 +33,11 @@
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
 //   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档两个登记模块和 git-tools.mjs 共用）
 //   zcode-config.mjs               ZCode 配置的读写：读不懂时绝不覆盖（浏览器、Python、文档、无线调试四个登记模块共用）
-//   skills/<名字>/SKILL.md         内置技能的正文，十份（见 builtin-skills.mjs）
+//   cli/                           外置 CLI 工具：管理接口（http.mjs）、共用逻辑、stdio 的工具服务（agent-server.mjs）、随行技能（cli/skills/）
+//   cli-tools.mjs                  模型命令里的 libtv / python / ffmpeg / zc_cli shell 函数
+//   cli-certs/cacert.pem           外置工具做 HTTPS 证书校验用的公共 CA 根证书包（tools/fetch-ca-bundle.mjs）
+//   glibc/                         glibc 2.31 的运行库（官方 Linux 版的命令行工具靠它跑，tools/fetch-glibc.py）
+//   skills/<名字>/SKILL.md         内置技能的正文，十二份（见 builtin-skills.mjs）
 //
 // 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
 // files/build-tools/<版本>/：d8、apksigner（已转成 dex 的 jar）、android.jar。ECJ 从 1.6.0 起不再带（编 Java 用项目 JDK，A75）。
@@ -54,6 +58,7 @@ import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { verifyPnpmVendor } from "../tools/fetch-pnpm.mjs";
 import { verifyEsbuildBinary } from "../tools/fetch-esbuild.mjs";
+import { verifyCaBundle } from "../tools/fetch-ca-bundle.mjs";
 
 const engineDir = resolve(import.meta.dirname);
 const projectRoot = resolve(engineDir, "..");
@@ -209,6 +214,9 @@ async function main() {
   // 省得构建到最后才发现对不上。tools/build-release.sh --no-engine 时不走这里，那个脚本里另有一步同样的核对。
   const esbuildProblem = await verifyEsbuildBinary();
   if (esbuildProblem) throw new Error(esbuildProblem);
+  // 外置 CLI 工具用的公共 CA 证书包（engine/cli-certs/cacert.pem，tools/fetch-ca-bundle.mjs 生成）：同样先核对。
+  const caProblem = await verifyCaBundle();
+  if (caProblem) throw new Error(caProblem);
   await mkdir(outDir, { recursive: true });
   await mkdir(logsDir, { recursive: true });
   await buildZCode();
@@ -275,10 +283,12 @@ async function main() {
   await cp(join(engineDir, "media-bridge.mjs"), join(stageDir, "media-bridge.mjs"));
   await cp(join(engineDir, "media-mcp.mjs"), join(stageDir, "media-mcp.mjs"));
   await cp(join(engineDir, "media-paths.mjs"), join(stageDir, "media-paths.mjs")); // 两头共用的路径参数表：少了它，上面两个文件都 import 不了
-  // CLI（1.6.6）：引擎里的装删服务（cli/）、三个 MCP 工具、模型命令里的 shell 函数。
+  // CLI（1.6.7）：引擎里的管理接口和共用逻辑（cli/，含 stdio 的 agent-server.mjs、随行技能 cli/skills/）、模型命令里的 shell 函数。
   await cp(join(engineDir, "cli"), join(stageDir, "cli"), { recursive: true });
   await cp(join(engineDir, "cli-tools.mjs"), join(stageDir, "cli-tools.mjs"));
-  // glibc 2.31 的运行时和加载器（1.6.6）：官方 Linux 版的 CLI 工具靠它跑（tools/fetch-glibc.py 生成，出包前 --check）。
+  // 外置工具用的公共 CA 证书包（tools/fetch-ca-bundle.mjs 生成，上面刚核对过）。
+  await cp(join(engineDir, "cli-certs"), join(stageDir, "cli-certs"), { recursive: true });
+  // glibc 2.31 的运行时和加载器（1.6.6 起）：官方 Linux 版的 CLI 工具靠它跑（tools/fetch-glibc.py 生成，出包前 --check）。
   await cp(join(engineDir, "glibc"), join(stageDir, "glibc"), { recursive: true });
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));

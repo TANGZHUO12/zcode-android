@@ -2,6 +2,6 @@
 <resources>
     <color name="surface">#1B1B1F</color>
     <color name="on_surface">#BBBBBB</color>
-    <color name="icon_bg">#000000</color>
+    <color name="icon_bg">#1B2A3A</color>
     <color name="icon_fg">#6EA8FE</color>
 </resources>

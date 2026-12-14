@@ -2,7 +2,8 @@
 # 构建正式签名的 APK，输出到 dist/tuya-zcode-v<版本>.apk。
 #   tools/build-release.sh             重新构建 ZCode、打包引擎、编正式包
 #   tools/build-release.sh --no-engine 跳过 ZCode 构建与引擎打包
-#   tools/build-release.sh --no-engine --diagnostic 诊断包（正式钥匙签、打开调试开关），只给自己排查用
+#   tools/build-release.sh --no-engine --diagnostic 诊断包（正式钥匙签、打开调试开关），只给自己排查用；
+#                                          内部版本号沿用计数器里现在这一个，不涨号也不写回（测完能把正式包装回去）
 # 签名密钥在 ~/.zcode-android/（不放进项目目录）。竖屏版是独立的 App，用的是自己的钥匙（不是方屏版的 ~/.zcode-p26/）。
 # 固定用这把钥匙，之后的升级安装才能保留数据：
 # 用户直接点新的 APK 就是覆盖更新，登录、设置、任务都还在。这个脚本为此做三件事（用户 2026-12-04 的要求）：
@@ -27,6 +28,8 @@ fi
 # 自带的 esbuild 程序（Vite、vitest 要用）：文件、钉死的版本和校验值对不上就不出包（见 tools/fetch-esbuild.mjs）。
 python3 -I tools/patch-node-global.py --check
 node tools/fetch-esbuild.mjs --check
+# 外置 CLI 工具用的公共 CA 根证书包（engine/cli-certs/cacert.pem）：文件、字节数和 sha256 对不上就不出包。
+node tools/fetch-ca-bundle.mjs --check
 # 安装库目录的校验清单：目录里每个 .so 都要在清单里、sha256 都对得上，对不上就不出包（见 tools/jni-manifest.py）。
 python3 -I tools/jni-manifest.py --check
 # glibc 2.31 的运行库和加载器：引擎目录里那份校验值对得上、libpthread 的补丁打过、加载段 64KB 对齐，安装库目录里的
@@ -40,9 +43,15 @@ python3 -I tools/build-gfortran-wheel.py --check
 "${ZCODE_BUILD_PYTHON:-python3}" -I tools/check-selfchecks.py
 # 内部版本号：今天的日期加两位序号（2026120401），同一天再出一次就加一。只在构建成功之后才记下来。
 state="$HOME/.zcode-android/last-version-code"
-today=$(date +%Y%m%d)
-last=$(cat "$state" 2>/dev/null || echo 0)
-if [ "${last:0:8}" = "$today" ]; then code=$((last + 1)); else code="${today}01"; fi
+if [ ${#DIAG[@]} -gt 0 ]; then
+  # 诊断包：内部版本号沿用计数器里现在这一个（和手机上的正式包同号，装得上；测完能把正式包装回去），也不写回计数器。
+  # 1.6.6 之前这里照旧按日期涨号并写回，测完正式包就装不回去了（版本号比诊断包低）。
+  code=$(cat "$state" 2>/dev/null || echo 0)
+else
+  today=$(date +%Y%m%d)
+  last=$(cat "$state" 2>/dev/null || echo 0)
+  if [ "${last:0:8}" = "$today" ]; then code=$((last + 1)); else code="${today}01"; fi
+fi
 
 cd android
 ./gradlew :app:assembleRelease --console=plain \
@@ -59,7 +68,8 @@ cp app/build/outputs/apk/release/app-release.apk "$out"
 # 引擎包的拷贝清单是手写的，也漏过文件）。核引擎包的校验值、关键文件、CLI 的原生库、内置技能，对不上就不出包、
 # 版本号也不记（见 tools/check-apk-engine.py）。放在记版本号之前：这个包不能用，就不该占一个号。
 python3 -I "$ZCODE_ROOT/tools/check-apk-engine.py" "$out"
-echo "$code" > "$state"
+# 只有正式包才把新的内部版本号记下来。
+if [ ${#DIAG[@]} -eq 0 ]; then echo "$code" > "$state"; fi
 
 # 核对签名指纹：从 SDK 的 build-tools 里找 apksigner。
 sdk=$(sed -nE 's/^sdk.dir=(.*)/\1/p' local.properties | tr -d '\r')

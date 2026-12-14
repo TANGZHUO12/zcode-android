@@ -35,6 +35,7 @@
 // 退出码：126 拒绝启动 / 加载 libjli 失败；127 找不到 JDK 或 lib/libjli.so。
 #define _GNU_SOURCE
 #include <ctype.h>
+#include "mem-budget.h"
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -186,125 +187,6 @@ static int user_has_property(int argc, char **argv, const char *key) {
         if (strncmp(argv[i] + 2, key, length) == 0 && argv[i][2 + length] == '=') return 1;
     }
     return 0;
-}
-
-static long mem_total_kb(void) {
-    FILE *file = fopen("/proc/meminfo", "r");
-    if (!file) return -1;
-    char line[256];
-    long value = -1;
-    while (fgets(line, sizeof line, file)) {
-        if (strncmp(line, "MemTotal:", 9) != 0) continue;
-        char *end = NULL;
-        value = strtol(line + 9, &end, 10);
-        if (end == line + 9 || value <= 0) value = -1;
-        break;
-    }
-    fclose(file);
-    return value;
-}
-
-static int read_text_file(const char *path, char *buffer, size_t size) {
-    FILE *file = fopen(path, "r");
-    if (!file) return 0;
-    size_t length = fread(buffer, 1, size - 1, file);
-    fclose(file);
-    buffer[length] = '\0';
-    return 1;
-}
-
-/* /proc/<pid>/status：有效 uid（Uid: 那行的第二个数）和 VmRSS（kB）。读不到的项给 -1。 */
-static long parse_status(const char *text, int *out_uid) {
-    long rss = -1;
-    int uid = -1;
-    const char *line = text;
-    while (line && *line) {
-        const char *next = strchr(line, '\n');
-        size_t length = next ? (size_t)(next - line) : strlen(line);
-        if (length > 4 && strncmp(line, "Uid:", 4) == 0) {
-            const char *cursor = line + 4;
-            while (*cursor == '\t' || *cursor == ' ') cursor++;
-            char *end = NULL;
-            (void)strtol(cursor, &end, 10); /* 第一个是真实 uid，跳过 */
-            if (end != cursor) {
-                cursor = end;
-                while (*cursor == '\t' || *cursor == ' ') cursor++;
-                char *effective_end = NULL;
-                long effective = strtol(cursor, &effective_end, 10);
-                if (effective_end != cursor) uid = (int)effective;
-            }
-        } else if (length > 6 && strncmp(line, "VmRSS:", 6) == 0) {
-            char *end = NULL;
-            long value = strtol(line + 6, &end, 10);
-            if (end != line + 6) rss = value;
-        }
-        line = next ? next + 1 : NULL;
-    }
-    *out_uid = uid;
-    return rss;
-}
-
-/* 这个 App 的所有进程（有效 uid 和 getuid() 相同的）的 VmRSS 加起来。一个都读不到就返回 0（不拦）。 */
-/* 界面进程不算进内存预算（A73：只算 App 的后台进程）。安卓把它启动成
- * app_process … --nice-name=<包名>；引擎、智能体这些是 --nice-name=<包名>:engine 这种（有冒号）。 */
-static int is_ui_process(const char *pid) {
-    char path[PATH_MAX];
-    int length = snprintf(path, sizeof path, "/proc/%s/cmdline", pid);
-    if (length <= 0 || (size_t)length >= sizeof path) return 0;
-    FILE *file = fopen(path, "rb");
-    if (!file) return 0;
-    char buffer[4096];
-    size_t size = fread(buffer, 1, sizeof buffer, file);
-    fclose(file);
-    static const char marker[] = "--nice-name=";
-    const size_t marker_length = sizeof marker - 1;
-    for (size_t i = 0; i + marker_length < size; i++) {
-        if (memcmp(buffer + i, marker, marker_length) != 0) continue;
-        const char *name = buffer + i + marker_length;
-        size_t limit = size - (i + marker_length);
-        size_t name_length = 0;
-        while (name_length < limit && name[name_length] != '\0') name_length++;
-        if (name_length == 0) continue;
-        /* 有冒号的不是界面进程（界面进程就是包名本身）。 */
-        return memchr(name, ':', name_length) == NULL;
-    }
-    return 0;
-}
-
-static int processes_rss_kb(long *total) {
-    DIR *directory = opendir("/proc");
-    if (!directory) return 0;
-    char *buffer = malloc(32768);
-    if (!buffer) {
-        closedir(directory);
-        return 0;
-    }
-    long sum = 0;
-    int seen = 0;
-    int uid = (int)getuid();
-    struct dirent *entry;
-    while ((entry = readdir(directory))) {
-        if (!isdigit((unsigned char)entry->d_name[0])) continue;
-        char path[PATH_MAX];
-        int length = snprintf(path, sizeof path, "/proc/%s/status", entry->d_name);
-        if (length <= 0 || (size_t)length >= sizeof path) continue;
-        if (!read_text_file(path, buffer, 32768)) continue;
-        int process_uid = -1;
-        long rss = parse_status(buffer, &process_uid);
-        if (process_uid != uid || rss < 0) continue;
-        if (is_ui_process(entry->d_name)) continue;
-        if (rss > LONG_MAX - sum) {
-            sum = LONG_MAX;
-            break;
-        }
-        sum += rss;
-        seen++;
-    }
-    free(buffer);
-    closedir(directory);
-    if (!seen) return 0;
-    *total = sum;
-    return 1;
 }
 
 static int push_format(char **list, int *count, const char *format, ...) {

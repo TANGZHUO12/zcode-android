@@ -128,11 +128,30 @@ async function main() {
   const token = readOrCreateToken();
   const preloadArg = ["--require", preload];
   // 给 CLI 的 glibc 程序：安卓没有 /etc/resolv.conf，垫片要自己发 UDP DNS 查询（tools/native/glibc-shim.c）。
-  // 用 Node 看到的系统 DNS；取不到就不设，垫片用它自己的缺省值。
+  // 用 Node 看到的系统 DNS，但过滤掉不可用的地址（安卓没有 /etc/resolv.conf 时 Node 会返回 127.0.0.1，
+  // 还有 ::1、链路本地、0.0.0.0、空值等）；一个都不剩就不设，让垫片用它自己的缺省值（223.5.5.5）。
   try {
     const { getServers } = await import("node:dns");
-    const servers = getServers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server));
+    const isUsableIpv4Dns = (raw) => {
+      if (typeof raw !== "string") return false;
+      const text = raw.trim();
+      const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?$/.exec(text);
+      if (!match) return false;
+      const octets = match.slice(1, 5).map(Number);
+      if (octets.some((n) => n < 0 || n > 255)) return false;
+      if (match[5] !== undefined) {
+        const dnsPort = Number(match[5]);
+        if (dnsPort < 1 || dnsPort > 65535) return false;
+      }
+      const [a, b] = octets;
+      if (a === 0 || a === 127) return false;           // 0.0.0.0/8（未指定）、127.0.0.0/8（环回）
+      if (a === 169 && b === 254) return false;         // 169.254.0.0/16（IPv4 链路本地）
+      if (a >= 224) return false;                       // 多播与保留/广播段
+      return true;
+    };
+    const servers = getServers().map((s) => (typeof s === "string" ? s.trim() : "")).filter(isUsableIpv4Dns);
     if (servers.length > 0) process.env.ZC_DNS = servers.join(",");
+    else delete process.env.ZC_DNS;
   } catch {
     // 取不到就不设
   }
@@ -202,28 +221,36 @@ async function main() {
     log("media bridge failed:", error && error.stack ? error.stack : error);
   }
 
-  // CLI（1.6.6）：工具装在 App 私有目录里，装和删在引擎进程里做（files/cli 是护栏的受保护目录，模型那一侧写不进去）。
-  // 模型经回环上的 MCP 接口调（cli_list / cli_install / cli_run）；设置页用 /cli/list、/cli/remove（只有看和删）。
-  // 要在服务端启动之前登记——服务端一起来就读 MCP 配置。
-  let cliService = { port: 0, token: "" };
+  // CLI（1.6.7）：工具装在 App 私有目录里。模型那一侧是一个 stdio 的 MCP（engine/cli/agent-server.mjs，跑在智能体进程里，
+  // 只有 cli_list 和 cli_run）；设置页的安装、删除、开关、换档走引擎里的管理接口（/cli/*，独立令牌，只在内存里）。
+  // 随行技能在这里对账（已装且开着才出现）。都要在服务端启动之前做完——服务端一起来就读 MCP 配置和技能目录。
+  let cliService = { port: 0 };
   try {
     if (process.env.ZCODE_P26_APP_DIR && process.env.ZCODE_NATIVE_DIR) {
       const { startCliHttp } = await import("./cli/http.mjs");
       const { registerCliServer } = await import("./cli/server.mjs");
       const { prepareCliTools } = await import("./cli-tools.mjs");
+      const { syncCliToolSkills } = await import("./cli/skills.mjs");
+      const appDir = process.env.ZCODE_P26_APP_DIR;
       const service = await startCliHttp({
-        appDir: process.env.ZCODE_P26_APP_DIR,
+        appDir,
         engineDir,
         nativeDir: process.env.ZCODE_NATIVE_DIR,
         cacheDir: join(home, "cache"),
+        adminToken: process.env.ZCODE_CLI_ADMIN_TOKEN || "",
         log,
       });
-      registerCliServer({ home, url: service.url, token: service.token, log });
-      cliService = { port: service.port, token: service.token };
+      cliService = { port: service.port };
+      registerCliServer({ home, nodeBin, engineDir, log });
       try {
         prepareCliTools({ home, log });
       } catch (error) {
         log("cli shell functions failed:", error && error.message);
+      }
+      try {
+        syncCliToolSkills({ appDir, engineDir, home, log });
+      } catch (error) {
+        log("cli tool skills reconcile failed:", error && error.stack ? error.stack : error);
       }
     }
   } catch (error) {
@@ -369,7 +396,8 @@ async function main() {
     // 终端网关（说明见 terminal-gateway.mjs）：终端页拿它去连。
     terminalGateway: { port: terminalGateway.port, token: terminalGateway.token },
     // CLI（说明见 cli/http.mjs）：设置页拿它去看已装的、删（只有看和删；装由模型发起）。
-    cli: { port: cliService.port, token: cliService.token },
+    // 管理接口的端口（设置页用）。令牌不在这里：它由界面进程启动引擎时传进来，只在引擎进程的内存里。
+    cli: { port: cliService.port },
     mediaBridge: { port: mediaBridge.port, token: mediaBridge.token },
   });
   log(`ready: http://${HOST}:${port}`);

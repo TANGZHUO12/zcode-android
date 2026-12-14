@@ -1,0 +1,560 @@
+#!/usr/bin/env node
+// 验证 1.6.7 CLI 随行技能（engine/cli/skills/** 与 engine/cli/skills.mjs）。
+//
+//   source tools/env.sh && node tools/test-cli-skills.mjs
+//
+// 所有文件系统测试都在临时目录里跑（假的 appDir / engineDir / home），绝不碰真实的 ~/.zcode。
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const engineDir = resolve(__dirname, "..", "engine");
+const cliSkillsRoot = join(engineDir, "cli", "skills");
+
+const { syncToolSkill, removeToolSkill, syncCliToolSkills } = await import(
+  join(engineDir, "cli", "skills.mjs")
+);
+const { safeRemoveDirectory, syncDirectory } = await import(
+  join(engineDir, "builtin-skills.mjs")
+);
+
+const EXPECTED_SKILLS = ["cli-ffmpeg", "cli-libtv", "cli-python"];
+const root = realpathSync(mkdtempSync(join(tmpdir(), "zcode-cli-skills-")));
+let passed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+  } catch (error) {
+    console.error(`FAIL: ${name}`);
+    throw error;
+  }
+}
+
+function walkFiles(dir, prefix = "") {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkFiles(full, rel));
+    else out.push(rel);
+  }
+  return out.sort();
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function makeFakeEngine(name, skills = ["cli-libtv", "cli-python", "cli-ffmpeg"]) {
+  const fakeEngine = join(root, name, "engine");
+  for (const skill of skills) {
+    const src = join(cliSkillsRoot, skill);
+    const dst = join(fakeEngine, "cli", "skills", skill);
+    syncDirectory(src, dst);
+  }
+  return fakeEngine;
+}
+
+function makeFakeAppAndHome(name) {
+  const base = join(root, name);
+  const appDir = join(base, "app");
+  const home = join(base, "home");
+  mkdirSync(join(appDir, "files", "cli"), { recursive: true });
+  mkdirSync(home, { recursive: true });
+  return { appDir, home };
+}
+
+function installFakeTool(appDir, { name, executable, record, withExecutable = true }) {
+  const dir = join(appDir, "files", "cli", name);
+  if (withExecutable) {
+    const exe = join(dir, executable);
+    mkdirSync(dirname(exe), { recursive: true });
+    writeFileSync(exe, "#!/bin/sh\n");
+  }
+  const regFile = join(appDir, "files", "cli", "registry.json");
+  let reg = {};
+  if (existsSync(regFile)) reg = JSON.parse(readFileSync(regFile, "utf8"));
+  reg[name] = record;
+  writeFileSync(regFile, JSON.stringify(reg, null, 2) + "\n");
+}
+
+function writeConfig(home, config) {
+  const file = join(home, ".zcode", "cli", "config.json");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof config === "string" ? config : JSON.stringify(config, null, 2));
+  return file;
+}
+
+function readConfig(home) {
+  return JSON.parse(readFileSync(join(home, ".zcode", "cli", "config.json"), "utf8"));
+}
+
+try {
+  // ── 1. 三份随行技能静态规范与正文要点 ────────────────────────────────────
+
+  test("三份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
+    const dirs = readdirSync(cliSkillsRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b, "en"));
+    assert.deepEqual(dirs, EXPECTED_SKILLS);
+
+    assert.ok(existsSync(join(cliSkillsRoot, "cli-python", "references", "errors-and-packages.md")));
+    assert.ok(existsSync(join(cliSkillsRoot, "cli-ffmpeg", "references", "recipes-and-limits.md")));
+
+    for (const name of EXPECTED_SKILLS) {
+      const content = readFileSync(join(cliSkillsRoot, name, "SKILL.md"), "utf8");
+      assert.match(content, new RegExp(`^---\\nname: ${escapeRegExp(name)}\\n`), `${name}：name 要和目录名一致`);
+      const head = content.match(/^---\n([\s\S]*?)\n---\n/);
+      assert.ok(head, `${name}：缺少 frontmatter`);
+      const lines = head[1].split("\n").filter((line) => line.trim());
+      const keys = lines.map((line) => line.slice(0, line.indexOf(":")));
+      assert.deepEqual(keys, ["name", "description", "when_to_use"], `${name}：文件头要有 name / description / when_to_use`);
+      for (const key of ["description", "when_to_use"]) {
+        const line = lines.find((item) => item.startsWith(`${key}:`)) ?? "";
+        assert.match(line, new RegExp(`^${key}: ".+"$`), `${name}：${key} 要是非空单行双引号串`);
+      }
+      const descLine = lines.find((item) => item.startsWith("description:")) ?? "";
+      const descValue = descLine.slice("description:".length).trim().slice(1, -1);
+      assert.ok(descValue.length <= 250, `${name}：description 超过 250 字符（${descValue.length}）`);
+      assert.match(descValue, /[A-Za-z]{2,}/, `${name}：description 要含英文触发词`);
+    }
+
+    const mdFiles = walkFiles(cliSkillsRoot).filter((rel) => rel.endsWith(".md"));
+    assert.ok(mdFiles.length >= 5, "应当至少有 3 份 SKILL.md + 2 份 references");
+    for (const rel of mdFiles) {
+      const text = readFileSync(join(cliSkillsRoot, rel), "utf8");
+      const count = text.split("\n").length;
+      assert.ok(count <= 350, `${rel} 有 ${count} 行，超过 350`);
+      assert.ok(!text.includes("/Users/"), `${rel} 里有本机路径`);
+      assert.ok(!/P26|Redmi|HyperOS/i.test(text), `${rel} 里有设备型号`);
+      assert.ok(!text.includes("cli_install"), `${rel} 里不该再提 cli_install`);
+    }
+  });
+
+  test("cli-libtv：包含迁入的 libtv 专属命令、登录流、证书、窄权限与开关关闭指引", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-libtv", "SKILL.md"), "utf8");
+    for (const needed of [
+      "libtv status",
+      "libtv login web",
+      "libtv login phone",
+      "libtv logout",
+      "libtv download",
+      ".libtv/project.json",
+      "--watermark",
+      "libtv-login.log",
+      "SSL_CERT_FILE",
+      "cli-certs/cacert.pem",
+      "严禁关闭证书校验",
+      "Download",
+      "设置 → CLI",
+      "不要换路子",
+    ]) {
+      assert.ok(text.includes(needed), `cli-libtv 缺少「${needed}」`);
+    }
+  });
+
+  test("cli-python：CA 证书已提供、pip --user + PYTHONUSERBASE、开关关闭指引、清除旧说法", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-python", "SKILL.md"), "utf8");
+    const ref = readFileSync(join(cliSkillsRoot, "cli-python", "references", "errors-and-packages.md"), "utf8");
+    for (const needed of [
+      "python -m pip install --user --only-binary=:all:",
+      "PYTHONUSERBASE",
+      "PIP_NO_CACHE_DIR=1",
+      "py-ext",
+      "bin/pip",
+      "/bin/sh",
+      "SSL_CERT_FILE",
+      "REQUESTS_CA_BUNDLE",
+      "cli-certs/cacert.pem",
+      "urllib",
+      "严禁关闭",
+      "省着用",
+      "大活优先",
+      "12 GB",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+    ]) {
+      assert.ok(text.includes(needed), `cli-python 缺少「${needed}」`);
+    }
+    for (const stale of [
+      "不要用 `pip install --user`",
+      "--target",
+      "PYTHONPATH=\"$PY_EXT",
+      "默认会报 `CERTIFICATE_VERIFY_FAILED`",
+      "urllib 找不到 `/etc/ssl/cert.pem`",
+    ]) {
+      assert.ok(!text.includes(stale), `cli-python 里还有草稿旧说法：「${stale}」`);
+    }
+    assert.ok(ref.includes("PYTHONUSERBASE") && ref.includes("--user"), "errors-and-packages.md 要同步成 --user / PYTHONUSERBASE");
+    assert.ok(!ref.includes('PYTHONPATH="$(zc_project_cache)/py-ext"'), "errors-and-packages.md 不该再要求手设 PYTHONPATH");
+  });
+
+  test("cli-ffmpeg：CA 证书已提供、无 ffprobe、字幕铁律、4K 内存预警、开关关闭指引、清除旧说法", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-ffmpeg", "SKILL.md"), "utf8");
+    for (const needed of [
+      "没有 `ffprobe`",
+      "SSL_CERT_FILE",
+      "cli-certs/cacert.pem",
+      "-tls_verify 0",
+      "fontfile=",
+      "fontsdir=/system/fonts",
+      "force_style=",
+      "12 GB",
+      "-threads 2",
+      "省着用",
+      "大活优先",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+    ]) {
+      assert.ok(text.includes(needed), `cli-ffmpeg 缺少「${needed}」`);
+    }
+    for (const stale of [
+      "只处理本地文件",
+      "不能直接安全拉取 HTTPS 流",
+      "默认 OpenSSL 校验必然失败",
+    ]) {
+      assert.ok(!text.includes(stale), `cli-ffmpeg 里还有草稿旧说法：「${stale}」`);
+    }
+  });
+
+  // ── 2. syncToolSkill / removeToolSkill 行为 ────────────────────────────────
+
+  test("syncToolSkill：整棵目录镜像同步、与源一字不差、源里没有的旧文件会被清掉", () => {
+    const fakeEngine = makeFakeEngine("sync-mirror");
+    const { home } = makeFakeAppAndHome("sync-mirror");
+    const logs = [];
+
+    assert.equal(syncToolSkill({ engineDir: fakeEngine, home, skill: "cli-python", log: (m) => logs.push(m) }), true);
+
+    const srcDir = join(fakeEngine, "cli", "skills", "cli-python");
+    const dstDir = join(home, ".zcode", "skills", "cli-python");
+    assert.deepEqual(walkFiles(dstDir), walkFiles(srcDir));
+    for (const rel of walkFiles(srcDir)) {
+      assert.equal(readFileSync(join(dstDir, rel), "utf8"), readFileSync(join(srcDir, rel), "utf8"));
+    }
+
+    // 目标里塞入源里没有的旧文件、旧子目录，并篡改 SKILL.md
+    writeFileSync(join(dstDir, "stale.md"), "old");
+    mkdirSync(join(dstDir, "obsolete"), { recursive: true });
+    writeFileSync(join(dstDir, "obsolete", "gone.md"), "gone");
+    writeFileSync(join(dstDir, "SKILL.md"), "corrupted");
+
+    assert.equal(syncToolSkill({ engineDir: fakeEngine, home, skill: "cli-python", log: (m) => logs.push(m) }), true);
+    assert.equal(existsSync(join(dstDir, "stale.md")), false, "源里没有的旧文件应被清掉");
+    assert.equal(existsSync(join(dstDir, "obsolete")), false, "源里没有的旧子目录应被清掉");
+    assert.equal(readFileSync(join(dstDir, "SKILL.md"), "utf8"), readFileSync(join(srcDir, "SKILL.md"), "utf8"));
+  });
+
+  test("syncToolSkill：源目录缺失时不崩、只记日志并返回 false", () => {
+    const fakeEngine = makeFakeEngine("missing-src", []);
+    const { home } = makeFakeAppAndHome("missing-src");
+    const logs = [];
+
+    const ok = syncToolSkill({ engineDir: fakeEngine, home, skill: "cli-python", log: (m) => logs.push(m) });
+    assert.equal(ok, false);
+    assert.ok(logs.length > 0, "源目录缺失时应当记日志");
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-python")), false);
+  });
+
+  test("removeToolSkill：删目录并清 config.json 的 skillOverrides / skills / skill 残留，保留其他项", () => {
+    const fakeEngine = makeFakeEngine("remove-overrides");
+    const { home } = makeFakeAppAndHome("remove-overrides");
+    syncToolSkill({ engineDir: fakeEngine, home, skill: "cli-python" });
+
+    const pySkillMd = join(home, ".zcode", "skills", "cli-python", "SKILL.md");
+    const otherSkillMd = join(home, ".zcode", "skills", "my-custom", "SKILL.md");
+    writeConfig(home, {
+      mcp: { servers: { demo: { type: "http", url: "http://127.0.0.1:1/mcp" } } },
+      skillOverrides: {
+        [pySkillMd]: { enable: false },
+        [otherSkillMd]: { enable: false },
+      },
+      skills: {
+        enabled: true,
+        roots: ["/tmp/extra"],
+        [pySkillMd]: { enable: false },
+      },
+      skill: {
+        [pySkillMd]: { enable: false },
+      },
+    });
+
+    assert.equal(removeToolSkill({ home, skill: "cli-python" }), true);
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-python")), false);
+
+    const after = readConfig(home);
+    assert.deepEqual(after.skillOverrides, { [otherSkillMd]: { enable: false } }, "只清目标技能，保留其他覆盖");
+    assert.deepEqual(after.skills, { enabled: true, roots: ["/tmp/extra"] }, "清 skills 下的路径条目，保留 runtime 字段");
+    assert.equal("skill" in after, false, "清完最后一条后空段应移除");
+    assert.deepEqual(after.mcp, { servers: { demo: { type: "http", url: "http://127.0.0.1:1/mcp" } } }, "其他配置不受影响");
+  });
+
+  test("removeToolSkill & syncToolSkill：不是目录的东西（普通文件、软链）一律不动", () => {
+    const fakeEngine = makeFakeEngine("non-dir");
+    const { home } = makeFakeAppAndHome("non-dir");
+    const skillsDir = join(home, ".zcode", "skills");
+    mkdirSync(skillsDir, { recursive: true });
+
+    // 普通文件
+    const regularFile = join(skillsDir, "cli-libtv");
+    writeFileSync(regularFile, "not a directory");
+    // 软链指向外部目录
+    const outsideDir = join(root, "non-dir", "outside-precious");
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(outsideDir, "keep.txt"), "precious");
+    const symlinkPath = join(skillsDir, "cli-ffmpeg");
+    symlinkSync(outsideDir, symlinkPath);
+
+    const logs = [];
+    assert.equal(removeToolSkill({ home, skill: "cli-libtv", log: (m) => logs.push(m) }), false);
+    assert.equal(removeToolSkill({ home, skill: "cli-ffmpeg", log: (m) => logs.push(m) }), false);
+    assert.equal(syncToolSkill({ engineDir: fakeEngine, home, skill: "cli-libtv", log: (m) => logs.push(m) }), false);
+    assert.equal(syncToolSkill({ engineDir: fakeEngine, home, skill: "cli-ffmpeg", log: (m) => logs.push(m) }), false);
+
+    assert.equal(readFileSync(regularFile, "utf8"), "not a directory", "普通文件不能被删或改");
+    assert.equal(lstatSync(symlinkPath).isSymbolicLink(), true, "软链本身不能被删");
+    assert.equal(readFileSync(join(outsideDir, "keep.txt"), "utf8"), "precious", "软链指向的外部目录不能被动");
+    assert.equal(safeRemoveDirectory(symlinkPath), false, "safeRemoveDirectory 默认不删软链");
+    assert.equal(safeRemoveDirectory(regularFile), false, "safeRemoveDirectory 不删普通文件");
+  });
+
+  test("removeToolSkill：config.json 损坏或不存在时不崩、不改坏文件", () => {
+    const { home } = makeFakeAppAndHome("broken-cfg");
+    const cfgFile = writeConfig(home, "{ broken json");
+    const logs = [];
+    assert.equal(removeToolSkill({ home, skill: "cli-python", log: (m) => logs.push(m) }), false);
+    assert.equal(readFileSync(cfgFile, "utf8"), "{ broken json", "坏配置文件一字节都不能改");
+    assert.ok(logs.length > 0);
+
+    const { home: emptyHome } = makeFakeAppAndHome("missing-cfg");
+    assert.equal(removeToolSkill({ home: emptyHome, skill: "cli-python" }), false);
+    assert.equal(existsSync(join(emptyHome, ".zcode", "cli", "config.json")), false, "不存在时不该新建 config.json");
+  });
+
+  // ── 3. syncCliToolSkills 启动对账 ─────────────────────────────────────────
+
+  test("syncCliToolSkills：装且开→同步；关→删并清残留；重新开→同步回来；坏记录/未装→清残留", () => {
+    const fakeEngine = makeFakeEngine("reconcile-cycle");
+    const { appDir, home } = makeFakeAppAndHome("reconcile-cycle");
+
+    // 用户自己的技能不能被碰
+    const userSkillDir = join(home, ".zcode", "skills", "my-own-skill");
+    mkdirSync(userSkillDir, { recursive: true });
+    writeFileSync(join(userSkillDir, "SKILL.md"), "user own");
+
+    // 1) python 装且开；ffmpeg 没装但磁盘和 config.json 有残留；libtv 是坏记录（入口文件缺失）且有残留
+    installFakeTool(appDir, {
+      name: "python",
+      executable: "bin/python3.13",
+      record: {
+        name: "python",
+        version: "3.13.18",
+        kind: "glibc",
+        installedAt: "2026-12-14T00:00:00.000Z",
+        executable: "bin/python3.13",
+        enabled: true,
+        mode: "necessary",
+        skill: "cli-python",
+      },
+    });
+    installFakeTool(appDir, {
+      name: "libtv",
+      executable: "bin/libtv",
+      withExecutable: false, // 坏记录：程序文件不见了
+      record: {
+        name: "libtv",
+        version: "1.2.0",
+        kind: "glibc",
+        installedAt: "2026-12-14T00:00:00.000Z",
+        executable: "bin/libtv",
+        enabled: true,
+        skill: "cli-libtv",
+      },
+    });
+    // 给 ffmpeg 和 libtv 制造残留目录和 skillOverrides
+    for (const stale of ["cli-ffmpeg", "cli-libtv"]) {
+      const d = join(home, ".zcode", "skills", stale);
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, "SKILL.md"), "stale");
+    }
+    const ffmpegSkillMd = join(home, ".zcode", "skills", "cli-ffmpeg", "SKILL.md");
+    const libtvSkillMd = join(home, ".zcode", "skills", "cli-libtv", "SKILL.md");
+    const pySkillMd = join(home, ".zcode", "skills", "cli-python", "SKILL.md");
+    writeConfig(home, {
+      skillOverrides: {
+        [ffmpegSkillMd]: { enable: false },
+        [libtvSkillMd]: { enable: false },
+      },
+    });
+
+    const first = syncCliToolSkills({ appDir, engineDir: fakeEngine, home });
+    assert.deepEqual(first.synced, ["cli-python"]);
+    assert.deepEqual(first.removed.slice().sort(), ["cli-ffmpeg", "cli-libtv"]);
+    assert.equal(existsSync(pySkillMd), true);
+    assert.equal(
+      readFileSync(pySkillMd, "utf8"),
+      readFileSync(join(fakeEngine, "cli", "skills", "cli-python", "SKILL.md"), "utf8"),
+    );
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-ffmpeg")), false);
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-libtv")), false);
+    assert.equal(existsSync(join(userSkillDir, "SKILL.md")), true, "用户自己的技能不能被动");
+    assert.equal("skillOverrides" in readConfig(home), false, "未装和坏记录的残留 skillOverrides 都要清掉");
+
+    // 2) 把 python 开关拨关，并模拟用户之前在技能页关过它（写 skillOverrides 残留）
+    writeConfig(home, { skillOverrides: { [pySkillMd]: { enable: false } } });
+    installFakeTool(appDir, {
+      name: "python",
+      executable: "bin/python3.13",
+      record: {
+        name: "python",
+        version: "3.13.18",
+        kind: "glibc",
+        installedAt: "2026-12-14T00:00:00.000Z",
+        executable: "bin/python3.13",
+        enabled: false,
+        mode: "necessary",
+        skill: "cli-python",
+      },
+    });
+
+    const second = syncCliToolSkills({ appDir, engineDir: fakeEngine, home });
+    assert.deepEqual(second.synced, []);
+    assert.deepEqual(second.removed, ["cli-python"]);
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-python")), false, "开关关着时应删掉随行技能");
+    assert.equal("skillOverrides" in readConfig(home), false, "开关关着时应清掉 skillOverrides 残留");
+
+    // 3) 重新打开 python 开关 → 技能同步回来，且和源一字不差
+    installFakeTool(appDir, {
+      name: "python",
+      executable: "bin/python3.13",
+      record: {
+        name: "python",
+        version: "3.13.18",
+        kind: "glibc",
+        installedAt: "2026-12-14T00:00:00.000Z",
+        executable: "bin/python3.13",
+        enabled: true,
+        mode: "heavy",
+        skill: "cli-python",
+      },
+    });
+
+    const third = syncCliToolSkills({ appDir, engineDir: fakeEngine, home });
+    assert.deepEqual(third.synced, ["cli-python"]);
+    assert.equal(existsSync(pySkillMd), true);
+    assert.equal(
+      readFileSync(join(home, ".zcode", "skills", "cli-python", "references", "errors-and-packages.md"), "utf8"),
+      readFileSync(join(fakeEngine, "cli", "skills", "cli-python", "references", "errors-and-packages.md"), "utf8"),
+    );
+  });
+
+  test("syncCliToolSkills：老用户 1.6.6 libtv 缺 enabled / skill 字段→按开着同步 cli-libtv，不动程序、家目录和注册表", () => {
+    const fakeEngine = makeFakeEngine("legacy-libtv");
+    const { appDir, home } = makeFakeAppAndHome("legacy-libtv");
+
+    // 构造 1.6.6 老用户状态：registry.json 无 enabled / mode / skill 字段；cli-home 有凭据
+    const legacyRecord = {
+      name: "libtv",
+      version: "1.2.0",
+      kind: "glibc",
+      installedAt: "2026-12-13T08:00:00.000Z",
+      executable: "bin/libtv",
+    };
+    installFakeTool(appDir, { name: "libtv", executable: "bin/libtv", record: legacyRecord });
+    const regFile = join(appDir, "files", "cli", "registry.json");
+    const regBefore = readFileSync(regFile, "utf8");
+    const exeFile = join(appDir, "files", "cli", "libtv", "bin", "libtv");
+    const exeBefore = readFileSync(exeFile, "utf8");
+    const credFile = join(appDir, "files", "cli-home", "libtv", ".libtv", "credentials.json");
+    mkdirSync(dirname(credFile), { recursive: true });
+    writeFileSync(credFile, '{"token":"keep-me"}');
+
+    const outcome = syncCliToolSkills({ appDir, engineDir: fakeEngine, home });
+    assert.deepEqual(outcome.synced, ["cli-libtv"]);
+    assert.equal(
+      readFileSync(join(home, ".zcode", "skills", "cli-libtv", "SKILL.md"), "utf8"),
+      readFileSync(join(fakeEngine, "cli", "skills", "cli-libtv", "SKILL.md"), "utf8"),
+    );
+    assert.equal(readFileSync(regFile, "utf8"), regBefore, "对账绝不能改写老用户的 registry.json");
+    assert.equal(readFileSync(exeFile, "utf8"), exeBefore, "对账绝不能动程序文件");
+    assert.equal(readFileSync(credFile, "utf8"), '{"token":"keep-me"}', "对账绝不能动工具家目录和登录凭据");
+  });
+
+  test("syncCliToolSkills：某个技能源目录缺失时不崩、只记日志，其余工具正常对账", () => {
+    const fakeEngine = makeFakeEngine("partial-src", ["cli-libtv"]); // 故意缺少 cli-python 源目录
+    const { appDir, home } = makeFakeAppAndHome("partial-src");
+    installFakeTool(appDir, {
+      name: "libtv",
+      executable: "bin/libtv",
+      record: { name: "libtv", version: "1.2.0", kind: "glibc", executable: "bin/libtv", enabled: true },
+    });
+    installFakeTool(appDir, {
+      name: "python",
+      executable: "bin/python3.13",
+      record: { name: "python", version: "3.13.18", kind: "glibc", executable: "bin/python3.13", enabled: true },
+    });
+
+    const logs = [];
+    const outcome = syncCliToolSkills({ appDir, engineDir: fakeEngine, home, log: (m) => logs.push(m) });
+    assert.deepEqual(outcome.synced, ["cli-libtv"], "源存在的那一份应当正常同步");
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-libtv", "SKILL.md")), true);
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-python")), false);
+    assert.ok(logs.some((line) => line.includes("cli-python")), "缺源的技能应当记日志");
+  });
+
+  test("syncCliToolSkills & removeToolSkill：.disabled 标记文件拦截 + 软链别名 home 路径的 config.json 清理", () => {
+    const fakeEngine = makeFakeEngine("disabled-and-alias");
+    const { appDir, home } = makeFakeAppAndHome("disabled-and-alias");
+    installFakeTool(appDir, {
+      name: "ffmpeg",
+      executable: "bin/ffmpeg",
+      record: { name: "ffmpeg", version: "n9.1-7-gb19b76de55", kind: "glibc", executable: "bin/ffmpeg", enabled: true },
+    });
+    // 先正常同步
+    assert.deepEqual(syncCliToolSkills({ appDir, engineDir: fakeEngine, home }).synced, ["cli-ffmpeg"]);
+    // 构造一个指向 home 的软链别名（模拟安卓 /data/data/<pkg>/files/home -> /data/user/0/<pkg>/files/home）
+    const homeAlias = join(root, "disabled-and-alias", "home-alias");
+    symlinkSync(home, homeAlias);
+    const aliasSkillMd = join(homeAlias, ".zcode", "skills", "cli-ffmpeg", "SKILL.md");
+    const wsSkillMd = join(home, ".zcode", "workspace", "default", ".zcode", "skills", "cli-ffmpeg", "SKILL.md");
+    writeConfig(home, {
+      skills: {
+        [aliasSkillMd]: { enable: false },
+        [wsSkillMd]: { enable: false },
+      },
+    });
+    // 放上 .disabled/ffmpeg 停用标记文件
+    mkdirSync(join(appDir, "files", "cli", ".disabled"), { recursive: true });
+    writeFileSync(join(appDir, "files", "cli", ".disabled", "ffmpeg"), "");
+
+    const outcome = syncCliToolSkills({ appDir, engineDir: fakeEngine, home });
+    assert.deepEqual(outcome.synced, []);
+    assert.deepEqual(outcome.removed, ["cli-ffmpeg"]);
+    assert.equal(existsSync(join(home, ".zcode", "skills", "cli-ffmpeg")), false);
+    // 软链别名条目应被清理，但工作区同名技能条目必须保留
+    assert.deepEqual(readConfig(home).skills, { [wsSkillMd]: { enable: false } });
+  });
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
+
+console.log(`ok：${passed} 组检查全部通过`);

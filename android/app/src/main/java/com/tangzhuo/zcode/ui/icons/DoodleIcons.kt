@@ -45,4 +45,7 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     TabTerminal(R.drawable.doodle_tab_terminal),
     BrowserScreenshot(R.drawable.doodle_browser_screenshot),
     BrowserRecord(R.drawable.doodle_browser_record),
+    ToolLibtv(R.drawable.doodle_tool_libtv),
+    ToolPython(R.drawable.doodle_tool_python),
+    ToolFfmpeg(R.drawable.doodle_tool_ffmpeg),
 }

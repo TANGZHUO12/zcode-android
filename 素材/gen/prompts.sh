@@ -13,6 +13,7 @@ set-personalization set-behavior set-memory set-subagents set-plugin set-mcp set
 set-usage set-projects set-archives
 set-terminal set-nas set-documents set-cli tab-terminal
 browser-screenshot browser-record
+tool-libtv tool-python tool-ffmpeg
 "
 
 # prompt_of <id> [序号]：序号 2 是自己决定的那次重生成，可以换一个更明确的说法（见 retry_subject_of）。
@@ -77,6 +78,10 @@ subject_of() {
     set-documents) echo "一叠手绘的纸：三张米白的纸微微错开叠在一起，最上面那张右上角折了一个小三角，纸上几道横线，左上角探出一枚雾霭蓝的小书签标签" ;;
     set-cli) echo "一个手绘的小终端窗口：米白的圆角方框、顶上一条雾霭蓝的标题栏，框里一个陶土红的大于号和一条短的深藏青下划线；窗口右下角斜靠着一把小小的芥末黄扳手，扳手横过来压在窗框边上" ;;
     tab-terminal) echo "一台手绘的小显示器：米白的圆角边框，雾霭蓝的屏幕，屏幕上用米白画着一个大于号和一条短横线，显示器底下一个小底座" ;;
+    # ---- 1.6.7：设置 → CLI 里三个工具的图标 ----
+    tool-libtv) echo "一块手绘的画板：圆角的画框（米白），画框里画着一座小山（灰绿）和一个圆圆的太阳（芥末黄），画框右下角斜靠着一支短画笔（陶土红）" ;;
+    tool-python) echo "一个手绘的小终端窗口：圆角方框（雾霭蓝），顶上一条深色标题栏和三个小圆点，框里盘着一条 S 形的小蛇（芥末黄），蛇头朝上、两只小圆眼睛" ;;
+    tool-ffmpeg) echo "一卷手绘的胶片（米白，上下两排小方孔），胶片正中一个陶土红的播放三角，胶片下面三道高低不一的雾霭蓝音轨波形" ;;
     *) return 1 ;;
   esac
 }

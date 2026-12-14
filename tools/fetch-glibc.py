@@ -18,7 +18,8 @@
 # 产物有两处：
 #   engine/glibc/（随引擎包带，app/build.gradle.kts 的 assets 目录就是 engine/out，build-engine 会把它打进去）
 #     libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2 libnss_files.so.2
-#     libnss_dns.so.2 libutil.so.1 libgcc_s.so.1 libstdc++.so.6
+#     libnss_dns.so.2 libutil.so.1 libanl.so.1 libnsl.so.1 libgcc_s.so.1 libstdc++.so.6 libatomic.so.1
+#     libz.so.1 libexpat.so.1 libzstd.so.1 liblzma.so.5 libbz2.so.1.0（按 manylinux_2_28 非桌面宿主库约定补齐）
 #   android/prebuilts/jniLibs/arm64-v8a/libld231.so   加载器（Debian 的 ld-linux-aarch64.so.1）。同一份字节在
 #     engine/glibc/ld-2.31.so 里也留一份（校验值钉在下面），--check 核对两处逐字节相同。
 #     为什么加载器要放进安装库目录、还要叫这个名字：glibc 的程序只能由它来跑，而安卓不让执行 App 数据目录里的程序
@@ -70,6 +71,43 @@ PACKAGES = {
         "sha256": "7869aa540cc46e9f3d4267d5bde2af0e5b429a820c1d6f1a4cfccfe788c31890",
         "bytes": 450672,
     },
+    # manylinux_2_28 非桌面宿主库与通用压缩库（Debian 11 bullseye arm64 官方索引 SHA256，2026-12-14 核对）。
+    "libatomic1": {
+        "version": "10.2.1-6",
+        "filename": "pool/main/g/gcc-10/libatomic1_10.2.1-6_arm64.deb",
+        "sha256": "d0b8a02896479a6eac49019d71142da9561482759f40eb7aeb15cfdc7d3e39ec",
+        "bytes": 9468,
+    },
+    "zlib1g": {
+        "version": "1:1.2.11.dfsg-2+deb11u2",
+        "filename": "pool/main/z/zlib/zlib1g_1.2.11.dfsg-2+deb11u2_arm64.deb",
+        "sha256": "e3963985d1a020d67ffd4180e6f9c4b5c600b515f0c9d8fda513d7a0e48e63a1",
+        "bytes": 88168,
+    },
+    "libexpat1": {
+        "version": "2.2.10-2+deb11u5",
+        "filename": "pool/main/e/expat/libexpat1_2.2.10-2+deb11u5_arm64.deb",
+        "sha256": "8d20bfd061845bda0321d01accd6f8386ead5b1d7250a585d12b8d5fb1408ffa",
+        "bytes": 84128,
+    },
+    "libzstd1": {
+        "version": "1.4.8+dfsg-2.1",
+        "filename": "pool/main/libz/libzstd/libzstd1_1.4.8+dfsg-2.1_arm64.deb",
+        "sha256": "dd01659c6c122f983a3369a04ede63539f666585d52a03f8aa2c27b307e547e0",
+        "bytes": 288592,
+    },
+    "liblzma5": {
+        "version": "5.2.5-2.1~deb11u1",
+        "filename": "pool/main/x/xz-utils/liblzma5_5.2.5-2.1~deb11u1_arm64.deb",
+        "sha256": "d865bba41952c707b3fa3ae8cab4d4bd337ee92991d2aead66c925bf7cc48846",
+        "bytes": 164644,
+    },
+    "libbz2-1.0": {
+        "version": "1.0.8-4",
+        "filename": "pool/main/b/bzip2/libbz2-1.0_1.0.8-4_arm64.deb",
+        "sha256": "da340e8470e96445c56966f74e48a9a91dee0fa5c89876e88a4575cc17d17a97",
+        "bytes": 46504,
+    },
     # 只给构建机用（编 glibc 版的护栏和垫片要头文件），不进安装包、不进引擎包。--dev 时才取。
     "libc6-dev": {
         "version": "2.31-13+deb11u11",
@@ -99,8 +137,16 @@ FILES = {
     ("libc6", "lib/aarch64-linux-gnu/libnss_files.so.2"): "libnss_files.so.2",
     ("libc6", "lib/aarch64-linux-gnu/libnss_dns.so.2"): "libnss_dns.so.2",
     ("libc6", "lib/aarch64-linux-gnu/libutil.so.1"): "libutil.so.1",
+    ("libc6", "lib/aarch64-linux-gnu/libanl.so.1"): "libanl.so.1",
+    ("libc6", "lib/aarch64-linux-gnu/libnsl.so.1"): "libnsl.so.1",
     ("libgcc-s1", "lib/aarch64-linux-gnu/libgcc_s.so.1"): "libgcc_s.so.1",
     ("libstdc++6", "usr/lib/aarch64-linux-gnu/libstdc++.so.6"): "libstdc++.so.6",
+    ("libatomic1", "usr/lib/aarch64-linux-gnu/libatomic.so.1"): "libatomic.so.1",
+    ("zlib1g", "lib/aarch64-linux-gnu/libz.so.1"): "libz.so.1",
+    ("libexpat1", "lib/aarch64-linux-gnu/libexpat.so.1"): "libexpat.so.1",
+    ("libzstd1", "usr/lib/aarch64-linux-gnu/libzstd.so.1"): "libzstd.so.1",
+    ("liblzma5", "lib/aarch64-linux-gnu/liblzma.so.5"): "liblzma.so.5",
+    ("libbz2-1.0", "lib/aarch64-linux-gnu/libbz2.so.1.0"): "libbz2.so.1.0",
 }
 # 打补丁之后的 libpthread 和加载器，校验值钉死（--check 靠它）。
 PATCHED_SHA256 = {
@@ -257,7 +303,7 @@ def write(output, log=print):
     lines = ["glibc 2.31（Debian 11 bullseye）的运行库与加载器，给官方 Linux 版的命令行工具用。",
              "来源：Debian 官方软件源（镜像：清华 TUNA / 中科大 USTC / 阿里云），包与校验值见下表。",
              "libpthread.so.0 改过：3 处 set_robust_list 的 svc 换成 mov x0, xzr（见 tools/fetch-glibc.py 的文件头）。",
-             "许可证：LGPL-2.1-or-later（glibc）、GPL-3.0-with-GCC-exception（libgcc/libstdc++）。",
+             "许可证：LGPL-2.1-or-later（glibc）、GPL-3.0-with-GCC-exception（libgcc/libstdc++/libatomic）、zlib（zlib1g）、MIT（expat）、BSD-3-Clause（zstd）、Public-Domain/LGPL-2.1+（xz/lzma）、bzip2-1.0.6（bzip2）。",
              "加载器另有一份原样放在安装库目录里（android/prebuilts/jniLibs/arm64-v8a/libld231.so）：它必须由内核直接执行，实际跑工具用的是那一份。", ""]
     for name, info in PACKAGES.items():
         lines.append(f"{name} {info['version']}  sha256 {info['sha256']}  {info['filename']}")

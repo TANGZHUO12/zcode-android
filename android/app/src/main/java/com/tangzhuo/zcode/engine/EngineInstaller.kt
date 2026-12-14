@@ -18,14 +18,15 @@ object EngineInstaller {
         context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
 
     /**
-     * 这个安装包自带哪几份内置技能（名字就是引擎目录里 `skills/` 下的目录名）。引擎每次启动都把它们装进用户的技能目录，
-     * 并且按安装包里的那份还原（用户改了、删了都会回来），所以设置里它们只能开关、不能删除。
-     * 界面进程里也可以调：只是读一个目录，不解压也不改东西。
+     * 这个安装包自带哪几份受管技能（引擎目录里 `skills/` 下的内置技能，以及 `cli/skills/` 下随 CLI 工具启停的随行技能）。
+     * 引擎启动或工具启停时会按安装包里的那份同步和还原（用户改了、删了都会回来），所以设置里它们只能开关、不能单独删除。
+     * 界面进程里也可以调：只是读两个目录，不解压也不改东西。
      */
     fun builtinSkillNames(context: Context): Set<String> {
-        val skills = File(File(EnginePaths.engineRoot(context), version(context)), "skills")
-        val names = skills.list()?.filter { File(skills, it).resolve("SKILL.md").isFile } ?: return emptySet()
-        return names.toSet()
+        val engineDir = File(EnginePaths.engineRoot(context), version(context))
+        fun namesIn(dir: File): Set<String> =
+            dir.list()?.filter { File(dir, it).resolve("SKILL.md").isFile }?.toSet() ?: emptySet()
+        return namesIn(File(engineDir, "skills")) + namesIn(File(File(engineDir, "cli"), "skills"))
     }
 
     fun install(context: Context): File {

@@ -72,6 +72,27 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       }
     };
     const secret = rules.secretRoots.map(root => resolved(root));
+    // 外置 CLI 工具的窄权限（1.6.7）：glibc 版护栏（只跑在启动器拉起来的外置工具里）加载这份规则之后，
+    // 按 cliPolicy 把读写范围原地收窄——当前工作区、工具自己的家、本项目依赖目录里属于它的那一块；其余一律拒绝。
+    // 每个工具的内存预估（memoryMb）、项目依赖子目录（deps）、要不要把 PYTHONUSERBASE 指过去（userBase）
+    // 都来自 CLI 的清单（engine/cli/state.mjs），这里不另抄一份。
+    const { CATALOG } = require("./cli/state.mjs");
+    const tools = {};
+    for (const entry of CATALOG) {
+      const item = { memoryMb: entry.memoryMb };
+      if (entry.depsSubdir) item.deps = entry.depsSubdir;
+      if (entry.userBase) item.userBase = true;
+      tools[entry.name] = item;
+    }
+    const cliPolicy = {
+      appDir: resolved(rules.appDir),
+      workspaceRoot: resolved(rules.appDir, "files", "home", ".zcode", "workspace"),
+      defaultWorkspace: resolved(rules.appDir, "files", "home", ".zcode", "workspace", "default"),
+      projectsRoot: resolved(rules.appDir, "files", "home", ".zcode", "projects"),
+      glibcDir: resolved(engineDir, "glibc"),
+      certsDir: resolved(engineDir, "cli-certs"),
+      tools,
+    };
     const payload = {
       scope,
       rw: scope === "storage" ? ["/"] : [...rules.rwRoots, "/dev"],
@@ -85,6 +106,7 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       // 和原生那一层判定用的 /data/data/… 永远对不上：例外不生效，工具读不了自己的家。
       cliRoot: resolved(rules.appDir, "files", "cli"),
       cliHome: resolved(rules.appDir, "files", "cli-home"),
+      cliPolicy,
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.tmp`;

@@ -77,6 +77,9 @@ __attribute__((used)) static const char zc_source_fp[] = "zc-native-fp: " ZC_SOU
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#ifdef ZC_GLIBC
+#include "cli-policy.h"
+#endif
 
 /** 本进程的全局环境。system() / popen() 起子进程用的就是它（见 swap_environ）。 */
 extern char **environ;
@@ -352,6 +355,19 @@ static int is_secret(const char *real) {
 static char g_cli_root[PATH_MAX];
 static char g_cli_home[PATH_MAX];
 
+#ifdef ZC_GLIBC
+/* 外置工具的窄权限（1.6.7）：见「规则文件」一节里 narrow_for_cli_tool 的说明。 */
+static int g_cli_narrow;                  /* 这个进程已经按外置工具收窄了（「目录就放行」只对允许范围的长辈成立） */
+static int g_ncli_ancestors;
+static char g_cli_ancestors[96][PATH_MAX];
+static char g_cli_tmp[PATH_MAX];          /* <家>/<工具>/tmp：工具起的子进程可写 */
+
+static int is_cli_ancestor(const char *real) {
+    for (int i = 0; i < g_ncli_ancestors; i++) if (under(real, g_cli_ancestors[i])) return 1;
+    return 0;
+}
+#endif
+
 /** 这个进程真正在执行的程序是哪个文件（内核记的 /proc/self/exe）。 */
 static int process_executable(char *out, size_t capacity) {
     ssize_t length = syscall(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", out, capacity - 1);
@@ -401,8 +417,12 @@ static int executable_line_names_tool(const char *line, const char *root, size_t
         while (*cursor && *cursor != ' ') cursor++;
     }
     while (*cursor == ' ') cursor++;
-    if (strncmp(cursor, root, used) != 0 || cursor[used] != '/') return 0;
-    const char *rest = cursor + used + 1;
+    // 命令行（zc_cli）按 ZCODE_P26_APP_DIR 传进来的是 /data/user/0/<包名>，内核 maps 里记的也是这个前缀，
+    // 而规则文件里的 cliRoot 已经归一成 /data/data/<包名>；先过一遍 canonical_alias 再比，和 resolve_real 同一个规矩。
+    char mapped[PATH_MAX];
+    const char *path = canonical_alias(cursor, mapped, sizeof mapped) ? mapped : cursor;
+    if (strncmp(path, root, used) != 0 || path[used] != '/') return 0;
+    const char *rest = path + used + 1;
     const char *slash = strchr(rest, '/');
     size_t length = slash ? (size_t)(slash - rest) : strlen(rest);
     if (length == 0 || length >= capacity) return 0;
@@ -516,10 +536,15 @@ static int judge(int dirfd, const char *path, int need, int flags) {
     // 别的进程（模板的 Read 工具、模型的命令、Python）照旧按秘密目录拒——模型读不到里面的凭据。
     if (g_cli_home[0] && under(real, g_cli_home)) {
         char tool[128];
-        if (cli_tool_name(tool, sizeof tool)) {
+        int own = cli_tool_name(tool, sizeof tool);
+        if (own) {
             char home[PATH_MAX];
             if (snprintf(home, sizeof home, "%s/%s", g_cli_home, tool) < (int)sizeof home && under(real, home)) return 0;
         }
+#ifdef ZC_GLIBC
+        // 工具起的子进程（不是工具自己，比如外置 Python 用 subprocess 起的命令）：只给它的临时目录 <家>/<工具>/tmp。
+        else if (g_cli_tmp[0] && under(real, g_cli_tmp)) return 0;
+#endif
     }
     // 目标本来就是个目录：放行。不然会误伤——工具逐级往上找配置、解析路径里的链接、逐级建目录，都要碰范围外的目录
     // （比如 /data/user 那个指向 /data/data 的链接，还有「建目录」时从根往下一层层试）。只读的探测放行不泄露任何东西。
@@ -528,7 +553,11 @@ static int judge(int dirfd, const char *path, int need, int flags) {
     // open(O_DIRECTORY) + fdopendir + readdir），秘密目录「连读都不许」就包括不许列。实测 `ls <App>/files/cli-home/libtv/` 是成功的。
     // 这条豁免原来对所有秘密目录都生效（偏好、数据库、签名密钥、证书清单），只是那时没测到「列目录」这一种读法。
     // 引擎护栏（file-guard.cjs）那边对秘密目录连 stat 都不放，两层应当一致。
-    if ((flags & DIRS_OK) && !is_secret(real) && existing_directory(AT_FDCWD, real)) return 0;
+    if ((flags & DIRS_OK) && !is_secret(real) && existing_directory(AT_FDCWD, real)
+#ifdef ZC_GLIBC
+        && (!g_cli_narrow || is_cli_ancestor(real))
+#endif
+    ) return 0;
     // 要读的东西本来就不存在：照实回答「不存在」，不记——没有保护到任何东西，记下来只会把真正的拦截淹掉
     // （bash 这类程序每次启动都会去找几个并不存在的配置文件）。
     if (need == READ && !existing_file(real)) return verdict(ENOENT);
@@ -569,6 +598,9 @@ DEFINE_REAL(DIR *, opendir, (const char *));
 DEFINE_REAL(int, scandir, (const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **)));
 DEFINE_REAL(int, scandirat, (int, const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **)));
 DEFINE_REAL(int, fstatat, (int, const char *, struct stat *, int));
+#ifdef ZC_GLIBC
+DEFINE_REAL(int, __fxstatat, (int, int, const char *, struct stat *, int));
+#endif
 DEFINE_REAL(int, access, (const char *, int));
 DEFINE_REAL(int, faccessat, (int, const char *, int, int));
 DEFINE_REAL(ssize_t, readlink, (const char *, char *, size_t));
@@ -737,9 +769,24 @@ static int after_probe(int result, const struct stat *info, int dirfd, const cha
     return result;
 }
 
+/**
+ * 真的 fstatat。glibc 2.31 的 libc.so.6 不导出 fstatat（2.33 起才导出），而是导出 __fxstatat；
+ * 直接 dlsym(RTLD_NEXT, "fstatat") 会得到 NULL，导致 access/faccessat 成功路径立刻段错误。
+ * 非 glibc（安卓）照旧走 REAL(fstatat)。
+ */
+static int real_fstatat(int dirfd, const char *path, struct stat *info, int flags) {
+#ifdef ZC_GLIBC
+    if (REAL(fstatat)) return REAL(fstatat)(dirfd, path, info, flags);
+    if (REAL(__fxstatat)) return REAL(__fxstatat)(_STAT_VER, dirfd, path, info, flags);
+    return (int)syscall(SYS_newfstatat, dirfd, path, info, flags);
+#else
+    return REAL(fstatat)(dirfd, path, info, flags);
+#endif
+}
+
 VIS int fstatat(int dirfd, const char *path, struct stat *info, int flags) {
-    if (t_inside) return REAL(fstatat)(dirfd, path, info, flags);
-    int result = REAL(fstatat)(dirfd, path, info, flags);
+    if (t_inside) return real_fstatat(dirfd, path, info, flags);
+    int result = real_fstatat(dirfd, path, info, flags);
     return after_probe(result, result == 0 ? info : NULL, dirfd, path);
 }
 
@@ -753,7 +800,7 @@ VIS int access(const char *path, int mode) {
     int result = REAL(access)(path, mode);
     if (result == 0) {
         struct stat info;
-        if (REAL(fstatat)(AT_FDCWD, path, &info, 0) == 0) return after_probe(result, &info, AT_FDCWD, path);
+        if (real_fstatat(AT_FDCWD, path, &info, 0) == 0) return after_probe(result, &info, AT_FDCWD, path);
     }
     return result;
 }
@@ -767,7 +814,7 @@ VIS int faccessat(int dirfd, const char *path, int mode, int flags) {
     int result = REAL(faccessat)(dirfd, path, mode, flags);
     if (result == 0) {
         struct stat info;
-        if (REAL(fstatat)(dirfd, path, &info, 0) == 0) return after_probe(result, &info, dirfd, path);
+        if (real_fstatat(dirfd, path, &info, 0) == 0) return after_probe(result, &info, dirfd, path);
     }
     return result;
 }
@@ -1891,6 +1938,75 @@ static char *read_file(const char *path) {
     return text;
 }
 
+#ifdef ZC_GLIBC
+/* ── 外置 CLI 工具的窄权限（1.6.7，只 glibc 版） ─────────────────────────────
+ * 外置工具（官方 Linux 版的命令行工具）比模型自己的命令窄得多：读写只给「当前工作区 + 工具自己的家 +
+ * 本项目依赖目录里属于它的那一块 + /dev」，只读只给「自己的程序目录 + glibc 运行库 + CA 证书 + 系统只读目录」；
+ * 下载文件夹、别的项目、别的工具的家、App 的配置和凭据、引擎、日志一律不许碰。规则还是那一份
+ * files/run/guard-rules.json（引擎在 cliPolicy 里给出这几样东西的位置），这一层加载之后按本进程的信息
+ * 原地收窄——只会比原来窄，不会比原来松。模型自己的命令走安卓版护栏（不收窄），不受影响。
+ * 怎么算是 cli-policy.h 里的 zc_cli_narrow_plan（纯计算，电脑上能测）；这里只负责把结果装进本进程的名单。 */
+static int policy_resolve(const char *path, char *out, size_t capacity) {
+    int ok = resolve_real(path, out, capacity) == 0;
+    t_inside = 1;  // 调用方已经置上了；resolve_real 结束时会清掉，这里补回来（后面还要 stat）
+    return ok;
+}
+
+static void drop_paths(char **list, int count) {
+    for (int i = 0; i < count; i++) free(list[i]);
+    free(list);
+}
+
+/** 收窄失败：什么都碰不了（可写、可读范围都清空）。外置工具没有规则就绝不放开。 */
+static void narrow_fail(const char *why) {
+    drop_paths(g_rw, g_nrw);
+    drop_paths(g_ro, g_nro);
+    g_rw = g_ro = NULL;
+    g_nrw = g_nro = 0;
+    g_cli_narrow = 1;
+    g_ncli_ancestors = 0;
+    g_cli_tmp[0] = 0;
+    logf("外置工具的权限收窄失败：%s。这个进程什么文件都不许碰。", why);
+}
+
+static void narrow_for_cli_tool(const char *json) {
+    static zc_cli_plan plan;  // 一次收窄几十条路径；放静态区，不占栈
+    const char *why = "";
+    t_inside = 1;
+    int ok = zc_cli_narrow_plan(json, getenv("ZCODE_CLI_TOOL"), getenv("ZCODE_PROJECT_DIR"), g_cli_root, g_cli_home,
+                                g_ro, g_nro, policy_resolve, &plan, &why);
+    t_inside = 0;
+    if (!ok) {
+        narrow_fail(why);
+        return;
+    }
+    char **rw = NULL, **ro = NULL;
+    int nrw = 0, nro = 0;
+    for (int i = 0; i < plan.nrw; i++) {
+        char **grown = realloc(rw, (size_t)(nrw + 1) * sizeof(char *));
+        if (!grown) { narrow_fail("内存不够"); drop_paths(rw, nrw); drop_paths(ro, nro); return; }
+        rw = grown;
+        rw[nrw++] = strdup(plan.rw[i]);
+    }
+    for (int i = 0; i < plan.nro; i++) {
+        char **grown = realloc(ro, (size_t)(nro + 1) * sizeof(char *));
+        if (!grown) { narrow_fail("内存不够"); drop_paths(rw, nrw); drop_paths(ro, nro); return; }
+        ro = grown;
+        ro[nro++] = strdup(plan.ro[i]);
+    }
+    drop_paths(g_rw, g_nrw);
+    drop_paths(g_ro, g_nro);
+    g_rw = rw;
+    g_nrw = nrw;
+    g_ro = ro;
+    g_nro = nro;
+    g_cli_narrow = 1;
+    snprintf(g_cli_tmp, sizeof g_cli_tmp, "%s", plan.tmp);
+    zc_cli_plan_ancestors(&plan, g_cli_ancestors, (int)(sizeof g_cli_ancestors / sizeof g_cli_ancestors[0]), &g_ncli_ancestors);
+    logf("外置工具 %s：权限已收窄（工作区 %s%s%s）", plan.tool, plan.workspace, plan.deps[0] ? "，项目依赖目录 " : "", plan.deps);
+}
+#endif
+
 static void load_rules(void) {
     const char *rules = getenv("ZCODE_GUARD_RULES");
     if (!rules || !rules[0]) return;
@@ -1916,10 +2032,20 @@ static void load_rules(void) {
             g_log[end - start - 1] = 0;
         }
     }
+#ifdef ZC_GLIBC
+    // glibc 版只跑在启动器拉起来的外置工具里：按 cliPolicy 把范围收窄（收窄失败就是全拒）。
+    narrow_for_cli_tool(text);
+#endif
     free(text);
     if (!g_nrw) {
         g_rw = g_ro = g_protected = g_secret = NULL;
         g_nrw = g_nro = g_nprotected = g_nsecret = 0;
+#ifdef ZC_GLIBC
+        if (g_cli_narrow) {
+            g_mode = MODE_ENFORCE;  // 外置工具：没有可写范围就是什么文件都不许碰，不是「不判」
+            return;
+        }
+#endif
         logf("规则文件里没有可写的范围：这一层不判文件访问");
         return;
     }

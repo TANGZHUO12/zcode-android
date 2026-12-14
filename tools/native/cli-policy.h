@@ -1,0 +1,340 @@
+// 外置 CLI 工具的共用小件（1.6.7）：规则文件里 cliPolicy 的读取、工作区校验、项目依赖目录的哈希。
+// 被启动器（ldlaunch.c）和 glibc 版护栏（guard.c，ZC_GLIBC）包含。两边用同一份实现，规矩不会各走各的。
+// 都是 static inline：哪个文件没用到的，不报「没用到」。
+#ifndef ZC_CLI_POLICY_H
+#define ZC_CLI_POLICY_H
+
+#include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+/* ── JSON：按范围找键 ─────────────────────────────────────────────────────
+ * 规则文件是引擎用 JSON.stringify 写的一行（没有多余空白）。这里只认「键 : 值」这一种形状，
+ * 键名在给定的范围 [begin, end) 里找，所以 cliPolicy 里面的键不会和顶层的同名键混。 */
+static inline const char *zc_json_key(const char *begin, const char *end, const char *key) {
+    char pattern[96];
+    int length = snprintf(pattern, sizeof pattern, "\"%s\"", key);
+    if (length <= 0 || (size_t)length >= sizeof pattern) return NULL;
+    size_t width = (size_t)length;
+    for (const char *cursor = begin; cursor < end; cursor++) {
+        if (*cursor != '"' || (size_t)(end - cursor) < width) continue;
+        if (memcmp(cursor, pattern, width) != 0) continue;
+        const char *after = cursor + width;
+        while (after < end && (*after == ' ' || *after == '\t' || *after == '\n' || *after == '\r')) after++;
+        if (after < end && *after == ':') return after + 1;
+    }
+    return NULL;
+}
+
+static inline const char *zc_json_skip_space(const char *cursor, const char *end) {
+    while (cursor < end && (*cursor == ' ' || *cursor == '\t' || *cursor == '\n' || *cursor == '\r')) cursor++;
+    return cursor;
+}
+
+/** [value] 是一个对象：给出它花括号里面的范围。 */
+static inline int zc_json_object(const char *value, const char *end, const char **open, const char **close) {
+    const char *cursor = zc_json_skip_space(value, end);
+    if (cursor >= end || *cursor != '{') return 0;
+    int depth = 0;
+    for (const char *scan = cursor; scan < end; scan++) {
+        if (*scan == '{') depth++;
+        else if (*scan == '}' && --depth == 0) { *open = cursor + 1; *close = scan; return 1; }
+    }
+    return 0;
+}
+
+/** [value] 是一个字符串：解出来放进 [out]（只认 \n \t \" \\ 这几种转义；路径里不会有别的）。 */
+static inline int zc_json_string(const char *value, const char *end, char *out, size_t capacity) {
+    const char *cursor = zc_json_skip_space(value, end);
+    if (cursor >= end || *cursor != '"') return 0;
+    cursor++;
+    size_t used = 0;
+    while (cursor < end && *cursor != '"') {
+        char piece = *cursor++;
+        if (piece == '\\' && cursor < end) {
+            piece = *cursor++;
+            if (piece == 'n') piece = '\n';
+            else if (piece == 't') piece = '\t';
+        }
+        if (used + 1 >= capacity) return 0;
+        out[used++] = piece;
+    }
+    if (cursor >= end) return 0;
+    out[used] = 0;
+    return 1;
+}
+
+static inline int zc_json_long(const char *value, const char *end, long *out) {
+    const char *cursor = zc_json_skip_space(value, end);
+    if (cursor >= end) return 0;
+    char *stop = NULL;
+    long number = strtol(cursor, &stop, 10);
+    if (stop == cursor || stop > end) return 0;
+    *out = number;
+    return 1;
+}
+
+/** 规则文件里 cliPolicy.tools.<工具名> 这个对象的范围；没有这个工具就返回 0。 */
+static inline int zc_cli_policy_tool(const char *json, const char *tool, const char **open, const char **close) {
+    const char *end = json + strlen(json);
+    const char *policy = zc_json_key(json, end, "cliPolicy");
+    const char *policy_open, *policy_close;
+    if (!policy || !zc_json_object(policy, end, &policy_open, &policy_close)) return 0;
+    const char *tools = zc_json_key(policy_open, policy_close, "tools");
+    const char *tools_open, *tools_close;
+    if (!tools || !zc_json_object(tools, policy_close, &tools_open, &tools_close)) return 0;
+    const char *entry = zc_json_key(tools_open, tools_close, tool);
+    return entry && zc_json_object(entry, tools_close, open, close);
+}
+
+/** 规则文件里 cliPolicy 的范围；没有 cliPolicy（1.6.6 的旧规则）就返回 0。 */
+static inline int zc_cli_policy(const char *json, const char **open, const char **close) {
+    const char *end = json + strlen(json);
+    const char *policy = zc_json_key(json, end, "cliPolicy");
+    return policy && zc_json_object(policy, end, open, close);
+}
+
+/* ── SHA-256（只用来算项目依赖目录的名字，和 zc_project_cache 同一个算法） ── */
+
+typedef struct { uint32_t state[8]; uint64_t length; } zc_sha256;
+
+static inline uint32_t zc_sha256_rotr(uint32_t value, int bits) { return (value >> bits) | (value << (32 - bits)); }
+
+static inline void zc_sha256_block(zc_sha256 *context, const unsigned char *block) {
+    static const uint32_t K[64] = {
+        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u,
+    };
+    uint32_t w[64];
+    for (int i = 0; i < 16; i++) w[i] = ((uint32_t)block[i * 4] << 24) | ((uint32_t)block[i * 4 + 1] << 16) | ((uint32_t)block[i * 4 + 2] << 8) | block[i * 4 + 3];
+    for (int i = 16; i < 64; i++) {
+        uint32_t s0 = zc_sha256_rotr(w[i - 15], 7) ^ zc_sha256_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        uint32_t s1 = zc_sha256_rotr(w[i - 2], 17) ^ zc_sha256_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a = context->state[0], b = context->state[1], c = context->state[2], d = context->state[3];
+    uint32_t e = context->state[4], f = context->state[5], g = context->state[6], h = context->state[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t s1 = zc_sha256_rotr(e, 6) ^ zc_sha256_rotr(e, 11) ^ zc_sha256_rotr(e, 25);
+        uint32_t ch = (e & f) ^ (~e & g);
+        uint32_t t1 = h + s1 + ch + K[i] + w[i];
+        uint32_t s0 = zc_sha256_rotr(a, 2) ^ zc_sha256_rotr(a, 13) ^ zc_sha256_rotr(a, 22);
+        uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+        uint32_t t2 = s0 + maj;
+        h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+    }
+    context->state[0] += a; context->state[1] += b; context->state[2] += c; context->state[3] += d;
+    context->state[4] += e; context->state[5] += f; context->state[6] += g; context->state[7] += h;
+}
+
+/** [text] 的 sha256 的前 16 位十六进制（65 字节的 [out] 放完整的 64 位）。 */
+static inline void zc_sha256_hex(const char *text, char *out) {
+    zc_sha256 context;
+    context.state[0] = 0x6a09e667u; context.state[1] = 0xbb67ae85u; context.state[2] = 0x3c6ef372u; context.state[3] = 0xa54ff53au;
+    context.state[4] = 0x510e527fu; context.state[5] = 0x9b05688cu; context.state[6] = 0x1f83d9abu; context.state[7] = 0x5be0cd19u;
+    size_t length = strlen(text);
+    context.length = (uint64_t)length * 8;
+    const unsigned char *data = (const unsigned char *)text;
+    size_t offset = 0;
+    while (length - offset >= 64) { zc_sha256_block(&context, data + offset); offset += 64; }
+    unsigned char tail[128];
+    size_t rest = length - offset;
+    memcpy(tail, data + offset, rest);
+    tail[rest++] = 0x80;
+    size_t total = rest + 8 <= 64 ? 64 : 128;
+    memset(tail + rest, 0, total - rest - 8);
+    for (int i = 0; i < 8; i++) tail[total - 1 - i] = (unsigned char)(context.length >> (8 * i));
+    zc_sha256_block(&context, tail);
+    if (total == 128) zc_sha256_block(&context, tail + 64);
+    static const char digits[] = "0123456789abcdef";
+    for (int i = 0; i < 8; i++) {
+        uint32_t word = context.state[i];
+        for (int k = 0; k < 4; k++) {
+            unsigned char byte = (unsigned char)(word >> (24 - 8 * k));
+            out[i * 8 + k * 2] = digits[byte >> 4];
+            out[i * 8 + k * 2 + 1] = digits[byte & 15];
+        }
+    }
+    out[64] = 0;
+}
+
+static inline void zc_sha256_hex16(const char *text, char *out) {
+    char full[65];
+    zc_sha256_hex(text, full);
+    memcpy(out, full, 16);
+    out[16] = 0;
+}
+
+/* ── 工作区 ─────────────────────────────────────────────────────────────── */
+
+/** [path] 是不是一个已经存在的目录。 */
+static inline int zc_is_directory(const char *path) {
+    struct stat info;
+    return path && path[0] && stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+}
+
+/**
+ * [raw] 是不是一个合法的工作区：是 [workspace_root] 下面正好一层的目录（按解析后的真实路径算）。
+ * 合法时把真实路径放进 [real]。[resolve] 把一条路径解析成真实路径（成功返回非 0）：
+ * 启动器传 realpath，护栏传它自己那个「和内核一个语义」的解析（resolve_real）。
+ * 不合法的情况：空的、不存在、不是目录、是 workspace_root 自己或更深的、带 `..`、经符号链接指到别处。
+ */
+static inline int zc_workspace_real(const char *raw, const char *workspace_root, char *real, size_t capacity,
+                                    int (*resolve)(const char *, char *, size_t)) {
+    if (!raw || !raw[0] || !workspace_root || !workspace_root[0]) return 0;
+    char resolved[PATH_MAX];
+    if (!resolve(raw, resolved, sizeof resolved) || !zc_is_directory(resolved)) return 0;
+    size_t root = strlen(workspace_root);
+    while (root > 1 && workspace_root[root - 1] == '/') root--;
+    if (strncmp(resolved, workspace_root, root) != 0 || resolved[root] != '/') return 0;
+    const char *leaf = resolved + root + 1;
+    if (!leaf[0] || strchr(leaf, '/') || strcmp(leaf, ".") == 0 || strcmp(leaf, "..") == 0) return 0;
+    int length = snprintf(real, capacity, "%s", resolved);
+    return length > 0 && (size_t)length < capacity;
+}
+
+/**
+ * 本项目依赖目录里属于这个工具的那一块：<projects_root>/<sha256(工作区原始路径) 前 16 位>/<subdir>。
+ * 哈希的输入是「原始字符串」（和 shell 函数 zc_project_cache 一样：它算的是 $ZCODE_PROJECT_DIR 本身），
+ * 不是解析后的路径——两处不一致就会算出两个目录。
+ */
+static inline int zc_project_deps(const char *projects_root, const char *workspace_raw, const char *subdir, char *out, size_t capacity) {
+    if (!projects_root || !projects_root[0] || !workspace_raw || !workspace_raw[0] || !subdir || !subdir[0]
+        || strchr(subdir, '/') || strcmp(subdir, ".") == 0 || strcmp(subdir, "..") == 0) return 0;
+    char hash[17];
+    zc_sha256_hex16(workspace_raw, hash);
+    int length = snprintf(out, capacity, "%s/%s/%s", projects_root, hash, subdir);
+    return length > 0 && (size_t)length < capacity;
+}
+
+/* ── 收窄方案：把「外置工具只能碰哪儿」算出来（纯计算，不碰全局状态，所以电脑上也能测） ── */
+
+#define ZC_CLI_MAX_RO 48
+
+typedef struct {
+    char tool[128];                 /* 工具名 */
+    char workspace[PATH_MAX];       /* 当前工作区（解析后的真实路径） */
+    char deps[PATH_MAX];            /* 本项目依赖目录里属于它的那一块；没有就是空的 */
+    char tool_dir[PATH_MAX];        /* 自己的程序目录 files/cli/<工具名> */
+    char tmp[PATH_MAX];             /* <家>/<工具名>/tmp：工具起的子进程可写 */
+    int nrw;
+    char rw[4][PATH_MAX];
+    int nro;
+    char ro[ZC_CLI_MAX_RO][PATH_MAX];
+} zc_cli_plan;
+
+/** [path] 是不是在 [root] 下面（或者就是它）。和 guard.c 的 under 同一个规矩。 */
+static inline int zc_under(const char *path, const char *root) {
+    size_t length = strlen(root);
+    if (length == 0) return 0;
+    if (length == 1 && root[0] == '/') return 1;
+    return strncmp(path, root, length) == 0 && (path[length] == 0 || (path[length] == '/' && root[length - 1] != '/'));
+}
+
+static inline int zc_policy_string(const char *open, const char *close, const char *key, char *out, size_t capacity) {
+    const char *value = zc_json_key(open, close, key);
+    return value && zc_json_string(value, close, out, capacity);
+}
+
+static inline void zc_plan_add(char list[][PATH_MAX], int *count, int capacity, const char *path) {
+    if (*count >= capacity || !path || !path[0]) return;
+    int length = snprintf(list[*count], PATH_MAX, "%s", path);
+    if (length <= 0 || length >= PATH_MAX) return;
+    (*count)++;
+}
+
+/**
+ * 算出外置工具 [tool] 这一支的窄权限（成功返回 1，失败返回 0 并在 [why] 里说原因——调用方失败时要全拒）。
+ *   读写：当前工作区（[project_raw] 解析后必须落在 cliPolicy.workspaceRoot 下面正好一层，否则用 defaultWorkspace）、/dev、
+ *         本项目依赖目录里属于它的子目录（工作区合法且 cliPolicy 给这个工具声明了 deps 才有）。
+ *   只读：自己的程序目录、glibc 运行库、CA 证书目录，以及原来只读名单里不在 App 目录下面的那些（/system、/proc、/data/app……）。
+ *   别的（下载文件夹、别的项目、App 的配置和凭据、引擎、日志、别的工具的家）都不在名单里，护栏照常拒绝。
+ * [resolve] 把路径解析成真实路径（启动器传 realpath，护栏传它自己那个和内核一个语义的解析）。
+ */
+static inline int zc_cli_narrow_plan(const char *json, const char *tool, const char *project_raw,
+                                     const char *cli_root, const char *cli_home,
+                                     char *const *base_ro, int base_nro,
+                                     int (*resolve)(const char *, char *, size_t),
+                                     zc_cli_plan *plan, const char **why) {
+    memset(plan, 0, sizeof *plan);
+    const char *open = NULL, *close = NULL;
+    if (!json || !zc_cli_policy(json, &open, &close)) { *why = "规则文件里没有 cliPolicy（外置工具的权限规则）"; return 0; }
+    char app_dir[PATH_MAX], workspace_root[PATH_MAX], default_workspace[PATH_MAX], projects_root[PATH_MAX], glibc_dir[PATH_MAX], certs_dir[PATH_MAX];
+    if (!zc_policy_string(open, close, "appDir", app_dir, sizeof app_dir)
+        || !zc_policy_string(open, close, "workspaceRoot", workspace_root, sizeof workspace_root)
+        || !zc_policy_string(open, close, "defaultWorkspace", default_workspace, sizeof default_workspace)
+        || !zc_policy_string(open, close, "projectsRoot", projects_root, sizeof projects_root)
+        || !zc_policy_string(open, close, "glibcDir", glibc_dir, sizeof glibc_dir)
+        || !zc_policy_string(open, close, "certsDir", certs_dir, sizeof certs_dir)) {
+        *why = "cliPolicy 里的几样路径不全";
+        return 0;
+    }
+    if (!tool || !tool[0] || strlen(tool) >= sizeof plan->tool || strchr(tool, '/') || !strcmp(tool, ".") || !strcmp(tool, "..")) {
+        *why = "认不出这是哪个外置工具（没有 ZCODE_CLI_TOOL）";
+        return 0;
+    }
+    const char *tool_open = NULL, *tool_close = NULL;
+    if (!zc_cli_policy_tool(json, tool, &tool_open, &tool_close)) { *why = "cliPolicy 里没有这个工具的条目"; return 0; }
+    if (!cli_root || !cli_root[0]) { *why = "规则里没有工具目录（cliRoot）"; return 0; }
+    char deps_subdir[64];
+    deps_subdir[0] = 0;
+    zc_policy_string(tool_open, tool_close, "deps", deps_subdir, sizeof deps_subdir);
+
+    int workspace_ok = zc_workspace_real(project_raw, workspace_root, plan->workspace, sizeof plan->workspace, resolve);
+    if (!workspace_ok) snprintf(plan->workspace, sizeof plan->workspace, "%s", default_workspace);
+    zc_plan_add(plan->rw, &plan->nrw, 4, plan->workspace);
+    zc_plan_add(plan->rw, &plan->nrw, 4, "/dev");
+    if (workspace_ok && deps_subdir[0] && zc_project_deps(projects_root, project_raw, deps_subdir, plan->deps, sizeof plan->deps)) {
+        zc_plan_add(plan->rw, &plan->nrw, 4, plan->deps);
+    } else {
+        plan->deps[0] = 0;
+    }
+    if (snprintf(plan->tool_dir, sizeof plan->tool_dir, "%s/%s", cli_root, tool) >= (int)sizeof plan->tool_dir) {
+        *why = "工具目录的路径太长";
+        return 0;
+    }
+    zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, plan->tool_dir);
+    zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, glibc_dir);
+    zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, certs_dir);
+    for (int i = 0; i < base_nro; i++) {
+        if (base_ro[i] && !zc_under(base_ro[i], app_dir)) zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, base_ro[i]);
+    }
+    if (cli_home && cli_home[0]) snprintf(plan->tmp, sizeof plan->tmp, "%s/%s/tmp", cli_home, tool);
+    snprintf(plan->tool, sizeof plan->tool, "%s", tool);
+    return 1;
+}
+
+/**
+ * 窄权限下「目标是个目录就放行」只对允许范围的长辈目录成立（工具逐级往上找配置、解析路径里的链接、建目录时都要碰它们）。
+ * 把 rw / ro 每一项的各级祖先（不含自己、不含根）去重后放进 [out]。
+ */
+static inline void zc_cli_plan_ancestors(const zc_cli_plan *plan, char out[][PATH_MAX], int capacity, int *count) {
+    *count = 0;
+    for (int i = 0; i < plan->nrw + plan->nro; i++) {
+        const char *root = i < plan->nrw ? plan->rw[i] : plan->ro[i - plan->nrw];
+        char copy[PATH_MAX];
+        if (snprintf(copy, sizeof copy, "%s", root) >= (int)sizeof copy) continue;
+        for (;;) {
+            char *slash = strrchr(copy, '/');
+            if (!slash || slash == copy) break;
+            *slash = 0;
+            int known = 0;
+            for (int k = 0; k < *count; k++) if (strcmp(out[k], copy) == 0) { known = 1; break; }
+            if (!known && *count < capacity) {
+                snprintf(out[*count], PATH_MAX, "%s", copy);
+                (*count)++;
+            }
+        }
+    }
+}
+
+#endif

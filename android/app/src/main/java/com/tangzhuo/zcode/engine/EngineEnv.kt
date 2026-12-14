@@ -51,7 +51,7 @@ object EngineEnv {
     }
 
     /** 设置环境变量；返回是否给引擎配置了系统代理（调用方据此决定 argv 里要不要加 `--use-env-proxy`）。 */
-    fun apply(context: Context, engineDir: File, jitless: Boolean, heapMb: Int): Boolean {
+    fun apply(context: Context, engineDir: File, jitless: Boolean, heapMb: Int, cliAdminToken: String = ""): Boolean {
         val vars = LinkedHashMap<String, String>()
         val home = EnginePaths.homeDir(context).apply { mkdirs() }
         val tmp = EnginePaths.tmpDir(context).apply { mkdirs() }
@@ -139,6 +139,13 @@ object EngineEnv {
         // 所以换范围要重启引擎。
         vars["ZCODE_P26_FILE_SCOPE"] = EnginePrefs.fileAccessScope(context).key
         vars["ZCODE_P26_APP_DIR"] = context.applicationInfo.dataDir
+        // CLI 设置页的管理令牌（1.6.7）：只放在引擎进程内存的环境变量里，不写进任何文件；
+        // 引擎的 /cli/* 管理接口只认这一把，和状态文件里给模型用的 /mcp 令牌分开。
+        if (cliAdminToken.isNotBlank()) {
+            vars["ZCODE_CLI_ADMIN_TOKEN"] = cliAdminToken
+        } else {
+            runCatching { Os.unsetenv("ZCODE_CLI_ADMIN_TOKEN") }
+        }
         // 内置浏览器控制的开关：引擎启动时据此把浏览器工具登记成启用或停用（engine/browser-bridge.mjs）。
         vars["ZCODE_P26_BROWSER_ENABLED"] = if (EnginePrefs.browserControlEnabled(context)) "1" else "0"
         // 对外无线调试（1.6.5）：状态目录（本机钥匙和配对记录）在 App 私有目录里，由三道护栏当受保护目录管（files/adbw）：

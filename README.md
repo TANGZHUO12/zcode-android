@@ -20,7 +20,7 @@
 
 **在手机上直接干活**
 - 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，压缩解压 7z / zip 等，rar / zstd 也能解）。
-- 命令行工具：能让模型装「官方 Linux 版」的程序（第一版是 `libtv`），装完在命令里直接写名字就能用；程序和登录凭据都在 App 私有目录，凭据模型读不到，删除在「设置 → CLI」。
+- 命令行工具：在「设置 → CLI」里按需安装**官方 Linux 版**的程序，装完在命令里直接写名字就能用。三个：`libtv`（LibTV 画布与生成）、`Python（外置）`（CPython 3.13 + pip，按项目装包）、`ffmpeg`（9.1，补齐内置媒体做不到的无损快剪 / MP3 / GIF / MKV / 软字幕轨 / 4K / 不变调变速）。每个工具有独立开关；Python 和 ffmpeg 与内置工具重叠，配「省着用 / 大活优先」两档。程序在 App 私有目录、登录凭据只有它自己的进程读得到；装、删、开关都在设置里由你自己管，模型只能列和跑。
 - 终端：设置里开关，默认关；每行命令先过护栏。
 - Python：内置 CPython 3.13（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow；asyncio 完整可用。
 - Python 扩展（项目级，按需装、可清理）：`py-data` 画图（matplotlib，PNG / SVG / PDF）；`py-pdf` 处理 PDF；`py-office` 读写 Office（lxml / python-docx / python-pptx / XlsxWriter）；`py-db` 连数据库（纯 Python 驱动）。
@@ -107,6 +107,16 @@ docs/             开发文档（不随仓库分发）
 
 ## 更新记录
 
+**1.6.7** — 换图标（桌面图标、主题层、常驻通知），CLI 重构（外置 Python 3.13 / ffmpeg 9.1、设置页安装、每工具开关与两档、随行技能、窄权限、内存保护、公共 CA 证书）。
+
+- **图标**：桌面图标换成彩色涂鸦 Z（满铺版），另配主题图标层和状态栏用的白色 Z 小图标。源图和生成脚本在 `素材/launcher/`。
+- **设置页装 CLI**：装、删、开关、换档都在「设置 → CLI」由你做；装是异步的，能看到下载 MB / 百分比 / 阶段，装完自动清下载包。模型手里只有 `cli_list` 和 `cli_run`，没有安装和删除的工具。
+- **两档**：外置 Python 和 ffmpeg 各配「省着用（默认）/ 大活优先」，只影响模型选内置还是外置，不改任何权限。`libtv` 没有内置对应物，只有开关。
+- **随行技能**：`cli-libtv` / `cli-python` / `cli-ffmpeg` 在工具已装且开关开着时自动出现，关掉或卸载就消失。
+- **权限更窄**：外置工具只能读写当前工作区、自己的家和本项目依赖目录，**不碰下载文件夹**（不受「整个存储」档影响）；工具自己再起的子进程只多一个临时目录。
+- **内存**：启动前过 45% 后台内存预算；`cli_run` 跑 Python 超过 1 GB、ffmpeg 超过 1.5 GB 会被停掉；建议 12 GB 内存及以上的手机用 ffmpeg。
+- **顺手修**：老用户已装的 `libtv` 升级后照旧开着、登录不丢；外置工具联网能正常校验证书；pip 缓存默认关、包装进「项目管理 → 项目依赖」。
+
 **1.6.6** — 两件大功能（命令行工具、图片视频音频字幕），外加护栏补五处早就存在的缺口。
 
 - **命令行工具**：能让模型在对话里装「官方 Linux 版」的程序（第一版是 `libtv`：操作 LibTV 画布、生成图片和视频、下载产物）。装完当场就能用——命令里直接写 `libtv …`，或者让模型用 `cli_run` 跑。glibc 运行时和加载器随包带，程序放在 App 私有目录、它的「家」（登录凭据、缓存）单独放一处：**模型读不到那里的凭据**，只有那个工具自己的进程读写得了。删除和「清除登录」在「设置 → CLI」里（装不在这里，删也不在模型手里）。
@@ -187,7 +197,7 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 
 | 部分 | 来源 | 许可证 |
 |---|---|---|
-| 引擎运行时（Node 24 安卓原生库等）、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物 | Node.js 许可 / Apache-2.0 |
+| 引擎运行时（Node 24 安卓原生库等）、ripgrep | [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android) 的预编译产物。`libnode.so` 改过 8 个字节（`DT_FLAGS_1` 加 `DF_1_GLOBAL`，让项目里的原生 npm 包能解析 Node 的符号；见 `tools/patch-node-global.py`） | Node.js 许可 / Apache-2.0 |
 | bash 5.3.20、readline 8.3 | Termux 的 `bash` / `readline` 包（为安卓编译的动态版，随包带着；没有打过补丁） | GPL-3.0-or-later |
 | ncurses、libiconv、libandroid-support | Termux 的同名包（上面两个的依赖）；终端能力表取自 `ncurses` | X11 / LGPL-2.1 / Apache-2.0 |
 | C 编译器 TinyCC 0.9.28；安卓系统头 | Termux 的 `tcc`、`ndk-sysroot` 包 | LGPL-2.1 / 安卓 SDK 许可 |
@@ -205,6 +215,9 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | glibc 2.31 运行时与加载器（给官方 Linux 版命令行工具用；libpthread 改了 3 处 4 字节，见 `tools/fetch-glibc.py`） | Debian 11（bullseye）官方包 | LGPL-2.1-or-later / GPL-3.0-with-GCC-exception |
 | freetype 2.9.1、libxml2 2.9.8、libxslt 1.1.32（改过：只重编成 16KB 页对齐，版本和接口不变） | 本项目从上游同版本源码用 NDK 编译（`tools/build-python-libs.py`）；上游构建来自 Chaquopy 的 `chaquopy-freetype` / `chaquopy-libxml2` / `chaquopy-libxslt` | FTL / MIT（libxml2、libxslt）；改动说明见本表这一行 |
 | libgfortran 4.9（重编的简化版：只导出 openblas 要的 11 个符号，按 16KB 页对齐；见 `tools/build-gfortran-wheel.py` 和 `tools/gfortran/`） | 上游 GCC 4.9.4 源码（官方 tarball） | GPL-3.0（带 GCC Runtime Library Exception）；改动说明见本表这一行 |
+| 外置命令行工具（用户自己在「设置 → CLI」里从上游下载，不随包分发）：CPython 3.13.18（`python-build-standalone`） | [astral-sh/python-build-standalone](https://github.com/astral-sh/python-build-standalone) | PSF-2.0 及 CPython 内置各库的许可 |
+| 外置命令行工具（同上）：FFmpeg 9.1 月末构建，只装 `ffmpeg` 单程序 | [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds)（原 BtbN） | GPL-3.0-or-later（`--enable-gpl --enable-version3`）；独立下载、独立子进程执行，不与本 App 链接 |
+| 公共 CA 根证书包（给外置工具做 HTTPS 校验：`engine/cli-certs/cacert.pem`） | [curl 官方 caextract](https://curl.se/ca/cacert.pem)（取自 Mozilla 根证书） | MPL-2.0 |
 | 手写体 | [站酷庆科黄油体](https://github.com/googlefonts/zcool-qingke-huangyou) | SIL Open Font License 1.1 |
 
 GPL 组件的对应源码可从 [Termux packages](https://github.com/termux/termux-packages) 与

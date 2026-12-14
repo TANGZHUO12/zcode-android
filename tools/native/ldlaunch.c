@@ -29,7 +29,15 @@
 // 改 LD_PRELOAD 那一步会被「不许改写 LD_PRELOAD」拦掉——2026-12-13 查到过，结果是工具跑起来时护栏和垫片都没带上。
 // 万一哪条路漏了、它身上还是带着护栏：下面「读回来核对」会发现设不上，直接不运行。
 //
-// 真机上没验证过的（2026-12-13）：这一版重写之后整个启动器还没在设备上跑过，第一次真机测试要盯着它。
+// 1.6.7 加的四件事（都在 exec 之前做完，任何一样不满足都不运行）：
+//   ① 停用标记：files/cli/.disabled/<工具名> 存在就是用户在「设置 → CLI」里把这个工具关了，模型和终端都不能用。
+//   ② 规则文件里必须有这个工具的权限规则（cliPolicy.tools.<工具名>，护栏按它收窄），并按它给的内存预估过 45% 后台内存预算。
+//   ③ 当前工作区：ZCODE_PROJECT_DIR 必须是 <App>/files/home/.zcode/workspace/ 下面正好一层；不是就改成默认工作区。
+//      工具、护栏、项目依赖目录都按这一个算（本项目依赖目录 = ~/.zcode/projects/<sha256(工作区) 前 16 位>/<工具专属子目录>）。
+//   ④ 公共 CA 证书包（引擎包里的 cli-certs/cacert.pem）在就设 SSL_CERT_FILE / REQUESTS_CA_BUNDLE，工具联网才能校验证书。
+// 另外给护栏留一个 ZCODE_CLI_TOOL=<工具名>（工具起的子进程靠它认自己这一支）。
+//
+// 1.6.6 写的那句「真机上没验证过」已经过期：1.6.6 发布前在平板上跑过（见 docs/1.6.6 第十至十二节）。
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -39,6 +47,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "cli-policy.h"
+#include "mem-budget.h"
 
 #ifndef ZC_SOURCE_FP
 #define ZC_SOURCE_FP "unknown"
@@ -144,8 +155,10 @@ static int split_parent(const char *path, char *parent, size_t parent_capacity, 
  *   ANDROID_ROOT、ANDROID_DATA：系统的程序要用；
  *   代理：HTTP_PROXY / HTTPS_PROXY / NO_PROXY / ALL_PROXY 和它们的小写；
  *   ZC_DNS：垫片发 DNS 查询用的服务器；
- *   ZCODE_*：启动器自己和 shell 函数认路用的（每一项都是核对过才认的）。
- * 护栏「只记录不拦」的开关（ZCODE_GUARD_MODE）不在里面——ZCODE_ 开头只是碰巧像：工具一律真拦。
+ *   ZCODE_CLI_GLIBC / ZCODE_CLI_TOOLS / ZCODE_CLI_HOME / ZCODE_GUARD_RULES /
+ *   ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR / ZCODE_PROJECT_DIR：
+ *     启动器自己、shell 函数和项目目录认路用的（逐项白名单，不再按 ZCODE_ 前缀整族放行；
+ *     ZCODE_SERVER_AUTH_TOKEN、ZCODE_GUARD_MODE 等其余 ZCODE_* 一律不带）。
  * NODE_OPTIONS 这类能改变程序行为的、别的 LD_*、GLIBC_TUNABLES、GCONV_PATH、LOCPATH，都不在名单上，所以都不带。
  * NODE_EXTRA_CA_CERTS 也不带（2026-12-13 真机实测后去掉）：引擎把它指向 App 的 files/certs/android-ca.pem，
  * 那是护栏的秘密目录，工具的进程读不到（按「不存在」回答），Node 每次启动都打一行
@@ -159,6 +172,8 @@ static int keep_for_tool(const char *entry) {
         "HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=", "ALL_PROXY=",
         "http_proxy=", "https_proxy=", "no_proxy=", "all_proxy=",
         "ZC_DNS=",
+        "ZCODE_CLI_GLIBC=", "ZCODE_CLI_TOOLS=", "ZCODE_CLI_HOME=", "ZCODE_GUARD_RULES=",
+        "ZCODE_P26_APP_DIR=", "ZCODE_ENGINE_DIR=", "ZCODE_NATIVE_DIR=", "ZCODE_PROJECT_DIR=",
     };
     const char *equal = strchr(entry, '=');
     if (!equal) return 0;  // 连 = 都没有的，不是环境变量
@@ -167,8 +182,81 @@ static int keep_for_tool(const char *entry) {
         if (strlen(kept[i]) == length && strncmp(entry, kept[i], length) == 0) return 1;
     }
     if (length > 4 && strncmp(entry, "LC_", 3) == 0) return 1;
-    if (length > 7 && strncmp(entry, "ZCODE_", 6) == 0) return strncmp(entry, "ZCODE_GUARD_MODE=", 17) != 0;
     return 0;
+}
+
+/** 把整个文件读进内存（规则文件很小）。读不到返回 NULL。 */
+static char *read_whole_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return NULL;
+    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return NULL; }
+    long size = ftell(file);
+    if (size <= 0 || size > 4 * 1024 * 1024 || fseek(file, 0, SEEK_SET) != 0) { fclose(file); return NULL; }
+    char *text = malloc((size_t)size + 1);
+    if (!text) { fclose(file); return NULL; }
+    size_t got = fread(text, 1, (size_t)size, file);
+    fclose(file);
+    text[got] = 0;
+    return text;
+}
+
+/** 这个工具是不是在「设置 → CLI」里被停用了：files/cli/.disabled/<工具名> 存在就是停用（负向标记，老用户没有这个文件就不受影响）。 */
+static int tool_is_disabled(const char *tools, const char *name) {
+    char marker[PATH_MAX];
+    if (snprintf(marker, sizeof marker, "%s/.disabled/%s", tools, name) >= (int)sizeof marker) return 0;
+    return access(marker, F_OK) == 0;
+}
+
+/**
+ * 当前工作区的写法对不对：必须是 <App 目录>/files/home/.zcode/workspace/ 下面正好一层（default 或 ws-…）。
+ * 只看字面；它是不是真的落在那儿（有没有被换成指向别处的链接）由护栏按解析后的真实路径再核一遍。
+ * [prefixes] 是 App 目录的几种写法（/data/data/<包名>、/data/user/0/<包名>）。
+ */
+static int project_dir_shape_ok(const char *raw, const char *const *prefixes, int count) {
+    if (!raw || !raw[0]) return 0;
+    for (int i = 0; i < count; i++) {
+        char prefix[PATH_MAX];
+        int length = snprintf(prefix, sizeof prefix, "%s/files/home/.zcode/workspace/", prefixes[i]);
+        if (length <= 0 || (size_t)length >= sizeof prefix) continue;
+        size_t used = (size_t)length;
+        if (strncmp(raw, prefix, used) != 0) continue;
+        const char *leaf = raw + used;
+        return leaf[0] && !strchr(leaf, '/') && strcmp(leaf, ".") != 0 && strcmp(leaf, "..") != 0;
+    }
+    return 0;
+}
+
+/**
+ * 本项目的缓存目录 <projects_root>/<sha256(工作区) 前 16 位>：不在就建，并让里面的 project 文件记着它属于哪个项目
+ * （和 shell 函数 zc_project_cache 一样，界面「项目管理 → 项目依赖」靠这个文件把目录对回项目）。
+ */
+static int ensure_project_cache(const char *projects_root, const char *workspace_raw, char *dir, size_t capacity) {
+    char hash[17];
+    zc_sha256_hex16(workspace_raw, hash);
+    if (mkdir(projects_root, 0700) != 0 && errno != EEXIST) return 0;
+    int length = snprintf(dir, capacity, "%s/%s", projects_root, hash);
+    if (length <= 0 || (size_t)length >= capacity) return 0;
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST) return 0;
+    char marker[PATH_MAX], temporary[PATH_MAX], wanted[PATH_MAX], current[PATH_MAX];
+    if (snprintf(marker, sizeof marker, "%s/project", dir) >= (int)sizeof marker) return 0;
+    if (snprintf(wanted, sizeof wanted, "%s\n", workspace_raw) >= (int)sizeof wanted) return 0;
+    FILE *file = fopen(marker, "rb");
+    if (file) {
+        size_t got = fread(current, 1, sizeof current - 1, file);
+        fclose(file);
+        current[got] = 0;
+        if (strcmp(current, wanted) == 0) return 1;
+    }
+    if (snprintf(temporary, sizeof temporary, "%s/project.tmp", dir) >= (int)sizeof temporary) return 0;
+    file = fopen(temporary, "wb");
+    if (!file) return 0;
+    size_t wanted_length = strlen(wanted);
+    int written = fwrite(wanted, 1, wanted_length, file) == wanted_length;
+    if (fclose(file) != 0 || !written || rename(temporary, marker) != 0) {
+        unlink(temporary);
+        return 0;
+    }
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -242,7 +330,7 @@ int main(int argc, char **argv) {
     size_t tools_length = strlen(tools);
     // 两边都是解析过的真实路径再比（安卓上 /data/user/0/… 和 /data/data/… 是同一处的两种写法，不解析永远比不上）
     if (strncmp(program, tools, tools_length) != 0 || program[tools_length] != '/') {
-        fprintf(stderr, "libzccli：不运行 %s：它不在已装的工具目录（%s）里。装工具请让模型来装。\n", program, tools);
+        fprintf(stderr, "libzccli：不运行 %s：它不在已装的工具目录（%s）里。装工具请到「设置 → CLI」里装。\n", program, tools);
         return 126;
     }
     const char *named = program + tools_length + 1;
@@ -289,6 +377,49 @@ int main(int argc, char **argv) {
         fprintf(stderr, "libzccli：读不到护栏的规则文件（%s）。没有规则，工具就不带护栏，不运行。\n", rules);
         return 126;
     }
+    // 停用标记（「设置 → CLI」里的开关）：files/cli/.disabled/<工具名> 存在就不跑，模型和终端都一样。
+    if (tool_is_disabled(tools, name)) {
+        fprintf(stderr, "libzccli：「%s」在「设置 → CLI」里被停用了，现在不能用。请到那里把开关打开。\n", name);
+        return 126;
+    }
+    // 规则文件里必须有这个工具的权限规则（cliPolicy.tools.<工具名>）：护栏按它把工具的读写范围收窄，并给出内存预估。
+    char *rules_text = read_whole_file(rules);
+    if (!rules_text) {
+        fprintf(stderr, "libzccli：读不了护栏的规则文件（%s）。\n", rules);
+        return 126;
+    }
+    const char *tool_open = NULL, *tool_close = NULL;
+    if (!zc_cli_policy_tool(rules_text, name, &tool_open, &tool_close)) {
+        fprintf(stderr, "libzccli：护栏的规则文件里没有「%s」的权限规则（%s）。没有规则的工具不带护栏，不运行。\n", name, rules);
+        free(rules_text);
+        return 126;
+    }
+    long memory_mb = 0;
+    const char *memory_value = zc_json_key(tool_open, tool_close, "memoryMb");
+    if (!memory_value || !zc_json_long(memory_value, tool_close, &memory_mb) || memory_mb < 0 || memory_mb > 65536) {
+        fprintf(stderr, "libzccli：规则文件里「%s」的内存预估不对，不运行。\n", name);
+        free(rules_text);
+        return 126;
+    }
+    // 45% 后台内存预算（和 JDK 启动器同一个算法）：已占的 + 这次预估的，超过就不启动。
+    long used_kb = -1, budget_kb = -1;
+    if (zc_memory_budget_allows(memory_mb * 1024, &used_kb, &budget_kb) == 0) {
+        fprintf(stderr, "libzccli：内存不够，不启动「%s」：后台已占 %ld MB，加上这次预估的 %ld MB，超过设备内存 45%% 的预算（%ld MB）。"
+                        "请先等别的重任务结束。\n",
+                name, (used_kb + 512) / 1024, memory_mb, (budget_kb + 512) / 1024);
+        free(rules_text);
+        return 126;
+    }
+    char deps_subdir[64] = "";
+    const char *deps_value = zc_json_key(tool_open, tool_close, "deps");
+    if (deps_value && !zc_json_string(deps_value, tool_close, deps_subdir, sizeof deps_subdir)) deps_subdir[0] = 0;
+    int user_base = 0;
+    const char *user_base_value = zc_json_key(tool_open, tool_close, "userBase");
+    if (user_base_value) {
+        const char *cursor = zc_json_skip_space(user_base_value, tool_close);
+        user_base = cursor < tool_close && strncmp(cursor, "true", 4) == 0;
+    }
+    free(rules_text);
     if (access(program, R_OK) != 0) {
         fprintf(stderr, "libzccli：%s 读不了（%s）\n", program, strerror(errno));
         return 127;
@@ -324,6 +455,94 @@ int main(int argc, char **argv) {
     snprintf(inner, sizeof inner, "%s/.config", home); setenv("XDG_CONFIG_HOME", inner, 1);
     snprintf(inner, sizeof inner, "%s/.cache", home); setenv("XDG_CACHE_HOME", inner, 1);
     snprintf(inner, sizeof inner, "%s/.local/share", home); setenv("XDG_DATA_HOME", inner, 1);
+    // 临时目录指到工具自己家里的 tmp（避免共用 App 的 cache/tmp，后续收窄权限时也能直接写）；不在就建一个。
+    int tmp_length = snprintf(inner, sizeof inner, "%s/tmp", home);
+    if (tmp_length < 0 || (size_t)tmp_length >= sizeof inner) {
+        fprintf(stderr, "libzccli：临时目录路径太长（%s/tmp）\n", home);
+        return 126;
+    }
+    if (mkdir(inner, 0700) != 0 && errno != EEXIST) {
+        fprintf(stderr, "libzccli：建不出这个工具的临时目录（%s）：%s\n", inner, strerror(errno));
+        return 126;
+    }
+    char expected_tmp[PATH_MAX], real_tmp[PATH_MAX];
+    int expected_tmp_length = snprintf(expected_tmp, sizeof expected_tmp, "files/cli-home/%s/tmp", name);
+    if (expected_tmp_length < 0 || (size_t)expected_tmp_length >= sizeof expected_tmp
+        || !is_app_dir(inner, package, expected_tmp, real_tmp)) {
+        fprintf(stderr, "libzccli：这个工具的临时目录不对（%s）：必须是这个 App 的 files/cli-home/%s/tmp。\n", inner, name);
+        return 126;
+    }
+    setenv("TMPDIR", real_tmp, 1);
+    // Python 不往受保护的安装目录里写 __pycache__（否则每次导入都被护栏拦下、刷屏 zcguard.log）。
+    setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
+    // App 目录的可信写法：环境给的 ZCODE_P26_APP_DIR 解析后必须正好是这个 App 的数据目录才认它（模型能改环境）；
+    // 不认就用工具目录推出来的那个（解析后的写法）。之后工具和护栏看到的都是这一个。
+    const size_t cli_suffix = sizeof "/files/cli" - 1;
+    size_t tools_used = strlen(tools);
+    char data_dir[PATH_MAX], app_dir[PATH_MAX];
+    if (tools_used <= cli_suffix || strcmp(tools + tools_used - cli_suffix, "/files/cli") != 0 || tools_used - cli_suffix >= sizeof data_dir) {
+        fprintf(stderr, "libzccli：工具目录的形状不对（%s）。\n", tools);
+        return 126;
+    }
+    memcpy(data_dir, tools, tools_used - cli_suffix);
+    data_dir[tools_used - cli_suffix] = 0;
+    const char *app_given = getenv("ZCODE_P26_APP_DIR");
+    char app_real[PATH_MAX];
+    const char *app_rest = NULL;
+    if (app_given && app_given[0] && real_in_app(app_given, package, app_real, &app_rest) && app_rest[0] == 0
+        && strlen(app_given) < sizeof app_dir) {
+        size_t length = strlen(app_given);
+        while (length > 1 && app_given[length - 1] == '/') length--;
+        memcpy(app_dir, app_given, length);
+        app_dir[length] = 0;
+    } else {
+        snprintf(app_dir, sizeof app_dir, "%s", data_dir);
+    }
+    setenv("ZCODE_P26_APP_DIR", app_dir, 1);
+    // 当前工作区：必须是 <App>/files/home/.zcode/workspace/ 下面正好一层；不是（没设、指向 files/home、是 /、带 ..）就用默认工作区。
+    const char *const app_prefixes[2] = { app_dir, data_dir };
+    const char *project_given = getenv("ZCODE_PROJECT_DIR");
+    char project_dir[PATH_MAX];
+    if (project_dir_shape_ok(project_given, app_prefixes, 2)) snprintf(project_dir, sizeof project_dir, "%s", project_given);
+    else snprintf(project_dir, sizeof project_dir, "%s/files/home/.zcode/workspace/default", app_dir);
+    setenv("ZCODE_PROJECT_DIR", project_dir, 1);
+    // 本项目依赖目录里属于这个工具的那一块：建好 <projects>/<哈希>/ 并记上 project 文件；
+    // 工具装的第三方包（外置 Python 的 pip --user）就落在这里，和 node_modules、Go、JDK 一起在「项目管理 → 项目依赖」里管。
+    if (deps_subdir[0]) {
+        char projects_root[PATH_MAX], cache_dir[PATH_MAX], deps[PATH_MAX];
+        if (snprintf(projects_root, sizeof projects_root, "%s/files/home/.zcode/projects", data_dir) >= (int)sizeof projects_root
+            || !ensure_project_cache(projects_root, project_dir, cache_dir, sizeof cache_dir)
+            || !zc_project_deps(projects_root, project_dir, deps_subdir, deps, sizeof deps)) {
+            fprintf(stderr, "libzccli：建不出这个项目的依赖目录（%s）。\n", projects_root);
+            return 126;
+        }
+        setenv("ZCODE_CLI_DEPS", deps, 1);
+        if (user_base) {
+            setenv("PYTHONUSERBASE", deps, 1);
+            setenv("PIP_NO_CACHE_DIR", "1", 1);
+        }
+    }
+    // 公共 CA 证书包（引擎包里的 cli-certs/cacert.pem）：工具联网时用它校验证书。读得到才设。
+    {
+        const char *separator = strrchr(glibc, '/');
+        if (separator) {
+            char certs[PATH_MAX], certs_real[PATH_MAX];
+            size_t head = (size_t)(separator - glibc);
+            if (head + sizeof "/cli-certs/cacert.pem" < sizeof certs) {
+                memcpy(certs, glibc, head);
+                snprintf(certs + head, sizeof certs - head, "/cli-certs/cacert.pem");
+                const char *certs_rest = NULL;
+                struct stat certs_info;
+                if (real_in_app(certs, package, certs_real, &certs_rest) && starts_with(certs_rest, "files/engine/")
+                    && stat(certs_real, &certs_info) == 0 && S_ISREG(certs_info.st_mode)) {
+                    setenv("SSL_CERT_FILE", certs_real, 1);
+                    setenv("REQUESTS_CA_BUNDLE", certs_real, 1);
+                }
+            }
+        }
+    }
+    // 给护栏认「这是哪个外置工具这一支」（工具自己、它起的子进程都带着）。
+    setenv("ZCODE_CLI_TOOL", name, 1);
     // pkg 打包的程序按 /proc/self/exe 读自己；经加载器启动时那是加载器，让垫片改回程序自己的路径。
     setenv("ZC_OPEN_REDIRECT", mapping, 1);
     // 读回来核对。护栏库和垫片设不上（身上带着别的东西拦住了改 LD_PRELOAD），就绝不能把工具跑起来。

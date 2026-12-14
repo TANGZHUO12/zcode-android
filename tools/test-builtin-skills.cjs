@@ -86,15 +86,42 @@ try {
     for (const [, , name] of pinned) assert.ok(!/cron|schedule/i.test(fs.readFileSync(path.join(dir, name), 'utf8')), `${name} 里出现了定时 / cron 的说法，和「手机上没有自动化」冲突，要来核对`)
   })
 
-  test('涂鸦zcode使用引导：android-cli 的内容都并进来了', () => {
+  test('涂鸦zcode使用引导：android-cli 的内容都并进来了；CLI 与外置 Python 说法对齐 1.6.7', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/']) {
+    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/', 'Python（外置）', 'ffmpeg', '设置 → CLI', 'cli-libtv', 'cli-python', 'cli-ffmpeg']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
     }
     // 命令底线那一段必须把「不许绕」说死：模型换个写法去试，比不拦还糟。
     assert.ok(guide.includes('不要换个写法、换个命令或换个工具去绕'), '使用引导里的命令底线要写明不要绕')
     // android-cli 已经删掉、内容并进来了，不能再指向那一份。
     assert.ok(!guide.includes('android-cli'), '使用引导还在提 android-cli，那一份已经删了')
+    // 1.6.7：不再由模型调 cli_install，设置页直接安装，清单有三个工具。
+    for (const stale of ['cli_install', '清单里现在只有', '没有安装按钮', '**没有**：`python3`']) {
+      assert.ok(!guide.includes(stale), `使用引导里还有 1.6.6 过时说法：「${stale}」`)
+    }
+    assert.ok(guide.includes('默认只有内置 `python_run`'), '使用引导要写明默认只有内置 python_run，装了外置 Python 才有命令行 python')
+  })
+
+  test('cli：1.6.7 只留通用规矩、无安装工具、三工具清单、窄权限与停用排障', () => {
+    const cli = byName['cli'].content
+    for (const needed of ['cli_list', 'cli_run', 'libtv', 'Python（外置）', 'ffmpeg', 'cli-libtv', 'cli-python', 'cli-ffmpeg', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装']) {
+      assert.ok(cli.includes(needed), `cli 技能里缺少「${needed}」`)
+    }
+    // 模型不再有 cli_install；libtv 专属内容已迁到随行技能 cli-libtv。
+    for (const stale of ['cli_install', '清单里现在只有', 'libtv login', 'libtv download', '.libtv/project.json', '--watermark', 'libtv-login.log']) {
+      assert.ok(!cli.includes(stale), `cli 技能里不该再出现：「${stale}」`)
+    }
+    // 随行技能在 engine/cli/skills/，不该混进内置 12 份名单。
+    for (const companion of ['cli-libtv', 'cli-python', 'cli-ffmpeg']) {
+      assert.ok(!skills.some(skill => skill.name === companion), `随行技能 ${companion} 不该出现在 builtinSkills() 里`)
+    }
+  })
+
+  test('media：做不到的部分加上外置 ffmpeg 补位指路（不主动劝装）', () => {
+    const media = byName['media'].content
+    for (const needed of ['cli-ffmpeg', 'ffmpeg', '设置 → CLI', '不要主动劝装']) {
+      assert.ok(media.includes(needed), `media 技能里缺少「${needed}」`)
+    }
   })
 
   test('c-go-projects：C 和 Go 的能力都是这一版的（1.5.9）', () => {
@@ -159,6 +186,11 @@ try {
     // lxml 和 python-docx 确实没有，这条要继续留着。
     // 1.6.4 起 lxml / python-docx 可以通过 py-office 装（护栏开着时可用），技能里要讲清新的前提。
     assert.ok(py.includes('py-office') && py.includes('python-docx'), 'python-run 里要写 py-office（lxml / python-docx / python-pptx）的用法和前提')
+    // 1.6.7：内置没有 pip 处指路外置 Python 与 cli-python（不主动劝装）。
+    for (const needed of ['cli-python', 'Python（外置）', '设置 → CLI', '不要主动劝装']) {
+      assert.ok(py.includes(needed), `python-run 里缺少外置 Python 指路「${needed}」`)
+    }
+    assert.ok(!py.includes('cli_install'), 'python-run 里不该提 cli_install')
     assert.ok(py.split('\n').length <= 350, `python-run 太长了（${py.split('\n').length} 行）`)
   })
 

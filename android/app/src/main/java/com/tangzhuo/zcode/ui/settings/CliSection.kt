@@ -1,12 +1,21 @@
 package com.tangzhuo.zcode.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,204 +29,570 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.tangzhuo.zcode.data.formatBytes
+import com.tangzhuo.zcode.data.CliStore
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.components.DoodleImage
 import com.tangzhuo.zcode.ui.components.ZButton
+import com.tangzhuo.zcode.ui.components.ZDialog
 import com.tangzhuo.zcode.ui.components.ZDivider
+import com.tangzhuo.zcode.ui.components.ZSelect
+import com.tangzhuo.zcode.ui.components.zClickable
+import com.tangzhuo.zcode.ui.icons.DoodleIcon
+import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.rememberSketchShape
+import com.tangzhuo.zcode.ui.theme.sketchBorder
 import kotlinx.coroutines.launch
 
 /**
- * 设置 → CLI（1.6.6）。用户 2026-12-13 定的分工：
+ * 设置 → CLI（1.6.7）：给模型和终端按需安装官方 Linux 版命令行工具（libtv / Python（外置）/ ffmpeg）。
  *
- * - **装**：在对话里让模型装（它手里有 `cli_install`，装完立刻能用）。**这里没有安装入口**。
- * - **看**：已装的工具、版本、占用、凭据和缓存占多少、装的时间；还有能装但没装的那些（只是说明，没有按钮）。
- * - **删**：每个已装的都能删。**必须真删**——程序目录、注册表里那一条、它自己的家（登录凭据和缓存）一起删干净，
- *   删完模型那边立刻用不了。删之前二次确认，说明会失去什么（登录要重做）。
- * - **清除登录凭据**：只删它的家（`files/cli-home/<名字>`），程序留着；删之前二次确认，说明「会退出登录、清掉缓存，
- *   程序还在，要重新登录」。
- *
- * 为什么装不在这里：装的动作要往 `files/cli` 里写，那是护栏的受保护目录，界面进程也写不进去；
- * 引擎进程里那个服务负责装，模型经 MCP 工具调它。界面只走「看」「清除登录凭据」「删」三条接口（engine/cli/http.mjs）。
+ * 安装、开关、切换使用方式、清除登录和删除全部在这里由用户自己管，模型不能自己装也不能删。
+ * 所有管理请求经引擎进程内存里的独立管理令牌（[EngineState.Ready.cliAdminToken]）走 `/cli/` 路径，
+ * 安装为异步任务 + 轮询进度，避免大包下载撞读超时。
  */
 @Composable
 internal fun CliSection(model: AppModel) {
     val ready = model.engine.state.collectAsState().value as? EngineState.Ready
     val state by model.cli.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var confirm by remember { mutableStateOf<String?>(null) }
-    var confirmClear by remember { mutableStateOf<String?>(null) }
 
-    // 进页面读一次；引擎重启（端口变了）也重读。上一次留下的提示语（「已删除…」）顺手清掉，别留到下次进来看。
-    LaunchedEffect(ready?.cliPort) {
-        model.cli.clearNotice()
-        if (ready != null) model.cli.load(ready.cliPort, ready.cliToken)
+    var detailItem by remember { mutableStateOf<CliStore.Available?>(null) }
+    var confirmInstall by remember { mutableStateOf<CliStore.Available?>(null) }
+    var confirmRemove by remember { mutableStateOf<RemoveTarget?>(null) }
+    var confirmClear by remember { mutableStateOf<CliStore.Tool?>(null) }
+
+    val port = ready?.cliPort ?: 0
+    val adminToken = ready?.cliAdminToken.orEmpty()
+
+    // 进页面、引擎重启（端口或管理令牌变化）时重读一次；如果当前没有进行中的安装任务，顺手清掉上次留下的提示语。
+    LaunchedEffect(port, adminToken) {
+        if (state.job?.active != true) model.cli.clearNotice()
+        model.cli.load(port, adminToken)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-        // 这一栏的定位：只负责看和删
-        Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text("这里是已装的命令行工具", style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                "装工具在对话里让模型装就行（比如「装个 libtv」），装完当场能用，不用来这里。这里只负责看、清除登录凭据和删。",
-                style = ZCodeType.uiSm,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "每个工具装在 App 自己的目录里，登录凭据存在它自己的家里——模型读不到。可以只清除登录凭据（程序留着），" +
-                    "也可以整个删掉；删掉会把凭据一起清掉，下次要重新登录。",
-                style = ZCodeType.uiXs,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    // 正在看介绍页的工具如果后台装好了，自动收起介绍页。
+    LaunchedEffect(state.tools) {
+        val viewing = detailItem ?: return@LaunchedEffect
+        if (state.tools.any { it.name == viewing.name }) detailItem = null
+    }
 
-        state.error?.let { message ->
-            Text(message, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.error)
-        }
-        state.notice?.let { message ->
-            Text(message, style = ZCodeType.uiSm, color = ZCodeTheme.colors.success)
-        }
+    val page = remember(state) { buildCliPageModel(state) }
 
-        Text("已装", style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
-        if (state.loading && state.tools.isEmpty()) {
-            Text("正在读…", style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (state.tools.isEmpty() && state.broken.isEmpty()) {
-            Text(
-                "还没有装任何工具。在对话里让模型装一个（它能装的清单在下面）——装完这里就会出现，也能在这里删。",
-                style = ZCodeType.uiSm,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        state.tools.forEach { tool ->
-            val busy = tool.name in state.busy
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    SettingsSectionFrame(
+        model = model,
+        title = CLI_SECTION_TITLE,
+        needsSettings = false,
+        actions = {
+            SettingsRefreshButton(
+                refreshing = state.loading,
+                label = "刷新",
+                enabled = port > 0 && adminToken.isNotEmpty(),
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tool.name, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("v${tool.version}", style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            if (tool.kind == "glibc") "官方 Linux 版" else "安卓版",
-                            style = ZCodeType.uiXs,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        "共 ${formatBytes(tool.bytes)}" +
-                            " · " + (if (tool.homeBytes > 0) "凭据和缓存 ${formatBytes(tool.homeBytes)}" else "还没登录") +
-                            (tool.installedAt?.let { " · 装于 ${it.take(10)}" } ?: ""),
-                        style = ZCodeType.uiXs,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Column(
-                    modifier = Modifier.padding(start = 8.dp),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ZButton(
-                        "清除登录",
-                        onClick = { confirmClear = tool.name },
-                        // 没登录过（家里什么都没有）就没什么可清的：置灰，别让人白点。
-                        enabled = !busy && tool.homeBytes > 0,
-                    )
-                    ZButton(
-                        if (busy) "处理中…" else "删除",
-                        onClick = { confirm = tool.name },
-                        danger = true,
-                        enabled = !busy,
-                    )
-                }
+                scope.launch { model.cli.load(port, adminToken) }
             }
-        }
-
-        // 注册表里有、目录已经不在了的（装坏了、或者被手工删过）：也给一个清掉的办法，别让它永远挂着。
-        state.broken.forEach { name ->
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(name, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("程序文件已经不在了（装了一半，或者被删过），只剩一条记录", style = ZCodeType.uiXs, color = ZCodeTheme.colors.warning)
-                }
-                ZButton(
-                    "清除记录",
-                    onClick = { confirm = name },
-                    danger = true,
-                    enabled = name !in state.busy,
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            // 顶部说明卡
+            CliCard(seed = 20) {
+                Text(CLI_INTRO_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(CLI_INTRO_BODY, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = buildAnnotatedString {
+                        append(CLI_INTRO_NOTE_PREFIX)
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
+                            append(CLI_INTRO_NOTE_BOLD)
+                        }
+                        append(CLI_INTRO_NOTE_SUFFIX)
+                    },
+                    style = ZCodeType.uiXs,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            // 进行中的安装进度卡片
+            page.jobBanner?.let { banner ->
+                CliInstallProgressCard(banner)
+            }
+
+            // 错误条与成功提示条
+            page.error?.let { message ->
+                InlineNoticeBar(message, NoticeTone.Error)
+            }
+            page.notice?.let { message ->
+                CliSuccessBanner(message)
+            }
+
+            // 「已装」分组
+            Text(CLI_INSTALLED_HEADER, style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
+            if (page.loadingInitial) {
+                Text(CLI_LOADING_TEXT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (page.showEmptyInstalled) {
+                Text(CLI_EMPTY_INSTALLED_TEXT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            page.installedCards.forEachIndexed { index, card ->
+                CliInstalledToolCard(
+                    card = card,
+                    seed = 30 + index,
+                    onToggle = { enabled ->
+                        scope.launch { model.cli.setEnabled(port, adminToken, card.tool.name, enabled) }
+                    },
+                    onSelectMode = { mode ->
+                        scope.launch { model.cli.setMode(port, adminToken, card.tool.name, mode) }
+                    },
+                    onClearLogin = { confirmClear = card.tool },
+                    onDelete = { confirmRemove = RemoveTarget.Installed(card.tool) },
+                )
+            }
+
+            // 坏记录卡片（注册表里有，程序目录不在了）
+            page.brokenCards.forEachIndexed { index, card ->
+                CliBrokenToolCard(
+                    card = card,
+                    seed = 60 + index,
+                    onClearRecord = { confirmRemove = RemoveTarget.Broken(card.broken) },
+                )
+            }
+
+            // 「能装的」分组
+            if (page.availableCards.isNotEmpty()) {
+                ZDivider(modifier = Modifier.padding(top = 4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(CLI_AVAILABLE_HEADER, style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    page.availableSubtitle?.let { subtitle ->
+                        Text(subtitle, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                page.availableCards.forEachIndexed { index, card ->
+                    CliAvailableToolCard(
+                        card = card,
+                        seed = 80 + index,
+                        onClick = { detailItem = card.item },
+                    )
+                }
+            } else if (page.showAllInstalledNote) {
+                ZDivider(modifier = Modifier.padding(top = 4.dp))
+                Text(CLI_ALL_INSTALLED_TEXT, style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtle)
+            }
+        }
+    }
+
+    // 工具详情介绍弹窗
+    detailItem?.let { item ->
+        val activeJob = state.job?.takeIf { it.active }
+        val installingThis = activeJob?.name == item.name || state.busy[item.name] == CliStore.ACTION_INSTALL
+        val otherInstalling = activeJob != null && activeJob.name != item.name
+        val conflictText = activeJob?.takeIf { otherInstalling }?.let { cliBusyInstallConflictText(it, state.available, state.tools) }
+        val activeBanner = activeJob?.takeIf { installingThis }?.let { cliJobBanner(it, state.available, state.tools) }
+        CliToolDetailDialog(
+            item = item,
+            installingThis = installingThis,
+            otherInstalling = otherInstalling,
+            activeBanner = activeBanner,
+            conflictText = conflictText,
+            onDismiss = { detailItem = null },
+            onInstallClick = {
+                detailItem = null
+                confirmInstall = item
+            },
+        )
+    }
+
+    // 安装确认框（主操作按钮，非红色危险按钮）
+    confirmInstall?.let { item ->
+        val dialog = remember(item) { cliInstallConfirmDialog(item) }
+        ZDialog(onDismissRequest = { confirmInstall = null }, title = dialog.title) {
+            Text(dialog.description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+            Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZButton("取消", onClick = { confirmInstall = null })
+                ZButton(dialog.confirmLabel, primary = true, onClick = {
+                    val target = item
+                    confirmInstall = null
+                    scope.launch { model.cli.install(port, adminToken, target.name) }
+                })
+            }
+        }
+    }
+
+    // 卸载 / 清除坏记录确认框（四种文案：libtv / Python（外置）/ ffmpeg / 坏记录）
+    confirmRemove?.let { target ->
+        val dialog = remember(target) {
+            when (target) {
+                is RemoveTarget.Installed -> cliRemoveConfirmDialog(target.tool)
+                is RemoveTarget.Broken -> cliBrokenRemoveConfirmDialog(target.broken)
+            }
+        }
+        ConfirmDialog(
+            title = dialog.title,
+            description = dialog.description,
+            confirmLabel = dialog.confirmLabel,
+            onDismiss = { confirmRemove = null },
+            onConfirm = {
+                scope.launch {
+                    when (target) {
+                        is RemoveTarget.Installed -> model.cli.remove(port, adminToken, target.tool.name, broken = false)
+                        is RemoveTarget.Broken -> model.cli.remove(port, adminToken, target.broken.name, broken = true)
+                    }
+                }
+            },
+        )
+    }
+
+    // 清除登录确认框（仅 hasAuth 工具，如 libtv）
+    confirmClear?.let { tool ->
+        val dialog = remember(tool) { cliClearLoginConfirmDialog(tool) }
+        ConfirmDialog(
+            title = dialog.title,
+            description = dialog.description,
+            confirmLabel = dialog.confirmLabel,
+            onDismiss = { confirmClear = null },
+            onConfirm = {
+                scope.launch { model.cli.clearHome(port, adminToken, tool.name) }
+            },
+        )
+    }
+}
+
+private sealed interface RemoveTarget {
+    data class Installed(val tool: CliStore.Tool) : RemoveTarget
+    data class Broken(val broken: CliStore.BrokenTool) : RemoveTarget
+}
+
+/** 涂鸦皮肤的圆角描边卡片；传 [onClick] 时整张卡片可点。 */
+@Composable
+private fun CliCard(
+    seed: Int,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = rememberSketchShape(12.dp, seed = seed, wobble = 0.8.dp)
+    val base = Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(ZCodeTheme.colors.card)
+        .sketchBorder(shape, DoodleTheme.colors.inkSoft, width = 1.1.dp)
+    Column(
+        modifier = (if (onClick != null) base.zClickable(shape = shape, onClick = onClick) else base).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
+/** 单个工具的涂鸦贴纸图标。 */
+@Composable
+private fun CliToolIcon(name: String, size: Dp = 28.dp) {
+    val icon = when (name) {
+        "libtv" -> DoodleIcon.ToolLibtv
+        "python" -> DoodleIcon.ToolPython
+        "ffmpeg" -> DoodleIcon.ToolFfmpeg
+        else -> DoodleIcon.SetCli
+    }
+    DoodleImage(icon = icon, size = size)
+}
+
+@Composable
+private fun CliSuccessBanner(message: String) {
+    val color = ZCodeTheme.colors.success
+    val rounded = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rounded)
+            .background(color.copy(alpha = 0.10f))
+            .border(1.dp, color.copy(alpha = 0.30f), rounded)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(message, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun CliInstallProgressCard(banner: CliJobBanner) {
+    CliCard(seed = 25) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CliToolIcon(banner.name, size = 28.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(banner.title, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(banner.progressText, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        val fraction = banner.progressFraction
+        if (fraction != null) {
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = ZCodeTheme.colors.brand,
+                trackColor = MaterialTheme.colorScheme.outline,
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = ZCodeTheme.colors.brand,
+                trackColor = MaterialTheme.colorScheme.outline,
+            )
+        }
+        Text(banner.hintText, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun CliInstalledToolCard(
+    card: CliInstalledCard,
+    seed: Int,
+    onToggle: (Boolean) -> Unit,
+    onSelectMode: (String) -> Unit,
+    onClearLogin: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    CliCard(seed = seed) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CliToolIcon(card.tool.name, size = 28.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        card.displayName,
+                        style = ZCodeType.uiBaseMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (card.versionLabel.isNotEmpty()) {
+                        Text(card.versionLabel, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+                Text(card.metaLine, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ZSwitch(checked = card.enabled, enabled = !card.busy, onCheckedChange = onToggle)
         }
 
-        if (state.available.isNotEmpty()) {
-            ZDivider()
-            Text("能装的（在对话里让模型装）", style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
-            state.available.forEach { item ->
-                Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(item.name, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("v${item.version}", style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(item.description, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        card.disabledHint?.let { hint ->
+            Text(hint, style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtle)
+        }
+
+        if (card.showModeSelector) {
+            ZDivider(modifier = Modifier.padding(vertical = 2.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    CLI_MODE_SECTION_TITLE,
+                    style = ZCodeType.uiSm.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                card.modeLines.forEach { line ->
+                    Text(line, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ZSelect(
+                    value = card.selectedMode,
+                    options = card.modeOptions,
+                    onSelect = onSelectMode,
+                    enabled = !card.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                card.modeNotice?.let { notice ->
+                    Text(notice, style = ZCodeType.uiXs, color = ZCodeTheme.colors.success)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (card.showClearLogin) {
+                ZButton(
+                    "清除登录",
+                    outline = true,
+                    enabled = card.clearLoginEnabled,
+                    onClick = onClearLogin,
+                )
+            }
+            ZButton(
+                card.deleteLabel,
+                danger = true,
+                enabled = !card.busy,
+                onClick = onDelete,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CliBrokenToolCard(
+    card: CliBrokenCard,
+    seed: Int,
+    onClearRecord: () -> Unit,
+) {
+    CliCard(seed = seed) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CliToolIcon(card.broken.name, size = 28.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(card.displayName, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(card.warningText, style = ZCodeType.uiXs, color = ZCodeTheme.colors.warning)
+            }
+            ZButton(
+                card.actionLabel,
+                danger = true,
+                enabled = !card.busy,
+                onClick = onClearRecord,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CliAvailableToolCard(
+    card: CliAvailableCard,
+    seed: Int,
+    onClick: () -> Unit,
+) {
+    CliCard(seed = seed, onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CliToolIcon(card.item.name, size = 32.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "在对话里说「装个 ${item.name}」，模型会自己装好。",
-                        style = ZCodeType.uiXs,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        card.displayName,
+                        style = ZCodeType.uiBaseMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (card.versionLabel.isNotEmpty()) {
+                        Text(card.versionLabel, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+                Text(card.summary, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (card.installingThis) CLI_INSTALLING_TITLE else card.footerLine,
+                    style = ZCodeType.uiXs,
+                    color = if (card.installingThis) ZCodeTheme.colors.brand else ZCodeTheme.colors.foregroundSubtle,
+                )
+            }
+            Icon(
+                ZIcons.ChevronRight,
+                contentDescription = null,
+                tint = ZCodeTheme.colors.foregroundSubtle,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CliToolDetailDialog(
+    item: CliStore.Available,
+    installingThis: Boolean,
+    otherInstalling: Boolean,
+    activeBanner: CliJobBanner?,
+    conflictText: String?,
+    onDismiss: () -> Unit,
+    onInstallClick: () -> Unit,
+) {
+    val detail = remember(item) { cliToolDetail(item) }
+    ZDialog(onDismissRequest = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CliToolIcon(item.name, size = 32.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(detail.title, style = ZCodeType.uiLg, color = MaterialTheme.colorScheme.onSurface)
+                if (detail.subtitle.isNotEmpty()) {
+                    Text(detail.subtitle, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            detail.sections.forEach { section ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        section.heading,
+                        style = ZCodeType.uiSm.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    section.paragraphs.forEach { paragraph ->
+                        Text(paragraph, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        if (activeBanner != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(activeBanner.progressText, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val fraction = activeBanner.progressFraction
+                if (fraction != null) {
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        color = ZCodeTheme.colors.brand,
+                        trackColor = MaterialTheme.colorScheme.outline,
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        color = ZCodeTheme.colors.brand,
+                        trackColor = MaterialTheme.colorScheme.outline,
                     )
                 }
             }
         }
 
-        if (confirm != null) {
-            val name = confirm!!
-            ConfirmDialog(
-                title = "删除「$name」？",
-                description = "会把它的程序、它的登录凭据和缓存一起删掉，删了要重新装、重新登录。工作区里的文件不受影响。",
-                confirmLabel = "删除",
-                onConfirm = {
-                    confirm = null
-                    scope.launch {
-                        if (ready == null) {
-                            model.cli.clearNotice()
-                            return@launch
-                        }
-                        model.cli.remove(ready.cliPort, ready.cliToken, name)
-                    }
-                },
-                onDismiss = { confirm = null },
-            )
+        conflictText?.let { warning ->
+            Text(warning, style = ZCodeType.uiXs, color = ZCodeTheme.colors.warning)
         }
 
-        if (confirmClear != null) {
-            val name = confirmClear!!
-            ConfirmDialog(
-                title = "清除「$name」的登录凭据？",
-                description = "会退出登录、清掉它自己存的缓存。程序还在，不用重装，下次用要先重新登录。工作区里的文件不受影响。",
-                confirmLabel = "清除",
-                onConfirm = {
-                    confirmClear = null
-                    scope.launch {
-                        if (ready == null) {
-                            model.cli.clearNotice()
-                            return@launch
-                        }
-                        model.cli.clearHome(ready.cliPort, ready.cliToken, name)
-                    }
-                },
-                onDismiss = { confirmClear = null },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ZButton("取消", onClick = onDismiss)
+            ZButton(
+                text = if (installingThis) CLI_INSTALLING_BUTTON_TEXT else "安装",
+                primary = true,
+                loading = installingThis,
+                enabled = !installingThis && !otherInstalling,
+                onClick = onInstallClick,
             )
         }
     }

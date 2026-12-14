@@ -73,17 +73,9 @@ export function removeRetiredSkills({ home, log = () => {} }) {
   const removed = [];
   for (const name of RETIRED_SKILLS) {
     const dir = join(home, ".zcode", "skills", name);
-    let stat;
-    try {
-      stat = lstatSync(dir);
-    } catch {
-      continue; // 没装过
-    }
     try {
       // 是链接就只删链接本身，不动它指向的地方；不是目录的东西也不碰。
-      if (stat.isSymbolicLink()) unlinkSync(dir);
-      else if (stat.isDirectory()) rmSync(dir, { recursive: true, force: true });
-      else continue;
+      if (!safeRemoveDirectory(dir, { removeSymlink: true })) continue;
       removed.push(name);
       log(`retired builtin skill ${name}: removed`);
     } catch (error) {
@@ -93,8 +85,32 @@ export function removeRetiredSkills({ home, log = () => {} }) {
   return removed;
 }
 
+/**
+ * 安全删除一个目录。
+ * - 不存在：返回 false。
+ * - 默认（removeSymlink = false）：只删真正的目录本身；普通文件、符号链接一律不动并返回 false。
+ * - removeSymlink = true：符号链接只删链接本身（不动它指向的地方），非目录仍不动。
+ */
+export function safeRemoveDirectory(dir, { removeSymlink = false } = {}) {
+  let stat;
+  try {
+    stat = lstatSync(dir);
+  } catch (error) {
+    if (error && error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (stat.isSymbolicLink()) {
+    if (!removeSymlink) return false;
+    unlinkSync(dir);
+    return true;
+  }
+  if (!stat.isDirectory()) return false;
+  rmSync(dir, { recursive: true, force: true });
+  return true;
+}
+
 /** 把一个目录树同步到另一处（内容不同就覆盖，源里没有的删掉）。返回有没有改动。 */
-function syncDirectory(source, target) {
+export function syncDirectory(source, target) {
   let changed = false;
   const wanted = new Set();
   const copy = (from, to) => {

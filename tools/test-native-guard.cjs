@@ -132,6 +132,33 @@ try {
     }
   })
 
+  test('规则里的 cliPolicy（1.6.7）：外置工具的窄权限按它收窄——工作区根、默认工作区、项目依赖目录、glibc、证书；每个工具的内存预估和依赖子目录来自清单', () => {
+    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const env = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    const written = JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8'))
+    const policy = written.cliPolicy
+    assert.ok(policy, '规则里没有 cliPolicy')
+    const real = (target) => { try { return fs.realpathSync(target) } catch { return target } }
+    assert.equal(policy.appDir, real(appDir))
+    assert.equal(policy.workspaceRoot, real(path.join(appDir, 'files', 'home', '.zcode', 'workspace')))
+    assert.equal(policy.defaultWorkspace, real(path.join(appDir, 'files', 'home', '.zcode', 'workspace', 'default')))
+    assert.equal(policy.projectsRoot, real(path.join(appDir, 'files', 'home', '.zcode', 'projects')))
+    assert.equal(policy.glibcDir, real(path.join(appDir, 'files', 'engine', 'glibc')))
+    assert.equal(policy.certsDir, real(path.join(appDir, 'files', 'engine', 'cli-certs')))
+    // 清单是唯一的来源：护栏和启动器读到的内存预估、依赖子目录、要不要设 PYTHONUSERBASE，都和 state.mjs 的 CATALOG 一致。
+    const { CATALOG } = require(path.join(engineDir, 'cli', 'state.mjs'))
+    assert.deepEqual(Object.keys(policy.tools).sort(), CATALOG.map((entry) => entry.name).sort())
+    for (const entry of CATALOG) {
+      const item = policy.tools[entry.name]
+      assert.equal(item.memoryMb, entry.memoryMb, `${entry.name} 的内存预估和清单不一致`)
+      assert.equal(item.deps || null, entry.depsSubdir || null, `${entry.name} 的依赖子目录和清单不一致`)
+      assert.equal(Boolean(item.userBase), Boolean(entry.userBase), `${entry.name} 的 userBase 和清单不一致`)
+    }
+    assert.deepEqual(policy.tools.libtv, { memoryMb: 128 })
+    assert.deepEqual(policy.tools.python, { memoryMb: 256, deps: 'py-ext', userBase: true })
+    assert.deepEqual(policy.tools.ffmpeg, { memoryMb: 512, deps: 'ffmpeg-cache' })
+  })
+
   test('借判定函数不会把护栏装进本进程', () => {
     // 上面那一步如果走错了路（把 file-guard.cjs 当普通模块加载了），这个进程的 fs 和 child_process 就已经被包装过。
     assert.equal(globalThis[Symbol.for('zcode.p26.fileGuard')], undefined, 'writeGuardRules 不该把护栏装进调用它的进程')

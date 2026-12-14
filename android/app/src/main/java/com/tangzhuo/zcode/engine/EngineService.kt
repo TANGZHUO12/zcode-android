@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.IBinder
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
@@ -28,13 +29,32 @@ import java.io.File
  * 整个进程随之结束，由界面进程（EngineController）按需重新拉起。做法沿用 DSH-Android 的 EngineService。
  */
 class EngineService : Service() {
-    private val binder = Binder()
+    /**
+     * 给界面进程绑定用：除了感知 `:engine` 进程存活，也支持在界面进程被系统回收重启后
+     * 从仍在跑的 `:engine` 内存里取回同一把 CLI 管理令牌（全程不写盘，且校验同 UID）。
+     */
+    private val binder = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == TRANSACTION_GET_CLI_ADMIN_TOKEN) {
+                data.enforceInterface(BINDER_DESCRIPTOR)
+                if (getCallingUid() != Process.myUid()) return false
+                reply?.writeNoException()
+                reply?.writeString(cliAdminToken)
+                return true
+            }
+            return super.onTransact(code, data, reply, flags)
+        }
+    }
 
     /** 有任务在跑时持有的唤醒锁；空闲时为 null。 */
     private var wakeLock: PowerManager.WakeLock? = null
 
     @Volatile
     private var started = false
+
+    /** 这次引擎启动时由界面进程经 Intent 传进来的 CLI 管理令牌（只留内存，绝不写盘、不记日志）。 */
+    @Volatile
+    private var cliAdminToken: String = ""
 
     /** 无线调试私钥的保险箱通道（见 AdbwKeyVault）：Node 启动之前起好，停引擎时收掉。 */
     @Volatile
@@ -68,10 +88,12 @@ class EngineService : Service() {
             shutdown()
             return START_NOT_STICKY
         }
+        val adminToken = intent.getStringExtra(EXTRA_CLI_ADMIN_TOKEN).orEmpty()
         synchronized(this) {
             if (!started) {
                 started = true
-                startNode()
+                cliAdminToken = adminToken
+                startNode(adminToken)
             }
         }
         return START_NOT_STICKY
@@ -98,7 +120,7 @@ class EngineService : Service() {
         }
     }
 
-    private fun startNode() {
+    private fun startNode(cliAdminToken: String) {
         val began = SystemClock.elapsedRealtime()
         runCatching {
             val engineDir = EngineInstaller.install(this)
@@ -113,7 +135,7 @@ class EngineService : Service() {
             keyVault = runCatching { AdbwKeyVault.Server(EnginePaths.adbwKeyVaultName(this)) }
                 .onFailure { Log.w(TAG, "adbw keyvault unavailable; wireless debugging will stay off", it) }
                 .getOrNull()
-            val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb)
+            val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb, cliAdminToken)
             keyVault?.let { Os.setenv("ZCODE_ADBW_KEYVAULT", it.name, true) }
             val log = rotateLogs()
             val logFd = ParcelFileDescriptor.open(
@@ -220,6 +242,10 @@ class EngineService : Service() {
         /** 界面进程用它告诉引擎「现在有没有任务在跑」（见 [EXTRA_RUNNING]），引擎据此拿放唤醒锁。 */
         const val ACTION_KEEP_AWAKE = "com.tangzhuo.zcode.engine.KEEP_AWAKE"
         const val EXTRA_RUNNING = "running"
+        /** CLI 管理令牌（1.6.7）：由界面进程经 Intent 带进 `:engine`，放进环境变量 `ZCODE_CLI_ADMIN_TOKEN`，不写盘。 */
+        const val EXTRA_CLI_ADMIN_TOKEN = "cliAdminToken"
+        internal const val BINDER_DESCRIPTOR = "com.tangzhuo.zcode.engine.EngineService"
+        internal const val TRANSACTION_GET_CLI_ADMIN_TOKEN = IBinder.FIRST_CALL_TRANSACTION + 1
         private const val KEEP_LOGS = 3
         /** 稳定运行超过这个时长就清零「连续异常退出」计数。 */
         private const val STABLE_RUN_MS = 60_000L
