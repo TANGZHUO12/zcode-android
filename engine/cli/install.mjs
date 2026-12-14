@@ -14,7 +14,7 @@
 // 删的过程：只删这个工具自己的程序目录、家目录、.disabled 标记和注册表那一条，并核对真的没了。
 import {
   chmodSync,
-  cpSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -177,11 +177,31 @@ function entryUrls(entry) {
 
 /**
  * 把引擎包里给这个工具自带的目录原样叠到 staging 上（1.6.8；Rust 的三个包装程序 + 最小 glibc 链接环境，都是普通文件，没有软链）。
- * bin/ 下的给可执行位——shell 函数用 -x 判断装没装。和官方包里的文件撞了名就报错（errorOnExist），不悄悄盖掉。
+ * bin/ 下的给可执行位——shell 函数用 -x 判断装没装。和官方包里的文件撞了名就报错，不悄悄盖掉。
+ *
+ * 不用 cpSync(…, { errorOnExist: true })：真机上它连「目标目录已经存在」都当冲突（staging 是解包时建的），报
+ * 「Target already exists: cp returned EEXIST」——2026-12-15 统一真机验时安装 Rust 撞到的。这里自己逐项合并：
+ * 目录缺了就建，文件撞名才报错。
  */
 function copySupport(from, staging, name) {
   if (!existsSync(from)) throw new Error(`引擎包里没有这个工具自带的附件（${name}）`);
-  cpSync(from, staging, { recursive: true, force: false, errorOnExist: true });
+  const walk = (src, dst) => {
+    mkdirSync(dst, { recursive: true });
+    for (const item of readdirSync(src, { withFileTypes: true })) {
+      const source = join(src, item.name);
+      const target = join(dst, item.name);
+      if (item.isDirectory()) {
+        walk(source, target);
+      } else if (item.isSymbolicLink()) {
+        throw new Error(`附件里不该有软链（${source}）`);
+      } else {
+        if (existsSync(target)) throw new Error(`附件和官方包里的文件撞名了（${target}）`);
+        copyFileSync(source, target);
+        chmodSync(target, statSync(source).mode & 0o777);
+      }
+    }
+  };
+  walk(from, staging);
   for (const item of readdirSync(join(staging, "bin"))) {
     const file = join(staging, "bin", item);
     if (statSync(file).isFile()) chmodSync(file, 0o755);

@@ -35,7 +35,9 @@ android {
     //        Python 进程的内存上限从 500MB 改成 1GB。
     // 1.6.7：换图标（桌面图标、主题层、常驻通知）；CLI 重构——外置 Python 3.13 和外置 ffmpeg 9.1、设置页安装、
     //        每工具开关和两档、随行技能、窄权限（不碰下载文件夹）、45% 内存预算和看门狗、公共 CA 证书。
-    versionName = "1.6.7"
+    // 1.6.8：外置 curl / Rust、Excel 公式（xlsx_calc）、对话里选字复制、截图修根因、无线调试本机路径护栏、
+    //        glibc 版护栏不再依赖 dlsym、启动器放行当前工作区里编出来的程序。
+    versionName = "1.6.8"
         ndk { abiFilters += "arm64-v8a" }
     }
 

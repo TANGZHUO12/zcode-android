@@ -149,6 +149,18 @@ const pyTarGz = gzipSync(
   ]),
 );
 
+// 带附件的工具（1.6.8 的 Rust）：官方包里只有三个组件，入口 bin/cargo-shim 在引擎包自带的附件里。
+const rustTarXz = makeTarXz([
+  { name: "rust-1.100.1/rustc/bin/rustc", typeflag: "0", mode: 0o755, content: "rustc" },
+  { name: "rust-1.100.1/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/t/lib/std.rlib", typeflag: "0", mode: 0o644, content: "std" },
+  { name: "rust-1.100.1/cargo/bin/cargo", typeflag: "0", mode: 0o755, content: "cargo" },
+]);
+// 撞名用：官方包里也有一个 bin/cargo-shim。
+const rustClashTarXz = makeTarXz([
+  { name: "rust-1.100.1/rustc/bin/cargo-shim", typeflag: "0", mode: 0o755, content: "FAKE" },
+  { name: "rust-1.100.1/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/t/lib/std.rlib", typeflag: "0", mode: 0o644, content: "std" },
+  { name: "rust-1.100.1/cargo/bin/cargo", typeflag: "0", mode: 0o755, content: "cargo" },
+]);
 const ffTarXz = makeTarXz([
   { name: "ffmpeg-9.1/bin/ffmpeg", typeflag: "0", mode: 0o755, content: "#!/bin/sh\necho ff91\n" },
   { name: "ffmpeg-9.1/bin/ffprobe", typeflag: "0", mode: 0o755, content: "SHOULD_NOT_EXTRACT" },
@@ -183,6 +195,16 @@ const server = createServer((req, res) => {
   if (req.url === "/ff.tar.xz") {
     res.writeHead(200, { "content-length": String(ffTarXz.length) });
     res.end(ffTarXz);
+    return;
+  }
+  if (req.url === "/rust.tar.xz") {
+    res.writeHead(200, { "content-length": String(rustTarXz.length) });
+    res.end(rustTarXz);
+    return;
+  }
+  if (req.url === "/rust-clash.tar.xz") {
+    res.writeHead(200, { "content-length": String(rustClashTarXz.length) });
+    res.end(rustClashTarXz);
     return;
   }
   if (req.url === "/bad-mirror.zip") {
@@ -507,7 +529,33 @@ try {
     defaultMode: "necessary",
     skill: "cli-tff",
   };
-  CATALOG.push(tZip, tPy, tFf);
+  const rustEntry = (name, archive, url) => ({
+    name,
+    displayName: "测试Rust",
+    kind: "glibc",
+    version: "1.100.1",
+    urls: [url],
+    url,
+    sha256: sha(archive),
+    bytes: archive.length,
+    downloadBytes: archive.length,
+    installedBytes: 1024,
+    archive: "tar-xz-pick",
+    pick: [
+      { subtree: "rustc", dest: "" },
+      { subtree: "rust-std-aarch64-unknown-linux-gnu/lib", dest: "lib" },
+      { subtree: "cargo", dest: "" },
+    ],
+    executable: "bin/cargo-shim",
+    programs: { rustc: "bin/rustc-shim", cargo: "bin/cargo-shim" },
+    support: "rust-support",
+    modes: null,
+    defaultMode: null,
+    skill: "cli-trust",
+  });
+  const tRust = rustEntry("trust", rustTarXz, `${base}/rust.tar.xz`);
+  const tRustClash = rustEntry("tclash", rustClashTarXz, `${base}/rust-clash.tar.xz`);
+  CATALOG.push(tZip, tPy, tFf, tRust, tRustClash);
 
   await test("安装：空间预检不足时用中文拒绝", async () => {
     await assert.rejects(
@@ -518,6 +566,27 @@ try {
           statfsImpl: () => ({ bavail: 10, bsize: 4096 }), // 40 KB
         }),
       /存储空间不够/,
+    );
+  });
+
+  await test("安装：带附件的工具——附件叠进工具目录（入口就在附件里），包装程序可执行、链接环境在；和官方包撞名就拒绝", async () => {
+    const res = await installTool("trust", { appDir, cacheDir });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = join(appDir, "files", "cli", "trust");
+    for (const name of ["bin/cargo-shim", "bin/rustc-shim", "bin/lld-wrapper", "sysroot/lib/Scrt1.o", "sysroot/lib/libc.so"]) {
+      assert.ok(existsSync(join(dir, name)), `缺 ${name}`);
+    }
+    for (const name of ["bin/cargo-shim", "bin/rustc-shim", "bin/lld-wrapper", "bin/rustc", "bin/cargo"]) {
+      assert.equal(statSync(join(dir, name)).mode & 0o111, 0o111, `${name} 该可执行`);
+    }
+    assert.equal(readFileSync(join(dir, "lib", "rustlib", "t", "lib", "std.rlib"), "utf8"), "std");
+    // 撞名：官方包里也放了 bin/cargo-shim → 拒绝，工具目录不留半截。
+    await assert.rejects(() => installTool("tclash", { appDir, cacheDir }), /撞名/);
+    assert.equal(existsSync(join(appDir, "files", "cli", "tclash")), false, "失败的安装不该留下工具目录");
+    assert.deepEqual(
+      readdirSync(join(appDir, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")),
+      [],
+      "失败的安装不该留下 staging",
     );
   });
 
