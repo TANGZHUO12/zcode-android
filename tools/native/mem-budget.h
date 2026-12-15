@@ -1,6 +1,11 @@
 // 内存预算的共用小件（1.6.7）：「这个 App 的后台进程加起来不超过设备内存的 45%」那套算法。
 // 原来只在 java.c（JDK 启动器）里；CLI 的启动器（ldlaunch.c）也要同一个算法——抽到这里，两边共用，不复制。
 // 界面进程不算进预算（A73）。都是 static inline：哪个文件没用到的，不报「没用到」。
+//
+// 2026-12-15 起「已占多少」按 PSS（/proc/<pid>/smaps_rollup 的 Pss）加，不再把每个进程的 VmRSS 直接相加：
+// 这个 App 有好几个 Node 进程（引擎、智能体、MCP 子进程）和 Python / 媒体进程，共享的 60 多 MB libnode
+// 那种库页在每个进程的 VmRSS 里都算了一遍，加起来能虚高一倍多（平板实测 RSS 合计 1.5 GB，PSS 合计只有 ~0.67 GB）。
+// 老内核没有 smaps_rollup 的退回 VmRSS。
 #ifndef ZC_MEM_BUDGET_H
 #define ZC_MEM_BUDGET_H
 
@@ -71,6 +76,21 @@ static inline long parse_status(const char *text, int *out_uid) {
     return rss;
 }
 
+/** /proc/<pid>/smaps_rollup 里的 Pss（kB）；读不到 / 没有这一行返回 -1。 */
+static inline long parse_smaps_pss(const char *text) {
+    const char *line = text;
+    while (line && *line) {
+        if (strncmp(line, "Pss:", 4) == 0) {
+            char *end = NULL;
+            long value = strtol(line + 4, &end, 10);
+            return end != line + 4 ? value : -1;
+        }
+        const char *next = strchr(line, '\n');
+        line = next ? next + 1 : NULL;
+    }
+    return -1;
+}
+
 /**
  * 界面进程不算进内存预算（A73：只算 App 的后台进程）。安卓把它启动成
  * app_process … --nice-name=<包名>；引擎、智能体这些是 --nice-name=<包名>:engine 这种（有冒号）。
@@ -99,8 +119,9 @@ static inline int is_ui_process(const char *pid) {
     return 0;
 }
 
-/** 这个 App 的所有进程（有效 uid 和 getuid() 相同的）的 VmRSS 加起来。一个都读不到就返回 0（不拦）。 */
-static inline int processes_rss_kb(long *total) {
+/** 这个 App 的所有进程（有效 uid 和 getuid() 相同的）的 PSS 加起来（读不到 smaps_rollup 的退回 VmRSS）。
+ *  一个都读不到就返回 0（不拦）。 */
+static inline int processes_used_kb(long *total) {
     DIR *directory = opendir("/proc");
     if (!directory) return 0;
     char *buffer = malloc(32768);
@@ -122,11 +143,18 @@ static inline int processes_rss_kb(long *total) {
         long rss = parse_status(buffer, &process_uid);
         if (process_uid != uid || rss < 0) continue;
         if (is_ui_process(entry->d_name)) continue;
-        if (rss > LONG_MAX - sum) {
+        long used = -1;
+        char pss_path[PATH_MAX];
+        int pss_length = snprintf(pss_path, sizeof pss_path, "/proc/%s/smaps_rollup", entry->d_name);
+        if (pss_length > 0 && (size_t)pss_length < sizeof pss_path && read_text_file(pss_path, buffer, 32768)) {
+            used = parse_smaps_pss(buffer);
+        }
+        if (used < 0) used = rss;   /* 老内核（4.14 之前）没有 smaps_rollup：照旧用 VmRSS */
+        if (used > LONG_MAX - sum) {
             sum = LONG_MAX;
             break;
         }
-        sum += rss;
+        sum += used;
         seen++;
     }
     free(buffer);
@@ -137,7 +165,7 @@ static inline int processes_rss_kb(long *total) {
 }
 
 /**
- * 45% 的后台内存预算：已占（这个 App 的后台进程 VmRSS 之和）+ 这次要用的 [need_kb]，不超过设备内存的 45% 就够。
+ * 45% 的后台内存预算：已占（这个 App 的后台进程 PSS 之和，读不到的退回 VmRSS）+ 这次要用的 [need_kb]，不超过设备内存的 45% 就够。
  * 返回 1 = 够；0 = 不够；-1 = 读不到 /proc（按不拦处理）。[used_kb] / [budget_kb] 带回数字（读不到时是 -1）。
  */
 static inline int zc_memory_budget_allows(long need_kb, long *used_kb, long *budget_kb) {
@@ -146,7 +174,7 @@ static inline int zc_memory_budget_allows(long need_kb, long *used_kb, long *bud
     long total_kb = mem_total_kb();
     if (total_kb <= 0) return -1;
     long used = 0;
-    if (!processes_rss_kb(&used)) return -1;
+    if (!processes_used_kb(&used)) return -1;
     long budget = total_kb * 45 / 100;
     *used_kb = used;
     *budget_kb = budget;

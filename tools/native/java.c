@@ -330,7 +330,7 @@ int main(int argc, char **argv) {
         }
     } else if (budget_mb > 0) {
         long used_kb = 0;
-        if (processes_rss_kb(&used_kb)) {
+        if (processes_used_kb(&used_kb)) {
             used_mb = (used_kb + 1023) / 1024;
             used_known = 1;
         }
