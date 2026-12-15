@@ -1,4 +1,4 @@
-# 涂鸦zcode 竖屏版
+# 涂鸦zcode
 
 把 [ZCode](https://github.com/zai-org/ZCode)（桌面端的 AI 编程智能体）整个搬进安卓手机本地运行。
 
@@ -9,7 +9,7 @@
 
 包名 `com.tangzhuo.zcode.android`，应用名「涂鸦zcode」。许可证 MIT。
 
-> 这个仓库是**竖屏版**。另有一条方屏线（3.5 英寸方形屏手机），包名 `com.tangzhuo.zcode`，
+> 这个仓库是手机用的这条线。另有一条方屏线（3.5 英寸方形屏手机），包名 `com.tangzhuo.zcode`，
 > 两者可以装在同一台手机上，数据不互通。
 
 ## 能力
