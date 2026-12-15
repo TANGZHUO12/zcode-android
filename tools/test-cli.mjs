@@ -358,7 +358,7 @@ async function main() {
     // rust（1.6.8）：官方合并安装包只取三个组件；入口是包装程序；会编译（放行工作区里编出来的程序）；嵌套启动透传 8 个前缀。
     const rust = catalogEntry("rust");
     assert.equal(rust.modes, null);
-    assert.equal(rust.memoryMb, 2048);
+    assert.equal(rust.memoryMb, 1024);
     assert.equal(rust.rssLimitKb, 3_145_728);
     assert.equal(rust.depsSubdir, "rust-cache");
     assert.equal(rust.builds, true);

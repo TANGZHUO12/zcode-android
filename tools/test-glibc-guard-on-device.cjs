@@ -89,7 +89,9 @@ static unsigned char arena[1 << 20];
 static size_t arena_used;
 
 static void *bump(size_t size) {
-    size_t total = (size + 23) & ~(size_t)15;   /* 16 字节头（记大小）+ 对齐 */
+    size_t total = (size + 31) & ~(size_t)15;   /* 16 字节头（记大小）+ 对齐：可用 = total - 16，得 >= size。
+                                               * 原来写的是 (size + 23)：size 模 16 落在 1–8 时会少给几字节，护栏读规则文件写过头，
+                                               * 踩坏下一个块的头，规则文本最后一个 } 被改掉、收窄失败——文件大小随设备路径变，所以是偶发的。 */
     if (total < size || arena_used + total > sizeof arena) return NULL;
     unsigned char *block = arena + arena_used;
     arena_used += total;
