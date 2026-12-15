@@ -30,10 +30,15 @@ const FFMPEG_URL =
   "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz";
 const FFMPEG_MIRRORS = [`https://ghproxy.net/${FFMPEG_URL}`, `https://gh-proxy.com/${FFMPEG_URL}`];
 
-// curl 是本项目自己重打包、放在 GitHub Releases 的（tools/build-curl-package.py 出包，用户自己发 Release）：
-// 官方地址 + 一个 ghproxy 镜像，和 Python / ffmpeg 同一个模式。Debian 11 的 27 个包原文件未改，许可全文在包内 LICENSES/。
-const CURL_URL = "https://github.com/TANGZHUO12/zcode-android/releases/download/cli-curl-v1/curl-7.74.0-deb11-arm64.tar.gz";
-const CURL_MIRRORS = [`https://ghproxy.net/${CURL_URL}`];
+// curl 是本项目自己重打包的（tools/build-curl-package.py 出包）。包放在本项目的腾讯云 COS 上（和 App 更新同一条通道，
+// 国内直连、匿名可读；2026-12-15 起）：GitHub Releases 那个地址没发出来的时候，设置页装 curl 会 404，所以主地址不用它。
+// GitHub Releases（tag cli-curl-v1）+ ghproxy 镜像留作备用源——哪天发布了就自动能用，没发时测速那一步会跳过它。
+// Debian 11 的 27 个包原文件未改，许可全文在包内 LICENSES/。
+const CURL_COS_URL =
+  "https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode-android/cli/curl-7.74.0-deb11-arm64.tar.gz";
+const CURL_GITHUB_URL = "https://github.com/TANGZHUO12/zcode-android/releases/download/cli-curl-v1/curl-7.74.0-deb11-arm64.tar.gz";
+const CURL_URL = CURL_COS_URL;
+const CURL_MIRRORS = [CURL_GITHUB_URL, `https://ghproxy.net/${CURL_GITHUB_URL}`];
 
 // Rust：官方的合并安装包（rustc + rust-std + cargo + rust-docs + rustfmt + clippy 都在里面），只取要用的三个组件；
 // 镜像 rsproxy.cn 是同一份字节（真机实测 2.2 MB/s，官方源只有 20 KB/s），下完照样按 sha256 和字节数核对。

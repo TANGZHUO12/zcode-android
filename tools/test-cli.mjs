@@ -363,8 +363,11 @@ async function main() {
     assert.equal(curl.stripPrefix, "curl/");
     assert.equal(curl.executable, "bin/curl");
     assert.equal(curl.systemFallback, "/system/bin/curl");
-    assert.equal(curl.urls.length, 2);
-    assert.ok(curl.urls[1].endsWith(curl.urls[0]), "curl 的镜像地址不是「镜像站 + 官方地址」");
+    // 主地址是腾讯云 COS（GitHub Releases 没发出来时它会 404，所以主地址不用它）；GitHub + ghproxy 留作备用源。
+    assert.equal(curl.urls.length, 3);
+    assert.ok(curl.urls[0].startsWith("https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode-android/cli/"), `curl 的主地址不对：${curl.urls[0]}`);
+    assert.ok(curl.urls[1].startsWith("https://github.com/TANGZHUO12/zcode-android/releases/download/cli-curl-v1/"), "curl 的备用源应是 GitHub Releases");
+    assert.ok(curl.urls[2].endsWith(curl.urls[1]), "curl 的镜像地址不是「镜像站 + GitHub 地址」");
     // rust（1.6.8）：官方合并安装包只取三个组件；入口是包装程序；会编译（放行工作区里编出来的程序）；嵌套启动透传 8 个前缀。
     const rust = catalogEntry("rust");
     assert.equal(rust.modes, null);
