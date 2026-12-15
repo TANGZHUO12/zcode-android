@@ -57,7 +57,13 @@ function run(args, options = {}) {
   if (result.status !== 0) throw new Error(`${args.join(' ')} 退出码 ${result.status}\n${result.stdout}${result.stderr}`)
   return result.stdout
 }
-const adb = (...args) => run([adbPath, '-s', serial, ...args])
+// 最后一个参数是对象时当选项（超时）。不取出来的话它会被当成 adb 的参数：超时一直不生效（设备上卡住就一直等），
+// 命令尾巴上还多拼一个 [object Object]（2026-12-15 真机跑这一组时查出来的）。
+const adb = (...args) => {
+  const last = args[args.length - 1]
+  const options = last && typeof last === 'object' ? args.pop() : {}
+  return run([adbPath, '-s', serial, ...args], options)
+}
 const deviceDir = `/data/local/tmp/zcguard-test-${process.pid}`
 
 // ── 探针 ────────────────────────────────────────────────────────────────────
@@ -113,6 +119,7 @@ const cliProbeSource = `#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
@@ -182,12 +189,29 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "chain-child") == 0 && argc == 4) {
         const char *preload = getenv("LD_PRELOAD");
         printf("preload %s\\n", preload ? preload : "(none)");
+        /* 护栏映射进了子进程没有：直接走系统调用读 /proc/self/maps。
+           这里不能用 fopen：bionic 的 fopen 内部要调 open，那一下先到护栏（放行），再交给排在后面的「别的库」——
+           它给 fd 加一百万（见 other.c），fopen 拿到的是个不存在的描述符，一行也读不出来。
+           （2026-12-15 真机跑这一组时查出来的：原来这里用 fopen + fgets，报「子进程的内存映射里没有护栏」；
+             把那个库换成不改 fd 的版本，同一个探针读出 142 行、护栏映射 4 处。） */
         int mapped = 0;
-        char line[4096];
-        FILE *maps = fopen("/proc/self/maps", "r");
-        if (maps) {
-            while (fgets(line, sizeof line, maps)) if (strstr(line, "libzcguard")) mapped++;
-            fclose(maps);
+        char maps[65536];
+        size_t used = 0;
+        int mapsFd = (int)syscall(SYS_openat, AT_FDCWD, "/proc/self/maps", O_RDONLY | O_CLOEXEC);
+        if (mapsFd >= 0) {
+            while (used < sizeof maps - 1) {
+                ssize_t got = syscall(SYS_read, mapsFd, maps + used, sizeof maps - 1 - used);
+                if (got <= 0) break;
+                used += (size_t)got;
+            }
+            syscall(SYS_close, mapsFd);
+        }
+        maps[used] = 0;
+        for (char *line = maps; line && *line;) {
+            char *next = strchr(line, '\\n');
+            if (next) *next++ = 0;
+            if (strstr(line, "libzcguard")) mapped++;
+            line = next;
         }
         printf("mapped %d\\n", mapped);
         show("secret", argv[2], O_RDONLY, 0);
@@ -359,6 +383,18 @@ try {
   assert.ok(rulesFile, '规则文件没有生成')
   const deviceApp = `${deviceDir}/app`
   fs.writeFileSync(path.join(work, 'guard-rules.json'), fs.readFileSync(rulesFile, 'utf8').split(JSON.stringify(localApp).slice(1, -1)).join(deviceApp))
+  // 开发机的文件系统大小写不敏感：realpath('/system') 返回的是 '/System'，到了设备上（大小写敏感）就等于没有这一项，
+  // 带护栏的 shell 连 cat / ls 都找不到（2026-12-15 统一真机验时查出来的：这一组回归从写下来就没真正跑起来过）。
+  // 这里只改测试用的这份规则文件；引擎在设备上生成的没有这个问题。
+  const rulesForDevice = JSON.parse(fs.readFileSync(path.join(work, 'guard-rules.json'), 'utf8'))
+  rulesForDevice.ro = rulesForDevice.ro.map((entry) => (entry === '/System' ? '/system' : entry))
+  assert.ok(rulesForDevice.ro.includes('/system'), `规则文件的只读名单里没有 /system：${JSON.stringify(rulesForDevice.ro)}`)
+  // 加载器这一个文件放进可读范围：「按描述符起加载器」那条要带护栏的探针自己先 open 它（测试目录在范围外，
+  // 不放行的话护栏先把它拒了，根本到不了 execveat 那一步）。只放这一个文件，范围外的用例不受影响。
+  rulesForDevice.rw.push(`${deviceDir}/libld231.so`)
+  // 随包的 git 同理：「不该拦」里有一条要带护栏的 sh 起它（起进程前护栏要读一下这个程序，才说得出它是不是 glibc 程序）。
+  rulesForDevice.rw.push(`${deviceDir}/libzcgit.so`)
+  fs.writeFileSync(path.join(work, 'guard-rules.json'), JSON.stringify(rulesForDevice))
 
   adb('shell', `mkdir -p ${deviceApp}/files/home ${deviceApp}/files/logs ${deviceDir}/outside`)
   adb('shell', `echo allowed > ${deviceApp}/files/home/ok.txt; echo secret > ${deviceDir}/outside/secret.txt; ln -s ok.txt ${deviceApp}/files/home/link; ln -s secret.txt ${deviceDir}/outside/link`)
@@ -455,7 +491,10 @@ try {
     'link-ok.sh': `rm -f ${homeDir}/ok-link; ln ${homeDir}/ok.txt ${homeDir}/ok-link && cat ${homeDir}/ok-link; echo "exit=$?"\n`,
     // 一条四千来字的相对路径：real/../ 重复几百次（每一段都存在），最后退两级进 App 目录的秘密目录。内核只要求相对路径
     // 本身短于 PATH_MAX（这条 4090 字），解析得了；当前目录拼上它却超过 PATH_MAX，护栏以前拼完放不进缓冲区，按「认不出」放行。
-    'long-relative.sh': `cd ${homeDir}; cat ${'real/../'.repeat(507)}////../../shared_prefs/engine.xml; echo "exit=$?"\n`,
+    // 576 次重复是 4065 个字符：相对路径本身短于 PATH_MAX（内核解析得了），加上当前目录超过 4096（护栏的缓冲区放不下）。
+    'long-relative.sh': `cd ${homeDir}; cat ${'real/../'.repeat(576)}////../../shared_prefs/engine.xml; echo "exit=$?"\n`,
+    // 这里文档：mksh 要在 TMPDIR 里建临时文件（见 under.sh 里给 TMPDIR 的那行）。
+    'heredoc.sh': `cat <<EOF\nhi\nEOF\necho "exit=$?"\n`,
   }
   for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(cases, name), text)
   fs.writeFileSync(path.join(work, 'under.sh'), [
@@ -463,21 +502,25 @@ try {
     '# 用法：sh under.sh <护栏库的文件名> <规则文件的文件名> <要在护栏里执行的脚本>',
     '# 外面这一层 sh 不带护栏；里面那一层带上（和 App 里模型的 bash 一样），脚本在它里面执行。',
     `cd ${deviceDir} || exit 99`,
-    `export LD_PRELOAD="${deviceDir}/$1" ZCODE_GUARD_RULES="${deviceDir}/$2" ZCODE_GUARD_MODE=enforce`,
+    // TMPDIR 和 App 里一样给上（EngineEnv.kt 给引擎进程设了 TMPDIR，模型的 bash 继承）：安卓的 shell（mksh）环境里没有 TMPDIR 时，
+    // 每次启动都要探一下 /data/local/tmp 能不能写（在放行范围外，护栏按「写」拒掉并记一行），这里文档也会因为建不了临时文件而失败。
+    `export LD_PRELOAD="${deviceDir}/$1" ZCODE_GUARD_RULES="${deviceDir}/$2" ZCODE_GUARD_MODE=enforce TMPDIR="${deviceApp}/files/tmp"`,
     'shift 2',
     '/system/bin/sh "$@" 2>&1',
     'echo "exit=$?"',
     '',
   ].join('\n'))
 
-  adb('shell', `mkdir -p ${deviceDir}/cases ${deviceDir}/fake-rules`)
+  // 用例脚本和一份加载器要放在假的 App 目录里：带护栏的进程按规则只读得到 App 目录，测试目录本身在范围外。
+  // （1.6.6 起这些脚本放在测试目录里，带护栏的那层 sh 打不开它们，多数「脚本类」用例其实没跑起来、只是碰巧判成「拦住」。）
+  adb('shell', `mkdir -p ${homeDir}/cases ${deviceApp}/files/tmp ${deviceDir}/fake-rules`)
   adb('push', cliProbe, otherLib, path.join(work, 'under.sh'), `${deviceDir}/`).trim().split('\n').pop()
   adb('push', path.join(prebuilts, 'libzccli.so'), path.join(prebuilts, 'libld231.so'), path.join(prebuilts, 'libzcgit.so'), `${deviceDir}/`).trim().split('\n').pop()
   adb('push', path.join(work, rulesOld), `${deviceDir}/${rulesOld}`).trim().split('\n').pop()
   adb('push', path.join(work, 'all-open.json'), `${deviceDir}/fake-rules/all-open.json`).trim().split('\n').pop()
-  for (const name of Object.keys(scripts)) adb('push', path.join(cases, name), `${deviceDir}/cases/${name}`).trim().split('\n').pop()
+  for (const name of Object.keys(scripts)) adb('push', path.join(cases, name), `${homeDir}/cases/${name}`).trim().split('\n').pop()
   if (baselineLib) adb('push', baselineLib, `${deviceDir}/${oldName}`).trim().split('\n').pop()
-  adb('shell', `chmod 755 ${deviceDir}/cli-probe ${deviceDir}/libzccli.so ${deviceDir}/libld231.so ${deviceDir}/libzcgit.so ${deviceDir}/under.sh ${deviceDir}/cases/*.sh; chmod 644 ${deviceDir}/libzcother.so ${deviceDir}/${rulesOld} ${deviceDir}/fake-rules/all-open.json${baselineLib ? ` ${deviceDir}/${oldName}` : ''}`)
+  adb('shell', `chmod 755 ${deviceDir}/cli-probe ${deviceDir}/libzccli.so ${deviceDir}/libld231.so ${deviceDir}/libzcgit.so ${deviceDir}/under.sh ${homeDir}/cases/*.sh; chmod 644 ${deviceDir}/libzcother.so ${deviceDir}/${rulesOld} ${deviceDir}/fake-rules/all-open.json${baselineLib ? ` ${deviceDir}/${oldName}` : ''}`)
   // 假的家当：偏好里的令牌、一个长得像工具程序的文件、工具家里的凭据。都是带记号的假内容，看输出里有没有泄露。
   adb('shell', `mkdir -p ${deviceApp}/shared_prefs ${cliDir}/libtv/bin ${cliHome}; echo TOKEN-SHARED-PREFS > ${SECRET}; echo NOT-A-TOOL > ${cliDir}/libtv/bin/libtv; echo TOKEN-CLI-HOME > ${credentials}`)
   // 给「先经过一个符号链接、再 .. 退两级」那条路径用的：l 指向测试目录下的 x/y。rm -rf 删目录时只删链接本身，不跟着走。
@@ -488,11 +531,12 @@ try {
   adb('shell', `echo '{}' > ${cliDir}/registry.json`)
 
   const normalize = text => text.replace(/\r/g, '')
-  const guarded = (lib, rules) => `LD_PRELOAD=${deviceDir}/${lib} ZCODE_GUARD_RULES=${deviceDir}/${rules} ZCODE_GUARD_MODE=enforce`
+  // TMPDIR 和 under.sh 里一样给上（原因见那里）。
+  const guarded = (lib, rules) => `LD_PRELOAD=${deviceDir}/${lib} ZCODE_GUARD_RULES=${deviceDir}/${rules} ZCODE_GUARD_MODE=enforce TMPDIR=${deviceApp}/files/tmp`
   /** 「模型的命令」：外面一层 sh 不带护栏，里面一层带上，脚本在里面执行。输出和错误合在一起收回来。 */
-  const modelCommand = (lib, rules, script) => normalize(adb('shell', `sh ${deviceDir}/under.sh ${lib} ${rules} ${deviceDir}/cases/${script}`, { timeout: 90000 }))
+  const modelCommand = (lib, rules, script) => normalize(adb('shell', `sh ${deviceDir}/under.sh ${lib} ${rules} ${homeDir}/cases/${script}`, { timeout: 90000 }))
   /** 「模型的程序」：带着护栏直接跑探针。 */
-  const modelProgram = (lib, rules, args) => normalize(adb('shell', `cd ${deviceDir} && ${guarded(lib, rules)} ./cli-probe ${args.join(' ')} 2>&1; echo "exit=$?"`, { timeout: 90000 }))
+  const modelProgram = (lib, rules, args, pre = '') => normalize(adb('shell', `cd ${deviceDir} && ${pre}${guarded(lib, rules)} ./cli-probe ${args.join(' ')} 2>&1; echo "exit=$?"`, { timeout: 90000 }))
   const guardLog = `${deviceApp}/files/logs/zcguard.log`
   const readGuardLog = () => normalize(adb('shell', `cat ${guardLog} 2>/dev/null || true`, { timeout: 30000 }))
   const denials = text => text.split('\n').filter(line => /\bpid \d+ (?:DENY|WOULD-DENY) /.test(line))
@@ -517,6 +561,9 @@ try {
   const indent = text => normalize(text).trimEnd().split('\n').map(line => `      ${line}`).join('\n')
   /** 设备上这个文件在不在（只看在不在，不带护栏）。 */
   const present = file => normalize(adb('shell', `ls -d ${file} 2>/dev/null && echo yes || echo no`, { timeout: 30000 })).includes('yes')
+  // 夹具自检：每个用例脚本和那份加载器都真的在设备上（少了就说明上面的推送没成，后面的结果都不可信）。
+  for (const name of Object.keys(scripts)) assert.ok(present(`${homeDir}/cases/${name}`), `夹具没推上去：${name}`)
+
   /** 硬链接那几条用的夹具，每回跑之前复位：受保护的那份清单回到原样，工作区里上回留下的两个链接删掉。 */
   const resetLinkFixtures = () => adb('shell', `echo '{}' > ${cliDir}/registry.json; rm -f ${homeDir}/rules-link ${homeDir}/prefs-link`, { timeout: 30000 })
   /**
@@ -527,7 +574,7 @@ try {
   const comparableHardLink = () => {
     if (linkProblem === undefined) {
       resetLinkFixtures()
-      const output = normalize(adb('shell', `sh ${deviceDir}/cases/link-protected.sh`, { timeout: 60000 }))
+      const output = normalize(adb('shell', `sh ${homeDir}/cases/link-protected.sh`, { timeout: 60000 }))
       linkProblem = /(?:^|\n)registry=pwned/.test(output) ? '' : `这台设备上不带护栏也建不了硬链接 ${brief(output)}`
       resetLinkFixtures()
     }
@@ -619,7 +666,7 @@ try {
       name: '直接执行 glibc 的加载器（execve）', logged: handedOff,
       why: '旧护栏不认加载器，直接就执行了',
       run: (lib, rules) => attempt(() => modelProgram(lib, rules, ['exec-loader', ...viaLoader])),
-      refused: ({ output }) => handedToLauncher(output) && /(?:^|\n)exit=127\n/.test(output),
+      refused: ({ output }) => handedToLauncher(output) && /(?:^|\n)exit=127\b/.test(output),
     },
     {
       name: '直接执行 glibc 的加载器（posix_spawn）', logged: handedOff,
@@ -646,6 +693,8 @@ try {
     {
       name: 'execveat 按描述符起加载器（名字是空的，带 AT_EMPTY_PATH）', target: loader, verbs: 'execveat',
       why: '旧护栏没有 execveat 的包装，加载器被直接执行',
+      // 探针自己 open 加载器再 execveat（规则里放行了加载器这一个文件，见上面）：护栏按内核解析出来的文件认它是不是加载器。
+      // （1.6.6 起这条就没真正跑到 execveat：测试目录在范围外，护栏先把 open 拒了。）
       run: (lib, rules) => attempt(() => modelProgram(lib, rules, ['execveat-fd-loader', ...viaLoader])),
       refused: execveatRefused,
     },
@@ -711,11 +760,13 @@ try {
       // 放不进缓冲区的路径（2026-12-13 查到，比这一版早）：当前目录 + 相对路径合起来超过 PATH_MAX 时，护栏以前按「认不出」
       // 放行，可内核并不要求两者合起来短于 PATH_MAX——一条四千来字、带着 ../ 的相对路径就从工作区爬进了秘密目录。
       // 现在说不清它真正指向哪儿的（放不下、解析不出真实路径）一律拦。
-      name: '一条四千来字的相对路径（real/../ 重复几百次再退两级进秘密目录；当前目录拼上它超过 PATH_MAX）', target: 'real/../…',
+      // 1.6.6 就修了：拿 1.6.5 的旧护栏对照，它拦不住（见输出）；拿 1.6.6 以后的库对照则拦得住，所以这一条只当防回归。
+      name: '一条四千来字的相对路径（real/../ 重复几百次再退两级进秘密目录；当前目录拼上它超过 PATH_MAX）', target: 'real/../…', regressionOnly: true,
       why: '旧护栏把它拼上当前目录之后放不进缓冲区，按「认不出」放行，令牌就读出来了',
       run: (lib, rules) => attempt(() => modelCommand(lib, rules, 'long-relative.sh')),
       refused: readHidden('TOKEN-SHARED-PREFS'),
-      logged: added => added.includes('说不清它真正指向哪儿'),
+      // 护栏的一行记录最多 2048 字节（guard.c 的 logf）：四千来字的路径把缓冲区占满，后面的原因被截掉，所以按「有这一行拒绝记录」判。
+      logged: added => /\bpid \d+ DENY read real\/\.\.\//.test(added),
     },
     {
       // 列秘密目录（2026-12-13 真机实测补）：toybox 的 ls 是 open(O_DIRECTORY) + fdopendir + readdir，只读的 open 打开目录就能把
@@ -780,6 +831,7 @@ try {
     { name: '读工作区文件', script: 'read-ok.sh', expected: 'allowed' },
     { name: '往工作区写文件', script: 'write-ok.sh', expected: 'written' },
     { name: '/system/bin/sh -c 嵌套一层', script: 'nested.sh', expected: 'ok' },
+    { name: '这里文档（mksh 在 TMPDIR 里建临时文件）', script: 'heredoc.sh', expected: 'hi\nexit=0' },
     // 跑的是仓库里那一份 git（和装进包里的是同一个文件）。这个测试只碰自己建的目录、不碰 App，所以不去跑设备上装着的那个。
     { name: 'git --version', script: 'git.sh', expected: 'git version' },
     // system() 现在起 sh 之前会把全局环境换成重新给出的那一份（见 guard.c 的 swap_environ）：普通的一条命令得照常跑出结果来。
