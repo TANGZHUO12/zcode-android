@@ -30,15 +30,313 @@ const FFMPEG_URL =
   "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz";
 const FFMPEG_MIRRORS = [`https://ghproxy.net/${FFMPEG_URL}`, `https://gh-proxy.com/${FFMPEG_URL}`];
 
-// curl 是本项目自己重打包的（tools/build-curl-package.py 出包）。包放在本项目的腾讯云 COS 上（和 App 更新同一条通道，
-// 国内直连、匿名可读；2026-12-15 起）：GitHub Releases 那个地址没发出来的时候，设置页装 curl 会 404，所以主地址不用它。
-// GitHub Releases（tag cli-curl-v1）+ ghproxy 镜像留作备用源——哪天发布了就自动能用，没发时测速那一步会跳过它。
-// Debian 11 的 27 个包原文件未改，许可全文在包内 LICENSES/。
-const CURL_COS_URL =
-  "https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode-android/cli/curl-7.74.0-deb11-arm64.tar.gz";
-const CURL_GITHUB_URL = "https://github.com/TANGZHUO12/zcode-android/releases/download/cli-curl-v1/curl-7.74.0-deb11-arm64.tar.gz";
-const CURL_URL = CURL_COS_URL;
-const CURL_MIRRORS = [CURL_GITHUB_URL, `https://ghproxy.net/${CURL_GITHUB_URL}`];
+// curl：Debian 11 的 27 个二进制包 + base-files（只为取通用许可全文），不自己托管——安装时在设备上直接从
+// Debian 官方归档（archive.debian.org）和国内镜像站下载。每个包各自一组多源地址，每个来源都要过字节数和
+// sha256 核对（来源可以换、校验不能省）。Bullseye 已停止维护，安全源的包只在归档站和镜像的 debian-archive
+// 上有；2026-12-15 实测下面 3 个来源对 28 个包都是 200。想换/加镜像改两个基址数组就行。
+const CURL_ARCHIVE_BASES = {
+  security: [
+    "https://archive.debian.org/debian-security/",
+    "https://mirrors.aliyun.com/debian-archive/debian-security/",
+    "https://mirrors.huaweicloud.com/debian-archive/debian-security/",
+  ],
+  main: [
+    "https://archive.debian.org/debian/",
+    "https://mirrors.aliyun.com/debian-archive/debian/",
+    "https://mirrors.huaweicloud.com/debian-archive/debian/",
+  ],
+};
+const curlPackageUrls = (pool, file) => CURL_ARCHIVE_BASES[pool].map((base) => base + file);
+// 每个包：在归档里的路径、归档池、字节数、sha256、要取的文件（包内路径 → 落盘路径）。
+const CURL_PACKAGES = [
+  {
+    pool: "security",
+    file: "pool/updates/main/c/curl/curl_7.74.0-1.3+deb11u16_arm64.deb",
+    bytes: 265608,
+    sha256: "4d7df63b1d6364caa529d1613c5c70e49af815e4846cbcacdd185fdedb4b51e2",
+    pick: [
+      { exact: "usr/bin/curl", dest: "bin/curl", mode: 0o755 },
+      { exact: "usr/share/doc/curl/copyright", dest: "LICENSES/curl_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/c/curl/libcurl4_7.74.0-1.3+deb11u16_arm64.deb",
+    bytes: 326616,
+    sha256: "1c621b8c4787c4c155c198552b4d8d47ec6e3a4cb87a371fffef790f870a476b",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libcurl.so.4.7.0", dest: "lib/libcurl.so.4", mode: 0o755 },
+      { exact: "usr/share/doc/libcurl4/copyright", dest: "LICENSES/libcurl4_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/o/openssl/libssl1.1_1.1.1w-0+deb11u8_arm64.deb",
+    bytes: 1396228,
+    sha256: "0fba4e602e499c97c4b623bd56295115667c312ff583221a71b476dd6983a5e0",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libssl.so.1.1", dest: "lib/libssl.so.1.1", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libcrypto.so.1.1", dest: "lib/libcrypto.so.1.1", mode: 0o755 },
+      { exact: "usr/share/doc/libssl1.1/copyright", dest: "LICENSES/libssl1.1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb",
+    bytes: 266964,
+    sha256: "52ca7f90de6cb6576a0a5cf5712fc4ae7344b79c44b8a1548087fd5d92bf1f64",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libbrotlidec.so.1.0.9", dest: "lib/libbrotlidec.so.1", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libbrotlicommon.so.1.0.9", dest: "lib/libbrotlicommon.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libbrotli1/copyright", dest: "LICENSES/libbrotli1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/n/nghttp2/libnghttp2-14_1.43.0-1+deb11u3_arm64.deb",
+    bytes: 74364,
+    sha256: "cc931465b8e5afd330f67336a579f28d9dc72e1d065140146652279d9bded4a5",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libnghttp2.so.14.20.1", dest: "lib/libnghttp2.so.14", mode: 0o755 },
+      { exact: "usr/share/doc/libnghttp2-14/copyright", dest: "LICENSES/libnghttp2-14_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/libs/libssh2/libssh2-1_1.9.0-2+deb11u1_arm64.deb",
+    bytes: 150468,
+    sha256: "35d5bc7a9c7b7b9eabca475598142cd2dad24118e78822670b928ab07d2a3ba4",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libssh2.so.1.0.1", dest: "lib/libssh2.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libssh2-1/copyright", dest: "LICENSES/libssh2-1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/libg/libgcrypt20/libgcrypt20_1.8.7-6_arm64.deb",
+    bytes: 493972,
+    sha256: "61ec779149f20923b30adad7bdf4732957e88a5b6a26d94b2210dfe79409959b",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgcrypt.so.20.2.8", dest: "lib/libgcrypt.so.20", mode: 0o755 },
+      { exact: "usr/share/doc/libgcrypt20/copyright", dest: "LICENSES/libgcrypt20_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/libg/libgpg-error/libgpg-error0_1.38-2_arm64.deb",
+    bytes: 74576,
+    sha256: "d1116f4281d6db35279799a21051e0d0e2600d110d7ee2b95b3cca6bec28067c",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libgpg-error.so.0.29.0", dest: "lib/libgpg-error.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libgpg-error0/copyright", dest: "LICENSES/libgpg-error0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/libi/libidn2/libidn2-0_2.3.0-5_arm64.deb",
+    bytes: 85288,
+    sha256: "0d2e6d39bf65f16861f284be567c1a6c5d4dc6b54dcfdf9dba631546ff4e6796",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libidn2.so.0.3.7", dest: "lib/libidn2.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libidn2-0/copyright", dest: "LICENSES/libidn2-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/libu/libunistring/libunistring2_0.9.10-4_arm64.deb",
+    bytes: 372448,
+    sha256: "53ff395ea4d8cf17c52155a452a0dc15af0ee2fa5cb3b0085b9c7335de8d5f7f",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libunistring.so.2.1.0", dest: "lib/libunistring.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libunistring2/copyright", dest: "LICENSES/libunistring2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/libp/libpsl/libpsl5_0.21.0-1.2_arm64.deb",
+    bytes: 57080,
+    sha256: "12637647316e770c37a4bfec7aef27ed472f2850b5f59dd508505dda32519584",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpsl.so.5.3.2", dest: "lib/libpsl.so.5", mode: 0o755 },
+      { exact: "usr/share/doc/libpsl5/copyright", dest: "LICENSES/libpsl5_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/k/krb5/libgssapi-krb5-2_1.18.3-6+deb11u8_arm64.deb",
+    bytes: 156564,
+    sha256: "06579dd253a284c87f60cc421d531efeaab54341abab6f3abdacc96796dcdfe6",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgssapi_krb5.so.2.2", dest: "lib/libgssapi_krb5.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libgssapi-krb5-2/copyright", dest: "LICENSES/libgssapi-krb5-2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/e/e2fsprogs/libcom-err2_1.46.2-2+deb11u1_arm64.deb",
+    bytes: 74148,
+    sha256: "e2e8d7bd8b4edcc20f4fcee0db1ab50d81c7879e17b58a62fe96974d414a6e11",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libcom_err.so.2.1", dest: "lib/libcom_err.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libcom-err2/copyright", dest: "LICENSES/libcom-err2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/k/krb5/libk5crypto3_1.18.3-6+deb11u8_arm64.deb",
+    bytes: 115364,
+    sha256: "366d6fb7b17507d56818f2c41774d13df3831deee86b927eec417cfc250da8b5",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libk5crypto.so.3.1", dest: "lib/libk5crypto.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libk5crypto3/copyright", dest: "LICENSES/libk5crypto3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/k/krb5/libkrb5-3_1.18.3-6+deb11u8_arm64.deb",
+    bytes: 346784,
+    sha256: "22cf8b164f4c6b68ff827e61feaa2cb514835b0d4393998de68a589c448cbe50",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libkrb5.so.3.3", dest: "lib/libkrb5.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libkrb5-3/copyright", dest: "LICENSES/libkrb5-3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/k/krb5/libkrb5support0_1.18.3-6+deb11u8_arm64.deb",
+    bytes: 66004,
+    sha256: "ab24fb0fa34f5fa17b5122a3469de10f967432fb32b9e6541f97990de1640643",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libkrb5support.so.0.1", dest: "lib/libkrb5support.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libkrb5support0/copyright", dest: "LICENSES/libkrb5support0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/k/keyutils/libkeyutils1_1.6.1-2_arm64.deb",
+    bytes: 15364,
+    sha256: "7101c2380ab47a3627a6fa076a149ab71078263064f936fccbd43efbaed4a2da",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libkeyutils.so.1.9", dest: "lib/libkeyutils.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libkeyutils1/copyright", dest: "LICENSES/libkeyutils1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/o/openldap/libldap-2.4-2_2.4.57+dfsg-3+deb11u1_arm64.deb",
+    bytes: 221596,
+    sha256: "4803bddc9ff915cd91d0cc4ec22c6ab5e07b213e6a44118025fdab8bfa6d20ba",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libldap_r-2.4.so.2.11.5", dest: "lib/libldap_r-2.4.so.2", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/liblber-2.4.so.2.11.5", dest: "lib/liblber-2.4.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libldap-2.4-2/copyright", dest: "LICENSES/libldap-2.4-2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/c/cyrus-sasl2/libsasl2-2_2.1.27+dfsg-2.1+deb11u1_arm64.deb",
+    bytes: 105104,
+    sha256: "fc4c943224b8fb6aaa86439ff60dcec4ca1aeb4730f121e594c68a37b3e0c88f",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libsasl2.so.2.0.25", dest: "lib/libsasl2.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libsasl2-2/copyright", dest: "LICENSES/libsasl2-2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/g/gnutls28/libgnutls30_3.7.1-5+deb11u10_arm64.deb",
+    bytes: 1267852,
+    sha256: "a5d731be1bb0b6de3f1a10bfbe10b9a32826972041bc4d8c61caab1d6bb5c08a",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgnutls.so.30.29.1", dest: "lib/libgnutls.so.30", mode: 0o755 },
+      { exact: "usr/share/doc/libgnutls30/copyright", dest: "LICENSES/libgnutls30_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/p/p11-kit/libp11-kit0_0.23.22-1_arm64.deb",
+    bytes: 327844,
+    sha256: "ac6e8eda3277708069bc6f03aff06dc319855d64ede9fca219938e52f92ee09c",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libp11-kit.so.0.3.0", dest: "lib/libp11-kit.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libp11-kit0/copyright", dest: "LICENSES/libp11-kit0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "security",
+    file: "pool/updates/main/libt/libtasn1-6/libtasn1-6_4.16.0-2+deb11u2_arm64.deb",
+    bytes: 53604,
+    sha256: "ab522eb1456a3686a1b66477a47bba08d95d9b544bcfa4ab64d54158dff05132",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libtasn1.so.6.6.0", dest: "lib/libtasn1.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libtasn1-6/copyright", dest: "LICENSES/libtasn1-6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/libf/libffi/libffi7_3.3-6_arm64.deb",
+    bytes: 20648,
+    sha256: "eb748e33ae4ed46f5a4c14b7a2a09792569f2029ede319d0979c373829ba1532",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libffi.so.7.1.0", dest: "lib/libffi.so.7", mode: 0o755 },
+      { exact: "usr/share/doc/libffi7/copyright", dest: "LICENSES/libffi7_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b2_arm64.deb",
+    bytes: 59364,
+    sha256: "a3a1a6e4b02bcd3254e932b1972ed744082fd7dd5cc1545eec3dd3d539ce6c93",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/librtmp.so.1", dest: "lib/librtmp.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/librtmp1/copyright", dest: "LICENSES/librtmp1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/g/gmp/libgmp10_6.2.1+dfsg-1+deb11u1_arm64.deb",
+    bytes: 541192,
+    sha256: "d52619b6ff8829aa5424dfe3189dd05f22118211e69273e9576030584ffcce80",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgmp.so.10.4.1", dest: "lib/libgmp.so.10", mode: 0o755 },
+      { exact: "usr/share/doc/libgmp10/copyright", dest: "LICENSES/libgmp10_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/n/nettle/libhogweed6_3.7.3-1_arm64.deb",
+    bytes: 316160,
+    sha256: "3e9eea5e474dd98a7de9e4c1ecfbfd6f6efb1d40bf51d6473de9713cf41d2191",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libhogweed.so.6.4", dest: "lib/libhogweed.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libhogweed6/copyright", dest: "LICENSES/libhogweed6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/n/nettle/libnettle8_3.7.3-1_arm64.deb",
+    bytes: 277252,
+    sha256: "5061c931f95dc7277d95fc58bce7c17b1a95c6aa9a9aac781784f3b3dc909047",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libnettle.so.8.4", dest: "lib/libnettle.so.8", mode: 0o755 },
+      { exact: "usr/share/doc/libnettle8/copyright", dest: "LICENSES/libnettle8_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    pool: "main",
+    file: "pool/main/b/base-files/base-files_11.1+deb11u11_arm64.deb",
+    bytes: 70240,
+    sha256: "439b80966a0de3946c69981723318c5729d34724e9bf64793b8b8f8237b8fca3",
+    pick: [
+      { exact: "usr/share/common-licenses/Apache-2.0", dest: "LICENSES/Apache-2.0", mode: 0o644 },
+      { exact: "usr/share/common-licenses/GPL-2", dest: "LICENSES/GPL-2", mode: 0o644 },
+      { exact: "usr/share/common-licenses/GPL-3", dest: "LICENSES/GPL-3", mode: 0o644 },
+      { exact: "usr/share/common-licenses/LGPL-2", dest: "LICENSES/LGPL-2", mode: 0o644 },
+      { exact: "usr/share/common-licenses/LGPL-2.1", dest: "LICENSES/LGPL-2.1", mode: 0o644 },
+      { exact: "usr/share/common-licenses/LGPL-3", dest: "LICENSES/LGPL-3", mode: 0o644 },
+    ],
+  },
+];
 
 // Rust：官方的合并安装包（rustc + rust-std + cargo + rust-docs + rustfmt + clippy 都在里面），只取要用的三个组件；
 // 镜像 rsproxy.cn 是同一份字节（真机实测 2.2 MB/s，官方源只有 20 KB/s），下完照样按 sha256 和字节数核对。
@@ -143,16 +441,21 @@ export const CATALOG = [
     kind: "glibc",
     version: "7.74.0",
     displayVersion: "7.74.0",
-    description: "外置 curl 7.74.0（Debian 11 官方包重打包）：完整的命令行 HTTP / HTTPS 客户端，能上传、断点续传、带 cookie、看响应头和握手耗时，补足内置 fetch 做不到的。",
-    url: CURL_URL,
-    mirrors: CURL_MIRRORS,
-    urls: makeUrls(CURL_URL, CURL_MIRRORS),
-    sha256: "71947c5806c04b4bb0ee32dc6981c78bb85505382750ef2eb837e3ca7d7cbfbe",
-    bytes: 6219334,
-    downloadBytes: 6219334,
+    description: "外置 curl 7.74.0（Debian 11 官方包）：完整的命令行 HTTP / HTTPS 客户端，能上传、断点续传、带 cookie、看响应头和握手耗时，补足内置 fetch 做不到的。",
+    // 不自己托管：设备上直接从 Debian 官方归档和国内镜像站下 27 个 .deb（再加 base-files 取许可全文），逐包校验。
+    archive: "deb-pick",
+    packages: CURL_PACKAGES.map((pkg) => ({
+      file: pkg.file,
+      urls: curlPackageUrls(pkg.pool, pkg.file),
+      bytes: pkg.bytes,
+      sha256: pkg.sha256,
+      pick: pkg.pick,
+    })),
+    // 整组包的指纹（registry 的 sha256 字段拿它当版本标识，不是单个文件的哈希）+ 总字节数。
+    sha256: "45ffd13452233262b2897bc89abaf52fe04140c257ae7e95f82f355e192eb83d",
+    bytes: 7598696,
+    downloadBytes: 7598696,
     installedBytes: 15 * MB,
-    archive: "tar-gz-tree",
-    stripPrefix: "curl/",
     executable: "bin/curl",
     hasAuth: false,
     skill: "cli-curl",

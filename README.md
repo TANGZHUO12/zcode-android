@@ -110,7 +110,7 @@ docs/             开发文档（不随仓库分发）
 
 **1.6.8** — 外置 curl 和 Rust 进「设置 → CLI」；Excel 公式能算；对话里能选字复制；浏览器截图修根因；无线调试补本机路径护栏；护栏补丁（不再依赖 dlsym）。
 
-- **外置 curl**：Debian 11 官方包重打包的 curl 7.74.0（上传、断点续传、cookie、看响应头）；没装或关掉时，命令里的 `curl` 回落到系统自带的。
+- **外置 curl**：Debian 11 官方包的 curl 7.74.0（安装时从 Debian 官方归档和镜像站直接下载，上传、断点续传、cookie、看响应头）；没装或关掉时，命令里的 `curl` 回落到系统自带的。
 - **外置 Rust**：官方 1.100.1（`rustc` / `cargo` / 标准库），装好约 500 MB，建议 12 GB 内存及以上的手机；**编出来的程序可以在当前工作区里直接运行**（`cargo run` / `cargo test`、build script），权限比装好的工具更窄；cargo 的缓存按项目放在「项目管理 → 项目依赖」。
 - **Excel 公式**：`read_document` 以前把公式格读成「公式 + 数值」（每个真实 Excel 都读错），已修；新增 `xlsx_calc`（只算不写）和 `xlsx_calc_write`（把结果补进文件，要确认）。
 - **对话里能选字复制**：长按助手回复、用户消息、展开的思考过程和工具输出、报错详情，拖水滴选一部分，用系统菜单复制；整轮「复制」照旧，且不再夹带内部的引用指令。
@@ -232,11 +232,11 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | libgfortran 4.9（重编的简化版：只导出 openblas 要的 11 个符号，按 16KB 页对齐；见 `tools/build-gfortran-wheel.py` 和 `tools/gfortran/`） | 上游 GCC 4.9.4 源码（官方 tarball） | GPL-3.0（带 GCC Runtime Library Exception）；改动说明见本表这一行 |
 | 外置命令行工具（用户自己在「设置 → CLI」里从上游下载，不随包分发）：CPython 3.13.18（`python-build-standalone`） | [astral-sh/python-build-standalone](https://github.com/astral-sh/python-build-standalone) | PSF-2.0 及 CPython 内置各库的许可 |
 | 外置命令行工具（同上）：FFmpeg 9.1 月末构建，只装 `ffmpeg` 单程序 | [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds)（原 BtbN） | GPL-3.0-or-later（`--enable-gpl --enable-version3`）；独立下载、独立子进程执行，不与本 App 链接 |
-| 外置命令行工具（本项目自己重打包、放在本项目的分发通道（腾讯云 COS；GitHub Releases 为备用），不随包分发）：curl 7.74.0 及随带的 29 个共享库 | Debian 11（bullseye）官方包 `curl` `libcurl4` `libssl1.1` `libnghttp2-14` 等 27 个，原文件未改、动态链接；由 `tools/build-curl-package.py` 在电脑上重打成一个 tar.gz（每个文件来自哪个包、校验值见包内 `LICENSES/SOURCES.txt`） | curl 许可（MIT 式）；OpenSSL License + SSLeay License；MIT；BSD-3-Clause；BSD-4-Clause；OpenLDAP Public License 2.8；LGPL-2+ / LGPL-2.1+ / LGPL-3+ 或 GPL-2+（都是独立文件的动态库）。27 份 copyright 和 GPL / LGPL / Apache 全文随包带在 `LICENSES/` 里；对应源码是 Debian 的源码包，取法见包内 `LICENSES/README.txt` |
+| 外置命令行工具（设备上从 Debian 官方归档与镜像站直接下载的 Debian 11 官方包，不随包分发）：curl 7.74.0 及随带的 29 个共享库 | Debian 11（bullseye）官方包 `curl` `libcurl4` `libssl1.1` `libnghttp2-14` 等 27 个，原文件未改、动态链接；App 安装时从 Debian 官方归档（`archive.debian.org`）和阿里云 / 华为云镜像站下载，按清单里钉死的字节数和 sha256 校验 | curl 许可（MIT 式）；OpenSSL License + SSLeay License；MIT；BSD-3-Clause；BSD-4-Clause；OpenLDAP Public License 2.8；LGPL-2+ / LGPL-2.1+ / LGPL-3+ 或 GPL-2+（都是独立文件的动态库）。27 份 copyright 和 6 份通用许可全文（Apache-2.0 / GPL-2 / GPL-3 / LGPL-2 / LGPL-2.1 / LGPL-3，取自 Debian base-files）随安装带在 `LICENSES/` 里；对应源码是 Debian 的源码包，在 Debian 归档（https://archive.debian.org/）里按包名和版本查 |
 | 外置命令行工具（同上）：Rust 1.100.1 官方工具链（`rustc` / `cargo` / `rust-std` / `rustdoc`，`aarch64-unknown-linux-gnu`） | [rust-lang/rust](https://github.com/rust-lang/rust)、[rust-lang/cargo](https://github.com/rust-lang/cargo) | MIT OR Apache-2.0（Rust 自身）；内含 LLVM（Apache-2.0 with LLVM-exception）、libbacktrace（BSD-2-Clause 等）、cargo 内静态链接的 OpenSSL / libcurl / libgit2 / libssh2 等，全文在工具目录的 `COPYRIGHT`、`LICENSE-*`、`share/doc/rust/licenses/`；独立下载、独立子进程执行 |
 | 外置 Rust 的链接环境（**随引擎包分发** `engine/cli/rust-support/`，装 Rust 时拷进工具目录的 `sysroot/`）：Debian 11 的 `libc6-dev` / `libgcc-10-dev` 里的 11 个 crt 对象和静态库，加 8 个 glibc 运行库副本（和上面 glibc 那行同一份字节，只给链接器解析符号用）；文本链接脚本和三个包装程序是本项目写的（`tools/rust-support/`） | Debian 11（bullseye）官方包 | LGPL-2.1-or-later（glibc 的 crt 对象、运行库副本；libz 是 zlib）；GPL-3.0-with-GCC-exception（libgcc 的 crt 对象和静态库）；MIT（包装程序、文本链接脚本）。许可全文见 `engine/cli/rust-support/licenses/` |
 | 公共 CA 根证书包（给外置工具做 HTTPS 校验：`engine/cli-certs/cacert.pem`） | [curl 官方 caextract](https://curl.se/ca/cacert.pem)（取自 Mozilla 根证书） | MPL-2.0 |
 | 手写体 | [站酷庆科黄油体](https://github.com/googlefonts/zcool-qingke-huangyou) | SIL Open Font License 1.1 |
 
 GPL 组件的对应源码可从 [Termux packages](https://github.com/termux/termux-packages) 与
-[Alpine](https://git.alpinelinux.org/aports/) 取得外置 curl 带的 LGPL / GPL 库的对应源码是 Debian 的源码包，在 Debian 归档（`https://archive.debian.org/`），每个包的 `.dsc` 地址写在包内 `LICENSES/SOURCES.txt`。
+[Alpine](https://git.alpinelinux.org/aports/) 取得外置 curl 带的 LGPL / GPL 库的对应源码是 Debian 的源码包，在 Debian 归档（`https://archive.debian.org/`）里按包名和版本查。

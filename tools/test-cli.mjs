@@ -341,7 +341,8 @@ async function main() {
       assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
       assert.ok(entry.bytes > 0 && entry.installedBytes > 0 && (entry.memoryMb > 0 || entry.memoryPercent > 0), `${entry.name} 的体积或内存预留不对`);
       assert.equal(entry.kind, "glibc");
-      assert.ok(entry.urls.length >= 1 && entry.urls[0].startsWith("https://"), `${entry.name} 的下载地址不对`);
+      const entryUrls = entry.packages ? entry.packages.flatMap((pkg) => pkg.urls) : entry.urls;
+      assert.ok(entryUrls.length >= 1 && entryUrls.every((u) => u.startsWith("https://")), `${entry.name} 的下载地址不对`);
       assert.equal(typeof entry.hasAuth, "boolean");
     }
     assert.equal(catalogEntry("libtv").modes, null);
@@ -353,21 +354,32 @@ async function main() {
     assert.equal(catalogEntry("python").userBase, true);
     assert.equal(catalogEntry("python").depsSubdir, "py-ext");
     assert.equal(catalogEntry("ffmpeg").depsSubdir, "ffmpeg-cache");
-    // curl（1.6.8）：Debian 11 的 27 个包重打包成 tar.gz，只有开关、没有看门狗、没有项目依赖目录；没装或停用时命令行回落系统 curl。
+    // curl（1.6.8）：设备上直接从 Debian 官方归档 + 国内镜像站下 28 个 .deb（27 个二进制包 + base-files 取许可全文），
+    // 不自己托管；每个包 3 个来源（官方归档、阿里云、华为云）、自己的字节数、sha256 和「取哪几个文件」。
+    // 只有开关、没有看门狗、没有项目依赖目录；没装或停用时命令行回落系统 curl。
     const curl = catalogEntry("curl");
     assert.equal(curl.modes, null);
     assert.equal(curl.rssLimitKb, null);
     assert.equal(curl.depsSubdir, undefined);
     assert.equal(curl.memoryMb, 64);
-    assert.equal(curl.archive, "tar-gz-tree");
-    assert.equal(curl.stripPrefix, "curl/");
+    assert.equal(curl.archive, "deb-pick");
     assert.equal(curl.executable, "bin/curl");
     assert.equal(curl.systemFallback, "/system/bin/curl");
-    // 主地址是腾讯云 COS（GitHub Releases 没发出来时它会 404，所以主地址不用它）；GitHub + ghproxy 留作备用源。
-    assert.equal(curl.urls.length, 3);
-    assert.ok(curl.urls[0].startsWith("https://tuyaos-update-1443675672.cos.ap-guangzhou.myqcloud.com/apps/tuya-zcode-android/cli/"), `curl 的主地址不对：${curl.urls[0]}`);
-    assert.ok(curl.urls[1].startsWith("https://github.com/TANGZHUO12/zcode-android/releases/download/cli-curl-v1/"), "curl 的备用源应是 GitHub Releases");
-    assert.ok(curl.urls[2].endsWith(curl.urls[1]), "curl 的镜像地址不是「镜像站 + GitHub 地址」");
+    assert.equal(curl.packages.length, 28);
+    let packageBytes = 0;
+    for (const pkg of curl.packages) {
+      packageBytes += pkg.bytes;
+      assert.ok(/^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 的 sha256 不对`);
+      assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+      assert.equal(pkg.urls.length, 3, `${pkg.file} 应当有 3 个来源`);
+      const security = pkg.file.includes("/updates/");
+      assert.ok(pkg.urls[0].startsWith(security ? "https://archive.debian.org/debian-security/" : "https://archive.debian.org/debian/"), `${pkg.file} 的第一个来源应是 Debian 官方归档`);
+      assert.ok(pkg.urls[1].includes("mirrors.aliyun.com/debian-archive/"), `${pkg.file} 的第二个来源应是阿里云镜像`);
+      assert.ok(pkg.urls[2].includes("mirrors.huaweicloud.com/debian-archive/"), `${pkg.file} 的第三个来源应是华为云镜像`);
+      for (const u of pkg.urls) assert.ok(u.endsWith(`/${pkg.file}`), `${pkg.file} 的地址形状不对：${u}`);
+    }
+    assert.equal(packageBytes, curl.bytes);
+    assert.equal(curl.packages.filter((pkg) => pkg.file.includes("base-files")).length, 1, "要带一个 base-files 取通用许可全文");
     // rust（1.6.8）：官方合并安装包只取三个组件；入口是包装程序；会编译（放行工作区里编出来的程序）；嵌套启动透传 8 个前缀。
     const rust = catalogEntry("rust");
     assert.equal(rust.modes, null);

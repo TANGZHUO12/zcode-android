@@ -240,7 +240,7 @@ try {
     const text = readFileSync(join(cliSkillsRoot, "cli-curl", "SKILL.md"), "utf8");
     for (const needed of [
       "7.74.0",
-      "Debian 11 的官方软件包在电脑上重打包",
+      "Debian 11 的官方软件包",
       "没有档位",
       "64 MB",
       "没有运行期看门狗",

@@ -5,7 +5,7 @@
 //   1. 幂等 / 不降级判断（同版本直接返回 already；清单更旧不降级；更新保留家目录和用户的 enabled / mode）
 //   2. 空间预检（fs.statfsSync：剩余空间必须 >= 压缩包 + 解压后目标 + 100 MB）
 //   3. 多源流式下载 + 边下边算 sha256 + 字节数和校验值核对（download.mjs）
-//   4. 按 archive 类型解包：zip-single / tar-gz-tree / tar-xz-pick（tar.mjs）
+//   4. 按 archive 类型解包：zip-single / tar-gz-tree / tar-xz-pick / deb-pick（多包，tar.mjs）
 //   5. 核对入口存在
 //   6. 原子切换：旧目录改名 .old-<名字> → staging 改名到位 → 写注册表并读回核对 → 才删 .old-
 //   7. 家目录只在没有的时候建（升级不动）
@@ -38,7 +38,7 @@ import {
   toolDir,
   writeRegistry,
 } from "./state.mjs";
-import { extractTarGzTree, extractTarXzPick, sanitizeEntryPath } from "./tar.mjs";
+import { extractDebPick, extractTarGzTree, extractTarXzPick, sanitizeEntryPath } from "./tar.mjs";
 
 const EXTRA_FREE_BYTES = 100 * 1024 * 1024; // 100 MB 缓冲
 
@@ -105,7 +105,7 @@ export function cleanStale(appDir, cacheDirOrLog, maybeLog) {
       const files = readdirSync(cliCache);
       for (const name of files) {
         // 只清符合我们命名规则的下载包，不碰用户或其它模块放的文件
-        if (!/^[A-Za-z0-9._-]+-[0-9A-Za-z._+-]+\.(zip|tar\.gz|tar\.xz)(\.part)?$/.test(name)) continue;
+        if (!/^[A-Za-z0-9._-]+-[0-9A-Za-z._+-]+\.(zip|tar\.gz|tar\.xz|deb)(\.part)?$/.test(name)) continue;
         try {
           rmSync(join(cliCache, name), { force: true });
           log(`清掉了上次残留的安装包 ${name}`);
@@ -166,7 +166,13 @@ function checkFreeSpace(targetDir, entry, statfsImpl) {
 function archiveExtension(archiveType) {
   if (archiveType === "tar-gz-tree") return "tar.gz";
   if (archiveType === "tar-xz-pick") return "tar.xz";
+  if (archiveType === "deb-pick") return "deb";
   return "zip";
+}
+
+/** 多包条目（deb-pick，curl 那种「设备上直接下 27 个官方 .deb」）：返回包数组；不是多包条目返回 null。 */
+function packageList(entry) {
+  return Array.isArray(entry.packages) && entry.packages.length > 0 ? entry.packages : null;
 }
 
 function entryUrls(entry) {
@@ -327,32 +333,73 @@ async function installOne(
 
   const staging = join(cliRoot, `.staging-${entry.name}-${process.pid}`);
   const ext = archiveExtension(entry.archive ?? "zip-single");
-  const archive = join(cacheDir, "cli", `${entry.name}-${entry.version}.${ext}.part`);
+  const packages = packageList(entry);
+  const archive = packages ? null : join(cacheDir, "cli", `${entry.name}-${entry.version}.${ext}.part`);
+  const archives = packages
+    ? packages.map((_, index) => join(cacheDir, "cli", `${entry.name}-${entry.version}-${index}.deb.part`))
+    : [];
   removeDirectory(staging);
   mkdirSync(staging, { recursive: true });
-  rmSync(archive, { force: true });
+  if (archive) rmSync(archive, { force: true });
+  for (const file of archives) rmSync(file, { force: true });
 
   try {
     // 1–2 多源下载并边下边算 sha256 校验
     onProgress?.({ phase: "download", received: 0, total: entry.bytes });
     log(`下载 ${entry.name} ${entry.version}`);
-    const downloaded = await downloadWithMirrors({
-      urls: entryUrls(entry),
-      dest: archive,
-      expectedBytes: entry.bytes,
-      expectedSha256: entry.sha256,
-      onProgress: ({ received, total }) => onProgress?.({ phase: "download", received, total }),
-      log,
-      totalTimeoutMs,
-      idleTimeoutMs,
-      speedtestTimeoutMs,
-      fetchImpl,
-    });
-    onProgress?.({ phase: "verify", received: downloaded.bytes, total: entry.bytes });
+    let downloadedBytes = 0;
+    let sourceUrl = "";
+    if (packages) {
+      // 多包（deb-pick）：每个包各自一组多源地址、各自的字节数和 sha256，逐个下载校验；总时限是整次安装的。
+      const deadline = Date.now() + totalTimeoutMs;
+      for (let index = 0; index < packages.length; index += 1) {
+        const pkg = packages[index];
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) {
+          throw new Error(`下载超时（超过 ${Math.round(totalTimeoutMs / 1000)} 秒），已经停下了`);
+        }
+        const done = downloadedBytes;
+        const got = await downloadWithMirrors({
+          urls: pkg.urls,
+          dest: archives[index],
+          expectedBytes: pkg.bytes,
+          expectedSha256: pkg.sha256,
+          onProgress: ({ received }) => onProgress?.({ phase: "download", received: done + received, total: entry.bytes }),
+          log,
+          totalTimeoutMs: remainingMs,
+          idleTimeoutMs,
+          speedtestTimeoutMs,
+          fetchImpl,
+        });
+        downloadedBytes += got.bytes;
+        sourceUrl = got.url;
+      }
+      onProgress?.({ phase: "verify", received: downloadedBytes, total: entry.bytes });
+      onProgress?.({ phase: "unpack", received: downloadedBytes, total: entry.bytes });
+      for (let index = 0; index < packages.length; index += 1) {
+        await extractDebPick(archives[index], staging, packages[index].pick);
+      }
+    } else {
+      const downloaded = await downloadWithMirrors({
+        urls: entryUrls(entry),
+        dest: archive,
+        expectedBytes: entry.bytes,
+        expectedSha256: entry.sha256,
+        onProgress: ({ received, total }) => onProgress?.({ phase: "download", received, total }),
+        log,
+        totalTimeoutMs,
+        idleTimeoutMs,
+        speedtestTimeoutMs,
+        fetchImpl,
+      });
+      downloadedBytes = downloaded.bytes;
+      sourceUrl = downloaded.url;
+      onProgress?.({ phase: "verify", received: downloadedBytes, total: entry.bytes });
 
-    // 3 解包
-    onProgress?.({ phase: "unpack", received: downloaded.bytes, total: entry.bytes });
-    await unpackArchive(entry, archive, staging);
+      // 3 解包
+      onProgress?.({ phase: "unpack", received: downloadedBytes, total: entry.bytes });
+      await unpackArchive(entry, archive, staging);
+    }
 
     // 3.5 工具自带的附件（1.6.8；Rust：三个包装程序 + 最小 glibc 链接环境）：叠到 staging 上。
     // 放在核对入口之前——Rust 的入口 bin/cargo-shim 就在附件里；也在原子切换之前，所以工具目录要么完整、要么不存在。
@@ -365,7 +412,7 @@ async function installOne(
     }
 
     // 5 原子切换 + 6 注册表写后读回核对
-    onProgress?.({ phase: "swap", received: downloaded.bytes, total: entry.bytes });
+    onProgress?.({ phase: "swap", received: downloadedBytes, total: entry.bytes });
     mkdirSync(cliRoot, { recursive: true });
     const oldDir = join(cliRoot, `.old-${entry.name}`);
     removeDirectory(oldDir);
@@ -416,7 +463,7 @@ async function installOne(
 
     // 家目录只在没有的时候建：更新时一律不动（保留登录凭据）。
     mkdirSync(home, { recursive: true });
-    onProgress?.({ phase: "done", received: downloaded.bytes, total: entry.bytes });
+    onProgress?.({ phase: "done", received: downloadedBytes, total: entry.bytes });
     log(
       previousVersion
         ? `更新好了：${entry.name} ${previousVersion} → ${entry.version}`
@@ -430,13 +477,14 @@ async function installOne(
         updated: true,
         from: previousVersion,
         to: entry.version,
-        sourceUrl: downloaded.url,
+        sourceUrl,
       };
     }
-    return { ok: true, name: entry.name, version: entry.version, sourceUrl: downloaded.url };
+    return { ok: true, name: entry.name, version: entry.version, sourceUrl };
   } finally {
     // 无论成功或失败，立刻删下载包和 staging，手机不留垃圾
-    rmSync(archive, { force: true });
+    if (archive) rmSync(archive, { force: true });
+    for (const file of archives) rmSync(file, { force: true });
     removeDirectory(staging);
   }
 }

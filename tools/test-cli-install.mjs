@@ -38,7 +38,7 @@ import {
   toolDir,
   writeRegistry,
 } from "../engine/cli/state.mjs";
-import { extractTarGzTree, extractTarXzPick } from "../engine/cli/tar.mjs";
+import { extractDebPick, extractTarGzTree, extractTarXzPick } from "../engine/cli/tar.mjs";
 
 let passed = 0;
 const failures = [];
@@ -128,6 +128,29 @@ function makeTarXz(entries) {
   return res.stdout;
 }
 
+/** 造一个最小的 .deb（ar 归档：debian-binary + control.tar.gz + data.tar.gz）。entries 和 makeTar 的一样。 */
+function makeDeb(entries) {
+  const member = (name, data) => {
+    const header = Buffer.alloc(60);
+    header.write(name.padEnd(16, " "), 0, 16, "ascii");
+    header.write("0".padEnd(12, " "), 16, 12, "ascii");
+    header.write("0".padEnd(6, " "), 28, 6, "ascii");
+    header.write("0".padEnd(6, " "), 34, 6, "ascii");
+    header.write("100644".padEnd(8, " "), 40, 8, "ascii");
+    header.write(String(data.length).padEnd(10, " "), 48, 10, "ascii");
+    header.write("`\n", 58, 2, "ascii");
+    return Buffer.concat([header, data, ...(data.length % 2 ? [Buffer.from("\n")] : [])]);
+  };
+  const control = gzipSync(makeTar([{ name: "./control", typeflag: "0", mode: 0o644, content: "Package: test\nVersion: 1\n" }]));
+  const data = gzipSync(makeTar(entries));
+  return Buffer.concat([
+    Buffer.from("!<arch>\n"),
+    member("debian-binary", Buffer.from("2.0\n")),
+    member("control.tar.gz", control),
+    member("data.tar.gz", data),
+  ]);
+}
+
 const root = mkdtempSync(join(tmpdir(), "zc-cli-167-"));
 const appDir = join(root, "app");
 const cacheDir = join(root, "cache");
@@ -168,6 +191,18 @@ const ffTarXz = makeTarXz([
   { name: "ffmpeg-9.1/LICENSE.txt", typeflag: "0", mode: 0o644, content: "GPL-3.0-or-later\n" },
 ]);
 
+// 多包（deb-pick，curl 那种「设备上直接下 Debian 官方 .deb」）：两个包里各取几个文件。
+const debCurl = makeDeb([
+  { name: "./usr/bin/curl", typeflag: "0", mode: 0o755, content: "#!/bin/sh\necho curl-bundle\n" },
+  { name: "./usr/share/doc/curl/copyright", typeflag: "0", mode: 0o644, content: "curl copyright\n" },
+  { name: "./usr/share/man/man1/curl.1.gz", typeflag: "0", mode: 0o644, content: "MAN" },
+]);
+const debLibcurl = makeDeb([
+  { name: "./usr/lib/aarch64-linux-gnu/libcurl.so.4.7.0", typeflag: "0", mode: 0o755, content: "libcurl-real" },
+  { name: "./usr/lib/aarch64-linux-gnu/libcurl.so.4", typeflag: "2", linkname: "libcurl.so.4.7.0" },
+  { name: "./usr/share/doc/libcurl4/copyright", typeflag: "0", mode: 0o644, content: "libcurl copyright\n" },
+]);
+
 const badMirrorPkg = Buffer.from("corrupted-bytes-from-evil-mirror");
 
 // 起本机 HTTP 服务器
@@ -205,6 +240,16 @@ const server = createServer((req, res) => {
   if (req.url === "/rust-clash.tar.xz") {
     res.writeHead(200, { "content-length": String(rustClashTarXz.length) });
     res.end(rustClashTarXz);
+    return;
+  }
+  if (req.url === "/deb-curl.deb") {
+    res.writeHead(200, { "content-length": String(debCurl.length) });
+    res.end(debCurl);
+    return;
+  }
+  if (req.url === "/deb-libcurl.deb") {
+    res.writeHead(200, { "content-length": String(debLibcurl.length) });
+    res.end(debLibcurl);
     return;
   }
   if (req.url === "/bad-mirror.zip") {
@@ -257,9 +302,19 @@ try {
     for (const name of names) {
       const e = catalogEntry(name);
       assert.ok(e.displayName && e.version && e.sha256 && e.bytes > 0);
-      assert.ok(Array.isArray(e.urls) && e.urls.length >= 1);
-      assert.ok(Array.isArray(e.mirrors));
-      assert.equal(e.urls[0], e.url);
+      if (e.packages) {
+        assert.equal(e.archive, "deb-pick");
+        assert.ok(e.packages.length > 0);
+        for (const pkg of e.packages) {
+          assert.ok(Array.isArray(pkg.urls) && pkg.urls.length >= 2, `${pkg.file} 的来源太少`);
+          assert.ok(pkg.bytes > 0 && /^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 缺字节数或校验值`);
+          assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+        }
+      } else {
+        assert.ok(Array.isArray(e.urls) && e.urls.length >= 1);
+        assert.ok(Array.isArray(e.mirrors));
+        assert.equal(e.urls[0], e.url);
+      }
     }
     assert.equal(catalogEntry("libtv").modes, null);
     assert.equal(catalogEntry("libtv").depsSubdir, undefined);
@@ -270,7 +325,7 @@ try {
     assert.equal(catalogEntry("ffmpeg").displayVersion, "9.1");
     assert.equal(catalogEntry("ffmpeg").userBase, undefined);
     assert.equal(catalogEntry("curl").modes, null);
-    assert.equal(catalogEntry("curl").stripPrefix, "curl/");
+    assert.equal(catalogEntry("curl").archive, "deb-pick");
   });
 
   await test("注册表归一化：1.6.6 老用户 libtv 缺字段默认开着、无档位、随行技能 cli-libtv，且不重写注册表", () => {
@@ -469,6 +524,38 @@ try {
     }
   });
 
+  await test("解包：deb-pick 从 .deb 里只取 pick 指定的文件（保留可执行位）、别的不落盘；缺文件、软链顶替、不是 .deb 都拒绝", async () => {
+    const deb = join(root, "unit.deb");
+    const out = join(root, "out-deb");
+    writeFileSync(deb, debCurl);
+    await extractDebPick(deb, out, [
+      { exact: "usr/bin/curl", dest: "bin/curl", mode: 0o755 },
+      { exact: "usr/share/doc/curl/copyright", dest: "LICENSES/curl_copyright", mode: 0o644 },
+    ]);
+    assert.equal(readFileSync(join(out, "bin", "curl"), "utf8"), "#!/bin/sh\necho curl-bundle\n");
+    assert.equal(statSync(join(out, "bin", "curl")).mode & 0o111, 0o111);
+    assert.equal(readFileSync(join(out, "LICENSES", "curl_copyright"), "utf8"), "curl copyright\n");
+    assert.equal(existsSync(join(out, "usr")), false, "没选的文件/目录不该落盘");
+    // 少一个要取的：拒绝
+    await assert.rejects(
+      () => extractDebPick(deb, join(root, "out-deb-missing"), [{ exact: "usr/bin/nope", dest: "bin/nope" }]),
+      /缺少必需的文件/,
+    );
+    // 软链顶替：只校验、不创建，最后按「缺少必需的文件」拒
+    const symDeb = makeDeb([{ name: "./usr/bin/curl", typeflag: "2", linkname: "curl.real" }]);
+    writeFileSync(join(root, "sym.deb"), symDeb);
+    await assert.rejects(
+      () => extractDebPick(join(root, "sym.deb"), join(root, "out-deb-sym"), [{ exact: "usr/bin/curl", dest: "bin/curl" }]),
+      /缺少必需的文件/,
+    );
+    // 不是 .deb
+    writeFileSync(join(root, "not.deb"), "not an archive");
+    await assert.rejects(
+      () => extractDebPick(join(root, "not.deb"), join(root, "out-deb-bad"), [{ exact: "usr/bin/curl", dest: "bin/curl" }]),
+      /不是 \.deb/,
+    );
+  });
+
   // 4. 安装器全流程（注入测试条目到 CATALOG）
   const tZip = {
     name: "tzip",
@@ -555,7 +642,44 @@ try {
   });
   const tRust = rustEntry("trust", rustTarXz, `${base}/rust.tar.xz`);
   const tRustClash = rustEntry("tclash", rustClashTarXz, `${base}/rust-clash.tar.xz`);
-  CATALOG.push(tZip, tPy, tFf, tRust, tRustClash);
+  const tCurl = {
+    name: "tcurl",
+    displayName: "测试Curl",
+    kind: "glibc",
+    version: "7.74.0",
+    archive: "deb-pick",
+    packages: [
+      {
+        file: "pool/updates/main/c/curl/curl_7.74.0-1.3+deb11u16_arm64.deb",
+        urls: [`${base}/deb-curl.deb`],
+        bytes: debCurl.length,
+        sha256: sha(debCurl),
+        pick: [
+          { exact: "usr/bin/curl", dest: "bin/curl", mode: 0o755 },
+          { exact: "usr/share/doc/curl/copyright", dest: "LICENSES/curl_copyright", mode: 0o644 },
+        ],
+      },
+      {
+        file: "pool/main/l/libcurl/libcurl.deb",
+        urls: [`${base}/fail`, `${base}/deb-libcurl.deb`],
+        bytes: debLibcurl.length,
+        sha256: sha(debLibcurl),
+        pick: [
+          { exact: "usr/lib/aarch64-linux-gnu/libcurl.so.4.7.0", dest: "lib/libcurl.so.4", mode: 0o755 },
+          { exact: "usr/share/doc/libcurl4/copyright", dest: "LICENSES/libcurl4_copyright", mode: 0o644 },
+        ],
+      },
+    ],
+    sha256: "b".repeat(64),
+    bytes: debCurl.length + debLibcurl.length,
+    downloadBytes: debCurl.length + debLibcurl.length,
+    installedBytes: 1024,
+    executable: "bin/curl",
+    modes: null,
+    defaultMode: null,
+    skill: "cli-tcurl",
+  };
+  CATALOG.push(tZip, tPy, tFf, tRust, tRustClash, tCurl);
 
   await test("安装：空间预检不足时用中文拒绝", async () => {
     await assert.rejects(
@@ -605,6 +729,41 @@ try {
     assert.deepEqual(cached, [], "装完不应留下下载包");
   });
 
+  await test("安装：deb-pick 多包（curl 那种）——逐包多源下载校验、只取 pick 的文件、装完不留下载包；有一个包校验不对就整体失败、不留半截", async () => {
+    const res = await installTool("tcurl", { appDir, cacheDir });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = join(toolDir(appDir, "tcurl"));
+    assert.equal(readFileSync(join(dir, "bin", "curl"), "utf8"), "#!/bin/sh\necho curl-bundle\n");
+    assert.equal(statSync(join(dir, "bin", "curl")).mode & 0o111, 0o111);
+    assert.equal(readFileSync(join(dir, "lib", "libcurl.so.4"), "utf8"), "libcurl-real");
+    assert.equal(statSync(join(dir, "lib", "libcurl.so.4")).mode & 0o111, 0o111);
+    assert.equal(readFileSync(join(dir, "LICENSES", "libcurl4_copyright"), "utf8"), "libcurl copyright\n");
+    assert.equal(existsSync(join(dir, "usr")), false, "没选的文件/目录不该落盘");
+    assert.equal(readRegistry(appDir).tcurl.version, "7.74.0");
+    const again = await installTool("tcurl", { appDir, cacheDir });
+    assert.equal(again.already, true);
+    assert.deepEqual(readdirSync(join(cacheDir, "cli")), [], "装完不该留下载包");
+    // 第二个包的 sha256 写错（只留一个来源，别让它换到能下成功的那个）：整个安装失败，不留工具目录、不留 staging、不留下载包
+    const goodSha = tCurl.packages[1].sha256;
+    const goodUrls = tCurl.packages[1].urls;
+    tCurl.packages[1].sha256 = "0".repeat(64);
+    tCurl.packages[1].urls = [`${base}/deb-libcurl.deb`];
+    const badApp = join(root, "app-bad-deb");
+    const badCache = join(root, "cache-bad-deb");
+    try {
+      await assert.rejects(() => installTool("tcurl", { appDir: badApp, cacheDir: badCache }), /校验值/);
+      assert.equal(existsSync(join(badApp, "files", "cli", "tcurl")), false);
+      assert.deepEqual(
+        readdirSync(join(badApp, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")),
+        [],
+      );
+      assert.deepEqual(readdirSync(join(badCache, "cli")), [], "失败也不该留下载包");
+    } finally {
+      tCurl.packages[1].sha256 = goodSha;
+      tCurl.packages[1].urls = goodUrls;
+    }
+  });
+
   await test("安装：升级保留家目录和用户的 enabled / mode；清单变旧不降级；升级失败回滚旧版本完好", async () => {
     // 模拟用户关闭了开关、切换了档位、并在家目录写入凭据
     const reg = readRegistry(appDir);
@@ -648,12 +807,14 @@ try {
     mkdirSync(join(cliRoot, ".old-tzip"), { recursive: true });
     mkdirSync(cliCache, { recursive: true });
     writeFileSync(join(cliCache, "tzip-1.0.0.zip.part"), "half");
+    writeFileSync(join(cliCache, "curl-7.74.0-3.deb.part"), "half");
     writeFileSync(join(cliCache, "user-note.txt"), "keep-me");
 
     cleanStale(appDir, cacheDir);
     assert.equal(existsSync(join(cliRoot, ".staging-tzip-123")), false);
     assert.equal(existsSync(join(cliRoot, ".old-tzip")), false);
     assert.equal(existsSync(join(cliCache, "tzip-1.0.0.zip.part")), false);
+    assert.equal(existsSync(join(cliCache, "curl-7.74.0-3.deb.part")), false);
     assert.equal(existsSync(join(cliCache, "user-note.txt")), true, "不是我们放的文件不该被删");
   });
 

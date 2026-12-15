@@ -15,13 +15,19 @@
 import { spawn } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   createReadStream,
   createWriteStream,
   linkSync,
   mkdirSync,
+  mkdtempSync,
+  openSync,
+  readSync,
   rmSync,
   symlinkSync,
+  writeSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { createGunzip } from "node:zlib";
 
@@ -682,4 +688,145 @@ export async function extractTarXzPick(
     throw new Error(`压缩包里缺少必需的文件：${missing.join("、")}`);
   }
   return { extracted: picks.map((rule) => rule.subtree ?? rule.dest) };
+}
+
+
+/* ── .deb（ar 归档）里取文件（1.6.8，curl 那种多包安装用） ───────────────────── */
+
+/** 从 fd 的 [position] 处读满 [length] 字节到 [buffer]；返回读到的字节数（短了就是到了末尾）。 */
+function readAt(fd, buffer, length, position) {
+  let got = 0;
+  while (got < length) {
+    const n = readSync(fd, buffer, got, length - got, position + got);
+    if (n === 0) break;
+    got += n;
+  }
+  return got;
+}
+
+/**
+ * 把 .deb（ar 归档）里的 data.tar.* 成员原样拷到 [target]，返回成员名（data.tar.xz / data.tar.gz / data.tar.zst）。
+ * ar 头的格式：60 字节一个头，前 16 字节名字、48..58 是十进制的字节数，末尾 "`\n"；奇数长度后补一个字节。
+ * Debian 的二进制包成员名都很短（debian-binary / control.tar.* / data.tar.*），用不着 GNU 长文件名表。
+ */
+function extractDebDataMember(debPath, target) {
+  const fd = openSync(debPath, "r");
+  try {
+    const magic = Buffer.alloc(8);
+    if (readAt(fd, magic, 8, 0) !== 8 || magic.toString("ascii") !== "!<arch>\n") {
+      throw new Error(`${debPath} 不是 .deb（开头不是 ar 归档）`);
+    }
+    let offset = 8;
+    const header = Buffer.alloc(60);
+    for (;;) {
+      const got = readAt(fd, header, 60, offset);
+      if (got === 0) break;
+      if (got !== 60 || header.subarray(58, 60).toString("ascii") !== "`\n") {
+        throw new Error(`${debPath} 的 ar 头坏了`);
+      }
+      const name = header.subarray(0, 16).toString("ascii").trim().replace(/\/+$/, "");
+      const sizeText = header.subarray(48, 58).toString("ascii").trim();
+      const size = Number.parseInt(sizeText, 10);
+      if (!Number.isFinite(size) || size < 0) throw new Error(`${debPath} 的 ar 成员大小读不出来`);
+      const bodyAt = offset + 60;
+      if (name.startsWith("data.tar.")) {
+        const out = openSync(target, "w");
+        try {
+          const chunk = Buffer.alloc(Math.min(1 << 20, Math.max(size, 1)));
+          let remaining = size;
+          let at = bodyAt;
+          while (remaining > 0) {
+            const want = Math.min(chunk.length, remaining);
+            const n = readAt(fd, chunk, want, at);
+            if (n === 0) throw new Error(`${debPath} 里的 ${name} 被截断了`);
+            writeSync(out, chunk, 0, n);
+            remaining -= n;
+            at += n;
+          }
+        } finally {
+          closeSync(out);
+        }
+        return name;
+      }
+      offset = bodyAt + size + (size & 1);
+    }
+    throw new Error(`${debPath} 里没有 data.tar.* 成员`);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * 从 .deb 里只取 picks 指定的文件（1.6.8，curl 那种「设备上直接下 27 个官方 .deb」的装法）。
+ * 做法：把 ar 里的 data.tar.* 抽到系统临时目录 → 用和 tar-xz-pick 同一条流式路径解压（安全检查原样生效）→ 按
+ * picks 的 exact（包内路径，不带 ./）落到 destDir，别的流过丢弃。只支持 data.tar.xz / data.tar.gz；zst 不支持就报错。
+ * picks: [{ exact: "usr/bin/curl", dest: "bin/curl", mode: 0o755 }, ...]
+ */
+export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 256 * 1024 * 1024 } = {}) {
+  if (!Array.isArray(picks) || picks.length === 0) {
+    throw new Error("未指定要从 .deb 中提取的文件");
+  }
+  mkdirSync(destDir, { recursive: true });
+  const tempDir = mkdtempSync(join(tmpdir(), "zc-deb-"));
+  try {
+    const dataTar = join(tempDir, "data.tar");
+    const member = extractDebDataMember(debPath, dataTar);
+    const compression = member.endsWith(".xz") ? "xz" : member.endsWith(".gz") ? "gzip" : null;
+    if (!compression) {
+      throw new Error(`安装包里的 ${member} 是不支持的压缩格式（只支持 data.tar.xz / data.tar.gz）`);
+    }
+    const extracted = new Set();
+    await withCompressedTarStream(dataTar, compression, async (stream) => {
+      await readTarStream(stream, async (entry, readData, skipData) => {
+        if (entry.typeflag === "3" || entry.typeflag === "4" || entry.typeflag === "6") {
+          throw new Error(`压缩包里包含设备节点（${entry.name}），拒绝解包`);
+        }
+        const rel = sanitizeEntryPath(entry.name);
+        if (entry.typeflag === "2") {
+          validateSymlinkTarget(destDir, rel, entry.linkname);
+          await skipData();
+          return;
+        }
+        if (entry.typeflag === "1") {
+          validateHardlinkTarget(destDir, rel, entry.linkname, "");
+          await skipData();
+          return;
+        }
+        if (entry.typeflag !== "0") {
+          await skipData();
+          return;
+        }
+        const normalized = posix.normalize(rel);
+        const index = picks.findIndex((rule, at) => !extracted.has(at) && rule.exact === normalized);
+        if (index < 0) {
+          await skipData();
+          return;
+        }
+        const matched = picks[index];
+        if (entry.size > maxFileBytes) {
+          throw new Error(`文件「${matched.dest}」解压后超过上限，拒绝解包`);
+        }
+        const targetPath = assertInsideRoot(destDir, join(destDir, matched.dest), `目标文件（${matched.dest}）`);
+        mkdirSync(dirname(targetPath), { recursive: true });
+        const out = createWriteStream(targetPath);
+        try {
+          await readData((chunk) => writeChunk(out, chunk));
+          await closeWriteStream(out);
+        } catch (error) {
+          out.destroy();
+          rmSync(targetPath, { force: true });
+          throw error;
+        }
+        chmodSync(targetPath, matched.mode ?? ((entry.mode & 0o111) !== 0 ? 0o755 : 0o644));
+        extracted.add(index);
+      });
+    });
+    const missing = picks.filter((rule, at) => !extracted.has(at)).map((rule) => rule.dest);
+    if (missing.length > 0) {
+      throw new Error(`安装包里缺少必需的文件：${missing.join("、")}`);
+    }
+    return { extracted: picks.map((rule) => rule.dest) };
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 }
