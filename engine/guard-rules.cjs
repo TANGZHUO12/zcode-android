@@ -74,12 +74,12 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
     const secret = rules.secretRoots.map(root => resolved(root));
     // 外置 CLI 工具的窄权限（1.6.7）：glibc 版护栏（只跑在启动器拉起来的外置工具里）加载这份规则之后，
     // 按 cliPolicy 把读写范围原地收窄——当前工作区、工具自己的家、本项目依赖目录里属于它的那一块；其余一律拒绝。
-    // 每个工具的内存预估（memoryMb）、项目依赖子目录（deps）、要不要把 PYTHONUSERBASE 指过去（userBase）
-    // 都来自 CLI 的清单（engine/cli/state.mjs），这里不另抄一份。
+    // 每个工具启动前要预留多少内存（固定值 memoryMb，或按设备总内存的百分比 memoryPercent）、项目依赖子目录（deps）、
+    // 要不要把 PYTHONUSERBASE 指过去（userBase），都来自 CLI 的清单（engine/cli/state.mjs），这里不另抄一份。
     const { CATALOG } = require("./cli/state.mjs");
     const tools = {};
     for (const entry of CATALOG) {
-      const item = { memoryMb: entry.memoryMb };
+      const item = entry.memoryPercent ? { memoryPercent: entry.memoryPercent } : { memoryMb: entry.memoryMb };
       if (entry.depsSubdir) item.deps = entry.depsSubdir;
       if (entry.userBase) item.userBase = true;
       // 1.6.8：会编译的工具（builds）——启动器放行「当前工作区里编出来的程序」；passthrough 是嵌套启动时原样传给

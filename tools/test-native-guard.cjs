@@ -158,13 +158,16 @@ try {
     assert.deepEqual(Object.keys(policy.tools).sort(), CATALOG.map((entry) => entry.name).sort())
     for (const entry of CATALOG) {
       const item = policy.tools[entry.name]
-      assert.equal(item.memoryMb, entry.memoryMb, `${entry.name} 的内存预估和清单不一致`)
+      if (entry.memoryPercent) assert.equal(item.memoryPercent, entry.memoryPercent, `${entry.name} 的内存预留比例和清单不一致`)
+      else assert.equal(item.memoryMb, entry.memoryMb, `${entry.name} 的内存预估和清单不一致`)
       assert.equal(item.deps || null, entry.depsSubdir || null, `${entry.name} 的依赖子目录和清单不一致`)
       assert.equal(Boolean(item.userBase), Boolean(entry.userBase), `${entry.name} 的 userBase 和清单不一致`)
     }
     assert.deepEqual(policy.tools.libtv, { memoryMb: 128 })
     assert.deepEqual(policy.tools.python, { memoryMb: 256, deps: 'py-ext', userBase: true })
     assert.deepEqual(policy.tools.ffmpeg, { memoryMb: 512, deps: 'ffmpeg-cache' })
+    assert.equal(policy.tools.rust.memoryPercent, 18)
+    assert.equal(policy.tools.rust.builds, true)
   })
 
   test('借判定函数不会把护栏装进本进程', () => {

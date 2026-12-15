@@ -191,9 +191,10 @@ export const CATALOG = [
     skill: "cli-rust",
     modes: null,
     defaultMode: null,
-    // 启动前的 45% 预算预估。2026-12-15 从用户定的 2 GB 改成 1 GB：7.8 GB 的平板上 45% 预算是 3440 MB，会话忙时后台常驻
-    // 1.2–1.5 GB，加 2 GB 就超了、启动器每次都拒（统一真机验时实测）。真正的硬限是 cli_run 的 3 GB 看门狗（下一行）。
-    memoryMb: 1024,
+    // 启动前要给这个工具预留多少内存：按设备总内存的 18% 算（2026-12-15 用户定的比例口径）。
+    // 固定值不合适：2 GB 时这台 7.8 GB 平板会话一忙就被 45% 预算拒（后台常驻 1.2–1.5 GB），1 GB 又没法照搬到别的内存规格。
+    // 按比例后「让不让起」的条件是「后台占用 ≤ 总内存的 27%」，所有手机一个口径。真正的硬限是 cli_run 的 3 GB 看门狗（下一行）。
+    memoryPercent: 18,
     rssLimitKb: 3_145_728,
     depsSubdir: "rust-cache",
     // 会编译：启动器放行「当前工作区里编出来的 glibc 程序」（cargo run / cargo test / build script）。

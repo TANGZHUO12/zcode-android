@@ -241,6 +241,15 @@ function nativeLogic() {
     "        free(json);",
     "        return 0;",
     "    }",
+    '    if (strcmp(argv[1], "reserve") == 0) {',
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        const char *open = NULL, *close = NULL;",
+    "        if (!zc_cli_policy_tool(json, argv[3], &open, &close)) { free(json); printf(\"reserve=ERR\\n\"); return 0; }",
+    "        printf(\"reserve=%ld\\n\", zc_cli_reserve_kb(open, close, atol(argv[4])));",
+    "        free(json);",
+    "        return 0;",
+    "    }",
     "    return 65;",
     "}",
     "",
@@ -273,6 +282,7 @@ function nativeLogic() {
     workspace: (given, dataDir) => parse(ask("workspace", given ?? "", dataDir).stdout),
     place: (program, tools, workspace, builds) => Number(parse(ask("place", program, tools, workspace, builds ? 1 : 0).stdout).place),
     nestedKeeps: (entry, jsonFile, tool) => ask("nested", entry, jsonFile, tool).status === 0,
+    reserve: (jsonFile, tool, totalKb) => parse(ask("reserve", jsonFile, tool, String(totalKb)).stdout).reserve,
     disabled: (tools, name) => ask("disabled", tools, name).status === 0,
     sha: (text) => ask("sha", text).stdout.trim(),
     policy: (jsonFile, tool) => parse(ask("policy", jsonFile, tool).stdout),
@@ -329,7 +339,7 @@ async function main() {
     for (const entry of CATALOG) {
       assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
       assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
-      assert.ok(entry.bytes > 0 && entry.installedBytes > 0 && entry.memoryMb > 0, `${entry.name} 的体积或内存预估不对`);
+      assert.ok(entry.bytes > 0 && entry.installedBytes > 0 && (entry.memoryMb > 0 || entry.memoryPercent > 0), `${entry.name} 的体积或内存预留不对`);
       assert.equal(entry.kind, "glibc");
       assert.ok(entry.urls.length >= 1 && entry.urls[0].startsWith("https://"), `${entry.name} 的下载地址不对`);
       assert.equal(typeof entry.hasAuth, "boolean");
@@ -358,7 +368,8 @@ async function main() {
     // rust（1.6.8）：官方合并安装包只取三个组件；入口是包装程序；会编译（放行工作区里编出来的程序）；嵌套启动透传 8 个前缀。
     const rust = catalogEntry("rust");
     assert.equal(rust.modes, null);
-    assert.equal(rust.memoryMb, 1024);
+    assert.equal(rust.memoryPercent, 18);
+    assert.equal(rust.memoryMb, undefined);
     assert.equal(rust.rssLimitKb, 3_145_728);
     assert.equal(rust.depsSubdir, "rust-cache");
     assert.equal(rust.builds, true);
@@ -650,6 +661,28 @@ async function main() {
     assert.equal(policy.builds, "1");
     assert.deepEqual(policy.item, ["CARGO_", "RUST", "OUT_DIR", "LD_LIBRARY_PATH"]);
     assert.equal(logic.policy(file, "libtv").builds, "0");
+  });
+
+  await test("启动器（原生）：启动前预留多少内存——给了 memoryPercent 按总内存的百分比，否则按 memoryMb；都没有就认不出", () => {
+    const file = join(root, "reserve.json");
+    writeFileSync(file, JSON.stringify({
+      cliPolicy: {
+        tools: {
+          fixed: { memoryMb: 256 },
+          percent: { memoryPercent: 18 },
+          both: { memoryMb: 256, memoryPercent: 18 },
+          badPercent: { memoryMb: 256, memoryPercent: 200 },
+          none: { deps: "x" },
+        },
+      },
+    }));
+    const total = 7826940;   // 这台平板的 MemTotal（kB）
+    assert.equal(logic.reserve(file, "fixed", total), "262144");
+    assert.equal(logic.reserve(file, "percent", total), String(Math.floor(total / 100) * 18));
+    assert.equal(logic.reserve(file, "both", total), String(Math.floor(total / 100) * 18), "两个都有时按百分比");
+    assert.equal(logic.reserve(file, "badPercent", total), "262144", "百分比不合法（>100）就退回固定值");
+    assert.equal(logic.reserve(file, "none", total), "-1");
+    assert.equal(logic.reserve(file, "percent", 0), "0", "读不到总内存时按 0 预留");
   });
 
   await test("启动器（原生）：停用标记 files/cli/.disabled/<名字> 存在就是停用；sha256 和系统的一致", () => {

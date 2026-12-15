@@ -117,6 +117,22 @@ static inline int zc_cli_policy_tool(const char *json, const char *tool, const c
     return entry && zc_json_object(entry, tools_close, open, close);
 }
 
+/**
+ * 这个工具启动前要预留多少内存（kB）：规则里给了 memoryPercent 就按设备总内存的百分比算（1.6.8，Rust），否则按固定的 memoryMb。
+ * 两样都读不到、或者数值不合法，返回 -1（调用方按「规则不对，不运行」处理）。[total_kb] 是设备总内存（读不到时传 0）。
+ */
+static inline long zc_cli_reserve_kb(const char *tool_open, const char *tool_close, long total_kb) {
+    long percent = 0;
+    const char *value = zc_json_key(tool_open, tool_close, "memoryPercent");
+    if (value && zc_json_long(value, tool_close, &percent) && percent >= 0 && percent <= 100) {
+        return total_kb > 0 ? total_kb / 100 * percent : 0;
+    }
+    long memory_mb = 0;
+    value = zc_json_key(tool_open, tool_close, "memoryMb");
+    if (value && zc_json_long(value, tool_close, &memory_mb) && memory_mb >= 0 && memory_mb <= 65536) return memory_mb * 1024;
+    return -1;
+}
+
 /** 规则文件里 cliPolicy 的范围；没有 cliPolicy（1.6.6 的旧规则）就返回 0。 */
 static inline int zc_cli_policy(const char *json, const char **open, const char **close) {
     const char *end = json + strlen(json);

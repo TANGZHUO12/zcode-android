@@ -485,9 +485,10 @@ int main(int argc, char **argv) {
         free(rules_text);
         return 126;
     }
-    long memory_mb = 0;
-    const char *memory_value = zc_json_key(tool_open, tool_close, "memoryMb");
-    if (!memory_value || !zc_json_long(memory_value, tool_close, &memory_mb) || memory_mb < 0 || memory_mb > 65536) {
+    // 启动前要给这个工具预留多少内存：规则里给了 memoryPercent 的按设备总内存的百分比算（Rust），否则按固定的 memoryMb。
+    long total_kb = mem_total_kb();
+    long tool_reserve_kb = zc_cli_reserve_kb(tool_open, tool_close, total_kb);
+    if (tool_reserve_kb < 0) {
         fprintf(stderr, "libzccli：规则文件里「%s」的内存预估不对，不运行。\n", name);
         free(rules_text);
         return 126;
@@ -504,17 +505,17 @@ int main(int argc, char **argv) {
     int passthrough_count = 0;
     const char *passthrough_value = zc_json_key(tool_open, tool_close, "passthrough");
     if (passthrough_value) passthrough_count = zc_json_string_array(passthrough_value, tool_close, &passthrough[0][0], sizeof passthrough[0], 8);
-    // 45% 后台内存预算（和 JDK 启动器同一个算法）：已占的 + 这次预估的，超过就不启动。
+    // 45% 后台内存预算（和 JDK 启动器同一个算法）：已占的 + 这次预留的，超过就不启动。
     // 嵌套启动（父进程已经是工具进程：rustc 起链接器、cargo 起 build script）不按整笔预留，只按一个小值——否则工具自己
     // 编译时一超过预算的一半，链接器和 build script 就被挡下起不来（docs/01 的 A124）。
     const char *parent_tool = getenv("ZCODE_CLI_TOOL");
     int nested = parent_tool && parent_tool[0];
-    long reserve_mb = nested ? NESTED_RESERVE_MB : memory_mb;
+    long reserve_kb = nested ? NESTED_RESERVE_MB * 1024 : tool_reserve_kb;
     long used_kb = -1, budget_kb = -1;
-    if (zc_memory_budget_allows(reserve_mb * 1024, &used_kb, &budget_kb) == 0) {
-        fprintf(stderr, "libzccli：内存不够，不启动「%s」：后台已占 %ld MB，加上这次预估的 %ld MB，超过设备内存 45%% 的预算（%ld MB）。"
+    if (zc_memory_budget_allows(reserve_kb, &used_kb, &budget_kb) == 0) {
+        fprintf(stderr, "libzccli：内存不够，不启动「%s」：后台已占 %ld MB，加上这次预留的 %ld MB，超过设备内存 45%% 的预算（%ld MB）。"
                         "请先等别的重任务结束。\n",
-                name, (used_kb + 512) / 1024, reserve_mb, (budget_kb + 512) / 1024);
+                name, (used_kb + 512) / 1024, (reserve_kb + 512) / 1024, (budget_kb + 512) / 1024);
         free(rules_text);
         return 126;
     }
