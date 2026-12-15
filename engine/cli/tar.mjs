@@ -247,6 +247,19 @@ class StreamReader {
   async skip(length) {
     await this.pipeBytes(length, null);
   }
+
+  /** 把流里剩下的读掉、直到结束（不保留）。 */
+  async drain() {
+    while (!this.eof) {
+      const { done } = await this.iter.next();
+      if (done) {
+        this.eof = true;
+        break;
+      }
+    }
+    this.chunks = [];
+    this.buffered = 0;
+  }
 }
 
 function writeChunk(stream, chunk) {
@@ -292,7 +305,13 @@ async function readTarStream(readable, handler) {
     if (!header) break;
     if (isZeroBlock(header)) {
       zeroCount += 1;
-      if (zeroCount >= 2) break;
+      if (zeroCount >= 2) {
+        // 两个零块之后还有填充零（GNU tar 补到 10KB 边界），得把流读完：不读完的话，上游 xz 子进程的 stdout
+        // 一直停在暂停状态、收不到 end，child 的 close 事件永远不来，await exitPromise 就卡死（1.6.8 平板实测：
+        // 解包 curl 的 deb 时偶发卡在「解压」，同一个包重跑又好了——取决于最后那截填充零有没有被顺带读掉）。
+        await reader.drain();
+        break;
+      }
       continue;
     }
     zeroCount = 0;
@@ -415,6 +434,9 @@ async function withCompressedTarStream(archivePath, compression, fn) {
           // 已退出
         }
       }
+      // fn 可能没把 stdout 读到 EOF 就返回了（tar 只需要前两段零块）。把剩下的排空，流才会收尾、子进程才会
+      // 发 close 事件；不然 await exitPromise 会永远等下去（见 readTarStream 零块那里的说明）。
+      child.stdout.resume();
       const { code, signal } = await exitPromise;
       if (fnError) throw fnError;
       if (code !== 0) {

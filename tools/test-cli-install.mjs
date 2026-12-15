@@ -809,8 +809,12 @@ try {
     writeFileSync(join(cliCache, "tzip-1.0.0.zip.part"), "half");
     writeFileSync(join(cliCache, "curl-7.74.0-3.deb.part"), "half");
     writeFileSync(join(cliCache, "user-note.txt"), "keep-me");
+    mkdirSync(join(appDir, "cache", "tmp", "zc-deb-stale"), { recursive: true });
+    writeFileSync(join(appDir, "cache", "tmp", "zc-deb-stale", "data.tar"), "x");
 
     cleanStale(appDir, cacheDir);
+    assert.equal(existsSync(join(appDir, "cache", "tmp", "zc-deb-stale")), false, "残留的 zc-deb-* 临时目录该清掉");
+    assert.equal(existsSync(join(appDir, "cache", "tmp")), true, "cache/tmp 目录本身不该删");
     assert.equal(existsSync(join(cliRoot, ".staging-tzip-123")), false);
     assert.equal(existsSync(join(cliRoot, ".old-tzip")), false);
     assert.equal(existsSync(join(cliCache, "tzip-1.0.0.zip.part")), false);

@@ -99,6 +99,22 @@ export function cleanStale(appDir, cacheDirOrLog, maybeLog) {
     // 目录都还没有：没什么可清的
   }
 
+  // 解 .deb 时临时抽出来的 data.tar（extractDebPick 用的）：装到一半被杀会留在 <App>/cache/tmp/zc-deb-*
+  try {
+    const tmp = join(appDir, "cache", "tmp");
+    for (const name of readdirSync(tmp)) {
+      if (!name.startsWith("zc-deb-")) continue;
+      try {
+        rmSync(join(tmp, name), { recursive: true, force: true });
+        log(`清掉了上次残留的临时目录 ${name}`);
+      } catch (error) {
+        log(`清不掉上次残留的临时目录 ${name}：${error.message}`);
+      }
+    }
+  } catch {
+    // 临时目录不存在
+  }
+
   if (cacheDir) {
     const cliCache = join(cacheDir, "cli");
     try {
