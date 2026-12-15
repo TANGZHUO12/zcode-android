@@ -305,7 +305,7 @@ class MediaHost private constructor(private val context: Context, private val po
         manager.getMemoryInfo(info)
         val totalMb = info.totalMem / (1024L * 1024L)
         val budgetMb = totalMb * 45 / 100
-        val usedMb = processesRssKb() / 1024L
+        val usedMb = processesUsedKb() / 1024L
         val wantedMb = MediaRules.estimateMb(tool)
         // 读不到（0）就不拦：宁可漏拦，也不要因为读不到数字就不让用户干活。
         if (usedMb <= 0) return true
@@ -318,10 +318,15 @@ class MediaHost private constructor(private val context: Context, private val po
         "内存不够，这个任务没有开始。App 的后台进程加起来要留在这台设备内存的 45% 以内。可以：降到 720p、缩短时长（成片最长 120 秒）、先关掉别的任务，或者等它跑完再试。"
 
     /**
-     * 同一个 uid 的所有进程的 VmRSS 之和（kB），**界面进程不算**（它自己就有一两百 MB，算进去等于白白吃掉一大块预算；
+     * 同一个 uid 的所有进程的 **PSS** 之和（kB）——读 /proc/<pid>/smaps_rollup 的 Pss 行；读不到的（老内核、没权限）
+     * 退回那个进程的 VmRSS。**界面进程不算**（它自己就有一两百 MB，算进去等于白白吃掉一大块预算；
      * 判据和 tools/native/java.c 一样，见 MediaRules.isUiProcess）。读不到返回 0。
+     *
+     * 2026-12-15：以前是把各进程的 VmRSS 直接相加。这个 App 有好几个 Node 进程（引擎、智能体、MCP 子进程）共享
+     * libnode 等库页，每个进程的 VmRSS 里都算了一遍，加起来虚高一倍多（平板实测 RSS 合计 1.5 GB、PSS 只有 ~0.67 GB），
+     * 媒体工具开工前的 45% 预算被误拒。和 tools/native/mem-budget.h 用同一套算法（C 那边也是 PSS + 退回 VmRSS）。
      */
-    private fun processesRssKb(): Long {
+    private fun processesUsedKb(): Long {
         val uid = android.os.Process.myUid()
         val packageName = context.packageName
         var total = 0L
@@ -339,7 +344,12 @@ class MediaHost private constructor(private val context: Context, private val po
             // cmdline 读不到的不当成界面进程（宁可多算、拒绝开工，也不要少算）
             val cmdline = runCatching { File("/proc/$name/cmdline").readBytes().toString(Charsets.ISO_8859_1) }.getOrDefault("")
             if (MediaRules.isUiProcess(cmdline, packageName)) continue
-            total += rss
+            val pss = runCatching {
+                File("/proc/$name/smaps_rollup").useLines { lines ->
+                    lines.firstOrNull { it.startsWith("Pss:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()
+                }
+            }.getOrNull() ?: -1L
+            total += if (pss > 0) pss else rss
         }
         return total
     }
