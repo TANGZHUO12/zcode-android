@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.EntitlementState
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.jsonObj
@@ -12,7 +13,9 @@ import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.strings
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.data.toJsonElement
+import com.tangzhuo.zcode.ui.DateFormat
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.formatDate
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -31,8 +34,8 @@ const val API_ANTHROPIC = "anthropic-messages"
 const val API_CHAT_COMPLETIONS = "openai-chat-completions"
 const val API_RESPONSES = "openai-responses"
 
-/** API 格式的三个选项和先后（上游 ProviderApiFormatSelect）。 */
-val API_FORMATS: List<Pair<String, String>> = listOf(
+/** API 格式的三个选项和先后（上游 ProviderApiFormatSelect）。每次现取：名字按当前语言取值，不能存成顶层的表。 */
+fun apiFormats(): List<Pair<String, String>> = listOf(
     API_ANTHROPIC to Zh.SETTINGS_MODEL_PROVIDER_API_FORMAT_ANTHROPIC_MESSAGES,
     API_CHAT_COMPLETIONS to Zh.SETTINGS_MODEL_PROVIDER_API_FORMAT_CHAT_COMPLETIONS,
     API_RESPONSES to Zh.SETTINGS_MODEL_PROVIDER_API_FORMAT_RESPONSES,
@@ -71,8 +74,8 @@ fun startPlanFamilyDomain(settingsDomain: String?, loginProvider: String?): Stri
             else -> null
         }
 
-/** 「智谱」组固定是这两家，先后不变（上游 PRESET_PROVIDER_SPECS）。 */
-val PRESET_FAMILIES: List<Pair<String, String>> = listOf("zai" to Zh.LOGIN_API_KEY_PROVIDER_ZAI, "bigmodel" to Zh.LOGIN_API_KEY_PROVIDER_BIGMODEL)
+/** 「智谱」组固定是这两家，先后不变（上游 PRESET_PROVIDER_SPECS）。每次现取：名字按当前语言取值，不能存成顶层的表。 */
+fun presetFamilies(): List<Pair<String, String>> = listOf("zai" to Zh.LOGIN_API_KEY_PROVIDER_ZAI, "bigmodel" to Zh.LOGIN_API_KEY_PROVIDER_BIGMODEL)
 
 /** 列表里一项的键：详情页和面包屑靠它找回是哪一项。 */
 const val NODE_FAMILY = "family:"
@@ -90,9 +93,10 @@ fun modelProviderNavGroups(
     startPlanDomain: String?,
 ): List<Pair<String, List<Pair<String, ProviderNavItem>>>> {
     val domain = settings?.str("providerFamilyDomain")
-    val zhipu = PRESET_FAMILIES.filter { showsFamily(it.first, domain, availableFamilies) }.map { (family, label) ->
+    val presets = presetFamilies()
+    val zhipu = presets.filter { showsFamily(it.first, domain, availableFamilies) }.map { (family, label) ->
         NODE_FAMILY + family to ProviderNavItem.Family(family, label)
-    } + PRESET_FAMILIES.filter { showsFamily(it.first, startPlanDomain, availableFamilies) }.map {
+    } + presets.filter { showsFamily(it.first, startPlanDomain, availableFamilies) }.map {
         NODE_START_PLAN + "account:${it.first}-start-plan" to ProviderNavItem.StartPlan("account:${it.first}-start-plan")
     }
     val custom = view?.strings("providerOrder").orEmpty().map { NODE_CUSTOM + it to ProviderNavItem.Custom(it) }
@@ -127,7 +131,7 @@ sealed interface ProviderDetail {
 fun providerDetail(nodeKey: String, view: JsonObject?, settings: JsonObject?): ProviderDetail? = when {
     nodeKey.startsWith(NODE_FAMILY) -> {
         val family = nodeKey.removePrefix(NODE_FAMILY)
-        val label = PRESET_FAMILIES.firstOrNull { it.first == family }?.second ?: return null
+        val label = presetFamilies().firstOrNull { it.first == family }?.second ?: return null
         val selection = (settings?.get("providerFamilyConnectionSelections") as? JsonObject)?.get(family) as? JsonObject
         ProviderDetail.Family(family, label, codingPlanProviderId(family, selection), connected = selection?.str("kind")?.let { it != "start-plan" } == true)
     }
@@ -150,11 +154,13 @@ fun providerLabel(provider: JsonObject, view: JsonObject?): String {
     return view?.objects("providerTemplates")?.firstOrNull { it.str("templateId") == templateId }?.let(::templateLabel) ?: provider.str("providerId").orEmpty()
 }
 
-/** 模板的名字：取中文，没有就取任意一个。 */
-fun templateLabel(template: JsonObject): String =
-    template.sub("templateNameMap")?.str("zh-CN")?.takeIf { it.isNotBlank() }
-        ?: template.sub("templateNameMap")?.values?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
+/** 模板的名字：取界面语言的那一份（上游 templateNameMap 是按语言分的），没有就取任意一个。 */
+fun templateLabel(template: JsonObject): String {
+    val names = template.sub("templateNameMap")
+    names?.str(AppLanguage.current.tag)?.takeIf { it.isNotBlank() }?.let { return it }
+    return names?.values?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
         ?: template.str("templateId").orEmpty()
+}
 
 // ── 套餐的状态 ──────────────────────────────────────────────────────────────
 
@@ -270,14 +276,14 @@ private fun isStartPlanEntitlementName(planLevel: String): Boolean {
     return normalized == "start" || normalized == "start plan" || normalized.endsWith(" start plan")
 }
 
-/** 订阅时间的文字：有续费时间写「续费 12月19日」，否则有到期时间写「到期 …」，都没有返回 null（当年不写年份，按 UTC 算）。 */
+/** 订阅时间的文字：有续费时间写「续费 12月19日」，否则有到期时间写「到期 …」，都没有返回 null（当年不写年份，按 UTC 算；日期的写法见 [formatDate]）。 */
 fun subscriptionTimeLabel(renewTime: String?, expireTime: String?, now: java.time.ZonedDateTime = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)): String? {
     val (kind, value) = renewTime?.trim()?.takeIf { it.isNotEmpty() }?.let { "renew" to it }
         ?: expireTime?.trim()?.takeIf { it.isNotEmpty() }?.let { "expire" to it } ?: return null
     // 日期解析不了时原样显示服务端给的字符串。
     val date = runCatching { java.time.ZonedDateTime.parse(value).withZoneSameInstant(java.time.ZoneOffset.UTC) }.getOrNull()
     val sameYear = date?.year == now.year
-    val text = if (date == null) value else (if (sameYear) "" else "${date.year}年") + "${date.monthValue}月${date.dayOfMonth}日"
+    val text = if (date == null) value else formatDate(date.toLocalDate(), if (sameYear) DateFormat.MONTH_DAY else DateFormat.YEAR_MONTH_DAY)
     val template = if (kind == "renew") Zh.SETTINGS_MODEL_PROVIDER_CODING_PLAN_RENEWS_AT else Zh.SETTINGS_MODEL_PROVIDER_CODING_PLAN_EXPIRES_AT
     return template.replace("{date}", text)
 }
@@ -611,7 +617,7 @@ fun quotaResetLabel(resetTime: Long?, format: String, now: Long = System.current
     val at = java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault())
     val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
     val clock = String.format(java.util.Locale.US, "%02d:%02d", at.hour, at.minute)
-    val date = "${at.monthValue}月${at.dayOfMonth}日"
+    val date = formatDate(at.toLocalDate(), DateFormat.MONTH_DAY)
     val sameDay = at.year == today.year && at.dayOfYear == today.dayOfYear
     return when (format) {
         "dateTime" -> if (sameDay) clock else "$date $clock"

@@ -64,8 +64,10 @@ import com.tangzhuo.zcode.data.ConversationModel
 import com.tangzhuo.zcode.data.ConversationSession
 import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.PluginUiRows
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.settings.AgentBehaviorSettings
@@ -343,8 +345,18 @@ private fun TurnGroup(
     val copyText = remember(rows) { turnCopyableAssistantText(rows) }
     val visible = remember(rows, showReasoning, showTodos) { visibleStreamRows(rows, showReasoning, showTodos) }
     // 连续的思考和工具调用折成一行（规矩见 ToolCollapse.kt）：不止一项就收起，点开展开。
-    val grouped = remember(visible) { groupToolRows(visible) }
-    val tailRowId = visible.lastOrNull()?.rowId
+    // 分组和组尾都按「去掉钩子行」之后的行算（foldableRows）：钩子收进一轮底部的按钮里，既不显示、
+    // 也不切断挨着的思考和工具；一轮以钩子行收尾时，最后一组的组尾也能对上 tailRowId（改之前永远对不上）。
+    // 思考耗时那处仍用完整的 rows，不然耗时数字会变。
+    val foldable = remember(visible) { foldableRows(visible) }
+    val grouped = remember(foldable) { groupToolRows(foldable) }
+    val tailRowId = foldable.lastOrNull()?.rowId
+    // 这一轮的钩子行是按钮的数据源（turnHookRows 用完整的 rows）；「在不在跑」按轮头判（上游 resolveTurnRunning），不再看整个会话。
+    val hookRows = remember(rows) { turnHookRows(rows) }
+    val turnIsRunning = turnRunning(rows, model.running)
+    // 正文操作栏（复制/分叉那一行）出不出：出的话钩子按钮挂它里面，不出的话按需单独出一行。
+    val lastAssistantRow = remember(rows) { rows.lastOrNull { it.kind == "assistantText" } }
+    val hasBodyActions = lastAssistantRow != null && session != null && shouldShowAssistantActions(lastAssistantRow, lastAssistantId, copyText)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (group in grouped) {
             if (group.collapsible) {
@@ -362,7 +374,7 @@ private fun TurnGroup(
                             // 相对路径按这个会话的工作区补全。中途停下（interrupted）的那一轮只出「复制」，不出卡片（1.6.8，A128）。
                             if (turnFinished(row)) ArtifactCards(app, turnRawAssistantText(rows), session?.workspacePath)
                             if (session != null) {
-                                AssistantActions(app, session, copyText, row, canFork = canForkAssistant(row))
+                                AssistantActions(app, session, copyText, row, canFork = canForkAssistant(row), hookRows = hookRows)
                             }
                         }
                     }
@@ -371,11 +383,17 @@ private fun TurnGroup(
                     "toolCall" -> ToolCallRow(app, row, session, onSelection)
                     "subagent" -> SubagentRow(row)
                     "artifact" -> SimpleRow(ZIcons.File, row.json.str("displayName") ?: row.kind)
-                    "hookInvocation" -> SimpleRow(ZIcons.Zap, row.json.str("hookEventName") ?: "Hook")
                     "timelineMarker" -> MarkerRow(row)
                     "turnHeader" -> TurnMeta(app, model, session, row)
                     else -> Unit
                 }
+            }
+        }
+        // 没有正文操作栏、但该出钩子按钮的轮（一个字没说就被钩子拦掉、只有工具的那种）：
+        // 所有组画完后单独出一行只含钩子按钮的操作栏（上游 ConversationTurnGroup 的兜底分支）。
+        if (showStandaloneHookAction(hasBodyActions, rows, turnIsRunning)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                HookDetailsButton(hookRows)
             }
         }
     }
@@ -383,7 +401,7 @@ private fun TurnGroup(
 
 /**
  * 折起来的一组（思考和工具调用）：收起时只有一行，点开逐条展开、再点收起。
- * 整轮还在跑、而且这一组是最后一组时，组头显示当前活动项在干什么（思考的最后一行，或者工具的中文种类和一句简介），
+ * 整轮还在跑、而且这一组是最后一组时，组头显示当前活动项在干什么（思考的最后一行，或者工具的种类和一句简介），
  * 等整轮结束才换成统计（「思考 + 已执行 5 项」）。展开状态按这一组的首行记住：同一组里新来一条时不会重置（行号不变）。
  * [turnRows] 是这一轮完整的行：展开后思考行的耗时按「紧跟在后面的那一行」算，那一行可能没显示，所以不能只用组里的。
  */
@@ -399,11 +417,12 @@ private fun CollapsedToolGroup(
     val key = remember(work) { work.first().rowId }
     var open by rememberSaveable(key) { mutableStateOf(false) }
     val colors = ZCodeTheme.colors
-    val summary = remember(work) { summarizeToolGroup(work) }
+    // 组头的统计文字、当前活动项的种类都是界面文案：切了语言要重新取，所以把 AppLanguage.current 也放进 key。
+    val summary = remember(work, AppLanguage.current) { summarizeToolGroup(work) }
     val failed = remember(work) { groupHasFailure(work) }
     val current = remember(work) { currentWorkRow(work) }
     val active = remember(work) { activeWorkRow(work) }
-    val currentKind = remember(current.toolName) { ToolDisplay.kind(current.toolName) }
+    val currentKind = remember(current.toolName, AppLanguage.current) { ToolDisplay.kind(current.toolName) }
     val currentIntent = remember(current.json) { ToolDisplay.intent(current).orEmpty() }
     val live = running && !open
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -449,7 +468,7 @@ private fun CollapsedToolGroup(
                 }
             } else {
                 if (active != null) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
-                // 在跑的时候说人话（中文种类 + 简介），不显示工具名和原始命令。
+                // 在跑的时候说人话（种类 + 简介），不显示工具名和原始命令。
                 Text(currentKind, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                 if (currentIntent.isNotBlank()) {
                     Text(currentIntent, style = ZCodeType.uiSm, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -503,13 +522,15 @@ private fun CopyButton(text: String) {
 }
 
 /**
- * 助手正文下方的操作栏：复制（整轮的正文合在一起）、分叉（从这条消息另开一个任务）。
+ * 助手正文下方的操作栏：复制（整轮的正文合在一起）、分叉（从这条消息另开一个任务）、钩子（收进浮窗的锚形按钮）。
  * [canFork] 为假时只出「复制」：中途停下（interrupted）的那一轮不出分叉，分叉只从说完的那条分（1.6.8，A128）。
+ * 钩子按钮自己判空（没有执行过的钩子不出，见 HookDetailsButton），不再判「在不在跑」——
+ * 能挂到这里，正文已经说完（上游同样由正文 complete 间接保证）；图标间距 4dp（官方 gap-1）。
  */
 @Composable
-private fun AssistantActions(app: AppModel, session: ConversationSession, copyText: String, row: ConversationRow, canFork: Boolean) {
+private fun AssistantActions(app: AppModel, session: ConversationSession, copyText: String, row: ConversationRow, canFork: Boolean, hookRows: List<ConversationRow>) {
     val scope = rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         CopyButton(copyText)
         if (canFork) {
             ZIconButton(ZIcons.TrendingUpDown, iconSize = 14.dp, tint = ZCodeTheme.colors.foregroundSubtle, contentDescription = Zh.CHAT_MESSAGE_FORK, onClick = {
@@ -524,6 +545,7 @@ private fun AssistantActions(app: AppModel, session: ConversationSession, copyTe
                 }
             })
         }
+        HookDetailsButton(hookRows)
     }
 }
 
@@ -547,10 +569,10 @@ private fun TurnMeta(app: AppModel, model: ConversationModel, session: Conversat
 private fun RowScope.ZDividerLike(): Unit = Box(Modifier.height(1.dp).background(MaterialTheme.colorScheme.outline).weight(1f))
 
 private fun originLabel(origin: String): String = when (origin) {
-    "backgroundResult" -> "后台任务结果"
-    "goalContinuation" -> "目标续跑"
-    "editRerun" -> "编辑后重跑"
-    "workflowLaunch" -> "工作流"
+    "backgroundResult" -> StringsChat.TIMELINE_ORIGIN_BACKGROUND_RESULT
+    "goalContinuation" -> StringsChat.TIMELINE_ORIGIN_GOAL_CONTINUATION
+    "editRerun" -> StringsChat.TIMELINE_ORIGIN_EDIT_RERUN
+    "workflowLaunch" -> Zh.CHAT_TOOL_CALL_WORKFLOW_RAN
     else -> origin
 }
 
@@ -792,7 +814,7 @@ private fun ToolCallRow(app: AppModel, row: ConversationRow, session: Conversati
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     val status = row.status
-    val kindLabel = remember(row.toolName) { ToolDisplay.kind(row.toolName) }
+    val kindLabel = remember(row.toolName, AppLanguage.current) { ToolDisplay.kind(row.toolName) }
     val intent = remember(row.json) { ToolDisplay.intent(row).orEmpty() }
     val command = remember(row.json) { ToolDisplay.command(row) }
     // 这个工具带界面（插件的 open_editor 这种）而且有了成功的结果：行尾给一个「打开」，把插件界面开到下屏面板里。
@@ -858,7 +880,7 @@ private fun ToolCallBody(row: ConversationRow, onSelection: (Any, Boolean) -> Un
 
 @Composable
 private fun SubagentRow(row: ConversationRow) {
-    SimpleRow(ZIcons.Bot, "${row.json.str("subagentType") ?: "子智能体"}${row.summaryText?.takeIf { it.isNotBlank() }?.let { " · " + firstLine(it) } ?: ""}")
+    SimpleRow(ZIcons.Bot, "${row.json.str("subagentType") ?: Zh.CHAT_TOOL_CALL_AGENT_LABEL}${row.summaryText?.takeIf { it.isNotBlank() }?.let { " · " + firstLine(it) } ?: ""}")
 }
 
 @Composable
@@ -874,12 +896,12 @@ private fun SimpleRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tex
 private fun MarkerRow(row: ConversationRow) {
     val marker = row.marker ?: return
     val text = when (marker.str("type")) {
-        "compact" -> "上下文已压缩"
-        "modelChange" -> "切换模型：${marker.str("toModel") ?: ""}"
-        "goalSet" -> "目标：${marker.str("objective") ?: ""}"
-        "forkCreated" -> "从这里分叉出新任务"
-        "forkNotice" -> "由另一个任务分叉而来"
-        "worktreeCreated" -> "已创建工作树：${marker.str("path") ?: ""}"
+        "compact" -> Zh.CHAT_CONTEXT_COMPACTION_COMPLETED
+        "modelChange" -> StringsChat.TIMELINE_MARKER_MODEL_CHANGE.replace("{model}", marker.str("toModel") ?: "")
+        "goalSet" -> StringsChat.TIMELINE_MARKER_GOAL.replace("{objective}", marker.str("objective") ?: "")
+        "forkCreated" -> StringsChat.TIMELINE_MARKER_FORK_CREATED
+        "forkNotice" -> StringsChat.TIMELINE_MARKER_FORK_NOTICE
+        "worktreeCreated" -> StringsChat.TIMELINE_MARKER_WORKTREE_CREATED.replace("{path}", marker.str("path") ?: "")
         else -> return
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,7 @@
 package com.tangzhuo.zcode.engine
 
+import com.tangzhuo.zcode.ui.StringsSettings
+import com.tangzhuo.zcode.ui.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,15 +47,18 @@ object AdbwForm {
         return text.takeIf { it.length == 6 && it.all { it in '0'..'9' } }
     }
 
-    /** 配对结束之后给用户看的一句话。[ok] 是引擎那边的结论；[connected] 表示已经连上并认出了设备。 */
+    /** 配对结束之后给用户看的一句话。[ok] 是引擎那边的结论；[connected] 表示已经连上并认出了设备。文案在 ui/StringsSettings。 */
     fun pairNotice(ok: Boolean, error: String, warning: String, model: String, connected: Boolean): String = when {
-        !ok -> error.ifBlank { "配对失败，请重新打开对方的配对窗口再试。" }
-        connected -> "已连上${if (model.isNotBlank()) "：$model" else "那台设备"}。之后在对话里就能让模型操作它。"
+        !ok -> error.ifBlank { StringsSettings.ADBW_PAIR_FAILED }
+        connected ->
+            if (model.isNotBlank()) StringsSettings.ADBW_PAIR_CONNECTED_MODEL.replace("{model}", model)
+            else StringsSettings.ADBW_PAIR_CONNECTED
+
         else ->
             buildString {
-                append("配对成功了，但还没连上。")
+                append(StringsSettings.ADBW_PAIR_OK_NOT_CONNECTED)
                 if (warning.isNotBlank()) append("\n").append(warning.trim())
-                append("\n稍后让模型连一次；或者确认那台设备的「无线调试」开着、和这台在同一个 Wi-Fi。")
+                append(StringsSettings.ADBW_PAIR_OK_NOT_CONNECTED_HINT)
             }
     }
 }
@@ -73,8 +78,8 @@ internal object AdbwAdmin {
         if (body != null) builder.post(body.toRequestBody("application/json".toMediaType())) else builder.get()
         http.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw AdbwUnavailable("引擎没有应答（HTTP ${response.code}）")
-            runCatching { JSONObject(text) }.getOrElse { throw AdbwUnavailable("引擎的应答看不懂") }
+            if (!response.isSuccessful) throw AdbwUnavailable(StringsSettings.ADBW_NO_REPLY.replace("{code}", response.code.toString()))
+            runCatching { JSONObject(text) }.getOrElse { throw AdbwUnavailable(StringsSettings.ADBW_BAD_REPLY) }
         }
     }
 
@@ -128,7 +133,7 @@ class AdbwSetup(private val scope: CoroutineScope) {
     fun attach(port: Int, token: String) {
         if (port <= 0 || token.isBlank()) {
             detach()
-            _state.value = State.Failed("引擎里的无线调试接口没有起来")
+            _state.value = State.Failed(StringsSettings.ADBW_NOT_UP)
             return
         }
         endpoint = port to token
@@ -156,7 +161,7 @@ class AdbwSetup(private val scope: CoroutineScope) {
                 State.Ready(device, json.optBoolean("connected"))
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                State.Failed(error.message ?: "读取状态失败")
+                State.Failed(error.message ?: StringsSettings.ADBW_STATUS_FAILED)
             }
         }
     }
@@ -196,7 +201,7 @@ class AdbwSetup(private val scope: CoroutineScope) {
                 )
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                _notice.value = error.message ?: "配对失败，请重新打开对方的配对窗口再试。"
+                _notice.value = error.message ?: StringsSettings.ADBW_PAIR_FAILED
             } finally {
                 _working.value = false
             }
@@ -210,18 +215,19 @@ class AdbwSetup(private val scope: CoroutineScope) {
         job = scope.launch {
             _notice.value = try {
                 AdbwAdmin.forget(port, token)
-                "已忘记那台设备。对方设备上还记着这台手机，可以在它的开发者选项 → 无线调试里删掉。"
+                StringsSettings.ADBW_FORGOTTEN
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                error.message ?: "没有忘掉，请再试一次。"
+                error.message ?: StringsSettings.ADBW_FORGET_FAILED
             }
             refresh()
         }
     }
 
+    /** 给用户看的几句话：文案在 ui/StringsSettings，按当前界面语言取，所以写成取值时才查的属性、不是常量。 */
     private companion object {
-        const val BAD_ADDRESS = "「IP 地址和端口」要写成 192.168.1.5:37215 这样。配对时填对方「使用配对码配对设备」窗口上那个；已经配过对、只连接时填「无线调试」主页上那个。"
-        const val BAD_CODE = "配对码是 6 位数字，在那台设备的配对窗口上显示；已经配过对的可以留空。"
-        const val ENGINE_DOWN = "引擎没在运行，暂时配不了。"
+        val BAD_ADDRESS: String get() = StringsSettings.ADBW_BAD_ADDRESS
+        val BAD_CODE: String get() = StringsSettings.ADBW_BAD_CODE
+        val ENGINE_DOWN: String get() = Texts.ADBW_ENGINE_DOWN
     }
 }

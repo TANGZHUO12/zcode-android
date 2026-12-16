@@ -1,43 +1,36 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.CliStore
 import com.tangzhuo.zcode.data.formatBytes
+import com.tangzhuo.zcode.ui.DateFormat
+import com.tangzhuo.zcode.ui.StringsSettings
+import com.tangzhuo.zcode.ui.formatDate
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /**
  * 「设置 → CLI」页的纯逻辑（不依赖 Compose 和 Android SDK，单测直接覆盖）：
  * - 列表 JSON / Store 状态 → 界面模型
  * - 按钮显隐（清除登录只给 hasAuth、使用方式只给 enabled && modes 非空、坏记录只给清除记录）
  * - 元信息行、关态停用说明、两档文案、工具详细介绍、各类确认框与进度文案
+ *
+ * 页上的文案都在 ui/StringsSettings（`StringsSettings.CLI_*`），这里只管按数据挑哪一条、把占位符填上；
+ * 中文原文一张表、英文一张表，按当前界面语言取。
  */
 
 internal const val CLI_SECTION_TITLE = "CLI"
-internal const val CLI_INTRO_TITLE = "命令行扩展工具"
-internal const val CLI_INTRO_BODY =
-    "给模型和终端按需安装官方 Linux 版命令行工具。安装、开关、切换使用方式和删除都在这里由你自己管，模型不能自己装，也不能删。"
-internal const val CLI_INTRO_NOTE_PREFIX =
-    "每个工具装在 App 自己的目录里，只能读写当前工作区、自己家和本项目依赖目录，"
-internal const val CLI_INTRO_NOTE_BOLD = "不能碰下载文件夹"
-internal const val CLI_INTRO_NOTE_SUFFIX =
-    "、其他项目和 App 凭据。关掉开关后模型和终端都不能用它，对应的使用说明也会从「技能」里消失（打开开关后回来），程序、登录态和已装数据会保留；删除工具不会动工作区里的文件。"
+// 下面三个名字现有单测（CliLogicTest）按它们断言，留着当词条的别名；别的地方一律直接写 StringsSettings.XXX。
+internal val CLI_BROKEN_WARNING: String get() = StringsSettings.CLI_BROKEN_WARNING
+internal val CLI_AVAILABLE_SUBTITLE_ALL: String get() = StringsSettings.CLI_AVAILABLE_SUBTITLE_ALL
+internal val CLI_INSTALLING_TITLE: String get() = StringsSettings.CLI_INSTALLING_TITLE
 
-internal const val CLI_INSTALLED_HEADER = "已装"
-internal const val CLI_LOADING_TEXT = "正在读…"
-internal const val CLI_EMPTY_INSTALLED_TEXT =
-    "还没有装任何工具。点下面的条目看介绍，按需要在这里直接安装。不装不影响 App 原本的功能。"
-internal const val CLI_BROKEN_WARNING = "程序文件已经不在了（装了一半，或者被删过），只剩一条记录"
-internal const val CLI_AVAILABLE_HEADER = "能装的"
-internal const val CLI_AVAILABLE_SUBTITLE_ALL = "下面这些工具按需要点开看介绍再装。不装不影响 App 原本的功能。"
-internal const val CLI_AVAILABLE_SUBTITLE_PARTIAL = "点开下面条目看介绍再装。不装不影响 App 原本的功能。"
-internal const val CLI_ALL_INSTALLED_TEXT = "清单里的工具都已经装好了。"
-internal const val CLI_MODE_SECTION_TITLE = "使用方式"
-internal const val CLI_INSTALLING_TITLE = "正在下载并安装…"
-internal const val CLI_INSTALLING_BUTTON_TEXT = "正在下载安装…"
-internal const val CLI_INSTALLING_HINT = "大包最多允许下载 10 分钟；核对校验值并装好后会自动删掉下载包。"
-internal const val CLI_MEMORY_ADVICE =
-    "适合 12 GB 内存及以上的手机；内存小的手机可能带不动（ffmpeg 做 4K 软编时尤其吃内存）。"
-/** 外置 Python 的那一句（1.6.8）：以前和 ffmpeg 共用一句，Python 的介绍和确认框里就带着「ffmpeg 做 4K 软编」——那是别的工具的事。 */
-internal const val CLI_MEMORY_ADVICE_PYTHON =
-    "适合 12 GB 内存及以上的手机；内存小的手机跑大表或重计算时可能带不动。"
+/** 把两档的大小（MB）填进带 {dlMb} / {instMb} 的那条词条。 */
+private fun String.withSizes(dlMb: Int, instMb: Int): String = replace("{dlMb}", dlMb.toString()).replace("{instMb}", instMb.toString())
+
+/** 把工具名填进带 {name} 的那条词条。 */
+private fun String.withName(name: String): String = replace("{name}", name)
 
 data class CliInstalledCard(
     val tool: CliStore.Tool,
@@ -150,9 +143,9 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
             showClearLogin = cliShowClearLogin(tool),
             clearLoginEnabled = cliClearLoginEnabled(tool, busy),
             deleteLabel = when (busyAction) {
-                CliStore.ACTION_REMOVE -> "删除中…"
-                null -> "删除"
-                else -> "处理中…"
+                CliStore.ACTION_REMOVE -> StringsSettings.CLI_DELETING
+                null -> StringsSettings.CLI_DELETE
+                else -> StringsSettings.CLI_WORKING
             },
             busy = busy,
         )
@@ -163,8 +156,8 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
         CliBrokenCard(
             broken = broken,
             displayName = broken.displayName,
-            warningText = CLI_BROKEN_WARNING,
-            actionLabel = if (busy) "处理中…" else "清除记录",
+            warningText = StringsSettings.CLI_BROKEN_WARNING,
+            actionLabel = if (busy) StringsSettings.CLI_WORKING else StringsSettings.CLI_CLEAR_RECORD,
             busy = busy,
         )
     }
@@ -176,7 +169,7 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
             item = item,
             displayName = item.displayName,
             versionLabel = cliVersionLabel(item.version),
-            // 三个已知工具按定稿文案展示摘要，其余未来工具直接展示引擎返回的 description。
+            // 写了定稿简介的工具（CliStore.defaultSummary）按定稿文案展示摘要，没写的直接展示引擎返回的 description。
             summary = CliStore.defaultSummary(item.name).ifBlank { item.description },
             footerLine = cliAvailableFooterLine(item),
             installingThis = installingThis,
@@ -188,8 +181,8 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
     val showEmptyInstalled = !loadingInitial && state.tools.isEmpty() && state.broken.isEmpty()
     val availableSubtitle = when {
         availableCards.isEmpty() -> null
-        availableCards.size >= 3 -> CLI_AVAILABLE_SUBTITLE_ALL
-        else -> CLI_AVAILABLE_SUBTITLE_PARTIAL
+        availableCards.size >= 3 -> StringsSettings.CLI_AVAILABLE_SUBTITLE_ALL
+        else -> StringsSettings.CLI_AVAILABLE_SUBTITLE_PARTIAL
     }
     val showAllInstalledNote = !state.loading && availableCards.isEmpty() && state.tools.isNotEmpty()
 
@@ -223,39 +216,52 @@ fun cliClearLoginEnabled(tool: CliStore.Tool, busy: Boolean): Boolean =
 /** 已装工具卡片的元信息行：按 hasAuth 分两条分支，不需要登录的工具绝不显示「还没登录」。 */
 fun cliInstalledMetaLine(tool: CliStore.Tool): String {
     val parts = ArrayList<String>(3)
-    parts += "共 ${formatBytes(tool.totalBytes.coerceAtLeast(0L))}"
+    parts += StringsSettings.CLI_TOTAL_SIZE.replace("{size}", formatBytes(tool.totalBytes.coerceAtLeast(0L)))
     if (tool.hasAuth) {
-        parts += if (tool.homeBytes > 0L) "凭据和缓存 ${formatBytes(tool.homeBytes)}" else "还没登录"
+        parts += if (tool.homeBytes > 0L) StringsSettings.CLI_CREDENTIALS_SIZE.replace("{size}", formatBytes(tool.homeBytes)) else StringsSettings.CLI_NOT_LOGGED_IN
     } else if (tool.homeBytes > 0L) {
-        parts += "自身数据 ${formatBytes(tool.homeBytes)}"
+        parts += StringsSettings.CLI_OWN_DATA_SIZE.replace("{size}", formatBytes(tool.homeBytes))
     }
-    tool.installedAt?.trim()?.take(10)?.takeIf { it.isNotEmpty() }?.let { parts += "装于 $it" }
+    cliInstalledDate(tool.installedAt)?.let { parts += StringsSettings.CLI_INSTALLED_AT.replace("{date}", it) }
     return parts.joinToString(" · ")
 }
 
-/** 开关关闭时的停用说明：三工具规则一致，说明模型与终端都不能用且对应技能会同步隐藏。 */
-fun cliDisabledHint(tool: CliStore.Tool): String = when {
-    tool.name == "libtv" || tool.hasAuth ->
-        "已停用（模型和终端都不能用，程序和登录态留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
-
-    tool.name == "python" ->
-        "已停用（模型和终端都不能用，程序和项目依赖留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
-
-    tool.name == "ffmpeg" ->
-        "已停用（模型和终端都不能用，程序留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
-
-    else ->
-        "已停用（模型和终端都不能用，程序和数据留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
+/**
+ * 「装于」后面写的那个日期（按 [language] 的写法，中文「2026年12月16日」、英文「Dec 16, 2026」）。
+ * [installedAt] 是引擎写的时刻（UTC 的 ISO 写法，比如 `2026-12-15T19:25:51.300Z`），要按设备所在的时区 [zone] 换成当地的日期。
+ * 以前是直接截前 10 位：那是 UTC 的日期，凌晨装的在东八区会显示成前一天（用户 2026-12-16 报的）。
+ * 解析不了（不是个带时区的时刻）返回 null，那一行就不写「装于」：宁可少一句，也不写一个错的日期。
+ */
+internal fun cliInstalledDate(
+    installedAt: String?,
+    zone: ZoneId = ZoneId.systemDefault(),
+    language: AppLanguage = AppLanguage.current,
+): String? {
+    val text = installedAt?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    val instant = runCatching { Instant.parse(text) }.getOrElse { runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull() } ?: return null
+    return formatDate(instant.atZone(zone).toLocalDate(), DateFormat.YEAR_MONTH_DAY, language)
 }
 
-/** 去掉「（默认）」后缀后的简短档位名（用于说明前缀和切换轻提示）。 */
-fun cliModeShortName(option: CliStore.ModeOption): String = option.label.removeSuffix("（默认）")
+/** 开关关闭时的停用说明：规则一致，说明模型与终端都不能用且对应技能会同步隐藏；差别只在「留着」的是什么（登录态 / 项目依赖 / 数据）。 */
+fun cliDisabledHint(tool: CliStore.Tool): String = when {
+    tool.name == "libtv" || tool.hasAuth -> StringsSettings.CLI_DISABLED_HINT_AUTH
+
+    tool.name == "python" -> StringsSettings.CLI_DISABLED_HINT_PYTHON
+
+    tool.name == "ffmpeg" -> StringsSettings.CLI_DISABLED_HINT_FFMPEG
+
+    else -> StringsSettings.CLI_DISABLED_HINT_OTHER
+}
+
+/** 档位的名字，不带「（默认）」标记（用于说明前缀和切换轻提示）。是默认档、带不带标记由 ModeOption 按数据管，这里不切字符串。 */
+fun cliModeShortName(option: CliStore.ModeOption): String = option.name
 
 /** 生成卡片里「使用方式」下方的两行说明（数据驱动，缺 shortDesc 时自动补默认文案）。 */
 fun cliModeExplanationLines(tool: CliStore.Tool): List<String> =
     tool.modes.mapNotNull { option ->
         val desc = option.shortDesc.ifBlank { CliStore.defaultModeShortDesc(tool.name, option.id) }
-        if (desc.isBlank()) null else "${cliModeShortName(option)}：$desc"
+        if (desc.isBlank()) null else StringsSettings.CLI_MODE_LINE.replace("{name}", cliModeShortName(option)).replace("{desc}", desc)
     }
 
 /** 向上取整估算 MB（27,907,178 B → 27；27,394,787 B → 27；54,513,760 B → 52）。 */
@@ -265,79 +271,53 @@ fun cliApproxMb(bytes: Long): Int =
 /** 「能装的」卡片底部小字：`下载约 XX MB · 装好约 YY MB · 需要登录/不用登录 · 点开看介绍`。 */
 fun cliAvailableFooterLine(item: CliStore.Available): String {
     val parts = ArrayList<String>(4)
-    if (item.downloadBytes > 0L) parts += "下载约 ${cliApproxMb(item.downloadBytes)} MB"
-    if (item.installedBytes > 0L) parts += "装好约 ${cliApproxMb(item.installedBytes)} MB"
-    parts += if (item.hasAuth) "需要登录" else "不用登录"
-    parts += "点开看介绍"
+    if (item.downloadBytes > 0L) parts += StringsSettings.CLI_DOWNLOAD_SIZE.replace("{size}", cliApproxMb(item.downloadBytes).toString())
+    if (item.installedBytes > 0L) parts += StringsSettings.CLI_INSTALLED_SIZE.replace("{size}", cliApproxMb(item.installedBytes).toString())
+    parts += if (item.hasAuth) StringsSettings.CLI_NEEDS_LOGIN else StringsSettings.CLI_NO_LOGIN
+    parts += StringsSettings.CLI_TAP_FOR_DETAILS
     return parts.joinToString(" · ")
 }
 
-/** 点开「能装的」卡片后的详细介绍内容（三工具照文案草稿，其余工具按后端字段兜底）。 */
+/** 点开「能装的」卡片后的详细介绍内容（写了专门介绍的工具照定稿文案，其余工具按后端字段兜底）。 */
 fun cliToolDetail(item: CliStore.Available): CliToolDetail {
     val ver = cliVersionLabel(item.version)
     val dlMb = cliApproxMb(item.downloadBytes.takeIf { it > 0L } ?: CliStore.defaultDownloadBytes(item.name))
     val instMb = cliApproxMb(item.installedBytes.takeIf { it > 0L } ?: CliStore.defaultInstalledBytes(item.name))
+    val linux = StringsSettings.CLI_OFFICIAL_LINUX
 
     return when (item.name) {
         "libtv" -> CliToolDetail(
             title = item.displayName,
-            subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, "官方 Linux 版").joinToString(" · "),
+            subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, linux).joinToString(" · "),
             sections = listOf(
-                CliDetailSection(
-                    "这是什么",
-                    listOf("LibTV 官方的 Linux 命令行工具，装在 App 自己的目录里，带着护栏运行。"),
-                ),
-                CliDetailSection(
-                    "能干什么",
-                    listOf("让模型在对话里直接操作 LibTV：查看工作区和画布、建节点生成图片或视频、查看进度，并把产物下载到当前工作区。"),
-                ),
-                CliDetailSection(
-                    "要不要登录",
-                    listOf("需要登录。装好后，在对话里让模型跑登录命令（浏览器授权或手机号验证码），由你自己完成登录。登录凭据存在它自己的独立目录里，模型读不到；以后随时可以在这里点「清除登录」退出，不用删程序。"),
-                ),
-                CliDetailSection(
-                    "占多大地方",
-                    listOf("下载约 $dlMb MB，装好约占 $instMb MB（装完自动删掉下载包），平时只会多出少量缓存。"),
-                ),
-                CliDetailSection(
-                    "怎么用",
-                    listOf("装完当场就能用，不用重启引擎。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。之后在对话里直接让模型操作 LibTV 就行。"),
-                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_LIBTV_WHAT)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT_CAN_DO, listOf(StringsSettings.CLI_DETAIL_LIBTV_CAN_DO)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_LIBTV_LOGIN)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_LIBTV_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_HOW_TO_USE, listOf(StringsSettings.CLI_DETAIL_LIBTV_HOW)),
             ),
         )
 
         "python" -> CliToolDetail(
             title = item.displayName,
-            subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, "官方 Linux 版").joinToString(" · "),
+            subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, linux).joinToString(" · "),
             sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_PYTHON_WHAT)),
                 CliDetailSection(
-                    "这是什么",
-                    listOf("一套完整的官方 Linux 版 CPython 3.13，装在 App 的扩展工具目录里，受窄权限护栏约束（只能碰当前工作区、自己家和本项目依赖目录，不能碰下载文件夹）。"),
-                ),
-                CliDetailSection(
-                    "和内置 Python 有什么区别",
+                    StringsSettings.CLI_DETAIL_PYTHON_DIFF,
                     listOf(
-                        "• 内置 Python（原本就有）：App 自带，模型用 python_run 跑。启动极快，预装了 numpy、pandas、openpyxl、Pillow 和四个免 pip 包组，但没有 pip，也不能起子进程。",
-                        "• 外置 Python（这一份）：完整命令行 Python，自带 pip，能装内置清单外的纯 Python 包和兼容预编译包，也能在终端和 shell 管道里直接跑。",
-                        "• 装好后两套共存，默认「省着用」（平时走内置，做不了再找外置），也可以切到「大活优先」。「技能」里会自动多出一份分工说明，关掉开关或卸载时会一起消失（打开开关后回来）。",
+                        StringsSettings.CLI_DETAIL_PYTHON_BUILTIN,
+                        StringsSettings.CLI_DETAIL_PYTHON_EXTERNAL,
+                        StringsSettings.CLI_DETAIL_PYTHON_COEXIST,
                     ),
                 ),
                 CliDetailSection(
-                    "占多大地方与依赖管理",
-                    listOf("下载约 $dlMb MB，装好本体约占 $instMb MB（装完自动删掉下载包，不留 pip 下载缓存）。以后按项目装的第三方包统一归在「设置 → 项目管理 → 项目依赖」里，和 node_modules、Go、JDK 一起看占用和一键清理；卸载外置 Python 时不会跟着删各项目已装的包。"),
+                    StringsSettings.CLI_DETAIL_PYTHON_SIZE_DEPS_HEADING,
+                    listOf(StringsSettings.CLI_DETAIL_PYTHON_SIZE.withSizes(dlMb, instMb)),
                 ),
-                CliDetailSection(
-                    "设备内存建议",
-                    listOf(CLI_MEMORY_ADVICE_PYTHON),
-                ),
-                CliDetailSection(
-                    "哪些装不了",
-                    listOf("需要现场编译 C / Rust 源码的包、依赖桌面图形窗口（如 tkinter / PyQt）或 GPU 的包在手机上装不了也跑不了。"),
-                ),
-                CliDetailSection(
-                    "要不要登录",
-                    listOf("不需要登录，装完当场就能用，不用重启引擎。"),
-                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE_PYTHON)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_PYTHON_CANT_INSTALL_HEADING, listOf(StringsSettings.CLI_DETAIL_PYTHON_LIMITS)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
             ),
         )
 
@@ -345,54 +325,94 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
             title = item.displayName,
             subtitle = listOfNotNull(
                 ver.takeIf { it.isNotEmpty() },
-                "官方 Linux 版",
+                linux,
                 item.license ?: "GPL-3.0",
             ).joinToString(" · "),
             sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_FFMPEG_WHAT)),
                 CliDetailSection(
-                    "这是什么",
-                    listOf("独立的命令行音视频处理工具（来源：FFmpeg-Builds 官方月末稳定构建，GPL-3.0 协议，仅安装 ffmpeg 这一个程序，不含 ffprobe / ffplay），受窄权限护栏约束，不碰下载文件夹。"),
-                ),
-                CliDetailSection(
-                    "和内置媒体工具有什么区别",
+                    StringsSettings.CLI_DETAIL_FFMPEG_DIFF,
                     listOf(
-                        "• 内置 15 个媒体工具（原本就有）：走手机系统硬件编解码，常规 1080p 剪辑、转码、烧硬字幕省电不发烫，还能直接看抽帧图；限制是只出 H.264 MP4、默认 1080p 封顶、不出 MP3 / GIF、不支持无损快剪和软字幕轨。",
-                        "• 外置 ffmpeg（这一份）：补齐无损快剪与换封装（-c copy）、MP3 / GIF / MKV / WebM / H.265、软字幕轨、4K 与超大文件流式处理、不变调变速、画中画 / 去水印等高级滤镜，以及批量命令行处理。",
-                        "• 注意：ffmpeg 在手机上只能 CPU 软编，重编码比内置更耗电、4K 软编很吃内存（可达 1 GB 以上）。装好后默认「省着用」（平时用内置，做不了再用它），也可以切到「大活优先」。「技能」里会自动多出一份使用和分工说明，关掉开关或卸载时会一起消失（打开开关后回来）。",
+                        StringsSettings.CLI_DETAIL_FFMPEG_BUILTIN,
+                        StringsSettings.CLI_DETAIL_FFMPEG_EXTERNAL,
+                        StringsSettings.CLI_DETAIL_FFMPEG_NOTE,
                     ),
                 ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_FFMPEG_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
+        "jdk" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                item.license ?: "GPL-2.0-with-classpath-exception",
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_JDK_WHAT)),
                 CliDetailSection(
-                    "占多大地方",
-                    listOf("下载完整官方包约 $dlMb MB，只提取安装 ffmpeg 一个程序，装好约占 $instMb MB（装完自动删掉下载包和临时文件）。"),
+                    StringsSettings.CLI_DETAIL_JDK_DIFF,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_JDK_PROJECT,
+                        StringsSettings.CLI_DETAIL_JDK_EXTERNAL,
+                        StringsSettings.CLI_DETAIL_JDK_COEXIST,
+                    ),
                 ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_JDK_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE_JDK)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
+        // 外置 Dart（1.6.9）：App 里没有内置 Dart，所以没有「和内置工具什么关系」那一节，也不提两档。
+        "dart" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                item.license ?: "BSD-3-Clause",
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_DART_WHAT)),
                 CliDetailSection(
-                    "设备内存建议",
-                    listOf(CLI_MEMORY_ADVICE),
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_DART_CAN_DO,
+                        StringsSettings.CLI_DETAIL_DART_EXE,
+                        StringsSettings.CLI_DETAIL_DART_SWITCH,
+                    ),
                 ),
-                CliDetailSection(
-                    "要不要登录",
-                    listOf("不需要登录，装完当场就能用，不用重启引擎。"),
-                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_DART_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE_DART)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
             ),
         )
 
         else -> CliToolDetail(
             title = item.displayName,
-            subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, "官方 Linux 版", item.license).joinToString(" · "),
+            subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, linux, item.license).joinToString(" · "),
             sections = buildList {
-                if (item.description.isNotBlank()) add(CliDetailSection("这是什么", listOf(item.description)))
+                if (item.description.isNotBlank()) add(CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(item.description)))
                 if (item.downloadBytes > 0L || item.installedBytes > 0L) {
                     val sizeParts = buildList {
-                        if (item.downloadBytes > 0L) add("下载约 $dlMb MB")
-                        if (item.installedBytes > 0L) add("装好约占 $instMb MB")
+                        if (item.downloadBytes > 0L) add(StringsSettings.CLI_DETAIL_DOWNLOAD.withSizes(dlMb, instMb))
+                        if (item.installedBytes > 0L) add(StringsSettings.CLI_DETAIL_INSTALLED_SIZE.withSizes(dlMb, instMb))
                     }
-                    add(CliDetailSection("占多大地方", listOf("${sizeParts.joinToString("，")}（装完自动删掉下载包）。")))
+                    add(
+                        CliDetailSection(
+                            StringsSettings.CLI_DETAIL_SIZE,
+                            listOf(StringsSettings.CLI_DETAIL_SIZE_LINE.replace("{parts}", sizeParts.joinToString(StringsSettings.CLI_LIST_COMMA))),
+                        ),
+                    )
                 }
-                item.memoryNote?.let { add(CliDetailSection("设备内存建议", listOf(it))) }
+                item.memoryNote?.let { add(CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(it))) }
                 add(
                     CliDetailSection(
-                        "要不要登录",
-                        listOf(if (item.hasAuth) "需要登录，登录凭据存在它自己的独立目录里，模型读不到。" else "不需要登录，装完当场就能用，不用重启引擎。"),
+                        StringsSettings.CLI_DETAIL_LOGIN,
+                        listOf(if (item.hasAuth) StringsSettings.CLI_DETAIL_LOGIN_REQUIRED else StringsSettings.CLI_DETAIL_NO_LOGIN),
                     ),
                 )
             },
@@ -404,78 +424,72 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
 fun cliInstallConfirmDialog(item: CliStore.Available): CliConfirmDialog {
     val dlMb = cliApproxMb(item.downloadBytes.takeIf { it > 0L } ?: CliStore.defaultDownloadBytes(item.name))
     val instMb = cliApproxMb(item.installedBytes.takeIf { it > 0L } ?: CliStore.defaultInstalledBytes(item.name))
+    // 带 {advice} 的那几条：先把大小填上，再把这一句内存建议填进去。
+    fun withAdvice(text: String, advice: String) = text.withSizes(dlMb, instMb).replace("{advice}", advice)
     val description = when (item.name) {
-        "libtv" ->
-            "需要联网下载约 $dlMb MB，装好约占 $instMb MB（装完自动删掉下载包）。装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失；第一次用前需要自己登录 LibTV 账号。"
+        "libtv" -> StringsSettings.CLI_INSTALL_DESC_LIBTV.withSizes(dlMb, instMb)
 
-        "python" ->
-            "需要联网下载约 $dlMb MB，装好本体约占 $instMb MB（装完自动删掉下载包）。${CLI_MEMORY_ADVICE_PYTHON}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份分工说明，关掉开关或卸载时会一起消失。"
+        "python" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_PYTHON, StringsSettings.CLI_MEMORY_ADVICE_PYTHON)
 
-        "ffmpeg" ->
-            "需要联网下载约 $dlMb MB，只安装 ffmpeg 程序（约占 $instMb MB，装完自动删掉下载包）。${CLI_MEMORY_ADVICE}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+        "ffmpeg" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_FFMPEG, StringsSettings.CLI_MEMORY_ADVICE)
 
-        else -> buildString {
-            append("需要联网下载约 $dlMb MB，装好约占 $instMb MB（装完自动删掉下载包）。")
-            item.memoryNote?.let { append(it) }
-            append("装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。")
-        }
+        "jdk" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_JDK, StringsSettings.CLI_MEMORY_ADVICE_JDK)
+
+        "dart" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_DART, StringsSettings.CLI_MEMORY_ADVICE_DART)
+
+        else -> StringsSettings.CLI_INSTALL_SIZE_DEFAULT.withSizes(dlMb, instMb) +
+            (item.memoryNote ?: "") +
+            StringsSettings.CLI_INSTALL_TAIL_DEFAULT
     }
     return CliConfirmDialog(
-        title = "安装「${item.displayName}」？",
+        title = StringsSettings.CLI_INSTALL_TITLE.withName(item.displayName),
         description = description,
-        confirmLabel = "安装",
+        confirmLabel = StringsSettings.CLI_INSTALL,
         danger = false,
     )
 }
 
-/** 卸载确认框：区分 libtv / Python（外置）/ ffmpeg，明确说明各自不受影响的内置能力和项目依赖去向。 */
-fun cliRemoveConfirmDialog(tool: CliStore.Tool): CliConfirmDialog = when (tool.name) {
-    "libtv" -> CliConfirmDialog(
-        title = "删除「${tool.displayName}」？",
-        description = "会把它的程序、登录凭据、缓存，以及「技能」里对应的那份使用说明一起删掉，删了以后要用得在这里重新装、重新登录。工作区里的文件不受影响。",
-        confirmLabel = "删除",
-        danger = true,
-    )
+/** 卸载确认框：写了专门文案的工具各用各的（说清哪些东西不受影响、留下的数据去哪了），其余工具一条通用的（要登录的除外）。 */
+fun cliRemoveConfirmDialog(tool: CliStore.Tool): CliConfirmDialog {
+    val title = StringsSettings.CLI_REMOVE_TITLE.withName(tool.displayName)
+    val confirmLabel = StringsSettings.CLI_DELETE
+    return when (tool.name) {
+        "libtv" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_LIBTV, confirmLabel = confirmLabel, danger = true)
 
-    "python" -> CliConfirmDialog(
-        title = "删除「${tool.displayName}」？",
-        description = "会把外置 Python 程序、它自己目录里的数据，以及「技能」里对应的那份使用规划一起删掉。App 自带的内置 Python 和工作区里的文件不受影响；各项目之前装过的第三方包留在「项目管理 → 项目依赖」里，按需要单独清理。",
-        confirmLabel = "删除",
-        danger = true,
-    )
+        "python" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_PYTHON, confirmLabel = confirmLabel, danger = true)
 
-    "ffmpeg" -> CliConfirmDialog(
-        title = "删除「${tool.displayName}」？",
-        description = "会把 ffmpeg 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。App 自带的 15 个内置媒体工具和工作区里的文件都不受影响。",
-        confirmLabel = "删除",
-        danger = true,
-    )
+        "ffmpeg" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_FFMPEG, confirmLabel = confirmLabel, danger = true)
 
-    else -> CliConfirmDialog(
-        title = "删除「${tool.displayName}」？",
-        description = if (tool.hasAuth) {
-            "会把它的程序、登录凭据、缓存，以及「技能」里对应的那份使用说明一起删掉，删了以后要用得在这里重新装、重新登录。工作区里的文件不受影响。"
-        } else {
-            "会把「${tool.displayName}」程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响。"
-        },
-        confirmLabel = "删除",
-        danger = true,
-    )
+        "jdk" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_JDK, confirmLabel = confirmLabel, danger = true)
+
+        "dart" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_DART, confirmLabel = confirmLabel, danger = true)
+
+        else -> CliConfirmDialog(
+            title = title,
+            description = if (tool.hasAuth) {
+                StringsSettings.CLI_REMOVE_DESC_LIBTV
+            } else {
+                StringsSettings.CLI_REMOVE_DESC_OTHER.withName(tool.displayName)
+            },
+            confirmLabel = confirmLabel,
+            danger = true,
+        )
+    }
 }
 
 /** 坏记录清除确认框。 */
 fun cliBrokenRemoveConfirmDialog(broken: CliStore.BrokenTool): CliConfirmDialog = CliConfirmDialog(
-    title = "清除「${broken.displayName}」的记录？",
-    description = "程序文件本来就不在了，只会清掉这条失效记录以及残留的缓存和技能。工作区里的文件不受影响。",
-    confirmLabel = "清除记录",
+    title = StringsSettings.CLI_CLEAR_RECORD_TITLE.withName(broken.displayName),
+    description = StringsSettings.CLI_CLEAR_RECORD_DESC,
+    confirmLabel = StringsSettings.CLI_CLEAR_RECORD,
     danger = true,
 )
 
 /** 清除登录确认框（仅 hasAuth 工具）。 */
 fun cliClearLoginConfirmDialog(tool: CliStore.Tool): CliConfirmDialog = CliConfirmDialog(
-    title = "清除「${tool.displayName}」的登录凭据？",
-    description = "会退出登录、清掉它自己存的缓存。程序还在，不用重装，下次用要先重新登录。工作区里的文件不受影响。",
-    confirmLabel = "清除",
+    title = StringsSettings.CLI_CLEAR_LOGIN_TITLE.withName(tool.displayName),
+    description = StringsSettings.CLI_CLEAR_LOGIN_DESC,
+    confirmLabel = StringsSettings.CLI_CLEAR,
     danger = true,
 )
 
@@ -489,10 +503,10 @@ fun cliJobBanner(
     return CliJobBanner(
         name = job.name,
         displayName = displayName,
-        title = CLI_INSTALLING_TITLE,
+        title = StringsSettings.CLI_INSTALLING_TITLE,
         progressText = cliInstallProgressText(job, displayName),
         progressFraction = cliInstallProgressFraction(job),
-        hintText = CLI_INSTALLING_HINT,
+        hintText = StringsSettings.CLI_INSTALLING_HINT,
     )
 }
 
@@ -502,19 +516,23 @@ fun cliInstallProgressText(job: CliStore.InstallJob, displayName: String): Strin
         job.total > 0L -> {
             val clamped = job.received.coerceIn(0L, job.total)
             val percent = ((clamped * 100L) / job.total).toInt()
-            "正在下载「$displayName」：${formatBytes(clamped)} / ${formatBytes(job.total)}（$percent%）"
+            StringsSettings.CLI_PROGRESS_DOWNLOAD
+                .withName(displayName)
+                .replace("{received}", formatBytes(clamped))
+                .replace("{total}", formatBytes(job.total))
+                .replace("{percent}", percent.toString())
         }
 
-        job.received > 0L -> "正在下载「$displayName」：已下载 ${formatBytes(job.received)}"
-        else -> "正在连接下载「$displayName」…"
+        job.received > 0L -> StringsSettings.CLI_PROGRESS_DOWNLOADED.withName(displayName).replace("{received}", formatBytes(job.received))
+        else -> StringsSettings.CLI_PROGRESS_CONNECTING.withName(displayName)
     }
 
-    CliStore.PHASE_VERIFY -> "正在核对「$displayName」校验值…"
-    CliStore.PHASE_UNPACK -> "正在解压「$displayName」…"
-    CliStore.PHASE_SWAP -> "正在安装「$displayName」并配置技能…"
-    CliStore.PHASE_DONE -> "「$displayName」已装好"
+    CliStore.PHASE_VERIFY -> StringsSettings.CLI_PROGRESS_VERIFY.withName(displayName)
+    CliStore.PHASE_UNPACK -> StringsSettings.CLI_PROGRESS_UNPACK.withName(displayName)
+    CliStore.PHASE_SWAP -> StringsSettings.CLI_PROGRESS_SWAP.withName(displayName)
+    CliStore.PHASE_DONE -> StringsSettings.CLI_PROGRESS_DONE.withName(displayName)
     CliStore.PHASE_FAILED -> CliStore.installFailureMessage(job.error)
-    else -> "正在下载并安装「$displayName」…"
+    else -> StringsSettings.CLI_PROGRESS_GENERIC.withName(displayName)
 }
 
 /** 下载阶段且总字节数已知时返回 0f..1f 进度比例；校验/解压/未知总大小返回 null（不确定进度条）。 */
@@ -532,7 +550,7 @@ fun cliBusyInstallConflictText(
     tools: List<CliStore.Tool>,
 ): String {
     val displayName = resolveToolDisplayName(activeJob.name, available, tools)
-    return "正在装「$displayName」，等它装完再试。同一时刻只能装一个。"
+    return StringsSettings.CLI_BUSY_CONFLICT.withName(displayName)
 }
 
 private fun resolveToolDisplayName(

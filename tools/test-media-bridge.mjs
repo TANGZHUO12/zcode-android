@@ -1437,10 +1437,14 @@ try {
     assert.match(script, /^\/\/\s+media-paths\.mjs\s/m, "顶部的手写清单要有它");
     assert.match(script, /^ {2}await cp\(join\(engineDir, "media-paths\.mjs"\), join\(stageDir, "media-paths\.mjs"\)/m, "拷贝段要有它");
     const staged = new Set([...script.matchAll(/await cp\(join\(engineDir, "([^"]+)"\), join\(stageDir, /g)].map((match) => match[1]));
+    // 整目录递归拷贝的行也算：目录里的文件（1.6.9 起 main.mjs import 的 i18n/index.mjs 就是）由它带上。
+    // 只认后面明写 { recursive: true } 的那些，别的目录行不算数。
+    const stagedDirs = [...script.matchAll(/await cp\(join\(engineDir, "([^"]+)"\), join\(stageDir, "[^"]+"\), \{ recursive: true \}\)/g)].map((match) => match[1]);
+    const covered = (target) => staged.has(target) || stagedDirs.some((dir) => target.startsWith(`${dir}/`));
     for (const file of ["main.mjs", "media-bridge.mjs", "media-mcp.mjs"]) {
       for (const [, target] of readFileSync(join(engineDir, file), "utf8").matchAll(/from "\.\/([^"]+)"/g)) {
         assert.ok(existsSync(join(engineDir, target)), `${file} import 的 ${target} 不存在`);
-        assert.ok(staged.has(target), `${file} import 的 ${target} 没在 build-engine.mjs 的拷贝清单里`);
+        assert.ok(covered(target), `${file} import 的 ${target} 没在 build-engine.mjs 的拷贝清单里`);
       }
     }
     assert.equal(existsSync(join(engineDir, "media-paths.mjs")), true);

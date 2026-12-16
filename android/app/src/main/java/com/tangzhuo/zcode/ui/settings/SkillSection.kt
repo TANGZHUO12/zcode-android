@@ -45,6 +45,7 @@ import com.tangzhuo.zcode.ui.components.ZDialog
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.ZMenuItem
 import com.tangzhuo.zcode.ui.components.zClickable
+import com.tangzhuo.zcode.ui.composer.EngineBuiltinSkills
 import com.tangzhuo.zcode.ui.composer.MentionCategory
 import com.tangzhuo.zcode.ui.composer.MentionData
 import com.tangzhuo.zcode.ui.composer.MentionItem
@@ -221,7 +222,8 @@ private fun SkillRow(skill: JsonObject, onClick: () -> Unit, onToggle: ((Boolean
     ResourceListRow(
         name = skill.str("name").orEmpty(),
         icon = if (fromPlugin) ZIcons.Blocks else ZIcons.WandSparkles,
-        description = skill.str("description")?.takeIf { it.isNotBlank() } ?: Zh.SETTINGS_SKILLS_NO_DESCRIPTION,
+        // 安装包自带的内置技能在英文界面下显示 EngineBuiltinSkills 里的英文介绍，详情里也是（中文界面下就是服务端给的那句）。
+        description = EngineBuiltinSkills.description(skill) ?: Zh.SETTINGS_SKILLS_NO_DESCRIPTION,
         onClick = onClick,
         actions = {
             if (!fromPlugin && onToggle != null) {
@@ -254,7 +256,7 @@ private fun SkillDetailDialog(skill: JsonObject, onDismiss: () -> Unit) {
         Zh.SETTINGS_SKILLS_DETAIL_PATH to skill.str("path"),
     )
     ZDialog(onDismissRequest = onDismiss, title = skill.str("name").orEmpty()) {
-        skill.str("description")?.takeIf { it.isNotBlank() }?.let { description ->
+        EngineBuiltinSkills.description(skill)?.let { description ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(Zh.SETTINGS_SKILLS_DETAIL_DESCRIPTION, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
                 Text(description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)

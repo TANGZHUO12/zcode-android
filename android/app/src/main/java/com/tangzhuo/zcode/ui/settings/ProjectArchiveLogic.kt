@@ -5,8 +5,9 @@ import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
-import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.plural
+import com.tangzhuo.zcode.ui.relativeTimeLong
 import kotlinx.serialization.json.JsonObject
 import java.text.Collator
 import java.time.Instant
@@ -36,23 +37,14 @@ fun formatTimestamp(millis: Long?): String = millis?.let {
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
 } ?: ""
 
-/** 相对时间：刚刚、几分钟前、几小时前、几天前、几周前、几个月前（上游用 Intl.RelativeTimeFormat，按单位取整）。 */
+/** 相对时间：刚刚、几分钟前、几小时前、几天前、几周前、几个月前（上游用 Intl.RelativeTimeFormat，按单位取整；说法见 [relativeTimeLong]）。 */
 fun relativeTime(now: Long, then: Long?): String {
     if (then == null || then <= 0) return Zh.PROJECT_MANAGEMENT_NEVER
-    val elapsed = (now - then).coerceAtLeast(0)
-    fun ago(count: Long, text: String) = text.replace("{count}", count.toString())
-    return when {
-        elapsed < 60_000 -> Zh.COMMON_JUST_NOW
-        elapsed < 3_600_000 -> ago(elapsed / 60_000, Zh.COMMON_MINUTES_AGO)
-        elapsed < DAY -> ago(elapsed / 3_600_000, Zh.COMMON_HOURS_AGO)
-        elapsed < 7 * DAY -> ago(elapsed / DAY, Texts.TIME_DAYS_AGO)
-        elapsed < 30 * DAY -> ago(elapsed / (7 * DAY), Texts.TIME_WEEKS_AGO)
-        else -> ago(elapsed / (30 * DAY), Texts.TIME_MONTHS_AGO)
-    }
+    return relativeTimeLong(now - then)
 }
 
-/** 「N 项」的说法：1 的时候上游用单独的 `<id>One` 词条，其余共用带 {count} 的那条。 */
-fun countMessage(count: Int, many: String, one: String): String = if (count == 1) one else many.replace("{count}", count.toString())
+/** 「N 项」的说法：按语言的复数规则选词条（见 [plural]）——1 的时候用单独的 `<id>One` 词条，其余共用带 {count} 的那条。 */
+fun countMessage(count: Int, many: String, one: String): String = plural(count, one = one, other = many)
 
 // ── 归档管理 ─────────────────────────────────────────────────────────────────
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.AccountState
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.EntitlementState
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.objects
@@ -305,11 +306,13 @@ private fun PlanDetailPage(
     }
     val provider = view?.objects("providers")?.firstOrNull { it.str("providerId") == providerId }
     val state = codingPlanState(provider, entitlement, view == null)
-    val family = providerFamily(providerId) ?: PRESET_FAMILIES.first().first
+    // 两家的名字按当前语言取值：语言一变这个 remember 的键就变，跟着重取。
+    val presets = remember(AppLanguage.current) { presetFamilies() }
+    val family = providerFamily(providerId) ?: presets.first().first
     // 头部的图标取这家个人套餐服务商的（上游 resolveModelProviderNavLogo）。
     val logo = view?.objects("providers")?.firstOrNull { it.str("providerId") == "account:$family-individual-coding-plan" }?.sub("effectiveConfig")?.sub("logo")
         ?: provider?.sub("effectiveConfig")?.sub("logo")
-    val title = if (startPlan) START_PLAN_LABEL else PRESET_FAMILIES.firstOrNull { it.first == family }?.second ?: family
+    val title = if (startPlan) START_PLAN_LABEL else presets.firstOrNull { it.first == family }?.second ?: family
     // 体验套餐那一行没有「连接方式」；这一家只剩「个人套餐」可选而且已经选了时也不显示（上游的规则）。
     val trailing: (@Composable () -> Unit)? = if (!startPlan && !connected) {
         { ConnectionModeSwitch(model, family, settings) }

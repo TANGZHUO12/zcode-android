@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.ui.conversation
 
 import com.tangzhuo.zcode.data.ConversationRow
+import com.tangzhuo.zcode.data.jsonObj
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -159,5 +160,39 @@ class ToolCollapseTest {
         assertEquals("思考 + 已执行 2 项，1 个出错", summarizeToolGroup(rows))
         // 思考行自己没有「出错」可言：只数工具的。
         assertFalse(groupHasFailure(listOf(reasoning(), reasoning())))
+    }
+
+    // ── 钩子行不进对话流（收进一轮底部的按钮，R1）────────────────────────────────
+
+    @Test
+    fun `a hook row between reasoning and tools does not break the group`() {
+        // 折叠用的行先去掉钩子行（上游 isVisibleConversationRow：钩子行不可见），挨着的思考和工具才能连成一组。
+        val rows = listOf(reasoning(), row("hookInvocation", status = null), row("toolCall", "Bash"))
+        val foldable = foldableRows(rows)
+        assertEquals(listOf("reasoning", "toolCall"), foldable.map { it.kind })
+        val groups = groupToolRows(foldable)
+        assertEquals("去掉后连成一组", 1, groups.size)
+        assertTrue(groups.single().collapsible)
+    }
+
+    @Test
+    fun `a turn with only hook rows folds to nothing`() {
+        // 一轮只有钩子行：去掉之后没有可折叠的行，分组为空、不崩。
+        val rows = listOf(row("hookInvocation", status = null), row("hookInvocation", status = null))
+        assertTrue(foldableRows(rows).isEmpty())
+        assertTrue(groupToolRows(foldableRows(rows)).isEmpty())
+    }
+
+    @Test
+    fun `a turn ending with a hook row can still match the group tail`() {
+        // tailRowId 也按去掉钩子行之后的行取：一轮以钩子行收尾时，最后一组的组尾能对上 tailRowId
+        // （改之前 tailRowId 落在钩子行上、组尾永远对不上，组头的「还在跑」恒为 false）。
+        // 思考耗时的「紧跟在后面的那一行」不受影响：那一处仍用完整的行（Timeline.kt 里另一处）。
+        var id = 0L
+        fun make(kind: String): ConversationRow = ConversationRow(jsonObj("rowId" to ++id, "kind" to kind))
+        val rows = listOf(make("reasoning"), make("toolCall"), make("hookInvocation"))
+        val foldable = foldableRows(rows)
+        val groups = groupToolRows(foldable)
+        assertEquals(foldable.last().rowId, groups.last().rows.last().rowId)
     }
 }

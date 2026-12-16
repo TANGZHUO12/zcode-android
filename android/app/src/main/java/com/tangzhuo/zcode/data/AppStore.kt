@@ -5,6 +5,7 @@ import com.tangzhuo.zcode.engine.EngineController
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.rpc.RpcClient
 import com.tangzhuo.zcode.rpc.ZCodeConnection
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -503,7 +504,7 @@ class AppStore(
         val workspace = _tasks.value.firstOrNull { it.str("taskId") == taskId }?.str("workspacePath") ?: _newTaskTarget.value.workspacePath
         scope.launch {
             runCatching { s.restartSessionRuntime(workspace, taskId) }
-                .onFailure { error -> _notices.emit(Notice.Message(error.message ?: "重启失败，请查看任务状态后重试")) }
+                .onFailure { error -> _notices.emit(Notice.Message(error.message ?: StringsSettings.APP_RESTART_FAILED)) }
         }
     }
 
@@ -736,7 +737,7 @@ class AppStore(
                 // 界面的 onDone 永远收不到结果：没提示、草稿还在，用户看到的就是「按了没反应」（2026-12-11 查明）。
                 // 按「没发出去」处理，并说清原因。
                 Log.w(TAG, "the session did not become ready within $SUBSCRIBE_TIMEOUT ms")
-                return SubmitResult.Blocked(Notice.Message("这个任务的连接还没就绪（等了 ${SUBSCRIBE_TIMEOUT / 1000} 秒）。稍等一下再发；一直这样就把这个任务重新打开一次。"))
+                return SubmitResult.Blocked(Notice.Message(StringsSettings.APP_SESSION_NOT_READY.replace("{seconds}", (SUBSCRIBE_TIMEOUT / 1000).toString())))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -856,7 +857,7 @@ class AppStore(
                 .onSuccess { refreshTasks() }
                 .onFailure { error ->
                     Log.w(TAG, "task update failed", error)
-                    _notices.emit(Notice.Message(error.message ?: "操作失败"))
+                    _notices.emit(Notice.Message(error.message ?: StringsSettings.APP_ACTION_FAILED))
                 }
         }
     }
@@ -872,7 +873,7 @@ class AppStore(
                 .onSuccess { refreshTasks() }
                 .onFailure { error ->
                     Log.w(TAG, "addProject failed", error)
-                    _notices.emit(Notice.Message(error.message ?: "添加项目失败"))
+                    _notices.emit(Notice.Message(error.message ?: StringsSettings.APP_ADD_PROJECT_FAILED))
                 }
         }
     }
@@ -951,8 +952,8 @@ internal suspend fun sendWithSessionRecovery(
     return send()
 }
 
-/** 会话被回收、重新连也没成功时给用户看的话（说清怎么办，不让他反复按）。 */
-internal const val GONE_MESSAGE = "这个任务的后台已经被回收，重新连它也没成功。把这个任务重新打开一次再发。"
+/** 会话被回收、重新连也没成功时给用户看的话（说清怎么办，不让他反复按）。文案在 ui/StringsSettings，按当前界面语言取。 */
+internal val GONE_MESSAGE: String get() = StringsSettings.APP_SESSION_GONE
 
 /** 服务端「找不到这个会话」的稳定原因码（见上游 command-inbox 的 decide）。 */
 internal const val SESSION_GONE = "proto.sessionNotFound"

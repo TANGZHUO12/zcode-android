@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.engine.AdbwSetup
 import com.tangzhuo.zcode.engine.FileAccessScope
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
@@ -221,7 +222,7 @@ fun PermissionsSection(model: AppModel) {
                         ZTextField(address, { address = it }, Modifier.fillMaxWidth(), placeholder = "192.168.1.5:37215", mono = true, enabled = !adbwWorking)
                     }
                     SettingsRow(Texts.ADBW_FIELD_CODE, wide = true) {
-                        ZTextField(code, { code = it }, Modifier.fillMaxWidth(), placeholder = "留空 = 只连接", numeric = true, enabled = !adbwWorking)
+                        ZTextField(code, { code = it }, Modifier.fillMaxWidth(), placeholder = StringsSettings.ADBW_CODE_PLACEHOLDER, numeric = true, enabled = !adbwWorking)
                     }
                     adbwNotice?.let { notice -> AdbwFooter { Text(notice, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.weight(1f)) } }
                     AdbwFooter {
@@ -245,7 +246,7 @@ fun PermissionsSection(model: AppModel) {
                                 SettingsRow(
                                     Texts.ADBW_PAIRED,
                                     description =
-                                        "${device.model.ifBlank { "型号还没认出来" }}  ${device.host}\n" +
+                                        "${device.model.ifBlank { StringsSettings.ADBW_MODEL_UNKNOWN }}  ${device.host}\n" +
                                             (if (current.connected) Texts.ADBW_CONNECTED else Texts.ADBW_NOT_CONNECTED) + "\n" + Texts.ADBW_DESC,
                                 ) {}
                                 AdbwFooter {

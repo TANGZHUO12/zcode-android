@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.AppStore
 import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.SubmissionConfig
@@ -146,8 +147,9 @@ internal fun ComposerToolbar(
     val hasPlan = config.planEnabled && store.supportsIndependentPlan
     // 各块在完整状态下要多宽：文字量出来，图标和留白按固定的算。
     // 样式要先取好再进 remember：它是运行时能换的（外观页的「界面字体」），换了就重量一遍。
+    // 界面语言也一样能换：模式、计划、思考档位的文字换了语言长短就变了，所以 key 里也带上 AppLanguage.current。
     val labelStyle = ZCodeType.uiBase
-    val widths = remember(config, hasPlan, showStop, labelStyle) {
+    val widths = remember(config, hasPlan, showStop, labelStyle, AppLanguage.current) {
         fun px(dp: Int) = with(density) { dp.dp.roundToPx() }
         fun textWidth(text: String) = measurer.measure(AnnotatedString(text), style = labelStyle, maxLines = 1, softWrap = false).size.width
         val nameWidth = minOf(textWidth(name), px(132))
@@ -814,16 +816,16 @@ private fun ModelMenuRow(label: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
-/** 完全访问的确认框，文案照 ZCode 的 mode.yoloConfirmation。 */
+/** 完全访问的确认框，文案是 ZCode 的 mode.yoloConfirmation（上游词条，直接用 Zh）。 */
 @Composable
 private fun YoloConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var acknowledged by remember { mutableStateOf(false) }
-    ZDialog(onDismissRequest = onDismiss, title = "要启用完全访问吗？") {
-        Text("启用后，任务可以直接执行以下操作，无需逐次请求你确认。", style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+    ZDialog(onDismissRequest = onDismiss, title = Zh.MODE_YOLO_CONFIRMATION_TITLE) {
+        Text(Zh.MODE_YOLO_CONFIRMATION_DESCRIPTION, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
         listOf(
-            "文件和文件夹" to "读取、创建、修改和删除可访问的文件。",
-            "终端命令" to "运行命令、安装软件或修改系统配置。",
-            "网络和应用" to "访问网络、发送数据，以及调用已连接的应用。",
+            Zh.MODE_YOLO_CONFIRMATION_FILES to Zh.MODE_YOLO_CONFIRMATION_FILES_DESCRIPTION,
+            Zh.MODE_YOLO_CONFIRMATION_COMMANDS to Zh.MODE_YOLO_CONFIRMATION_COMMANDS_DESCRIPTION,
+            Zh.MODE_YOLO_CONFIRMATION_NETWORK to Zh.MODE_YOLO_CONFIRMATION_NETWORK_DESCRIPTION,
         ).forEach { (title, detail) ->
             Column {
                 Text(title, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -832,11 +834,11 @@ private fun YoloConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Unit)
         }
         Row(Modifier.fillMaxWidth().zClickable { acknowledged = !acknowledged }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = acknowledged, onCheckedChange = { acknowledged = it })
-            Text("我已了解风险，并对自己的数据安全负责。", style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface)
+            Text(Zh.MODE_YOLO_CONFIRMATION_ACKNOWLEDGEMENT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface)
         }
         Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ZButton(Zh.COMMON_CANCEL, onClick = onDismiss)
-            ZButton("确认启用", primary = true, enabled = acknowledged, onClick = onConfirm)
+            ZButton(Zh.MODE_YOLO_CONFIRMATION_CONFIRM, primary = true, enabled = acknowledged, onClick = onConfirm)
         }
     }
 }

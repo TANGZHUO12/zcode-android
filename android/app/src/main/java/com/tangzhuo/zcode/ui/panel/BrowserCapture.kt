@@ -23,6 +23,7 @@ import android.view.ViewTreeObserver
 import android.view.Surface
 import android.webkit.WebView
 import com.tangzhuo.zcode.data.jsonObj
+import com.tangzhuo.zcode.ui.StringsChat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -205,7 +206,8 @@ internal class BrowserCapture(
         return null
     }
 
-    private fun notDrawn() = BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "浏览器里的页面现在没在显示（App 要在前台，浏览器面板要打开着）")
+    /** 用户按「截图」、模型调 browser_screenshot 时页面没在显示：这句会经「没截到：{reason}」给用户看，所以跟着界面语言走。 */
+    private fun notDrawn() = BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, StringsChat.BROWSER_PAGE_NOT_SHOWN)
 
     /**
      * 等 WebView 把「现在」的画面真正画到窗口上（只对在窗口里的 WebView 有意义）：
@@ -441,7 +443,7 @@ internal class BrowserCapture(
                 encoder.shutdown()
                 onFinished(
                     path?.let { Result.success(File(it)) }
-                        ?: Result.failure(BrowserFailure(BrowserTools.EXECUTION_ERROR, NO_FRAME_RECORDED)),
+                        ?: Result.failure(BrowserFailure(BrowserTools.EXECUTION_ERROR, StringsChat.BROWSER_NO_FRAME_RECORDED)),
                 )
             }
         }
@@ -528,7 +530,6 @@ internal class BrowserCapture(
         const val GRAB_TIMEOUT_MS = 5_000L
         /** 截图存盘时最长边不超过这个（和整页拼图的上限一致）。 */
         const val SAVE_MAX_EDGE = BrowserCapturePlan.FULL_PAGE_MAX_HEIGHT
-        const val NO_FRAME_RECORDED = "没有录到任何画面：录屏时浏览器里的页面要在屏幕上显示着"
         /** 截图前等 WebView 报告「可以画了」最多等多久（[awaitDrawn]）。等不到也往下走。 */
         const val VISUAL_TIMEOUT_MS = 1_000L
         /** 让它重画之后，等那一帧真的画了最多等多久（[awaitDrawn]）。 */

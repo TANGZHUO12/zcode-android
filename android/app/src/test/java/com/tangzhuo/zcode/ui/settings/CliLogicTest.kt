@@ -2,6 +2,7 @@ package com.tangzhuo.zcode.ui.settings
 
 import com.tangzhuo.zcode.data.CliStore
 import com.tangzhuo.zcode.engine.EngineController
+import com.tangzhuo.zcode.ui.StringsSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -9,6 +10,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** 「设置 → CLI」纯逻辑单测：列表 JSON 归一化、老用户兜底、按钮显隐、两档文案、确认框、进度和报错脱敏。 */
 class CliLogicTest {
@@ -50,7 +52,8 @@ class CliLogicTest {
         assertFalse(libtv.clearLoginEnabled) // homeBytes == 0 时置灰
         assertFalse(libtv.showModeSelector) // libtv 无 modes，不显示使用方式
         assertTrue(libtv.metaLine.contains("还没登录"))
-        assertTrue(libtv.metaLine.contains("装于 2026-12-13"))
+        // 「装于」写的是当地日期（时刻 10:20Z 在东八区还是当天），写法跟界面语言的日期格式。
+        assertTrue(libtv.metaLine.contains("装于 2026年12月13日"))
 
         // 1.6.6 顶层 broken 数组兼容
         assertEquals(1, page.brokenCards.size)
@@ -176,7 +179,7 @@ class CliLogicTest {
         assertFalse(python.clearLoginEnabled)
         assertFalse(python.metaLine.contains("还没登录"))
         assertFalse(python.metaLine.contains("凭据"))
-        assertEquals("共 75.0 MB · 装于 2026-12-14", python.metaLine)
+        assertEquals("共 75.0 MB · 装于 2026年12月14日", python.metaLine)
         assertTrue(python.showModeSelector)
         assertEquals("heavy", python.selectedMode)
         assertEquals(
@@ -499,7 +502,7 @@ class CliLogicTest {
         val libtv = page.installedCards.single()
         // 69 MB 程序 + 2 MB 家目录 = 71.0 MB 总占用
         assertEquals(74_448_896L, libtv.tool.totalBytes)
-        assertEquals("共 71.0 MB · 凭据和缓存 2.00 MB · 装于 2026-12-14", libtv.metaLine)
+        assertEquals("共 71.0 MB · 凭据和缓存 2.00 MB · 装于 2026年12月14日", libtv.metaLine)
         assertFalse(libtv.showModeSelector)
 
         // 卡片摘要与 12 GB 内存建议按定稿文案展示。1.6.8 起 Python 和 ffmpeg 各用自己那句：Python 的确认框里不再带着
@@ -513,5 +516,258 @@ class CliLogicTest {
         assertEquals("专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。", ffCard.summary)
         assertTrue(cliInstallConfirmDialog(ffCard.item).description.contains("（ffmpeg 做 4K 软编时尤其吃内存）"))
         assertTrue(cliToolDetail(ffCard.item).subtitle.contains("GPL-3.0-or-later"))
+    }
+
+    @Test
+    fun `jdk offline defaults match finalized copy for names modes sizes and notices`() {
+        // 引擎还没报出清单时的离线默认表：显示名、两档短说明、一句话简介、下载与装好字节数。
+        assertEquals("JDK（外置）", CliStore.defaultDisplayName("jdk", null))
+        assertEquals(
+            "平时用项目级 JDK 17（java / javac）；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod…）或新版本语法。",
+            CliStore.defaultModeShortDesc("jdk", CliStore.MODE_NECESSARY),
+        )
+        assertEquals(
+            "大工程、需要完整版工具链时直接用外置 JDK。",
+            CliStore.defaultModeShortDesc("jdk", CliStore.MODE_HEAVY),
+        )
+        assertEquals("", CliStore.defaultModeShortDesc("jdk", "unknown"))
+        val summary = CliStore.defaultSummary("jdk")
+        assertTrue(summary.contains("项目级 JDK 17"))
+        assertTrue(summary.contains("不接管"))
+        assertEquals(206_031_041L, CliStore.defaultDownloadBytes("jdk"))
+        assertEquals(362_366_641L, CliStore.defaultInstalledBytes("jdk"))
+
+        // 服务器发的是字符串数组 modes：两档说明应落到 jdk 专属文案，而不是通用兜底。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                {
+                  "name": "jdk",
+                  "version": "21.0.13.1",
+                  "enabled": true,
+                  "mode": "necessary",
+                  "modes": ["necessary", "heavy"],
+                  "hasAuth": false,
+                  "homeBytes": 0,
+                  "installedBytes": 362366641
+                }
+              ],
+              "available": [
+                { "name": "jdk", "version": "21.0.13.1", "hasAuth": false }
+              ]
+            }
+        """.trimIndent()
+        val page = parseCliListToPageModel(json)
+        val jdkCard = page.installedCards.single()
+        assertEquals("JDK（外置）", jdkCard.displayName)
+        assertEquals("v21.0.13.1", jdkCard.versionLabel)
+        assertTrue(jdkCard.showModeSelector)
+        assertFalse(jdkCard.showClearLogin)
+        assertEquals(
+            listOf(
+                "省着用：平时用项目级 JDK 17（java / javac）；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod…）或新版本语法。",
+                "大活优先：大工程、需要完整版工具链时直接用外置 JDK。",
+            ),
+            jdkCard.modeLines,
+        )
+
+        // 能装卡片：简介走离线默认表，底部小字按默认字节数估算（206,031,041 → 197 MB；362,366,641 → 346 MB）。
+        val jdkAvail = page.availableCards.single()
+        assertEquals("JDK（外置）", jdkAvail.displayName)
+        assertEquals(CliStore.defaultSummary("jdk"), jdkAvail.summary)
+        assertEquals("下载约 197 MB · 装好约 346 MB · 不用登录 · 点开看介绍", jdkAvail.footerLine)
+
+        // 安装成功与删除成功的就地提示：jdk 按两档工具和「与项目级 JDK 17 并存」的口径。
+        assertTrue(CliStore.installSuccessNotice(jdkCard.tool).contains("默认「省着用」"))
+        assertTrue(CliStore.installSuccessNoticeFallback("jdk", jdkAvail.item).contains("默认「省着用」"))
+        assertTrue(CliStore.removeSuccessNotice("jdk", "JDK（外置）", broken = false).contains("项目级 JDK 17 不受影响"))
+    }
+
+    @Test
+    fun `jdk detail and confirm dialogs explain coexistence with project JDK 17`() {
+        val jdk = CliStore.Available(
+            "jdk",
+            "JDK（外置）",
+            "21.0.13.1",
+            "完整版 OpenJDK 21 LTS（Temurin），与项目级 JDK 17 并存、不接管 java / javac：带 javap / javadoc / jlink / jmod / jshell 等全套工具。",
+            206_031_041L,
+            362_366_641L,
+            false,
+            "GPL-2.0-with-classpath-exception",
+            "https://adoptium.net/",
+            "建议 12 GB 内存及以上的手机使用。",
+        )
+
+        val detail = cliToolDetail(jdk)
+        assertEquals("JDK（外置）", detail.title)
+        assertTrue(detail.subtitle.contains("GPL-2.0-with-classpath-exception"))
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("项目级 JDK 17"))
+        assertTrue(body.contains("不接管"))
+        assertTrue(body.contains("jdk-javac") && body.contains("jdk-jshell"))
+        assertTrue(
+            detail.sections.any {
+                it.heading == "设备内存建议" && it.paragraphs.first().contains("1024 MB") && it.paragraphs.first().contains("12 GB")
+            },
+        )
+        assertTrue(
+            detail.sections.any {
+                it.heading == "占多大地方" && it.paragraphs.first().contains("197 MB") && it.paragraphs.first().contains("346 MB")
+            },
+        )
+
+        // 安装确认框：内存提醒、与项目级 JDK 17 并存和默认档位都要说清。
+        val install = cliInstallConfirmDialog(jdk)
+        assertFalse(install.danger)
+        assertEquals("安装「JDK（外置）」？", install.title)
+        assertTrue(install.description.contains("197 MB") && install.description.contains("346 MB"))
+        assertTrue(install.description.contains("12 GB"))
+        assertTrue(install.description.contains("不接管"))
+        assertTrue(install.description.contains("默认「省着用」"))
+
+        // 卸载确认框：项目级 JDK 17 和工作区文件都不受影响。
+        val jdkTool = CliStore.Tool("jdk", "JDK（外置）", "21.0.13.1", true, "necessary", emptyList(), false, 0L, 1000L, null)
+        val remove = cliRemoveConfirmDialog(jdkTool)
+        assertEquals("删除「JDK（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("项目级 JDK 17"))
+        assertTrue(remove.description.contains("不受影响"))
+    }
+
+    @Test
+    fun `offline byte tables match the engine manifest entry by entry`() {
+        // 离线默认表里的下载 / 装好字节数是照引擎清单抄的；清单换了版本这边没跟着改，引擎没连上时设置页显示的大小就是错的
+        // （1.6.9 盘点时 curl 的下载、rust 的装好两处已经对不上）。这里直接拿清单文件逐个核对，名字以清单为准。
+        val manifest = listOf(File("../../engine/cli/state.mjs"), File("../engine/cli/state.mjs"))
+            .firstOrNull { it.isFile }?.readText() ?: error("找不到 engine/cli/state.mjs（工作目录是 ${File(".").absolutePath}）")
+        val names = Regex("""^    name: "([a-z0-9-]+)",?$""", RegexOption.MULTILINE).findAll(manifest).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart"), names)
+        for (name in names) {
+            val entry = manifest.entry(name)
+            assertEquals(
+                "$name 的 downloadBytes 和清单对不上（改 data/CliStore.kt 的 defaultDownloadBytes）",
+                entry.bytes("downloadBytes"),
+                CliStore.defaultDownloadBytes(name),
+            )
+            assertEquals(
+                "$name 的 installedBytes 和清单对不上（改 data/CliStore.kt 的 defaultInstalledBytes）",
+                entry.bytes("installedBytes"),
+                CliStore.defaultInstalledBytes(name),
+            )
+        }
+    }
+
+    @Test
+    fun `dart offline defaults match the manifest and finalized copy`() {
+        // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎 catalog.dart.description 逐字一样）。dart 不配两档，没有两档的短说明。
+        assertEquals("Dart（外置）", CliStore.defaultDisplayName("dart", null))
+        assertEquals(
+            "官方 Dart SDK 3.13.7：写、编、跑 Dart 程序（dart run / compile / pub / analyze / test）；编出来的可执行文件可以在当前工作区里直接运行。",
+            CliStore.defaultSummary("dart"),
+        )
+
+        // 服务器只报了名字和版本（没有大小、简介、modes）：卡片按离线默认表补齐（236,443,245 → 226 MB；675,146,306 → 644 MB）。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "dart", "version": "3.13.7", "enabled": true, "modes": null, "hasAuth": false, "homeBytes": 0, "installedBytes": 675146306 }
+              ],
+              "available": [ { "name": "dart", "version": "3.13.7", "hasAuth": false } ]
+            }
+        """.trimIndent()
+        val page = parseCliListToPageModel(json)
+        val card = page.installedCards.single()
+        assertEquals("Dart（外置）", card.displayName)
+        assertEquals("v3.13.7", card.versionLabel)
+        assertFalse(card.showModeSelector) // 不配两档，卡片上没有「使用方式」
+        assertFalse(card.showClearLogin)
+        assertEquals("共 644 MB", card.metaLine)
+        assertNull(card.disabledHint)
+        // 关掉开关：走通用的那条停用说明（程序和数据留着）。
+        assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
+
+        val dartAvail = page.availableCards.single()
+        assertEquals("Dart（外置）", dartAvail.displayName)
+        assertEquals(CliStore.defaultSummary("dart"), dartAvail.summary)
+        assertEquals("下载约 226 MB · 装好约 644 MB · 不用登录 · 点开看介绍", dartAvail.footerLine)
+
+        // 装好 / 删掉的提示：dart 没有两档，也没有要单独交代「谁不受影响」的内置对应物，走「其它」那两条。
+        assertEquals(
+            "已装好「Dart（外置）」（v3.13.7），对应的使用技能也已出现。现在就能用。",
+            CliStore.installSuccessNotice(card.tool),
+        )
+        assertEquals(CliStore.installSuccessNotice(card.tool), CliStore.installSuccessNoticeFallback("dart", dartAvail.item))
+        assertEquals(
+            "已删除「Dart（外置）」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("dart", "Dart（外置）", broken = false),
+        )
+    }
+
+    @Test
+    fun `dart detail and confirm dialogs say switch only no modes and no login`() {
+        val dart = CliStore.Available(
+            "dart",
+            "Dart（外置）",
+            "3.13.7",
+            "官方 Dart SDK 3.13.7：写、编、跑 Dart 程序（dart run / compile / pub / analyze / test）；编出来的可执行文件可以在当前工作区里直接运行。",
+            236_443_245L,
+            675_146_306L,
+            false,
+            "BSD-3-Clause",
+            "https://dart.dev/",
+            "建议 12 GB 内存及以上的手机使用。",
+        )
+
+        val detail = cliToolDetail(dart)
+        assertEquals("Dart（外置）", detail.title)
+        assertEquals("v3.13.7 · 官方 Linux 版 · BSD-3-Clause", detail.subtitle)
+        // 没有「和内置工具什么关系」那一节（App 里没有内置 Dart）。
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("dart run") && body.contains("dart compile exe"))
+        assertTrue(body.contains("当前工作区里就能直接运行")) // 编出来的程序在工作区里直接跑
+        assertTrue(body.contains("只有开关")) // 不配两档
+        assertTrue(body.contains("3.13.7")) // 说清版本为什么钉在这一版
+        assertFalse(body.contains("项目级 JDK")) // 不带 JDK 那套分工说明
+        assertEquals("下载约 226 MB，装好约占 644 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        val memory = detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single()
+        assertTrue(memory.contains("12 GB") && memory.contains("130–180 MB"))
+
+        // 安装确认框：大小、内存建议、「只有开关、不分两档」都要说清。
+        val install = cliInstallConfirmDialog(dart)
+        assertFalse(install.danger)
+        assertEquals("安装「Dart（外置）」？", install.title)
+        assertEquals("安装", install.confirmLabel)
+        assertTrue(install.description.contains("226 MB") && install.description.contains("644 MB"))
+        assertTrue(install.description.contains("12 GB"))
+        assertTrue(install.description.contains("只有开关、不分两档"))
+        assertFalse(install.description.contains("默认「省着用」"))
+
+        // 卸载确认框：pub 下载的包缓存跟着工具一起删，工作区里的文件不受影响。
+        val dartTool = CliStore.Tool("dart", "Dart（外置）", "3.13.7", true, null, emptyList(), false, 0L, 675_146_306L, null)
+        val remove = cliRemoveConfirmDialog(dartTool)
+        assertEquals("删除「Dart（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("dart pub"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    /** 清单里 [name] 那一个条目的正文：从 `name: "x",` 这一行到这一个条目收尾的 `  },` 为止（条目里嵌套的对象缩进都更深，不会撞上）。 */
+    private fun String.entry(name: String): String {
+        val start = indexOf("\n    name: \"$name\",")
+        assertTrue("清单里没有 $name 这个条目", start >= 0)
+        val end = indexOf("\n  },", start + 1)
+        assertTrue("清单里 $name 这个条目没有收尾", end > start)
+        return substring(start + 1, end)
+    }
+
+    /** 条目里 `字段: 数字` 或者 `字段: 数字 * MB`（清单顶上的 MB 是 1024 * 1024）算出来的字节数。 */
+    private fun String.bytes(field: String): Long {
+        val match = Regex("""^    $field: ([\d_]+)( \* MB)?,$""", RegexOption.MULTILINE).find(this)
+            ?: error("条目里没有 $field：$this")
+        val number = match.groupValues[1].replace("_", "").toLong()
+        return if (match.groupValues[2].isEmpty()) number else number * 1024L * 1024L
     }
 }

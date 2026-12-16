@@ -5,13 +5,16 @@
 //   1. 幂等 / 不降级判断（同版本直接返回 already；清单更旧不降级；更新保留家目录和用户的 enabled / mode）
 //   2. 空间预检（fs.statfsSync：剩余空间必须 >= 压缩包 + 解压后目标 + 100 MB）
 //   3. 多源流式下载 + 边下边算 sha256 + 字节数和校验值核对（download.mjs）
-//   4. 按 archive 类型解包：zip-single / tar-gz-tree / tar-xz-pick / deb-pick（多包，tar.mjs）
+//   4. 按 archive 类型解包：zip-single / zip-tree / tar-gz-tree / tar-xz-pick / deb-pick（多包，tar.mjs）
 //   5. 核对入口存在
 //   6. 原子切换：旧目录改名 .old-<名字> → staging 改名到位 → 写注册表并读回核对 → 才删 .old-
 //   7. 家目录只在没有的时候建（升级不动）
 //   8. finally：无论成功或失败，立刻删下载包和 staging
 //
 // 删的过程：只删这个工具自己的程序目录、家目录、.disabled 标记和注册表那一条，并核对真的没了。
+//
+// 抛出来的错（存不下、包不对、注册表没写进去）回给设置页显示，用 t() 取（engine/i18n）：设置页经 cli/http.mjs 进来时按界面语言。
+// log(...) 那些只进日志，一直是中文。
 import {
   chmodSync,
   copyFileSync,
@@ -25,7 +28,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { openZip } from "../documents/zip.mjs";
+import { openZip, ZipError } from "../documents/zip.mjs";
+import { t } from "../i18n/index.mjs";
+import { catalogText } from "./catalog-text.mjs";
 import { DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_TOTAL_TIMEOUT_MS, downloadWithMirrors } from "./download.mjs";
 import {
   CATALOG,
@@ -38,7 +43,7 @@ import {
   toolDir,
   writeRegistry,
 } from "./state.mjs";
-import { extractDebPick, extractTarGzTree, extractTarXzPick, sanitizeEntryPath } from "./tar.mjs";
+import { extractDebPick, extractTarGzTree, extractTarXzPick, extractZipTree, sanitizeEntryPath } from "./tar.mjs";
 
 const EXTRA_FREE_BYTES = 100 * 1024 * 1024; // 100 MB 缓冲
 
@@ -172,10 +177,9 @@ function checkFreeSpace(targetDir, entry, statfsImpl) {
   }
   const availableBytes = Number(stats.bavail) * Number(stats.bsize);
   if (Number.isFinite(availableBytes) && availableBytes < requiredBytes) {
-    const label = entry.displayName ?? entry.name;
-    throw new Error(
-      `存储空间不够（当前可用约 ${mbText(availableBytes)}，安装「${label}」至少需要 ${mbText(requiredBytes)}），请清理空间后再试。`,
-    );
+    // 带上的是设置页上看到的那个名字（按界面语言，cli/catalog-text.mjs）。
+    const label = catalogText(entry, "displayName", entry.displayName ?? entry.name);
+    throw new Error(t("cli.noFreeSpace", { available: mbText(availableBytes), name: label, required: mbText(requiredBytes) }));
   }
 }
 
@@ -206,7 +210,7 @@ function entryUrls(entry) {
  * 目录缺了就建，文件撞名才报错。
  */
 function copySupport(from, staging, name) {
-  if (!existsSync(from)) throw new Error(`引擎包里没有这个工具自带的附件（${name}）`);
+  if (!existsSync(from)) throw new Error(t("cli.supportMissing", { name }));
   const walk = (src, dst) => {
     mkdirSync(dst, { recursive: true });
     for (const item of readdirSync(src, { withFileTypes: true })) {
@@ -215,9 +219,9 @@ function copySupport(from, staging, name) {
       if (item.isDirectory()) {
         walk(source, target);
       } else if (item.isSymbolicLink()) {
-        throw new Error(`附件里不该有软链（${source}）`);
+        throw new Error(t("cli.supportSymlink", { path: source }));
       } else {
-        if (existsSync(target)) throw new Error(`附件和官方包里的文件撞名了（${target}）`);
+        if (existsSync(target)) throw new Error(t("cli.supportClash", { path: target }));
         copyFileSync(source, target);
         chmodSync(target, statSync(source).mode & 0o777);
       }
@@ -230,24 +234,59 @@ function copySupport(from, staging, name) {
   }
 }
 
+/** zip-single 取文件时给读取器的上限（它按这个防 zip 炸弹）。 */
+const ZIP_LIMITS = { maxEntries: 64, maxEntryBytes: 256 * 1024 * 1024, maxTotalBytes: 256 * 1024 * 1024 };
+
+/** 文档模块的 zip 读取器给的 code → 回给设置页的词条（engine/i18n 的 cli.zip.*）。 */
+const ZIP_PROBLEMS = {
+  not_zip: (details) => t("cli.zip.notZip", details),
+  bad_zip64: (details) => t("cli.zip.badZip64", details),
+  truncated: (details) => t("cli.zip.truncated", details),
+  bad_directory: (details) => t("cli.zip.badDirectory", details),
+  too_many_entries: (details) => t("cli.zip.tooManyEntries", details),
+  encrypted: (details) => t("cli.zip.encrypted", details),
+  entry_too_large: (details) => t("cli.zip.entryTooLarge", details),
+  total_too_large: (details) => t("cli.zip.totalTooLarge", details),
+  bad_local_header: (details) => t("cli.zip.badLocalHeader", details),
+  inflate_failed: (details) => t("cli.zip.inflateFailed", details),
+  unsupported_method: (details) => t("cli.zip.unsupportedMethod", details),
+};
+
+/**
+ * 文档模块的 zip 读取器（documents/zip.mjs）在安装这条路上抛的错。它的报错是给模型看的中文，那边不动；这里按它带的 code
+ * 换成回给设置页的话：中文就是原来那一句（表里这几条的中文都是一个 {error}），英文按 code 另说。
+ * 不是读取器抛的错（写盘、我们自己的「安装包里没有 X」）原样往外抛。[name] 是要取的那个条目。
+ */
+function zipProblem(error, name) {
+  if (!(error instanceof ZipError)) return error;
+  const details = { error: error.message, name, max: ZIP_LIMITS.maxEntries, limit: mbText(ZIP_LIMITS.maxEntryBytes) };
+  const render = ZIP_PROBLEMS[error.code];
+  // 表里缺了词条（test-i18n 会拦）也不能让设置页上少一句话：照用读取器那一句。
+  return new Error((render ? render(details) : t("cli.zip.broken", details)) || error.message);
+}
+
 /** 按清单声明的 archive 类型解包到 staging。 */
 async function unpackArchive(entry, archivePath, staging) {
   const archiveType = entry.archive ?? "zip-single";
   if (archiveType === "zip-single") {
     const safeEntry = sanitizeEntryPath(entry.entry);
-    const zip = openZip(archivePath, {
-      maxEntries: 64,
-      maxEntryBytes: 256 * 1024 * 1024,
-      maxTotalBytes: 256 * 1024 * 1024,
-    });
+    // 读取器的报错在这条路上换成回给设置页的话（zipProblem）：打开时抛的、取条目时抛的都算。
+    let zip;
+    try {
+      zip = openZip(archivePath, ZIP_LIMITS);
+    } catch (error) {
+      throw zipProblem(error, safeEntry);
+    }
     try {
       if (!zip.has(safeEntry)) {
-        throw new Error(`安装包里没有 ${safeEntry}（这个版本的结构变了？）`);
+        throw new Error(t("cli.archiveEntryMissing", { entry: safeEntry }));
       }
       const target = join(staging, entry.executable);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, zip.read(safeEntry));
       chmodSync(target, 0o755);
+    } catch (error) {
+      throw zipProblem(error, safeEntry);
     } finally {
       zip.close();
     }
@@ -259,11 +298,19 @@ async function unpackArchive(entry, archivePath, staging) {
     });
     return;
   }
+  if (archiveType === "zip-tree") {
+    // 官方包是一个 zip、里面是整棵目录树（Dart SDK）。exclude 是 glob（按去掉前缀之后的路径比），丢掉用不上的大文件。
+    await extractZipTree(archivePath, staging, {
+      stripPrefix: entry.stripPrefix ?? "",
+      exclude: entry.exclude ?? [],
+    });
+    return;
+  }
   if (archiveType === "tar-xz-pick") {
     await extractTarXzPick(archivePath, staging, entry.pick);
     return;
   }
-  throw new Error(`不支持的安装包格式：${archiveType}`);
+  throw new Error(t("cli.archiveTypeUnsupported", { type: archiveType }));
 }
 
 /**
@@ -286,10 +333,11 @@ export async function installTool(
 ) {
   const entry = catalogEntry(name);
   if (!entry) {
-    throw new Error(`清单里没有「${name}」。能装的是：${listNames().join("、")}。只能装清单里的工具，不能传网址。`);
+    const names = listNames().join(t("cli.listSeparator"));
+    throw new Error(t("cli.notInCatalogInstallOnly", { name, names }));
   }
   if (installing) {
-    throw new Error(`正在装「${installing}」，等它装完再试。同一时刻只能装一个。`);
+    throw new Error(t("cli.anotherInstalling", { name: installing }));
   }
   installing = entry.name;
   try {
@@ -372,7 +420,7 @@ async function installOne(
         const pkg = packages[index];
         const remainingMs = deadline - Date.now();
         if (remainingMs <= 0) {
-          throw new Error(`下载超时（超过 ${Math.round(totalTimeoutMs / 1000)} 秒），已经停下了`);
+          throw new Error(t("cli.downloadTimeout", { duration: t("cli.seconds", { n: Math.round(totalTimeoutMs / 1000) }) }));
         }
         const done = downloadedBytes;
         const got = await downloadWithMirrors({
@@ -424,7 +472,7 @@ async function installOne(
     // 4 核对入口存在且非空
     const staged = join(staging, entry.executable);
     if (!existsSync(staged) || statSync(staged).size === 0) {
-      throw new Error("解出来的程序不对劲（入口文件不在或为空）");
+      throw new Error(t("cli.executableBroken"));
     }
 
     // 5 原子切换 + 6 注册表写后读回核对
@@ -456,7 +504,7 @@ async function installOne(
       writeRegistry(appDir, next);
       const check = readRegistry(appDir)[entry.name];
       if (!check || check.version !== entry.version || check.executable !== entry.executable) {
-        throw new Error("注册表没写进去（写完读回来对不上）");
+        throw new Error(t("cli.registryWriteMismatch"));
       }
     } catch (error) {
       // 回滚：恢复旧目录和旧注册表
@@ -514,15 +562,15 @@ export function removeTool(name, { appDir, log = () => {} }) {
   const record = registry[name];
   const dir = toolDir(appDir, name);
   const home = homeDir(appDir, name);
-  if (!record && !existsSync(dir)) throw new Error(`没有装「${name}」`);
+  if (!record && !existsSync(dir)) throw new Error(t("cli.notInstalled", { name }));
   removeDirectory(dir);
   removeDirectory(home);
   setDisabled(appDir, name, false);
   const next = { ...registry };
   delete next[name];
   writeRegistry(appDir, next);
-  if (existsSync(dir)) throw new Error(`删不掉：${dir} 还在（可能有进程正在用它）`);
-  if (readRegistry(appDir)[name]) throw new Error("注册表里的条目没删掉");
+  if (existsSync(dir)) throw new Error(t("cli.dirNotRemoved", { path: dir }));
+  if (readRegistry(appDir)[name]) throw new Error(t("cli.registryEntryNotRemoved"));
   log(`删掉了：${name}（程序目录、家目录和停用标记都清掉了）`);
   return { ok: true, name };
 }

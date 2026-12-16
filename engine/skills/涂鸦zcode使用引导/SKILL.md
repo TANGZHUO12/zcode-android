@@ -20,7 +20,7 @@ Java / Kotlin / Gradle（`java`、`javac`、`kotlinc`、`gradle`），1.6.2 起�
 Python 脚本用 `python_run` 跑，是真的 CPython 3.13（见 python-run 技能）。要写安卓 App 又有 Kotlin / Compose / AndroidX 的，
 用 `zc init 名字 --gradle` 建 Kotlin + Compose 工程，之后一律 `gradle assembleDebug` 编（见 java-projects 技能）。
 能运行的程序只有系统命令、App 自带的程序和工具，以及用 `cc` / `gcc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-go-projects 技能）；
-Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。**命令行扩展工具**这一版只支持**官方 Linux 版（glibc）**的，清单里有 `libtv`、`Python（外置）`、`ffmpeg`、`curl`、`Rust（外置）` 五个，全部由用户在「设置 → CLI」里按需安装、开关、切换使用方式和删除（你没有安装或删除工具）；装好且开关开着时直接写命令名或用 `cli_run` 经启动器带着窄护栏跑（不碰下载文件夹），并会自动出现对应的随行技能（`cli-libtv`、`cli-python`、`cli-ffmpeg`、`cli-curl`、`cli-rust`）。安卓版的、自己随手下载的二进制仍然不能运行，脚本可以。细节见 `cli` 技能。不要用 busybox。
+Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。**命令行扩展工具**这一版只支持**官方 Linux 版（glibc）**的，清单里有 `libtv`、`Python（外置）`、`ffmpeg`、`curl`、`Rust（外置）`、`JDK（外置）`、`Dart（外置）` 七个，全部由用户在「设置 → CLI」里按需安装、开关、切换使用方式和删除（你没有安装或删除工具）；装好且开关开着时直接写命令名或用 `cli_run` 经启动器带着窄护栏跑（不碰下载文件夹），并会自动出现对应的随行技能（`cli-libtv`、`cli-python`、`cli-ffmpeg`、`cli-curl`、`cli-rust`、`cli-jdk`、`cli-dart`；外置 JDK 不接管 `java` / `javac` / `gradle`，见下面「三套工具链」）。安卓版的、自己随手下载的二进制仍然不能运行，脚本可以。细节见 `cli` 技能。不要用 busybox。
 用户可能同时开着界面里的「终端」，你们在同一个工作区里动文件时要留意（他敲的命令你看不到；你改的文件他可能正看着）。
 还有一条底线：有几类灾难性的命令永远不会运行（比如递归删掉整个 `Download` 文件夹、删光工作区），见下面「命令底线」。
 
@@ -50,7 +50,7 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`、系统的 `/system/bin`、`/system/xbin`（通常是空的）。
 
 1. **App 自带**（都在 `files/bin`）：`node`（24.x）、`rg`（ripgrep）、`bash`（5.3，Termux 为安卓编译的动态版），
-   工具链的入口 `cc` / `tcc` / `ar`、`gcc` / `g++` / `gcc-ar`、`go` / `gofmt`、`git`、`java` / `javac` / `jar` / `keytool` / `jshell`（见下面），
+   工具链的入口 `cc` / `tcc` / `ar`、`gcc` / `g++` / `gcc-ar`、`go` / `gofmt`、`git`，Java 的启动器入口 `java` / `javac` / `jar` / `keytool` / `jshell`（这里只有指向启动器的链接，JDK 本体是项目级依赖、不随安装包带，见下面），
    以及后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用；7-Zip 是 1.6.1 起）。
 2. **安卓系统自带** `/system/bin`：toybox 提供约两百个常用命令（`ls`、`cat`、`cp`、`mv`、`rm`、`mkdir`、`head`、`tail`、`wc`、`grep`、`sed`、`find`、`sort`、`uniq`、`cut`、`tr`、`date`、`df`、`du`、`stat`、`xargs`、`tar`、`gzip`、`diff`、`base64`、`md5sum`、`strings`、`od`、`timeout`、`env`、`uname`、`which`、`realpath`、`printf`、`seq`、`file`、`vi`…），外加独立的 `awk`、`unzip`、`sh`，以及 `pm`、`settings`、`getprop`、`logcat` 这些安卓命令。
 
@@ -81,17 +81,17 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
   `gcc` / `g++` 是 **GNU GCC 16.2**（完整 C17 / C++17、`-O2`、`as` / `ld` / `gcc-ar`，产物编成共享库用 `zc-run` 跑）。
   要标准、要优化、写 C++ 用 `gcc` / `g++`；改一行看一眼用 `cc`。细节见 c-go-projects 技能。
 - **Go**（1.5.9 起，整套随安装包带）：`go`、`gofmt` 在 PATH 上；`go build`（交叉编译给 `linux/amd64`、`linux/arm64`）、`gofmt`、`go vet` 直接用；`go-run <包>`、`go-test [参数]` 两个函数把程序编成 wasm、交给 App 自带的 Node 用 WASI 跑。**编出来的原生程序在手机上不能运行**，不支持 cgo。缓存（下载的依赖、编译的中间结果）是项目级的，清理在「设置 → 项目管理」。细节见 c-go-projects 技能。
-- **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`jshell`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install` 和单步工具 `aapt2` / `javac` / `d8` / `apksigner`。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（下载约 92 / 87 / 129MB，JDK 转换后约 148MB）；安卓 SDK 骨架也是项目级的（约 1.5MB，从安装包当场拼出来，不用下载）。一个项目装一份，在「设置 → 项目管理」里清理。细节见 java-projects 技能。
+- **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`jshell`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install` 和单步工具 `aapt2` / `javac` / `d8` / `apksigner`。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（下载约 92 / 87 / 129MB，JDK 转换后约 148MB）；安卓 SDK 骨架也是项目级的（约 1.5MB，从安装包当场拼出来，不用下载）。一个项目装一份，在「设置 → 项目管理」里清理。这里的 JDK 是 **17 的裁剪版**；**另有一套外置 JDK 21**（完整版，在「设置 → CLI」里装「JDK（外置）」），不接管上面这些名字，只走 `jdk`（就是 java）和 `jdk-javac` 等带前缀的入口。细节见 java-projects 技能，外置 JDK 的用法见随行技能 `cli-jdk`。
 
 `zc`、`aapt2`、`d8`、`apksigner`、`sqlite3`、`pnpm`、`java` / `javac` / `jar` / `keytool` / `jshell`、`kotlinc`、`gradle`、
 `gcc` / `g++` / `zc-run`、`go` / `go-run` / `go-test`、`zc_dep_dir` / `zc_dep_ensure` / `zc_dep_install` / `zc_dep_status` /
-`zc_dep_sources`、`zc_project_cache`、`libtv` / `python` / `ffmpeg` / `curl` / `rustc` / `cargo` / `zc_cli`（外置命令行工具）这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
+`zc_dep_sources`、`zc_project_cache`、`libtv` / `python` / `ffmpeg` / `curl` / `rustc` / `cargo` / `jdk` / `jdk-javac` 等 `jdk-*` 入口 / `dart` / `zc_cli`（外置命令行工具）这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
 「这台手机上没有，用 pnpm」。**写进脚本文件时要按各技能里给的路径调**，不能直接写函数名，比如
 `node "$ZCODE_BUILD_TOOLS_CLI" javac …`、`node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`、
 `node "$ZCODE_ENGINE_DIR/npm/launch.mjs" add lodash`。Go 的 `go-run` / `go-test` 脚本里的写法见 c-go-projects 技能。
 例外是 `zc-run`：它背后是自带程序，脚本里直接写 `zc-run 程序 参数` 就能跑（函数只是替它补 `LD_LIBRARY_PATH`）。
 
-**没有**：`wget`、`ssh`、`adb`，也没有完整的 Android SDK（Gradle 那条路用的是项目级拼出来的 SDK 骨架，见 java-projects 技能）。Python 默认只有内置 `python_run`（没有命令行 `python` / `python3`），只有在「设置 → CLI」里装了并打开「Python（外置）」后才有命令行 `python`（见 `cli` 技能和随行技能 `cli-python`）。命令行里的 `curl`：装了外置版就是 7.74.0；没装或停用时回落到系统自带的（**不可依赖**，有的手机有、有的没有）。下载默认优先用 Node 的 `fetch`（`node -e "fetch(url)…"`），确实需要 `curl` 时在「设置 → CLI」里装外置版（见 `cli` 技能）。写 Rust 在「设置 → CLI」里装「Rust（外置）」（约 500 MB，建议 12 GB 内存及以上，见随行技能 `cli-rust`）。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
+**没有**：`wget`、`ssh`、`adb`，也没有完整的 Android SDK（Gradle 那条路用的是项目级拼出来的 SDK 骨架，见 java-projects 技能）。Python 默认只有内置 `python_run`（没有命令行 `python` / `python3`），只有在「设置 → CLI」里装了并打开「Python（外置）」后才有命令行 `python`（见 `cli` 技能和随行技能 `cli-python`）。命令行里的 `curl`：装了外置版就是 7.74.0；没装或停用时回落到系统自带的（**不可依赖**，有的手机有、有的没有）。下载默认优先用 Node 的 `fetch`（`node -e "fetch(url)…"`），确实需要 `curl` 时在「设置 → CLI」里装外置版（见 `cli` 技能）。写 Rust 在「设置 → CLI」里装「Rust（外置）」（约 500 MB，建议 12 GB 内存及以上，见随行技能 `cli-rust`）。写 Dart 在「设置 → CLI」里装「Dart（外置）」（约 644 MB，建议 12 GB 内存及以上，见随行技能 `cli-dart`；版本钉在 3.13.7）。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
 Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩解压用 `7zz`（`7zz a` 压、`7zz x` 解，rar / zstd 这些也能解；`zip -r`、`tar -czf` 留着当补充）；JS 脚本用 node，shell 脚本用 bash。
 手机确实做不了的重活可以借 NAS 干（工具表里有 `nas_*` 才是连上了），什么该上 NAS、什么不该，见 nas 技能。
 
@@ -149,7 +149,7 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 - 查数据库、写 SQL（本地的用 `sqlite3` 命令或 Python 的 `sqlite3`；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`；改远程库之前先问用户）→ `python-run`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，http / https 都行、没有 ssh；推送要先告诉用户、得到同意）→ `git`
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
-- 外置命令行工具（官方 Linux 版；清单里有 `libtv`、`Python（外置）`、`ffmpeg`、`curl`、`Rust（外置）`，安装、开关、换档和删除都在「设置 → CLI」由用户管，装好且开着时各有随行技能 `cli-libtv` / `cli-python` / `cli-ffmpeg` / `cli-curl` / `cli-rust`）→ `cli`
+- 外置命令行工具（官方 Linux 版；清单里有 `libtv`、`Python（外置）`、`ffmpeg`、`curl`、`Rust（外置）`、`JDK（外置）`、`Dart（外置）`，安装、开关、换档和删除都在「设置 → CLI」由用户管，装好且开着时各有随行技能 `cli-libtv` / `cli-python` / `cli-ffmpeg` / `cli-curl` / `cli-rust` / `cli-jdk` / `cli-dart`）→ `cli`
 - 图片 / 视频 / 音频 / 字幕（先探测再动手；转格式、压图、改图、抽帧、做视频、剪辑转码、提换音轨、混音、生成 SRT、烧字幕；长任务用 jobId 查进度；不生成配音、不做听写）→ `media`
 - 连着另一台安卓设备看日志、跑命令、装 App、传文件（无线调试，六个 `adbw_` 工具；用法和规矩写在工具自己的说明里。那台设备由用户在「设置 → 权限 → 对外调试」里配对一次，之后一直能用；工具说「还没有配对设备」就请用户去那里配，你没有配对的工具，也不要猜配对码）→ 直接用 `adbw_*` 工具
 - 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）

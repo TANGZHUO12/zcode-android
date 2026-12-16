@@ -1,8 +1,9 @@
 #!/bin/bash
 # 对设备执行 adb，所有调试脚本都经过它：tools/device.sh <adb 参数…>
 # 用哪一台由环境变量 ZCODE_DEVICE 定：
-#   p26 / q25 / xiaomi  真机。序列号从环境变量读：ZCODE_SERIAL_P26 / ZCODE_SERIAL_Q25 / ZCODE_SERIAL_XIAOMI
-#                       （`adb devices` 里那一列）。不填这三个就只用模拟器。
+#   p26 / q25 / xiaomi / k100  真机。序列号从环境变量读：ZCODE_SERIAL_P26 / ZCODE_SERIAL_Q25 / ZCODE_SERIAL_XIAOMI / ZCODE_SERIAL_K100
+#                       （`adb devices` 里那一列）。不填这几个就只用模拟器。
+#                       k100 是 1.6.9 起的 USB 测试机（REDMI K100，Android 17），见 docs/01 的 A138；下面的 auto 不会挑它，要显式指定。
 #   emu-q25   模拟器（720×720、232dpi，端口 5558）
 #   emu-p26   模拟器（1440×1440、416dpi，端口 5556）
 #   emu-portrait  模拟器（1080×2396、450dpi、顶部挖孔、软键盘，端口 5560）：竖屏布局在这上面验
@@ -20,6 +21,7 @@ if [ ! -x "$ADB" ] && [ -x "$HOME/Library/Android/sdk/platform-tools/adb" ]; the
 P26="${ZCODE_SERIAL_P26:-}"
 Q25="${ZCODE_SERIAL_Q25:-}"
 XIAOMI="${ZCODE_SERIAL_XIAOMI:-}"
+K100="${ZCODE_SERIAL_K100:-}"
 # 真机序列号没设置时直接报错（不猜、不落到别的设备上）。
 need_serial() {
   [ -n "$2" ] && return 0
@@ -30,6 +32,7 @@ case "${ZCODE_DEVICE:-auto}" in
   p26) need_serial p26 "$P26" || exit 2; serial=$P26 ;;
   q25) need_serial q25 "$Q25" || exit 2; serial=$Q25 ;;
   xiaomi) need_serial xiaomi "$XIAOMI" || exit 2; serial=$XIAOMI ;;
+  k100) need_serial k100 "$K100" || exit 2; serial=$K100 ;;
   emu-q25) serial=emulator-5558 ;;
   emu-p26) serial=emulator-5556 ;;
   emu-portrait) serial=emulator-5560 ;;
@@ -42,7 +45,7 @@ case "${ZCODE_DEVICE:-auto}" in
     if [ "$has_p26" = yes ] && [ "$has_q25" = no ]; then serial=$P26
     elif [ "$has_q25" = yes ] && [ "$has_p26" = no ]; then serial=$Q25
     else serial=$P26; fi ;;
-  *) echo "不认识的 ZCODE_DEVICE：$ZCODE_DEVICE（可以是 p26 / q25 / xiaomi / emu-q25 / emu-p26 / emu-portrait）" >&2; exit 2 ;;
+  *) echo "不认识的 ZCODE_DEVICE：$ZCODE_DEVICE（可以是 p26 / q25 / xiaomi / k100 / emu-q25 / emu-p26 / emu-portrait / emu-16k）" >&2; exit 2 ;;
 esac
 # 什么设备都没定下来（没设序列号、也没有可挑的真机）：直接拒绝，不要让 adb 用「唯一连着的那台」。
 if [ -z "${serial:-}" ]; then

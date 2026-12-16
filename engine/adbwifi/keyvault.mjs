@@ -17,8 +17,11 @@
 // 通道是「抽象命名空间」里的本机套接字（安卓的 LocalServerSocket 就是这么建的，2026-12-11 模拟器上实测：
 // 给它一个文件路径，它并不会在磁盘上建文件，而是把这个路径当成名字放进抽象命名空间）。Node 连它要把名字写成
 // 一个空字节打头的字符串。磁盘上没有文件，别的进程连「有这么个东西」都看不到；看到了也过不了那头的进程号检查。
+//
+// 这里的报错模型的工具和设置页都会看到，用 t() 取（engine/i18n）：给模型时中文，回设置页时按界面语言。
 
 import { createConnection } from "node:net";
+import { t } from "../i18n/index.mjs";
 
 /** 一次请求最多等多久：密钥库里的运算在一秒内，给宽一点。 */
 export const KEYVAULT_TIMEOUT_MS = 5_000;
@@ -50,7 +53,7 @@ export function createKeyVault(name, { abstract = true } = {}) {
       };
       const socket = createConnection(target);
       const timer = setTimeout(
-        () => finish(new Error(`系统密钥库（${op}）${KEYVAULT_TIMEOUT_MS} 毫秒内没有回应`)),
+        () => finish(new Error(t("adbw.vaultNoReply", { op, ms: KEYVAULT_TIMEOUT_MS }))),
         KEYVAULT_TIMEOUT_MS,
       );
       let buffer = "";
@@ -66,15 +69,17 @@ export function createKeyVault(name, { abstract = true } = {}) {
         try {
           reply = JSON.parse(buffer.slice(0, newline));
         } catch {
-          return finish(new Error(`系统密钥库（${op}）的回应看不懂`));
+          return finish(new Error(t("adbw.vaultBadReply", { op })));
         }
         if (!reply || reply.ok !== true || typeof reply.data !== "string") {
-          return finish(new Error(`系统密钥库拒绝了（${op}）：${reply && reply.error ? reply.error : "没有说明原因"}`));
+          return finish(
+            new Error(t("adbw.vaultRefused", { op, reason: reply && reply.error ? reply.error : t("adbw.vaultNoReason") })),
+          );
         }
         finish(null, Buffer.from(reply.data, "base64"));
       });
-      socket.once("error", (error) => finish(new Error(`连不上系统密钥库的通道（${name}）：${error.message}`)));
-      socket.once("end", () => finish(new Error(`系统密钥库（${op}）没有回应就断开了`)));
+      socket.once("error", (error) => finish(new Error(t("adbw.vaultUnreachable", { name, error: error.message }))));
+      socket.once("end", () => finish(new Error(t("adbw.vaultDisconnected", { op }))));
     });
   }
 

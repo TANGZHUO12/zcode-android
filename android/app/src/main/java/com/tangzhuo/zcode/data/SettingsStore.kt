@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,7 +75,7 @@ class SettingsStore(private val scope: CoroutineScope) {
      * 改几项设置：[patch] 里只放要改的键。服务端收下后重读快照；失败原样抛出（`RpcException` 的原因可以直接给用户看）。
      */
     suspend fun update(patch: JsonObject) {
-        val s = services ?: error("还没有连上服务端")
+        val s = services ?: error(StringsSettings.SERVER_NOT_CONNECTED)
         s.updateSettings(patch)
         if (RUNTIME_PREFERENCE_KEYS.any { patch[it] != null }) {
             val current = s.getSettings()

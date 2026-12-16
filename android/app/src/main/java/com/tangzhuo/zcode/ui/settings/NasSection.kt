@@ -29,16 +29,20 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.NasClient
 import com.tangzhuo.zcode.data.NasPrefs
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
 import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.ZTextField
+import com.tangzhuo.zcode.ui.panel.LocalizedAssets
+import com.tangzhuo.zcode.ui.plural
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -342,7 +346,8 @@ fun NasSection(model: AppModel) {
                     }
                 }
             }
-            if (health?.str("verdict") == "需要重建盒子") {
+            // 「要重建盒子」是看体检结论是哪一种（[nasBoxVerdict]），不是拿界面文案做比较；服务端的结论原句照旧显示在上面。
+            if (nasBoxVerdict(health?.str("verdict")) == NasBoxVerdict.REBUILD) {
                 InlineNoticeBar(Texts.NAS_NEED_REBUILD, NoticeTone.Warning)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,7 +392,10 @@ fun NasSection(model: AppModel) {
     }
 
     if (showGuide) {
-        val guide = remember { runCatching { context.assets.open("nas-guide.txt").bufferedReader().readText() }.getOrDefault("") }
+        // 说明按界面语言取（中文是默认那一份，英文是 nas-guide-en-US.txt）；哪一份都读不到就当空的。语言变了重新读。
+        val guide = remember(AppLanguage.current) {
+            runCatching { LocalizedAssets.open(context, LocalizedAssets.standalone("nas-guide.txt"))?.bufferedReader()?.readText().orEmpty() }.getOrDefault("")
+        }
         ZDialog(onDismissRequest = { showGuide = false }, title = Texts.NAS_GUIDE_TITLE) {
             Text(
                 guide,
@@ -430,7 +438,27 @@ private fun ttlLabel(hours: Int): String = when (hours) {
     72 -> Texts.NAS_TTL_3DAY
     168 -> Texts.NAS_TTL_7DAY
     720 -> Texts.NAS_TTL_30DAY
-    else -> if (hours % 24 == 0) "${hours / 24} 天" else "$hours 小时"
+    // 服务端给了清单外的时长：整天数说「N 天」，其余说「N 小时」（词条是上游的 conversationShare.ttl.*，英文分单复数）。
+    else -> if (hours % 24 == 0) {
+        plural(hours / 24, one = Zh.CONVERSATION_SHARE_TTL_DAY, other = Zh.CONVERSATION_SHARE_TTL_DAYS)
+    } else {
+        plural(hours, one = Zh.CONVERSATION_SHARE_TTL_HOUR, other = Zh.CONVERSATION_SHARE_TTL_HOURS)
+    }
+}
+
+/**
+ * 盒子体检的结论有哪几种。工具站 `/health` 返回的 `verdict` 是一句中文（好 / 有小毛病 / 需要重置 / 需要重建盒子，见 nas/src/nas-mcp.mjs
+ * 的 doctor），没有另给状态码；界面上要按结论做判断的地方先把句子对回这几种（[nasBoxVerdict]），显示时仍用服务端的原句。
+ */
+internal enum class NasBoxVerdict { OK, MINOR, RESET, REBUILD }
+
+/** 服务端的结论原句 → 是哪一种。认不出的（工具站以后加了新结论）返回 null，界面不把它当成任何一种已知的情况。 */
+internal fun nasBoxVerdict(verdict: String?): NasBoxVerdict? = when (verdict?.trim()) {
+    "好" -> NasBoxVerdict.OK
+    "有小毛病" -> NasBoxVerdict.MINOR
+    "需要重置" -> NasBoxVerdict.RESET
+    "需要重建盒子" -> NasBoxVerdict.REBUILD
+    else -> null
 }
 
 /** 下载工具站压缩包的最小间隔：20 分钟。 */

@@ -168,6 +168,8 @@ try {
     assert.deepEqual(policy.tools.ffmpeg, { memoryMb: 512, deps: 'ffmpeg-cache' })
     assert.equal(policy.tools.rust.memoryPercent, 18)
     assert.equal(policy.tools.rust.builds, true)
+    // 1.6.9 外置 Dart：没有依赖子目录、会编译，外加清单里钉死的 pub 源——启动器按它设死 PUB_HOSTED_URL（模型改不了）。
+    assert.deepEqual(policy.tools.dart, { memoryMb: 512, builds: true, pubHosted: 'https://pub.flutter-io.cn' })
   })
 
   test('借判定函数不会把护栏装进本进程', () => {
@@ -232,7 +234,43 @@ try {
     for (const name of new Set(hooked)) {
       const found = libc.filter(entry => entry.name === name)
       assert.ok(found.length <= 1, `libc.so.6 里有 ${found.length} 个 ${name}（next_symbol 不看版本，取到哪一个不确定）`)
-      for (const entry of found) assert.notEqual(entry.info & 0xf, 10, `libc.so.6 的 ${name} 是 IFUNC（next_symbol 不调它的解析函数）`)
+        for (const entry of found) assert.notEqual(entry.info & 0xf, 10, `libc.so.6 的 ${name} 是 IFUNC（next_symbol 不调它的解析函数）`)
+    }
+  })
+
+  test('垫片把被拦的系统调用如实回成 ENOSYS，accept 转给了 accept4（1.6.9）', () => {
+    // 1.6.9 在 REDMI K100（Android 17）的 App 进程里查明两件事。调试身份（adb run-as）和 /data/local/tmp 下没有
+    // 系统调用白名单，所以以前在那些地方测都是绿的；这里钉住源码和编出来的库，真机上的实际表现由
+    // tools/test-glibc-guard-on-device.cjs 验。
+    //   1. SIGSYS 处理函数什么都不做直接返回的话，被拦的调用对外返回的是它自己的第一个参数（传 0x55 返回 0x55）——假成功；
+    //   2. glibc 2.31 arm64 的 accept() 发的是老系统调用号 202，App 进程的白名单里只有 accept4（242）。
+    const jni = path.resolve(__dirname, '..', 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')
+    const source = fs.readFileSync(path.resolve(__dirname, 'native', 'glibc-shim.c'), 'utf8')
+    const body = pattern => {
+      const found = source.match(pattern)
+      assert.ok(found, `垫片源码里找不到 ${pattern}`)
+      return found[1]
+    }
+    // 处理函数：把上下文里的返回值寄存器（aarch64 的 x0）写成 -ENOSYS；context 为空不动；不调任何别的函数
+    // （异步信号不安全，也可能失败）。
+    const handler = body(/static void on_sigsys\(int signal, siginfo_t \*info, void \*context\) \{([\s\S]*?)\n\}/)
+    assert.match(handler, /uc_mcontext\.regs\[0\]\s*=.*-ENOSYS;/, '处理函数没有通过 uc_mcontext 把返回值写成 -ENOSYS')
+    assert.match(handler, /if \(!context\) return;/, '处理函数没有防 context 为空')
+    const calls = handler.replace(/\bif\s*\(/g, '').match(/\b[A-Za-z_]\w*\s*\(/g) || []
+    assert.deepEqual(calls, [], `处理函数里不许调别的函数：${calls}`)
+    // accept 的包装：导出了，里面调真正的 accept4（flags = 0），不是自己发系统调用。
+    const wrapper = body(/EXPORT int accept\(int fd, struct sockaddr \*addr, socklen_t \*addrlen\) \{([\s\S]*?)\n\}/)
+    assert.match(wrapper, /REAL\(accept4\)\(fd, addr, addrlen, 0\)/, 'accept 的包装没有转给 accept4（flags 应当是 0）')
+    assert.doesNotMatch(wrapper, /syscall/, 'accept 的包装不许自己发系统调用（202 在 App 进程里被拦）')
+    const shimFile = path.join(jni, 'libzcshim.so')
+    assert.ok(elfExports(shimFile).has('accept'), 'libzcshim.so 没有导出 accept')
+    assert.ok(fs.readFileSync(shimFile).includes(Buffer.from('accept4')), 'libzcshim.so 里没有 accept4 这个名字（next_symbol 靠它找真正的函数）')
+    // next_symbol("accept4") 不会取错对象：和上面护栏那一条同一个前提——垫片要的那几个名字在 libc.so.6 里恰好一个、不是 IFUNC。
+    const libc = elfDynsyms(path.join(engineDir, 'glibc', 'libc.so.6')).filter(entry => entry.shndx !== 0)
+    for (const [, name] of source.matchAll(/^DEFINE_REAL\([^,]+,\s*([A-Za-z0-9_]+),/gm)) {
+      const found = libc.filter(entry => entry.name === name)
+      assert.equal(found.length, 1, `libc.so.6 里有 ${found.length} 个 ${name}（垫片的 next_symbol 要它恰好一个）`)
+      assert.notEqual(found[0].info & 0xf, 10, `libc.so.6 的 ${name} 是 IFUNC（next_symbol 不调它的解析函数）`)
     }
   })
 

@@ -23,10 +23,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.CODE_THEMES
 import com.tangzhuo.zcode.data.MAX_FONT_SIZE_PX
 import com.tangzhuo.zcode.data.MIN_FONT_SIZE_PX
 import com.tangzhuo.zcode.data.ThemeMode
+import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.CodePreviewCard
@@ -49,6 +51,8 @@ fun AppearanceSection(model: AppModel) {
     val theme by prefs.theme.collectAsStateWithLifecycle()
     val uiFontSizePx by prefs.uiFontSizePx.collectAsStateWithLifecycle()
     val font by prefs.font.collectAsStateWithLifecycle()
+    val language by prefs.language.collectAsStateWithLifecycle()
+    val engineState by model.engine.state.collectAsStateWithLifecycle()
     val lightCodeTheme by prefs.lightCodeTheme.collectAsStateWithLifecycle()
     val darkCodeTheme by prefs.darkCodeTheme.collectAsStateWithLifecycle()
     val wrapCodeLines by prefs.wrapCodeLines.collectAsStateWithLifecycle()
@@ -83,6 +87,36 @@ fun AppearanceSection(model: AppModel) {
                     ),
                     onSelect = { key -> prefs.setFont(FontMode.fromKey(key)) },
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            // 界面语言（安卓自有的设置，上游没有切换项；放「外观」里是用户定的）。选项用各语言自己的写法，
+            // 不随界面语言翻译；选完存下并立即生效。引擎那边回给设置页的文案（CLI、无线调试的提示）只在引擎启动时读一次语言，
+            // 所以那一部分要重启引擎才换得过来：引擎在跑就先问一句（重启会中断正在跑的任务），和「文件访问范围」那几项一个做法。
+            // 这一行自己的四句（下面的提示和确认框）在 Texts 里（LOCALE_*）。
+            var restartEngineForLanguage by remember { mutableStateOf(false) }
+            SettingsRow(Zh.SETTINGS_LOCALE, description = Zh.SETTINGS_LOCALE_DESCRIPTION + "\n" + Texts.LOCALE_ENGINE_HINT, wide = true) {
+                ZSelect(
+                    value = language.tag,
+                    options = AppLanguage.entries.map { it.tag to it.nativeName },
+                    onSelect = { key ->
+                        val next = AppLanguage.fromTag(key)
+                        if (next != language) {
+                            // 偏好先存下，界面立刻跟着变；引擎那边另说（下面问一句）。没在跑就不用问，下次启动自然按新语言来。
+                            prefs.setLanguage(next)
+                            if (engineState !is EngineState.Down) restartEngineForLanguage = true
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (restartEngineForLanguage) {
+                ConfirmDialog(
+                    title = Texts.LOCALE_RESTART_TITLE,
+                    description = Texts.LOCALE_RESTART_DESC,
+                    onDismiss = { restartEngineForLanguage = false },
+                    confirmLabel = Texts.LOCALE_RESTART_CONFIRM,
+                    // 和「断开连接」同一条路（EngineController.restart）：先停、等旧进程退干净再拉起，新进程按新语言取文案。
+                    onConfirm = { model.restartEngine() },
                 )
             }
         }

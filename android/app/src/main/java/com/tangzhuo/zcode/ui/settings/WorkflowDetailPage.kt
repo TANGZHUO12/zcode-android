@@ -39,6 +39,7 @@ import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
@@ -181,7 +182,7 @@ internal fun WorkflowDetailPage(
                     failed != null -> Text(Zh.WORKFLOWS_HUB_DETAIL_LOAD_ERROR.replace("{reason}", failed.orEmpty()), style = ZCodeType.uiBase, color = material.error)
                     readyDetail == null -> Text(
                         if (detail?.str("reason") == "not_found") Zh.WORKFLOWS_HUB_DETAIL_NOT_FOUND
-                        else Zh.WORKFLOWS_HUB_DETAIL_LOAD_ERROR.replace("{reason}", reasonText(detail?.str("reason")) + (detail?.str("detail")?.let { "：$it" } ?: "")),
+                        else Zh.WORKFLOWS_HUB_DETAIL_LOAD_ERROR.replace("{reason}", reasonText(detail?.str("reason")) + (detail?.str("detail")?.let { StringsSettings.WORKFLOW_ERROR_DETAIL.replace("{detail}", it) } ?: "")),
                         style = ZCodeType.uiBase, color = material.error,
                     )
                     else -> {

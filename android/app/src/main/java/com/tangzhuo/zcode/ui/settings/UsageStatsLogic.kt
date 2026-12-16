@@ -5,7 +5,11 @@ import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.strings
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.DateFormat
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.formatCompactNumber
+import com.tangzhuo.zcode.ui.formatDate
+import com.tangzhuo.zcode.ui.formatDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +21,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.max
 
 /**
  * 「使用统计」的纯逻辑（上游 `settings/usage-stats/` 下各图表的 view model、`usageStatsUiParts.tsx` 的格式、
@@ -26,27 +29,14 @@ import kotlin.math.max
 
 // ── 数字和时长的说法 ───────────────────────────────────────────────────────────
 
-/** 一位小数去掉结尾的 .0。 */
-private fun oneDecimal(value: Double): String {
-    val rounded = (value * 10).toLong() / 10.0
-    return if (rounded == rounded.toLong().toDouble()) rounded.toLong().toString() else String.format(Locale.ROOT, "%.1f", rounded)
-}
-
 /**
- * 紧凑数字（上游是 Intl 的紧凑记法，中文只有「万」「亿」两档，最多一位小数）：一万以下原样，一亿以下用万，以上用亿。
- * 小数点前保留整数；负数不出现。
+ * 紧凑数字（上游是 Intl 的紧凑记法，按语言的单位表写：中文只有「万」「亿」两档，英文 K / M / B，最多一位小数）：
+ * 最小的一档不到就原样写。小数点前保留整数；负数不出现。单位和写法见 AppLanguageFormat.kt。
  */
-fun compactNumber(value: Double?): String {
-    val number = max(0.0, value ?: 0.0)
-    return when {
-        number < 10_000 -> oneDecimal(number)
-        number < 100_000_000 -> oneDecimal(number / 10_000) + "万"
-        else -> oneDecimal(number / 100_000_000) + "亿"
-    }
-}
+fun compactNumber(value: Double?): String = formatCompactNumber(value ?: 0.0)
 
-/** 摘要卡里的 Token 数：数字和「万 / 亿」之间补一个空格（上游只对中文这么做）。 */
-fun compactTokens(value: Double?): String = compactNumber(value).replace("万", " 万").replace("亿", " 亿")
+/** 摘要卡里的 Token 数：数字和单位之间按语言补空格（中文「12.4 万」，英文「12.4M」；上游只对中文这么做）。 */
+fun compactTokens(value: Double?): String = formatCompactNumber(value ?: 0.0, spaced = true)
 
 /**
  * 百分比的数字（不带 % 号），照上游 `formatPercent`：[ratio] 是 0–1 的比例；不小于 10% 时不带小数，否则最多一位小数
@@ -84,16 +74,16 @@ fun daysLabel(days: Long?): String = "${days ?: 0L} ${Zh.SETTINGS_USAGE_DURATION
 /** 日期 `YYYY-MM-DD` 按日历解析（不走时区）；解析不了返回 null。 */
 fun parseDay(date: String?): LocalDate? = runCatching { LocalDate.parse(date.orEmpty().take(10)) }.getOrNull()
 
-/** 图表 X 轴的日期标签：`M月d日`。 */
+/** 图表 X 轴的日期标签：按语言的写法（中文 `M月d日`）。 */
 fun dayLabel(date: String): String {
     val day = parseDay(date) ?: return date
-    return "${day.monthValue}月${day.dayOfMonth}日"
+    return formatDate(day, DateFormat.MONTH_DAY)
 }
 
-/** 热力图提示里的完整日期：`2026年12月4日`。 */
+/** 热力图提示里的完整日期：按语言的写法（中文 `2026年12月4日`）。 */
 fun fullDayLabel(date: String): String {
     val day = parseDay(date) ?: return date
-    return "${day.year}年${day.monthValue}月${day.dayOfMonth}日"
+    return formatDate(day, DateFormat.YEAR_MONTH_DAY)
 }
 
 // ── 应用用量 ─────────────────────────────────────────────────────────────────
@@ -209,7 +199,7 @@ fun buildHeatmap(weeks: List<JsonObject>, mode: HeatmapMode): UsageHeatmap? {
         val weekStart = start.plusDays((column * 7).toLong())
         val firstOfMonth = (0 until 7).map { weekStart.plusDays(it.toLong()) }.firstOrNull { it.dayOfMonth == 1 } ?: weekStart
         if (firstOfMonth.monthValue != previousMonth) {
-            labels += column to "${firstOfMonth.monthValue}月"
+            labels += column to formatDate(firstOfMonth, DateFormat.MONTH)
             previousMonth = firstOfMonth.monthValue
         }
     }
@@ -398,9 +388,9 @@ private fun heatLine(date: String, tokens: Double, turns: Int, tools: Int, weekl
     return template.replace("{date}", fullDayLabel(date)).replace("{tokens}", compactTokens(tokens))
         .replace("{turns}", turns.toString()).replace("{tools}", tools.toString())
 }
-/** 额度卡的「重置 M月d日 H:mm」。 */
+/** 额度卡的「重置 + 月日和时刻」（中文「重置 12月4日 9:30」）。 */
 fun resetTimeLabel(epochMs: Long?): String? = epochMs?.takeIf { it > 0 }?.let {
-    Zh.SETTINGS_USAGE_ENTITLEMENT_RESET_AT.replace("{time}", Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime().format(DateTimeFormatter.ofPattern("M月d日 H:mm")))
+    Zh.SETTINGS_USAGE_ENTITLEMENT_RESET_AT.replace("{time}", formatDateTime(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime()))
 }
 
 /**

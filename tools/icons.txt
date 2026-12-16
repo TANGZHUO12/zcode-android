@@ -57,10 +57,12 @@ circle-check-big
 circle-dot
 circle-help
 circle-slash
+circle-slash-2
 circle-stop
 circle-user-round
 circle-x
 clock
+clock-alert
 cloud
 code
 command

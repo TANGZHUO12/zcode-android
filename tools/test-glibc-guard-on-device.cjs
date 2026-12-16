@@ -13,6 +13,18 @@
 // 两个探针：链了 libdl 的那个查第 1 条，不链 libdl 的那个查第 2 条。旧库从 dist/tuya-zcode-v1.6.7.apk 里取
 // （lib/arm64-v8a/libzcguard31.so、libzcshim.so），取不到就只验新库，输出里会说没做对照。
 //
+// 1.6.9 又加两组，查的是安卓给 App 进程的那层系统调用白名单（白名单外的号发 SIGSYS）。调试身份（adb）和
+// /data/local/tmp 下没有这层白名单——所以以前在设备上测都是绿的——只能让探针在自己的 main 里装一层 seccomp 过滤器
+// 来模拟（只把一个号改成发 SIGSYS、其余放行；多层过滤器里最严的那层说了算）：
+//   3. 被拦的调用如实失败：过滤器拦 getppid（无害），探针发 syscall(__NR_getppid, 0x55)。新护栏 + 新垫片下必须回
+//      -1、errno = ENOSYS。对照：1.6.7 的旧护栏 + 旧垫片下处理函数什么都不做，回的是第一个参数 0x55、errno 不变
+//      （假成功）；不带护栏和垫片时没有处理函数，进程被 SIGSYS 杀掉。
+//   4. accept 真的能用：探针监听 127.0.0.1 的随机端口，fork 出的子进程连回去发一句，父进程用 libc 的 accept() 接。
+//      过滤器拦掉 202（glibc 2.31 arm64 的 accept() 发的老号），和 App 进程一致。新垫片把 accept 转给了 accept4，
+//      必须接到新的描述符（不是监听那个）、getpeername 是 127.0.0.1:非零端口、读到子进程发的内容。对照：旧垫片下
+//      accept 回的是监听描述符本身（假成功）；不带垫片时被 SIGSYS 杀掉。另有一行不拦 202：包装在普通进程里也得无害。
+// 这两个探针链了 libdl：对照组要装 1.6.7 的旧库，旧库自己用 dlsym，程序不链 libdl 的话旧库跑不起来，对照做不成。
+//
 // 做的事：用 NDK 的 clang + Debian 11 的 glibc 头文件和 crt 对象编两个小探针，连同 android/prebuilts 里的
 // libzcguard31.so / libzcshim.so / libld231.so、engine/glibc 的运行库、一份真的规则文件（engine/guard-rules.cjs 生成）
 // 一起推到设备的 /data/local/tmp 下自己的目录里，经加载器跑（和启动器同一个做法：LD_PRELOAD 护栏 + 垫片、
@@ -149,19 +161,142 @@ int main(void) {
 }
 `
 
-function buildProbe(name, extraLink) {
-  const source = path.join(work, `${name}.c`)
+function buildProbe(name, source, extraLink) {
+  const file = path.join(work, `${name}.c`)
   const output = path.join(work, name)
-  fs.writeFileSync(source, probeSource)
+  fs.writeFileSync(file, source)
   run([clang, '--target=aarch64-linux-gnu', '-fuse-ld=lld', '-O1', '-Wall',
     '-isystem', glibcInc, '-isystem', path.join(glibcInc, 'aarch64-linux-gnu'),
     '-nostdlib', '-nostartfiles',
     path.join(sysroot, 'Scrt1.o'), path.join(sysroot, 'crti.o'), path.join(sysroot, 'crtbeginS.o'),
-    source,
+    file,
     path.join(sysroot, 'crtendS.o'), path.join(sysroot, 'crtn.o'),
     '-L', sysroot, '-lc', '-lgcc_s', '-lm', '-lpthread', ...extraLink, '-Wl,--export-dynamic', '-o', output])
   return output
 }
+
+// 1.6.9 的两个探针共用的一段：在自己的 main 里装一层 seccomp 过滤器，只把一个系统调用号改成「发 SIGSYS」，其余放行。
+// 安卓给 App 进程的白名单就是这么做的；调试身份下进程身上没有它，只能自己装一层来模拟。
+// 要先 PR_SET_NO_NEW_PRIVS（否则装不上）。护栏自己那层「系统调用底线」不受影响：多层里最严的说了算，TRAP 比 ALLOW 严。
+const seccompSource = `#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+
+/* 只拦 number 这一个号；装不上返回 -1。 */
+static int trap_syscall(unsigned int number) {
+    struct sock_filter code[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, number, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog program = { (unsigned short)(sizeof code / sizeof code[0]), code };
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return -1;
+    return (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0, &program);
+}
+`
+
+// 被拦的调用如实失败。参数故意给 0x55：被拦时它原样回来的话一眼就认得出（假成功）。
+const blockedSource = `#define _GNU_SOURCE
+#include <errno.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+${seccompSource}
+int main(void) {
+    if (trap_syscall(SYS_getppid) != 0) {
+        printf("seccomp-failed errno=%d\\n", errno);
+        return 2;
+    }
+    errno = 0;
+    long ret = syscall(SYS_getppid, 0x55);
+    int saved = errno;
+    printf("blocked ret=%ld errno=%d\\n", ret, saved);
+    fflush(stdout);
+    return 0;
+}
+`
+
+// accept 真的能用。父进程用 libc 的 accept() 接（经 PLT，新垫片把它转给 accept4）；带上环境变量 PROBE_BLOCK_ACCEPT 时
+// 先装过滤器拦掉 202，和 App 进程一致。
+const acceptSource = `#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+${seccompSource}
+int main(void) {
+    if (getenv("PROBE_BLOCK_ACCEPT") && trap_syscall(SYS_accept) != 0) {
+        printf("seccomp-failed errno=%d\\n", errno);
+        return 2;
+    }
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address;
+    socklen_t length = sizeof address;
+    memset(&address, 0, sizeof address);
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;   /* 端口给 0，内核挑一个空闲的 */
+    if (listener < 0 || bind(listener, (struct sockaddr *)&address, sizeof address) != 0 || listen(listener, 4) != 0 ||
+        getsockname(listener, (struct sockaddr *)&address, &length) != 0) {
+        printf("listen-failed errno=%d\\n", errno);
+        return 2;
+    }
+    pid_t child = fork();
+    if (child < 0) {
+        printf("fork-failed errno=%d\\n", errno);
+        return 2;
+    }
+    if (child == 0) {
+        /* 子进程：连回去发一句。三次握手不等人 accept，发完就走。 */
+        int client = socket(AF_INET, SOCK_STREAM, 0);
+        if (client >= 0 && connect(client, (struct sockaddr *)&address, sizeof address) == 0)
+            send(client, "hello from child", 16, MSG_NOSIGNAL);
+        _exit(0);
+    }
+    struct sockaddr_in peer;
+    socklen_t peer_length = sizeof peer;
+    memset(&peer, 0, sizeof peer);
+    errno = 0;
+    int connection = accept(listener, (struct sockaddr *)&peer, &peer_length);
+    if (connection < 0) {
+        printf("accept-failed errno=%d\\n", errno);
+        kill(child, SIGKILL);
+        waitpid(child, NULL, 0);
+        return 1;
+    }
+    /* 回的是监听描述符本身就是假成功（老垫片）：它没连着谁，读不到东西，不去读。 */
+    int fake = connection == listener;
+    struct sockaddr_in name;
+    socklen_t name_length = sizeof name;
+    memset(&name, 0, sizeof name);
+    int named = fake ? -1 : getpeername(connection, (struct sockaddr *)&name, &name_length);
+    char text[64];
+    ssize_t got = fake ? -1 : read(connection, text, sizeof text - 1);
+    if (got > 0) text[got] = 0; else text[0] = 0;
+    /* addr 是 accept() 自己填出来的对端地址（验包装有没有把它拷出来），peer 是 getpeername 问出来的。 */
+    char address_text[INET_ADDRSTRLEN] = "0.0.0.0", peer_text[INET_ADDRSTRLEN] = "0.0.0.0";
+    inet_ntop(AF_INET, &peer.sin_addr, address_text, sizeof address_text);
+    inet_ntop(AF_INET, &name.sin_addr, peer_text, sizeof peer_text);
+    int status = 0;
+    waitpid(child, &status, 0);
+    printf("accept connection=%d listener=%d addr=%s:%u peer=%s:%u named=%d read=%zd text=%s child=%d\\n",
+           connection, listener,
+           address_text, (unsigned)ntohs(peer.sin_port), peer_text, (unsigned)ntohs(name.sin_port), named, got, text,
+           WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    fflush(stdout);
+    return fake || named != 0 || got <= 0 ? 1 : 0;
+}
+`
 const needed = file => run([readelf, '-d', file]).split('\n').filter(line => line.includes('(NEEDED)')).map(line => line.match(/\[(.+)\]/)[1]).sort()
 
 function extractFromApk(entry, output) {
@@ -180,8 +315,10 @@ function test(name, body) {
 let localApp = ''
 try {
   // ── 1. 编探针 ────────────────────────────────────────────────────────────
-  const probeDl = buildProbe('probe-dl', ['-Wl,--no-as-needed', '-ldl'])
-  const probeNoDl = buildProbe('probe-nodl', [])
+  const probeDl = buildProbe('probe-dl', probeSource, ['-Wl,--no-as-needed', '-ldl'])
+  const probeNoDl = buildProbe('probe-nodl', probeSource, [])
+  const probeBlocked = buildProbe('probe-blocked', blockedSource, ['-Wl,--no-as-needed', '-ldl'])
+  const probeAccept = buildProbe('probe-accept', acceptSource, ['-Wl,--no-as-needed', '-ldl'])
   test('两个探针按预期链 / 不链 libdl', () => {
     assert.ok(needed(probeDl).includes('libdl.so.2'), `链了 libdl 的探针没有 libdl.so.2：${needed(probeDl).join(' ')}`)
     assert.ok(!needed(probeNoDl).includes('libdl.so.2'), `不链 libdl 的探针却带了 libdl.so.2：${needed(probeNoDl).join(' ')}`)
@@ -190,6 +327,20 @@ try {
       assert.match(run([readelf, '-h', file]), /AArch64/)
       assert.match(run([readelf, '-l', file]), /ld-linux-aarch64\.so\.1/, `${name} 没有 PT_INTERP（护栏认不出它是 glibc 程序）`)
     }
+  })
+
+  test('1.6.9 的两个探针（被拦的调用、accept）是 glibc 程序、链了 libdl；accept 那个引用的是 libc 的 accept()', () => {
+    for (const [name, file] of [['probe-blocked', probeBlocked], ['probe-accept', probeAccept]]) {
+      const libraries = needed(file)
+      assert.ok(libraries.includes('libc.so.6') && libraries.includes('libdl.so.2'), `${name} 的依赖不对：${libraries.join(' ')}`)
+      assert.match(run([readelf, '-h', file]), /AArch64/)
+      assert.match(run([readelf, '-l', file]), /ld-linux-aarch64\.so\.1/, `${name} 没有 PT_INTERP（护栏认不出它是 glibc 程序）`)
+    }
+    // accept 探针调的是 libc 的 accept()（动态符号，才会绑到垫片的包装上），不是 accept4、更不是自己发系统调用。
+    const symbols = run([readelf, '--dyn-syms', '-W', probeAccept]).split('\n')
+    const imports = name => symbols.some(line => new RegExp(`\\sUND\\s+${name}(@|\\s|$)`).test(line))
+    assert.ok(imports('accept'), 'probe-accept 没有引用 libc 的 accept')
+    assert.ok(!imports('accept4'), 'probe-accept 引用了 accept4：那样测不到垫片的包装')
   })
 
   // ── 2. 规则文件：和引擎用的是同一个生成函数，路径换成设备上的 ────────────────
@@ -218,7 +369,7 @@ try {
   const newShim = `${deviceDir}/libzcshim.so`
   adb('shell', `mkdir -p ${workspace} ${deviceApp}/files/home/.zcode/projects ${deviceApp}/files/logs ${deviceApp}/files/run ${deviceApp}/files/cli ${deviceApp}/files/cli-home ${deviceEngine}/cli-certs ${deviceDir}/old`)
   adb('shell', `echo probe-file > ${workspace}/ok.txt`)
-  adb('push', probeDl, probeNoDl, path.join(prebuilts, 'libzcguard31.so'), path.join(prebuilts, 'libzcshim.so'), path.join(prebuilts, 'libld231.so'), deviceRules, `${deviceDir}/`).trim().split('\n').pop()
+  adb('push', probeDl, probeNoDl, probeBlocked, probeAccept, path.join(prebuilts, 'libzcguard31.so'), path.join(prebuilts, 'libzcshim.so'), path.join(prebuilts, 'libld231.so'), deviceRules, `${deviceDir}/`).trim().split('\n').pop()
   adb('push', glibcDir, `${deviceEngine}/`).trim().split('\n').pop()
   let oldGuard = '', oldShim = ''
   if (fs.existsSync(oldApk)) {
@@ -236,16 +387,17 @@ try {
       assert.match(listed, /libzcshim\.so/, `旧垫片没有推到设备上：\n${listed}`)
     }
   }
-  adb('shell', `chmod 755 ${deviceDir}/probe-dl ${deviceDir}/probe-nodl ${loader} ${newGuard} ${newShim}${oldGuard ? ` ${oldGuard} ${oldShim}` : ''}; chmod 644 ${deviceDir}/guard-rules.json`)
+  adb('shell', `chmod 755 ${deviceDir}/probe-dl ${deviceDir}/probe-nodl ${deviceDir}/probe-blocked ${deviceDir}/probe-accept ${loader} ${newGuard} ${newShim}${oldGuard ? ` ${oldGuard} ${oldShim}` : ''}; chmod 644 ${deviceDir}/guard-rules.json`)
 
   // ── 4. 跑 ────────────────────────────────────────────────────────────────
   // 经加载器跑，环境和启动器给的同一套：LD_PRELOAD 护栏 + 垫片、--library-path 指到 glibc 目录；
   // ZCODE_CLI_TOOL / ZCODE_PROJECT_DIR 是护栏收窄权限要用的（glibc 版加载规则后一律按 cliPolicy 收窄）。
-  const attempt = (probe, guard, shim, seconds = 20) => {
+  const attempt = (probe, guard, shim, seconds = 20, environment = '') => {
     const preload = guard ? `LD_PRELOAD=${guard}:${shim} ZCODE_GUARD_RULES=${deviceDir}/guard-rules.json ZCODE_CLI_TOOL=python ZCODE_PROJECT_DIR=${workspace}` : ''
     // 环境变量要交给加载器那个进程（它才是被 exec 的程序，LD_PRELOAD 由它处理）；不能写在 timeout 前面——那样是让
     // bionic 的 timeout 自己去预加载 glibc 的库，当场就报 CANNOT LINK EXECUTABLE。
-    const command = `cd ${deviceDir} && timeout ${seconds} env LD_LIBRARY_PATH=${glibc} ${preload} PROBE_FILE=${workspace}/ok.txt ${loader} --library-path ${glibc} ${deviceDir}/${path.basename(probe)} 2>&1; echo "exit=$?"`
+    const settings = [preload, environment, `PROBE_FILE=${workspace}/ok.txt`].filter(Boolean).join(' ')
+    const command = `cd ${deviceDir} && timeout ${seconds} env LD_LIBRARY_PATH=${glibc} ${settings} ${loader} --library-path ${glibc} ${deviceDir}/${path.basename(probe)} 2>&1; echo "exit=$?"`
     const result = spawnSync(adbPath, ['-s', serial, 'shell', command], { encoding: 'utf8', timeout: (seconds + 40) * 1000 })
     if (result.error) throw new Error(`设备上的命令没跑起来：${result.message}`)
     const output = (result.stdout || '').replace(/\r/g, '')
@@ -275,6 +427,51 @@ try {
   console.log(rows.join('\n'))
   assert.deepEqual(problems, [], `有不符合预期的：\n${problems.join('\n')}`)
 
+  // ── 4b. 被拦的调用如实失败、accept 真的能用（1.6.9；见文件头第 3、4 条） ────────────
+  // 探针自己装一层 seccomp 来模拟 App 进程的系统调用白名单。被 SIGSYS 杀掉时 shell 报的退出码是 128 + 31，
+  // 有的 timeout 原样报信号号，两个都认。
+  const killedBySigsys = code => code === 31 || code === 159
+  const acceptLine = output => output.match(/^accept connection=(-?\d+) listener=(\d+) addr=(\S+) peer=(\S+) named=(-?\d+) read=(-?\d+) text=(.*) child=(-?\d+)$/m)
+  const loopbackPort = text => text.startsWith('127.0.0.1:') && Number(text.slice('127.0.0.1:'.length)) > 0
+  const judge = {
+    enosys: ({ output }) => /^blocked ret=-1 errno=38$/m.test(output),
+    'blocked-fake': ({ output }) => /^blocked ret=85 errno=0$/m.test(output),
+    accepted: ({ output, code }) => {
+      const line = acceptLine(output)
+      // 新的描述符（不是监听那个）；accept 填出来的和 getpeername 问出来的都是 127.0.0.1:非零端口；读到了子进程发的那一句。
+      return code === 0 && !!line && Number(line[1]) > 0 && line[1] !== line[2] && loopbackPort(line[3]) && loopbackPort(line[4]) &&
+        line[5] === '0' && line[6] === '16' && line[7] === 'hello from child' && line[8] === '0'
+    },
+    'accept-fake': ({ output }) => { const line = acceptLine(output); return !!line && line[1] === line[2] },
+    killed: ({ output, code }) => killedBySigsys(code) && !/^(blocked|accept) /m.test(output),
+  }
+  const blockedCase = '被拦的系统调用（探针自己拦 getppid，发 syscall(…, 0x55)）'
+  const acceptCase = 'libc 的 accept()'
+  const newer = [
+    { name: `${blockedCase} + 新护栏 + 新垫片：如实失败（-1、ENOSYS）`, probe: probeBlocked, guard: newGuard, shim: newShim, expect: 'enosys', always: true },
+    { name: `${blockedCase} + 旧护栏 + 旧垫片（对照：处理函数什么都不做 → 假成功，回第一个参数 0x55、errno 不变）`, probe: probeBlocked, guard: oldGuard, shim: oldShim, expect: 'blocked-fake' },
+    { name: `${blockedCase} + 不带护栏和垫片（对照：没有处理函数 → 被 SIGSYS 杀掉）`, probe: probeBlocked, expect: 'killed', always: true },
+    { name: `${acceptCase}（探针自己拦掉 202，和 App 进程一致）+ 新护栏 + 新垫片：转给 accept4，接到了`, probe: probeAccept, guard: newGuard, shim: newShim, environment: 'PROBE_BLOCK_ACCEPT=1', expect: 'accepted', always: true },
+    { name: `${acceptCase}（拦掉 202）+ 旧护栏 + 旧垫片（对照：假成功，回的是监听描述符本身）`, probe: probeAccept, guard: oldGuard, shim: oldShim, environment: 'PROBE_BLOCK_ACCEPT=1', expect: 'accept-fake' },
+    { name: `${acceptCase}（拦掉 202）+ 不带护栏和垫片（对照：被 SIGSYS 杀掉）`, probe: probeAccept, environment: 'PROBE_BLOCK_ACCEPT=1', expect: 'killed', always: true },
+    { name: `${acceptCase}（不拦 202 的普通进程）+ 新护栏 + 新垫片：包装在没有白名单的地方也得无害`, probe: probeAccept, guard: newGuard, shim: newShim, expect: 'accepted', always: true },
+    { name: `${acceptCase}（不拦 202 的普通进程）+ 旧护栏 + 旧垫片（调试身份下本来就过——以前在设备上测都是绿的，就是这个原因）`, probe: probeAccept, guard: oldGuard, shim: oldShim, expect: 'accepted' },
+  ]
+  const newerRows = [], newerProblems = []
+  let recent = 0
+  for (const item of newer) {
+    if (!item.always && !oldGuard) { newerRows.push(`  对照不了  ${item.name}：没取到 1.6.7 的旧库（${oldApk}）`); continue }
+    const result = attempt(item.probe, item.guard, item.shim, 20, item.environment || '')
+    const verdict = judge[item.expect](result)
+    const { output, code } = result
+    const detail = (output.match(/^(?:blocked|accept) .*/m) || [`exit=${code}${killedBySigsys(code) ? '（被 SIGSYS 杀掉）' : code === 124 ? '（超时被杀）' : ''}`])[0]
+    newerRows.push(`  ${verdict ? '符合预期' : '有问题'}  ${item.name}  ${detail}`)
+    if (!verdict) newerProblems.push(`── ${item.name}（预期 ${item.expect}）\n${output}`)
+    recent++
+  }
+  console.log(['  ── 1.6.9 新加：安卓 App 进程的系统调用白名单（探针自己装一层 seccomp 来模拟）──', ...newerRows].join('\n'))
+  assert.deepEqual(newerProblems, [], `有不符合预期的：\n${newerProblems.join('\n')}`)
+
   // ── 5. 收窄那一层真的跑了 ────────────────────────────────────────────────
   test('glibc 版护栏加载规则后按 cliPolicy 收窄了（构造函数里那一段 realloc / strdup 也走过了探针的分配器）', () => {
     const log = adb('shell', `cat ${deviceApp}/files/logs/zcguard.log 2>/dev/null`)
@@ -282,7 +479,7 @@ try {
   })
 
   console.log(`${oldGuard ? '旧库对照做了（取自 dist/tuya-zcode-v1.6.7.apk）' : '没取到 1.6.7 的旧库，这一轮只验了新库、没有对照'}`)
-  console.log(`ok：${checked} 个组合 + ${passed} 组检查全部通过（设备 ${adb('shell', 'getprop ro.product.model').trim()}）`)
+  console.log(`ok：${checked} 个组合 + ${recent} 个组合（1.6.9 新加：被拦的调用如实失败、accept 转给 accept4）+ ${passed} 组检查全部通过（设备 ${adb('shell', 'getprop ro.product.model').trim()}）`)
 } finally {
   // 设备上只建过一个自己的目录；删不掉也要说一声，不留探针在别人的手机上。
   try {

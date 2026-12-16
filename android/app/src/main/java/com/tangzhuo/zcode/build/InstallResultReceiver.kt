@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import com.tangzhuo.zcode.ui.StringsSettings
 
 /**
  * 系统安装会话的回调（[ApkInstaller.request] 里 commit 时给的 PendingIntent 指到这里）。跑在界面进程。
@@ -16,6 +17,7 @@ import android.widget.Toast
  *  - 要用户确认：系统把确认框的 Intent 一起发来，这里把它打开，用户点了「安装」系统才真装；
  *  - 成功：记下结果；请求里带了「装完打开」就把新装的 App 打开；
  *  - 失败：记下原因，给用户看一下（模型那边靠 `zc install-status` 读到同样的原因）。
+ * 提示条和原因里的字在 ui/StringsSettings，按界面语言取。
  */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -35,7 +37,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> {
                 writeInstallState(context, "success", packageName, null, apk)
                 val label = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(packageName!!, 0)).toString() }.getOrNull()
-                toast(context, "已安装 ${label ?: packageName ?: "应用"}")
+                toast(context, StringsSettings.APK_INSTALLED.replace("{name}", label ?: packageName ?: StringsSettings.APK_DEFAULT_APP_NAME))
                 if (launch && packageName != null) {
                     val open = context.packageManager.getLaunchIntentForPackage(packageName)
                     if (open == null) {
@@ -48,9 +50,9 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             else -> {
                 // 用户点了「取消」也算失败，原因写清楚，免得模型以为是自己编得不对。
-                val reason = if (status == PackageInstaller.STATUS_FAILURE_ABORTED) "用户取消了安装" else (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "系统没有说明原因（状态码 $status）")
+                val reason = if (status == PackageInstaller.STATUS_FAILURE_ABORTED) StringsSettings.APK_INSTALL_CANCELLED else (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: StringsSettings.APK_INSTALL_NO_REASON.replace("{code}", status.toString()))
                 writeInstallState(context, "failure", packageName, reason, apk)
-                toast(context, "没有安装：$reason")
+                toast(context, StringsSettings.APK_NOT_INSTALLED.replace("{reason}", reason))
                 Log.i(TAG, "install failed ($status): $reason")
             }
         }

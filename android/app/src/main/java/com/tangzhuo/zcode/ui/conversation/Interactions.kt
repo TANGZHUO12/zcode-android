@@ -33,7 +33,9 @@ import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.pathStr
 import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZRadiusXl
 import com.tangzhuo.zcode.ui.components.ZSizes
@@ -117,7 +119,7 @@ private fun PermissionCard(interaction: JsonObject, payload: JsonObject, session
             )
         }
         if (payload.bool("freeText") == true) {
-            ZTextField(value = feedback, onValueChange = { feedback = it }, placeholder = "告诉模型接下来应该怎么做...", modifier = Modifier.fillMaxWidth())
+            ZTextField(value = feedback, onValueChange = { feedback = it }, placeholder = Zh.CHAT_PERMISSION_FEEDBACK_PLACEHOLDER, modifier = Modifier.fillMaxWidth())
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
             options.forEach { option ->
@@ -198,7 +200,7 @@ private fun UserInputCard(interaction: JsonObject, payload: JsonObject, session:
             }
         }
         if (freeText || questions.isEmpty() && simpleOptions.isEmpty()) {
-            ZTextField(value = text, onValueChange = { text = it }, placeholder = "输入你的回答", modifier = Modifier.fillMaxWidth(), singleLine = false)
+            ZTextField(value = text, onValueChange = { text = it }, placeholder = StringsChat.INTERACTION_ANSWER_PLACEHOLDER, modifier = Modifier.fillMaxWidth(), singleLine = false)
         }
         Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (questions.isNotEmpty()) {

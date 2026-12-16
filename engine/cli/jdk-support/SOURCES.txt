@@ -1,0 +1,31 @@
+外置 JDK 工具（files/cli/jdk/）自带的 locale 数据，随引擎包带；装 JDK 时由安装器拷进 files/cli/jdk/locale/（copySupport
+原样合并，全是普通文件，没有软链）。
+
+locale/C.UTF-8/
+  glibc 的 C.UTF-8 locale 数据，12 个文件共约 1.8 MB。来源：Debian 11（bullseye）arm64 的官方包
+  libc-bin 2.31-13+deb11u11，取包内 /usr/lib/locale/C.UTF-8/ 原样的字节（原件 libc-bin_2.31-13+deb11u11_arm64.deb
+  sha256 c7baf8234154a0c12fd7db68675d711c80399d1dae517e711e09eecd39751602，下载地址见下面「对应源码」）。
+  为什么要带：App 的 glibc 运行库是 2.31，没有内置 UTF-8 locale，nl_langinfo(CODESET) 返回 ASCII，JVM 启动早期的
+  sun.jnu.encoding 就跟着是 ASCII——中文文件名会变成 ????。给进程设 LC_ALL=C.UTF-8（启动器白名单放行 LC_*；
+  LOCPATH 不放行，所以数据必须落在工具目录的 locale/ 里、由启动器指过去），文件名编码就正常了。这些是纯数据文件，
+  glibc 解析时不执行代码。
+  每个文件的 sha256：
+    e56fdac7f4d70bdb7517a9a3c98bbfefef52fcfb082d3a49c26eec93fd8f9d9d  LC_ADDRESS
+    ac9ba9a7212536aa34e772cfe2666c55e14a1c057062c8e152bd8493569f6645  LC_COLLATE
+    e19b13d271385be968316e97e08ef7a33d7702b8c370e93dbd9e7470933411c7  LC_CTYPE
+    a18e79a14c660aa2eb90d2e145e79c23a20915552797403eed8732c6a75b6500  LC_IDENTIFICATION
+    bb14a6f2cbd5092a755e8f272079822d3e842620dd4542a8dfa1e5e72fc6115b  LC_MEASUREMENT
+    f9ad02f1d8eba721d4cbd50c365b5c681c39aec008f90bfc2be2dc80bfbaddcb  LC_MESSAGES/SYS_LC_MESSAGES
+    cafa798824e8125971c72f9491b95f02f0fbeeb2429bcaeb17491fa5ef1a7f49  LC_MONETARY
+    14507aad9f806112e464b9ca94c93b2e4d759ddc612b5f87922d7cac7170697d  LC_NAME
+    f5976e6b3e6b24dfe03caad6a5b98d894d8110d8bd15507e690fd60fd3e04ab2  LC_NUMERIC
+    cde048b81e2a026517cc707c906aebbd50f5ee3957b6f0c1c04699dffcb7c015  LC_PAPER
+    f4caf0d12844219b65ba42edc7ec2f5ac1b2fc36a3c88c28887457275daca1ee  LC_TELEPHONE
+    0910b595d1d5d4e52cc0f415bbb1ff07c015d6860d34aae02505dd9973a63154  LC_TIME
+
+许可证
+  glibc（含 locale 数据）：LGPL-2.1-or-later。locale 数据是运行库的一部分、原样随工具分发；全文和例外说明
+  见 engine/glibc/SOURCES.txt（glibc 2.31 是同一个源码包），对应源码：
+    https://deb.debian.org/debian/pool/main/g/glibc/glibc_2.31.orig.tar.xz
+    https://deb.debian.org/debian/pool/main/g/glibc/glibc_2.31-13+deb11u11.debian.tar.xz
+    libc-bin 的包页：https://sources.debian.org/src/glibc/2.31-13+deb11u11/

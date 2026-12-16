@@ -15,6 +15,7 @@
 //   ZCODE_STATUS_FILE  就绪后写入的状态文件路径
 //   ZCODE_NODE_BIN     node 启动器（nativeLibraryDir/libdshnode.so）
 //   HOME                工作目录与 ZCode 数据目录（~/.zcode）所在
+// 另外读 ZCODE_APP_LANG（界面语言，zh-CN / en-US；没设就是中文）：引擎里回给设置页的文案按它取，见 engine/i18n/index.mjs。
 
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, existsSync } from "node:fs";
@@ -23,6 +24,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { startBrowserBridge } from "./browser-bridge.mjs";
 import { startPythonBridge } from "./python-bridge.mjs";
+import { LANGUAGE_ENV, languageFromEnv, setLanguage } from "./i18n/index.mjs";
 
 const LOG = "[zcode-p26:engine]";
 const log = (...args) => console.error(LOG, ...args);
@@ -35,6 +37,10 @@ if (!engineDir || !statusFile || !nodeBin || !home) {
   log("missing environment:", { engineDir, statusFile, nodeBin, home });
   process.exit(2);
 }
+
+// 界面语言在启动时定下，后面起的服务（CLI 的管理接口、无线调试的接口）都用这一份：设置页的文案只在引擎启动时读一次语言，
+// 所以切了界面语言要重启引擎才换得过来。没设 ZCODE_APP_LANG、或者不认识的值一律中文。
+const uiLanguage = setLanguage(languageFromEnv());
 
 const serverEntry = join(engineDir, "server", "entry-http.js");
 const agentEntry = join(engineDir, "agent", "zcode.cjs");
@@ -365,7 +371,7 @@ async function main() {
     log("git tools preparation failed:", error && error.stack ? error.stack : error);
   }
 
-  log(`starting ZCode server (engine ${process.env.ZCODE_P26_ENGINE_VERSION || "dev"}, pid ${process.pid})`);
+  log(`starting ZCode server (engine ${process.env.ZCODE_P26_ENGINE_VERSION || "dev"}, pid ${process.pid}, ui language ${uiLanguage} from ${LANGUAGE_ENV})`);
   await import(pathToFileURL(serverEntry).href);
 
   // 服务端开始监听后才告诉 App。最多等 60 秒；服务端启动失败时会设置退出码但不主动退出，这里替它结束进程。

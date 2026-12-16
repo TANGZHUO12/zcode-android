@@ -22,13 +22,14 @@ const LIBTV_MIRRORS = [];
 
 const PYTHON_URL =
   "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz";
-// 备用来源：GitHub 的加速镜像，地址是「镜像站 + 官方地址」。2026-12-14 实测这两个能下、返回的字节和官方地址一致
-// （下载后照样按 sha256 和字节数核对，对不上就删包换下一个来源）。国内手机上直连 GitHub Releases 常常下不动。
-const PYTHON_MIRRORS = [`https://ghproxy.net/${PYTHON_URL}`, `https://gh-proxy.com/${PYTHON_URL}`];
+// 备用来源：GitHub 的加速镜像，地址是「镜像站 + 官方地址」。gh-proxy.org 是 2026-12-16 实测最快的（下同一个包比另外
+// 两个快约 40 倍），放最前面；ghproxy.net / gh-proxy.com 慢一些但也能下、返回的字节和官方地址一致（下载后照样按
+// sha256 和字节数核对，对不上就删包换下一个来源）。国内手机上直连 GitHub Releases 常常下不动。
+const PYTHON_MIRRORS = [`https://gh-proxy.org/${PYTHON_URL}`, `https://ghproxy.net/${PYTHON_URL}`, `https://gh-proxy.com/${PYTHON_URL}`];
 
 const FFMPEG_URL =
   "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz";
-const FFMPEG_MIRRORS = [`https://ghproxy.net/${FFMPEG_URL}`, `https://gh-proxy.com/${FFMPEG_URL}`];
+const FFMPEG_MIRRORS = [`https://gh-proxy.org/${FFMPEG_URL}`, `https://ghproxy.net/${FFMPEG_URL}`, `https://gh-proxy.com/${FFMPEG_URL}`];
 
 // curl：Debian 11 的 27 个二进制包 + base-files（只为取通用许可全文），不自己托管——安装时在设备上直接从
 // Debian 官方归档（archive.debian.org）和国内镜像站下载。每个包各自一组多源地址，每个来源都要过字节数和
@@ -343,6 +344,43 @@ const CURL_PACKAGES = [
 const RUST_URL = "https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz";
 const RUST_MIRRORS = ["https://rsproxy.cn/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz"];
 
+// 外置 JDK：Temurin（Adoptium）的完整版 OpenJDK 21 LTS。官方 GitHub Releases 保底（实测很慢），清华 TUNA 的
+// Adoptium 镜像是同一份字节（2026-12-15 实测 22 秒下完 206 MB，sha256 与官方一致；华为云/中科大/阿里云等都不可用）。
+const JDK_URL =
+  "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz";
+const JDK_MIRRORS = [
+  "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/aarch64/linux/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz",
+  "https://mirrors4.tuna.tsinghua.edu.cn/Adoptium/21/jdk/aarch64/linux/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz",
+  "https://mirrors6.tuna.tsinghua.edu.cn/Adoptium/21/jdk/aarch64/linux/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz",
+];
+
+// 外置 Dart：官方 Dart SDK 3.13.7 的 Linux arm64 包（一个 zip，里面是整棵 dart-sdk/ 目录树）。三个来源是同一份字节
+// （2026-12-16 实测三处字节数一致，整包从 CFUG 下下来 sha256 和官方一字不差）：官方归档保底，CFUG 和南大是国内镜像。
+// 南大是快照镜像，新版本会滞后几小时到一天——这里钉死了版本，不受影响。
+// 版本钉在 3.13.7：Dart 3.14.0 起要 glibc 2.32–2.34 的 33 个符号，App 自带的 glibc 2.31 在加载阶段就失败（真机复现）；
+// 3.13.7 及更早只要 2.17 / 2.18。以后升级 SDK 必须重新验「能不能加载」，不能只看版本号。
+const DART_URL = "https://storage.googleapis.com/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-linux-arm64-release.zip";
+const DART_MIRRORS = [
+  "https://storage.flutter-io.cn/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-linux-arm64-release.zip",
+  "https://mirror.nju.edu.cn/flutter/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-linux-arm64-release.zip",
+];
+
+// 外置 JDK 的工具入口（主入口 jdk 就是 executable，即 bin/java）。bin/javac 这类 launcher 经 glibc 加载器启动时
+// 算不出 application home（/proc/self/exe 指向的是加载器），统一走 java -m <模块>/<Main>，映射表和 tools/native/java.c
+// 同一套（java.c 里只有六个：javac / jar / keytool / jshell / jmod / jlink；外置 JDK 多了 javap / javadoc 两个）
+// （2026-12-15 真机实测全过；jdk.tools.jlink.Main 不带 internal 的那个不存在）。对象写法：program 是相对工具
+// 目录的路径，prepend 是拼在用户参数前面的前置参数，label 给 cli_list 展示这个入口是什么工具。
+const JDK_PROGRAMS = {
+  "jdk-javac": { program: "bin/java", prepend: ["--add-modules", "ALL-DEFAULT", "-m", "jdk.compiler/com.sun.tools.javac.Main"], label: "javac" },
+  "jdk-jar": { program: "bin/java", prepend: ["-m", "jdk.jartool/sun.tools.jar.Main"], label: "jar" },
+  "jdk-javap": { program: "bin/java", prepend: ["-m", "jdk.jdeps/com.sun.tools.javap.Main"], label: "javap" },
+  "jdk-javadoc": { program: "bin/java", prepend: ["-m", "jdk.javadoc/jdk.javadoc.internal.tool.Main"], label: "javadoc" },
+  "jdk-jmod": { program: "bin/java", prepend: ["-m", "jdk.jlink/jdk.tools.jmod.Main"], label: "jmod" },
+  "jdk-jlink": { program: "bin/java", prepend: ["-m", "jdk.jlink/jdk.tools.jlink.internal.Main"], label: "jlink" },
+  "jdk-keytool": { program: "bin/java", prepend: ["-m", "java.base/sun.security.tools.keytool.Main"], label: "keytool" },
+  "jdk-jshell": { program: "bin/java", prepend: ["-m", "jdk.jshell/jdk.internal.jshell.tool.JShellToolProvider"], label: "jshell" },
+};
+
 export const CATALOG = [
   {
     name: "libtv",
@@ -514,6 +552,82 @@ export const CATALOG = [
     upstream: "https://www.rust-lang.org/",
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
   },
+  {
+    name: "jdk",
+    displayName: "JDK（外置）",
+    kind: "glibc",
+    version: "21.0.13.1",
+    displayVersion: "21.0.13.1",
+    description: "完整版 OpenJDK 21 LTS（Temurin），带 javac / jar / javap / javadoc / jlink / jmod / jshell 等全套工具。",
+    url: JDK_URL,
+    mirrors: JDK_MIRRORS,
+    urls: makeUrls(JDK_URL, JDK_MIRRORS),
+    sha256: "8c72816a6b308842d5ed1f13e5826b69c567da4784f7238d7e800efa71fe54b1",
+    bytes: 206031041,
+    downloadBytes: 206031041,
+    installedBytes: 362366641,
+    archive: "tar-gz-tree",
+    // 官方包里是 jdk-21.0.13.1+2/ 一层目录，去掉前缀直接落在工具目录根上（legal/ 下的相对软链解包器会保留）。
+    stripPrefix: "jdk-21.0.13.1+2/",
+    executable: "bin/java",
+    programs: JDK_PROGRAMS,
+    // JVM 工具：cli_run 和 shell 函数都会在用户参数前面补 JVM 必需的参数（定义在 cli/jdk-launch.mjs，两路共用）。
+    jvm: true,
+    support: "jdk-support",
+    hasAuth: false,
+    skill: "cli-jdk",
+    modes: ["necessary", "heavy"],
+    defaultMode: "necessary",
+    memoryMb: 1024,
+    rssLimitKb: 3_145_728,
+    depsSubdir: "jdk-cache",
+    // 会编译：启动器放行「当前工作区里编出来的 glibc 程序」（jlink 生成的镜像里的 bin/java 是工作区里的 glibc 程序）。
+    builds: true,
+    // 嵌套启动（JVM 起 javac 的子进程、Gradle daemon 起 JVM）时原样传给子进程的环境变量前缀；
+    // 上限 8 个、每个最长 64 字节，是启动器的硬限制。
+    passthrough: ["JAVA", "JDK", "GRADLE", "KOTLIN", "ANDROID", "MAVEN", "ZCODE_JAVA", "CLASSPATH"],
+    license: "GPL-2.0-with-classpath-exception",
+    upstream: "https://adoptium.net/",
+    memoryNote: "建议 12 GB 内存及以上的手机使用。",
+  },
+  {
+    name: "dart",
+    displayName: "Dart（外置）",
+    kind: "glibc",
+    version: "3.13.7",
+    displayVersion: "3.13.7",
+    description: "官方 Dart SDK 3.13.7：写、编、跑 Dart 程序（dart run / compile / pub / analyze / test）；编出来的可执行文件可以在当前工作区里直接运行。",
+    url: DART_URL,
+    mirrors: DART_MIRRORS,
+    urls: makeUrls(DART_URL, DART_MIRRORS),
+    sha256: "887cbb763bc4a1d6f3d7c34a6ea08f0f05211807abf98c06d6e4263907ccac1a",
+    bytes: 236443245,
+    downloadBytes: 236443245,
+    // 整棵树（1047 个文件、32 个可执行文件），已定不裁剪：裁掉用不上的 7 个文件（3 个 sanitizer 版运行时 + 4 个 .sym）只省 38 MB。
+    installedBytes: 675146306,
+    // 官方包是一个 zip、里面是整棵 dart-sdk/ 目录树（zip-tree：先读中央目录、核完再落盘，见 cli/tar.mjs）；去掉顶层目录，直接落在工具目录根上。
+    archive: "zip-tree",
+    stripPrefix: "dart-sdk/",
+    // 只有一个入口：子命令写成 dart <子命令>（dart run / compile / pub / analyze / test …）。
+    executable: "bin/dart",
+    hasAuth: false,
+    skill: "cli-dart",
+    // 手机内置没有 Dart，没有「和内置工具重叠」要仲裁的对象：和 curl / Rust / libtv 一样只有开关、不配两档。
+    modes: null,
+    defaultMode: null,
+    // 启动前预留 512 MB（实测常见峰值 130–180 MB 的三倍，和 ffmpeg 一样）；运行期看门狗 1.5 GB。
+    // Dart 自己不设内存上限，程序申请多少就涨多少（实测申请 2 GB 也跑得动）——超过 1.5 GB 被 cli_run 停掉是有意的。
+    memoryMb: 512,
+    rssLimitKb: 1_572_864,
+    // 会编译：启动器放行「当前工作区里编出来的 glibc 程序」（dart compile exe 的产物）。
+    builds: true,
+    // 清单里钉死的 pub 源（国内镜像）：启动器按它设死 PUB_HOSTED_URL，模型和工具自己都改不了（engine/guard-rules.cjs 把这一项
+    // 写进规则文件）。不放行进环境白名单——放行的话模型能自己把这个变量指到任意主机。
+    pubHosted: "https://pub.flutter-io.cn",
+    license: "BSD-3-Clause",
+    upstream: "https://dart.dev/",
+    memoryNote: "建议 12 GB 内存及以上的手机使用。",
+  },
 ];
 
 /** 这个工具的目录（App 目录下的 files/cli/<名字>）。 */
@@ -580,6 +694,24 @@ export function writeRegistry(appDir, registry) {
 /** 清单里的条目（按名字）。没装过、或者清单里没有，返回 undefined。 */
 export function catalogEntry(name) {
   return CATALOG.find((entry) => entry.name === name);
+}
+
+/**
+ * programs 的一格归一成 { program, prepend, label }，两种写法读起来是同一个形状：
+ * - 字符串（老写法，Rust 的 rustc / cargo）：只有相对路径，没有前置参数；
+ * - 对象（外置 JDK 的 -m 模块映射入口）：program 是相对路径，prepend 是拼在用户参数前面的前置参数，
+ *   label 是给模型看的工具名。写得不对（都不是、program 不是字符串）返回 null。
+ */
+export function programEntry(value) {
+  if (typeof value === "string") return { program: value, prepend: [], label: "" };
+  if (value && typeof value === "object" && !Array.isArray(value) && typeof value.program === "string") {
+    return {
+      program: value.program,
+      prepend: Array.isArray(value.prepend) ? value.prepend.map(String) : [],
+      label: typeof value.label === "string" ? value.label : "",
+    };
+  }
+  return null;
 }
 
 /**

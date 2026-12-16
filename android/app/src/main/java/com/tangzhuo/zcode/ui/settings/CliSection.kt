@@ -36,9 +36,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.CliStore
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsSettings
+import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.DoodleImage
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -55,7 +58,8 @@ import com.tangzhuo.zcode.ui.theme.sketchBorder
 import kotlinx.coroutines.launch
 
 /**
- * 设置 → CLI（1.6.7）：给模型和终端按需安装官方 Linux 版命令行工具（libtv / Python（外置）/ ffmpeg）。
+ * 设置 → CLI（1.6.7）：给模型和终端按需安装官方 Linux 版命令行工具。清单在引擎那边（`engine/cli/state.mjs`），界面不写死名单，
+ * 引擎报几个就画几张卡；本文件里按工具名分支的地方只有图标映射（[CliToolIcon]，没画过图标的用分区的通用图标）。
  *
  * 安装、开关、切换使用方式、清除登录和删除全部在这里由用户自己管，模型不能自己装也不能删。
  * 所有管理请求经引擎进程内存里的独立管理令牌（[EngineState.Ready.cliAdminToken]）走 `/cli/` 路径，
@@ -75,8 +79,9 @@ internal fun CliSection(model: AppModel) {
     val port = ready?.cliPort ?: 0
     val adminToken = ready?.cliAdminToken.orEmpty()
 
-    // 进页面、引擎重启（端口或管理令牌变化）时重读一次；如果当前没有进行中的安装任务，顺手清掉上次留下的提示语。
-    LaunchedEffect(port, adminToken) {
+    // 进页面、引擎重启（端口或管理令牌变化）、切界面语言时重读一次；如果当前没有进行中的安装任务，顺手清掉上次留下的提示语。
+    // 切语言也要重读：两档的名字和说明、离线的默认文案是解析清单的时候按当时的语言取的，重读一遍才换成新语言。
+    LaunchedEffect(port, adminToken, AppLanguage.current) {
         if (state.job?.active != true) model.cli.clearNotice()
         model.cli.load(port, adminToken)
     }
@@ -87,7 +92,8 @@ internal fun CliSection(model: AppModel) {
         if (state.tools.any { it.name == viewing.name }) detailItem = null
     }
 
-    val page = remember(state) { buildCliPageModel(state) }
+    // 模型里带着文案（按钮的字、停用说明），切了语言要重新生成一份。
+    val page = remember(state, AppLanguage.current) { buildCliPageModel(state) }
 
     SettingsSectionFrame(
         model = model,
@@ -96,7 +102,7 @@ internal fun CliSection(model: AppModel) {
         actions = {
             SettingsRefreshButton(
                 refreshing = state.loading,
-                label = "刷新",
+                label = Zh.COMMON_REFRESH,
                 enabled = port > 0 && adminToken.isNotEmpty(),
             ) {
                 scope.launch { model.cli.load(port, adminToken) }
@@ -106,15 +112,15 @@ internal fun CliSection(model: AppModel) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             // 顶部说明卡
             CliCard(seed = 20) {
-                Text(CLI_INTRO_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(CLI_INTRO_BODY, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(StringsSettings.CLI_INTRO_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(StringsSettings.CLI_INTRO_BODY, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     text = buildAnnotatedString {
-                        append(CLI_INTRO_NOTE_PREFIX)
+                        append(StringsSettings.CLI_INTRO_NOTE_PREFIX)
                         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
-                            append(CLI_INTRO_NOTE_BOLD)
+                            append(StringsSettings.CLI_INTRO_NOTE_BOLD)
                         }
-                        append(CLI_INTRO_NOTE_SUFFIX)
+                        append(StringsSettings.CLI_INTRO_NOTE_SUFFIX)
                     },
                     style = ZCodeType.uiXs,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -135,11 +141,11 @@ internal fun CliSection(model: AppModel) {
             }
 
             // 「已装」分组
-            Text(CLI_INSTALLED_HEADER, style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(StringsSettings.CLI_INSTALLED_HEADER, style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
             if (page.loadingInitial) {
-                Text(CLI_LOADING_TEXT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(StringsSettings.CLI_LOADING_TEXT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (page.showEmptyInstalled) {
-                Text(CLI_EMPTY_INSTALLED_TEXT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(StringsSettings.CLI_EMPTY_INSTALLED_TEXT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             page.installedCards.forEachIndexed { index, card ->
@@ -170,7 +176,7 @@ internal fun CliSection(model: AppModel) {
             if (page.availableCards.isNotEmpty()) {
                 ZDivider(modifier = Modifier.padding(top = 4.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(CLI_AVAILABLE_HEADER, style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(StringsSettings.CLI_AVAILABLE_HEADER, style = ZCodeType.uiBaseSemiBold, color = MaterialTheme.colorScheme.onSurface)
                     page.availableSubtitle?.let { subtitle ->
                         Text(subtitle, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -184,7 +190,7 @@ internal fun CliSection(model: AppModel) {
                 }
             } else if (page.showAllInstalledNote) {
                 ZDivider(modifier = Modifier.padding(top = 4.dp))
-                Text(CLI_ALL_INSTALLED_TEXT, style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtle)
+                Text(StringsSettings.CLI_ALL_INSTALLED_TEXT, style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtle)
             }
         }
     }
@@ -210,13 +216,13 @@ internal fun CliSection(model: AppModel) {
         )
     }
 
-    // 安装确认框（主操作按钮，非红色危险按钮）
+    // 安装确认框（主操作按钮，非红色危险按钮）。对话框的文案按当前语言生成，切了语言要重新生成（下面几个 remember 同理）。
     confirmInstall?.let { item ->
-        val dialog = remember(item) { cliInstallConfirmDialog(item) }
+        val dialog = remember(item, AppLanguage.current) { cliInstallConfirmDialog(item) }
         ZDialog(onDismissRequest = { confirmInstall = null }, title = dialog.title) {
             Text(dialog.description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
             Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ZButton("取消", onClick = { confirmInstall = null })
+                ZButton(Zh.COMMON_CANCEL, onClick = { confirmInstall = null })
                 ZButton(dialog.confirmLabel, primary = true, onClick = {
                     val target = item
                     confirmInstall = null
@@ -226,9 +232,9 @@ internal fun CliSection(model: AppModel) {
         }
     }
 
-    // 卸载 / 清除坏记录确认框（四种文案：libtv / Python（外置）/ ffmpeg / 坏记录）
+    // 卸载 / 清除坏记录确认框（已装的按工具挑文案，没写专门文案的工具用通用的那条；坏记录单独一条。文案在 CliLogic.kt）
     confirmRemove?.let { target ->
-        val dialog = remember(target) {
+        val dialog = remember(target, AppLanguage.current) {
             when (target) {
                 is RemoveTarget.Installed -> cliRemoveConfirmDialog(target.tool)
                 is RemoveTarget.Broken -> cliBrokenRemoveConfirmDialog(target.broken)
@@ -252,7 +258,7 @@ internal fun CliSection(model: AppModel) {
 
     // 清除登录确认框（仅 hasAuth 工具，如 libtv）
     confirmClear?.let { tool ->
-        val dialog = remember(tool) { cliClearLoginConfirmDialog(tool) }
+        val dialog = remember(tool, AppLanguage.current) { cliClearLoginConfirmDialog(tool) }
         ConfirmDialog(
             title = dialog.title,
             description = dialog.description,
@@ -299,6 +305,8 @@ private fun CliToolIcon(name: String, size: Dp = 28.dp) {
         "ffmpeg" -> DoodleIcon.ToolFfmpeg
         "rust" -> DoodleIcon.ToolRust
         "curl" -> DoodleIcon.ToolCurl
+        "jdk" -> DoodleIcon.ToolJdk
+        "dart" -> DoodleIcon.ToolDart
         else -> DoodleIcon.SetCli
     }
     DoodleImage(icon = icon, size = size)
@@ -397,7 +405,7 @@ private fun CliInstalledToolCard(
             ZDivider(modifier = Modifier.padding(vertical = 2.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    CLI_MODE_SECTION_TITLE,
+                    StringsSettings.CLI_MODE_SECTION_TITLE,
                     style = ZCodeType.uiSm.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -424,7 +432,7 @@ private fun CliInstalledToolCard(
         ) {
             if (card.showClearLogin) {
                 ZButton(
-                    "清除登录",
+                    StringsSettings.CLI_CLEAR_LOGIN,
                     outline = true,
                     enabled = card.clearLoginEnabled,
                     onClick = onClearLogin,
@@ -521,7 +529,7 @@ private fun CliToolDetailDialog(
     onDismiss: () -> Unit,
     onInstallClick: () -> Unit,
 ) {
-    val detail = remember(item) { cliToolDetail(item) }
+    val detail = remember(item, AppLanguage.current) { cliToolDetail(item) }
     ZDialog(onDismissRequest = onDismiss) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -588,9 +596,9 @@ private fun CliToolDetailDialog(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ZButton("取消", onClick = onDismiss)
+            ZButton(Zh.COMMON_CANCEL, onClick = onDismiss)
             ZButton(
-                text = if (installingThis) CLI_INSTALLING_BUTTON_TEXT else "安装",
+                text = if (installingThis) StringsSettings.CLI_INSTALLING_BUTTON_TEXT else StringsSettings.CLI_INSTALL,
                 primary = true,
                 loading = installingThis,
                 enabled = !installingThis && !otherInstalling,

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.engine.EnginePrefs
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
@@ -56,7 +57,9 @@ fun TerminalSection(model: AppModel) {
     var checkedPort by remember { mutableStateOf(-1) }
 
     // 引擎就绪了（或者重启换了端口）就重新自查一次：换开关要重启引擎，重启完得知道还能不能用。
-    LaunchedEffect(ready?.terminalPort) {
+    // 切了界面语言也算一次：自查结果里「不能用」的原因是界面上画出来的文案，要按新语言再取一遍——引擎没起来只是换个说法，
+    // 不用真去探；上次是能用的也不用再探（那一行不带原因）；只有上次探出来不能用的才重新探一次。
+    LaunchedEffect(ready?.terminalPort, AppLanguage.current) {
         val current = ready
         if (current == null || current.terminalPort <= 0) {
             check = TerminalCheck.Unavailable(Texts.TERMINAL_CHECK_ENGINE_DOWN)

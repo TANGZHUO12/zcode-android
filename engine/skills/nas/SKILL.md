@@ -20,6 +20,7 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 - **文档**：docx / xlsx / pptx / pdf 的读、写、自检、看任意一页手机上都有（documents 技能）。文档任务默认在手机上做。
 - **C 程序**：`cc` / `gcc` / `make`，编出来的程序用 `zc-run` 跑（安卓不让直接执行数据目录里的程序，见 c-go-projects 技能）。`zip` / `tar` / `xz`、文本处理、小脚本也都在手机上。
 - **Rust**：要写 Rust 用外置 Rust（「设置 → CLI」里装，见 `cli-rust` 技能）；没装就如实说这台手机现在没有 Rust，需要的话请用户去那里看介绍，不要主动劝装。
+- **Dart**：要写 Dart 用外置 Dart（「设置 → CLI」里装，见 `cli-dart` 技能）；没装就如实说这台手机现在没有 Dart，需要的话请用户去那里看介绍，不要主动劝装。
 - 复制、改名、看文件、普通文本处理：这些本来就不用 NAS。
 
 上面这些如果被提交到 NAS 上排队了，就撤回来在手机上做（`nas_job` 的 `stop: true`）。
@@ -30,7 +31,7 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 - **真正需要 cgo 的 Go 工程**：手机上的 Go 不支持 cgo。
 - **Chromium / Playwright / Puppeteer**：要跑完整浏览器、要渲染真实网页的活。
 - **ffmpeg 和各类音视频处理**：手机上能做一部分（`media` 技能：转码、抽帧、合成、提换音轨、混音、生成和烧字幕；规格封顶 1080p、120 秒，输入不超过 2GB / 30 分钟）。超出这个规格的（4K、HDR 转 SDR、抠像、画中画、转场、长片），用户装了外置 `ffmpeg`（见 `cli-ffmpeg` 技能）的话手机上也能做；没装、或者要跑很久的批量活，才上 NAS。
-- **Kotlin / Java / Gradle 编译**：手机上已经有 JDK / kotlinc / Gradle（项目级依赖，第一次用自动下载，见 java-projects 技能），
+- **Kotlin / Java / Gradle 编译**：手机上已经有 JDK / kotlinc / Gradle（项目级依赖，第一次用自动下载，见 java-projects 技能；用户在「设置 → CLI」里装了的话，还有一套完整版的**外置 JDK 21**，走 `jdk` / `jdk-*` 入口，见随行技能 `cli-jdk`），
   普通的 Kotlin / Java 编译、单模块的 Kotlin + Compose / AndroidX 安卓工程（模板钉死 `compileSdk 35`、AGP 8.7.3）都能编；
   工程要求更高的 `compileSdk`（36/37）、插件版本超出手机这套，或者特别大的多模块工程（编译要跑很久），才值得上 NAS。
 - **需要 libc / 系统库的 native 工具**：`apt-get` 里装的那种（数据库服务、系统级工具）。

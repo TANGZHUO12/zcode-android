@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
@@ -16,7 +17,9 @@ import kotlin.math.ceil
  * 登记时服务端如果发现同样的内容已经传过，会直接返回引用。
  */
 class AttachmentUploader(private val services: ZCodeServices) {
-    class TooLargeException(sizeBytes: Int) : Exception("附件超过 ${MAX_BYTES / (1024 * 1024)} MB（实际 ${sizeBytes / (1024 * 1024.0)} MB）")
+    /** 附件太大。这句话会显示在输入框的附件上，文案在 ui/StringsSettings，按当前界面语言取。 */
+    class TooLargeException(sizeBytes: Int) :
+        Exception(StringsSettings.UPLOAD_TOO_LARGE.replace("{limit}", (MAX_BYTES / (1024 * 1024)).toString()).replace("{size}", (sizeBytes / (1024 * 1024.0)).toString()))
 
     class UploadException(message: String) : Exception(message)
 
@@ -42,22 +45,22 @@ class AttachmentUploader(private val services: ZCodeServices) {
             began = true
             if (begin.str("state") == "committed") {
                 onProgress.onProgress(Phase.Committing, bytes.size, bytes.size)
-                return begin.str("ref") ?: throw UploadException("服务端没有返回附件引用")
+                return begin.str("ref") ?: throw UploadException(StringsSettings.UPLOAD_NO_REF)
             }
             var next = begin.int("nextChunkIndex") ?: 0
-            if (next > totalChunks) throw UploadException("服务端返回的上传进度不对")
+            if (next > totalChunks) throw UploadException(StringsSettings.UPLOAD_BAD_PROGRESS)
             onProgress.onProgress(Phase.Uploading, minOf(next * CHUNK_BYTES, bytes.size), bytes.size)
             while (next < totalChunks) {
                 val from = next * CHUNK_BYTES
                 val part = bytes.copyOfRange(from, minOf(from + CHUNK_BYTES, bytes.size))
                 val result = services.attachmentChunk(workspacePath, sessionId, uploadId, next, Base64.getEncoder().encodeToString(part))
                 val expected = next + 1
-                next = result.int("nextChunkIndex") ?: throw UploadException("服务端没有返回上传进度")
-                if (next != expected) throw UploadException("服务端返回的上传进度不对")
+                next = result.int("nextChunkIndex") ?: throw UploadException(StringsSettings.UPLOAD_NO_PROGRESS)
+                if (next != expected) throw UploadException(StringsSettings.UPLOAD_BAD_PROGRESS)
                 onProgress.onProgress(Phase.Uploading, minOf(next * CHUNK_BYTES, bytes.size), bytes.size)
             }
             onProgress.onProgress(Phase.Committing, bytes.size, bytes.size)
-            return services.attachmentCommit(workspacePath, sessionId, uploadId).str("ref") ?: throw UploadException("服务端没有返回附件引用")
+            return services.attachmentCommit(workspacePath, sessionId, uploadId).str("ref") ?: throw UploadException(StringsSettings.UPLOAD_NO_REF)
         } catch (error: Exception) {
             // 已经登记过的，把暂存的内容撤掉，免得服务端留着一份永远用不上的半成品。
             // 上传是因为协程被取消而中断时（用户删掉了这个附件）也要撤，所以这段不受取消影响。

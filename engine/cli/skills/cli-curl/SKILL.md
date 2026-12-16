@@ -91,7 +91,7 @@ when_to_use: "手机上已安装并开启外置 curl，且任务涉及命令行 
 - **HTTPS 证书校验**：启动器通过 `SSL_CERT_FILE` 指向引擎内置的公共 CA 根证书包（`cli-certs/cacert.pem`），标准 HTTPS 站点正常校验证书；安卓上没有这个 `curl` 编译时默认的证书包，校验**全靠**启动器设的这个变量。**严禁 `-k` / `--insecure` 关闭校验**：遇到证书过期、自签名或代理证书报错（退出码 60），把报错原文如实告诉用户，由用户确认站点或网络环境；站点本身有问题时宁可不做。
 - **代理**：命令行和 `cli_run` 两条路都继承 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`（含小写）。要确保走或不走某个代理，显式写 `-x` / `--noproxy`，不要靠猜环境。
 - **DNS 与解析**：只解析 IPv4（垫片只做 IPv4 的 A 记录）——`-4` 正常，**`-6` 解析不了**，只有 IPv6 地址的站点连不上。没有 `/etc/hosts`：`localhost` 由 DNS 解析，真机上解析成 `127.0.0.1` 但不保证，访问回环服务一律写 `127.0.0.1`（并且遵守第二节第 3 条）。
-- **协议**：这个环境里只验证过 `http`、`https`、`file` 三种，这份技能也只讲这三种。`--version` 里还列着另外 21 种（`ftp` `ftps` `sftp` `scp` `smtp` `imap` `pop3` `ldap` `ldaps` `mqtt` `rtmp` `rtsp` `smb` `smbs` `telnet` `tftp` `dict` `gopher`），**都没实测过**：不要主动用、不要向用户推荐；用户点名要用时先说明没验证过，失败了如实报告。**没有 HTTP/3**；`https` 支持 HTTP/2。
+- **协议**：这个环境里只验证过 `http`、`https`、`file` 三种，这份技能也只讲这三种。`--version` 里还列着另外 21 种（`ftp` `ftps` `sftp` `scp`、`smtp` `smtps` `imap` `imaps` `pop3` `pop3s`、`ldap` `ldaps`、`mqtt`、`rtmp` `rtsp`、`smb` `smbs`、`telnet` `tftp` `dict` `gopher`），**都没实测过**：不要主动用、不要向用户推荐；用户点名要用时先说明没验证过，失败了如实报告。**没有 HTTP/3**；`https` 支持 HTTP/2。
 - **本地套接字**：`--unix-socket` 只连当前工作区里你自己起的；不主动连别的 App 的（连不上多半是安卓自己的隔离，不是护栏拦的）。
 - **内存**：启动前过 **45% 后台内存预算检查**（按 64 MB 预估留量，不够会拒启，退出码 126）；**没有运行期看门狗**，命令行直跑和 `cli_run` 都只有超时兜底。真机实测峰值：`--version` 3–7 MB、限速下载一个小包 11 MB；大文件、多路并发的峰值没测过，所以第二节第 7 条要守。
 

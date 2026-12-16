@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.data
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,13 +34,24 @@ import java.net.URL
  *   POST /cli/clear-home { name }      只清登录凭据和缓存（仅 hasAuth 工具，程序留着）
  *   POST /cli/set-enabled { name, enabled }  开关单个工具（同步增删随行技能）
  *   POST /cli/set-mode { name, mode }  切换使用方式（省着用 / 大活优先，免重启引擎）
+ *
+ * 回给界面的文案（离线的默认名、两档的名字和说明、各类提示）在 ui/StringsSettings（`StringsSettings.CLI_*`），按当前界面语言取。
+ * 引擎给了的直接用引擎的（显示名、简介、许可、内存提醒、报错），引擎那边按它启动时的界面语言给，所以要重启引擎才换。
  */
 class CliStore {
+    /**
+     * 使用方式的一档。[name] 是档位自己的名字，不带「默认」标记；是不是默认档按数据判断（[isDefault]），
+     * 显示用的 [label] 才把标记加上——界面上要判断「是不是默认档」看 [isDefault]，别去切 [label] 的后缀。
+     */
     data class ModeOption(
         val id: String,
-        val label: String,
+        val name: String,
         val shortDesc: String,
-    )
+    ) {
+        val isDefault: Boolean get() = id == MODE_NECESSARY
+
+        val label: String get() = if (isDefault) name + DEFAULT_MODE_MARK else name
+    }
 
     data class Tool(
         val name: String,
@@ -358,7 +370,8 @@ class CliStore {
         }
         val tool = _state.value.tools.firstOrNull { it.name == name }
         if (tool?.mode == mode) return true
-        val modeLabel = tool?.modes?.firstOrNull { it.id == mode }?.label ?: defaultModeLabel(mode)
+        // 引擎给了这一档就用它的，没给（或者是个不认识的档位）用默认表里的。
+        val option = tool?.modes?.firstOrNull { it.id == mode } ?: defaultModeOption(mode)
         _state.update { it.copy(busy = it.busy + (name to ACTION_MODE), error = null) }
         val outcome = withContext(Dispatchers.IO) {
             runCatching {
@@ -377,7 +390,7 @@ class CliStore {
                     current.copy(
                         busy = current.busy - name,
                         tools = current.tools.map { if (it.name == name) it.copy(mode = mode) else it },
-                        modeNotices = current.modeNotices + (name to modeChangedNotice(modeLabel)),
+                        modeNotices = current.modeNotices + (name to modeChangedNotice(option)),
                     )
                 }
                 load(port, token)
@@ -517,10 +530,10 @@ class CliStore {
             if (code !in 200..299) {
                 val parsedError = runCatching { parseJsonObject(text).str("error") }.getOrNull()?.takeIf { it.isNotBlank() }
                 val message = when {
-                    code == 401 -> "CLI 管理凭证已失效，请重启引擎后再试。"
-                    code == 404 -> "当前引擎版本不支持这项操作。"
+                    code == 401 -> StringsSettings.CLI_ERROR_UNAUTHORIZED
+                    code == 404 -> StringsSettings.CLI_ERROR_UNSUPPORTED
                     parsedError != null && !parsedError.equals("unauthorized", ignoreCase = true) && !parsedError.equals("not found", ignoreCase = true) -> parsedError
-                    else -> "引擎暂时没有正常响应（状态 $code），请稍后重试。"
+                    else -> StringsSettings.CLI_ERROR_BAD_STATUS.replace("{code}", code.toString())
                 }
                 throw IllegalStateException(message)
             }
@@ -533,6 +546,9 @@ class CliStore {
     companion object {
         const val MODE_NECESSARY = "necessary"
         const val MODE_HEAVY = "heavy"
+
+        /** 默认档的名字后面带的标记（[ModeOption.label]）。按界面语言取（中文「（默认）」、英文「 (default)」），所以不是常量。 */
+        val DEFAULT_MODE_MARK: String get() = StringsSettings.CLI_DEFAULT_MODE_MARK
 
         const val PHASE_DOWNLOAD = "download"
         const val PHASE_VERIFY = "verify"
@@ -547,14 +563,15 @@ class CliStore {
         const val ACTION_TOGGLE = "toggle"
         const val ACTION_MODE = "mode"
 
-        const val SERVICE_UNAVAILABLE = "CLI 服务没起来（引擎刚启动，或者这一版没带）"
-        const val LOAD_FAILED = "读不到命令行工具列表"
-        const val INSTALL_FAILED_FALLBACK = "没装成，已清掉半截文件，请检查网络或空间后重试。"
-        const val POLL_FAILED = "查询安装进度中断，请稍后刷新查看安装结果。"
-        const val REMOVE_FAILED = "没删掉，请稍后重试。"
-        const val CLEAR_HOME_FAILED = "没清掉，请稍后重试。"
-        const val SET_ENABLED_FAILED = "切换开关失败，请稍后重试。"
-        const val SET_MODE_FAILED = "切换使用方式失败，请稍后重试。"
+        // 报错条上的几句话：文案在 ui/StringsSettings，按界面语言取，每次用的时候现取。
+        val SERVICE_UNAVAILABLE: String get() = StringsSettings.CLI_SERVICE_UNAVAILABLE
+        val LOAD_FAILED: String get() = StringsSettings.CLI_LOAD_FAILED
+        val INSTALL_FAILED_FALLBACK: String get() = StringsSettings.CLI_INSTALL_FAILED_FALLBACK
+        val POLL_FAILED: String get() = StringsSettings.CLI_POLL_FAILED
+        val REMOVE_FAILED: String get() = StringsSettings.CLI_REMOVE_FAILED
+        val CLEAR_HOME_FAILED: String get() = StringsSettings.CLI_CLEAR_HOME_FAILED
+        val SET_ENABLED_FAILED: String get() = StringsSettings.CLI_SET_ENABLED_FAILED
+        val SET_MODE_FAILED: String get() = StringsSettings.CLI_SET_MODE_FAILED
 
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val READ_TIMEOUT_MS = 30_000
@@ -692,11 +709,14 @@ class CliStore {
             )
         }
 
+        // 下面这几张离线默认表：引擎没报、或者报的是空的时用。文案在 ui/StringsSettings，按当前界面语言取。
         fun defaultDisplayName(name: String, raw: String?): String =
             raw?.trim()?.takeIf { it.isNotEmpty() } ?: when (name) {
-                "python" -> "Python（外置）"
+                "python" -> StringsSettings.CLI_NAME_PYTHON
                 "libtv" -> "libtv"
                 "ffmpeg" -> "ffmpeg"
+                "jdk" -> StringsSettings.CLI_NAME_JDK
+                "dart" -> StringsSettings.CLI_NAME_DART
                 else -> name
             }
 
@@ -711,47 +731,62 @@ class CliStore {
             return trimmed
         }
 
-        fun defaultModeLabel(id: String): String = when (id) {
-            MODE_NECESSARY -> "省着用（默认）"
-            MODE_HEAVY -> "大活优先"
+        /** 引擎没报这一档的说明时用的：只有名字，显示的时候默认档自己会带上「（默认）」。 */
+        fun defaultModeOption(id: String): ModeOption = ModeOption(id = id, name = defaultModeName(id), shortDesc = "")
+
+        fun defaultModeName(id: String): String = when (id) {
+            MODE_NECESSARY -> StringsSettings.CLI_MODE_NECESSARY_NAME
+            MODE_HEAVY -> StringsSettings.CLI_MODE_HEAVY_NAME
             else -> id
         }
 
         fun defaultModeShortDesc(toolName: String, id: String): String = when (toolName) {
             "python" -> when (id) {
-                MODE_NECESSARY -> "平时用内置 Python，做不了再找外置。"
-                MODE_HEAVY -> "装包、跑几分钟的数据处理和长脚本直接走外置，小活仍走内置。"
+                MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_PYTHON_NECESSARY
+                MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_PYTHON_HEAVY
                 else -> ""
             }
 
             "ffmpeg" -> when (id) {
-                MODE_NECESSARY -> "平时用内置媒体工具，做不了再找 ffmpeg。"
-                MODE_HEAVY -> "长视频、批量处理和复杂滤镜直接走 ffmpeg，看帧和常规小活仍走内置。"
+                MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_FFMPEG_NECESSARY
+                MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_FFMPEG_HEAVY
+                else -> ""
+            }
+
+            "jdk" -> when (id) {
+                MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_JDK_NECESSARY
+                MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_JDK_HEAVY
                 else -> ""
             }
 
             else -> when (id) {
-                MODE_NECESSARY -> "平时用内置工具，做不了再找外置。"
-                MODE_HEAVY -> "重活和批量处理优先走外置，常规小活仍走内置。"
+                MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_NECESSARY
+                MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_HEAVY
                 else -> ""
             }
         }
 
         fun defaultSummary(name: String): String = when (name) {
-            "libtv" -> "LibTV 命令行：操作画布、生成图片和视频、下载产物。"
-            "python" -> "独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。"
-            "ffmpeg" -> "专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。"
-            "rust" -> "官方 Rust 工具链（rustc / cargo / 标准库）：写、编、跑 Rust 工程。"
-            "curl" -> "完整的命令行 HTTP / HTTPS 客户端：上传、断点续传、cookie、看响应头。"
+            "libtv" -> StringsSettings.CLI_SUMMARY_LIBTV
+            "python" -> StringsSettings.CLI_SUMMARY_PYTHON
+            "ffmpeg" -> StringsSettings.CLI_SUMMARY_FFMPEG
+            "rust" -> StringsSettings.CLI_SUMMARY_RUST
+            "curl" -> StringsSettings.CLI_SUMMARY_CURL
+            "jdk" -> StringsSettings.CLI_SUMMARY_JDK
+            "dart" -> StringsSettings.CLI_SUMMARY_DART
             else -> ""
         }
 
+        // 下面两张字节数表照引擎清单（engine/cli/state.mjs 各条目的 downloadBytes / installedBytes）抄：清单换了版本，这两张表要跟着改，
+        // CliLogicTest 会拿清单逐个核对（1.6.9 盘点时发现 curl 的下载和 rust 的装好两处早就和清单对不上了）。
         fun defaultDownloadBytes(name: String): Long = when (name) {
             "libtv" -> 27_907_178L
             "python" -> 27_394_787L
             "ffmpeg" -> 54_513_760L
             "rust" -> 189_056_720L
-            "curl" -> 6_219_334L
+            "curl" -> 7_598_696L
+            "jdk" -> 206_031_041L
+            "dart" -> 236_443_245L
             else -> 0L
         }
 
@@ -759,51 +794,61 @@ class CliStore {
             "libtv" -> 69L * 1024L * 1024L
             "python" -> 75L * 1024L * 1024L
             "ffmpeg" -> 130L * 1024L * 1024L
-            "rust" -> 490L * 1024L * 1024L
+            "rust" -> 506L * 1024L * 1024L
             "curl" -> 15L * 1024L * 1024L
+            "jdk" -> 362_366_641L
+            "dart" -> 675_146_306L
             else -> 0L
         }
 
         fun installSuccessNotice(tool: Tool): String {
-            val ver = if (tool.version.isNotBlank()) "（v${tool.version}）" else ""
+            val ver = if (tool.version.isNotBlank()) StringsSettings.CLI_VERSION_SUFFIX.replace("{version}", tool.version) else ""
             return when {
-                tool.hasAuth -> "已装好「${tool.displayName}」$ver，对应的使用技能也已出现。现在就能用，第一次用先让模型帮你发起登录。"
-                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" ->
-                    "已装好「${tool.displayName}」$ver，对应的使用技能也已出现。默认「省着用」，现在就能用。"
-                else -> "已装好「${tool.displayName}」$ver，对应的使用技能也已出现。现在就能用。"
-            }
+                tool.hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
+                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" || tool.name == "jdk" ->
+                    StringsSettings.CLI_INSTALLED_NOTICE_MODES
+                else -> StringsSettings.CLI_INSTALLED_NOTICE
+            }.withName(tool.displayName).replace("{version}", ver)
         }
 
         fun installSuccessNoticeFallback(name: String, available: Available?): String {
             val displayName = available?.displayName ?: defaultDisplayName(name, null)
             val version = available?.version.orEmpty()
-            val ver = if (version.isNotBlank()) "（v$version）" else ""
+            val ver = if (version.isNotBlank()) StringsSettings.CLI_VERSION_SUFFIX.replace("{version}", version) else ""
             val hasAuth = available?.hasAuth ?: (name == "libtv")
             return when {
-                hasAuth -> "已装好「$displayName」$ver，对应的使用技能也已出现。现在就能用，第一次用先让模型帮你发起登录。"
-                name == "python" || name == "ffmpeg" ->
-                    "已装好「$displayName」$ver，对应的使用技能也已出现。默认「省着用」，现在就能用。"
-                else -> "已装好「$displayName」$ver，对应的使用技能也已出现。现在就能用。"
-            }
+                hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
+                name == "python" || name == "ffmpeg" || name == "jdk" -> StringsSettings.CLI_INSTALLED_NOTICE_MODES
+                else -> StringsSettings.CLI_INSTALLED_NOTICE
+            }.withName(displayName).replace("{version}", ver)
         }
 
         fun installFailureMessage(raw: String?): String = friendlyError(raw, INSTALL_FAILED_FALLBACK)
 
         fun removeSuccessNotice(name: String, displayName: String, broken: Boolean): String = when {
-            broken -> "已清除「$displayName」的失效记录。"
-            name == "libtv" -> "已删除「$displayName」：程序、登录凭据、缓存和对应技能都清掉了。要用可以随时在这里重新装。"
-            name == "python" -> "已删除「$displayName」：程序和对应技能都清掉了。内置 Python 不受影响，以后要用可以随时重装。"
-            name == "ffmpeg" -> "已删除「$displayName」：程序和对应技能都清掉了。内置媒体工具不受影响，以后要用可以随时重装。"
-            else -> "已删除「$displayName」：程序和对应技能都清掉了。以后要用可以随时重装。"
-        }
+            broken -> StringsSettings.CLI_REMOVED_NOTICE_BROKEN
+            name == "libtv" -> StringsSettings.CLI_REMOVED_NOTICE_LIBTV
+            name == "python" -> StringsSettings.CLI_REMOVED_NOTICE_PYTHON
+            name == "ffmpeg" -> StringsSettings.CLI_REMOVED_NOTICE_FFMPEG
+            name == "jdk" -> StringsSettings.CLI_REMOVED_NOTICE_JDK
+            else -> StringsSettings.CLI_REMOVED_NOTICE
+        }.withName(displayName)
 
-        fun clearHomeSuccessNotice(displayName: String): String =
-            "已清除「$displayName」的登录凭据和缓存：程序还在，不用重装，下次用要重新登录。"
+        fun clearHomeSuccessNotice(displayName: String): String = StringsSettings.CLI_CLEAR_LOGIN_NOTICE.withName(displayName)
 
-        fun modeChangedNotice(modeLabel: String): String {
-            val shortName = modeLabel.removeSuffix("（默认）")
-            return "已切到「$shortName」。已经开着的任务可查工具列表，新建任务自动按新方式用。"
-        }
+        /** 切换使用方式后的轻提示：说的是档位自己的名字（不带「默认」标记），是哪一档按数据来，不看文案。 */
+        fun modeChangedNotice(option: ModeOption): String = modeChangedText(option.name)
+
+        /**
+         * 按显示名生成的旧入口：[modeLabel] 是显示用的名字（默认档带「默认」标记），按同一个标记还原成档位名。
+         * 现有单测（CliLogicTest）直接拿显示名调用它，所以留着；新的代码用上面按档位数据的那一个。
+         */
+        fun modeChangedNotice(modeLabel: String): String = modeChangedText(modeLabel.removeSuffix(DEFAULT_MODE_MARK))
+
+        private fun modeChangedText(name: String): String = StringsSettings.CLI_MODE_CHANGED.withName(name)
+
+        /** 把词条里的 {name} 换成工具的显示名。 */
+        private fun String.withName(name: String): String = replace("{name}", name)
 
         /** 把异常或引擎返回整理成人话，绝不把裸堆栈、Java 异常类名露给用户。 */
         fun friendlyError(raw: String?, fallback: String): String {
@@ -812,10 +857,10 @@ class CliStore {
             val firstLine = cleaned.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return fallback
             val lower = firstLine.lowercase()
             if ("econnrefused" in lower || "connectexception" in lower || "failed to connect" in lower) {
-                return "连不上引擎的 CLI 服务，请稍后重试。"
+                return StringsSettings.CLI_ERROR_CONNECT
             }
             if ("sockettimeoutexception" in lower || "timed out" in lower || "timeoutexception" in lower) {
-                return "等待引擎响应超时，请稍后重试。"
+                return StringsSettings.CLI_ERROR_TIMEOUT
             }
             val hasStack = "\n\tat " in cleaned || "\n    at " in cleaned
             val looksTechnical =
@@ -847,7 +892,10 @@ class CliStore {
             return primitive.booleanOrNull ?: true
         }
 
-        /** 支持两种后端形态：对象数组 `[{id, label, shortDesc}]` 或字符串数组 `["necessary", "heavy"]`。 */
+        /**
+         * 支持两种后端形态：对象数组 `[{id, label, shortDesc}]` 或字符串数组 `["necessary", "heavy"]`。
+         * 对象形态里的 `label` 是显示名，默认档已经带着「（默认）」：这里还原成档位名，显示的时候由 [ModeOption.label] 统一加回去（只加一次）。
+         */
         private fun parseModes(toolName: String, element: JsonElement?): List<ModeOption> {
             val array = element as? JsonArray ?: return emptyList()
             val result = ArrayList<ModeOption>(array.size)
@@ -856,11 +904,13 @@ class CliStore {
                     is JsonObject -> {
                         val id = entry.str("id")?.trim().orEmpty()
                         if (id.isEmpty()) continue
-                        val label = entry.str("label")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultModeLabel(id)
+                        val name = entry.str("label")?.trim()?.takeIf { it.isNotEmpty() }
+                            ?.let { if (id == MODE_NECESSARY) it.removeSuffix(DEFAULT_MODE_MARK) else it }
+                            ?: defaultModeName(id)
                         val shortDesc = entry.str("shortDesc")?.trim()?.takeIf { it.isNotEmpty() }
                             ?: entry.str("description")?.trim()?.takeIf { it.isNotEmpty() }
                             ?: defaultModeShortDesc(toolName, id)
-                        result += ModeOption(id = id, label = label, shortDesc = shortDesc)
+                        result += ModeOption(id = id, name = name, shortDesc = shortDesc)
                     }
 
                     is JsonPrimitive -> {
@@ -868,7 +918,7 @@ class CliStore {
                         if (id.isEmpty()) continue
                         result += ModeOption(
                             id = id,
-                            label = defaultModeLabel(id),
+                            name = defaultModeName(id),
                             shortDesc = defaultModeShortDesc(toolName, id),
                         )
                     }

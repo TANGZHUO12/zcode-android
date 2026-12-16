@@ -143,7 +143,8 @@ try {
   });
 
   test("go 命令把缓存指到当前项目名下，保留原来的 GOFLAGS 再加上「依赖保持可写」，参数原样交给 go", () => {
-    const result = inBash('ZCODE_PROJECT_DIR=/p/甲 GOFLAGS="-mod=mod" go build -o 出 ./...', { ...base }, false);
+    // 在临时目录里跑：假的 go 会按 -o 的名字写一个文件出来（这条用例的名字是个中文「出」），不给 cwd 的话它就落在仓库根目录里。
+    const result = inBash('ZCODE_PROJECT_DIR=/p/甲 GOFLAGS="-mod=mod" go build -o 出 ./...', { ...base }, false, scratch);
     assert.equal(result.code, 0, result.err);
     const line = result.log.trim();
     assert.match(line, /^real-go build -o 出 \.\/\.\.\. GOOS= GOARCH= GOPATH=(.*\/\.zcode\/projects\/[0-9a-f]{16})\/go GOCACHE=\1\/go\/build GOFLAGS=\[-mod=mod -modcacherw\]$/);

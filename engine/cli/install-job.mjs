@@ -3,6 +3,10 @@
 // 同一时刻只能有一个安装任务在跑；第二个请求立刻返回人话：
 //   { ok: false, error: "正在装「X」，等它装完再试。同一时刻只能装一个。" }
 // 进度阶段：download | verify | unpack | swap | done | failed，带 received / total。
+// 回给设置页的两句话用 t() 取（engine/i18n）：设置页经 cli/http.mjs 进来时按界面语言。「正在装」里带的工具名也一样按界面语言
+// （cli/catalog-text.mjs）。
+import { t } from "../i18n/index.mjs";
+import { catalogText } from "./catalog-text.mjs";
 import { catalogEntry } from "./state.mjs";
 import { installTool, listNames } from "./install.mjs";
 
@@ -31,16 +35,18 @@ function isActive(job) {
 export function startInstallJob(name, options) {
   const wanted = String(name ?? "").trim();
   if (isActive(currentJob)) {
+    const running = catalogEntry(currentJob.name);
     return {
       ok: false,
-      error: `正在装「${catalogEntry(currentJob.name)?.displayName ?? currentJob.name}」，等它装完再试。同一时刻只能装一个。`,
+      error: t("cli.anotherInstalling", { name: catalogText(running, "displayName", running?.displayName ?? currentJob.name) }),
     };
   }
   const entry = catalogEntry(wanted);
   if (!entry) {
+    const names = listNames().join(t("cli.listSeparator"));
     return {
       ok: false,
-      error: `清单里没有「${wanted}」。能装的是：${listNames().join("、")}。`,
+      error: t("cli.notInCatalogInstall", { name: wanted, names }),
     };
   }
 

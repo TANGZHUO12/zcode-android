@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -192,7 +193,7 @@ class ProviderStore(
     // 都挂起到服务端应答为止：成功就发布返回的视图并通知模型目录重读，失败原样抛出（RpcException 的 message 可以直接给用户看）。
 
     private suspend fun mutate(block: suspend (ZCodeServices) -> JsonObject?) {
-        val s = services ?: error("还没有连上服务端")
+        val s = services ?: error(StringsSettings.SERVER_NOT_CONNECTED)
         val result = block(s)
         // 新建服务商返回的是 `{ providerId, view }`，其余直接是视图。
         (result?.sub("view") ?: result)?.let(::publish)
@@ -226,7 +227,7 @@ class ProviderStore(
 
     /** 解析一个模型最终的配置（个人填的值合上内置的推荐值）。 */
     suspend fun resolveModelConfig(input: JsonObject): JsonObject =
-        services?.resolveModelConfig(input) ?: error("还没有连上服务端")
+        services?.resolveModelConfig(input) ?: error(StringsSettings.SERVER_NOT_CONNECTED)
 
     suspend fun setModelEnabled(providerId: String, modelId: String, enabled: Boolean) = mutate { it.setPersonalModelEnabled(providerId, modelId, enabled) }
 
@@ -234,7 +235,7 @@ class ProviderStore(
 
     /** 测一个已经保存的模型能不能连通：`{ success }` 或 `{ success: false, error: { message, code? } }`。 */
     suspend fun testConnectivity(workspacePath: String, providerId: String, modelId: String): JsonObject =
-        services?.testModelConnectivity(workspacePath, providerId, modelId) ?: error("还没有连上服务端")
+        services?.testModelConnectivity(workspacePath, providerId, modelId) ?: error(StringsSettings.SERVER_NOT_CONNECTED)
 
     companion object {
         private const val TAG = "ProviderStore"

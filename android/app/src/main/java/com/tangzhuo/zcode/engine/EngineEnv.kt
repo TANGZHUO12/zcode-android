@@ -7,6 +7,7 @@ import android.system.Os
 import android.util.Base64
 import android.util.Log
 import com.tangzhuo.zcode.data.ProjectCaches
+import com.tangzhuo.zcode.data.UiPrefs
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -148,6 +149,10 @@ object EngineEnv {
         }
         // 内置浏览器控制的开关：引擎启动时据此把浏览器工具登记成启用或停用（engine/browser-bridge.mjs）。
         vars["ZCODE_P26_BROWSER_ENABLED"] = if (EnginePrefs.browserControlEnabled(context)) "1" else "0"
+        // 界面语言（1.6.9，「设置 → 外观 → 界面语言」）：引擎里回给设置页的文案（CLI 的安装进度和报错、无线调试的提示）按它取
+        // （engine/i18n）。和上面几项一样只在引擎启动时读一次，所以切了语言要重启引擎。值是界面偏好 UiPrefs（文件 zcode-ui）里
+        // 存的那种；引擎进程每次都是新起的，这里读到的是最新存的。读不到就不设，引擎一律中文——语言不该让引擎起不来。
+        runCatching { UiPrefs(context).language.value.tag }.getOrNull()?.let { vars["ZCODE_APP_LANG"] = it }
         // 对外无线调试（1.6.5）：状态目录（本机钥匙和配对记录）在 App 私有目录里，由三道护栏当受保护目录管（files/adbw）：
         // 钥匙等于那台设备的调试权限，模型不能读、不能改、不能删。工具一直在、在引擎进程里跑，配没配对设备每次调用时才看，
         // 所以这里**没有开关**（用户 2026-12-11 定：配一次以后一直用）。私钥加密用的系统密钥库通道

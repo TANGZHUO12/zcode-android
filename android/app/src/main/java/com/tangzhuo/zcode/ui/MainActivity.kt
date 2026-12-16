@@ -242,17 +242,18 @@ private fun ZCodeApp(model: AppModel) {
 @Composable
 private fun StartupScreen(engine: EngineState, connection: ZCodeConnection.State, initError: String?, onStart: () -> Unit) {
     val stopped = engine is EngineState.Down && !engine.autoRestart
+    // 这一行状态和下面的按钮是界面文案，在 StringsChat；引擎自己给的原因（reason、连接失败的原因）原样显示。
     val text = when {
-        stopped -> (engine as EngineState.Down).reason ?: "引擎已停止"
-        engine is EngineState.Ready -> "正在连接 ZCode…"
-        else -> "正在启动 ZCode…"
+        stopped -> (engine as EngineState.Down).reason ?: StringsChat.STARTUP_ENGINE_STOPPED
+        engine is EngineState.Ready -> StringsChat.STARTUP_CONNECTING
+        else -> StringsChat.STARTUP_STARTING
     }
     // 引擎好了但一直进不去时，把原因摆出来：它会自动重试，不显示的话用户只看到转圈。
     val detail = when {
         engine !is EngineState.Ready -> null
         connection is ZCodeConnection.State.Failed -> (connection as ZCodeConnection.State.Failed).reason
-        connection is ZCodeConnection.State.Connecting -> "第 ${(connection as ZCodeConnection.State.Connecting).attempt} 次尝试"
-        else -> initError?.let { "准备失败，正在重试：$it" }
+        connection is ZCodeConnection.State.Connecting -> StringsChat.STARTUP_ATTEMPT.replace("{count}", (connection as ZCodeConnection.State.Connecting).attempt.toString())
+        else -> initError?.let { StringsChat.STARTUP_SETUP_RETRYING.replace("{reason}", it) }
     }
     Column(
         Modifier.fillMaxSize().padding(24.dp),
@@ -261,7 +262,7 @@ private fun StartupScreen(engine: EngineState, connection: ZCodeConnection.State
     ) {
         Text("ZCode", style = ZCodeType.settingsTitle)
         if (stopped) {
-            ZButton("启动引擎", primary = true, onClick = onStart, modifier = Modifier.padding(top = 24.dp))
+            ZButton(StringsChat.STARTUP_START_ENGINE, primary = true, onClick = onStart, modifier = Modifier.padding(top = 24.dp))
         } else {
             CircularProgressIndicator(Modifier.padding(top = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

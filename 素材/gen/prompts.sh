@@ -15,6 +15,8 @@ set-terminal set-nas set-documents set-cli tab-terminal
 browser-screenshot browser-record
 tool-libtv tool-python tool-ffmpeg
 tool-rust tool-curl
+tool-jdk
+tool-dart
 "
 
 # prompt_of <id> [序号]：序号 2 是自己决定的那次重生成，可以换一个更明确的说法（见 retry_subject_of）。
@@ -86,6 +88,10 @@ subject_of() {
     # ---- 1.6.8：设置 → CLI 里新增的两个工具 ----
     tool-rust) echo "一个手绘的齿轮：芥末黄的八齿齿轮，齿是圆头的，齿轮正中一个米白的圆孔；齿轮右下角斜靠着一把小小的陶土红扳手，扳手横过来压在齿轮边上" ;;
     tool-curl) echo "两支并排的手绘箭头：上面一支雾霭蓝的向右箭头，下面一支陶土红的向左箭头，箭头都是粗粗的圆头、略带手绘的抖动感，两支箭头之间留一点空隙" ;;
+    # ---- 1.6.9：设置 → CLI 里新增的外置 JDK（咖啡杯是 Java 通用的意象） ----
+    tool-jdk) echo "一只手绘的咖啡杯：芥末黄的杯身，杯口冒出两缕弯弯的米白热气，杯子右边一个雾霭蓝的杯柄，杯子底下垫着一只陶土红的小碟" ;;
+    # ---- 1.6.9：设置 → CLI 里新增的外置 Dart SDK（飞镖扎在靶心上，是 Dart 这个名字本来的意思）----
+    tool-dart) echo "一支手绘的飞镖斜插在圆形靶子的靶心上：靶子是三圈同心圆（外圈米白、中圈陶土红、靶心芥末黄），飞镖从右上斜着扎下来，镖身是雾霭蓝，镖尾两片小小的芥末黄羽翼" ;;
     *) return 1 ;;
   esac
 }

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.EntitlementState
 import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.bool
@@ -44,11 +45,14 @@ import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.DateFormat
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZLinkButton
 import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
+import com.tangzhuo.zcode.ui.formatDate
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
@@ -137,8 +141,10 @@ internal fun PlanStatusCard(
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
-    val family = providerFamily(providerId) ?: PRESET_FAMILIES.first().first
-    val providerName = PRESET_FAMILIES.firstOrNull { it.first == family }?.second ?: family
+    // 两家的名字按当前语言取值：语言一变这个 remember 的键就变，跟着重取。
+    val presets = remember(AppLanguage.current) { presetFamilies() }
+    val family = providerFamily(providerId) ?: presets.first().first
+    val providerName = presets.firstOrNull { it.first == family }?.second ?: family
 
     val status = state.status
     val isPurchased = status == CodingPlanStatus.Purchased
@@ -406,11 +412,12 @@ private fun StartPlanMeta(state: CodingPlanState, entitlement: EntitlementState,
     }
 }
 
-/** 「12月5日 00:00」，不是今年就带上年份。 */
+/** 「12月5日 00:00」，不是今年就带上年份（日期的写法按语言，见 [formatDate]；时刻固定补零）。 */
 private fun startPlanDateTime(time: Long, now: Long): String {
     val at = java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault())
     val year = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).year
-    return (if (at.year == year) "" else "${at.year}年") + "${at.monthValue}月${at.dayOfMonth}日 " + String.format(java.util.Locale.US, "%02d:%02d", at.hour, at.minute)
+    val date = formatDate(at.toLocalDate(), if (at.year == year) DateFormat.MONTH_DAY else DateFormat.YEAR_MONTH_DAY)
+    return "$date " + String.format(java.util.Locale.US, "%02d:%02d", at.hour, at.minute)
 }
 
 /**
@@ -441,7 +448,12 @@ private fun StartPlanBalance(snapshot: JsonObject?, checking: Boolean) {
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("剩余 ${java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(remaining)} / 总量 ${java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(total)}", style = ZCodeType.uiXs, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(
+                        StringsSettings.PLAN_QUOTA_REMAINING_TOTAL
+                            .replace("{remaining}", java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(remaining))
+                            .replace("{total}", java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(total)),
+                        style = ZCodeType.uiXs, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
                     quotaResetLabel(limit.long("nextResetTime"), "date")?.let { Text(it, style = ZCodeType.uiXs, color = colors.foregroundSubtle, maxLines = 1) }
                 }
                 Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.tag)) {

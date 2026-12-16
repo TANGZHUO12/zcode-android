@@ -6,6 +6,7 @@ import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.relativeTimeShort
 
 /**
  * 任务行的呈现规则，照上游 `lib/taskListItemPresentation.ts`、`v4/taskListRowActivity.ts`、`lib/taskListOrdering.ts`。
@@ -76,14 +77,6 @@ object TaskPresentation {
         (b.str("taskId") ?: "").compareTo(a.str("taskId") ?: "")
     }
 
-    /** 相对时间：不到一分钟「刚刚」，不到一小时「{n}分」，不到一天「{n}小时」，否则「{n}天」。 */
-    fun timeLabel(updatedAt: Long, now: Long): String {
-        val minutes = ((now - updatedAt).coerceAtLeast(0)) / 60_000
-        return when {
-            minutes < 1 -> "刚刚"
-            minutes < 60 -> "${minutes}分"
-            minutes < 24 * 60 -> "${minutes / 60}小时"
-            else -> "${minutes / (24 * 60)}天"
-        }
-    }
+    /** 相对时间：不到一分钟「刚刚」，不到一小时「{n}分」，不到一天「{n}小时」，再久都是「{n}天」（英文 now / 5m / 3h / 2d；见 [relativeTimeShort]）。 */
+    fun timeLabel(updatedAt: Long, now: Long): String = relativeTimeShort(now - updatedAt)
 }

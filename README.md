@@ -1,5 +1,7 @@
 # 涂鸦zcode
 
+[English](README_EN.md)
+
 把 [ZCode](https://github.com/zai-org/ZCode)（桌面端的 AI 编程智能体）整个搬进安卓手机本地运行。
 
 - 服务端和智能体跑在 App 自己的进程里（Node 24 交叉编译到 arm64），模型直连各厂商 API，不经过中转服务器。
@@ -20,7 +22,7 @@
 
 **在手机上直接干活**
 - 命令：系统自带的 toybox 两百来个命令，外加自带的 `node`、`rg`、`bash`、`patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（7-Zip，压缩解压 7z / zip 等，rar / zstd 也能解）。
-- 命令行工具：在「设置 → CLI」里按需安装**官方 Linux 版**的程序，装完在命令里直接写名字就能用。五个：`libtv`（LibTV 画布与生成）、`Python（外置）`（CPython 3.13 + pip，按项目装包）、`ffmpeg`（9.1，补齐内置媒体做不到的无损快剪 / MP3 / GIF / MKV / 软字幕轨 / 4K / 不变调变速）、`curl`（7.74.0，上传、断点续传、cookie、看响应头；没装或关掉时命令里的 `curl` 回落到系统自带的）、`Rust（外置）`（1.100.1，`rustc` / `cargo` / 标准库，约 500 MB，建议 12 GB 内存及以上的手机；编出来的程序可以在当前工作区里直接跑）。每个工具有独立开关；Python 和 ffmpeg 与内置工具重叠，配「省着用 / 大活优先」两档。程序在 App 私有目录、登录凭据只有它自己的进程读得到；装、删、开关都在设置里由你自己管，模型只能列和跑。
+- 命令行工具：在「设置 → CLI」里按需安装**官方 Linux 版**的程序，装完在命令里直接写名字就能用。七个：`libtv`（LibTV 画布与生成）、`Python（外置）`（CPython 3.13 + pip，按项目装包）、`ffmpeg`（9.1，补齐内置媒体做不到的无损快剪 / MP3 / GIF / MKV / 软字幕轨 / 4K / 不变调变速）、`curl`（7.74.0，上传、断点续传、cookie、看响应头；没装或关掉时命令里的 `curl` 回落到系统自带的）、`Rust（外置）`（1.100.1，`rustc` / `cargo` / 标准库，约 500 MB，建议 12 GB 内存及以上的手机；编出来的程序可以在当前工作区里直接跑）、`JDK（外置）`（完整版 OpenJDK 21.0.13.1 LTS，Temurin / Adoptium；下载约 196 MB、装好约 346 MB，建议 12 GB 内存及以上的手机；入口 `jdk` 就是 java，另有 `jdk-javac` / `jdk-jar` / `jdk-javap` / `jdk-javadoc` / `jdk-jmod` / `jdk-jlink` / `jdk-keytool` / `jdk-jshell`；**和项目级 JDK 17 并存、不接管 `java` / `javac`**，项目级那套照旧管 Gradle 和 `zc build`；编出来的程序、jlink 做的镜像可以在当前工作区里跑）、`Dart（外置）`（3.13.7，官方 Dart SDK；下载约 226 MB、装好约 644 MB，建议 12 GB 内存及以上的手机；入口只有 `dart`，子命令 `dart run / compile / pub / analyze / test`；编出来的可执行文件可以在当前工作区里直接跑）。每个工具有独立开关；Python 和 ffmpeg 与内置工具重叠、JDK 与项目级 JDK 17 重叠，这三个都配「省着用 / 大活优先」两档；Dart 和内置工具不重叠，所以只有开关、没有两档。程序在 App 私有目录、登录凭据只有它自己的进程读得到；装、删、开关都在设置里由你自己管，模型只能列和跑。
 - 终端：设置里开关，默认关；每行命令先过护栏。
 - Python：内置 CPython 3.13（Chaquopy），带 numpy、pandas（数据分析）、openpyxl、python-dateutil、requests、PyYAML、black、isort、Pillow；asyncio 完整可用。
 - Python 扩展（项目级，按需装、可清理）：`py-data` 画图（matplotlib，PNG / SVG / PDF）；`py-pdf` 处理 PDF；`py-office` 读写 Office（lxml / python-docx / python-pptx / XlsxWriter）；`py-db` 连数据库（纯 Python 驱动）。
@@ -42,8 +44,10 @@
 - 六个页面：新建任务、工作流、插件市场、项目列表、设置、个人中心。
 - 项目列表页三个标签：对话 / 预览 / 文件（不同屏，切换不影响引擎）。
 - 17 个设置分区；深色浅色两套皮肤。
+- 界面语言：在「设置 → 外观」里切换中文 / English，默认中文。
 - 连续的工具调用自动折叠成一行「已执行 N 项」，点开逐条展开。
 - 对话里的文字能长按选一部分复制（助手回复、用户消息、思考过程、工具输出、报错详情），整轮复制按钮照旧。
+- 钩子调用不再逐条显示在对话流里，收进每一轮底部的锚形按钮，点开是浮窗（列出这一轮真正执行过的钩子；这一轮没有的话按钮不出现）。
 
 **运行方式**
 - 引擎是前台服务（`specialUse`），常驻通知显示运行状态。
@@ -107,6 +111,17 @@ docs/             开发文档（不随仓库分发）
 ```
 
 ## 更新记录
+
+**1.6.9** — 「设置 → CLI」新增外置 JDK 21 和外置 Dart SDK 3.13.7；界面中英双语（只做界面层）；对话流不再逐条显示钩子调用；修内置 Python 内存看门狗的误杀；修外置工具在 App 进程里接不到连接的平台级毛病；外置 Python 能起监听服务了；Python / ffmpeg 的下载多一个镜像。
+
+- **外置 JDK 21**：「设置 → CLI」的第六个工具，完整版 OpenJDK 21.0.13.1 LTS（Temurin / Adoptium），下载约 196 MB、装好约 346 MB，建议 12 GB 内存及以上的手机。和项目级 JDK 17 **并存、不接管 `java` / `javac`**（Gradle 和 `zc build` 照旧走项目级那套）；主入口 `jdk` 就是 java，完整版工具用带前缀的入口：`jdk-javac` / `jdk-jar` / `jdk-javap` / `jdk-javadoc` / `jdk-jmod` / `jdk-jlink` / `jdk-keytool` / `jdk-jshell`。带 UTF-8 locale 数据，中文输出和中文文件名直接正常；编出来的程序、jlink 做的镜像可以在当前工作区里跑；配「省着用 / 大活优先」两档，默认「省着用」。
+- **外置 Dart SDK 3.13.7**：「设置 → CLI」的第七个工具，官方 Dart SDK（Linux arm64 版），下载约 226 MB、装好约 644 MB，建议 12 GB 内存及以上的手机。入口只有 `dart`，子命令写成 `dart run` / `dart compile` / `dart pub` / `dart analyze` / `dart test`；`dart compile exe` 编出来的可执行文件可以在当前工作区里直接运行。App 里没有内置 Dart、和内置工具不重叠，所以只有开关、没有两档。版本钉在 3.13.7：3.14 起要求更新的 glibc，在手机上加载不了。
+- **界面中英双语**（只做界面层）：「设置 → 外观 → 界面语言」里切换中文 / English，默认中文，老用户升级后什么都不变。给模型看的技能和工具说明仍是中文。
+- **对话流不显示钩子调用**：以前一轮里每个钩子调用各占一行；现在收进这一轮底部的锚形按钮，点开是浮窗，列出这一轮真正执行过的钩子（来源、耗时、异常状态）。这一轮没执行过钩子时按钮不出现。
+- **修内置 Python 的内存看门狗**：读不到内存数时（比如脚本把文件描述符耗光、`/proc/self/status` 读不了）被当成「超过上限」，正在跑的脚本 0.5 秒内就被结束，还告诉模型「内存超限」；现在只有读到了、而且确实超过上限才结束。
+- **修外置工具在 App 进程里接不到连接**：安卓给 App 进程的系统调用是白名单式的，Debian 11 的 glibc 里 `accept()` 发的是老系统调用号，被系统拦下后垫片让这次调用看起来成功了（返回的其实是监听描述符本身那个数）——经 glibc 的 `accept()` 接连接的程序，一个连接也接不到（实测复现的是 `jshell`；凡是靠它接本地连接的程序都一样）。调试身份（`run-as`）下没有这层白名单，以前在那里测都是绿的，所以一直没发现。现在 `accept()` 改走 `accept4`；「被安卓系统拦下的系统调用」也从假成功改成如实失败（返回「不支持」），程序走自己的出错分支。
+- **外置 Python 能起监听服务了**（实测 `python -m http.server`）：原因是垫片的 `getaddrinfo` 以前不认空主机名（要监听所有地址的 `bind(("", 端口))` 这种写法一律报「不认识的名字」），现在给出通配地址或回环地址。
+- **下载镜像**：Python 和 ffmpeg 各多一个 GitHub 加速镜像。
 
 **1.6.8** — 外置 curl 和 Rust 进「设置 → CLI」；Excel 公式能算；对话里能选字复制；浏览器截图修根因；无线调试补本机路径护栏；护栏补丁（不再依赖 dlsym）。
 
@@ -235,8 +250,10 @@ C/C++ 混编），编出来的共享库用 `zc-run` 跑，TinyCC 继续留着做
 | 外置命令行工具（设备上从 Debian 官方归档与镜像站直接下载的 Debian 11 官方包，不随包分发）：curl 7.74.0 及随带的 29 个共享库 | Debian 11（bullseye）官方包 `curl` `libcurl4` `libssl1.1` `libnghttp2-14` 等 27 个，原文件未改、动态链接；App 安装时从 Debian 官方归档（`archive.debian.org`）和阿里云 / 华为云镜像站下载，按清单里钉死的字节数和 sha256 校验 | curl 许可（MIT 式）；OpenSSL License + SSLeay License；MIT；BSD-3-Clause；BSD-4-Clause；OpenLDAP Public License 2.8；LGPL-2+ / LGPL-2.1+ / LGPL-3+ 或 GPL-2+（都是独立文件的动态库）。27 份 copyright 和 6 份通用许可全文（Apache-2.0 / GPL-2 / GPL-3 / LGPL-2 / LGPL-2.1 / LGPL-3，取自 Debian base-files）随安装带在 `LICENSES/` 里；对应源码是 Debian 的源码包，在 Debian 归档（https://archive.debian.org/）里按包名和版本查 |
 | 外置命令行工具（同上）：Rust 1.100.1 官方工具链（`rustc` / `cargo` / `rust-std` / `rustdoc`，`aarch64-unknown-linux-gnu`） | [rust-lang/rust](https://github.com/rust-lang/rust)、[rust-lang/cargo](https://github.com/rust-lang/cargo) | MIT OR Apache-2.0（Rust 自身）；内含 LLVM（Apache-2.0 with LLVM-exception）、libbacktrace（BSD-2-Clause 等）、cargo 内静态链接的 OpenSSL / libcurl / libgit2 / libssh2 等，全文在工具目录的 `COPYRIGHT`、`LICENSE-*`、`share/doc/rust/licenses/`；独立下载、独立子进程执行 |
 | 外置 Rust 的链接环境（**随引擎包分发** `engine/cli/rust-support/`，装 Rust 时拷进工具目录的 `sysroot/`）：Debian 11 的 `libc6-dev` / `libgcc-10-dev` 里的 11 个 crt 对象和静态库，加 8 个 glibc 运行库副本（和上面 glibc 那行同一份字节，只给链接器解析符号用）；文本链接脚本和三个包装程序是本项目写的（`tools/rust-support/`） | Debian 11（bullseye）官方包 | LGPL-2.1-or-later（glibc 的 crt 对象、运行库副本；libz 是 zlib）；GPL-3.0-with-GCC-exception（libgcc 的 crt 对象和静态库）；MIT（包装程序、文本链接脚本）。许可全文见 `engine/cli/rust-support/licenses/` |
+| 外置命令行工具（用户自己在「设置 → CLI」里从上游下载，不随包分发）：JDK 21.0.13.1（Temurin / Adoptium，完整版 OpenJDK 21 LTS） | [adoptium/temurin21-binaries](https://github.com/adoptium/temurin21-binaries) 的官方发布包（安装时从官方地址或清华 TUNA 的 Adoptium 镜像下载） | GPL-2.0-with-classpath-exception；独立下载、独立子进程执行 |
+| 外置 JDK 自带的 UTF-8 locale 数据（**随引擎包分发** `engine/cli/jdk-support/locale/`，装 JDK 时拷进工具目录的 `locale/`）：Debian 11 的 `libc-bin` 包里的 `C.UTF-8`（12 个文件，原字节未改） | Debian 11（bullseye）官方包 | LGPL-2.1-or-later；来源、逐文件校验值和对应源码见 `engine/cli/jdk-support/SOURCES.txt` |
+| 外置命令行工具（用户自己在「设置 → CLI」里从上游下载，不随包分发）：Dart SDK 3.13.7（官方 Linux arm64 版，整棵 SDK 目录树） | [dart-lang/sdk](https://github.com/dart-lang/sdk) 的官方发布包（安装时从官方地址或国内镜像下载） | BSD-3-Clause（全文在 SDK 目录的 `LICENSE` 里）；独立下载、独立子进程执行 |
 | 公共 CA 根证书包（给外置工具做 HTTPS 校验：`engine/cli-certs/cacert.pem`） | [curl 官方 caextract](https://curl.se/ca/cacert.pem)（取自 Mozilla 根证书） | MPL-2.0 |
 | 手写体 | [站酷庆科黄油体](https://github.com/googlefonts/zcool-qingke-huangyou) | SIL Open Font License 1.1 |
 
-GPL 组件的对应源码可从 [Termux packages](https://github.com/termux/termux-packages) 与
-[Alpine](https://git.alpinelinux.org/aports/) 取得外置 curl 带的 LGPL / GPL 库的对应源码是 Debian 的源码包，在 Debian 归档（`https://archive.debian.org/`）里按包名和版本查。
+GPL 组件的对应源码可从 [Termux packages](https://github.com/termux/termux-packages) 取得。外置 curl 带的 LGPL / GPL 库的对应源码是 Debian 的源码包，在 Debian 归档（`https://archive.debian.org/`）里按包名和版本查。

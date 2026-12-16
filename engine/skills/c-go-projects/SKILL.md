@@ -174,8 +174,8 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 
 | 现象 | 多半是什么 | 怎么做 |
 |---|---|---|
-| `gcc：这个安装包里没带 GCC（files/bin/gcc 不存在）`、`g++：这个安装包里没带 GCC（files/bin/g++ 不存在）` | 这个安装包里没带 GCC | 这台手机没有 GNU 工具链，别去下载；C 用 `cc`（`gcc` 是函数，不会出现 `gcc: command not found`） |
-| `gcc：没有找到 GCC 工具链` | 数据没解出来（安装包里没带或解压失败） | 重启引擎；还不行就说明这台手机没有 GCC |
+| `gcc：这个安装包里没带 GCC（files/bin/gcc 不存在）`、`g++：这个安装包里没带 GCC（files/bin/g++ 不存在）` | GCC 的数据没解出来（GCC 16.2 随安装包带，见上；正常不该出现） | 别去下载；C 先用 `cc`（`gcc` 是函数，不会出现 `gcc: command not found`），并如实告诉用户 GCC 的数据不对 |
+| `gcc：没有找到 GCC 工具链` | 数据没解出来（安装包里没带或解压失败） | 重启引擎；还不行就如实告诉用户这台手机上 GCC 的数据没解出来，C 先用 `cc` |
 | `undefined reference to '__dso_handle'` | 编共享库时少了 `-Wl,--defsym,__dso_handle=0` | 补上（见上） |
 | `library "libestdc++.so" not found` | C++ 产物动态链接，运行库没找到 | 加 `-static-libstdc++ -static-libgcc` 重编 |
 | `Permission denied`、退出码 126 | 安卓不让执行数据目录里的文件 | 用 `zc-run`，或编成共享库 |

@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.ui.conversation
 
 import com.tangzhuo.zcode.data.ConversationRow
+import com.tangzhuo.zcode.data.str
 
 /**
  * 对话复制相关的纯逻辑（单测在 TurnCopyLogicTest）。
@@ -58,3 +59,44 @@ internal fun errorBannerCopyText(summary: String, traceId: String?, detail: Stri
         traceId?.takeIf { it.isNotBlank() }?.let { "TraceID: $it" },
         detail?.takeIf { it.isNotBlank() },
     ).joinToString("\n\n")
+
+// ── 钩子按钮（单测在 HookActionsTest；判定照上游 conversationTurnRenderUnits.ts / ConversationTurnGroup.tsx）──
+
+/**
+ * 这一轮是不是「只有时间线标记」的轮（上游 timelineOnly，/compact、切换模型那种维护轮）：
+ * 可见的用户输入为空，工作行有、但全是时间线标记。工作行按上游收行的口径：轮头、用户消息、
+ * 钩子行都不算工作行（上游把这三类在分发时单独收走）。
+ */
+internal fun turnTimelineOnly(rows: List<ConversationRow>): Boolean {
+    if (rows.any { it.kind == "userInput" }) return false
+    val work = rows.filter { it.kind != "turnHeader" && it.kind != "hookInvocation" }
+    return work.isNotEmpty() && work.all { it.kind == "timelineMarker" }
+}
+
+/**
+ * 这一轮在不在跑（上游 resolveTurnRunning）：有轮头以轮头为准——controlOnly 的维护轮不算在跑，
+ * 其余看轮头的 state；没轮头（旧会话记录的兜底）先看会话状态，再看有没有还在干活的工作行。
+ */
+internal fun turnRunning(rows: List<ConversationRow>, sessionRunning: Boolean): Boolean {
+    val header = rows.firstOrNull { it.kind == "turnHeader" }
+    if (header != null) {
+        if (header.json.str("executionKind") == "controlOnly") return false
+        return header.json.str("state") == "running"
+    }
+    return sessionRunning && rows.any { isActiveWorkRow(it) }
+}
+
+/**
+ * 出不出钩子按钮，三个条件同时满足（上游 hasHookActions）：不是只有时间线标记的轮、
+ * 这一轮不在跑、有真正执行过的钩子。
+ */
+internal fun showHookAction(rows: List<ConversationRow>, running: Boolean): Boolean =
+    !turnTimelineOnly(rows) && !running && hookDetailItems(turnHookRows(rows)).isNotEmpty()
+
+/**
+ * 没有正文操作栏（复制/分叉那一行）、但该出钩子按钮：这一轮所有组画完后单独出一行只含钩子按钮的
+ * 操作栏（上游 ConversationTurnGroup 的兜底分支——那边这里还摆别的东西，安卓只有钩子按钮，
+ * 所以「不在跑」这一半条件不单独成立：不出按钮的轮出个空行没有意义）。
+ */
+internal fun showStandaloneHookAction(hasBodyActions: Boolean, rows: List<ConversationRow>, running: Boolean): Boolean =
+    !hasBodyActions && showHookAction(rows, running)

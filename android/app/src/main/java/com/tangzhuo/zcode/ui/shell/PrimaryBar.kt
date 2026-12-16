@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 
@@ -31,8 +33,10 @@ fun PrimaryBar(model: AppModel, modifier: Modifier = Modifier) {
     val tasks by model.store.tasks.collectAsStateWithLifecycle()
     val activity by model.store.activity.collectAsStateWithLifecycle()
     val doodle = DoodleTheme.colors
+    // 小字跟着界面语言变：语言一变这个 remember 的键就变，列表跟着重取；平时不重新分配。
+    val entries = remember(AppLanguage.current) { dockEntries() }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        DOCK.forEach { entry ->
+        entries.forEach { entry ->
             val active = page == entry.page
             val badge = if (entry.page == AppModel.Page.Projects) attentionBadge(doodle, tasks, activity) else null
             Box(Modifier.weight(1f)) {

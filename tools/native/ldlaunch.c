@@ -15,7 +15,8 @@
 // 哪一样被指到别处（比如模型自己的目录）都不运行。App 是哪个、包名是什么，从启动器自己的安装位置推，不从环境里拿。
 //
 // 做的事：核对上面几样 → 把环境换成白名单（只留工具用得着的：PATH、HOME、TMPDIR、语言和时区、代理、DNS 这些；
-// 别的 LD_*、glibc 的内部开关、GCONV_PATH / LOCPATH 这类能让 glibc 从别处加载代码的、护栏「只记录不拦」的开关，一律不带）→
+// 别的 LD_*、glibc 的内部开关、GCONV_PATH / LOCPATH 这类能让 glibc 从别处加载东西的、护栏「只记录不拦」的开关，一律不带；
+// 只有工具自己带的 locale 数据目录例外，见下面 1.6.9）→
 // 设 LD_LIBRARY_PATH / LD_PRELOAD / HOME / 路径重定向 → 读回来核对 → exec 加载器。
 // 路径重定向是给 pkg 打包的那种程序（libtv 就是）：它按 process.execPath（/proc/self/exe）读自己，经加载器启动时
 // 那个路径指向加载器，要垫片把它改回程序自己的路径（ZC_OPEN_REDIRECT="加载器|程序"）。
@@ -36,6 +37,14 @@
 //      工具、护栏、项目依赖目录都按这一个算（本项目依赖目录 = ~/.zcode/projects/<sha256(工作区) 前 16 位>/<工具专属子目录>）。
 //   ④ 公共 CA 证书包（引擎包里的 cli-certs/cacert.pem）在就设 SSL_CERT_FILE / REQUESTS_CA_BUNDLE，工具联网才能校验证书。
 // 另外给护栏留一个 ZCODE_CLI_TOOL=<工具名>（工具起的子进程靠它认自己这一支）。
+//
+// 1.6.9 加的一件事：工具自己带的 locale 数据。glibc 2.31 没有内置 UTF-8 locale，程序里由 nl_langinfo(CODESET) 定下来的东西
+// （JVM 的 sun.jnu.encoding 就是）会是 ASCII，中文文件名会变成 ????。外置 JDK 的工具目录里带了一份 C.UTF-8 的 locale 数据
+// （files/cli/<工具名>/locale/）：那是一个真实目录（不是软链）时，由这里把 LOCPATH 指到它。父进程给的 LOCPATH 照旧不带。
+//
+// 1.6.9 加的第二件事：清单里钉死的 pub 源。规则文件里 cliPolicy.tools.<工具名>.pubHosted 有值时（外置 Dart），由这里把
+// PUB_HOSTED_URL 设成它——它不在 keep_for_tool 的白名单里，所以父进程（模型）给的一律不带；只有规则文件里的值算数
+// （files/run 是受保护目录，模型和工具都写不了）。没带这个字段的工具完全不受影响。
 //
 // 1.6.6 写的那句「真机上没验证过」已经过期：1.6.6 发布前在平板上跑过（见 docs/1.6.6 第十至十二节）。
 
@@ -159,7 +168,8 @@ static int split_parent(const char *path, char *parent, size_t parent_capacity, 
  *   ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR / ZCODE_PROJECT_DIR：
  *     启动器自己、shell 函数和项目目录认路用的（逐项白名单，不再按 ZCODE_ 前缀整族放行；
  *     ZCODE_SERVER_AUTH_TOKEN、ZCODE_GUARD_MODE 等其余 ZCODE_* 一律不带）。
- * NODE_OPTIONS 这类能改变程序行为的、别的 LD_*、GLIBC_TUNABLES、GCONV_PATH、LOCPATH，都不在名单上，所以都不带。
+ * NODE_OPTIONS 这类能改变程序行为的、别的 LD_*、GLIBC_TUNABLES、GCONV_PATH、LOCPATH，都不在名单上，所以父进程给的都不带
+ * （工具自己带 locale 数据的，由启动器指到工具目录里那一个固定的位置，见 main 里「工具自己带的 locale 数据」）。
  * NODE_EXTRA_CA_CERTS 也不带（2026-12-13 真机实测后去掉）：引擎把它指向 App 的 files/certs/android-ca.pem，
  * 那是护栏的秘密目录，工具的进程读不到（按「不存在」回答），Node 每次启动都打一行
  * 「Warning: Ignoring extra certs from …, load failed」。工具用自己带的根证书；用户自己在系统里装的证书它看不到。
@@ -528,6 +538,19 @@ int main(int argc, char **argv) {
         const char *cursor = zc_json_skip_space(user_base_value, tool_close);
         user_base = cursor < tool_close && strncmp(cursor, "true", 4) == 0;
     }
+    // 清单里给这个工具钉死的 pub 源（外置 Dart 的 PUB_HOSTED_URL，见文件头）：只认规则文件里的值，模型和工具都改不了。
+    char pub_hosted[256] = "";
+    const char *pub_hosted_value = zc_json_key(tool_open, tool_close, "pubHosted");
+    if (pub_hosted_value && !zc_json_string(pub_hosted_value, tool_close, pub_hosted, sizeof pub_hosted)) pub_hosted[0] = 0;
+    // 只认 https、里面没有空白和控制字符的地址；写法不对就当没有（工具退回它自己的默认源），不因为它不运行。
+    if (pub_hosted[0]) {
+        int acceptable = strncmp(pub_hosted, "https://", 8) == 0;
+        for (const char *scan = pub_hosted; acceptable && *scan; scan++) {
+            unsigned char byte = (unsigned char)*scan;
+            if (byte <= 0x20 || byte == 0x7f) acceptable = 0;
+        }
+        if (!acceptable) pub_hosted[0] = 0;
+    }
     free(rules_text);
     // 当前工作区（1.6.8）：两种写法都认；设了但不是「workspace 下面正好一层、已经存在的目录」就拒绝（126），不再静默退回
     // 默认工作区——那会让工具在 A 工作区干活、却只能读写 B 工作区，而且不报错。没设就还是默认工作区（嵌套启动会走到这里：
@@ -592,11 +615,23 @@ int main(int argc, char **argv) {
         snprintf(lib_suffix, sizeof lib_suffix, "files/cli/%s/lib", name);
         if (is_app_dir(candidate, package, lib_suffix, lib_real)) snprintf(lib_dir, sizeof lib_dir, "%s", lib_real);
     }
+    // 工具自己带的 locale 数据 files/cli/<工具名>/locale（外置 JDK 的 C.UTF-8，见文件头 1.6.9）：同样要是真实路径、是个目录才认。
+    // 父进程给的 LOCPATH 不带（keep_for_tool 的名单里没有它），只认工具目录下这一个固定的位置：整个工具目录在护栏的只读名单里，
+    // 模型和工具自己都改不了里面的东西；locale 是纯数据，glibc 读它不执行代码（能让 glibc 加载代码的 GCONV_PATH 照旧不带）。
+    // 是软链或者不存在就当没有，行为和 1.6.8 一样。
+    char locale_dir[PATH_MAX] = "";
+    {
+        char candidate[PATH_MAX], locale_suffix[PATH_MAX], locale_real[PATH_MAX];
+        snprintf(candidate, sizeof candidate, "%s/%s/locale", tools, name);
+        snprintf(locale_suffix, sizeof locale_suffix, "files/cli/%s/locale", name);
+        if (is_app_dir(candidate, package, locale_suffix, locale_real)) snprintf(locale_dir, sizeof locale_dir, "%s", locale_real);
+    }
     // 库搜索路径：glibc 在最前，然后是工具自己的 lib，最后（只在嵌套启动且工具点了名时）是父进程给的那串。
     // 先把原来的清掉再设：原来那串是给安卓程序看的，留给 glibc 的加载器只会捣乱。
     char library_path[PATH_MAX * 3];
     snprintf(library_path, sizeof library_path, "%s%s%s%s%s", glibc, lib_dir[0] ? ":" : "", lib_dir, parent_library_path[0] ? ":" : "", parent_library_path);
     setenv("LD_LIBRARY_PATH", library_path, 1);
+    if (locale_dir[0]) setenv("LOCPATH", locale_dir, 1);
     setenv("LD_PRELOAD", preload, 1);
     setenv("ZCODE_GUARD_RULES", rules, 1);
     setenv("HOME", home, 1);
@@ -668,6 +703,8 @@ int main(int argc, char **argv) {
     setenv("ZCODE_CLI_TOOL", name, 1);
     // pkg 打包的程序按 /proc/self/exe 读自己；经加载器启动时那是加载器，让垫片改回程序自己的路径。
     setenv("ZC_OPEN_REDIRECT", mapping, 1);
+    // 清单里钉死的 pub 源（只有规则里带 pubHosted 的工具才有）：设死，模型和工具自己都改不了。
+    if (pub_hosted[0]) setenv("PUB_HOSTED_URL", pub_hosted, 1);
     // 读回来核对。护栏库和垫片设不上（身上带着别的东西拦住了改 LD_PRELOAD），就绝不能把工具跑起来。
     const char *checked = getenv("LD_PRELOAD");
     if (!checked || strcmp(checked, preload) != 0) {
@@ -678,6 +715,23 @@ int main(int argc, char **argv) {
     if (!checked || strcmp(checked, library_path) != 0) {
         fprintf(stderr, "libzccli：glibc 的库目录设不上（LD_LIBRARY_PATH 没有变成要求的值），不运行 %s。\n", name);
         return 126;
+    }
+    // 带了 locale 数据的工具：LOCPATH 设不上就不运行——带着 ASCII 的 locale 跑，中文文件名会悄悄坏掉，不如不跑。
+    if (locale_dir[0]) {
+        checked = getenv("LOCPATH");
+        if (!checked || strcmp(checked, locale_dir) != 0) {
+            fprintf(stderr, "libzccli：工具的 locale 数据目录设不上（LOCPATH 没有变成要求的值），不运行 %s。\n", name);
+            return 126;
+        }
+    }
+    // 清单里钉死了 pub 源的工具：设不上就不运行——不然工具会悄悄直连它自己的默认源（国内常常连不上），
+    // 报出来的是「联网失败」，查不出是这里没设上。
+    if (pub_hosted[0]) {
+        checked = getenv("PUB_HOSTED_URL");
+        if (!checked || strcmp(checked, pub_hosted) != 0) {
+            fprintf(stderr, "libzccli：这个工具的 pub 源设不上（PUB_HOSTED_URL 没有变成要求的值），不运行 %s。\n", name);
+            return 126;
+        }
     }
 
     // 加载器的参数：加载器 --library-path <库搜索路径> <程序> [参数…]。程序的 argv[0] 用它自己的路径。

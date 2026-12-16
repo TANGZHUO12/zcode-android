@@ -86,6 +86,9 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       // 子进程的环境变量前缀（cargo 给 rustc / build script 的那些）。两项都只是启动器的行为，护栏的判定规则不变。
       if (entry.builds) item.builds = true;
       if (Array.isArray(entry.passthrough) && entry.passthrough.length) item.passthrough = entry.passthrough;
+      // 1.6.9：清单里钉死的 pub 源（外置 Dart 的 PUB_HOSTED_URL）——启动器按它设死，模型和工具自己都改不了。
+      // 只写 https 的地址；别的写法不写进规则文件（启动器那一侧也只认 https，两边一个规矩）。
+      if (typeof entry.pubHosted === "string" && /^https:\/\/[^\s]+$/.test(entry.pubHosted)) item.pubHosted = entry.pubHosted;
       tools[entry.name] = item;
     }
     const cliPolicy = {

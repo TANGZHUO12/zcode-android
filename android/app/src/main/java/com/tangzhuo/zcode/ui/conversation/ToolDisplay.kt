@@ -2,6 +2,9 @@ package com.tangzhuo.zcode.ui.conversation
 
 import com.tangzhuo.zcode.data.ConversationRow
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.StringsChat
+import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.ui.Zh
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -20,46 +23,49 @@ import kotlinx.serialization.json.jsonPrimitive
  * 纯逻辑，单测在 `ToolDisplayTest.kt`。
  */
 internal object ToolDisplay {
-    /** 种类那一栏：几个字，中文。认不出的（MCP、插件、以后新加的）回退到「调用工具」，不显示英文工具名。 */
+    /**
+     * 种类那一栏：几个字，跟着界面语言走（中文在 StringsChat；上游语言包里有同样一句的「搜索」「技能」「待办」这些直接用 Zh）。
+     * 认不出的（MCP、插件、以后新加的）回退到「调用工具」，不显示英文工具名。
+     */
     fun kind(toolName: String?): String {
         val name = toolName.orEmpty()
-        if (name.isEmpty()) return "调用工具"
+        if (name.isEmpty()) return StringsChat.TOOL_KIND_FALLBACK
         // MCP 工具的写法是 mcp__<服务>__<工具>：服务名就是它的种类（文档、浏览器、Python、NAS…）。
-        // 内置的几个服务都有中文名，名单和 data/BuiltinMcp.kt 的 SERVER_NAMES 对齐（1.6.8 补上 zcode_adbw、zcode_cli、zcode_media：
+        // 内置的几个服务都有名字，名单和 data/BuiltinMcp.kt 的 SERVER_NAMES 对齐（1.6.8 补上 zcode_adbw、zcode_cli、zcode_media：
         // 1.6.5、1.6.6 加服务时都漏了这里，对话里显示成「调用 zcode_adbw」这种；单测钉着以后新加服务漏不了）。
         // zcode_git 是 1.6.1 及之前的版本管理工具，1.6.2 起换成了真的 git 命令；这一行留着是为了旧对话还能照原样显示。
         if (name.startsWith("mcp__")) {
             val server = name.removePrefix("mcp__").substringBefore("__")
             return when {
-                server.startsWith("zcode_documents") -> "文档"
-                server.startsWith("zcode_browser") -> "浏览器"
-                server.startsWith("zcode_git") -> "版本管理"
+                server.startsWith("zcode_documents") -> StringsChat.TOOL_KIND_DOCUMENTS
+                server.startsWith("zcode_browser") -> Zh.BROWSER_TITLE
+                server.startsWith("zcode_git") -> StringsChat.TOOL_KIND_VERSION_CONTROL
                 server.startsWith("zcode_python") -> "Python"
-                server == "zcode_adbw" -> "无线调试"
-                server == "zcode_media" -> "媒体"
-                server == "zcode_cli" -> "命令行工具"
+                server == "zcode_adbw" -> Texts.ADBW
+                server == "zcode_media" -> StringsChat.TOOL_KIND_MEDIA
+                server == "zcode_cli" -> StringsChat.TOOL_KIND_CLI
                 server == "nas" -> "NAS"
-                server.isEmpty() -> "调用工具"
-                else -> "调用 $server"
+                server.isEmpty() -> StringsChat.TOOL_KIND_FALLBACK
+                else -> StringsChat.TOOL_KIND_CALL_SERVER.replace("{server}", server)
             }
         }
         return when (name) {
-            "Bash", "bash", "Shell" -> "运行命令"
-            "Read" -> "读取文件"
-            "Write" -> "写入文件"
-            "Edit", "MultiEdit", "NotebookEdit", "ApplyPatch" -> "修改文件"
-            "Glob", "Grep" -> "搜索"
-            "WebFetch" -> "抓取网页"
-            "WebSearch" -> "搜索网页"
-            "Agent", "Task" -> "子智能体"
-            "Skill" -> "技能"
-            "TodoWrite", "TodoRead" -> "待办"
-            "SendMessage", "RespondToCoordinator" -> "发消息"
-            "AskUserQuestion" -> "询问"
-            "EnterPlanMode", "ExitPlanMode" -> "计划"
-            "TaskOutput", "TaskStop" -> "任务"
-            "CreateWorkflow", "AmendWorkflow", "FillWorkflowHole" -> "工作流"
-            else -> "调用工具"
+            "Bash", "bash", "Shell" -> StringsChat.TOOL_KIND_RUN_COMMAND
+            "Read" -> StringsChat.TOOL_KIND_READ_FILE
+            "Write" -> StringsChat.TOOL_KIND_WRITE_FILE
+            "Edit", "MultiEdit", "NotebookEdit", "ApplyPatch" -> StringsChat.TOOL_KIND_EDIT_FILE
+            "Glob", "Grep" -> Zh.CHAT_TOOL_CALL_KIND_SEARCH
+            "WebFetch" -> StringsChat.TOOL_KIND_FETCH_PAGE
+            "WebSearch" -> StringsChat.TOOL_KIND_SEARCH_WEB
+            "Agent", "Task" -> Zh.CHAT_TOOL_CALL_AGENT_LABEL
+            "Skill" -> Zh.CHAT_TOOL_CALL_KIND_SKILL
+            "TodoWrite", "TodoRead" -> Zh.CHAT_TOOL_CALL_KIND_TODO
+            "SendMessage", "RespondToCoordinator" -> StringsChat.TOOL_KIND_SEND_MESSAGE
+            "AskUserQuestion" -> StringsChat.TOOL_KIND_ASK
+            "EnterPlanMode", "ExitPlanMode" -> Zh.MODE_PLAN
+            "TaskOutput", "TaskStop" -> StringsChat.TOOL_KIND_TASK
+            "CreateWorkflow", "AmendWorkflow", "FillWorkflowHole" -> Zh.CHAT_TOOL_CALL_WORKFLOW_RAN
+            else -> StringsChat.TOOL_KIND_FALLBACK
         }
     }
 

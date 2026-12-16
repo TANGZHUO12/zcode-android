@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -169,7 +170,7 @@ class PluginStore {
      * Claude 官方市场（GitHub 源）拉不下来不算错——手机上没有 git，它总是拉不下来（上游也不为它提示）。
      */
     suspend fun updateMarketplace(marketplace: String?): String? {
-        val s = services ?: return "还没有连上服务端"
+        val s = services ?: return StringsSettings.SERVER_NOT_CONNECTED
         val label = marketplaceOperationKey(marketplace)
         _state.update { it.copy(busy = it.busy + label, error = null) }
         try {
@@ -278,7 +279,7 @@ class PluginStore {
 
     /** 一个写操作：期间记下谁在忙，做完重读列表；失败的原因交给调用方去提示。 */
     private suspend fun mutate(label: String, affectsDependents: Boolean = true, action: suspend (ZCodeServices) -> String?): String? {
-        val s = services ?: return "还没有连上服务端"
+        val s = services ?: return StringsSettings.SERVER_NOT_CONNECTED
         _state.update { it.copy(busy = it.busy + label, error = null) }
         try {
             val failure = action(s)

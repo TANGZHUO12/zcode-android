@@ -65,6 +65,17 @@ class UiPrefs(context: Context) {
     private val _font = MutableStateFlow(FontMode.fromKey(prefs.getString(KEY_UI_FONT, null)))
     val font: StateFlow<FontMode> = _font.asStateFlow()
 
+    // 界面语言（安卓自有的设置，上游没有切换项）：存的是 tag（zh-CN / en-US），认不出的回落默认中文。
+    // 读出来同时恢复进全局语言状态（AppLanguage.current）：语言是全 App 的唯一事实源，Compose 组合和
+    // notify/、各 *Logic.kt 这些非组合代码读的是同一份。UiPrefs 在 AppModel 构造时创建，先于首帧组合，
+    // 界面一上来就是存好的语言。
+    private val _language = MutableStateFlow(AppLanguage.fromTag(prefs.getString(KEY_UI_LANGUAGE, null)))
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
+    init {
+        AppLanguage.current = _language.value
+    }
+
     private val _uiFontSizePx = MutableStateFlow(readFontSize(KEY_UI_FONT_SIZE, DEFAULT_UI_FONT_SIZE_PX))
     val uiFontSizePx: StateFlow<Int> = _uiFontSizePx.asStateFlow()
 
@@ -94,6 +105,13 @@ class UiPrefs(context: Context) {
     fun setFont(mode: FontMode) {
         _font.value = mode
         prefs.edit().putString(KEY_UI_FONT, mode.key).apply()
+    }
+
+    /** 界面语言：先改内存里的值（全局语言状态，界面立刻跟着变），再落到本地。 */
+    fun setLanguage(language: AppLanguage) {
+        _language.value = language
+        AppLanguage.current = language
+        prefs.edit().putString(KEY_UI_LANGUAGE, language.tag).apply()
     }
 
     /** 界面字号（像素，和上游同单位）。范围外的值会被夹到范围内。 */
@@ -134,6 +152,7 @@ class UiPrefs(context: Context) {
         // 主题这一项沿用了最早的键名（已经装机的用户选过的不丢）；其余键名照上游 localStorage 里那一份的子字段拆开存。
         private const val KEY_THEME = "theme"
         private const val KEY_UI_FONT = "zcode-ui-font"
+        private const val KEY_UI_LANGUAGE = "zcode-ui-language"
         private const val KEY_UI_FONT_SIZE = "zcode-ui-font-size-px"
         private const val KEY_LIGHT_CODE_THEME = "zcode-code-preview-light-theme"
         private const val KEY_DARK_CODE_THEME = "zcode-code-preview-dark-theme"

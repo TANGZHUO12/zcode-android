@@ -28,7 +28,8 @@ import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { catalogEntry, homeDir, isDisabled, normalizeRecord, readRegistry, toolDir } from "./state.mjs";
+import { jdkLaunchArgs, JDK_LOCALE, JDK_TMP_SUBDIR } from "./jdk-launch.mjs";
+import { catalogEntry, homeDir, isDisabled, normalizeRecord, programEntry, readRegistry, toolDir } from "./state.mjs";
 import { workspaceOrDefault } from "./workspace.mjs";
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
@@ -85,6 +86,9 @@ export function toolEnvironment({ appDir, engineDir, nativeDir, name, base = {},
     if (base[key] !== undefined) env[key] = base[key];
   }
   if (!env.TMPDIR) env.TMPDIR = join(appDir, "cache");
+  // JVM 工具（外置 JDK）：App 的 glibc 2.31 没有内置 UTF-8 locale，用白名单放行的 LC_ALL 指到随工具带的 C.UTF-8
+  // （locale 数据在工具目录的 locale/，由启动器指过去）。
+  if (catalogEntry(name)?.jvm) env.LC_ALL = JDK_LOCALE;
   env.ZCODE_P26_APP_DIR = env.ZCODE_P26_APP_DIR || appDir;
   env.ZCODE_ENGINE_DIR = env.ZCODE_ENGINE_DIR || engineDir;
   env.ZCODE_NATIVE_DIR = env.ZCODE_NATIVE_DIR || nativeDir;
@@ -186,9 +190,11 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
   if (!record.executable) {
     return refused(127, `「${name}」的安装记录不完整（没有入口）。请到「设置 → CLI」里删掉再装一次。`);
   }
-  // 入口：默认是注册表里记的那个；清单里给了 programs 的工具（Rust 的 rustc / cargo）可以用 program 选其中一个。
-  // programs 的值是工具目录里的相对路径：不能是绝对路径、不能带 ..（清单是引擎自己的，但这里再挡一道）。
+  // 入口：默认是注册表里记的那个；清单里给了 programs 的工具（Rust 的 rustc / cargo、外置 JDK 的 jdk-javac 等）
+  // 可以用 program 选其中一个。programs 的一格是字符串（相对路径）或对象（相对路径 + 前置参数，见 programEntry）：
+  // 路径不能是绝对路径、不能带 ..（清单是引擎自己的，但这里再挡一道）。
   let executable = record.executable;
+  let prepend = [];
   if (wanted !== undefined && wanted !== null && String(wanted).trim() !== "") {
     const programs = entry?.programs && typeof entry.programs === "object" ? entry.programs : null;
     const key = String(wanted).trim();
@@ -197,11 +203,13 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
         ? `「${name}」没有叫「${key}」的入口。可以用的：${Object.keys(programs).join("、")}。`
         : `「${name}」只有一个入口，不能指定 program。`);
     }
-    const chosen = String(programs[key]);
-    if (!chosen || chosen.startsWith("/") || chosen.split("/").includes("..")) {
-      return refused(127, `「${name}」的入口「${key}」写得不对（${chosen}）。请到「设置 → CLI」里删掉再装一次。`);
+    const spec = programEntry(programs[key]);
+    if (!spec || !spec.program || spec.program.startsWith("/") || spec.program.split("/").includes("..")) {
+      const shown = typeof programs[key] === "string" ? programs[key] : JSON.stringify(programs[key]);
+      return refused(127, `「${name}」的入口「${key}」写得不对（${shown}）。请到「设置 → CLI」里删掉再装一次。`);
     }
-    executable = chosen;
+    executable = spec.program;
+    prepend = spec.prepend;
   }
   const program = join(dir, executable);
   if (!existsSync(program)) {
@@ -223,10 +231,24 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
   } catch {
     // 交给启动器
   }
+  // JVM 工具（外置 JDK）：临时目录指到工具家里的 tmp（/tmp 在窄权限下不可写），目录不在就建——启动器自己也会建
+  // 它并设 TMPDIR，这里早建一步，让 -Djava.io.tmpdir 指到的地方一定存在。
+  if (entry?.jvm) {
+    try {
+      mkdirSync(join(homeDir(appDir, name), JDK_TMP_SUBDIR), { recursive: true });
+    } catch {
+      // 交给启动器
+    }
+  }
   const limit = Math.min(Math.max(Number(timeoutMs) || DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
   const where = workspace ?? workspaceOrDefault(appDir, (base ?? process.env).ZCODE_PROJECT_DIR);
   const environment = toolEnvironment({ appDir, engineDir, nativeDir, name, base: base ?? process.env, workspaceRaw: where.raw });
   const command = join(nativeDir, "libzccli.so");
+  // JVM 工具（外置 JDK）：JVM 必需的参数只能拼进命令行（JDK_JAVA_OPTIONS 会被启动器的环境白名单丢掉）。
+  // 顺序是「JVM 补参 → 前置参数 → 用户参数」：-m <模块>/<主类> 之后的全部是传给主类的程序参数，-D、-Xmx 这些
+  // JVM 选项必须排在 -m 前面（反过来的话 javac 会把 -Xmx1024m 当成自己的参数，报「无效的标志」）。
+  // 参数清单和 shell 函数共用 jdk-launch.mjs 这一份定义。
+  const fixed = [...(entry?.jvm ? jdkLaunchArgs(environment.ZCODE_CLI_HOME, args) : []), ...prepend];
   const shown = [wanted ? `${name} ${String(wanted).trim()}` : name, ...args].join(" ");
   log(`cli run: ${shown}（glibc，cwd ${where.dir}）`);
   return new Promise((resolve) => {
@@ -236,7 +258,7 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
     let timedOut = false;
     let overLimit = false;
     // detached：工具和它起的子进程自己一组，超时能整组杀掉（不然只杀工具自己，子进程留着）。
-    const child = spawn(command, [program, ...args], { env: environment, cwd: where.dir, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn(command, [program, ...fixed, ...args], { env: environment, cwd: where.dir, stdio: ["ignore", "pipe", "pipe"], detached: true });
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child.pid);

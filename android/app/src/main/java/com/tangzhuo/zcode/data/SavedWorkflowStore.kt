@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.data
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
@@ -21,7 +22,7 @@ class SavedWorkflowStore {
         services = null
     }
 
-    private fun service(): ZCodeServices = services ?: throw IllegalStateException("ZCode 还没连上")
+    private fun service(): ZCodeServices = services ?: throw IllegalStateException(StringsSettings.SERVER_ZCODE_NOT_CONNECTED)
 
     /** 一个能运行工作流的项目。按字段比较：页面靠「项目列表没变」来判断要不要重读，按引用比较会让它一直重读。 */
     data class Project(val id: String, val name: String, val workspacePath: String)

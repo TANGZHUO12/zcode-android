@@ -32,7 +32,7 @@ const { safeRemoveDirectory, syncDirectory } = await import(
   join(engineDir, "builtin-skills.mjs")
 );
 
-const EXPECTED_SKILLS = ["cli-curl", "cli-ffmpeg", "cli-libtv", "cli-python", "cli-rust"];
+const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-ffmpeg", "cli-jdk", "cli-libtv", "cli-python", "cli-rust"];
 const root = realpathSync(mkdtempSync(join(tmpdir(), "zcode-cli-skills-")));
 let passed = 0;
 
@@ -106,9 +106,9 @@ function readConfig(home) {
 }
 
 try {
-  // ── 1. 三份随行技能静态规范与正文要点 ────────────────────────────────────
+  // ── 1. 七份随行技能静态规范与正文要点 ────────────────────────────────────
 
-  test("三份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
+  test("七份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
     const dirs = readdirSync(cliSkillsRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
@@ -137,7 +137,7 @@ try {
     }
 
     const mdFiles = walkFiles(cliSkillsRoot).filter((rel) => rel.endsWith(".md"));
-    assert.ok(mdFiles.length >= 5, "应当至少有 3 份 SKILL.md + 2 份 references");
+    assert.ok(mdFiles.length >= 9, "应当至少有 7 份 SKILL.md + 2 份 references");
     for (const rel of mdFiles) {
       const text = readFileSync(join(cliSkillsRoot, rel), "utf8");
       const count = text.split("\n").length;
@@ -300,6 +300,101 @@ try {
     }
     for (const stale of ["落地前", "落地后", "尚未落地", "CHECK_REVOKE", "-j 2", "112 MB"]) {
       assert.ok(!text.includes(stale), `cli-rust 里还有草稿旧说法：「${stale}」`);
+    }
+  });
+
+  test("cli-jdk：入口与 -m 映射、堆口径（固定 -Xmx1024m、给了堆参数就不补）、编码已由入口补好、jdk-cache、窄权限、与项目级 JDK 17 的分工、清除旧说法", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-jdk", "SKILL.md"), "utf8");
+    for (const needed of [
+      "196 MB",
+      "346 MB",
+      "12 GB",
+      "jdk -version",
+      "jdk-javac",
+      "jdk-jar",
+      "jdk-javap",
+      "jdk-javadoc",
+      "jdk-jmod",
+      "jdk-jlink",
+      "jdk-keytool",
+      "jdk-jshell",
+      "jdk javac",
+      "不可用",
+      "zc_cli",
+      "只认主程序",
+      "bin/javac",
+      "application home",
+      "\"program\": \"jdk-javac\"",
+      "-Xmx1024m",
+      "-Xms",
+      "-XX:MaxRAM",
+      "档位只是",
+      "-Dstdout.encoding=UTF-8",
+      "已经补",
+      "UTF-8 locale",
+      "jdk-cache",
+      "JDK 17",
+      "不接管",
+      "45% 内存预算",
+      "3 GB",
+      "Download",
+      "设置 → CLI",
+      "严禁关闭证书校验",
+      "退出码",
+      "126",
+      "127",
+      "124 / 125",
+    ]) {
+      assert.ok(text.includes(needed), `cli-jdk 缺少「${needed}」`);
+    }
+    // 草稿里的旧说法不许再出现：堆不是「按档位给」（档位只是建议，入口固定补 -Xmx1024m）；编码参数入口已经补了，不用用户加。
+    for (const stale of ["堆由入口按档位", "堆由入口按 45%", "输出中文要加 `-Dstdout.encoding=UTF-8`", "cli_install", "/Users/"]) {
+      assert.ok(!text.includes(stale), `cli-jdk 里还有草稿旧说法：「${stale}」`);
+    }
+  });
+
+  test("cli-dart：版本钉死 3.13.7、唯一入口 dart、pub 源设死且改不了、PATH 里没有 git、compile exe 的产物在工作区里经启动器跑、1.5 GB 看门狗、只有开关、清除旧说法", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-dart", "SKILL.md"), "utf8");
+    for (const needed of [
+      "3.13.7",
+      "3.14",
+      "glibc 2.32–2.34",
+      "装了也跑不起来",
+      "226 MB",
+      "644 MB",
+      "12 GB",
+      "dart <子命令>",
+      "不给 `program`",
+      "zc_cli",
+      "dart compile exe",
+      "当前工作区里",
+      "经启动器",
+      "PUB_HOSTED_URL",
+      "https://pub.flutter-io.cn",
+      "改不了",
+      ".pub-cache",
+      "工具的 PATH 里没有 `git`",
+      "中文文件名",
+      "没有两档",
+      "512 MB",
+      "1.5 GB",
+      "退出码 125",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      "SSL_CERT_FILE",
+      "cli-certs/cacert.pem",
+      "严禁关闭证书校验",
+      "退出码",
+      "126",
+      "127",
+      "124 / 125",
+    ]) {
+      assert.ok(text.includes(needed), `cli-dart 缺少「${needed}」`);
+    }
+    // Dart 没有档位、没有项目依赖目录、也没有 passthrough：这些别的工具的词不该出现在它这份里。
+    for (const stale of ["省着用", "大活优先", "待填", "depsSubdir", "passthrough", "cli_install", "/Users/"]) {
+      assert.ok(!text.includes(stale), `cli-dart 里不该出现：「${stale}」`);
     }
   });
 

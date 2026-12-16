@@ -1,29 +1,30 @@
 package com.tangzhuo.zcode.ui.composer
 
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.arr
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.strOrNull
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
 import java.util.Locale
 
 /**
  * 把服务端返回的目录变成输入框面板里的候选项：技能、插件、子智能体、文件、会话、命令。
  * 每个函数对应上游 `packages/ui/src/mentions/providers/` 下各个 `*Provider.ts` 和 `slashCommandHelpers.ts` 里的映射。
- * 界面只做中文，所以界面语言固定成 zh-CN。
+ * 多语言字段（插件的名字、描述）按界面语言取（[AppLanguage.current]），不是写死中文。
  */
 object MentionSources {
-    private const val LANGUAGE = "zh-CN"
-
     private val pluginNameAcronyms = mapOf("aws" to "AWS", "mcp" to "MCP", "zcode" to "ZCode")
 
-    /** 多语言字段：先精确匹配语言，再按语言前缀兜底，最后用默认值（上游 resolveLocalizedText）。 */
+    /** 多语言字段：先精确匹配界面语言，再按语言前缀兜底，最后用默认值（上游 resolveLocalizedText）。 */
     fun localizedText(base: String?, i18n: JsonObject?): String? {
-        i18n?.str(LANGUAGE)?.takeIf { it.isNotEmpty() }?.let { return it }
-        i18n?.firstNotNullOfOrNull { (key, value) -> value.strOrNull()?.takeIf { it.isNotEmpty() && key.substringBefore('-') == LANGUAGE.substringBefore('-') } }
+        val language = AppLanguage.current.tag
+        i18n?.str(language)?.takeIf { it.isNotEmpty() }?.let { return it }
+        i18n?.firstNotNullOfOrNull { (key, value) -> value.strOrNull()?.takeIf { it.isNotEmpty() && key.substringBefore('-') == language.substringBefore('-') } }
             ?.let { return it }
         return base
     }
@@ -44,20 +45,24 @@ object MentionSources {
         return normalized.contains("/.zcode/skills/") || normalized.contains("/.zcode/cli/plugins/cache/")
     }
 
-    /** 技能的来源标签（上游 resolveSkillSourceLabel 的中文分支）。 */
+    /** 技能的来源标签（上游 resolveSkillSourceLabel；三个词在 StringsChat，跟着界面语言走）。 */
     fun skillSourceLabel(scope: String?): String = when (scope) {
-        "workspace" -> "工作区"
-        "plugin" -> "插件"
-        else -> "用户"
+        "workspace" -> StringsChat.SKILL_SOURCE_WORKSPACE
+        "plugin" -> StringsChat.SKILL_SOURCE_PLUGIN
+        else -> StringsChat.SKILL_SOURCE_USER
     }
 
-    /** 官方插件里的内置技能用界面语言的描述；其它技能用自带的。 */
+    /**
+     * 技能在面板里显示的描述，跟着界面语言走：官方插件里的内置技能用 BuiltinSkills 的表；安装包自带的内置技能
+     * （engine/skills 那十二份，介绍是中文）在英文界面下用 EngineBuiltinSkills 的表；其它技能、中文界面下都用自带的。
+     */
     fun skillDescription(name: String, description: String, path: String, scope: String?, pluginName: String?): String {
         val official = scope == "plugin" && (
             (pluginName?.trim()?.let { it in BuiltinSkills.officialPluginNames } == true) ||
                 BuiltinSkills.officialPathMarkers.any { path.replace('\\', '/').contains(it) }
             )
-        return if (official) BuiltinSkills.descriptions[name] ?: description else description
+        if (official) return BuiltinSkills.descriptions[name] ?: description
+        return EngineBuiltinSkills.description(description, path, scope)
     }
 
     /** `$` 面板里的技能。同名的只留一个：工作区的优先，其次插件的，最后用户的。 */

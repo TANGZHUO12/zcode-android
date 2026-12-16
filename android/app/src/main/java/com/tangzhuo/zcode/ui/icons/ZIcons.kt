@@ -115,6 +115,8 @@ object ZIcons {
     val CircleHelp: ImageVector by lazy { build("circle-help", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01") }
     /** lucide: circle-slash */
     val CircleSlash: ImageVector by lazy { build("circle-slash", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M9 15L15 9") }
+    /** lucide: circle-slash-2 */
+    val CircleSlash2: ImageVector by lazy { build("circle-slash-2", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M22 2 2 22") }
     /** lucide: circle-stop */
     val CircleStop: ImageVector by lazy { build("circle-stop", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M10 9H14A1 1 0 0 1 15 10V14A1 1 0 0 1 14 15H10A1 1 0 0 1 9 14V10A1 1 0 0 1 10 9Z") }
     /** lucide: circle-user-round */
@@ -123,6 +125,8 @@ object ZIcons {
     val CircleX: ImageVector by lazy { build("circle-x", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "m15 9-6 6", "m9 9 6 6") }
     /** lucide: clock */
     val Clock: ImageVector by lazy { build("clock", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M12 6v6l4 2") }
+    /** lucide: clock-alert */
+    val ClockAlert: ImageVector by lazy { build("clock-alert", "M12 6v6l4 2", "M20 12v5", "M20 21h.01", "M21.25 8.2A10 10 0 1 0 16 21.16") }
     /** lucide: cloud */
     val Cloud: ImageVector by lazy { build("cloud", "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z") }
     /** lucide: code */

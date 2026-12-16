@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.strings
+import com.tangzhuo.zcode.ui.Zh
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -82,7 +83,8 @@ class ComposerCatalog(private val store: AppStore, private val scope: CoroutineS
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 Log.w(TAG, "loading $stateKey failed", error)
-                state.update { it + (stateKey to (it[stateKey] ?: Snapshot(emptyList())).copy(loading = false, error = error.message ?: "加载失败")) }
+                // 异常没带原因时用上游那句「加载失败」（fileTree.error）。
+                state.update { it + (stateKey to (it[stateKey] ?: Snapshot(emptyList())).copy(loading = false, error = error.message ?: Zh.FILE_TREE_ERROR)) }
             }
         }
     }

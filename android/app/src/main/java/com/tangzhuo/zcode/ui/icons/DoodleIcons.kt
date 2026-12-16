@@ -50,4 +50,6 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     ToolFfmpeg(R.drawable.doodle_tool_ffmpeg),
     ToolRust(R.drawable.doodle_tool_rust),
     ToolCurl(R.drawable.doodle_tool_curl),
+    ToolJdk(R.drawable.doodle_tool_jdk),
+    ToolDart(R.drawable.doodle_tool_dart),
 }

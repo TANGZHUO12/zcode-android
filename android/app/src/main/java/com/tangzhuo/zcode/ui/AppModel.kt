@@ -683,10 +683,11 @@ class AppModel(private val application: Application) : ViewModel() {
     /**
      * 终端自检：连上引擎里的终端网关，让它开一个伪终端、跑一条命令（引擎那边真的开，不是猜的）。
      * 引擎没起来、网关没起、护栏不齐、这台手机开不了伪终端——都如实把原因带回来。
+     * 原因是给用户看的界面文案（显示在设置 → 终端的开关下面），跟着界面语言走，在 StringsChat。
      */
     suspend fun probeTerminal(state: EngineState?): TerminalCheck = withContext(Dispatchers.IO) {
         val current = state as? EngineState.Ready
-        if (current == null || current.terminalPort <= 0) return@withContext TerminalCheck.Unavailable("终端服务还没起来")
+        if (current == null || current.terminalPort <= 0) return@withContext TerminalCheck.Unavailable(StringsChat.TERMINAL_SERVICE_DOWN)
         val answer = CompletableDeferred<String?>()
         val client = OkHttpClient.Builder().build()
         val socket = client.newWebSocket(
@@ -712,7 +713,7 @@ class AppModel(private val application: Application) : ViewModel() {
         runCatching { socket.cancel() }
         runCatching { client.dispatcher.executorService.shutdown() }
         when {
-            message == null -> TerminalCheck.Unavailable("终端服务没有回答")
+            message == null -> TerminalCheck.Unavailable(StringsChat.TERMINAL_SERVICE_NO_ANSWER)
             else -> runCatching {
                 val json = kotlinx.serialization.json.Json.parseToJsonElement(message).jsonObject
                 if (json["ok"]?.jsonPrimitive?.content == "true") TerminalCheck.Ok
@@ -720,13 +721,14 @@ class AppModel(private val application: Application) : ViewModel() {
                     val reason = json["reason"]?.jsonPrimitive?.content.orEmpty()
                     TerminalCheck.Unavailable(
                         when {
-                            reason == "guard" -> "护栏没装上，不能开"
-                            reason.isBlank() -> "这台手机开不了终端"
-                            else -> "这台手机开不了终端：$reason"
+                            reason == "guard" -> StringsChat.TERMINAL_GUARD_MISSING
+                            reason.isBlank() -> StringsChat.TERMINAL_PHONE_UNSUPPORTED
+                            else -> StringsChat.TERMINAL_PHONE_UNSUPPORTED_REASON.replace("{reason}", reason)
                         },
                     )
                 }
-            }.getOrElse { TerminalCheck.Unavailable("终端服务回答看不懂：${it.message}") }
+            // 异常没带原因时写「null」，和原来字符串模板的写法一样。
+            }.getOrElse { TerminalCheck.Unavailable(StringsChat.TERMINAL_SERVICE_UNREADABLE_ANSWER.replace("{reason}", it.message.toString())) }
         }
     }
 

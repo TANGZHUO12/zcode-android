@@ -50,6 +50,7 @@ import kotlin.coroutines.resume
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZIconButton
@@ -247,17 +248,18 @@ private fun AudioPlayer(path: String) {
     }
     DisposableEffect(player) { onDispose { runCatching { player.release() } } }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // 文件名后面括号里的那几句是界面文案（中文全角括号紧贴文件名，英文半角括号前面带一个空格，都写在词条里）。
         Text(
             path.substringAfterLast('/') + when {
-                failed -> "（这个文件放不了：格式不支持，或者文件坏了）"
-                !ready -> "（正在准备…）"
-                else -> "（${duration / 1000} 秒）"
+                failed -> StringsChat.VIEWER_AUDIO_FAILED_SUFFIX
+                !ready -> StringsChat.VIEWER_AUDIO_PREPARING_SUFFIX
+                else -> StringsChat.VIEWER_AUDIO_DURATION_SUFFIX.replace("{seconds}", (duration / 1000).toString())
             },
             style = ZCodeType.uiBase,
             color = MaterialTheme.colorScheme.onSurface,
         )
         ZButton(
-            if (playing) "暂停" else "播放",
+            if (playing) Zh.CHAT_TARGET_PAUSE else StringsChat.VIEWER_AUDIO_PLAY,
             onClick = {
                 runCatching {
                     if (playing) player.pause() else player.start()
@@ -266,7 +268,7 @@ private fun AudioPlayer(path: String) {
             },
             enabled = ready && !failed,
         )
-        Text("音频处理（裁剪、混音、转码）让模型用 media 技能里的 audio_edit。", style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(StringsChat.VIEWER_AUDIO_EDIT_HINT, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

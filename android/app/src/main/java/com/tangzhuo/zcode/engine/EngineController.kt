@@ -9,6 +9,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -189,14 +190,14 @@ class EngineController(private val context: Context) {
                 }
                 exitRecordSince(startedAt)?.let { exit ->
                     Log.w(TAG, "engine exited during startup: $exit")
-                    lost("引擎启动时退出（代码 ${exit.code}）")
+                    lost(StringsSettings.ENGINE_EXITED_DURING_STARTUP.replace("{code}", exit.code.toString()))
                     return@launch
                 }
                 if (SystemClock.elapsedRealtime() > deadline) {
                     Log.w(TAG, "engine did not become ready in ${START_TIMEOUT_MS} ms")
                     unbind()
                     context.stopService(Intent(context, EngineService::class.java))
-                    lost("引擎启动超时")
+                    lost(StringsSettings.ENGINE_START_TIMEOUT)
                     return@launch
                 }
                 delay(POLL_MS)
@@ -214,7 +215,7 @@ class EngineController(private val context: Context) {
         }
         if (!wantRunning) return
         val exit = exitRecordSince(startedAt)
-        lost(if (exit != null) "引擎已退出（代码 ${exit.code}）" else "引擎进程已结束")
+        lost(if (exit != null) StringsSettings.ENGINE_EXITED.replace("{code}", exit.code.toString()) else StringsSettings.ENGINE_PROCESS_ENDED)
     }
 
     /** 记一次失败并按退避安排重启；短时间内失败太多次就停下，等用户手动操作。 */

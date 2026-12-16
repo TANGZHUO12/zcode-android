@@ -38,6 +38,7 @@ import com.tangzhuo.zcode.data.AppStore
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -125,7 +126,7 @@ fun FilesPane(model: AppModel) {
             !rootLoaded && rootFailure == null -> Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
             }
-            rootFailure != null -> Text("${Zh.WORKSPACE_FILE_TREE_READ_FAILED}：$rootFailure", style = ZCodeType.uiSm, color = material.error, modifier = Modifier.padding(12.dp))
+            rootFailure != null -> Text(StringsChat.FILES_READ_FAILED_DETAIL.replace("{message}", Zh.WORKSPACE_FILE_TREE_READ_FAILED).replace("{reason}", rootFailure), style = ZCodeType.uiSm, color = material.error, modifier = Modifier.padding(12.dp))
             else -> {
                 val rows = fileTreeRows(root, { children[it] }, expanded, query.trim())
                 if (rows.isEmpty() && children[root].orEmpty().isEmpty()) {

@@ -1,26 +1,31 @@
 // 1.6.7 外置 CLI 工具：清单、注册表归一化、停用标记、多源下载、流式 tar 解包、安装器、异步任务、卸载。
+// 1.6.9 加 zip-tree（官方 Dart SDK 的包：一个 zip、里面是整棵目录树）：解包、安全检查、ZIP64、安装全流程的用例在「zip-tree」那几段。
 //
 //   node tools/test-cli-install.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   readlinkSync,
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { downloadWithMirrors } from "../engine/cli/download.mjs";
 import { clearFinishedJob, getInstallJob, startInstallJob, waitForInstallJob } from "../engine/cli/install-job.mjs";
 import { cleanStale, installTool, removeTool } from "../engine/cli/install.mjs";
@@ -38,7 +43,7 @@ import {
   toolDir,
   writeRegistry,
 } from "../engine/cli/state.mjs";
-import { extractDebPick, extractTarGzTree, extractTarXzPick } from "../engine/cli/tar.mjs";
+import { extractDebPick, extractTarGzTree, extractTarXzPick, extractZipTree } from "../engine/cli/tar.mjs";
 
 let passed = 0;
 const failures = [];
@@ -81,6 +86,160 @@ function makeZip(name, content) {
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(local.length, 16);
   return Buffer.concat([local, directory, end]);
+}
+
+const ZIP_MAX16 = 0xffff;
+const ZIP_MAX32 = 0xffffffff;
+const ZIP_EMPTY = Buffer.alloc(0);
+
+/** ZIP64 扩展字段（0x0001）：后面跟几个 8 字节的值。 */
+function zip64Extra(values) {
+  const out = Buffer.alloc(4 + values.length * 8);
+  out.writeUInt16LE(0x0001, 0);
+  out.writeUInt16LE(values.length * 8, 2);
+  values.forEach((value, index) => out.writeBigUInt64LE(BigInt(value), 4 + index * 8));
+  return out;
+}
+
+/**
+ * 造测试用的 zip（zip-tree 的用例用）。写到 [path]，返回 { offsets: { 条目名: 数据起点 }, size }。
+ * 比上面的 makeZip 多：多条目、目录条目、deflate、Unix 权限位、软链、ZIP64、造坏包用的各种覆盖项、稀疏的大文件。
+ * entries 每项：
+ *   name          条目名（原样写进去，不规范化——要造绝对路径、..、反斜杠、带空字节的包就靠它）；要写非法 UTF-8 用 nameBytes
+ *   content       内容（Buffer / string）；dir 为 true 时忽略
+ *   dir           true = 目录条目（名字以 / 结尾，调用方自己保证）
+ *   symlink       软链目标：这一条变成 Unix 软链（内容就是目标字符串）
+ *   deflate       true = 用 deflate（method 8），否则 stored
+ *   mode / fileType / host   Unix 权限位（默认文件 0o644、目录 0o755、软链 0o777）/ 文件类型 / 制作方系统（默认 3 = Unix）
+ *   zip64         true = 强制这一条走 ZIP64（大小、偏移写成 0xffffffff，真值放扩展字段里）
+ *   sparseBytes   stored 条目的内容是这么长的一段空洞（只挪位置不真写）：造超过 4 GB 的稀疏文件用；crc 另给
+ *   ——下面是造坏包用的覆盖项——
+ *   flags / declaredSize / declaredCrc / centralMethod / localMethod / diskStart / extra / cutPayload（把压缩数据截短）
+ * options：{ zip64: true 结尾记录走 ZIP64（定位记录 + ZIP64 结尾记录，普通结尾记录里写记号值）, noLocator, count（结尾记录里
+ *   的条目数，写错用）, comment（zip 注释）, trailing（结尾记录后面再跟的东西） }
+ */
+function writeZip(path, entries, options = {}) {
+  const fd = openSync(path, "w");
+  let at = 0;
+  const put = (buffer) => {
+    writeSync(fd, buffer, 0, buffer.length, at);
+    at += buffer.length;
+  };
+  const central = [];
+  const offsets = {};
+  try {
+    for (const item of entries) {
+      const nameBytes = item.nameBytes ?? Buffer.from(item.name, "utf8");
+      const content = item.dir ? ZIP_EMPTY : Buffer.from(item.content ?? item.symlink ?? "");
+      const sparse = item.sparseBytes ?? 0;
+      const method = item.deflate ? 8 : 0;
+      let payload = sparse > 0 ? null : method === 8 ? deflateRawSync(content) : content;
+      if (item.cutPayload) payload = payload.subarray(0, payload.length - item.cutPayload);
+      const size = sparse > 0 ? sparse : content.length;
+      const compressedSize = sparse > 0 ? sparse : payload.length;
+      const crc = item.declaredCrc ?? (sparse > 0 ? item.crc ?? 0 : crc32(content));
+      const wide = size >= ZIP_MAX32 || compressedSize >= ZIP_MAX32; // 单个字段自己就超了 32 位
+      const use64 = Boolean(item.zip64) || wide || at >= ZIP_MAX32;
+      const flags = item.flags ?? 0;
+      const localExtra = wide ? zip64Extra([size, compressedSize]) : ZIP_EMPTY;
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0);
+      local.writeUInt16LE(use64 ? 45 : 20, 4);
+      local.writeUInt16LE(flags, 6);
+      local.writeUInt16LE(item.localMethod ?? method, 8);
+      local.writeUInt16LE(0, 10);
+      local.writeUInt16LE(0x21, 12);
+      local.writeUInt32LE(crc, 14);
+      local.writeUInt32LE(wide ? ZIP_MAX32 : compressedSize, 18);
+      local.writeUInt32LE(wide ? ZIP_MAX32 : size, 22);
+      local.writeUInt16LE(nameBytes.length, 26);
+      local.writeUInt16LE(localExtra.length, 28);
+      const localOffset = at;
+      put(local);
+      put(nameBytes);
+      put(localExtra);
+      offsets[item.name] = at;
+      if (payload) put(payload);
+      else at += sparse;
+      central.push({ item, nameBytes, flags, method, size, compressedSize, crc, use64, localOffset });
+    }
+
+    const directoryOffset = at;
+    for (const c of central) {
+      const { item } = c;
+      const isDir = Boolean(item.dir);
+      const isSymlink = item.symlink !== undefined;
+      const mode = item.mode ?? (isDir ? 0o755 : isSymlink ? 0o777 : 0o644);
+      const fileType = item.fileType ?? (isDir ? 0o040000 : isSymlink ? 0o120000 : 0o100000);
+      const extra = c.use64 ? zip64Extra([c.size, c.compressedSize, c.localOffset]) : (item.extra ?? ZIP_EMPTY);
+      const record = Buffer.alloc(46);
+      record.writeUInt32LE(0x02014b50, 0);
+      record.writeUInt16LE(((item.host ?? 3) << 8) | (c.use64 ? 45 : 20), 4);
+      record.writeUInt16LE(c.use64 ? 45 : 20, 6);
+      record.writeUInt16LE(c.flags, 8);
+      record.writeUInt16LE(item.centralMethod ?? c.method, 10);
+      record.writeUInt16LE(0, 12);
+      record.writeUInt16LE(0x21, 14);
+      record.writeUInt32LE(c.crc, 16);
+      record.writeUInt32LE(c.use64 ? ZIP_MAX32 : c.compressedSize, 20);
+      record.writeUInt32LE(item.declaredSize !== undefined ? item.declaredSize : c.use64 ? ZIP_MAX32 : c.size, 24);
+      record.writeUInt16LE(c.nameBytes.length, 28);
+      record.writeUInt16LE(extra.length, 30);
+      record.writeUInt16LE(0, 32);
+      record.writeUInt16LE(item.diskStart ?? 0, 34);
+      record.writeUInt16LE(0, 36);
+      record.writeUInt32LE(((((fileType | mode) & 0xffff) << 16) | (isDir ? 0x10 : 0)) >>> 0, 38);
+      record.writeUInt32LE(c.use64 ? ZIP_MAX32 : c.localOffset, 42);
+      put(record);
+      put(c.nameBytes);
+      put(extra);
+    }
+    const directorySize = at - directoryOffset;
+
+    const count = entries.length;
+    const total = options.count ?? count;
+    if (options.zip64) {
+      const recordAt = at;
+      const record = Buffer.alloc(56);
+      record.writeUInt32LE(0x06064b50, 0);
+      record.writeBigUInt64LE(44n, 4);
+      record.writeUInt16LE(45, 12);
+      record.writeUInt16LE(45, 14);
+      record.writeUInt32LE(0, 16);
+      record.writeUInt32LE(0, 20);
+      record.writeBigUInt64LE(BigInt(total), 24);
+      record.writeBigUInt64LE(BigInt(total), 32);
+      record.writeBigUInt64LE(BigInt(directorySize), 40);
+      record.writeBigUInt64LE(BigInt(directoryOffset), 48);
+      put(record);
+      if (!options.noLocator) {
+        const locator = Buffer.alloc(20);
+        locator.writeUInt32LE(0x07064b50, 0);
+        locator.writeUInt32LE(0, 4);
+        locator.writeBigUInt64LE(BigInt(recordAt), 8);
+        locator.writeUInt32LE(1, 16);
+        put(locator);
+      }
+    } else if (total > ZIP_MAX16 || directoryOffset + directorySize > ZIP_MAX32) {
+      throw new Error("writeZip：这个包已经要 ZIP64 了，options.zip64 得给 true");
+    }
+    const comment = options.comment ?? ZIP_EMPTY;
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(options.disk ?? 0, 4);
+    end.writeUInt16LE(0, 6);
+    end.writeUInt16LE(options.zip64 ? ZIP_MAX16 : total, 8);
+    end.writeUInt16LE(options.zip64 ? ZIP_MAX16 : total, 10);
+    end.writeUInt32LE(options.zip64 ? ZIP_MAX32 : directorySize, 12);
+    end.writeUInt32LE(options.zip64 ? ZIP_MAX32 : directoryOffset, 16);
+    end.writeUInt16LE(comment.length, 20);
+    put(end);
+    put(comment);
+    if (options.trailing) put(options.trailing);
+  } finally {
+    closeSync(fd);
+  }
+  return { offsets, size: at };
 }
 
 /** 造标准 ustar tar 字节流，支持普通文件、目录、软链、硬链、设备节点。 */
@@ -203,7 +362,86 @@ const debLibcurl = makeDeb([
   { name: "./usr/share/doc/libcurl4/copyright", typeflag: "0", mode: 0o644, content: "libcurl copyright\n" },
 ]);
 
+// 模拟官方 JDK 的包（tar-gz-tree + stripPrefix）：顶层目录 jdk-21.0.13.1+2/，legal/ 下是相对软链
+// （官方 JDK 包里 205 个软链全在 legal/：同目录的指向自己模块的、跨模块的指向 ../java.base/ 的）。
+const jdkTarGz = gzipSync(
+  makeTar([
+    { name: "jdk-21.0.13.1+2/bin/", typeflag: "5", mode: 0o755 },
+    { name: "jdk-21.0.13.1+2/bin/java", typeflag: "0", mode: 0o755, content: "#!/bin/sh\necho jdk21\n" },
+    { name: "jdk-21.0.13.1+2/release", typeflag: "0", mode: 0o644, content: "JAVA_VERSION=\"21.0.13.1\"\n" },
+    { name: "jdk-21.0.13.1+2/legal/", typeflag: "5", mode: 0o755 },
+    { name: "jdk-21.0.13.1+2/legal/java.base/", typeflag: "5", mode: 0o755 },
+    { name: "jdk-21.0.13.1+2/legal/java.base/ASSEMBLY_EXCEPTION", typeflag: "0", mode: 0o644, content: "assembly exception\n" },
+    { name: "jdk-21.0.13.1+2/legal/java.base/ADDITIONAL_LICENSE_INFO", typeflag: "2", linkname: "ASSEMBLY_EXCEPTION" },
+    { name: "jdk-21.0.13.1+2/legal/java.rmi/", typeflag: "5", mode: 0o755 },
+    { name: "jdk-21.0.13.1+2/legal/java.rmi/ADDITIONAL_LICENSE_INFO", typeflag: "2", linkname: "../java.base/ASSEMBLY_EXCEPTION" },
+  ]),
+);
+
 const badMirrorPkg = Buffer.from("corrupted-bytes-from-evil-mirror");
+
+// ── zip-tree（1.6.9 外置 Dart SDK 的包：一个 zip、里面是整棵目录树）的样本和用例辅助 ──────────────
+// 模拟官方 Dart SDK 的包：顶层 dart-sdk/，全是普通文件（没有目录条目、没有软链），全 deflate，带 Unix 权限位。
+const dartRun = "#!/bin/sh\necho dart3137\n";
+const dartTreeEntries = [
+  { name: "dart-sdk/bin/dart", content: dartRun, deflate: true, mode: 0o755 },
+  { name: "dart-sdk/bin/dartvm", content: "vm", deflate: true, mode: 0o755 },
+  { name: "dart-sdk/bin/dartaotruntime", content: "aot", deflate: true, mode: 0o755 },
+  { name: "dart-sdk/bin/dart.sym", content: "symbols", deflate: true, mode: 0o644 },
+  { name: "dart-sdk/bin/utils/gen_snapshot", content: "gen", deflate: true, mode: 0o755 },
+  { name: "dart-sdk/bin/snapshots/dartdev.dart.snapshot", content: "snapshot", deflate: true, mode: 0o644 },
+  { name: "dart-sdk/lib/core/core.dart", content: "library core;\n", deflate: true, mode: 0o644 },
+  { name: "dart-sdk/lib/_internal/中文.dart", content: "// 中文\n", deflate: true, mode: 0o644 },
+  { name: "dart-sdk/version", content: "3.13.7\n", deflate: true, mode: 0o644 },
+];
+/** 造好 zip 落盘，返回字节（给本机 HTTP 服务器当响应体）。 */
+const zipBytes = (file, entries, options) => {
+  writeZip(file, entries, options);
+  return readFileSync(file);
+};
+const dartZip = zipBytes(join(root, "dart-sdk.zip"), dartTreeEntries);
+// 校验值和字节数都对得上、结构却是坏的 zip-tree 包（有条目带 ..）：安装器要拒绝，不留半截。
+const dartBadZip = zipBytes(join(root, "dart-sdk-bad.zip"), [
+  { name: "dart-sdk/bin/dart", content: dartRun, deflate: true, mode: 0o755 },
+  { name: "dart-sdk/lib/../../evil", content: "should never be written", deflate: true, mode: 0o644 },
+]);
+
+const text = (path) => readFileSync(path, "utf8");
+const mode = (path) => statSync(path).mode & 0o777;
+/** 就地改 zip 的几个字节（造坏包）。 */
+const mutate = (file, edit) => {
+  const bytes = readFileSync(file);
+  edit(bytes);
+  writeFileSync(file, bytes);
+};
+// 第三方的两种读法，只用来对账（解包器读出来的要和它们一致，不自己验自己）。本机没有就不对账，不让测试因此失败。
+const HAS_UNZIP = spawnSync("unzip", ["-v"]).error === undefined;
+const HAS_PYTHON = spawnSync("python3", ["-I", "-c", "import zipfile"]).status === 0;
+const unzip = (args) => spawnSync("unzip", args, { maxBuffer: 256 * 1024 * 1024 });
+const pythonRead = (zipPath, name) =>
+  spawnSync("python3", ["-I", "-c", "import sys, zipfile\nsys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))", zipPath, name], {
+    maxBuffer: 256 * 1024 * 1024,
+  });
+
+/**
+ * zip-tree 的用例一个一个沙盒（root 下的 zt-NN/）：里面只有 case.zip、dest* 和金丝雀 canary/canary.txt。
+ * 用例过了再核对金丝雀没被动、沙盒里没多出东西——也就是没写到 dest 外面。
+ */
+let zipTreeCaseNumber = 0;
+async function zipTreeTest(name, body) {
+  zipTreeCaseNumber += 1;
+  const sandbox = join(root, `zt-${String(zipTreeCaseNumber).padStart(2, "0")}`);
+  mkdirSync(join(sandbox, "canary"), { recursive: true });
+  writeFileSync(join(sandbox, "canary", "canary.txt"), "untouched");
+  const context = { sandbox, zip: join(sandbox, "case.zip"), dest: join(sandbox, "dest") };
+  await test(name, async () => {
+    await body(context);
+    assert.equal(text(join(sandbox, "canary", "canary.txt")), "untouched", "金丝雀文件被动了（写到 dest 外面了？）");
+    assert.deepEqual(readdirSync(join(sandbox, "canary")), ["canary.txt"], "金丝雀目录被动了");
+    const extra = readdirSync(sandbox).filter((entry) => entry !== "canary" && entry !== "case.zip" && !entry.startsWith("dest"));
+    assert.deepEqual(extra, [], "沙盒里多出了不该有的东西（写到 dest 外面了？）");
+  });
+}
 
 // 起本机 HTTP 服务器
 const server = createServer((req, res) => {
@@ -252,9 +490,20 @@ const server = createServer((req, res) => {
     res.end(debLibcurl);
     return;
   }
+  if (req.url === "/jdk.tar.gz") {
+    res.writeHead(200, { "content-length": String(jdkTarGz.length) });
+    res.end(jdkTarGz);
+    return;
+  }
   if (req.url === "/bad-mirror.zip") {
     res.writeHead(200, { "content-length": String(badMirrorPkg.length) });
     res.end(badMirrorPkg);
+    return;
+  }
+  if (req.url === "/dart.zip" || req.url === "/dart-bad.zip") {
+    const body = req.url === "/dart.zip" ? dartZip : dartBadZip;
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
     return;
   }
   if (req.url === "/stall") {
@@ -296,9 +545,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 try {
   // 1. 清单与归一化
-  await test("清单：包含 libtv / python / ffmpeg / curl 四个工具，字段完整", () => {
+  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart 七个工具，字段完整", () => {
     const names = CATALOG.map((e) => e.name);
-    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust"]);
+    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart"]);
     for (const name of names) {
       const e = catalogEntry(name);
       assert.ok(e.displayName && e.version && e.sha256 && e.bytes > 0);
@@ -326,6 +575,37 @@ try {
     assert.equal(catalogEntry("ffmpeg").userBase, undefined);
     assert.equal(catalogEntry("curl").modes, null);
     assert.equal(catalogEntry("curl").archive, "deb-pick");
+    // jdk（1.6.8 外置 JDK）：tar-gz-tree 解整棵树、stripPrefix 去掉官方包的顶层目录；空间预检按装好的真实字节数算。
+    const jdk = catalogEntry("jdk");
+    assert.equal(jdk.archive, "tar-gz-tree");
+    assert.equal(jdk.stripPrefix, "jdk-21.0.13.1+2/");
+    assert.equal(jdk.executable, "bin/java");
+    assert.equal(jdk.support, "jdk-support");
+    assert.equal(jdk.bytes, 206031041);
+    assert.equal(jdk.installedBytes, 362366641);
+    assert.deepEqual(jdk.modes, ["necessary", "heavy"]);
+    assert.equal(jdk.defaultMode, "necessary");
+    assert.equal(jdk.depsSubdir, "jdk-cache");
+    // dart（1.6.9 外置 Dart SDK）：zip-tree 解整棵树、stripPrefix 去掉官方包的顶层目录 dart-sdk/；只有开关；不裁剪（没有 exclude）；
+    // 空间预检按装好的真实字节数算（整棵树 1047 个文件）。
+    const dart = catalogEntry("dart");
+    assert.equal(dart.archive, "zip-tree");
+    assert.equal(dart.stripPrefix, "dart-sdk/");
+    assert.equal(dart.executable, "bin/dart");
+    assert.equal(dart.version, "3.13.7");
+    assert.equal(dart.urls.length, 3, "官方归档 + CFUG + 南大");
+    assert.equal(dart.bytes, 236443245);
+    assert.equal(dart.downloadBytes, 236443245);
+    assert.equal(dart.installedBytes, 675146306);
+    assert.deepEqual(dart.modes, null);
+    assert.equal(dart.defaultMode, null);
+    assert.equal(dart.memoryMb, 512);
+    assert.equal(dart.rssLimitKb, 1_572_864);
+    assert.equal(dart.builds, true);
+    assert.equal(dart.pubHosted, "https://pub.flutter-io.cn");
+    assert.equal(dart.exclude, undefined);
+    assert.equal(dart.passthrough, undefined);
+    assert.equal(dart.depsSubdir, undefined);
   });
 
   await test("注册表归一化：1.6.6 老用户 libtv 缺字段默认开着、无档位、随行技能 cli-libtv，且不重写注册表", () => {
@@ -456,6 +736,22 @@ try {
     assert.equal(readFileSync(join(out, "lib", "hello.py"), "utf8"), "print('hi')\n");
   });
 
+  await test("解包：jdk 的 tar-gz-tree + stripPrefix——解出整棵树，legal/ 下的相对软链保留（模拟官方 JDK 包）", async () => {
+    const arc = join(root, "jdk.tar.gz");
+    const out = join(root, "out-jdk-tree");
+    writeFileSync(arc, jdkTarGz);
+    await extractTarGzTree(arc, out, { stripPrefix: "jdk-21.0.13.1+2/" });
+    assert.equal(readFileSync(join(out, "bin", "java"), "utf8"), "#!/bin/sh\necho jdk21\n");
+    assert.equal(statSync(join(out, "bin", "java")).mode & 0o111, 0o111);
+    assert.ok(readFileSync(join(out, "release"), "utf8").includes("21.0.13.1"));
+    // 软链原样保留：同目录的和跨模块（../java.base/）的都在，且能顺着读到真文件。
+    assert.equal(lstatSync(join(out, "legal", "java.base", "ADDITIONAL_LICENSE_INFO")).isSymbolicLink(), true);
+    assert.equal(readlinkSync(join(out, "legal", "java.base", "ADDITIONAL_LICENSE_INFO")), "ASSEMBLY_EXCEPTION");
+    assert.equal(lstatSync(join(out, "legal", "java.rmi", "ADDITIONAL_LICENSE_INFO")).isSymbolicLink(), true);
+    assert.equal(readlinkSync(join(out, "legal", "java.rmi", "ADDITIONAL_LICENSE_INFO")), "../java.base/ASSEMBLY_EXCEPTION");
+    assert.equal(readFileSync(join(out, "legal", "java.base", "ASSEMBLY_EXCEPTION"), "utf8"), "assembly exception\n");
+  });
+
   await test("解包：tar-xz-pick 只把指定的两个文件落盘，其余流过丢弃", async () => {
     const arc = join(root, "ff.tar.xz");
     const out = join(root, "out-ff");
@@ -521,6 +817,479 @@ try {
       const out = join(root, `out-evil-${c.label}`);
       writeFileSync(arc, gzipSync(makeTar(c.entries)));
       await assert.rejects(() => extractTarGzTree(arc, out), c.re, `${c.label} 应当被拒绝`);
+    }
+  });
+
+  // ── zip-tree（1.6.9）：官方 Dart SDK 的包是一个 zip、里面是整棵目录树。规矩和 tar-gz-tree 一套；每个用例一个带金丝雀的沙盒，
+  //    跑完核对没写到 dest 外面（zipTreeTest）。解包器的原型在真包上和系统 unzip 逐文件对过账，这里全用合成的小包。
+  await zipTreeTest("zip-tree 解包：整棵树——目录条目、stored / deflate、权限位、空文件、中文文件名；stripPrefix 去掉顶层目录、前缀外的条目跳过；空目录不建", async ({ zip, dest }) => {
+    const blob = randomBytes(3 * 1024 * 1024 + 7);
+    const run = "#!/bin/sh\necho v1\n";
+    const entries = [
+      { name: "tool-1.0/", dir: true },
+      { name: "tool-1.0/bin/", dir: true },
+      { name: "tool-1.0/bin/run", content: run, deflate: true, mode: 0o755 },
+      { name: "tool-1.0/bin/tool", content: randomBytes(200 * 1024), mode: 0o755 },
+      { name: "tool-1.0/lib/data.bin", content: blob, deflate: true },
+      { name: "tool-1.0/lib/empty-deflate", content: "", deflate: true },
+      { name: "tool-1.0/lib/empty-stored", content: "" },
+      { name: "tool-1.0/lib/中文 目录/名字.txt", content: "你好\n", deflate: true },
+      { name: "tool-1.0/emptydir/", dir: true },
+      { name: "README.md", content: "outside the prefix" },
+      { name: "tool-1.0/README", content: "in" },
+    ];
+    writeZip(zip, entries);
+    const inside = entries.filter((entry) => entry.name.startsWith("tool-1.0/"));
+    const bytes = inside.reduce((sum, entry) => sum + (entry.dir ? 0 : Buffer.byteLength(entry.content)), 0);
+    // 前缀带不带结尾的斜杠、同一个目录连解两遍，结果都一样（后者盖前者）
+    for (const stripPrefix of ["tool-1.0", "tool-1.0/"]) {
+      const result = await extractZipTree(zip, dest, { stripPrefix });
+      assert.equal(text(join(dest, "bin", "run")), run);
+      assert.equal(mode(join(dest, "bin", "run")), 0o755, "可执行的照旧可执行");
+      assert.equal(mode(join(dest, "bin", "tool")), 0o755);
+      assert.ok(readFileSync(join(dest, "bin", "tool")).equals(entries[3].content));
+      assert.ok(readFileSync(join(dest, "lib", "data.bin")).equals(blob));
+      assert.equal(mode(join(dest, "lib", "data.bin")), 0o644, "普通文件不该带可执行位");
+      assert.equal(statSync(join(dest, "lib", "empty-deflate")).size, 0);
+      assert.equal(statSync(join(dest, "lib", "empty-stored")).size, 0);
+      assert.equal(text(join(dest, "lib", "中文 目录", "名字.txt")), "你好\n");
+      assert.equal(text(join(dest, "README")), "in");
+      assert.equal(existsSync(join(dest, "emptydir")), false, "空目录条目不该建出来");
+      assert.equal(existsSync(join(dest, "README.md")), false, "前缀外的条目不该落盘");
+      assert.deepEqual(result, {
+        // 顶层目录条目自己（tool-1.0/）就是被去掉的那层前缀，不计入——和 extractTarGzTree 同口径
+        entryCount: inside.length - 1,
+        fileCount: 7,
+        dirCount: 3,
+        symlinkCount: 0,
+        totalBytes: bytes,
+        excludedCount: 0,
+        excludedBytes: 0,
+      });
+    }
+  });
+
+  await zipTreeTest("zip-tree 解包：不写 stripPrefix——整包解到目标目录根上；目标目录不存在就建", async ({ zip, dest }) => {
+    writeZip(zip, [{ name: "bin/x", content: "x", mode: 0o755 }]);
+    const result = await extractZipTree(zip, dest);
+    assert.equal(text(join(dest, "bin", "x")), "x");
+    assert.deepEqual(result, { entryCount: 1, fileCount: 1, dirCount: 1, symlinkCount: 0, totalBytes: 1, excludedCount: 0, excludedBytes: 0 });
+  });
+
+  await zipTreeTest("zip-tree 解包：exclude——命中的不落盘、记数记字节；* 不跨目录、** 跨目录；权限位不受影响；被排除的软链不建也不校验", async ({ zip, dest, sandbox }) => {
+    const filler = (kb) => Buffer.alloc(kb * 1024, 0x5a);
+    const entries = [
+      { name: "sdk/bin/dart", content: "#!/bin/sh\necho dart\n", mode: 0o755 },
+      { name: "sdk/bin/dart_asan", content: filler(100), mode: 0o755, deflate: true },
+      { name: "sdk/bin/dart_msan", content: filler(90), mode: 0o755, deflate: true },
+      { name: "sdk/bin/dart_tsan", content: filler(80), mode: 0o755, deflate: true },
+      { name: "sdk/bin/dart.sym", content: filler(50) },
+      { name: "sdk/bin/utils/gen_snapshot.sym", content: filler(40) },
+      { name: "sdk/lib/deep/a.sym", content: filler(30) },
+      { name: "sdk/lib/keep.txt", content: "keep\n" },
+      { name: "sdk/bin/dartxasan", content: filler(1) },
+    ];
+    writeZip(zip, entries);
+    const first = await extractZipTree(zip, dest, { stripPrefix: "sdk/", exclude: ["bin/*_asan", "bin/*_msan", "bin/*_tsan", "bin/*.sym"] });
+    assert.equal(first.excludedCount, 4, "只有 bin/ 这一层的 4 个被丢掉");
+    assert.equal(first.excludedBytes, (100 + 90 + 80 + 50) * 1024);
+    assert.equal(first.fileCount, 5);
+    assert.equal(first.entryCount, entries.length);
+    assert.equal(existsSync(join(dest, "bin", "dart_asan")), false);
+    assert.equal(existsSync(join(dest, "bin", "dart.sym")), false);
+    assert.equal(existsSync(join(dest, "bin", "utils", "gen_snapshot.sym")), true, "* 不跨目录：bin/*.sym 管不到 bin/utils/");
+    assert.equal(existsSync(join(dest, "lib", "deep", "a.sym")), true);
+    assert.equal(existsSync(join(dest, "bin", "dartxasan")), true, "glob 要整个对上：dartxasan 结尾不是 _asan");
+    assert.equal(mode(join(dest, "bin", "dart")), 0o755);
+
+    const dest2 = join(sandbox, "dest-2");
+    const second = await extractZipTree(zip, dest2, { stripPrefix: "sdk/", exclude: ["**/*.sym", "bin/*_?san"] });
+    assert.equal(second.excludedCount, 6, "任意一层的 .sym（3 个）+ bin/ 下的三个 *_asan / _msan / _tsan");
+    assert.equal(second.fileCount, 3);
+    assert.equal(existsSync(join(dest2, "lib", "deep", "a.sym")), false, "**/*.sym 管得到任意一层");
+    assert.equal(existsSync(join(dest2, "lib", "keep.txt")), true);
+
+    // 被排除的软链：不建出来，所以目标逃不逃逸都无所谓（不读它的数据，也就不校验目标）
+    writeZip(zip, [
+      { name: "sdk/keep", content: "k" },
+      { name: "sdk/skip", symlink: "../../../../etc/passwd" },
+    ]);
+    const dest3 = join(sandbox, "dest-3");
+    const third = await extractZipTree(zip, dest3, { stripPrefix: "sdk/", exclude: ["skip"] });
+    assert.equal(third.symlinkCount, 0);
+    assert.equal(existsSync(join(dest3, "skip")), false);
+    assert.equal(text(join(dest3, "keep")), "k");
+  });
+
+  await zipTreeTest("zip-tree 解包：软链——相对软链保留（同目录的、../ 跨目录的），照 tar-gz-tree 的规矩；软链后面的文件照常", async ({ zip, dest }) => {
+    writeZip(zip, [
+      { name: "sdk/bin/java", content: "#!/bin/sh\necho jdk21\n", mode: 0o755, deflate: true },
+      { name: "sdk/legal/java.base/", dir: true },
+      { name: "sdk/legal/java.base/ASSEMBLY_EXCEPTION", content: "assembly exception\n" },
+      { name: "sdk/legal/java.base/ADDITIONAL_LICENSE_INFO", symlink: "ASSEMBLY_EXCEPTION" },
+      { name: "sdk/legal/java.rmi/", dir: true },
+      { name: "sdk/legal/java.rmi/ADDITIONAL_LICENSE_INFO", symlink: "../java.base/ASSEMBLY_EXCEPTION", deflate: true },
+      { name: "sdk/legal/java.rmi/other.txt", content: "x" },
+    ]);
+    const result = await extractZipTree(zip, dest, { stripPrefix: "sdk/" });
+    assert.equal(result.symlinkCount, 2);
+    assert.equal(lstatSync(join(dest, "legal", "java.base", "ADDITIONAL_LICENSE_INFO")).isSymbolicLink(), true);
+    assert.equal(readlinkSync(join(dest, "legal", "java.base", "ADDITIONAL_LICENSE_INFO")), "ASSEMBLY_EXCEPTION");
+    assert.equal(readlinkSync(join(dest, "legal", "java.rmi", "ADDITIONAL_LICENSE_INFO")), "../java.base/ASSEMBLY_EXCEPTION");
+    assert.equal(text(join(dest, "legal", "java.rmi", "ADDITIONAL_LICENSE_INFO")), "assembly exception\n", "顺着软链读得到真文件");
+    assert.equal(text(join(dest, "legal", "java.rmi", "other.txt")), "x");
+  });
+
+  await zipTreeTest("zip-tree 安全：绝对路径 / .. / 反斜杠写的 .. / 盘符 / 空字节 → 一律拒绝", async ({ zip, dest }) => {
+    const cases = [
+      { label: "绝对路径", entry: { name: "/etc/passwd", content: "x" }, re: /绝对路径/ },
+      { label: ".. 越权", entry: { name: "sdk/../../evil", content: "x" }, re: /越权路径/ },
+      { label: "反斜杠写的 ..", entry: { name: "sdk/..\\..\\evil", content: "x" }, re: /越权路径/ },
+      { label: "盘符", entry: { name: "C:\\evil", content: "x" }, re: /绝对路径/ },
+      { label: "空字节", entry: { name: "sdk/ev\0il", content: "x" }, re: /空字节/ },
+    ];
+    for (const item of cases) {
+      writeZip(zip, [item.entry]);
+      await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), item.re, `${item.label} 应当被拒绝`);
+      assert.equal(existsSync(join(dest, "evil")), false, `${item.label}：目标目录里不该有东西`);
+    }
+  });
+
+  await zipTreeTest("zip-tree 安全：软链目标逃出根目录 / 绝对路径 / 为空 / 含空字节 / 太长 → 拒绝", async ({ zip, dest }) => {
+    const cases = [
+      { label: "逃逸软链", linkname: "../../outside", re: /逃出了目标目录/ },
+      { label: "绝对软链", linkname: "/etc/hosts", re: /绝对路径/ },
+      { label: "空目标", linkname: "", re: /目标为空/ },
+      { label: "含空字节", linkname: "a\0b", re: /非法字符/ },
+      { label: "目标太长", linkname: "a".repeat(5000), re: /目标太长/ },
+    ];
+    for (const item of cases) {
+      writeZip(zip, [{ name: "sdk/bin/link", symlink: item.linkname }]);
+      await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), item.re, `${item.label} 应当被拒绝`);
+      assert.equal(existsSync(join(dest, "bin", "link")), false);
+    }
+  });
+
+  await zipTreeTest("zip-tree 安全：路径经过压缩包自己建的软链就拒绝（「a -> .」加「a/b -> ..」按字面都在根目录里，实际已经出去）", async ({ zip, dest, sandbox }) => {
+    writeZip(zip, [
+      { name: "sdk/a", symlink: "." },
+      { name: "sdk/a/b", symlink: ".." },
+      { name: "sdk/a/b/escaped.txt", content: "should never be written" },
+    ]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /经过了它自己建的软链/);
+    assert.equal(existsSync(join(sandbox, "escaped.txt")), false, "不该在目标目录外面写出文件");
+    assert.equal(existsSync(join(dest, "escaped.txt")), false);
+    // 对照：软链建在真目录里、目标在根目录之内，照常解
+    const dest2 = join(sandbox, "dest-2");
+    writeZip(zip, [
+      { name: "sdk/real/", dir: true },
+      { name: "sdk/real/link", symlink: "../real" },
+      { name: "sdk/real/file.txt", content: "ok" },
+    ]);
+    await extractZipTree(zip, dest2, { stripPrefix: "sdk/" });
+    assert.equal(text(join(dest2, "real", "file.txt")), "ok");
+    assert.equal(readlinkSync(join(dest2, "real", "link")), "../real");
+  });
+
+  await zipTreeTest("zip-tree 安全：目标目录里原有的软链——挡在祖先上就拒绝；正好压在要写的文件上就先拆掉再写，不顺着它写出去", async ({ zip, dest, sandbox }) => {
+    mkdirSync(dest);
+    symlinkSync("../canary", join(dest, "bin")); // 祖先上是软链：拒
+    writeZip(zip, [{ name: "sdk/bin/canary.txt", content: "pwned" }]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /已有的软链/);
+    assert.equal(text(join(sandbox, "canary", "canary.txt")), "untouched");
+
+    const dest2 = join(sandbox, "dest-2");
+    mkdirSync(dest2);
+    symlinkSync("../canary/canary.txt", join(dest2, "leaf")); // 要写的文件位置上是软链：拆掉，写成真文件
+    writeZip(zip, [{ name: "sdk/leaf", content: "replaced\n" }]);
+    await extractZipTree(zip, dest2, { stripPrefix: "sdk/" });
+    assert.equal(lstatSync(join(dest2, "leaf")).isSymbolicLink(), false);
+    assert.equal(text(join(dest2, "leaf")), "replaced\n");
+    assert.equal(text(join(sandbox, "canary", "canary.txt")), "untouched", "金丝雀不该顺着软链被改写");
+  });
+
+  await zipTreeTest("zip-tree 解包：类型冲突——同一条路径既是文件又是目录 → 拒绝", async ({ zip, dest }) => {
+    writeZip(zip, [
+      { name: "sdk/a", content: "file" },
+      { name: "sdk/a/b", content: "x" },
+    ]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /该是目录/);
+    assert.equal(text(join(dest, "a")), "file");
+  });
+
+  await zipTreeTest("zip-tree 安全：设备 / FIFO / 套接字类型的条目 → 拒绝（和 tar 那边拒绝设备节点同一口径）", async ({ zip, dest }) => {
+    for (const fileType of [0o020000, 0o060000, 0o010000, 0o140000]) {
+      writeZip(zip, [{ name: "sdk/dev/node", content: "", fileType, mode: 0o666 }]);
+      await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /设备节点/, `文件类型 ${fileType.toString(8)}`);
+    }
+  });
+
+  await zipTreeTest("zip-tree 安全：加密 / 强加密 / 头部被遮住 / 不支持的压缩方式 / 分卷 → 拒绝", async ({ zip, dest }) => {
+    const cases = [
+      { label: "加密", entry: { name: "sdk/bin/x", content: "x", flags: 0x1 }, re: /加密/ },
+      { label: "强加密", entry: { name: "sdk/bin/x", content: "x", flags: 0x40 }, re: /加密/ },
+      { label: "头部被遮住", entry: { name: "sdk/bin/x", content: "x", flags: 0x2000 }, re: /加密/ },
+      { label: "bzip2", entry: { name: "sdk/bin/x", content: "x", centralMethod: 12, localMethod: 12 }, re: /不支持的压缩方式/ },
+      { label: "条目说自己在别的盘上", entry: { name: "sdk/bin/x", content: "x", diskStart: 1 }, re: /分卷/ },
+    ];
+    for (const item of cases) {
+      writeZip(zip, [item.entry]);
+      await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), item.re, `${item.label} 应当被拒绝`);
+      assert.equal(existsSync(join(dest, "bin", "x")), false, `${item.label}：不该落盘`);
+    }
+    writeZip(zip, [{ name: "sdk/bin/x", content: "x" }], { disk: 1 });
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /分卷/);
+  });
+
+  await zipTreeTest("zip-tree 安全：文件名不是 UTF-8 → 拒绝（不悄悄写出乱码名字）", async ({ zip, dest }) => {
+    writeZip(zip, [{ nameBytes: Buffer.from([0x73, 0x64, 0x6b, 0x2f, 0x62, 0x69, 0x6e, 0x2f, 0x80, 0x81]), content: "x" }]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /不是 UTF-8/);
+    assert.deepEqual(readdirSync(dest), []);
+  });
+
+  await zipTreeTest("zip-tree 解包：不是 Unix 上打的包（没有权限位）→ 全部 0644，不擅自给可执行位", async ({ zip, dest }) => {
+    writeZip(zip, [
+      { name: "sdk/bin/run.exe", content: "MZ", host: 0, mode: 0 },
+      { name: "sdk/lib/a.txt", content: "a", host: 0, mode: 0 },
+    ]);
+    await extractZipTree(zip, dest, { stripPrefix: "sdk/" });
+    assert.equal(mode(join(dest, "bin", "run.exe")), 0o644);
+    assert.equal(mode(join(dest, "lib", "a.txt")), 0o644);
+  });
+
+  await zipTreeTest("zip-tree 坏包：不是 zip / 被截断 / 中央目录损坏 / 条目数对不上 / 本地文件头坏 → 拒绝，目标目录里不留半截", async ({ zip, dest }) => {
+    writeFileSync(zip, "this is not a zip at all");
+    await assert.rejects(() => extractZipTree(zip, dest), /不是 zip/);
+    writeFileSync(zip, "PK\x05\x06");
+    await assert.rejects(() => extractZipTree(zip, dest), /不是 zip/);
+
+    const good = [{ name: "sdk/bin/x", content: "hello", deflate: true, mode: 0o755 }];
+    writeZip(zip, good);
+    const whole = readFileSync(zip);
+    for (const cut of [1, 5, 22, 40]) {
+      writeFileSync(zip, whole.subarray(0, whole.length - cut));
+      await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /不是 zip|不完整/, `截掉末尾 ${cut} 字节应当被拒绝`);
+    }
+    assert.equal(existsSync(join(dest, "bin", "x")), false, "坏包不该留下半个文件");
+
+    // 结尾记录里的目录大小改成比文件还大：不完整
+    writeZip(zip, good);
+    mutate(zip, (bytes) => bytes.writeUInt32LE(0x7ffffff0, bytes.length - 22 + 12));
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /不完整/);
+
+    // 中央目录开头那个记号改坏
+    writeZip(zip, good);
+    mutate(zip, (bytes) => bytes.writeUInt32LE(0, bytes.readUInt32LE(bytes.length - 22 + 16)));
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /中央目录损坏/);
+
+    // 结尾记录里说有 3 条、实际只有 1 条
+    writeZip(zip, good, { count: 3 });
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /中央目录损坏/);
+
+    // 本地文件头的记号坏了 / 压缩方式和中央目录对不上
+    writeZip(zip, good);
+    mutate(zip, (bytes) => bytes.writeUInt32LE(0, 0));
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /本地文件头损坏/);
+    writeZip(zip, [{ ...good[0], localMethod: 0 }]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /本地文件头损坏/);
+    assert.equal(existsSync(join(dest, "bin", "x")), false);
+  });
+
+  await zipTreeTest("zip-tree 完整性：CRC 对不上 / 解出来的比声明的多或少（zip 炸弹）/ 压缩数据被截短 → 拒绝，坏文件不留", async ({ zip, dest }) => {
+    const million = Buffer.alloc(1024 * 1024, 0x41);
+    writeZip(zip, [{ name: "sdk/lib/a", content: million, deflate: true, declaredCrc: 0xdeadbeef }]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /对不上/);
+    assert.equal(existsSync(join(dest, "lib", "a")), false, "校验不过的文件不该留下");
+
+    writeZip(zip, [{ name: "sdk/lib/a", content: million, deflate: true, declaredSize: 1024 }]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /对不上/, "谎报大小：实际 1 MB、只声明 1 KB");
+    assert.equal(existsSync(join(dest, "lib", "a")), false);
+    // 这道闸是边解边数字节（zlib 的 maxOutputLength 对流不生效）：声明得比一段（128 KB）还小，第一段就得停
+    for (const declaredSize of [10, 100_000, million.length - 100, million.length + 1, million.length * 2]) {
+      writeZip(zip, [{ name: "sdk/lib/a", content: million, deflate: true, declaredSize }]);
+      await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /对不上/, `声明 ${declaredSize} 字节、实际 ${million.length} 字节`);
+      assert.equal(existsSync(join(dest, "lib", "a")), false);
+    }
+
+    writeZip(zip, [{ name: "sdk/lib/a", content: million, deflate: true, cutPayload: 3 }]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /对不上|不完整|解压失败/, "压缩数据被截短");
+    assert.equal(existsSync(join(dest, "lib", "a")), false);
+
+    // 第二个文件坏了：第一个已经写好的也一起清掉是调用方的事（staging 整个删），这里只看报错和坏文件本身
+    writeZip(zip, [
+      { name: "sdk/lib/good", content: "good", deflate: true },
+      { name: "sdk/lib/bad", content: "bad", deflate: true, declaredCrc: 1 },
+      { name: "sdk/lib/never", content: "never", deflate: true },
+    ]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /「sdk\/lib\/bad」/);
+    assert.equal(text(join(dest, "lib", "good")), "good");
+    assert.equal(existsSync(join(dest, "lib", "bad")), false);
+    assert.equal(existsSync(join(dest, "lib", "never")), false, "出错之后的条目不该再写");
+  });
+
+  await zipTreeTest("zip-tree 上限：条目太多 / 解压后太大 → 落盘之前就拒绝，目标目录是空的；被 exclude 的不计入总量；默认上限 1 GiB", async ({ zip, dest, sandbox }) => {
+    writeZip(zip, [
+      { name: "sdk/a", content: "a".repeat(1000) },
+      { name: "sdk/b", content: "b".repeat(1000) },
+    ]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/", maxEntries: 1 }), /文件太多/);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/", maxTotalBytes: 1500 }), /解压后超过上限/);
+    assert.deepEqual(readdirSync(dest), [], "超限的包一个字节都不该写");
+    const result = await extractZipTree(zip, dest, { stripPrefix: "sdk/", maxTotalBytes: 1500, exclude: ["b"] });
+    assert.equal(result.totalBytes, 1000);
+    assert.equal(text(join(dest, "a")), "a".repeat(1000));
+    // 默认上限是 1 GiB，不是 tar-gz-tree 的 512 MiB（官方 Dart SDK 的包装好 675,146,306 字节，按 512 MiB 会超）。拿谎报大小的 deflate 条目
+    // 探这条线（stored 条目谎报大小是另一回事：声明的大小和压缩后对不上，直接报「中央目录损坏」）——谎报成 600 MB 的过得了落盘前那一道
+    // （之后在核对字节数时被拦下），谎报成 1100 MB 的在落盘前就被拦下。
+    assert.ok(catalogEntry("dart").installedBytes > 512 * 1024 * 1024 && catalogEntry("dart").installedBytes < 1024 * 1024 * 1024, "dart 装好的大小该在 512 MiB 和 1 GiB 之间");
+    const probe = join(sandbox, "dest-2");
+    writeZip(zip, [{ name: "sdk/blob", content: "x", deflate: true, declaredSize: 600 * 1024 * 1024 }]);
+    await assert.rejects(() => extractZipTree(zip, probe, { stripPrefix: "sdk/" }), /对不上/, "600 MB 没超默认上限：不该报超限，而是后面核对字节数时对不上");
+    writeZip(zip, [{ name: "sdk/blob", content: "x", deflate: true, declaredSize: 1100 * 1024 * 1024 }]);
+    await assert.rejects(() => extractZipTree(zip, probe, { stripPrefix: "sdk/" }), /解压后超过上限/);
+    // stored 条目：声明的大小必须和压缩后的一样。
+    writeZip(zip, [{ name: "sdk/blob", content: "x", declaredSize: 600 * 1024 * 1024 }]);
+    await assert.rejects(() => extractZipTree(zip, probe, { stripPrefix: "sdk/" }), /中央目录损坏/);
+  });
+
+  await zipTreeTest("zip-tree 解包：重复路径——同一个名字出现两次，后者盖前者（和 tar 一样）；先文件后软链、先软链后文件也都按后者算", async ({ zip, dest }) => {
+    writeZip(zip, [
+      { name: "sdk/x", content: "one" },
+      { name: "sdk/x", content: "two" },
+      { name: "sdk/y", content: "file" },
+      { name: "sdk/y", symlink: "x" },
+      { name: "sdk/z", symlink: "x" },
+      { name: "sdk/z", content: "file" },
+    ]);
+    const result = await extractZipTree(zip, dest, { stripPrefix: "sdk/" });
+    assert.equal(text(join(dest, "x")), "two");
+    assert.equal(lstatSync(join(dest, "y")).isSymbolicLink(), true);
+    assert.equal(readlinkSync(join(dest, "y")), "x");
+    assert.equal(lstatSync(join(dest, "z")).isSymbolicLink(), false);
+    assert.equal(text(join(dest, "z")), "file");
+    assert.equal(result.fileCount, 4);
+    assert.equal(result.symlinkCount, 1);
+  });
+
+  await zipTreeTest("zip-tree 解包：结尾记录带注释 / 文件尾后面跟着别的东西 → 照样认得出；注释里嵌着假的结尾记录（长度对不上）→ 认真的那个", async ({ zip, dest, sandbox }) => {
+    const entries = [{ name: "sdk/bin/x", content: "hello", deflate: true }];
+    writeZip(zip, entries, { comment: Buffer.from("这是个 zip 注释，里面没有记号。".repeat(20)) });
+    if (HAS_UNZIP) assert.equal(unzip(["-p", zip, "sdk/bin/x"]).stdout.toString(), "hello", "unzip 也该认得出");
+    assert.equal((await extractZipTree(zip, dest, { stripPrefix: "sdk/" })).fileCount, 1);
+    assert.equal(text(join(dest, "bin", "x")), "hello");
+
+    writeZip(zip, entries, { trailing: Buffer.from("junk after the end record") });
+    if (HAS_UNZIP) assert.equal(unzip(["-p", zip, "sdk/bin/x"]).stdout.toString(), "hello", "unzip 也该认得出");
+    const dest2 = join(sandbox, "dest-2");
+    assert.equal((await extractZipTree(zip, dest2, { stripPrefix: "sdk/" })).fileCount, 1);
+    assert.equal(text(join(dest2, "bin", "x")), "hello");
+
+    // 假的结尾记录：注释长度是 0，后面却还跟着 5 个字节（注释长度和文件尾严丝合缝的才是真的）。unzip 和 Python 在这种包上都读成空的。
+    const fake = Buffer.alloc(22, 0);
+    fake.writeUInt32LE(0x06054b50, 0);
+    writeZip(zip, entries, { comment: Buffer.concat([Buffer.from("这是个 zip 注释。".repeat(20)), fake, Buffer.from([1, 2, 3, 4, 5])]) });
+    const dest3 = join(sandbox, "dest-3");
+    assert.equal((await extractZipTree(zip, dest3, { stripPrefix: "sdk/" })).fileCount, 1);
+    assert.equal(text(join(dest3, "bin", "x")), "hello");
+  });
+
+  await zipTreeTest("zip-tree ZIP64：结尾记录和每一条都用 ZIP64（记号值 + 64 位真值），文件很小也走得通；和 unzip / Python 读出来的一致", async ({ zip, dest }) => {
+    const blob = randomBytes(300 * 1024);
+    const run = "#!/bin/sh\necho z64\n";
+    writeZip(
+      zip,
+      [
+        { name: "sdk/bin/run", content: run, deflate: true, mode: 0o755, zip64: true },
+        { name: "sdk/lib/", dir: true, zip64: true },
+        { name: "sdk/lib/blob.bin", content: blob, zip64: true },
+      ],
+      { zip64: true },
+    );
+    assert.ok(readFileSync(zip).includes(Buffer.from([0x50, 0x4b, 0x06, 0x06])), "夹具里该有 ZIP64 结尾记录");
+    // 对账不是自己验自己：第三方的两种读法，本机有哪种就用哪种。
+    if (HAS_UNZIP) {
+      assert.match(unzip(["-t", zip]).stdout.toString(), /No errors detected/, "unzip -t 该通过");
+      assert.ok(unzip(["-p", zip, "sdk/lib/blob.bin"]).stdout.equals(blob), "unzip 读出来的要一致");
+    }
+    if (HAS_PYTHON) {
+      const py = pythonRead(zip, "sdk/lib/blob.bin");
+      assert.equal(py.status, 0, py.stderr.toString());
+      assert.ok(py.stdout.equals(blob), "Python zipfile 读出来的要一致");
+    }
+
+    const result = await extractZipTree(zip, dest, { stripPrefix: "sdk/" });
+    assert.equal(text(join(dest, "bin", "run")), run);
+    assert.equal(mode(join(dest, "bin", "run")), 0o755);
+    assert.ok(readFileSync(join(dest, "lib", "blob.bin")).equals(blob));
+    assert.deepEqual(result, {
+      entryCount: 3,
+      fileCount: 2,
+      dirCount: 2,
+      symlinkCount: 0,
+      totalBytes: Buffer.byteLength(run) + blob.length,
+      excludedCount: 0,
+      excludedBytes: 0,
+    });
+  });
+
+  await zipTreeTest("zip-tree ZIP64：缺定位记录 / ZIP64 结尾记录的记号坏 / 条目用了记号值却没带扩展字段 → 拒绝", async ({ zip, dest }) => {
+    writeZip(zip, [{ name: "sdk/a", content: "a", zip64: true }], { zip64: true, noLocator: true });
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /ZIP64/);
+    writeZip(zip, [{ name: "sdk/a", content: "a", zip64: true }], { zip64: true });
+    const bytes = readFileSync(zip);
+    const recordAt = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x06, 0x06]));
+    assert.ok(recordAt > 0);
+    bytes.writeUInt32LE(0, recordAt);
+    writeFileSync(zip, bytes);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /ZIP64/);
+    // 结尾记录没走 ZIP64，条目却写了 0xffffffff：扩展字段里没有 0x0001
+    writeZip(zip, [{ name: "sdk/a", content: "a", declaredSize: 0xffffffff }]);
+    await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /ZIP64/);
+  });
+
+  await zipTreeTest("zip-tree ZIP64：位置真过了 4 GB（稀疏文件）——64 位的大小和偏移都认；被 exclude 的大条目连本地文件头都不读，4 GB 之后的小条目照常解出来，和 unzip / Python 一致", async ({ zip, dest }) => {
+    const GIB = 1024 * 1024 * 1024;
+    const far = 4 * GIB + 123 * 1024 * 1024; // 空洞：4 GB 多一点
+    const blob = randomBytes(64 * 1024);
+    const run = "#!/bin/sh\necho far\n";
+    const zeros = 8 * 1024 * 1024;
+    writeZip(
+      zip,
+      [
+        // junk.bin 的本地文件头故意写成坏的（压缩方式对不上）：解包器只要碰它一下就会报「本地文件头损坏」
+        { name: "sdk/junk.bin", sparseBytes: far, localMethod: 9 },
+        { name: "sdk/bin/run", content: run, deflate: true, mode: 0o755 },
+        { name: "sdk/lib/blob.bin", content: blob, deflate: true },
+        { name: "sdk/lib/zeros", content: Buffer.alloc(zeros), deflate: true },
+      ],
+      { zip64: true },
+    );
+    const stats = statSync(zip);
+    try {
+      assert.ok(stats.size > 4 * GIB, `文件该超过 4 GB，实际 ${stats.size}`);
+      // 不排除那个大条目：它声明的 4 GB 多按 64 位读出来，落盘之前就被「解压后超过上限」拦下。
+      await assert.rejects(() => extractZipTree(zip, dest, { stripPrefix: "sdk/" }), /解压后超过上限/);
+      assert.deepEqual(readdirSync(dest), []);
+      if (HAS_UNZIP) assert.ok(unzip(["-p", zip, "sdk/lib/blob.bin"]).stdout.equals(blob), "unzip 该能从 4 GB 之后取出条目");
+      if (HAS_PYTHON) {
+        const py = pythonRead(zip, "sdk/bin/run");
+        assert.equal(py.status, 0, py.stderr.toString());
+        assert.equal(py.stdout.toString(), run);
+      }
+
+      const started = Date.now();
+      const result = await extractZipTree(zip, dest, { stripPrefix: "sdk/", exclude: ["junk.bin"] });
+      const elapsed = Date.now() - started;
+      assert.equal(text(join(dest, "bin", "run")), run);
+      assert.equal(mode(join(dest, "bin", "run")), 0o755);
+      assert.ok(readFileSync(join(dest, "lib", "blob.bin")).equals(blob));
+      assert.equal(statSync(join(dest, "lib", "zeros")).size, zeros);
+      assert.equal(result.excludedCount, 1);
+      assert.equal(result.excludedBytes, far, "64 位的声明大小");
+      assert.equal(result.totalBytes, Buffer.byteLength(run) + blob.length + zeros);
+      console.log(`       （包的逻辑大小 ${(stats.size / GIB).toFixed(2)} GiB、磁盘上占 ${Math.round(stats.blocks * 512 / 1024)} KB；解包 ${elapsed} ms）`);
+    } finally {
+      rmSync(zip, { force: true }); // 4 GB 的文件早点删
     }
   });
 
@@ -679,7 +1448,59 @@ try {
     defaultMode: null,
     skill: "cli-tcurl",
   };
-  CATALOG.push(tZip, tPy, tFf, tRust, tRustClash, tCurl);
+  // 模拟清单里的 jdk 条目：tar-gz-tree + stripPrefix + support 附件（引擎包里的 jdk-support，locale 数据 + SOURCES.txt）。
+  const tJdk = {
+    name: "tjdk",
+    displayName: "测试Jdk",
+    kind: "glibc",
+    version: "21.0.13.1",
+    urls: [`${base}/jdk.tar.gz`],
+    url: `${base}/jdk.tar.gz`,
+    sha256: sha(jdkTarGz),
+    bytes: jdkTarGz.length,
+    downloadBytes: jdkTarGz.length,
+    installedBytes: 1024,
+    archive: "tar-gz-tree",
+    stripPrefix: "jdk-21.0.13.1+2/",
+    executable: "bin/java",
+    support: "jdk-support",
+    programs: { "tjdk-javac": { program: "bin/java", prepend: ["-m", "t/jdk.compiler.Main"], label: "javac" } },
+    modes: ["necessary", "heavy"],
+    defaultMode: "necessary",
+    skill: "cli-tjdk",
+  };
+  // 模拟清单里的 dart 条目（1.6.9）：zip-tree + stripPrefix。官方包是一个 zip、里面是整棵 dart-sdk/ 目录树，没有别的东西。
+  const tzt = {
+    name: "tzt",
+    displayName: "测试Dart",
+    kind: "glibc",
+    version: "3.13.7",
+    urls: [`${base}/fail`, `${base}/dart.zip`],
+    url: `${base}/dart.zip`,
+    sha256: sha(dartZip),
+    bytes: dartZip.length,
+    downloadBytes: dartZip.length,
+    installedBytes: 1024,
+    archive: "zip-tree",
+    stripPrefix: "dart-sdk/",
+    executable: "bin/dart",
+    modes: null,
+    defaultMode: null,
+    skill: "cli-tzt",
+  };
+  // 同样是 zip-tree，包却带着 .. 条目（校验值和字节数都对，坏在结构上）：安装器要整体拒绝。
+  const tztBad = {
+    ...tzt,
+    name: "tztbad",
+    displayName: "测试坏Dart",
+    urls: [`${base}/dart-bad.zip`],
+    url: `${base}/dart-bad.zip`,
+    sha256: sha(dartBadZip),
+    bytes: dartBadZip.length,
+    downloadBytes: dartBadZip.length,
+    skill: "cli-tztbad",
+  };
+  CATALOG.push(tZip, tPy, tFf, tRust, tRustClash, tCurl, tJdk, tzt, tztBad);
 
   await test("安装：空间预检不足时用中文拒绝", async () => {
     await assert.rejects(
@@ -691,6 +1512,40 @@ try {
         }),
       /存储空间不够/,
     );
+  });
+
+  await test("安装：jdk 的空间预检按清单算——下载 206031041 + 装好 362366641 + 100 MB 缓冲，差一个字节都不放行", async () => {
+    const jdk = catalogEntry("jdk");
+    const need = jdk.downloadBytes + jdk.installedBytes + 100 * 1024 * 1024;
+    await assert.rejects(
+      () =>
+        installTool("jdk", {
+          appDir,
+          cacheDir,
+          statfsImpl: () => ({ bavail: Math.ceil(need / 4096) - 1, bsize: 4096 }), // 差一点点
+        }),
+      /存储空间不够/,
+    );
+  });
+
+  await test("安装：dart 的空间预检按清单算——下载 236443245 + 装好 675146306 + 100 MB 缓冲，差一个字节都不放行", async () => {
+    const dart = catalogEntry("dart");
+    const need = dart.downloadBytes + dart.installedBytes + 100 * 1024 * 1024;
+    await assert.rejects(
+      () =>
+        installTool("dart", {
+          appDir,
+          cacheDir,
+          statfsImpl: () => ({ bavail: Math.ceil(need / 4096) - 1, bsize: 4096 }), // 差一点点
+        }),
+      (error) => {
+        assert.match(error.message, /存储空间不够/);
+        // 报错里说「至少需要」的就是按清单算出来的那个数（向上取整到 MB），名字是设置页上看到的那个。
+        assert.ok(error.message.includes(`安装「Dart（外置）」至少需要 ${Math.ceil(need / (1024 * 1024))} MB`), error.message);
+        return true;
+      },
+    );
+    assert.equal(existsSync(toolDir(appDir, "dart")), false, "空间不够时不该动工具目录");
   });
 
   await test("安装：带附件的工具——附件叠进工具目录（入口就在附件里），包装程序可执行、链接环境在；和官方包撞名就拒绝", async () => {
@@ -727,6 +1582,103 @@ try {
     assert.deepEqual(leftovers, [], "装完不应留下 staging 或 old");
     const cached = existsSync(join(cacheDir, "cli")) ? readdirSync(join(cacheDir, "cli")) : [];
     assert.deepEqual(cached, [], "装完不应留下下载包");
+  });
+
+  await test("安装：jdk（tar-gz-tree + stripPrefix + support 附件）——附件叠进工具目录、注册表记录对、卸载干净", async () => {
+    const res = await installTool("tjdk", { appDir, cacheDir });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(appDir, "tjdk");
+    assert.equal(readFileSync(join(dir, "bin", "java"), "utf8"), "#!/bin/sh\necho jdk21\n");
+    assert.equal(statSync(join(dir, "bin", "java")).mode & 0o111, 0o111);
+    assert.ok(readFileSync(join(dir, "release"), "utf8").includes("21.0.13.1"));
+    // support 附件（jdk-support：locale 数据 + SOURCES.txt）叠进工具目录；locale 全是普通文件（copySupport 严禁软链）。
+    assert.ok(existsSync(join(dir, "SOURCES.txt")), "SOURCES.txt 该在");
+    const locale = join(dir, "locale", "C.UTF-8");
+    let count = 0;
+    const walk = (d) => {
+      for (const item of readdirSync(d, { withFileTypes: true })) {
+        if (item.isDirectory()) walk(join(d, item.name));
+        else {
+          count += 1;
+          assert.equal(item.isSymbolicLink(), false, "附件里不该有软链");
+        }
+      }
+    };
+    walk(locale);
+    assert.equal(count, 12, "locale 数据应是 12 个文件");
+    assert.ok(statSync(join(locale, "LC_CTYPE")).size > 100000, "LC_CTYPE 的字节该和原件一致");
+    assert.ok(existsSync(join(locale, "LC_MESSAGES", "SYS_LC_MESSAGES")));
+    // 注册表：版本、入口、默认档位、随行技能都按清单记。
+    const record = readRegistry(appDir).tjdk;
+    assert.equal(record.version, "21.0.13.1");
+    assert.equal(record.kind, "glibc");
+    assert.equal(record.executable, "bin/java");
+    assert.equal(record.enabled, true);
+    assert.equal(record.mode, "necessary");
+    assert.equal(record.skill, "cli-tjdk");
+    assert.ok(/^[0-9a-f]{64}$/.test(record.sha256));
+    // 幂等；卸载干净（程序目录、家目录、注册表一起没了）。
+    const again = await installTool("tjdk", { appDir, cacheDir });
+    assert.equal(again.already, true);
+    removeTool("tjdk", { appDir });
+    assert.equal(existsSync(dir), false);
+    assert.equal(existsSync(homeDir(appDir, "tjdk")), false);
+    assert.equal(readRegistry(appDir).tjdk, undefined);
+  });
+
+  await test("安装：zip-tree（模拟官方 Dart SDK 的包；主源 502 换镜像）——整棵树落到工具目录、入口可执行、注册表记录对、不留下载包和 staging、幂等、卸载干净", async () => {
+    const res = await installTool("tzt", { appDir, cacheDir });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(res.sourceUrl, `${base}/dart.zip`, "主源 502，是从镜像下下来的");
+    const dir = toolDir(appDir, "tzt");
+    assert.equal(readFileSync(join(dir, "bin", "dart"), "utf8"), dartRun);
+    assert.equal(statSync(join(dir, "bin", "dart")).mode & 0o111, 0o111, "入口要带可执行位");
+    assert.equal(readFileSync(join(dir, "bin", "snapshots", "dartdev.dart.snapshot"), "utf8"), "snapshot");
+    assert.equal(readFileSync(join(dir, "lib", "_internal", "中文.dart"), "utf8"), "// 中文\n");
+    assert.equal(readFileSync(join(dir, "version"), "utf8"), "3.13.7\n");
+    // 权限位照包里的来（普通文件不带可执行位）；顶层 dart-sdk/ 被 stripPrefix 去掉，整棵树直接落在工具目录根上。
+    assert.equal(statSync(join(dir, "bin", "dart.sym")).mode & 0o111, 0);
+    assert.equal(existsSync(join(dir, "dart-sdk")), false, "顶层目录该被去掉");
+    assert.deepEqual(readdirSync(dir).sort(), ["bin", "lib", "version"]);
+    // 注册表：版本、入口、没有档位、随行技能都按清单记。
+    const record = readRegistry(appDir).tzt;
+    assert.equal(record.version, "3.13.7");
+    assert.equal(record.kind, "glibc");
+    assert.equal(record.executable, "bin/dart");
+    assert.equal(record.enabled, true);
+    assert.equal(record.mode, null);
+    assert.equal(record.skill, "cli-tzt");
+    assert.ok(/^[0-9a-f]{64}$/.test(record.sha256));
+    assert.ok(existsSync(homeDir(appDir, "tzt")), "家目录该建");
+    // 幂等；不留下载包和 staging。
+    const again = await installTool("tzt", { appDir, cacheDir });
+    assert.equal(again.already, true);
+    assert.deepEqual(readdirSync(join(cacheDir, "cli")), [], "装完不该留下载包");
+    assert.deepEqual(readdirSync(join(appDir, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")), [], "装完不该留 staging 或 old");
+    // 卸载干净（程序目录、家目录、注册表一起没了）。
+    removeTool("tzt", { appDir });
+    assert.equal(existsSync(dir), false);
+    assert.equal(existsSync(homeDir(appDir, "tzt")), false);
+    assert.equal(readRegistry(appDir).tzt, undefined);
+  });
+
+  await test("安装：zip-tree 的包结构坏了（条目带 ..；校验值和字节数都对得上）——整体失败，不留工具目录、staging、下载包，也没写到外面", async () => {
+    const badApp = join(root, "app-bad-tree");
+    const badCache = join(root, "cache-bad-tree");
+    mkdirSync(join(badApp, "files", "cli"), { recursive: true });
+    await assert.rejects(() => installTool("tztbad", { appDir: badApp, cacheDir: badCache }), /越权路径/);
+    assert.equal(existsSync(join(badApp, "files", "cli", "tztbad")), false, "失败的安装不该留下工具目录");
+    // 那条 .. 条目落盘的话会在 files/cli/evil（staging 在 files/cli 下面）：哪儿都不该有。
+    for (const escaped of ["evil", "files/evil", "files/cli/evil"]) {
+      assert.equal(existsSync(join(badApp, escaped)), false, `不该写出 ${escaped}`);
+    }
+    assert.deepEqual(
+      readdirSync(join(badApp, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")),
+      [],
+      "失败的安装不该留下 staging",
+    );
+    assert.deepEqual(readdirSync(join(badCache, "cli")), [], "失败也不该留下载包");
+    assert.deepEqual(readRegistry(badApp), {}, "失败的安装不该写注册表");
   });
 
   await test("安装：deb-pick 多包（curl 那种）——逐包多源下载校验、只取 pick 的文件、装完不留下载包；有一个包校验不对就整体失败、不留半截", async () => {

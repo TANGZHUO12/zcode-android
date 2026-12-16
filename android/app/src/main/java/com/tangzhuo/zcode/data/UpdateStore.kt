@@ -6,6 +6,8 @@ import android.util.Log
 import com.tangzhuo.zcode.BuildConfig
 import com.tangzhuo.zcode.build.ApkInstaller
 import com.tangzhuo.zcode.build.InstallFailure
+import com.tangzhuo.zcode.ui.StringsSettings
+import com.tangzhuo.zcode.ui.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -159,8 +161,8 @@ class UpdateStore(private val context: Context) {
                 .header("Cache-Control", "no-cache")
                 .build()
             http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw UpdateError("检查更新失败：服务器返回 HTTP ${response.code}")
-                response.body?.string() ?: throw UpdateError("检查更新失败：服务器返回了空内容")
+                if (!response.isSuccessful) throw UpdateError(StringsSettings.UPDATE_CHECK_HTTP.replace("{code}", response.code.toString()))
+                response.body?.string() ?: throw UpdateError(StringsSettings.UPDATE_CHECK_EMPTY)
             }
         }
         return parseManifest(text)?.takeIf { it.versionCode > currentVersionCode }
@@ -183,8 +185,8 @@ class UpdateStore(private val context: Context) {
                 var read = 0L
                 val request = Request.Builder().url(info.apkUrl).build()
                 http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw UpdateError("下载失败：服务器返回 HTTP ${response.code}")
-                    val body = response.body ?: throw UpdateError("下载失败：服务器没有返回内容")
+                    if (!response.isSuccessful) throw UpdateError(StringsSettings.UPDATE_DOWNLOAD_HTTP.replace("{code}", response.code.toString()))
+                    val body = response.body ?: throw UpdateError(StringsSettings.UPDATE_DOWNLOAD_EMPTY)
                     if (body.contentLength() > 0) total = body.contentLength()
                     body.byteStream().use { input ->
                         temp.outputStream().use { output ->
@@ -208,15 +210,15 @@ class UpdateStore(private val context: Context) {
                 }
                 if (info.sizeBytes > 0 && read != info.sizeBytes) {
                     temp.delete()
-                    throw UpdateError("下载不完整（${read} / ${info.sizeBytes} 字节），请重试")
+                    throw UpdateError(StringsSettings.UPDATE_DOWNLOAD_INCOMPLETE.replace("{read}", read.toString()).replace("{total}", info.sizeBytes.toString()))
                 }
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
                 if (info.sha256.isNotBlank() && !actual.equals(info.sha256, ignoreCase = true)) {
                     temp.delete()
-                    throw UpdateError("下载的文件校验没过（SHA-256 和清单不一致），已删除；请重试")
+                    throw UpdateError(StringsSettings.UPDATE_CHECKSUM_FAILED)
                 }
                 target.delete()
-                if (!temp.renameTo(target)) throw UpdateError("下载好了，但没能存到 ${target.name}")
+                if (!temp.renameTo(target)) throw UpdateError(StringsSettings.UPDATE_SAVE_FAILED.replace("{name}", target.name))
                 target
             }
             _state.update { it.copy(phase = Phase.Downloaded, file = file, progress = 1f) }
@@ -271,17 +273,17 @@ class UpdateStore(private val context: Context) {
 
         /**
          * 解析清单；字段不对时抛 [UpdateError]。versionCode 或 apkUrl 缺了就当没有新版本（返回 null）。
-         * 单测直接测这个函数（不联网）。
+         * 单测直接测这个函数（不联网）。报错和缺省的版本名是给用户看的，文案在 ui/StringsSettings，按当前界面语言取。
          */
         fun parseManifest(text: String, json: Json = Json { ignoreUnknownKeys = true }): Info? {
             val doc = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-                ?: throw UpdateError("检查更新失败：服务器返回的不是有效的清单")
+                ?: throw UpdateError(StringsSettings.UPDATE_CHECK_BAD_MANIFEST)
             val versionCode = doc.long("versionCode") ?: return null
             val apkUrl = doc.str("apkUrl").orEmpty()
             if (apkUrl.isBlank()) return null
             return Info(
                 versionCode = versionCode,
-                versionName = doc.str("versionName") ?: "新版本",
+                versionName = doc.str("versionName") ?: StringsSettings.UPDATE_VERSION_FALLBACK,
                 apkUrl = apkUrl,
                 sha256 = doc.str("sha256").orEmpty(),
                 sizeBytes = doc.long("sizeBytes") ?: 0L,
@@ -308,8 +310,8 @@ class UpdateStore(private val context: Context) {
             record?.first == installed && record.second == target.versionCode
 
         private fun messageOf(error: Throwable): String = when (error) {
-            is UpdateError -> error.message ?: "检查更新失败"
-            else -> "网络不通：${error.message ?: error::class.java.simpleName}"
+            is UpdateError -> error.message ?: Texts.UPDATE_FAILED
+            else -> StringsSettings.UPDATE_NETWORK_ERROR.replace("{message}", error.message ?: error::class.java.simpleName)
         }
     }
 }

@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
@@ -20,13 +21,19 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.tangzhuo.zcode.R
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.ui.MainActivity
 import io.github.jackwener.dsh.engine.NodeRuntime
 import java.io.File
+import java.util.Locale
 
 /**
  * 在独立的 `:engine` 进程里运行 Node + ZCode 服务端。Node 每个进程只能初始化一次，所以 Node 退出时
  * 整个进程随之结束，由界面进程（EngineController）按需重新拉起。做法沿用 DSH-Android 的 EngineService。
+ *
+ * 这个进程里没有界面，但有几句给用户看的话：常驻通知上的（见 [uiText]），和保险箱通道回给界面、经引擎回到
+ * 「无线调试」那一页的报错（[AdbwKeyVault]）。两句都按 App 里选的界面语言来，不跟系统语言；语言从界面偏好里读
+ * （[UI_PREFS]），所以切了语言要重启引擎才换，和引擎自己的文案一样。
  */
 class EngineService : Service() {
     /**
@@ -60,9 +67,18 @@ class EngineService : Service() {
     @Volatile
     private var keyVault: AdbwKeyVault.Server? = null
 
+    /** 这个进程里存下来的界面语言（zh-CN / en-US）；从没选过就是 null，和「跟系统语言」的以前一样。 */
+    private val uiLanguage: AppLanguage? by lazy {
+        getSharedPreferences(UI_PREFS, MODE_PRIVATE).getString(UI_LANGUAGE_KEY, null)?.let(AppLanguage::fromTag)
+    }
+
     override fun onCreate() {
         super.onCreate()
-        val channel = NotificationChannel(CHANNEL_ID, getString(R.string.engine_notification_channel), NotificationManager.IMPORTANCE_LOW)
+        // 这个进程里没有 UiPrefs，没人把存下来的界面语言恢复进 AppLanguage.current：这里自己恢复一遍，
+        // 引擎这一侧回给界面的话（ui/StringsSettings 里那几条，现在只有 AdbwKeyVault 的报错）才跟得上界面语言。
+        // 从没选过语言就不动它，还是默认的中文。
+        uiLanguage?.let { AppLanguage.current = it }
+        val channel = NotificationChannel(CHANNEL_ID, uiText(R.string.engine_notification_channel), NotificationManager.IMPORTANCE_LOW)
             .apply { setShowBadge(false) }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         // 从后台启动前台服务可能被系统拒绝；这里不让进程崩溃，交给界面进程显示错误。
@@ -194,6 +210,17 @@ class EngineService : Service() {
         Process.killProcess(Process.myPid())
     }
 
+    /**
+     * 通知上的字按 App 里选的界面语言取，不跟系统语言（`res/values-en` 那一套是系统语言是英文时安卓自己挑的，
+     * 和「设置 → 外观 → 界面语言」里选的不是一回事）。做法是拿存下来的语言造一个带了那个区域设置的上下文，从它里面取字符串。
+     * 从没选过语言（偏好里读不到）就和以前完全一样：跟系统语言。
+     */
+    private fun uiText(id: Int): String {
+        val language = uiLanguage ?: return getString(id)
+        val config = Configuration(resources.configuration).apply { setLocale(Locale.forLanguageTag(language.tag)) }
+        return createConfigurationContext(config).getString(id)
+    }
+
     private fun notification(): Notification {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = PendingIntent.getActivity(
@@ -204,13 +231,13 @@ class EngineService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, EngineService::class.java).setAction(ACTION_STOP), flags)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_zcode)
-            .setContentTitle(getString(R.string.engine_notification_title))
-            .setContentText(getString(R.string.engine_notification_text))
+            .setContentTitle(uiText(R.string.engine_notification_title))
+            .setContentText(uiText(R.string.engine_notification_text))
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
             .setContentIntent(open)
-            .addAction(0, getString(R.string.engine_notification_stop), stop)
+            .addAction(0, uiText(R.string.engine_notification_stop), stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
@@ -249,5 +276,8 @@ class EngineService : Service() {
         private const val KEEP_LOGS = 3
         /** 稳定运行超过这个时长就清零「连续异常退出」计数。 */
         private const val STABLE_RUN_MS = 60_000L
+        /** 界面偏好（UiPrefs）存的文件，和里面「界面语言」那一项的键。这个进程里没有 UiPrefs，只能照它的名字读。 */
+        private const val UI_PREFS = "zcode-ui"
+        private const val UI_LANGUAGE_KEY = "zcode-ui-language"
     }
 }

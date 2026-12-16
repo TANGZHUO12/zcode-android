@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -225,7 +226,7 @@ class ConversationSession(
         baseLogEpoch: String? = null,
         targetSessionId: String? = sessionId,
     ): CommandOutcome {
-        val services = services ?: return CommandOutcome.Failed("还没连上服务端")
+        val services = services ?: return CommandOutcome.Failed(StringsSettings.SERVER_NOT_CONNECTED)
         val envelope = services.envelope(type, payload, targetSessionId, baseRevision, baseLogEpoch)
         val ack = try {
             withTimeoutOrNull(commandTimeoutMs) { services.sendCommand(workspacePath, envelope, projectId) }
@@ -233,12 +234,12 @@ class ConversationSession(
             throw cancelled
         } catch (error: Exception) {
             Log.w(TAG, "command $type failed", error)
-            return CommandOutcome.Failed(error.message ?: "命令发送失败")
+            return CommandOutcome.Failed(error.message ?: StringsSettings.COMMAND_SEND_FAILED)
         }
         if (ack == null) {
             Log.w(TAG, "command $type: no acknowledgement within $commandTimeoutMs ms")
             // 超时不等于没生效：命令可能已经到了服务端，只是回执没回来。所以让用户先看一眼，别直接重发。
-            return CommandOutcome.Failed("服务端 ${commandTimeoutMs / 1000} 秒内没有确认这条命令，它可能已经生效了——先看一眼对话里有没有它，没有的话再发一次。")
+            return CommandOutcome.Failed(StringsSettings.COMMAND_NO_ACK.replace("{seconds}", (commandTimeoutMs / 1000).toString()))
         }
         val status = ack.str("status") ?: "failed"
         return when (status) {

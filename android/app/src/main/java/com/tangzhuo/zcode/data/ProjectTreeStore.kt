@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,7 +84,7 @@ class ProjectTreeStore {
 
     /** 一个项目的写操作：期间记「忙」，做完重读树、通知侧栏；失败的原因交给调用方去提示。 */
     private suspend fun mutate(label: String, action: suspend (ZCodeServices) -> String?): String? {
-        val s = services ?: return "还没有连上服务端"
+        val s = services ?: return StringsSettings.SERVER_NOT_CONNECTED
         _state.update { it.copy(busy = it.busy + (label to ((it.busy[label] ?: 0) + 1)), error = null) }
         try {
             val failure = action(s)
@@ -139,7 +140,7 @@ class ProjectTreeStore {
                 when {
                     result?.str("status") == "deleted" -> succeeded++
                     result?.str("status") == "blocked" -> { skipped += title; details += "$title — ${result.str("reason").orEmpty()}" }
-                    else -> { failed += title; details += "$title — ${result?.str("status") ?: "没有返回结果"}" }
+                    else -> { failed += title; details += "$title — ${result?.str("status") ?: StringsSettings.PROJECT_TREE_NO_RESULT}" }
                 }
             }
         }

@@ -11,6 +11,12 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
 （`~/.zcode/projects/<名字>/deps/jdk`，`<名字>` 是项目根目录路径的 sha256 前 16 位），和这个项目的 `node_modules` 一样，
 在「设置 → 项目管理」里一起看大小、一起清理。Kotlin 编译器、Gradle、安卓 SDK 骨架同样（87 / 129MB / 约 1.5MB）。
 
+**这台手机上有两套 JDK，并存、互不相干**。上面这些名字（`java` / `javac` / `jar` / `keytool` / `jshell`）、Gradle 和 `zc build` 走的都是
+**项目级 JDK 17**（裁剪版，本技能讲的就是它）。**外置 JDK 21**（完整版 OpenJDK 21.0.13.1 LTS，Temurin；用户在「设置 → CLI」里装「JDK（外置）」）
+不接管这些名字，只用自己的入口：主入口 `jdk` 就是 java（`jdk -version`、`jdk Hello`、`jdk -jar app.jar`），其余工具是 `jdk-javac`、`jdk-jar`、
+`jdk-javap`、`jdk-javadoc`、`jdk-jmod`、`jdk-jlink`、`jdk-keytool`、`jdk-jshell`（`jdk javac …` 这种写法不可用，首参会被 java 当成类名）。
+完整版的 javap / javadoc / jlink / jmod / jshell 在它那边都有——要用这些或 JDK 21 的语法才去用它，入口用法见随行技能 `cli-jdk`。
+
     java -version                 # 第一次会自动下载 JDK，要等一会儿（有进度）
     javac -encoding UTF-8 -d out Hello.java
     java -cp out Hello
@@ -30,11 +36,14 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
 
 ## 依赖从哪来、装不上怎么办
 
+这一节说的 JDK 是**项目级 JDK 17**。`zc_dep_*` 的**包名 `jdk`** 和外置 JDK 的**命令入口 `jdk`**（跑 `jdk -version` 的那个）只是重名：
+前者是这个项目依赖里的包，归 `zc_dep_*` 管；后者是用户在「设置 → CLI」里装的外置工具，`zc_dep_*` 管不了它，它也不是项目级依赖。
+
 1. 默认从公开外源下载（JDK 是 Termux 仓库的 openjdk-17 原始包，从国内镜像下，下载后在项目缓存里按固定步骤转换；Kotlin / Gradle 是 JetBrains / Gradle 官方，Gradle 还有腾讯镜像）。某个源连续 15 秒没数据或太慢会自动换下一个。
 2. 默认源慢时，**你可以自己测/选镜像**：先用 `zc_dep_sources jdk` 看清单，再用 `zc_dep_install jdk --url <镜像根地址或主包地址>` 指定你测过更快的那个；装之前校验值必须对得上（版本和 sha256 不能变）。
 3. 都不行时**你可以自己找同一个文件**（别的镜像、用户给的路径、用户已经下好的文件），放到工作区或下载文件夹，然后：
 
-       zc_dep_install jdk --source <文件路径>        # 包名：jdk、kotlin、gradle、android-sdk；Python 的包组 py-data（画图）、py-pdf（PDF）、py-db（连数据库）、py-office（改 Word / PPT），见 python-run
+       zc_dep_install jdk --source <文件路径>        # 包名：jdk（项目级 JDK 17，不是外置 JDK 的入口 jdk）、kotlin、gradle、android-sdk；Python 的包组 py-data（画图）、py-pdf（PDF）、py-db（连数据库）、py-office（改 Word / PPT），见 python-run
 
    **来源可以换，校验不能省**：版本和 sha256 写死在 App 的清单里（`zc_dep_sources jdk` 能看到），对不上不会装，并会说清差在哪。
 4. 看装了什么、装在哪：`zc_dep_status`、`zc_dep_dir jdk`。
@@ -59,7 +68,7 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
 | `zc run [目录]` | 编 + 装 + 装完打开（只对纯 Java 工程） |
 | `zc key` | 这台手机的签名密钥 |
 | `zc doctor` | 体检：工具、JDK 链接、SDK 骨架、aapt2、改道镜像、内存预算 |
-| `aapt2`、`d8`、`apksigner` | 单步工具，用法和官方的一样（`javac` 是项目 JDK 的 javac；单独编安卓代码时把 android.jar 放进类路径：`javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …`） |
+| `aapt2`、`d8`、`apksigner` | 单步工具，用法和官方的一样（`javac` 是项目级 JDK 17 的 javac，外置 JDK 21 的那个是 `jdk-javac`；单独编安卓代码时把 android.jar 放进类路径：`javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …`） |
 
 纯 Java 这条路能做的：Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的 `.so`（C/C++ 用本机的 GCC / TinyCC 编，见 c-go-projects）。
 **不能做** Kotlin、Compose、AndroidX、注解处理器、多模块——要这些就走下面的 Gradle。
@@ -137,7 +146,7 @@ Gradle 改道镜像、内存预算。哪一项不正常就照它给的那句话�
 ## 这几个是 shell 函数，写进脚本文件时
 
 `java` / `javac` / `jar` / `keytool` / `jshell` / `kotlinc` / `gradle` / `zc` / `aapt2` / `d8` / `apksigner` / `zc_dep_*` 都只在模型的命令里存在，
-脚本文件里没有。脚本里这样写：
+脚本文件里没有；外置 JDK 的 `jdk` / `jdk-javac` 等 `jdk-*` 入口也是（它们在脚本里的写法不一样，见随行技能 `cli-jdk`）。脚本里这样写：
 
     # zc 那套（会自动补 android.jar、-encoding UTF-8、--release 8）：最常见
     node "$ZCODE_BUILD_TOOLS_CLI" javac -d out src/*.java

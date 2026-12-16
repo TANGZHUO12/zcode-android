@@ -3,6 +3,7 @@ package com.tangzhuo.zcode.rpc
 import android.util.Log
 import com.tangzhuo.zcode.engine.EngineController
 import com.tangzhuo.zcode.engine.EngineState
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +77,7 @@ class ZCodeConnection(private val engine: EngineController, private val scope: C
                 throw cancelled
             } catch (error: Exception) {
                 Log.w(TAG, "connect failed (attempt $attempt): ${error.message}")
-                _state.value = State.Failed(error.message ?: "连接服务端失败")
+                _state.value = State.Failed(error.message ?: StringsSettings.RPC_CONNECT_FAILED)
             }
             delay(minOf(1_000L shl (attempt - 1).coerceAtMost(4), 15_000L))
         }
@@ -101,7 +102,7 @@ class ZCodeConnection(private val engine: EngineController, private val scope: C
             // 整条重连循环悄悄结束——之后界面一直连不上，只能重启 App（2026-12-11 查明）。
             // 换成一个普通的失败，让 maintain 记一行日志、按退避重连。
             client.close()
-            throw RpcException("HandshakeTimeout", "服务端 ${HANDSHAKE_TIMEOUT_MS / 1000} 秒内没有完成握手")
+            throw RpcException("HandshakeTimeout", StringsSettings.RPC_HANDSHAKE_TIMEOUT.replace("{seconds}", (HANDSHAKE_TIMEOUT_MS / 1000).toString()))
         }
         return client
     }

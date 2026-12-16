@@ -53,6 +53,7 @@ import com.tangzhuo.zcode.data.projectRootPath
 import com.tangzhuo.zcode.data.settingsScopeProject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -161,7 +162,7 @@ private fun ScopeMenuItems(scope: SettingsScope, projects: List<JsonObject>, onS
     visible.forEach { project ->
         val selected = scope is SettingsScope.Project && scope.projectId == project.str("id")
         val label = project.str("name").orEmpty()
-        val shownName = if ((nameCounts[label] ?: 0) > 1) "$label（${projectDirLabel(project)}）" else label
+        val shownName = if ((nameCounts[label] ?: 0) > 1) StringsSettings.SCOPE_PROJECT_LABEL.replace("{name}", label).replace("{dir}", projectDirLabel(project)) else label
         ZMenuItem(
             text = shownName,
             selected = selected,

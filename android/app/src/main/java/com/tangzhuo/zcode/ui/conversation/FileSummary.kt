@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tangzhuo.zcode.data.CommandOutcome
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.ConversationModel
 import com.tangzhuo.zcode.data.ConversationRow
 import com.tangzhuo.zcode.data.ConversationSession
@@ -45,6 +46,7 @@ import com.tangzhuo.zcode.data.objects
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -52,6 +54,7 @@ import com.tangzhuo.zcode.ui.components.ZRadius
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.composer.AttachmentMetadata
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.plural
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -76,7 +79,8 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
     var expanded by remember(row.rowId) { mutableStateOf(false) }
     var details by remember(row.rowId) { mutableStateOf<JsonObject?>(null) }
     var loading by remember(row.rowId) { mutableStateOf(false) }
-    var detailError by remember(row.rowId) { mutableStateOf<String?>(null) }
+    // 这里面可能存着界面文案（没带原因的失败用上游那句「加载失败」顶上）：切了语言就清掉，别留着旧语言的那句。
+    var detailError by remember(row.rowId, AppLanguage.current) { mutableStateOf<String?>(null) }
     var preview by remember(row.rowId) { mutableStateOf<JsonObject?>(null) }
     var previewState by remember(row.rowId) { mutableStateOf<String?>(null) }
     var applying by remember(row.rowId) { mutableStateOf(false) }
@@ -91,7 +95,7 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
         scope.launch {
             runCatching { services.conversationFileChanges(session.workspacePath, session.sessionId, row.rowId, entityId, revision, conversation.logEpoch) }
                 .onSuccess { details = it }
-                .onFailure { detailError = it.message ?: "加载失败" }
+                .onFailure { detailError = it.message ?: Zh.FILE_TREE_ERROR }
             loading = false
         }
     }
@@ -122,7 +126,7 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
                 tint = colors.foregroundSubtlest,
                 modifier = Modifier.size(12.dp).rotate(if (expanded) 90f else 0f),
             )
-            Text(Zh.CHAT_CHANGE_SUMMARY_FILES_CHANGED_ONE.replace("{count}", files.toString()), style = ZCodeType.uiBaseMedium, color = material.onSurface)
+            Text(plural(files, one = Zh.CHAT_CHANGE_SUMMARY_FILES_CHANGED_ONE, other = Zh.CHAT_CHANGE_SUMMARY_FILES_CHANGED_OTHER), style = ZCodeType.uiBaseMedium, color = material.onSurface)
             Text("+${changes.long("additions") ?: 0}", style = ZCodeType.uiSm, color = colors.success)
             Text("-${changes.long("deletions") ?: 0}", style = ZCodeType.uiSm, color = material.error)
             if (reverted) {
@@ -260,12 +264,12 @@ private fun PreviewGroup(title: String, accent: Color, content: @Composable () -
 }
 
 private fun rewindReason(reason: String?, message: String?): String = message ?: when (reason) {
-    "bash_ignored" -> "bash/shell 修改已忽略"
-    "checkpoint_missing" -> "缺少 checkpoint"
-    "checkpoint_unreadable" -> "无法读取 checkpoint"
-    "external_modified" -> "当前文件已被外部修改"
-    "file_read_failed" -> "无法读取当前文件"
-    "unsupported_checkpoint" -> "旧 checkpoint 无法安全还原"
+    "bash_ignored" -> StringsChat.REWIND_REASON_BASH_IGNORED
+    "checkpoint_missing" -> StringsChat.REWIND_REASON_CHECKPOINT_MISSING
+    "checkpoint_unreadable" -> StringsChat.REWIND_REASON_CHECKPOINT_UNREADABLE
+    "external_modified" -> StringsChat.REWIND_REASON_EXTERNAL_MODIFIED
+    "file_read_failed" -> StringsChat.REWIND_REASON_FILE_READ_FAILED
+    "unsupported_checkpoint" -> StringsChat.REWIND_REASON_UNSUPPORTED_CHECKPOINT
     else -> reason ?: ""
 }
 

@@ -7,6 +7,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.util.Log
 import com.tangzhuo.zcode.engine.EnginePaths
+import com.tangzhuo.zcode.ui.StringsSettings
 import org.json.JSONObject
 import java.io.File
 import java.time.Instant
@@ -53,9 +54,10 @@ class ApkInstaller(private val context: Context) {
      * 发不出去时抛 [InstallFailure]。
      */
     fun request(apkPath: String, launch: Boolean) {
-        if (!canInstall()) throw InstallFailure("permission_required", "还没有给涂鸦zcode「安装未知应用」的权限")
+        // 这两句原因用户看得到（检查更新装不上时显示在更新卡片上），所以走 ui/StringsSettings、按界面语言取。
+        if (!canInstall()) throw InstallFailure("permission_required", StringsSettings.APK_INSTALL_NO_PERMISSION)
         val file = File(apkPath).canonicalFile
-        if (!file.isFile) throw InstallFailure("not_found", "找不到 $apkPath")
+        if (!file.isFile) throw InstallFailure("not_found", StringsSettings.APK_INSTALL_NOT_FOUND.replace("{path}", apkPath))
         writeInstallState(context, "pending", null, null, file.path)
 
         val installer = context.packageManager.packageInstaller

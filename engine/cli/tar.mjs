@@ -12,6 +12,10 @@
 //   - 支持 GNU 长文件名（L）/ 长链接名（K）和 PAX 扩展头（x / g）；
 //   - 保留可执行位；
 //   - tar-xz-pick 只把指定的目标文件流式落盘，其余条目流过直接丢弃，绝不把整包解到磁盘。
+//   - zip-tree（文件末尾那一节，1.6.9）：一个 zip、里面是整棵目录树的包（官方 Dart SDK）。先把中央目录读出来，所有条目名和
+//     声明的总字节数核完才开始落盘；每个文件解完再核对字节数和 CRC32。
+//
+// 抛出来的错都回给设置页（安装失败的原因），用 t() 取（engine/i18n）：设置页经 cli/http.mjs 进来时按界面语言。
 import { spawn } from "node:child_process";
 import {
   chmodSync,
@@ -19,6 +23,7 @@ import {
   createReadStream,
   createWriteStream,
   linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -27,9 +32,12 @@ import {
   symlinkSync,
   writeSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve, sep } from "node:path";
-import { createGunzip } from "node:zlib";
+import { finished } from "node:stream/promises";
+import { crc32, createGunzip, createInflateRaw } from "node:zlib";
+import { t } from "../i18n/index.mjs";
 
 const BLOCK = 512;
 
@@ -54,7 +62,7 @@ function readNumber(buf, start, end) {
       value = (value << 8n) | BigInt(buf[i]);
     }
     if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
-      throw new Error("压缩包里有超出范围的文件大小");
+      throw new Error(t("tar.sizeOutOfRange"));
     }
     return Number(value);
   }
@@ -62,7 +70,7 @@ function readNumber(buf, start, end) {
   if (!text) return 0;
   const parsed = parseInt(text, 8);
   if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error("压缩包头部的数字字段损坏");
+    throw new Error(t("tar.badNumberField"));
   }
   return parsed;
 }
@@ -90,33 +98,33 @@ function parsePax(buffer) {
 /** 校验并规范化归档内路径（禁止绝对路径、空字节、.. 组件）。返回相对路径（不含前导 ./）。 */
 export function sanitizeEntryPath(rawPath) {
   if (typeof rawPath !== "string" || rawPath.length === 0) {
-    throw new Error("压缩包里有空路径条目，拒绝解包");
+    throw new Error(t("tar.emptyEntryPath"));
   }
   if (rawPath.includes("\0")) {
-    throw new Error("压缩包里有非法空字节路径，拒绝解包");
+    throw new Error(t("tar.nulInPath"));
   }
   const unified = rawPath.replaceAll("\\", "/");
   if (unified.startsWith("/") || /^[A-Za-z]:/.test(unified)) {
-    throw new Error(`压缩包里包含绝对路径（${rawPath}），拒绝解包`);
+    throw new Error(t("tar.absolutePath", { path: rawPath }));
   }
   const rawParts = unified.split("/");
   const clean = [];
   for (const part of rawParts) {
     if (part === "" || part === ".") continue;
     if (part === "..") {
-      throw new Error(`压缩包里包含越权路径（${rawPath}），拒绝解包`);
+      throw new Error(t("tar.escapingPath", { path: rawPath }));
     }
     clean.push(part);
   }
   return clean.join("/");
 }
 
-/** 确认目标路径严格落在 rootDir 之内（防止软链/硬链逃逸）。 */
+/** 确认目标路径严格落在 rootDir 之内（防止软链/硬链逃逸）。[label] 是谁逃出去了（tar.label* 那几条）。 */
 function assertInsideRoot(rootDir, candidatePath, label) {
   const root = resolve(rootDir);
   const full = resolve(candidatePath);
   if (full !== root && !full.startsWith(root + sep)) {
-    throw new Error(`压缩包里的${label}逃出了目标目录，拒绝解包`);
+    throw new Error(t("tar.escape", { label }));
   }
   return full;
 }
@@ -124,17 +132,17 @@ function assertInsideRoot(rootDir, candidatePath, label) {
 /** 校验软链目标：禁止绝对路径，相对路径从软链所在目录解析后不能逃出 rootDir。 */
 function validateSymlinkTarget(rootDir, linkRelPath, rawTarget) {
   if (typeof rawTarget !== "string" || rawTarget.length === 0) {
-    throw new Error(`压缩包里的软链（${linkRelPath}）目标为空，拒绝解包`);
+    throw new Error(t("tar.symlinkTargetEmpty", { link: linkRelPath }));
   }
   if (rawTarget.includes("\0")) {
-    throw new Error(`压缩包里的软链（${linkRelPath}）目标含非法字符，拒绝解包`);
+    throw new Error(t("tar.symlinkTargetInvalid", { link: linkRelPath }));
   }
   const unified = rawTarget.replaceAll("\\", "/");
   if (unified.startsWith("/") || /^[A-Za-z]:/.test(unified)) {
-    throw new Error(`压缩包里的软链（${linkRelPath} -> ${rawTarget}）指向绝对路径，拒绝解包`);
+    throw new Error(t("tar.symlinkTargetAbsolute", { link: `${linkRelPath} -> ${rawTarget}` }));
   }
   const linkDir = dirname(join(rootDir, linkRelPath));
-  assertInsideRoot(rootDir, resolve(linkDir, unified), `软链（${linkRelPath} -> ${rawTarget}）`);
+  assertInsideRoot(rootDir, resolve(linkDir, unified), t("tar.labelSymlink", { link: `${linkRelPath} -> ${rawTarget}` }));
 }
 
 /** 校验硬链目标：按根目录解析，不能是绝对路径、不能含 .. 逃出 rootDir。 */
@@ -145,9 +153,9 @@ function validateHardlinkTarget(rootDir, linkRelPath, rawTarget, stripPrefix) {
     if (clean.startsWith(prefix)) clean = clean.slice(prefix.length);
   }
   if (!clean) {
-    throw new Error(`压缩包里的硬链（${linkRelPath}）目标无效，拒绝解包`);
+    throw new Error(t("tar.hardLinkTargetInvalid", { link: linkRelPath }));
   }
-  return assertInsideRoot(rootDir, join(rootDir, clean), `硬链（${linkRelPath} -> ${rawTarget}）`);
+  return assertInsideRoot(rootDir, join(rootDir, clean), t("tar.labelHardLink", { link: `${linkRelPath} -> ${rawTarget}` }));
 }
 
 /**
@@ -182,7 +190,7 @@ class StreamReader {
     await this.fill(length);
     if (this.buffered === 0) return null;
     if (this.buffered < length) {
-      throw new Error("压缩包不完整（数据提前结束了）");
+      throw new Error(t("tar.truncatedData"));
     }
     return this.take(length);
   }
@@ -226,7 +234,7 @@ class StreamReader {
       if (this.buffered === 0) {
         await this.fill(1);
         if (this.buffered === 0) {
-          throw new Error("压缩包不完整（文件内容提前结束了）");
+          throw new Error(t("tar.truncatedContent"));
         }
       }
       const first = this.chunks[0];
@@ -353,7 +361,7 @@ async function readTarStream(readable, handler) {
     if (pax.size !== undefined) {
       const paxSize = Number(pax.size);
       if (!Number.isFinite(paxSize) || paxSize < 0) {
-        throw new Error("压缩包 PAX 头部的大小字段无效");
+        throw new Error(t("tar.badPaxSize"));
       }
       size = paxSize;
     }
@@ -441,8 +449,12 @@ async function withCompressedTarStream(archivePath, compression, fn) {
       if (fnError) throw fnError;
       if (code !== 0) {
         const errText = getStderr().trim();
-        const detail = errText ? `（${errText}）` : signal ? `（信号 ${signal}）` : `（退出码 ${code}）`;
-        throw new Error(`xz 解压失败${detail}`);
+        const detail = errText
+          ? t("tar.detailText", { text: errText })
+          : signal
+            ? t("tar.detailSignal", { signal })
+            : t("tar.detailExitCode", { code });
+        throw new Error(t("tar.xzFailed", { detail }));
       }
       return result;
     };
@@ -461,7 +473,7 @@ async function withCompressedTarStream(archivePath, compression, fn) {
           ]);
         } catch (pyError) {
           if (pyError && pyError.code === "ENOENT") {
-            throw new Error("系统缺少 xz 解压工具，无法解压 .tar.xz 安装包");
+            throw new Error(t("tar.xzMissing"));
           }
           throw pyError;
         }
@@ -477,7 +489,7 @@ async function withCompressedTarStream(archivePath, compression, fn) {
       fileStream.destroy();
     }
   }
-  throw new Error(`不支持的压缩格式：${compression}`);
+  throw new Error(t("tar.compressionUnsupported", { compression }));
 }
 
 /**
@@ -501,7 +513,7 @@ export async function extractTarGzTree(
     for (let i = 1; i < parts.length; i += 1) {
       const ancestor = parts.slice(0, i).join("/");
       if (symlinks.has(ancestor)) {
-        throw new Error(`压缩包里的路径（${rel}）经过了它自己建的软链（${ancestor}），拒绝解包`);
+        throw new Error(t("tar.viaOwnSymlink", { path: rel, ancestor }));
       }
     }
   };
@@ -514,7 +526,7 @@ export async function extractTarGzTree(
     await readTarStream(stream, async (entry, readData, skipData) => {
       // 拒绝设备节点和 FIFO
       if (entry.typeflag === "3" || entry.typeflag === "4" || entry.typeflag === "6") {
-        throw new Error(`压缩包里包含设备节点（${entry.name}），拒绝解包`);
+        throw new Error(t("tar.deviceNode", { name: entry.name }));
       }
 
       let rel = sanitizeEntryPath(entry.name);
@@ -538,11 +550,11 @@ export async function extractTarGzTree(
 
       entryCount += 1;
       if (entryCount > maxEntries) {
-        throw new Error(`压缩包里的文件太多（超过 ${maxEntries} 个），拒绝解包`);
+        throw new Error(t("tar.tooManyEntries", { max: maxEntries }));
       }
 
       assertNoSymlinkAncestor(rel);
-      const targetPath = assertInsideRoot(destDir, join(destDir, rel), `文件（${entry.name}）`);
+      const targetPath = assertInsideRoot(destDir, join(destDir, rel), t("tar.labelFile", { name: entry.name }));
 
       if (entry.typeflag === "5") {
         dropSymlinkAt(rel, targetPath);
@@ -576,7 +588,7 @@ export async function extractTarGzTree(
       if (entry.typeflag === "0") {
         totalBytes += entry.size;
         if (totalBytes > maxTotalBytes) {
-          throw new Error(`压缩包解压后超过上限（${Math.round(maxTotalBytes / 1024 / 1024)} MB），拒绝解包`);
+          throw new Error(t("tar.tooLargeExtracted", { mb: Math.round(maxTotalBytes / 1024 / 1024) }));
         }
         mkdirSync(dirname(targetPath), { recursive: true });
         dropSymlinkAt(rel, targetPath);
@@ -617,7 +629,7 @@ export async function extractTarXzPick(
   { maxFileBytes = 256 * 1024 * 1024, compression = "xz" } = {},
 ) {
   if (!Array.isArray(picks) || picks.length === 0) {
-    throw new Error("未指定要从压缩包中提取的文件");
+    throw new Error(t("tar.noPicks"));
   }
   mkdirSync(destDir, { recursive: true });
   const extracted = new Set();   // 已经命中过的规则下标
@@ -631,7 +643,7 @@ export async function extractTarXzPick(
     await readTarStream(stream, async (entry, readData, skipData) => {
       // 安全检查对归档内所有条目都执行
       if (entry.typeflag === "3" || entry.typeflag === "4" || entry.typeflag === "6") {
-        throw new Error(`压缩包里包含设备节点（${entry.name}），拒绝解包`);
+        throw new Error(t("tar.deviceNode", { name: entry.name }));
       }
       const rel = sanitizeEntryPath(entry.name);
       const normalized = posix.normalize(rel);
@@ -639,7 +651,8 @@ export async function extractTarXzPick(
       const inner = normalized.includes("/") ? normalized.slice(normalized.indexOf("/") + 1) : "";
       if (entry.typeflag === "2" || entry.typeflag === "1") {
         if (picks.some((rule) => rule.subtree && insideSubtree(rule, inner))) {
-          throw new Error(`要取的那棵子树里有${entry.typeflag === "2" ? "软链" : "硬链"}（${entry.name}），拒绝解包`);
+          const kind = entry.typeflag === "2" ? t("tar.symlink") : t("tar.hardLink");
+          throw new Error(t("tar.linkInSubtree", { kind, name: entry.name }));
         }
       }
       if (entry.typeflag === "2") {
@@ -685,10 +698,10 @@ export async function extractTarXzPick(
       }
 
       if (entry.size > maxFileBytes) {
-        throw new Error(`文件「${destination}」解压后超过上限，拒绝解包`);
+        throw new Error(t("tar.fileTooLarge", { path: destination }));
       }
 
-      const targetPath = assertInsideRoot(destDir, join(destDir, destination), `目标文件（${destination}）`);
+      const targetPath = assertInsideRoot(destDir, join(destDir, destination), t("tar.labelTargetFile", { path: destination }));
       mkdirSync(dirname(targetPath), { recursive: true });
       const out = createWriteStream(targetPath);
       try {
@@ -707,7 +720,7 @@ export async function extractTarXzPick(
 
   const missing = picks.filter((rule, at) => !extracted.has(at)).map((rule) => rule.subtree ?? rule.dest);
   if (missing.length > 0) {
-    throw new Error(`压缩包里缺少必需的文件：${missing.join("、")}`);
+    throw new Error(t("tar.filesMissing", { missing: missing.join(t("cli.listSeparator")) }));
   }
   return { extracted: picks.map((rule) => rule.subtree ?? rule.dest) };
 }
@@ -736,7 +749,7 @@ function extractDebDataMember(debPath, target) {
   try {
     const magic = Buffer.alloc(8);
     if (readAt(fd, magic, 8, 0) !== 8 || magic.toString("ascii") !== "!<arch>\n") {
-      throw new Error(`${debPath} 不是 .deb（开头不是 ar 归档）`);
+      throw new Error(t("deb.notDeb", { path: debPath }));
     }
     let offset = 8;
     const header = Buffer.alloc(60);
@@ -744,12 +757,12 @@ function extractDebDataMember(debPath, target) {
       const got = readAt(fd, header, 60, offset);
       if (got === 0) break;
       if (got !== 60 || header.subarray(58, 60).toString("ascii") !== "`\n") {
-        throw new Error(`${debPath} 的 ar 头坏了`);
+        throw new Error(t("deb.badArHeader", { path: debPath }));
       }
       const name = header.subarray(0, 16).toString("ascii").trim().replace(/\/+$/, "");
       const sizeText = header.subarray(48, 58).toString("ascii").trim();
       const size = Number.parseInt(sizeText, 10);
-      if (!Number.isFinite(size) || size < 0) throw new Error(`${debPath} 的 ar 成员大小读不出来`);
+      if (!Number.isFinite(size) || size < 0) throw new Error(t("deb.badMemberSize", { path: debPath }));
       const bodyAt = offset + 60;
       if (name.startsWith("data.tar.")) {
         const out = openSync(target, "w");
@@ -760,7 +773,7 @@ function extractDebDataMember(debPath, target) {
           while (remaining > 0) {
             const want = Math.min(chunk.length, remaining);
             const n = readAt(fd, chunk, want, at);
-            if (n === 0) throw new Error(`${debPath} 里的 ${name} 被截断了`);
+            if (n === 0) throw new Error(t("deb.memberTruncated", { path: debPath, member: name }));
             writeSync(out, chunk, 0, n);
             remaining -= n;
             at += n;
@@ -772,7 +785,7 @@ function extractDebDataMember(debPath, target) {
       }
       offset = bodyAt + size + (size & 1);
     }
-    throw new Error(`${debPath} 里没有 data.tar.* 成员`);
+    throw new Error(t("deb.noDataTar", { path: debPath }));
   } finally {
     closeSync(fd);
   }
@@ -786,7 +799,7 @@ function extractDebDataMember(debPath, target) {
  */
 export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 256 * 1024 * 1024 } = {}) {
   if (!Array.isArray(picks) || picks.length === 0) {
-    throw new Error("未指定要从 .deb 中提取的文件");
+    throw new Error(t("deb.noPicks"));
   }
   mkdirSync(destDir, { recursive: true });
   const tempDir = mkdtempSync(join(tmpdir(), "zc-deb-"));
@@ -795,13 +808,13 @@ export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 2
     const member = extractDebDataMember(debPath, dataTar);
     const compression = member.endsWith(".xz") ? "xz" : member.endsWith(".gz") ? "gzip" : null;
     if (!compression) {
-      throw new Error(`安装包里的 ${member} 是不支持的压缩格式（只支持 data.tar.xz / data.tar.gz）`);
+      throw new Error(t("deb.compressionUnsupported", { member }));
     }
     const extracted = new Set();
     await withCompressedTarStream(dataTar, compression, async (stream) => {
       await readTarStream(stream, async (entry, readData, skipData) => {
         if (entry.typeflag === "3" || entry.typeflag === "4" || entry.typeflag === "6") {
-          throw new Error(`压缩包里包含设备节点（${entry.name}），拒绝解包`);
+          throw new Error(t("tar.deviceNode", { name: entry.name }));
         }
         const rel = sanitizeEntryPath(entry.name);
         if (entry.typeflag === "2") {
@@ -826,9 +839,9 @@ export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 2
         }
         const matched = picks[index];
         if (entry.size > maxFileBytes) {
-          throw new Error(`文件「${matched.dest}」解压后超过上限，拒绝解包`);
+          throw new Error(t("tar.fileTooLarge", { path: matched.dest }));
         }
-        const targetPath = assertInsideRoot(destDir, join(destDir, matched.dest), `目标文件（${matched.dest}）`);
+        const targetPath = assertInsideRoot(destDir, join(destDir, matched.dest), t("tar.labelTargetFile", { path: matched.dest }));
         mkdirSync(dirname(targetPath), { recursive: true });
         const out = createWriteStream(targetPath);
         try {
@@ -845,10 +858,513 @@ export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 2
     });
     const missing = picks.filter((rule, at) => !extracted.has(at)).map((rule) => rule.dest);
     if (missing.length > 0) {
-      throw new Error(`安装包里缺少必需的文件：${missing.join("、")}`);
+      throw new Error(t("deb.filesMissing", { missing: missing.join(t("cli.listSeparator")) }));
     }
     return { extracted: picks.map((rule) => rule.dest) };
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
+}
+
+/* ── zip 整棵树（zip-tree，1.6.9） ────────────────────────────────────────────
+ * 给「官方包是一个 zip、里面是整棵目录树」的工具用（Dart SDK：dartsdk-linux-arm64-release.zip，顶层 dart-sdk/）。
+ * 规矩和上面的 tar-gz-tree 一套：stripPrefix 去掉顶层目录，保留相对软链和可执行位；绝对路径 / .. / 逃逸软链 /
+ * 经过压缩包自己建的软链一律拒绝。zip 的格式决定了做法上有四处不同：
+ *   - zip 的目录在文件尾、条目数据是按位置随机读的：先把整张中央目录读出来（只读目录，不读数据），所有条目名核一遍、
+ *     声明的总字节数对过上限，再开始落盘。谎报大小的包在这儿就拦下，一个字节都不写（tar 是边读边解，拦得没这么早）。
+ *   - 被 exclude 命中的条目连压缩数据都不读，只记数。
+ *   - 每个文件解完核对字节数和 CRC32，对不上就拒绝：下载时校过整包的 sha256，这里再对一次是防解析出错装坏文件。
+ *     边解边数字节，超过声明的大小立刻停——这是防 zip 炸弹唯一的一道闸（zlib 的 maxOutputLength 对流不生效，见 pipeZipEntry）。
+ *   - 目录条目不单独建（文件落盘时把祖先目录建出来），空目录不会被建出来；返回值里的 dirCount 是实际建出来的目录数。
+ * 内存：中央目录按 256 KB 的窗口读；条目数据按位置另开读流、一段段边解边写（deflate 走 zlib.createInflateRaw()，
+ *   stored 原样拷），不把整个条目读进内存。zlib.crc32() 要 Node 22.2+（引擎是 24）。
+ * ZIP64：结尾记录和中央目录条目里写成 0xffff / 0xffffffff 的字段，去 ZIP64 结尾记录 / 扩展字段里取 64 位的真值。
+ */
+
+const ZIP_EOCD = 0x06054b50; // 结尾记录
+const ZIP_EOCD64 = 0x06064b50; // ZIP64 结尾记录
+const ZIP_LOCATOR64 = 0x07064b50; // ZIP64 结尾记录的定位记录
+const ZIP_CENTRAL = 0x02014b50; // 中央目录里的条目
+const ZIP_LOCAL = 0x04034b50; // 本地文件头
+const ZIP64_MAX16 = 0xffff; // 这两个值在 16 / 32 位的字段里是「真值在 ZIP64 里」的记号
+const ZIP64_MAX32 = 0xffffffff;
+const ZIP_LOCATOR_SIG = Buffer.from([0x50, 0x4b, 0x06, 0x07]);
+const ZIP_WINDOW_BYTES = 256 * 1024;
+const ZIP_SYMLINK_MAX_BYTES = 4096;
+const S_IFMT = 0o170000;
+const S_IFREG = 0o100000;
+const S_IFDIR = 0o040000;
+const S_IFLNK = 0o120000;
+const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+/** 读 little-endian 的 8 字节无符号整数。超过 2^53-1（JS 的数存不下）就抛错。 */
+function readUint64(buffer, at) {
+  const value = buffer.readBigUInt64LE(at);
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(t("tar.sizeOutOfRange"));
+  return Number(value);
+}
+
+/** 从打开的 zip 里按位置读满 [length] 字节（不动 fd 的当前偏移，前后几次读互不干扰）。只用来读目录和文件头。 */
+async function pread(handle, length, position) {
+  const buffer = Buffer.allocUnsafe(length);
+  let got = 0;
+  while (got < length) {
+    const { bytesRead } = await handle.read(buffer, got, length - got, position + got);
+    if (bytesRead === 0) break;
+    got += bytesRead;
+  }
+  if (got !== length) throw new Error(t("tar.truncatedData"));
+  return buffer;
+}
+
+/**
+ * 读结尾记录。zip 的目录在文件尾：结尾记录（22 字节，后面可以跟最长 64 KB 的注释）里有条目数和中央目录的位置；
+ * 条目数到了 0xffff、或者目录的大小 / 位置到了 0xffffffff，真值在 ZIP64 结尾记录里，它的定位记录（20 字节）紧挨在结尾记录前面。
+ * 返回 { count, directoryOffset, directorySize, zip64 }。
+ */
+async function readZipEnd(handle, fileSize) {
+  if (fileSize < 22) throw new Error(t("tar.zipNotZip"));
+  const tailSize = Math.min(fileSize, 22 + 0xffff + 20);
+  const tail = await pread(handle, tailSize, fileSize - tailSize);
+  const stop = Math.max(0, tail.length - 22 - 0xffff);
+  let endAt = -1;
+  let looseAt = -1;
+  for (let at = tail.length - 22; at >= stop; at -= 1) {
+    if (tail.readUInt32LE(at) !== ZIP_EOCD) continue;
+    // 注释长度和文件尾严丝合缝的才是真的：注释里恰好嵌着这串字节的不算
+    if (at + 22 + tail.readUInt16LE(at + 20) === tail.length) {
+      endAt = at;
+      break;
+    }
+    // 文件尾后面还跟着别的东西（自解压包的尾巴之类）：记下最靠后的那个，找不到严丝合缝的再用它
+    if (looseAt < 0) looseAt = at;
+  }
+  if (endAt < 0) endAt = looseAt;
+  if (endAt < 0) throw new Error(t("tar.zipNotZip"));
+
+  let count = tail.readUInt16LE(endAt + 10);
+  let directorySize = tail.readUInt32LE(endAt + 12);
+  let directoryOffset = tail.readUInt32LE(endAt + 16);
+  let zip64 = false;
+  if (count === ZIP64_MAX16 || directorySize === ZIP64_MAX32 || directoryOffset === ZIP64_MAX32) {
+    zip64 = true;
+    // 定位记录按规矩就在结尾记录前面 20 字节；个别工具放得不是这么规矩，再在结尾记录之前找一遍
+    const locatorAt =
+      endAt >= 20 && tail.readUInt32LE(endAt - 20) === ZIP_LOCATOR64
+        ? endAt - 20
+        : tail.subarray(0, endAt).lastIndexOf(ZIP_LOCATOR_SIG);
+    if (locatorAt < 0 || locatorAt + 20 > endAt) throw new Error(t("tar.zipBadZip64"));
+    const locator = tail.subarray(locatorAt, locatorAt + 20);
+    // 定位记录：ZIP64 结尾记录在哪张盘（4）、它的偏移（8）、一共几张盘（4）
+    if (locator.readUInt32LE(4) !== 0 || locator.readUInt32LE(16) > 1) throw new Error(t("tar.zipMultiDisk"));
+    const recordAt = readUint64(locator, 8);
+    if (recordAt + 56 > fileSize) throw new Error(t("tar.zipBadZip64"));
+    const record = await pread(handle, 56, recordAt);
+    if (record.readUInt32LE(0) !== ZIP_EOCD64) throw new Error(t("tar.zipBadZip64"));
+    // ZIP64 结尾记录：这张盘（16）、中央目录所在的盘（20）、本盘条目数（24）、总条目数（32）、目录大小（40）、目录位置（48）
+    if (record.readUInt32LE(16) !== 0 || record.readUInt32LE(20) !== 0) throw new Error(t("tar.zipMultiDisk"));
+    if (readUint64(record, 24) !== readUint64(record, 32)) throw new Error(t("tar.zipMultiDisk"));
+    count = readUint64(record, 32);
+    directorySize = readUint64(record, 40);
+    directoryOffset = readUint64(record, 48);
+  } else if (
+    tail.readUInt16LE(endAt + 4) !== 0 ||
+    tail.readUInt16LE(endAt + 6) !== 0 ||
+    tail.readUInt16LE(endAt + 8) !== count
+  ) {
+    // 结尾记录：这张盘（4）、中央目录所在的盘（6）、本盘条目数（8）、总条目数（10）
+    throw new Error(t("tar.zipMultiDisk"));
+  }
+  if (directoryOffset + directorySize > fileSize - tailSize + endAt) throw new Error(t("tar.truncatedData"));
+  return { count, directoryOffset, directorySize, zip64 };
+}
+
+/** 条目名按 UTF-8 严格解（解不了就拒绝：不悄悄写出乱码名字，也不让两个不同的名字落到同一个文件上）。 */
+function decodeZipName(bytes) {
+  try {
+    return STRICT_UTF8.decode(bytes);
+  } catch {
+    throw new Error(t("tar.zipBadName", { bytes: bytes.subarray(0, 32).toString("hex") }));
+  }
+}
+
+/**
+ * 中央目录条目的 ZIP64 扩展字段（0x0001）：条目里写成 0xffffffff 的大小 / 偏移，真值按「解压后大小、压缩后大小、本地头偏移」
+ * 的顺序跟在后面，各 8 字节。扩展字段本身是一串「编号（2）+ 长度（2）+ 内容」。
+ */
+function applyZip64Extra(extra, record) {
+  // 条目里没写记号值就不用看
+  if (record.size !== ZIP64_MAX32 && record.compressedSize !== ZIP64_MAX32 && record.localOffset !== ZIP64_MAX32) return;
+  let at = 0;
+  while (at + 4 <= extra.length) {
+    const end = at + 4 + extra.readUInt16LE(at + 2);
+    if (end > extra.length) break;
+    if (extra.readUInt16LE(at) === 0x0001) {
+      let field = at + 4;
+      const take = () => {
+        if (field + 8 > end) throw new Error(t("tar.zipBadZip64"));
+        const value = readUint64(extra, field);
+        field += 8;
+        return value;
+      };
+      if (record.size === ZIP64_MAX32) record.size = take();
+      if (record.compressedSize === ZIP64_MAX32) record.compressedSize = take();
+      if (record.localOffset === ZIP64_MAX32) record.localOffset = take();
+      return;
+    }
+    at = end;
+  }
+  throw new Error(t("tar.zipBadZip64")); // 用了记号值却没带 ZIP64 扩展字段
+}
+
+/**
+ * 按窗口读中央目录：内存里一次最多放 256 KB，逐条解析；返回的是解析好的小对象，条目再多也不把整张目录读进来。
+ * 所有数字以中央目录为准（用数据描述符的包，本地头里的大小是 0）。
+ */
+async function readZipDirectory(handle, end, maxEntries) {
+  if (end.count > maxEntries) throw new Error(t("tar.tooManyEntries", { max: maxEntries }));
+  const directoryEnd = end.directoryOffset + end.directorySize;
+  let buffer = Buffer.alloc(0);
+  let bufferStart = end.directoryOffset;
+  let position = end.directoryOffset;
+
+  /** 保证 [position] 起至少有 [need] 字节在窗口里（到目录末尾为止）；返回实际有的字节数。 */
+  const ensure = async (need) => {
+    const have = buffer.length - (position - bufferStart);
+    if (have >= need) return have;
+    const keep = buffer.subarray(position - bufferStart);
+    const fetch = Math.min(Math.max(ZIP_WINDOW_BYTES, need - have), directoryEnd - (position + have));
+    buffer = fetch > 0 ? Buffer.concat([keep, await pread(handle, fetch, position + have)]) : keep;
+    bufferStart = position;
+    return buffer.length;
+  };
+  /** 读接下来的 [length] 字节并前进。 */
+  const take = async (length) => {
+    if ((await ensure(length)) < length) throw new Error(t("tar.zipBadDirectory"));
+    const at = position - bufferStart;
+    position += length;
+    return buffer.subarray(at, at + length);
+  };
+
+  const records = [];
+  for (let index = 0; index < end.count; index += 1) {
+    const header = await take(46);
+    if (header.readUInt32LE(0) !== ZIP_CENTRAL) throw new Error(t("tar.zipBadDirectory"));
+    const nameLength = header.readUInt16LE(28);
+    const extraLength = header.readUInt16LE(30);
+    const commentLength = header.readUInt16LE(32);
+    const rest = await take(nameLength + extraLength + commentLength);
+    const record = {
+      name: decodeZipName(rest.subarray(0, nameLength)),
+      flags: header.readUInt16LE(8), // 标志位：bit0 加密、bit3 带数据描述符、bit6 强加密、bit11 名字是 UTF-8、bit13 头部被遮住
+      method: header.readUInt16LE(10), // 0 = stored，8 = deflate
+      crc: header.readUInt32LE(16),
+      compressedSize: header.readUInt32LE(20),
+      size: header.readUInt32LE(24),
+      diskStart: header.readUInt16LE(34),
+      external: header.readUInt32LE(38), // 高 16 位是 Unix 的 st_mode（在 Unix 上打的包才有意义），低 8 位是 DOS 属性
+      localOffset: header.readUInt32LE(42),
+    };
+    applyZip64Extra(rest.subarray(nameLength, nameLength + extraLength), record);
+    records.push(record);
+  }
+  return records;
+}
+
+/** 条目数据在文件里的起点：从本地文件头算（中央目录里只有本地头偏移）。顺带核一下压缩方式两边一致、数据没伸进中央目录。 */
+async function zipDataStart(handle, record, directoryOffset) {
+  const broken = () => new Error(t("tar.zipBadLocalHeader", { name: record.name }));
+  if (record.localOffset + 30 > directoryOffset) throw broken();
+  const header = await pread(handle, 30, record.localOffset);
+  if (header.readUInt32LE(0) !== ZIP_LOCAL) throw broken();
+  if (header.readUInt16LE(8) !== record.method) throw broken();
+  const start = record.localOffset + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
+  if (start + record.compressedSize > directoryOffset) throw new Error(t("tar.truncatedData"));
+  return start;
+}
+
+/**
+ * 把一个条目的数据流式过一遍：deflate 走 zlib 的 inflateRaw（每段最多 128 KB），stored 原样拷。每一段交给 [onChunk]，不攒在内存里。
+ * 解出来的字节数一超过中央目录声明的大小就中止（谎报大小的包，也就是 zip 炸弹）；返回解出来的字节数。
+ */
+async function pipeZipEntry(zipPath, record, dataStart, onChunk) {
+  if (record.compressedSize === 0) return 0;
+  // 每个条目自己开一个读流（只读它在文件里的那一段）：流收尾时一定会关掉手里的 fd，不能和读目录用的那个 fd 共用
+  const source = createReadStream(zipPath, {
+    start: dataStart,
+    end: dataStart + record.compressedSize - 1,
+    highWaterMark: ZIP_WINDOW_BYTES,
+  });
+  const inflater = record.method === 8 ? createInflateRaw({ chunkSize: 128 * 1024 }) : null;
+  // 流自己出的错在 for await 里接；循环退出了才来的错得有个去处，不然没人接会把进程带崩
+  source.on("error", () => {});
+  if (inflater) {
+    inflater.on("error", () => {});
+    // 读流出的错要转给解压流，for await 只盯着解压流
+    source.on("error", (error) => inflater.destroy(error));
+    source.pipe(inflater);
+  }
+  let written = 0;
+  try {
+    for await (const chunk of inflater ?? source) {
+      // 按段数着，一超过中央目录声明的大小就停（谎报大小的包，也就是 zip 炸弹），多出来的最多一段（128 KB）。
+      // 别指望 zlib 的 maxOutputLength：它只管同步接口，对流不生效（2026-12-16 在 Node 24.14 上实测：给 1000，流照样吐出 1 MB）。
+      written += chunk.length;
+      if (written > record.size) throw new Error(t("tar.zipCrcMismatch", { name: record.name }));
+      await onChunk(chunk);
+    }
+  } catch (error) {
+    // zlib 自己的错换成回给设置页的话：数据坏了 / 压缩流提前结束是解压失败
+    if (inflater && error && (error.code === "Z_DATA_ERROR" || error.code === "Z_BUF_ERROR")) {
+      throw new Error(t("tar.zipInflateFailed", { name: record.name, detail: error.message }));
+    }
+    throw error;
+  } finally {
+    source.destroy();
+    if (inflater) inflater.destroy();
+  }
+  return written;
+}
+
+/** 极简 glob → 正则：* 不跨目录，** 跨目录，? 是一个字符，其余按字面；整段匹配（头尾都钉住）。 */
+function globToRegExp(pattern) {
+  let source = "^";
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index];
+    if (char === "*") {
+      const double = pattern[index + 1] === "*";
+      while (pattern[index + 1] === "*") index += 1;
+      if (double && pattern[index + 1] === "/") {
+        source += "(?:.*/)?"; // "**/"：零层或多层目录
+        index += 1;
+      } else {
+        source += double ? ".*" : "[^/]*";
+      }
+    } else if (char === "?") {
+      source += "[^/]";
+    } else {
+      source += char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`${source}$`);
+}
+
+/**
+ * 把 zip 里的整棵目录树解到 destDir（zip-tree）。
+ * @param {string} zipPath
+ * @param {string} destDir
+ * @param {{ stripPrefix?: string, exclude?: string[], maxEntries?: number, maxTotalBytes?: number }} options
+ *   stripPrefix：去掉归档内路径的这层前缀（"dart-sdk" 或 "dart-sdk/" 都行）；前缀对不上的条目跳过。
+ *   exclude：glob，按去掉前缀之后的路径比（"bin/*_asan"；任意一层目录下的 .sym 写成「两个星号」紧跟「斜杠、星号、.sym」）；
+ *   命中的条目不落盘、数据也不读。
+ *   maxTotalBytes：解压后的总字节数上限（按中央目录声明的算，落盘之前就核）。
+ * @returns {Promise<{ entryCount: number, fileCount: number, dirCount: number, symlinkCount: number, totalBytes: number,
+ *   excludedCount: number, excludedBytes: number }>}
+ *   entryCount 前缀之内的条目数（含被 exclude 的、含目录条目；和 extractTarGzTree 同口径）；totalBytes 是落盘的普通文件字节数之和。
+ */
+export async function extractZipTree(
+  zipPath,
+  destDir,
+  { stripPrefix = "", exclude = [], maxEntries = 30_000, maxTotalBytes = 1024 * 1024 * 1024 } = {},
+) {
+  mkdirSync(destDir, { recursive: true });
+  const prefix = stripPrefix ? (stripPrefix.endsWith("/") ? stripPrefix : `${stripPrefix}/`) : "";
+  const excludeTests = (Array.isArray(exclude) ? exclude : [exclude])
+    .filter((pattern) => typeof pattern === "string" && pattern !== "")
+    .map(globToRegExp);
+
+  // 和 extractTarGzTree 同一套簿记：这个包自己建了哪些软链；路径的某一级祖先若是其中之一，写入就顺着软链走出去了。
+  const symlinks = new Set();
+  const assertNoSymlinkAncestor = (rel) => {
+    const parts = rel.split("/");
+    for (let i = 1; i < parts.length; i += 1) {
+      const ancestor = parts.slice(0, i).join("/");
+      if (symlinks.has(ancestor)) {
+        throw new Error(t("tar.viaOwnSymlink", { path: rel, ancestor }));
+      }
+    }
+  };
+  /** 目标目录里已确认是真目录的路径（"" 是 destDir 自己）。查过的一级不重复查。 */
+  const realDirs = new Set([""]);
+  /**
+   * [rel] 的每一级祖先都得是真目录：上面查的是这个包自己建的软链，这里查磁盘上原有的——目标目录里原来就有软链的话，
+   * 顺着它写就出去了（tar 那边不查这个，靠的是每次都解进全新的 staging）。
+   */
+  const assertRealDirs = (rel) => {
+    const parts = rel.split("/");
+    let ancestor = "";
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      ancestor = ancestor ? `${ancestor}/${parts[i]}` : parts[i];
+      if (realDirs.has(ancestor)) continue;
+      const fullPath = join(destDir, ancestor);
+      let stats = null;
+      try {
+        stats = lstatSync(fullPath);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      if (stats === null) {
+        mkdirSync(fullPath, { recursive: true });
+      } else if (stats.isSymbolicLink()) {
+        throw new Error(t("tar.zipViaSymlink", { path: rel, ancestor }));
+      } else if (!stats.isDirectory()) {
+        throw new Error(t("tar.zipNotADirectory", { path: ancestor }));
+      }
+      realDirs.add(ancestor);
+    }
+  };
+  /** 同一路径上原来是个软链（这个包自己建的，或者目标目录里原来就有的）：先拆掉再写，别顺着它写出去。 */
+  const dropSymlinkAt = (rel, targetPath) => {
+    if (symlinks.delete(rel)) {
+      rmSync(targetPath, { force: true });
+      return;
+    }
+    try {
+      if (lstatSync(targetPath).isSymbolicLink()) rmSync(targetPath, { force: true });
+    } catch {
+      // 不存在：没什么可拆
+    }
+  };
+
+  /** 把条目流式写到 targetPath，解完核对字节数和 CRC32，再给可执行位。 */
+  const writeFile = async (record, dataStart, targetPath, executable) => {
+    const out = createWriteStream(targetPath, { mode: 0o644, highWaterMark: ZIP_WINDOW_BYTES });
+    out.on("error", () => {});
+    let crc = 0;
+    let written = 0;
+    const discard = () => {
+      out.destroy();
+      try {
+        rmSync(targetPath, { force: true });
+      } catch {
+        // 删不掉就算了：整个 staging 会被删掉
+      }
+    };
+    try {
+      written = await pipeZipEntry(zipPath, record, dataStart, async (chunk) => {
+        crc = crc32(chunk, crc);
+        await writeChunk(out, chunk);
+      });
+      out.end();
+      await finished(out, { cleanup: true });
+    } catch (error) {
+      discard();
+      throw error;
+    }
+    if (written !== record.size || crc !== record.crc) {
+      discard();
+      throw new Error(t("tar.zipCrcMismatch", { name: record.name }));
+    }
+    chmodSync(targetPath, executable ? 0o755 : 0o644);
+  };
+
+  let entryCount = 0;
+  let fileCount = 0;
+  let totalBytes = 0;
+  let excludedCount = 0;
+  let excludedBytes = 0;
+
+  const handle = await open(zipPath, "r");
+  try {
+    const { size: fileSize } = await handle.stat();
+    const end = await readZipEnd(handle, fileSize);
+    const records = await readZipDirectory(handle, end, maxEntries);
+
+    // 第一遍：只看目录，不读数据、不落盘。所有条目的名字、类型、声明的总字节数都在这儿核完。
+    const plan = [];
+    let declaredBytes = 0;
+    for (const record of records) {
+      // 加密（bit0）、强加密（bit6）、头部被遮住（bit13）：都不支持
+      if ((record.flags & 0x1) !== 0 || (record.flags & 0x40) !== 0 || (record.flags & 0x2000) !== 0) {
+        throw new Error(t("tar.zipEncrypted", { name: record.name }));
+      }
+      if (record.method !== 0 && record.method !== 8) {
+        throw new Error(t("tar.zipUnsupportedMethod", { name: record.name, method: record.method }));
+      }
+      if (record.diskStart !== 0) throw new Error(t("tar.zipMultiDisk"));
+      if (record.method === 0 && record.size !== record.compressedSize) throw new Error(t("tar.zipBadDirectory"));
+
+      let rel = sanitizeEntryPath(record.name);
+      if (prefix) {
+        if (rel === prefix.slice(0, -1)) continue;
+        if (rel.startsWith(prefix)) {
+          rel = rel.slice(prefix.length);
+        } else {
+          continue; // 前缀对不上的条目（顶层目录外面的文件）跳过
+        }
+      }
+      if (!rel) continue;
+      entryCount += 1;
+
+      const mode = (record.external >>> 16) & 0xffff;
+      const fileType = mode & S_IFMT;
+      const isDir =
+        record.name.replaceAll("\\", "/").endsWith("/") ||
+        (record.size === 0 && (fileType === S_IFDIR || (record.external & 0x10) !== 0));
+      // zip 里没有硬链。Unix 文件类型里除了普通文件只认软链；设备、FIFO、套接字一律拒绝（和 tar 那边拒绝设备节点同一口径）
+      const isSymlink = !isDir && fileType === S_IFLNK;
+      if (!isDir && !isSymlink && fileType !== 0 && fileType !== S_IFREG) {
+        throw new Error(t("tar.deviceNode", { name: record.name }));
+      }
+      const excluded = excludeTests.some((test) => test.test(rel));
+      if (!isDir && excluded) {
+        excludedCount += 1;
+        excludedBytes += record.size;
+      } else if (isSymlink) {
+        if (record.size > ZIP_SYMLINK_MAX_BYTES) throw new Error(t("tar.zipSymlinkTooLong", { link: rel }));
+      } else if (!isDir) {
+        declaredBytes += record.size;
+      }
+      plan.push({ record, rel, isDir, isSymlink, excluded, executable: (mode & 0o111) !== 0 });
+    }
+    if (declaredBytes > maxTotalBytes) {
+      throw new Error(t("tar.tooLargeExtracted", { mb: Math.round(maxTotalBytes / 1024 / 1024) }));
+    }
+
+    // 第二遍：按中央目录的顺序落盘（同一个路径出现两次时后者盖前者，和 tar 一样）
+    for (const item of plan) {
+      const { record, rel } = item;
+      if (item.excluded) continue;
+      assertNoSymlinkAncestor(rel);
+      const targetPath = assertInsideRoot(destDir, join(destDir, rel), t("tar.labelFile", { name: record.name }));
+      if (item.isDir) {
+        // 目录条目不单独建（文件落盘时把祖先目录建出来）。它要是压在一个软链上面，先把软链拆掉，和 tar 的目录项同一口径
+        dropSymlinkAt(rel, targetPath);
+        continue;
+      }
+      assertRealDirs(rel);
+      const dataStart = await zipDataStart(handle, record, end.directoryOffset);
+      if (item.isSymlink) {
+        const chunks = [];
+        await pipeZipEntry(zipPath, record, dataStart, (chunk) => chunks.push(chunk));
+        let target = "";
+        try {
+          target = STRICT_UTF8.decode(Buffer.concat(chunks));
+        } catch {
+          throw new Error(t("tar.symlinkTargetInvalid", { link: rel }));
+        }
+        validateSymlinkTarget(destDir, rel, target);
+        rmSync(targetPath, { force: true });
+        symlinkSync(target, targetPath);
+        symlinks.add(rel);
+        continue;
+      }
+      dropSymlinkAt(rel, targetPath);
+      await writeFile(record, dataStart, targetPath, item.executable);
+      totalBytes += record.size;
+      fileCount += 1;
+    }
+  } finally {
+    await handle.close();
+  }
+
+  return {
+    entryCount,
+    fileCount,
+    dirCount: realDirs.size - 1,
+    symlinkCount: symlinks.size,
+    totalBytes,
+    excludedCount,
+    excludedBytes,
+  };
 }

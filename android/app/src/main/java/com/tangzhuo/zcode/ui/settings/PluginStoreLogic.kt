@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.PluginStore
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.jsonObj
@@ -476,25 +477,29 @@ fun pluginInfoRows(item: StorePluginItem, describeMetadata: JsonObject?): List<P
     return rows
 }
 
-/** 多语言的字符串列表（示例提示词）：中文的、同语言的、默认的，取第一个非空的。 */
+/** 多语言的字符串列表（示例提示词）：界面语言的、同语言的、默认的，取第一个非空的。 */
 fun localizedList(listing: JsonObject?, baseKey: String, i18nKey: String): List<String> {
     val i18n = listing?.sub(i18nKey)
-    i18n?.strings("zh-CN")?.takeIf { it.isNotEmpty() }?.let { return it }
-    val sameLanguage = i18n?.entries?.firstOrNull { it.key.startsWith("zh") }?.value?.let { (it as? JsonArray)?.mapNotNull { v -> (v as? JsonPrimitive)?.content } }.orEmpty()
+    val tag = AppLanguage.current.tag
+    i18n?.strings(tag)?.takeIf { it.isNotEmpty() }?.let { return it }
+    val sameLanguage = i18n?.entries?.firstOrNull { it.key.startsWith(tag.substringBefore('-')) }?.value?.let { (it as? JsonArray)?.mapNotNull { v -> (v as? JsonPrimitive)?.content } }.orEmpty()
     if (sameLanguage.isNotEmpty()) return sameLanguage
     return listing?.strings(baseKey).orEmpty()
 }
 
-/** 详情页里未安装插件的「含常驻代码」说明：扩展申请的权限（已知的档位换成中文说法，不认识的原样显示）；完全访问另起一行提醒。 */
+/** 详情页里未安装插件的「含常驻代码」说明：扩展申请的权限（已知的档位换成界面上的说法，不认识的原样显示）；完全访问另起一行提醒。 */
 class PluginExtensionNotice(val grants: List<String>, val fullAccess: Boolean)
 
 private val EXTENSION_GRANTS = listOf("sessions.read", "sessions.write", "sessions.fullAccess", "notifications")
-private val EXTENSION_GRANT_LABELS = mapOf(
-    "sessions.read" to Zh.EXTENSIONS_GRANTS_TIER_SESSIONS_READ,
-    "sessions.write" to Zh.EXTENSIONS_GRANTS_TIER_SESSIONS_WRITE,
-    "sessions.fullAccess" to Zh.EXTENSIONS_GRANTS_TIER_SESSIONS_FULL_ACCESS,
-    "notifications" to Zh.EXTENSIONS_GRANTS_TIER_NOTIFICATIONS,
-)
+
+/** 扩展申请的权限档位在界面上的说法。每次现取：词条按当前语言取值，不能存成顶层的表。 */
+private fun extensionGrantLabel(grant: String): String = when (grant) {
+    "sessions.read" -> Zh.EXTENSIONS_GRANTS_TIER_SESSIONS_READ
+    "sessions.write" -> Zh.EXTENSIONS_GRANTS_TIER_SESSIONS_WRITE
+    "sessions.fullAccess" -> Zh.EXTENSIONS_GRANTS_TIER_SESSIONS_FULL_ACCESS
+    "notifications" -> Zh.EXTENSIONS_GRANTS_TIER_NOTIFICATIONS
+    else -> grant
+}
 
 /** 会话档位链，低到高：高档包含低档。 */
 private val SESSION_GRANT_CHAIN = listOf("sessions.read", "sessions.write", "sessions.fullAccess")
@@ -519,7 +524,7 @@ fun pluginExtensionNotice(item: StorePluginItem): PluginExtensionNotice? {
     val grants = summary.strings("grants")
     val known = grants.filter { it in EXTENSION_GRANTS }
     val labels = normalizeExtensionGrants(known) + grants.filter { it !in EXTENSION_GRANTS }.distinct()
-    return PluginExtensionNotice(labels.map { EXTENSION_GRANT_LABELS[it] ?: it }, fullAccess = "sessions.fullAccess" in known)
+    return PluginExtensionNotice(labels.map(::extensionGrantLabel), fullAccess = "sessions.fullAccess" in known)
 }
 
 /** 「立即试用」插进新任务输入框的插件提及（上游 `buildPluginStoreTryMention`）：和 `@` 面板里的插件提及是同一种写法。 */

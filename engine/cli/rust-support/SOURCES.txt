@@ -1,6 +1,6 @@
 外置 Rust 工具（files/cli/rust/）自带的三个小程序和「最小 glibc 链接环境」，随引擎包带；装 Rust 时由安装器拷进 files/cli/rust/
 下同样相对的位置（bin/ 和 sysroot/）。生成：tools/rust-support/build.sh；出包前核对：tools/rust-support/build.sh --check。
-源码指纹：fef0eba58c0d9fd8
+源码指纹：11c5a9644478f4d1
 
 bin/cargo-shim  bin/rustc-shim  bin/lld-wrapper
   本项目自己写的（tools/rust-support/；Android (12470979, +pgo, -bolt, +lto, -mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)；NDK 27.2.12479018）。

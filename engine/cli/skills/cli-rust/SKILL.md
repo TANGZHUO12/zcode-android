@@ -17,7 +17,7 @@ when_to_use: "手机上已安装并开启外置 Rust，且任务涉及编写、�
 
 ## 一、什么时候用外置 Rust
 
-手机内置已经带着 C / C++（`cc` / `gcc` / `g++`）、Go（`go` / `go-run` / `go-test`）、Java / Kotlin / Gradle、Node 和 Python（`python_run`），但**内置没有 Rust**。外置 Rust 是在 C / Go / Java 之外多出来的一门完整编译型语言：
+手机上已经带着内置的 C / C++（`cc` / `gcc` / `g++`）、Go（`go` / `go-run` / `go-test`）、Node 和 Python（`python_run`），Java / Kotlin / Gradle 则是项目级依赖（每个项目第一次用时自动下载，不随安装包带，见 `java-projects` 技能），但**内置没有 Rust**。外置 Rust 是在 C / Go / Java 之外多出来的一门完整编译型语言：
 
 - **该用外置 Rust**：用户明确要写 Rust、看或改已有 `Cargo.toml` 工程、编译 Rust 命令行工具 / 库、检查 Rust 语法与借用规则（`cargo check` / `rustc`）。
 - **不用强行用 Rust**：普通的文本处理、算个数、写一次性胶水脚本，用内置的 Node、bash 或 `python_run` 更快、更省内存；已有 C / Go / Java 工程照旧走对应内置技能（`c-go-projects`、`java-projects`）。

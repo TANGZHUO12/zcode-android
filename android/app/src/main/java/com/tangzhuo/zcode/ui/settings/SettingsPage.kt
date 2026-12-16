@@ -162,7 +162,8 @@ fun SettingsPage(model: AppModel) {
 }
 
 /**
- * 顶条上各分区的入口：一格 60 宽，上面是涂鸦图标 24，下面是分区名；横向滚动，分组之间一道竖线。
+ * 顶条上各分区的入口：一格 60 宽，上面是涂鸦图标 24，下面是分区名（[SettingsSection.navLabel]：英文界面下是一个词的短名，
+ * 分区的全名太长放不下）；横向滚动，分组之间一道竖线。
  * 现在所在的分区背后划了一道马克笔。切到某个分区后往回滚两格，让它左右都有看得见的邻居（靠前的贴左）。
  */
 @Composable
@@ -198,7 +199,16 @@ private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 DoodleImage(item.doodle, size = 24.dp.scaled())
-                Text(item.title, style = ZCodeType.uiXs, color = if (active) material.onSurface else colors.foregroundSubtle, maxLines = 1)
+                Text(
+                    item.navLabel,
+                    style = ZCodeType.uiXs,
+                    color = if (active) material.onSurface else colors.foregroundSubtle,
+                    maxLines = 1,
+                    // 标签在格子里居中（1.6.9）。短标签的文字框比格子窄，本来由上面 Column 的居中摆正；放不下的（以后出现长词、
+                    // 字号调大）文字框被压到格子宽，默认靠左、右边被裁，看着偏左——这里让它居中，单行省略兜底。
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }

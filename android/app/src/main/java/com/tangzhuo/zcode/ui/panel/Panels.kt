@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
@@ -46,7 +47,8 @@ fun PanelBar(model: AppModel, panel: AppModel.Panel) {
     val targets by model.pluginUi.targets.collectAsStateWithLifecycle()
     val titles by model.pluginUi.titles.collectAsStateWithLifecycle()
     val selectedKey by model.pluginUi.selected.collectAsStateWithLifecycle()
-    val tabs = remember(panel.tab, targets, titles) {
+    // 标签上的名字是界面文案（面板的名字来自 Zh / Texts）：切了语言重新取，所以 key 里带上 AppLanguage.current。
+    val tabs = remember(panel.tab, targets, titles, AppLanguage.current) {
         val fixed = AppModel.Panel.entries.filter { it.tab == panel.tab && it != AppModel.Panel.PluginUi }.map { PanelTab(it, title = it.title()) }
         val plugins = if (panel.tab == AppModel.ProjectTab.Preview) targets.map { PanelTab(AppModel.Panel.PluginUi, pluginKey = it.key, title = titles[it.key] ?: it.pluginId) } else emptyList()
         fixed + plugins

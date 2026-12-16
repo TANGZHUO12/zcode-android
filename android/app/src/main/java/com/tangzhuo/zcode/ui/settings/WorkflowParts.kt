@@ -35,6 +35,7 @@ import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -225,7 +226,7 @@ internal fun RunHistory(
                 val cwd = run.str("cwd")
                 val owner = if (project == null && cwd != null) {
                     val known = projects.firstOrNull { it.workspacePath == cwd }
-                    "项目：${known?.name ?: cwd.substringAfterLast('/')}"
+                    StringsSettings.WORKFLOW_RUN_PROJECT.replace("{name}", known?.name ?: cwd.substringAfterLast('/'))
                 } else {
                     null
                 }

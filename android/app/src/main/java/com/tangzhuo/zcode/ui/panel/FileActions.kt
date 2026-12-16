@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.settings.readSystemGrants
 import kotlinx.coroutines.CoroutineScope
@@ -89,7 +90,11 @@ internal class FileActions(private val context: Context) {
                     }
                     // 留在下载文件夹里的文件名可能带了序号（重名时不覆盖别人的文件），提示里说真名。
                     Texts.FILE_SAVED_TO_DOWNLOADS.replace("{name}", target.name)
-                }.getOrElse { error -> Texts.FILE_SAVE_FAILED + "（${error.message ?: error.javaClass.simpleName}）" }
+                }.getOrElse { error ->
+                    StringsChat.FILE_SAVE_FAILED_WITH_REASON
+                        .replace("{message}", Texts.FILE_SAVE_FAILED)
+                        .replace("{reason}", error.message ?: error.javaClass.simpleName)
+                }
             }
             toast(context, message)
         }

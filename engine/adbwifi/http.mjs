@@ -10,8 +10,11 @@
 // 设置页用的同一个令牌在引擎状态文件里（main.mjs 写）。这两处模型的进程都读得到——所以令牌挡的是别的 App 和误用，
 // 不是存心的模型：它拿到令牌可以自己发请求、跳过逐步确认，但命令底线在工具里照旧生效。
 // 这和 Python、浏览器两条桥是同一种强度。
+//
+// 给设置页的那三条（/adbw/*）里的文案按界面语言取（engine/i18n）；/mcp 那条是给模型的，一律中文。
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { t, toUser } from "../i18n/index.mjs";
 import { handleMessage } from "./server.mjs";
 
 const HOST = "127.0.0.1";
@@ -90,7 +93,7 @@ export async function respond(server, token, { method, url, authorization, body 
     try {
       input = JSON.parse(body || "{}");
     } catch {
-      return json(200, { ok: false, error: "配对信息的格式不对。" });
+      return json(200, { ok: false, error: toUser(() => t("adbw.pairBadJson")) });
     }
     try {
       return json(200, { ok: true, ...(await server.pair(input ?? {})) });

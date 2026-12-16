@@ -43,6 +43,7 @@ import com.tangzhuo.zcode.data.sub
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.zClickable
@@ -234,7 +235,7 @@ private fun ActivityPanel(
             val title = work.str("title").orEmpty()
             val actors = if (workflow) conversation.workflowRuns.firstOrNull { it.str("runId") == work.str("workId") }?.objects("actors").orEmpty() else emptyList()
             val name = if (workflow && (title.isBlank() || title == work.str("workId"))) Zh.CHAT_TOOL_CALL_WORKFLOW_FALLBACK_NAME else title
-            val crew = if (actors.isEmpty()) "" else " · " + actors.take(3).joinToString("、") { it.str("name")?.takeIf { n -> n.isNotBlank() } ?: it.str("siteId").orEmpty() } + if (actors.size > 3) "…" else ""
+            val crew = if (actors.isEmpty()) "" else " · " + actors.take(3).joinToString(StringsChat.STATUS_ACTOR_SEPARATOR) { it.str("name")?.takeIf { n -> n.isNotBlank() } ?: it.str("siteId").orEmpty() } + if (actors.size > 3) "…" else ""
             ActivityRow(if (workflow) ZIcons.Workflow else ZIcons.Terminal, name + crew, elapsed(work.long("startedAt"), now)) {
             if (work.bool("cancellable", true) && work.str("workId") != null) StopButton { scope.launch { session.cancelBackgroundWork(work.str("workId").orEmpty()) } }
         } }

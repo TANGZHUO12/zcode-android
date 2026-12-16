@@ -1,7 +1,13 @@
 package com.tangzhuo.zcode.ui.composer
 
+import com.tangzhuo.zcode.data.AppLanguage
+
 // 由 tools/gen-builtin-skills.mjs 从 ZCode 源码生成（packages/ui/src/lib/builtinSkillI18n.ts），不要手改。
-// 官方插件里的内置技能在 / 和 $ 面板里显示这里的中文描述；其它技能显示自带的描述。
+// 官方插件里的内置技能在 / 和 $ 面板里显示这里的描述（技能自带的描述多是英文）；其它技能显示自带的描述。三个部分：
+// - descriptionsTable：中文原文，逐条照抄 zh-CN（中文文案一个字节不动）；
+// - descriptionsEn：同一批技能的英文，照抄 en-US，键和中文表一一对应。上游英文缺的回落中文原文（行尾注明）；
+// - descriptions：入口，调用点只看它，按当前语言（AppLanguage.current）取上面两张表之一。
+// 换了上游版本后在仓库根目录重跑 node tools/gen-builtin-skills.mjs。
 
 object BuiltinSkills {
     /** 官方内置插件的 manifest 名字。 */
@@ -43,8 +49,8 @@ object BuiltinSkills {
         "/zcode-guide-plugin/",
     )
 
-    /** 技能名 → 中文描述。 */
-    val descriptions: Map<String, String> = mapOf(
+    /** 技能名 → 中文描述（zh-CN 原文）。 */
+    val descriptionsTable: Map<String, String> = mapOf(
         "android-dev" to "通过 android-emulator MCP 工具构建、运行、检查并轻量自动化 Android 应用。",
         "brainstorming" to "在任何创造性工作前使用：创建功能、构建组件、增加能力或修改行为；先探索用户意图、需求和设计。",
         "control-browser" to "控制 ZCode 内置浏览器，用于打开、检查、点击、输入、截图或验证网页和本地开发页面。",
@@ -75,4 +81,41 @@ object BuiltinSkills {
         "writing-skills" to "创建新技能、编辑现有技能或在发布前验证技能是否有效时使用。",
         "xlsx-viewer" to "在电子表格侧栏与用户一起查看和讨论 .xlsx 工作簿。适用于一起打开、浏览或询问工作区中的工作簿，用户提到在查看器中选中或引用的单元格，或需要检查刚生成的工作簿。",
     )
+
+    /** 同一批技能的英文描述（en-US 原文；上游缺的在行尾注明，回落了中文原文）。 */
+    val descriptionsEn: Map<String, String> = mapOf(
+        "android-dev" to "Build, run, inspect, and lightly automate Android apps through the android-emulator MCP tools.",
+        "brainstorming" to "Use before any creative work, including creating features, building components, adding functionality, or modifying behavior. Explores user intent, requirements, and design before implementation.",
+        "control-browser" to "Control ZCode's built-in browser to open, inspect, click, type, screenshot, or verify webpages and local development targets.",
+        "design" to "Design workflow for workspace deliverables: HTML design files, interactive prototypes, and HTML slide decks, covering intake, new designs and redesigns, color and brand, exploration, and review. Use visualize for in-chat views and presentations for .pptx files.",
+        "dispatching-parallel-agents" to "Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies.",
+        "docx" to "Create, edit, and analyze DOCX documents with revisions, comments, formatting preservation, and text extraction. Use for new documents, edits, revision handling, comments, and professional Word document work.",
+        "docx-viewer" to "View and discuss Word (.docx) files with the user in the Documents side panel. Use to open, read, review, or ask about a workspace Word document, when the user refers to a selection or reference in the viewer, or to check a document you just produced.",
+        "executing-plans" to "Use when you have a written implementation plan to execute in a separate session with review checkpoints.",
+        "finishing-a-development-branch" to "Use when implementation is complete, tests pass, and you need to decide how to integrate the work through merge, PR, or cleanup.",
+        "ios-dev" to "Build, run, inspect, and lightly automate iOS Simulator apps through the ios-simulator MCP tools.",
+        "pdf" to "Professional PDF toolkit for reports, creative visuals, academic LaTeX, and existing-PDF workflows. Supports reports, posters, papers, resumes, extraction, merge, split, forms, and conversion.",
+        "pdf-viewer" to "View and discuss PDF files with the user in the PDF side panel. Use to open, read, review, or ask about a workspace PDF, when the user refers to a selection or reference in the viewer, or to check a PDF you just produced.",
+        "pptx" to "Inspect and narrowly update elements selected in PPTX Preview Pane. Verifies the whole-file fingerprint and OOXML locator for shape or table-cell text, and stops on conflicts instead of guessing.",
+        "pptx-viewer" to "View and discuss PowerPoint (.pptx) decks with the user in the Presentations side panel. Use to open, review, or ask about a workspace deck together, when the user refers to a slide or shape selected or referenced in the viewer, or to check a deck you just produced.",
+        "receiving-code-review" to "Use when receiving code review feedback before implementing suggestions, especially when feedback is unclear or technically questionable.",
+        "requesting-code-review" to "Use when completing tasks, implementing major features, or before merging to verify work meets requirements.",
+        "restore-legacy-sessions" to "Inspect, plan, or restore old ACP-era ZCode sessions into the new ZCode task and session stores.",
+        "plugin-creator" to "Create and validate ZCode plugins, and guide local installation and updates.",
+        "skill-creator" to "Create new skills, edit existing skills, and iterate wording. Use for writing SKILL.md from scratch, improving skills, capturing repeated workflows, or tuning descriptions for reliable triggering.",
+        "subagent-driven-development" to "Use when executing implementation plans with independent tasks in the current session.",
+        "systematic-debugging" to "Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes.",
+        "test-driven-development" to "Use when implementing any feature or bugfix, before writing implementation code.",
+        "using-git-worktrees" to "Use when starting feature work that needs isolation or before executing implementation plans. Ensures an isolated workspace exists via native tools or git worktree fallback.",
+        "using-superpowers" to "Use when starting any conversation. Establishes how to find and use skills, requiring Skill tool invocation before any response including clarifying questions.",
+        "verification-before-completion" to "Use before claiming work is complete, fixed, or passing. Requires running verification commands and confirming output before success claims.",
+        "web-gui-tester" to "Run pure GUI black-box tests against websites and local web frontends with ZCode Browser Use, combining real user interactions, semantic DOM evidence, and inspected screenshots.",
+        "writing-plans" to "Use when you have a spec or requirements for a multi-step task, before touching code.",
+        "writing-skills" to "Use when creating new skills, editing existing skills, or verifying skills work before deployment.",
+        "xlsx-viewer" to "View and discuss Excel (.xlsx) workbooks with the user in the Spreadsheets side panel. Use to open, browse, or ask about a workspace workbook together, when the user refers to cells selected or referenced in the viewer, or to check a workbook you just produced.",
+    )
+
+    /** 入口：当前语言是英文取 [descriptionsEn]，否则取 [descriptionsTable]。每次取值才查语言，切语言不用改调用点。 */
+    val descriptions: Map<String, String>
+        get() = if (AppLanguage.current == AppLanguage.EN_US) descriptionsEn else descriptionsTable
 }

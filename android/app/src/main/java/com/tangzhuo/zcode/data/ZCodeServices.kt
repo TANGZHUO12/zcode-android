@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import com.tangzhuo.zcode.rpc.RpcClient
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.serialization.json.JsonArray
@@ -89,7 +90,7 @@ class ZCodeServices(val rpc: RpcClient, private val appVersion: String) : Plugin
     suspend fun handshake(): JsonObject {
         if (handshaked) return hello
         val hello = rpc.call(Channels.ZCodeAgent, "helloConversationV4").let { it as? JsonObject }
-            ?: error("helloConversationV4 没有返回对象")
+            ?: error(StringsSettings.RPC_HELLO_NO_OBJECT)
         capabilities = hello.sub("capabilities") ?: jsonObj()
         this.hello = hello
         rpc.call(

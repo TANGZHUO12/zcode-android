@@ -1,0 +1,1086 @@
+package com.tangzhuo.zcode.ui
+
+/**
+ * 设置页的词条（区域词条文件）：以后从 ui/settings 下抽出来的散落中文都放这里，别再往 Texts.kt 里堆。
+ * 结构和 Texts.kt 一样分三段，常量名三处一一对应、顺序也一致：
+ * - StringsSettingsTable：中文原文，逐字照搬原来写死的那句，不改写；
+ * - StringsSettingsEn：英文，名字和中文表一一对应；
+ * - StringsSettings：入口，调用点写 `StringsSettings.XXX`，每条按当前语言取英文表或中文表，缺英文回落中文（[uiText]）。
+ *
+ * 加一条要三处一起加（[UiStringsCompletenessTest] 缺一条就红），改中文也要看一眼英文。还没翻的英文先留空串，
+ * 入口会回落中文；但缺内容检查不许留着空的提交。带占位符的（{count} 这些）两边用一样的名字，在用的地方替换。
+ * 带数量的句子分两条：数量是 1 用 `…_ONE` 那条，其余用带 {count} 的那条（照上游 `<id>One` 的规矩，见 plural）。
+ *
+ * 命名：按页加前缀，全大写蛇形——权限页 `PERMISSION_` / `FILE_ACCESS_`、NAS 页 `NAS_`、CLI 页 `CLI_`、模型页 `MODEL_`……
+ * 前缀后面照句子的意思起名（`CLI_DELETE`），别用位置（`ROW_3_TEXT`）。上游语言包里已经有同样一句的，用 Zh 里的，不重复加。
+ *
+ * 除了设置页自己，下面这几处回给用户看的话也放这里（都是界面上画出来的字，没有别的地方放）：
+ *  - 数据层（data/）抛给界面显示的报错和提示：设置页的 Store 多半在这里，和会话有关的几条也一并收着；
+ *  - 「权限 → 无线调试」那一条路在引擎进程这一侧的 Kotlin（engine/AdbwSetup、AdbwKeyVault）；
+ *  - 装自己编出来的 App（build/）、登录通知（notify/）、连服务端（rpc/）。
+ * 所以 data、engine、build、notify、rpc 会反过来引用这个文件（notify 本来就在用 ui 的 Zh）。
+ * 给模型看的（媒体工具的报错、发给模型的提示模板、写进状态文件给引擎读的协议字句）不进这里：这次只做界面。
+ */
+
+/** 设置页文案的中文原文。 */
+object StringsSettingsTable {
+    // ---- 设置 → CLI：页头、分组、按钮（CliLogic.kt、CliSection.kt）----
+
+    /** 设置 → CLI 已装卡片上的「删除」按钮（原来写死在 CliLogic.kt 里）。 */
+    const val CLI_DELETE = "删除"
+    const val CLI_INTRO_TITLE = "命令行扩展工具"
+    const val CLI_INTRO_BODY = "给模型和终端按需安装官方 Linux 版命令行工具。安装、开关、切换使用方式和删除都在这里由你自己管，模型不能自己装，也不能删。"
+    // 页头第三段里加粗的那半句（只许读写的范围后面，用「、」接上不许碰的）。
+    const val CLI_INTRO_NOTE_PREFIX = "每个工具装在 App 自己的目录里，只能读写当前工作区、自己家和本项目依赖目录，"
+    const val CLI_INTRO_NOTE_BOLD = "不能碰下载文件夹"
+    const val CLI_INTRO_NOTE_SUFFIX = "、其他项目和 App 凭据。关掉开关后模型和终端都不能用它，对应的使用说明也会从「技能」里消失（打开开关后回来），程序、登录态和已装数据会保留；删除工具不会动工作区里的文件。"
+    const val CLI_INSTALLED_HEADER = "已装"
+    const val CLI_LOADING_TEXT = "正在读…"
+    const val CLI_EMPTY_INSTALLED_TEXT = "还没有装任何工具。点下面的条目看介绍，按需要在这里直接安装。不装不影响 App 原本的功能。"
+    /** 坏记录（注册表里有、程序目录不在了）卡片上的黄字。 */
+    const val CLI_BROKEN_WARNING = "程序文件已经不在了（装了一半，或者被删过），只剩一条记录"
+    const val CLI_AVAILABLE_HEADER = "能装的"
+    /** 「能装的」下面那句：能装的不少于三个用第一条，一两个用第二条。 */
+    const val CLI_AVAILABLE_SUBTITLE_ALL = "下面这些工具按需要点开看介绍再装。不装不影响 App 原本的功能。"
+    const val CLI_AVAILABLE_SUBTITLE_PARTIAL = "点开下面条目看介绍再装。不装不影响 App 原本的功能。"
+    const val CLI_ALL_INSTALLED_TEXT = "清单里的工具都已经装好了。"
+    const val CLI_MODE_SECTION_TITLE = "使用方式"
+    const val CLI_INSTALLING_TITLE = "正在下载并安装…"
+    const val CLI_INSTALLING_BUTTON_TEXT = "正在下载安装…"
+    const val CLI_INSTALLING_HINT = "大包最多允许下载 10 分钟；核对校验值并装好后会自动删掉下载包。"
+    // 设备内存建议：写了专门介绍的工具各一句（ffmpeg、外置 Python、外置 JDK、外置 Dart）。Python 的那句 1.6.8 以前和 ffmpeg 共用一句，Python 的介绍和确认框里
+    // 就带着「ffmpeg 做 4K 软编」——那是别的工具的事；JDK 和 Dart 的那句口径同 Rust 的「建议 12 GB 内存及以上」，前面先说运行时占用的量级。
+    const val CLI_MEMORY_ADVICE = "适合 12 GB 内存及以上的手机；内存小的手机可能带不动（ffmpeg 做 4K 软编时尤其吃内存）。"
+    const val CLI_MEMORY_ADVICE_PYTHON = "适合 12 GB 内存及以上的手机；内存小的手机跑大表或重计算时可能带不动。"
+    const val CLI_MEMORY_ADVICE_JDK = "运行时占内存不少（堆上限 1024 MB，Gradle 大工程峰值约 1.7 GB），建议 12 GB 内存及以上的手机使用。"
+    const val CLI_MEMORY_ADVICE_DART = "运行时一般占 130–180 MB 内存，大程序占得更多，建议 12 GB 内存及以上的手机使用。"
+    const val CLI_INSTALL = "安装"
+    const val CLI_CLEAR_LOGIN = "清除登录"
+    /** 已装卡片的「删除」按钮在删除进行中的字样；其它动作进行中都是「处理中…」。 */
+    const val CLI_DELETING = "删除中…"
+    const val CLI_WORKING = "处理中…"
+    const val CLI_CLEAR_RECORD = "清除记录"
+    const val CLI_CLEAR = "清除"
+
+    // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
+
+    /** 「共 71.0 MB · 凭据和缓存 2.00 MB · 装于 2026-12-14」这一行，四段各自一条，中间的「 · 」不分语言。 */
+    const val CLI_TOTAL_SIZE = "共 {size}"
+    const val CLI_CREDENTIALS_SIZE = "凭据和缓存 {size}"
+    const val CLI_NOT_LOGGED_IN = "还没登录"
+    const val CLI_OWN_DATA_SIZE = "自身数据 {size}"
+    const val CLI_INSTALLED_AT = "装于 {date}"
+    // 开关关着时的说明。四种说法只差「留着」的是什么：要登录的（登录态）、Python（项目依赖）、ffmpeg（什么都不提）、其它（数据）。
+    const val CLI_DISABLED_HINT_AUTH = "已停用（模型和终端都不能用，程序和登录态留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
+    const val CLI_DISABLED_HINT_PYTHON = "已停用（模型和终端都不能用，程序和项目依赖留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
+    const val CLI_DISABLED_HINT_FFMPEG = "已停用（模型和终端都不能用，程序留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
+    const val CLI_DISABLED_HINT_OTHER = "已停用（模型和终端都不能用，程序和数据留着；对应的使用说明也会从「技能」里消失，打开开关后回来）"
+    /** 「使用方式」下面每一行：档位名，冒号，一句说明。 */
+    const val CLI_MODE_LINE = "{name}：{desc}"
+    /** 默认档的名字后面带的标记（CliStore.ModeOption.label）。 */
+    const val CLI_DEFAULT_MODE_MARK = "（默认）"
+    /** 两档的名字。引擎的清单只给档位的 id（necessary / heavy），名字是这里给的。 */
+    const val CLI_MODE_NECESSARY_NAME = "省着用"
+    const val CLI_MODE_HEAVY_NAME = "大活优先"
+    // 两档的一句话说明（引擎没报 shortDesc 时用）：Python、ffmpeg、JDK 各一套，其它工具用最后那套通用的。
+    const val CLI_MODE_DESC_PYTHON_NECESSARY = "平时用内置 Python，做不了再找外置。"
+    const val CLI_MODE_DESC_PYTHON_HEAVY = "装包、跑几分钟的数据处理和长脚本直接走外置，小活仍走内置。"
+    const val CLI_MODE_DESC_FFMPEG_NECESSARY = "平时用内置媒体工具，做不了再找 ffmpeg。"
+    const val CLI_MODE_DESC_FFMPEG_HEAVY = "长视频、批量处理和复杂滤镜直接走 ffmpeg，看帧和常规小活仍走内置。"
+    const val CLI_MODE_DESC_JDK_NECESSARY = "平时用项目级 JDK 17（java / javac）；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod…）或新版本语法。"
+    const val CLI_MODE_DESC_JDK_HEAVY = "大工程、需要完整版工具链时直接用外置 JDK。"
+    const val CLI_MODE_DESC_NECESSARY = "平时用内置工具，做不了再找外置。"
+    const val CLI_MODE_DESC_HEAVY = "重活和批量处理优先走外置，常规小活仍走内置。"
+
+    // ---- 设置 → CLI：能装的卡片，和引擎没报清单时用的离线默认表（data/CliStore.kt）----
+
+    /** 「下载约 27 MB · 装好约 75 MB · 不用登录 · 点开看介绍」这一行。 */
+    const val CLI_DOWNLOAD_SIZE = "下载约 {size} MB"
+    const val CLI_INSTALLED_SIZE = "装好约 {size} MB"
+    const val CLI_NEEDS_LOGIN = "需要登录"
+    const val CLI_NO_LOGIN = "不用登录"
+    const val CLI_TAP_FOR_DETAILS = "点开看介绍"
+    // 离线默认表：引擎没给（或者这一版引擎还没带上）显示名、一句话简介时用。本来就是英文名的（libtv / ffmpeg / curl / rust）不用给。
+    const val CLI_NAME_PYTHON = "Python（外置）"
+    const val CLI_NAME_JDK = "JDK（外置）"
+    const val CLI_NAME_DART = "Dart（外置）"
+    const val CLI_SUMMARY_LIBTV = "LibTV 命令行：操作画布、生成图片和视频、下载产物。"
+    const val CLI_SUMMARY_PYTHON = "独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。"
+    const val CLI_SUMMARY_FFMPEG = "专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。"
+    const val CLI_SUMMARY_RUST = "官方 Rust 工具链（rustc / cargo / 标准库）：写、编、跑 Rust 工程。"
+    const val CLI_SUMMARY_CURL = "完整的命令行 HTTP / HTTPS 客户端：上传、断点续传、cookie、看响应头。"
+    const val CLI_SUMMARY_JDK = "完整版 OpenJDK 21 LTS（Temurin），与项目级 JDK 17 并存、不接管 java / javac：带 javap / javadoc / jlink / jmod / jshell 等全套工具。"
+    // 和引擎清单里给设置页的那句简介（engine/i18n 的 catalog.dart.description）逐字一样：引擎连不上时卡片上看到的是同一句话。
+    const val CLI_SUMMARY_DART = "官方 Dart SDK 3.13.7：写、编、跑 Dart 程序（dart run / compile / pub / analyze / test）；编出来的可执行文件可以在当前工作区里直接运行。"
+    /** 装好的提示里跟在名字后面的版本号（「已装好「libtv」（v1.2.0），…」）；没有版本号就不带。 */
+    const val CLI_VERSION_SUFFIX = "（v{version}）"
+
+    // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
+
+    /** 副标题里跟在版本号后面的那一截：「v9.1 · 官方 Linux 版 · GPL-3.0」。 */
+    const val CLI_OFFICIAL_LINUX = "官方 Linux 版"
+    const val CLI_DETAIL_WHAT = "这是什么"
+    const val CLI_DETAIL_WHAT_CAN_DO = "能干什么"
+    const val CLI_DETAIL_LOGIN = "要不要登录"
+    const val CLI_DETAIL_SIZE = "占多大地方"
+    const val CLI_DETAIL_HOW_TO_USE = "怎么用"
+    const val CLI_DETAIL_PYTHON_DIFF = "和内置 Python 有什么区别"
+    // Python 的详情页比别的工具多两节（占多大地方与依赖管理、哪些装不了），这是它们的标题，正文在下面。
+    const val CLI_DETAIL_PYTHON_SIZE_DEPS_HEADING = "占多大地方与依赖管理"
+    const val CLI_DETAIL_MEMORY = "设备内存建议"
+    const val CLI_DETAIL_PYTHON_CANT_INSTALL_HEADING = "哪些装不了"
+    const val CLI_DETAIL_FFMPEG_DIFF = "和内置媒体工具有什么区别"
+    const val CLI_DETAIL_JDK_DIFF = "和项目级 JDK 17 什么关系"
+    // 「要不要登录」那一节的正文：不用登录的工具和「清单里有、没写专门介绍」的工具都用这两条。
+    const val CLI_DETAIL_NO_LOGIN = "不需要登录，装完当场就能用，不用重启引擎。"
+    const val CLI_DETAIL_LOGIN_REQUIRED = "需要登录，登录凭据存在它自己的独立目录里，模型读不到。"
+    // libtv
+    const val CLI_DETAIL_LIBTV_WHAT = "LibTV 官方的 Linux 命令行工具，装在 App 自己的目录里，带着护栏运行。"
+    const val CLI_DETAIL_LIBTV_CAN_DO = "让模型在对话里直接操作 LibTV：查看工作区和画布、建节点生成图片或视频、查看进度，并把产物下载到当前工作区。"
+    const val CLI_DETAIL_LIBTV_LOGIN = "需要登录。装好后，在对话里让模型跑登录命令（浏览器授权或手机号验证码），由你自己完成登录。登录凭据存在它自己的独立目录里，模型读不到；以后随时可以在这里点「清除登录」退出，不用删程序。"
+    const val CLI_DETAIL_LIBTV_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包），平时只会多出少量缓存。"
+    const val CLI_DETAIL_LIBTV_HOW = "装完当场就能用，不用重启引擎。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。之后在对话里直接让模型操作 LibTV 就行。"
+    // 外置 Python
+    const val CLI_DETAIL_PYTHON_WHAT = "一套完整的官方 Linux 版 CPython 3.13，装在 App 的扩展工具目录里，受窄权限护栏约束（只能碰当前工作区、自己家和本项目依赖目录，不能碰下载文件夹）。"
+    const val CLI_DETAIL_PYTHON_BUILTIN = "• 内置 Python（原本就有）：App 自带，模型用 python_run 跑。启动极快，预装了 numpy、pandas、openpyxl、Pillow 和四个免 pip 包组，但没有 pip，也不能起子进程。"
+    const val CLI_DETAIL_PYTHON_EXTERNAL = "• 外置 Python（这一份）：完整命令行 Python，自带 pip，能装内置清单外的纯 Python 包和兼容预编译包，也能在终端和 shell 管道里直接跑。"
+    const val CLI_DETAIL_PYTHON_COEXIST = "• 装好后两套共存，默认「省着用」（平时走内置，做不了再找外置），也可以切到「大活优先」。「技能」里会自动多出一份分工说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_PYTHON_SIZE = "下载约 {dlMb} MB，装好本体约占 {instMb} MB（装完自动删掉下载包，不留 pip 下载缓存）。以后按项目装的第三方包统一归在「设置 → 项目管理 → 项目依赖」里，和 node_modules、Go、JDK 一起看占用和一键清理；卸载外置 Python 时不会跟着删各项目已装的包。"
+    const val CLI_DETAIL_PYTHON_LIMITS = "需要现场编译 C / Rust 源码的包、依赖桌面图形窗口（如 tkinter / PyQt）或 GPU 的包在手机上装不了也跑不了。"
+    // ffmpeg
+    const val CLI_DETAIL_FFMPEG_WHAT = "独立的命令行音视频处理工具（来源：FFmpeg-Builds 官方月末稳定构建，GPL-3.0 协议，仅安装 ffmpeg 这一个程序，不含 ffprobe / ffplay），受窄权限护栏约束，不碰下载文件夹。"
+    const val CLI_DETAIL_FFMPEG_BUILTIN = "• 内置 15 个媒体工具（原本就有）：走手机系统硬件编解码，常规 1080p 剪辑、转码、烧硬字幕省电不发烫，还能直接看抽帧图；限制是只出 H.264 MP4、默认 1080p 封顶、不出 MP3 / GIF、不支持无损快剪和软字幕轨。"
+    const val CLI_DETAIL_FFMPEG_EXTERNAL = "• 外置 ffmpeg（这一份）：补齐无损快剪与换封装（-c copy）、MP3 / GIF / MKV / WebM / H.265、软字幕轨、4K 与超大文件流式处理、不变调变速、画中画 / 去水印等高级滤镜，以及批量命令行处理。"
+    const val CLI_DETAIL_FFMPEG_NOTE = "• 注意：ffmpeg 在手机上只能 CPU 软编，重编码比内置更耗电、4K 软编很吃内存（可达 1 GB 以上）。装好后默认「省着用」（平时用内置，做不了再用它），也可以切到「大活优先」。「技能」里会自动多出一份使用和分工说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_FFMPEG_SIZE = "下载完整官方包约 {dlMb} MB，只提取安装 ffmpeg 一个程序，装好约占 {instMb} MB（装完自动删掉下载包和临时文件）。"
+    // 外置 JDK
+    const val CLI_DETAIL_JDK_WHAT = "完整版 OpenJDK 21 LTS（Temurin / Adoptium 官方构建），带 javap / javadoc / jlink / jmod / jshell 等全套工具。来源是官方地址加清华镜像，由你在这里自己下载安装，不随 App 包分发，许可为 GPL-2.0-with-classpath-exception。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_JDK_PROJECT = "• 项目级 JDK 17（原本就有）：每个项目第一次用到时自动下载的裁剪版，继续管 java / javac / Gradle / zc build 这些入口，行为一条不变。"
+    const val CLI_DETAIL_JDK_EXTERNAL = "• 外置 JDK（这一份）：与项目级 JDK 17 并存，不接管 java / javac 这些名字。主入口 jdk 直接当 java 用（jdk -version、jdk Hello.java），完整版工具用带前缀的入口：jdk-javac / jdk-jar / jdk-javap / jdk-javadoc / jdk-jmod / jdk-jlink / jdk-keytool / jdk-jshell。"
+    const val CLI_DETAIL_JDK_COEXIST = "• 装好后默认「省着用」（平时用项目级 JDK 17，外置 JDK 只补它没有的完整版工具和新版本语法），也可以切到「大活优先」。「技能」里会自动多出一份分工说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_JDK_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 外置 Dart（1.6.9）：App 里没有内置 Dart，所以没有「和内置工具什么关系」那一节，也不提两档。
+    const val CLI_DETAIL_DART_WHAT = "官方 Dart SDK 3.13.7，入口只有 dart 一个，子命令写成 dart run / compile / pub / analyze / test 这些。版本钉在 3.13.7 没跟着往上走：3.14 起要求比 App 自带的 2.31 更新的 glibc，在手机上加载不了。来源是官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 BSD-3-Clause。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_DART_CAN_DO = "• 写、编、跑 Dart 程序都用它：dart run 跑脚本，dart analyze 做静态检查，dart test 跑测试，dart pub 管理依赖（默认走国内镜像，不用自己配）。"
+    const val CLI_DETAIL_DART_EXE = "• dart compile exe 能把程序编成可执行文件，编出来的文件放在当前工作区里就能直接运行；它的权限比装好的工具更窄（拿不到工具自己的家）。"
+    const val CLI_DETAIL_DART_SWITCH = "• App 里没有内置的 Dart，它和内置工具不重叠，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_DART_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 清单里有、没写专门介绍的工具：「占多大地方」一节是两段（下载、装好）用逗号拼起来再接一句。
+    const val CLI_DETAIL_DOWNLOAD = "下载约 {dlMb} MB"
+    const val CLI_DETAIL_INSTALLED_SIZE = "装好约占 {instMb} MB"
+    const val CLI_DETAIL_SIZE_LINE = "{parts}（装完自动删掉下载包）。"
+    const val CLI_LIST_COMMA = "，"
+
+    // ---- 设置 → CLI：确认框 ----
+
+    const val CLI_INSTALL_TITLE = "安装「{name}」？"
+    // 安装确认框的正文。{advice} 是设备内存建议那一句（上面几条 CLI_MEMORY_ADVICE 之一，或者引擎给的 memoryNote）。
+    const val CLI_INSTALL_DESC_LIBTV = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失；第一次用前需要自己登录 LibTV 账号。"
+    const val CLI_INSTALL_DESC_PYTHON = "需要联网下载约 {dlMb} MB，装好本体约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份分工说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_FFMPEG = "需要联网下载约 {dlMb} MB，只安装 ffmpeg 程序（约占 {instMb} MB，装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_JDK = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice} 装完当场能用，不用重启引擎；与项目级 JDK 17 并存、不接管 java / javac 这些名字，默认「省着用」，「技能」里会多出一份分工说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_DART = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 Dart，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    // 没写专门介绍的工具：第一段，然后引擎给的内存建议（可能没有），最后一段。
+    const val CLI_INSTALL_SIZE_DEFAULT = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    const val CLI_INSTALL_TAIL_DEFAULT = "装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_REMOVE_TITLE = "删除「{name}」？"
+    // 卸载确认框的正文：libtv / 要登录的工具、Python、ffmpeg、JDK、Dart 各一条，其它工具一条。都收在「工作区里的文件不受影响」上。
+    const val CLI_REMOVE_DESC_LIBTV = "会把它的程序、登录凭据、缓存，以及「技能」里对应的那份使用说明一起删掉，删了以后要用得在这里重新装、重新登录。工作区里的文件不受影响。"
+    const val CLI_REMOVE_DESC_PYTHON = "会把外置 Python 程序、它自己目录里的数据，以及「技能」里对应的那份使用规划一起删掉。App 自带的内置 Python 和工作区里的文件不受影响；各项目之前装过的第三方包留在「项目管理 → 项目依赖」里，按需要单独清理。"
+    const val CLI_REMOVE_DESC_FFMPEG = "会把 ffmpeg 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。App 自带的 15 个内置媒体工具和工作区里的文件都不受影响。"
+    const val CLI_REMOVE_DESC_JDK = "会把外置 JDK 程序、它自己目录里的数据，以及「技能」里对应的那份分工说明一起删掉。项目级 JDK 17 不受影响，java / javac / Gradle / zc build 照旧；工作区里的文件也不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_DART = "会把外置 Dart SDK 程序、它自己目录里的数据（包括 dart pub 下载的包缓存），以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_OTHER = "会把「{name}」程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响。"
+    const val CLI_CLEAR_RECORD_TITLE = "清除「{name}」的记录？"
+    const val CLI_CLEAR_RECORD_DESC = "程序文件本来就不在了，只会清掉这条失效记录以及残留的缓存和技能。工作区里的文件不受影响。"
+    const val CLI_CLEAR_LOGIN_TITLE = "清除「{name}」的登录凭据？"
+    const val CLI_CLEAR_LOGIN_DESC = "会退出登录、清掉它自己存的缓存。程序还在，不用重装，下次用要先重新登录。工作区里的文件不受影响。"
+
+    // ---- 设置 → CLI：安装进度横幅 ----
+
+    const val CLI_PROGRESS_DOWNLOAD = "正在下载「{name}」：{received} / {total}（{percent}%）"
+    const val CLI_PROGRESS_DOWNLOADED = "正在下载「{name}」：已下载 {received}"
+    const val CLI_PROGRESS_CONNECTING = "正在连接下载「{name}」…"
+    const val CLI_PROGRESS_VERIFY = "正在核对「{name}」校验值…"
+    const val CLI_PROGRESS_UNPACK = "正在解压「{name}」…"
+    const val CLI_PROGRESS_SWAP = "正在安装「{name}」并配置技能…"
+    const val CLI_PROGRESS_DONE = "「{name}」已装好"
+    const val CLI_PROGRESS_GENERIC = "正在下载并安装「{name}」…"
+    /** 已经有别的工具在装时，再点安装给的话（和引擎回的 cli.anotherInstalling 是同一句）。 */
+    const val CLI_BUSY_CONFLICT = "正在装「{name}」，等它装完再试。同一时刻只能装一个。"
+
+    // ---- 设置 → CLI：装完 / 删完 / 换档之后的就地提示（data/CliStore.kt）----
+
+    // 装好的提示三种：要登录的、有两档的（默认「省着用」）、其它。{version} 是 CLI_VERSION_SUFFIX，没有版本号就是空串。
+    const val CLI_INSTALLED_NOTICE_AUTH = "已装好「{name}」{version}，对应的使用技能也已出现。现在就能用，第一次用先让模型帮你发起登录。"
+    const val CLI_INSTALLED_NOTICE_MODES = "已装好「{name}」{version}，对应的使用技能也已出现。默认「省着用」，现在就能用。"
+    const val CLI_INSTALLED_NOTICE = "已装好「{name}」{version}，对应的使用技能也已出现。现在就能用。"
+    // 删掉的提示：坏记录、libtv、Python、ffmpeg、JDK 各一条，其它工具一条。
+    const val CLI_REMOVED_NOTICE_BROKEN = "已清除「{name}」的失效记录。"
+    const val CLI_REMOVED_NOTICE_LIBTV = "已删除「{name}」：程序、登录凭据、缓存和对应技能都清掉了。要用可以随时在这里重新装。"
+    const val CLI_REMOVED_NOTICE_PYTHON = "已删除「{name}」：程序和对应技能都清掉了。内置 Python 不受影响，以后要用可以随时重装。"
+    const val CLI_REMOVED_NOTICE_FFMPEG = "已删除「{name}」：程序和对应技能都清掉了。内置媒体工具不受影响，以后要用可以随时重装。"
+    const val CLI_REMOVED_NOTICE_JDK = "已删除「{name}」：程序和对应技能都清掉了。项目级 JDK 17 不受影响，以后要用可以随时重装。"
+    const val CLI_REMOVED_NOTICE = "已删除「{name}」：程序和对应技能都清掉了。以后要用可以随时重装。"
+    const val CLI_CLEAR_LOGIN_NOTICE = "已清除「{name}」的登录凭据和缓存：程序还在，不用重装，下次用要重新登录。"
+    const val CLI_MODE_CHANGED = "已切到「{name}」。已经开着的任务可查工具列表，新建任务自动按新方式用。"
+
+    // ---- 设置 → CLI：报错条上的话（data/CliStore.kt）----
+
+    const val CLI_SERVICE_UNAVAILABLE = "CLI 服务没起来（引擎刚启动，或者这一版没带）"
+    const val CLI_LOAD_FAILED = "读不到命令行工具列表"
+    const val CLI_INSTALL_FAILED_FALLBACK = "没装成，已清掉半截文件，请检查网络或空间后重试。"
+    const val CLI_POLL_FAILED = "查询安装进度中断，请稍后刷新查看安装结果。"
+    const val CLI_REMOVE_FAILED = "没删掉，请稍后重试。"
+    const val CLI_CLEAR_HOME_FAILED = "没清掉，请稍后重试。"
+    const val CLI_SET_ENABLED_FAILED = "切换开关失败，请稍后重试。"
+    const val CLI_SET_MODE_FAILED = "切换使用方式失败，请稍后重试。"
+    const val CLI_ERROR_UNAUTHORIZED = "CLI 管理凭证已失效，请重启引擎后再试。"
+    const val CLI_ERROR_UNSUPPORTED = "当前引擎版本不支持这项操作。"
+    const val CLI_ERROR_BAD_STATUS = "引擎暂时没有正常响应（状态 {code}），请稍后重试。"
+    const val CLI_ERROR_CONNECT = "连不上引擎的 CLI 服务，请稍后重试。"
+    const val CLI_ERROR_TIMEOUT = "等待引擎响应超时，请稍后重试。"
+
+    // ---- 设置 → 项目管理 → 项目依赖（DependencyCleanup.kt）----
+
+    const val DEP_TITLE = "项目依赖"
+    const val DEP_DESCRIPTION = "各项目装过的包（node_modules）和各项目的工具缓存（Go、Rust 下载的依赖和编译缓存）。归档和删除会话都不会动它们；清掉之后这个项目下的所有会话下次运行都要重新装（需要联网）。"
+    const val DEP_SCANNING = "正在扫描…"
+    const val DEP_LAST_SCAN = "上次扫描：{time}（共 {count} 个项目）"
+    const val DEP_LAST_SCAN_ONE = "上次扫描：{time}（共 1 个项目）"
+    const val DEP_NOT_SCANNED = "还没扫描"
+    const val DEP_SCAN_BUSY = "扫描中…"
+    const val DEP_RESCAN = "重新扫描"
+    const val DEP_NO_PROJECTS = "还没有项目。"
+    /** 一个项目一行里的大小：「依赖 12 MB · 工具缓存 340 MB」，哪一项没占地方就不写。 */
+    const val DEP_NONE = "没有依赖"
+    const val DEP_SIZE_DEPS = "依赖 {size}"
+    const val DEP_SIZE_CACHES = "工具缓存 {size}"
+    /** 「清理」：每个项目后面的红色按钮，也是确认框的确认按钮。 */
+    const val DEP_CLEAN_UP = "清理"
+    // 不属于任何还在的项目的缓存：项目删掉之后留下的（orphan），和不在项目里时产生的（stray）。
+    const val DEP_ORPHANS_TITLE = "不属于任何项目的缓存"
+    const val DEP_CACHE = "缓存"
+    const val DEP_STRAY_NAME = "不在项目里时产生的"
+    /** 这两种缓存的大小后面接的说明（前面的大小和「 · 」不分语言）。 */
+    const val DEP_ORPHAN_NOTE = "项目目录已经不在了"
+    const val DEP_STRAY_NOTE = "脚本直接调用工具时留下的"
+    // 清理确认框正文里列出来的两项：「依赖（node_modules，12 MB）和工具缓存和项目级依赖（…，340 MB）」。
+    const val DEP_PART_DEPS = "依赖（node_modules，{size}）"
+    const val DEP_PART_CACHES = "工具缓存和项目级依赖（下载的 Python 包、JDK / Kotlin / Gradle、编译缓存，{size}）"
+    const val DEP_AND = "和"
+    const val DEP_CONFIRM_TITLE = "清理这个项目的依赖？"
+    const val DEP_CONFIRM_BODY = "「{name}」的{parts}会被删掉。这个项目下的所有会话下次运行都要重新装依赖，需要联网。会话记录和项目文件不受影响。"
+    const val DEP_CLEANED_PROJECT = "已清理「{name}」，腾出 {size}。"
+    const val DEP_NOTHING_PROJECT = "这个项目没有可以清理的东西。"
+    const val DEP_ORPHAN_CONFIRM_TITLE = "清掉这个项目的缓存？"
+    const val DEP_ORPHAN_CONFIRM_BODY = "项目目录 {path} 已经不在了，这份缓存（{size}）没人在用。清掉不影响任何项目。"
+    // 清掉之后的提示两种缓存共用。
+    const val DEP_CLEANED = "已清掉，腾出 {size}。"
+    const val DEP_NOTHING = "这里没有可以清理的东西。"
+    const val DEP_STRAY_CONFIRM_TITLE = "清掉这些缓存？"
+    const val DEP_STRAY_CONFIRM_BODY = "这些缓存（{size}）是不在项目里时直接调用工具产生的，清掉只是下次重新下载、重新编译。不影响任何项目。"
+
+    // ---- 设置 → 权限 → 无线调试（PermissionsSection.kt、engine/AdbwSetup.kt、engine/AdbwKeyVault.kt）----
+
+    // 表单那一页自己的字。「引擎没在运行，暂时配不了。」是 Texts.ADBW_ENGINE_DOWN，这里不重复。
+    const val ADBW_CODE_PLACEHOLDER = "留空 = 只连接"
+    /** 已配对的设备还没报上型号时，设备那一行开头的字。 */
+    const val ADBW_MODEL_UNKNOWN = "型号还没认出来"
+    // 配对之后给用户看的一句话（AdbwForm.pairNotice）：连上了写型号、或者只写「那台设备」；没连上、失败各一条。
+    const val ADBW_PAIR_FAILED = "配对失败，请重新打开对方的配对窗口再试。"
+    const val ADBW_PAIR_CONNECTED_MODEL = "已连上：{model}。之后在对话里就能让模型操作它。"
+    const val ADBW_PAIR_CONNECTED = "已连上那台设备。之后在对话里就能让模型操作它。"
+    const val ADBW_PAIR_OK_NOT_CONNECTED = "配对成功了，但还没连上。"
+    /** 上面那句后面另起一行接的话（开头带换行）；中间可能还夹着引擎给的 warning。 */
+    const val ADBW_PAIR_OK_NOT_CONNECTED_HINT = "\n稍后让模型连一次；或者确认那台设备的「无线调试」开着、和这台在同一个 Wi-Fi。"
+    // 和引擎里的无线调试接口说话时的报错。
+    const val ADBW_NO_REPLY = "引擎没有应答（HTTP {code}）"
+    const val ADBW_BAD_REPLY = "引擎的应答看不懂"
+    const val ADBW_NOT_UP = "引擎里的无线调试接口没有起来"
+    const val ADBW_STATUS_FAILED = "读取状态失败"
+    const val ADBW_FORGOTTEN = "已忘记那台设备。对方设备上还记着这台手机，可以在它的开发者选项 → 无线调试里删掉。"
+    const val ADBW_FORGET_FAILED = "没有忘掉，请再试一次。"
+    // 地址、配对码两栏没填对时的提示。
+    const val ADBW_BAD_ADDRESS = "「IP 地址和端口」要写成 192.168.1.5:37215 这样。配对时填对方「使用配对码配对设备」窗口上那个；已经配过对、只连接时填「无线调试」主页上那个。"
+    const val ADBW_BAD_CODE = "配对码是 6 位数字，在那台设备的配对窗口上显示；已经配过对的可以留空。"
+    // 系统密钥库的通道（AdbwKeyVault）回给引擎、引擎再回给设置页的报错。
+    const val ADBW_VAULT_FAILED = "系统密钥库没能完成这次操作（{error}）"
+
+    // ---- 其它设置页上零散的几处 ----
+
+    /** 体验套餐每个模型的小卡右下：「剩余 1,234 / 总量 5,000」。 */
+    const val PLAN_QUOTA_REMAINING_TOTAL = "剩余 {remaining} / 总量 {total}"
+    /** 资源页顶上选项目的菜单：同名的项目分不清时，名字后面带上它的上一级目录。 */
+    const val SCOPE_PROJECT_LABEL = "{name}（{dir}）"
+    /** 工作流详情页读不到时的报错：原因后面用冒号接服务端给的细节。 */
+    const val WORKFLOW_ERROR_DETAIL = "：{detail}"
+    /** 工作流历史里，全局工作流的某次运行是哪个项目跑的。 */
+    const val WORKFLOW_RUN_PROJECT = "项目：{name}"
+
+    // ---- 数据层回给界面的话（data/）----
+
+    /** 各个 Store 在还没连上服务端时给的同一句话。 */
+    const val SERVER_NOT_CONNECTED = "还没有连上服务端"
+    const val SERVER_ZCODE_NOT_CONNECTED = "ZCode 还没连上"
+    const val ACCOUNT_NO_AUTHORIZE_URL = "服务端没有返回授权地址"
+    // 任务那边的提示（AppStore、ConversationSession）。
+    const val APP_RESTART_FAILED = "重启失败，请查看任务状态后重试"
+    const val APP_SESSION_NOT_READY = "这个任务的连接还没就绪（等了 {seconds} 秒）。稍等一下再发；一直这样就把这个任务重新打开一次。"
+    const val APP_ACTION_FAILED = "操作失败"
+    const val APP_ADD_PROJECT_FAILED = "添加项目失败"
+    const val APP_SESSION_GONE = "这个任务的后台已经被回收，重新连它也没成功。把这个任务重新打开一次再发。"
+    const val COMMAND_SEND_FAILED = "命令发送失败"
+    const val COMMAND_NO_ACK = "服务端 {seconds} 秒内没有确认这条命令，它可能已经生效了——先看一眼对话里有没有它，没有的话再发一次。"
+    const val TOPIC_SUBSCRIBE_FAILED = "订阅失败"
+    const val TOPIC_NO_SUBSCRIPTION_ID = "服务端没有返回订阅标识"
+    // 附件上传（AttachmentUploader）。
+    const val UPLOAD_TOO_LARGE = "附件超过 {limit} MB（实际 {size} MB）"
+    const val UPLOAD_NO_REF = "服务端没有返回附件引用"
+    const val UPLOAD_BAD_PROGRESS = "服务端返回的上传进度不对"
+    const val UPLOAD_NO_PROGRESS = "服务端没有返回上传进度"
+    // NAS 辅助（NasClient）。
+    const val NAS_ADDRESS_SCHEME = "地址要以 http:// 或 https:// 开头"
+    const val NAS_ADDRESS_INVALID = "这个地址看不懂。写成 192.168.1.5 或 http://192.168.1.5:8787 这样"
+    const val NAS_ADDRESS_NOT_LAN = "只能连家里局域网的 NAS 地址（比如 192.168.1.5），不支持公网地址"
+    const val NAS_PACKAGE_EMPTY = "下载包是空的"
+    // 插件界面（PluginUi）。
+    const val PLUGIN_UI_NO_PAGE = "插件没有返回网页（{uri}）"
+    const val PLUGIN_UI_NOT_PAGE = "插件返回的不是网页（{type}）"
+    const val PLUGIN_UI_NO_MIME_TYPE = "没有类型"
+    const val PLUGIN_UI_NO_HTML_TEXT = "插件没有把网页作为文本返回"
+    const val PLUGIN_UI_TOO_LARGE = "插件网页超过 16 MiB"
+    /** 永久删除已归档会话，哪一条没删成时列出来的：「标题 — 原因」，服务端没给原因就是这一句。 */
+    const val PROJECT_TREE_NO_RESULT = "没有返回结果"
+    // 检查更新（UpdateStore）。「检查更新失败」是 Texts.UPDATE_FAILED，这里不重复。
+    const val UPDATE_CHECK_HTTP = "检查更新失败：服务器返回 HTTP {code}"
+    const val UPDATE_CHECK_EMPTY = "检查更新失败：服务器返回了空内容"
+    const val UPDATE_CHECK_BAD_MANIFEST = "检查更新失败：服务器返回的不是有效的清单"
+    /** 清单里没写版本名时的叫法（界面上写「版本 新版本」）。 */
+    const val UPDATE_VERSION_FALLBACK = "新版本"
+    const val UPDATE_DOWNLOAD_HTTP = "下载失败：服务器返回 HTTP {code}"
+    const val UPDATE_DOWNLOAD_EMPTY = "下载失败：服务器没有返回内容"
+    const val UPDATE_DOWNLOAD_INCOMPLETE = "下载不完整（{read} / {total} 字节），请重试"
+    const val UPDATE_CHECKSUM_FAILED = "下载的文件校验没过（SHA-256 和清单不一致），已删除；请重试"
+    const val UPDATE_SAVE_FAILED = "下载好了，但没能存到 {name}"
+    const val UPDATE_NETWORK_ERROR = "网络不通：{message}"
+    // 连服务端（rpc/ZCodeConnection、data/ZCodeServices）。
+    const val RPC_CONNECT_FAILED = "连接服务端失败"
+    const val RPC_HANDSHAKE_TIMEOUT = "服务端 {seconds} 秒内没有完成握手"
+    const val RPC_HELLO_NO_OBJECT = "helloConversationV4 没有返回对象"
+    // 应用文档里删除被拒绝的原因（AppDocuments.deleteAppDoc）。前十二条是一个字节都不动就拒绝的理由，
+    // 后四条是递归删的时候中途失败的（已经删掉的算删掉了）。
+    const val APP_DOC_REFUSE_RELATIVE = "不是工作区里的相对路径"
+    const val APP_DOC_REFUSE_NOT_WORKSPACE = "不是 App 自己的工作区"
+    const val APP_DOC_REFUSE_WORKSPACE_DIR = "读不到工作区目录"
+    const val APP_DOC_REFUSE_OUTSIDE_DIR = "不在工作区目录之下"
+    const val APP_DOC_REFUSE_ROOT = "工作区根目录不能删除"
+    const val APP_DOC_REFUSE_CONFIG = "项目配置（.zcode）受保护"
+    const val APP_DOC_REFUSE_GIT = "版本记录（.git）受保护"
+    const val APP_DOC_REFUSE_DEPENDENCY = "依赖请到「项目管理」里清理"
+    const val APP_DOC_REFUSE_BUSY = "有任务正在这个工作区里运行"
+    const val APP_DOC_REFUSE_TARGET_DIR = "读不到目标位置"
+    const val APP_DOC_REFUSE_TARGET_OUTSIDE = "目标不在工作区之内"
+    const val APP_DOC_REFUSE_GONE = "文件已经不在了"
+    const val APP_DOC_FAIL_DELETE_LINK = "删不掉链接 {name}"
+    const val APP_DOC_FAIL_READ = "读不到 {name}"
+    const val APP_DOC_FAIL_OUTSIDE = "{name} 不在工作区之内"
+    const val APP_DOC_FAIL_DELETE = "删不掉 {name}"
+
+    // ---- 装自己编出来的 App（build/ApkInstaller.kt、build/InstallResultReceiver.kt）----
+
+    const val APK_INSTALL_NO_PERMISSION = "还没有给涂鸦zcode「安装未知应用」的权限"
+    const val APK_INSTALL_NOT_FOUND = "找不到 {path}"
+    // 系统装完之后的提示条（也写进状态文件给引擎那边的 zc install-status 读）。
+    const val APK_INSTALLED = "已安装 {name}"
+    /** 装好的 App 连名字都读不到时，提示条里就叫它这个。 */
+    const val APK_DEFAULT_APP_NAME = "应用"
+    const val APK_INSTALL_CANCELLED = "用户取消了安装"
+    const val APK_INSTALL_NO_REASON = "系统没有说明原因（状态码 {code}）"
+    const val APK_NOT_INSTALLED = "没有安装：{reason}"
+
+    // ---- 通知（notify/LoginNotifier.kt）----
+
+    const val NOTICE_CHANNEL_LOGIN = "登录与任务"
+    const val NOTICE_SIGNED_IN_TITLE = "登录完成"
+    const val NOTICE_SIGNED_IN_TEXT = "点按回到涂鸦zcode"
+
+    // ---- 引擎起停的失败原因（engine/EngineController.kt）----
+
+    const val ENGINE_EXITED_DURING_STARTUP = "引擎启动时退出（代码 {code}）"
+    const val ENGINE_START_TIMEOUT = "引擎启动超时"
+    const val ENGINE_EXITED = "引擎已退出（代码 {code}）"
+    const val ENGINE_PROCESS_ENDED = "引擎进程已结束"
+}
+
+/** 设置页文案的英文。 */
+object StringsSettingsEn {
+    // ---- 设置 → CLI：页头、分组、按钮（CliLogic.kt、CliSection.kt）----
+
+    const val CLI_DELETE = "Delete"
+    const val CLI_INTRO_TITLE = "Command-line extensions"
+    const val CLI_INTRO_BODY = "Install official Linux command-line tools for the model and the terminal as needed. Installing, toggling, switching how they're used and deleting them are all managed here by you; the model can't install them or delete them on its own."
+    // 和中文一样是三段拼起来的：前半句、加粗的那半句、后半句。
+    const val CLI_INTRO_NOTE_PREFIX = "Each tool is installed in the app's own directory and can read and write only the current workspace, its own home and this project's dependency folders; it "
+    const val CLI_INTRO_NOTE_BOLD = "cannot touch the Downloads folder"
+    const val CLI_INTRO_NOTE_SUFFIX = " or other projects and app credentials. Once the switch is off, neither the model nor the terminal can use it, and its instructions disappear from “Skills” (they come back when you turn it on again); the program, sign-in state and installed data are kept. Deleting a tool never touches files in the workspace."
+    const val CLI_INSTALLED_HEADER = "Installed"
+    const val CLI_LOADING_TEXT = "Loading…"
+    const val CLI_EMPTY_INSTALLED_TEXT = "No tools installed yet. Tap an entry below to see what it does and install it here if you need it. Not installing anything doesn't affect the app's existing features."
+    const val CLI_BROKEN_WARNING = "The program files are gone (a half-finished install, or they were deleted); only a record is left"
+    const val CLI_AVAILABLE_HEADER = "Available"
+    const val CLI_AVAILABLE_SUBTITLE_ALL = "Tap a tool below to read about it before installing. Not installing anything doesn't affect the app's existing features."
+    const val CLI_AVAILABLE_SUBTITLE_PARTIAL = "Tap an entry below to read about it before installing. Not installing anything doesn't affect the app's existing features."
+    const val CLI_ALL_INSTALLED_TEXT = "Every tool in the catalog is installed."
+    const val CLI_MODE_SECTION_TITLE = "Usage"
+    const val CLI_INSTALLING_TITLE = "Downloading and installing…"
+    const val CLI_INSTALLING_BUTTON_TEXT = "Downloading and installing…"
+    const val CLI_INSTALLING_HINT = "Large packages may take up to 10 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed."
+    const val CLI_MEMORY_ADVICE = "Suited to phones with 12 GB of RAM or more; phones with less memory may struggle (ffmpeg's 4K software encoding is especially memory-hungry)."
+    const val CLI_MEMORY_ADVICE_PYTHON = "Suited to phones with 12 GB of RAM or more; phones with less memory may struggle with large spreadsheets or heavy computation."
+    const val CLI_MEMORY_ADVICE_JDK = "It uses a fair amount of memory at runtime (heap limit 1024 MB; Gradle peaks at about 1.7 GB on large projects), so a phone with 12 GB of RAM or more is recommended."
+    const val CLI_MEMORY_ADVICE_DART = "It normally uses 130–180 MB of RAM at runtime, and more for large programs, so a phone with 12 GB of RAM or more is recommended."
+    const val CLI_INSTALL = "Install"
+    const val CLI_CLEAR_LOGIN = "Clear login"
+    const val CLI_DELETING = "Deleting…"
+    const val CLI_WORKING = "Working…"
+    const val CLI_CLEAR_RECORD = "Clear record"
+    const val CLI_CLEAR = "Clear"
+
+    // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
+
+    const val CLI_TOTAL_SIZE = "{size} in total"
+    const val CLI_CREDENTIALS_SIZE = "Credentials & cache {size}"
+    const val CLI_NOT_LOGGED_IN = "Not signed in"
+    const val CLI_OWN_DATA_SIZE = "Own data {size}"
+    const val CLI_INSTALLED_AT = "Installed {date}"
+    const val CLI_DISABLED_HINT_AUTH = "Disabled (neither the model nor the terminal can use it; the program and sign-in state are kept, and its instructions disappear from “Skills” until you turn it back on)"
+    const val CLI_DISABLED_HINT_PYTHON = "Disabled (neither the model nor the terminal can use it; the program and project dependencies are kept, and its instructions disappear from “Skills” until you turn it back on)"
+    const val CLI_DISABLED_HINT_FFMPEG = "Disabled (neither the model nor the terminal can use it; the program is kept, and its instructions disappear from “Skills” until you turn it back on)"
+    const val CLI_DISABLED_HINT_OTHER = "Disabled (neither the model nor the terminal can use it; the program and data are kept, and its instructions disappear from “Skills” until you turn it back on)"
+    const val CLI_MODE_LINE = "{name}: {desc}"
+    // 中文的标记紧贴在名字后面，英文的标记前面空一格（「As needed (default)」，和 NAS 的两档一个写法）。
+    const val CLI_DEFAULT_MODE_MARK = " (default)"
+    const val CLI_MODE_NECESSARY_NAME = "As needed"
+    const val CLI_MODE_HEAVY_NAME = "Heavy jobs first"
+    const val CLI_MODE_DESC_PYTHON_NECESSARY = "Use the built-in Python by default and fall back to the external one only when it can't do the job."
+    const val CLI_MODE_DESC_PYTHON_HEAVY = "Installing packages, minutes-long data processing and long scripts go straight to the external one; small jobs still use the built-in one."
+    const val CLI_MODE_DESC_FFMPEG_NECESSARY = "Use the built-in media tools by default and fall back to ffmpeg only when they can't do the job."
+    const val CLI_MODE_DESC_FFMPEG_HEAVY = "Long videos, batch processing and complex filters go straight to ffmpeg; frame extraction and routine small jobs still use the built-in tools."
+    const val CLI_MODE_DESC_JDK_NECESSARY = "Use the project-level JDK 17 (java / javac) by default; the external JDK is only for the full tools it lacks (javap / javadoc / jlink / jmod…) or newer language features."
+    const val CLI_MODE_DESC_JDK_HEAVY = "Large projects and anything that needs the full toolset go straight to the external JDK."
+    const val CLI_MODE_DESC_NECESSARY = "Use the built-in tools by default and fall back to the external one only when they can't do the job."
+    const val CLI_MODE_DESC_HEAVY = "Heavy jobs and batch processing prefer the external one; routine small jobs still use the built-in one."
+
+    // ---- 设置 → CLI：能装的卡片，和引擎没报清单时用的离线默认表（data/CliStore.kt）----
+
+    const val CLI_DOWNLOAD_SIZE = "About {size} MB download"
+    const val CLI_INSTALLED_SIZE = "About {size} MB installed"
+    const val CLI_NEEDS_LOGIN = "Sign-in required"
+    const val CLI_NO_LOGIN = "No sign-in needed"
+    const val CLI_TAP_FOR_DETAILS = "Tap for details"
+    // 名字里带「外置」的照引擎英文表里的叫法（engine/i18n/en-US.mjs 的 catalog.*.displayName）：写「(external)」。
+    const val CLI_NAME_PYTHON = "Python (external)"
+    const val CLI_NAME_JDK = "JDK (external)"
+    const val CLI_NAME_DART = "Dart (external)"
+    const val CLI_SUMMARY_LIBTV = "LibTV command line: work with canvases, generate images and videos, and download the results."
+    const val CLI_SUMMARY_PYTHON = "A standalone command-line Python 3.13 with pip; install third-party packages per project."
+    const val CLI_SUMMARY_FFMPEG = "A professional audio/video command-line tool: lossless trimming, MP3, GIF, soft subtitles, 4K and batch processing."
+    const val CLI_SUMMARY_RUST = "The official Rust toolchain (rustc / cargo / standard library): write, build and run Rust projects."
+    const val CLI_SUMMARY_CURL = "A complete command-line HTTP / HTTPS client: uploads, resumable downloads, cookies and response headers."
+    const val CLI_SUMMARY_JDK = "Full OpenJDK 21 LTS (Temurin) that coexists with the project-level JDK 17 without taking over java / javac: the complete toolset including javap / javadoc / jlink / jmod / jshell."
+    const val CLI_SUMMARY_DART = "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace."
+    const val CLI_VERSION_SUFFIX = " (v{version})"
+
+    // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
+
+    const val CLI_OFFICIAL_LINUX = "Official Linux build"
+    const val CLI_DETAIL_WHAT = "What it is"
+    const val CLI_DETAIL_WHAT_CAN_DO = "What it can do"
+    const val CLI_DETAIL_LOGIN = "Sign-in"
+    const val CLI_DETAIL_SIZE = "Disk space"
+    const val CLI_DETAIL_HOW_TO_USE = "How to use it"
+    const val CLI_DETAIL_PYTHON_DIFF = "How it differs from the built-in Python"
+    // Python 的详情页比别的工具多两节（占多大地方与依赖管理、哪些装不了），这是它们的标题，正文在下面。
+    const val CLI_DETAIL_PYTHON_SIZE_DEPS_HEADING = "Disk space and dependency management"
+    const val CLI_DETAIL_MEMORY = "Recommended device memory"
+    const val CLI_DETAIL_PYTHON_CANT_INSTALL_HEADING = "What can't be installed"
+    const val CLI_DETAIL_FFMPEG_DIFF = "How it differs from the built-in media tools"
+    const val CLI_DETAIL_JDK_DIFF = "How it relates to the project-level JDK 17"
+    // 「要不要登录」那一节的正文：不用登录的工具和「清单里有、没写专门介绍」的工具都用这两条。
+    const val CLI_DETAIL_NO_LOGIN = "No sign-in needed. It works as soon as it's installed, with no engine restart."
+    const val CLI_DETAIL_LOGIN_REQUIRED = "Sign-in required. Login credentials are stored in the tool's own separate directory, where the model can't read them."
+    // libtv
+    const val CLI_DETAIL_LIBTV_WHAT = "LibTV's official Linux command-line tool, installed in the app's own directory and run behind guard rails."
+    const val CLI_DETAIL_LIBTV_CAN_DO = "Lets the model drive LibTV straight from the conversation: browse workspaces and canvases, create nodes to generate images or videos, check progress, and download the results to the current workspace."
+    const val CLI_DETAIL_LIBTV_LOGIN = "Sign-in required. After installing, ask the model in the conversation to run the login command (browser authorization or an SMS code) and complete the sign-in yourself. Login credentials are stored in the tool's own separate directory, where the model can't read them; you can sign out at any time by tapping “Clear login” here, without deleting the program."
+    const val CLI_DETAIL_LIBTV_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards); it only adds a small amount of cache over time."
+    const val CLI_DETAIL_LIBTV_HOW = "It works as soon as it's installed, with no engine restart. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again). After that, just ask the model to operate LibTV in the conversation."
+    // 外置 Python
+    const val CLI_DETAIL_PYTHON_WHAT = "A complete official Linux build of CPython 3.13, installed in the app's extension tools directory and confined by narrow guard rails (it can only touch the current workspace, its own home and this project's dependency folders, never the Downloads folder)."
+    const val CLI_DETAIL_PYTHON_BUILTIN = "• Built-in Python (always there): ships with the app, and the model runs it with python_run. It starts extremely fast and comes with numpy, pandas, openpyxl, Pillow and four pip-free package bundles preinstalled, but it has no pip and can't start subprocesses."
+    const val CLI_DETAIL_PYTHON_EXTERNAL = "• External Python (this one): a complete command-line Python with pip, able to install pure-Python packages beyond the built-in list and compatible prebuilt wheels, and to run directly in the terminal and in shell pipelines."
+    const val CLI_DETAIL_PYTHON_COEXIST = "• Once installed the two coexist, defaulting to “As needed” (built-in by default, external only when the built-in can't do the job); you can switch to “Heavy jobs first”. A note on how work is split between them is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_PYTHON_SIZE = "About {dlMb} MB to download and about {instMb} MB for the installation itself (the download is deleted automatically afterwards, and no pip download cache is kept). Third-party packages you install per project from now on are all listed under “Settings → Project Management → Dependencies”, where you can see their size and clean them up in one tap along with node_modules, Go and JDK; deleting the external Python doesn't delete the packages already installed in each project."
+    const val CLI_DETAIL_PYTHON_LIMITS = "Packages that need to compile C / Rust source on the spot, or that depend on desktop graphical windows (such as tkinter / PyQt) or a GPU, can be neither installed nor run on a phone."
+    // ffmpeg
+    const val CLI_DETAIL_FFMPEG_WHAT = "A standalone command-line audio/video tool (source: the official FFmpeg-Builds month-end stable build, GPL-3.0; only the ffmpeg program is installed, without ffprobe / ffplay), confined by narrow guard rails and unable to touch the Downloads folder."
+    const val CLI_DETAIL_FFMPEG_BUILTIN = "• 15 built-in media tools (always there): they use the phone's system hardware codecs, so routine 1080p trimming, transcoding and burned-in subtitles are power-efficient and don't overheat, and you can view extracted frames directly; the limits are H.264 MP4 output only, a 1080p cap by default, no MP3 / GIF output, and no lossless trimming or soft subtitle tracks."
+    const val CLI_DETAIL_FFMPEG_EXTERNAL = "• External ffmpeg (this one): fills in lossless trimming and remuxing (-c copy), MP3 / GIF / MKV / WebM / H.265, soft subtitle tracks, 4K and streaming of very large files, pitch-preserving speed changes, advanced filters such as picture-in-picture / watermark removal, and batch processing from the command line."
+    const val CLI_DETAIL_FFMPEG_NOTE = "• Note: on a phone ffmpeg can only do software encoding on the CPU, so re-encoding uses more power than the built-in tools and 4K software encoding is very memory-hungry (it can exceed 1 GB). Once installed it defaults to “As needed” (built-in by default, ffmpeg only when that can't do the job); you can switch to “Heavy jobs first”. A usage and division-of-labour note is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_FFMPEG_SIZE = "Downloads the full official package, about {dlMb} MB, but extracts and installs only the ffmpeg program, about {instMb} MB once installed (the download and temporary files are deleted automatically afterwards)."
+    // 外置 JDK
+    const val CLI_DETAIL_JDK_WHAT = "The full OpenJDK 21 LTS (official Temurin / Adoptium build) with the complete toolset: javap / javadoc / jlink / jmod / jshell and more. It comes from the official site plus the Tsinghua mirror, downloaded and installed by you here rather than shipped with the app, and is licensed under GPL-2.0-with-classpath-exception. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_JDK_PROJECT = "• Project-level JDK 17 (always there): a trimmed build downloaded automatically the first time each project needs it. It keeps handling the java / javac / Gradle / zc build entry points, and its behavior doesn't change at all."
+    const val CLI_DETAIL_JDK_EXTERNAL = "• External JDK (this one): coexists with the project-level JDK 17 and doesn't take over names like java / javac. The main entry point jdk is used directly as java (jdk -version, jdk Hello.java); the full toolset uses prefixed entry points: jdk-javac / jdk-jar / jdk-javap / jdk-javadoc / jdk-jmod / jdk-jlink / jdk-keytool / jdk-jshell."
+    const val CLI_DETAIL_JDK_COEXIST = "• Once installed it defaults to “As needed” (the project-level JDK 17 by default; the external JDK only supplies the full tools it lacks and newer language features); you can switch to “Heavy jobs first”. A note on how work is split between them is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_JDK_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 外置 Dart（1.6.9）
+    const val CLI_DETAIL_DART_WHAT = "The official Dart SDK 3.13.7, with a single entry point, dart; subcommands are written as dart run / compile / pub / analyze / test and so on. The version is pinned at 3.13.7 rather than following new releases: from 3.14 on, Dart needs a newer glibc than the 2.31 bundled with the app, and won't load on the phone. It comes from the official site plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under BSD-3-Clause. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_DART_CAN_DO = "• Use it to write, build and run Dart programs: dart run runs scripts, dart analyze does static checks, dart test runs tests, and dart pub manages dependencies (through a mirror in China by default, with nothing to configure)."
+    const val CLI_DETAIL_DART_EXE = "• dart compile exe builds a program into an executable that runs directly from the current workspace; it has narrower permissions than the installed tool itself (it can't reach the tool's own home)."
+    const val CLI_DETAIL_DART_SWITCH = "• There's no built-in Dart in the app and it doesn't overlap with any built-in tool, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_DART_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    const val CLI_DETAIL_DOWNLOAD = "About {dlMb} MB download"
+    const val CLI_DETAIL_INSTALLED_SIZE = "About {instMb} MB installed"
+    const val CLI_DETAIL_SIZE_LINE = "{parts} (the download is deleted automatically afterwards)."
+    const val CLI_LIST_COMMA = ", "
+
+    // ---- 设置 → CLI：确认框 ----
+
+    const val CLI_INSTALL_TITLE = "Install “{name}”?"
+    const val CLI_INSTALL_DESC_LIBTV = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). It works as soon as it's installed, with no engine restart; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted; before the first use you need to sign in to your LibTV account yourself."
+    const val CLI_INSTALL_DESC_PYTHON = "Downloads about {dlMb} MB over the network and takes about {instMb} MB for the installation itself (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it defaults to “As needed”, and a note on how work is split is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_FFMPEG = "Downloads about {dlMb} MB over the network and installs only the ffmpeg program (about {instMb} MB; the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it defaults to “As needed”, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_JDK = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it coexists with the project-level JDK 17 without taking over names like java / javac, and defaults to “As needed”. A note on how work is split is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_DART = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in Dart in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_SIZE_DEFAULT = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 中文是直接接在前一句后面的（内存建议可能没有，所以不并进上一条）；英文句子之间要空一格，空格写在这一条开头。
+    const val CLI_INSTALL_TAIL_DEFAULT = " It works as soon as it's installed, with no engine restart; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_REMOVE_TITLE = "Delete “{name}”?"
+    const val CLI_REMOVE_DESC_LIBTV = "This deletes its program, login credentials and cache, together with its instructions in “Skills”; to use it again you'll have to reinstall and sign in again here. Files in the workspace are not affected."
+    const val CLI_REMOVE_DESC_PYTHON = "This deletes the external Python program, the data in its own directory, and its usage guide in “Skills”. The app's built-in Python and files in the workspace are not affected; third-party packages previously installed in each project stay under “Project Management → Dependencies”, to be cleaned up separately as needed."
+    const val CLI_REMOVE_DESC_FFMPEG = "This deletes the ffmpeg program, the data in its own directory, and its instructions in “Skills”. The app's 15 built-in media tools and files in the workspace are not affected."
+    const val CLI_REMOVE_DESC_JDK = "This deletes the external JDK program, the data in its own directory, and its division-of-labour note in “Skills”. The project-level JDK 17 is unaffected and java / javac / Gradle / zc build carry on as before; files in the workspace are not affected either, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_DART = "This deletes the external Dart SDK program, the data in its own directory (including the package cache downloaded by dart pub), and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_OTHER = "This deletes the “{name}” program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected."
+    const val CLI_CLEAR_RECORD_TITLE = "Clear the record for “{name}”?"
+    const val CLI_CLEAR_RECORD_DESC = "The program files are already gone; this only clears the stale record along with any leftover cache and skill. Files in the workspace are not affected."
+    const val CLI_CLEAR_LOGIN_TITLE = "Clear the login credentials for “{name}”?"
+    const val CLI_CLEAR_LOGIN_DESC = "This signs out and clears the cache it keeps. The program stays, so there's no need to reinstall, but you'll have to sign in again next time. Files in the workspace are not affected."
+
+    // ---- 设置 → CLI：安装进度横幅 ----
+
+    const val CLI_PROGRESS_DOWNLOAD = "Downloading “{name}”: {received} / {total} ({percent}%)"
+    const val CLI_PROGRESS_DOWNLOADED = "Downloading “{name}”: {received} downloaded"
+    const val CLI_PROGRESS_CONNECTING = "Connecting to download “{name}”…"
+    const val CLI_PROGRESS_VERIFY = "Verifying the checksum for “{name}”…"
+    const val CLI_PROGRESS_UNPACK = "Extracting “{name}”…"
+    const val CLI_PROGRESS_SWAP = "Installing “{name}” and setting up its skill…"
+    const val CLI_PROGRESS_DONE = "“{name}” is installed"
+    const val CLI_PROGRESS_GENERIC = "Downloading and installing “{name}”…"
+    // 和引擎英文表里的 cli.anotherInstalling 是同一句（那边名字用直引号，这边跟界面其它地方一样用弯引号）。
+    const val CLI_BUSY_CONFLICT = "“{name}” is being installed. Wait for it to finish; only one install can run at a time."
+
+    // ---- 设置 → CLI：装完 / 删完 / 换档之后的就地提示（data/CliStore.kt）----
+
+    const val CLI_INSTALLED_NOTICE_AUTH = "“{name}”{version} is installed, and its skill is now available. You can use it right away; for the first use, ask the model to start the sign-in for you."
+    const val CLI_INSTALLED_NOTICE_MODES = "“{name}”{version} is installed, and its skill is now available. It defaults to “As needed” and can be used right away."
+    const val CLI_INSTALLED_NOTICE = "“{name}”{version} is installed, and its skill is now available. You can use it right away."
+    const val CLI_REMOVED_NOTICE_BROKEN = "Cleared the stale record for “{name}”."
+    const val CLI_REMOVED_NOTICE_LIBTV = "Deleted “{name}”: the program, login credentials, cache and its skill are all cleared. You can reinstall it here any time you need it."
+    const val CLI_REMOVED_NOTICE_PYTHON = "Deleted “{name}”: the program and its skill are cleared. The built-in Python is unaffected; reinstall it any time you need it later."
+    const val CLI_REMOVED_NOTICE_FFMPEG = "Deleted “{name}”: the program and its skill are cleared. The built-in media tools are unaffected; reinstall it any time you need it later."
+    const val CLI_REMOVED_NOTICE_JDK = "Deleted “{name}”: the program and its skill are cleared. The project-level JDK 17 is unaffected; reinstall it any time you need it later."
+    const val CLI_REMOVED_NOTICE = "Deleted “{name}”: the program and its skill are cleared. Reinstall it any time you need it later."
+    const val CLI_CLEAR_LOGIN_NOTICE = "Cleared the login credentials and cache for “{name}”: the program is still there, so there's no need to reinstall, but you'll have to sign in again next time."
+    const val CLI_MODE_CHANGED = "Switched to “{name}”. Tasks already open can see the tool list; new tasks use the new mode automatically."
+
+    // ---- 设置 → CLI：报错条上的话（data/CliStore.kt）----
+
+    const val CLI_SERVICE_UNAVAILABLE = "The CLI service isn't up (the engine has just started, or this build doesn't include it)"
+    const val CLI_LOAD_FAILED = "Couldn't load the command-line tool list"
+    const val CLI_INSTALL_FAILED_FALLBACK = "Installation failed and the partial files were cleaned up. Check your network connection or free up storage, then try again."
+    const val CLI_POLL_FAILED = "Stopped getting install progress. Refresh later to see how the install went."
+    const val CLI_REMOVE_FAILED = "Couldn't delete it. Try again later."
+    const val CLI_CLEAR_HOME_FAILED = "Couldn't clear it. Try again later."
+    const val CLI_SET_ENABLED_FAILED = "Couldn't flip the switch. Try again later."
+    const val CLI_SET_MODE_FAILED = "Couldn't switch the usage mode. Try again later."
+    const val CLI_ERROR_UNAUTHORIZED = "The CLI admin credential has expired. Restart the engine and try again."
+    const val CLI_ERROR_UNSUPPORTED = "The current engine version doesn't support this action."
+    const val CLI_ERROR_BAD_STATUS = "The engine isn't responding properly right now (status {code}). Try again later."
+    const val CLI_ERROR_CONNECT = "Couldn't reach the engine's CLI service. Try again later."
+    const val CLI_ERROR_TIMEOUT = "Timed out waiting for the engine to respond. Try again later."
+
+    // ---- 设置 → 项目管理 → 项目依赖（DependencyCleanup.kt）----
+
+    const val DEP_TITLE = "Dependencies"
+    const val DEP_DESCRIPTION = "Packages installed by each project (node_modules) and each project's tool caches (dependencies downloaded by Go and Rust, and their build caches). Archiving or deleting sessions never touches them; once cleared, every session under that project has to install them again the next time it runs (which needs a network connection)."
+    const val DEP_SCANNING = "Scanning…"
+    const val DEP_LAST_SCAN = "Last scan: {time} ({count} projects)"
+    const val DEP_LAST_SCAN_ONE = "Last scan: {time} (1 project)"
+    const val DEP_NOT_SCANNED = "Not scanned yet"
+    const val DEP_SCAN_BUSY = "Scanning…"
+    const val DEP_RESCAN = "Rescan"
+    const val DEP_NO_PROJECTS = "No projects yet."
+    const val DEP_NONE = "No dependencies"
+    const val DEP_SIZE_DEPS = "Dependencies {size}"
+    const val DEP_SIZE_CACHES = "Tool caches {size}"
+    const val DEP_CLEAN_UP = "Clean up"
+    const val DEP_ORPHANS_TITLE = "Caches that belong to no project"
+    const val DEP_CACHE = "Cache"
+    const val DEP_STRAY_NAME = "Created outside any project"
+    const val DEP_ORPHAN_NOTE = "Project folder no longer exists"
+    const val DEP_STRAY_NOTE = "Left behind by scripts calling tools directly"
+    const val DEP_PART_DEPS = "Dependencies (node_modules, {size})"
+    const val DEP_PART_CACHES = "Tool caches and project-level dependencies (downloaded Python packages, JDK / Kotlin / Gradle, build caches, {size})"
+    const val DEP_AND = " and "
+    const val DEP_CONFIRM_TITLE = "Clean up this project's dependencies?"
+    const val DEP_CONFIRM_BODY = "“{name}”: {parts} will be deleted. Every session under this project will have to install dependencies again the next time it runs, which needs a network connection. Session history and project files are not affected."
+    const val DEP_CLEANED_PROJECT = "Cleaned up “{name}”, freeing {size}."
+    const val DEP_NOTHING_PROJECT = "There's nothing to clean up in this project."
+    const val DEP_ORPHAN_CONFIRM_TITLE = "Clear this project's caches?"
+    const val DEP_ORPHAN_CONFIRM_BODY = "The project folder {path} no longer exists, so this cache ({size}) isn't used by anything. Clearing it doesn't affect any project."
+    const val DEP_CLEANED = "Cleared, freeing {size}."
+    const val DEP_NOTHING = "There's nothing to clean up here."
+    const val DEP_STRAY_CONFIRM_TITLE = "Clear these caches?"
+    const val DEP_STRAY_CONFIRM_BODY = "These caches ({size}) were created by calling tools directly outside any project; clearing them only means they're downloaded and rebuilt next time. No project is affected."
+
+    // ---- 设置 → 权限 → 无线调试（PermissionsSection.kt、engine/AdbwSetup.kt、engine/AdbwKeyVault.kt）----
+
+    const val ADBW_CODE_PLACEHOLDER = "Leave empty = connect only"
+    const val ADBW_MODEL_UNKNOWN = "Model not recognized yet"
+    const val ADBW_PAIR_FAILED = "Pairing failed. Reopen the pairing window on the other device and try again."
+    const val ADBW_PAIR_CONNECTED_MODEL = "Connected to {model}. The model can now control it from the conversation."
+    const val ADBW_PAIR_CONNECTED = "Connected to that device. The model can now control it from the conversation."
+    const val ADBW_PAIR_OK_NOT_CONNECTED = "Pairing succeeded, but it isn't connected yet."
+    const val ADBW_PAIR_OK_NOT_CONNECTED_HINT = "\nLater, ask the model to connect once; or check that “Wireless debugging” is on, on that device, and that it's on the same Wi-Fi as this phone."
+    const val ADBW_NO_REPLY = "The engine didn't answer (HTTP {code})"
+    const val ADBW_BAD_REPLY = "The engine's reply can't be understood"
+    const val ADBW_NOT_UP = "The engine's wireless debugging interface isn't up"
+    const val ADBW_STATUS_FAILED = "Couldn't read the status"
+    const val ADBW_FORGOTTEN = "That device has been forgotten. It still remembers this phone; you can remove it under its Developer options → Wireless debugging."
+    const val ADBW_FORGET_FAILED = "It wasn't forgotten. Try again."
+    // 「Pair device with pairing code」「Wireless debugging」是对方设备上安卓自己的页面，照安卓英文版的叫法（同 Texts.ADBW_PAIR_DESC）。
+    const val ADBW_BAD_ADDRESS = "“IP address and port” must be written like 192.168.1.5:37215. When pairing, use the one shown in the other device's “Pair device with pairing code” window; when only connecting after it's already paired, use the one on the main “Wireless debugging” screen."
+    const val ADBW_BAD_CODE = "The pairing code is 6 digits, shown in that device's pairing window; leave it empty if it's already paired."
+    const val ADBW_VAULT_FAILED = "The system keystore couldn't complete this operation ({error})"
+
+    // ---- 其它设置页上零散的几处 ----
+
+    const val PLAN_QUOTA_REMAINING_TOTAL = "Remaining {remaining} / Total {total}"
+    const val SCOPE_PROJECT_LABEL = "{name} ({dir})"
+    const val WORKFLOW_ERROR_DETAIL = ": {detail}"
+    const val WORKFLOW_RUN_PROJECT = "Project: {name}"
+
+    // ---- 数据层回给界面的话（data/）----
+
+    const val SERVER_NOT_CONNECTED = "Not connected to the server yet"
+    const val SERVER_ZCODE_NOT_CONNECTED = "ZCode isn't connected yet"
+    const val ACCOUNT_NO_AUTHORIZE_URL = "The server didn't return an authorization URL"
+    const val APP_RESTART_FAILED = "Restart failed. Check the task's status and try again"
+    const val APP_SESSION_NOT_READY = "This task's connection isn't ready yet (waited {seconds} s). Send it again in a moment; if it keeps happening, reopen this task once."
+    const val APP_ACTION_FAILED = "Action failed"
+    const val APP_ADD_PROJECT_FAILED = "Couldn't add the project"
+    const val APP_SESSION_GONE = "This task's background process was reclaimed, and reconnecting to it didn't succeed. Reopen this task once, then send it again."
+    const val COMMAND_SEND_FAILED = "Couldn't send the command"
+    const val COMMAND_NO_ACK = "The server didn't acknowledge this command within {seconds} s. It may already have taken effect: check the conversation for it first, and only send it again if it isn't there."
+    const val TOPIC_SUBSCRIBE_FAILED = "Subscription failed"
+    const val TOPIC_NO_SUBSCRIPTION_ID = "The server didn't return a subscription ID"
+    const val UPLOAD_TOO_LARGE = "The attachment exceeds {limit} MB (actual size {size} MB)"
+    const val UPLOAD_NO_REF = "The server didn't return an attachment reference"
+    const val UPLOAD_BAD_PROGRESS = "The server returned an unexpected upload progress"
+    const val UPLOAD_NO_PROGRESS = "The server didn't return upload progress"
+    const val NAS_ADDRESS_SCHEME = "The address must start with http:// or https://"
+    const val NAS_ADDRESS_INVALID = "This address can't be understood. Write it like 192.168.1.5 or http://192.168.1.5:8787"
+    const val NAS_ADDRESS_NOT_LAN = "Only LAN NAS addresses can be connected to (for example 192.168.1.5); public addresses aren't supported"
+    const val NAS_PACKAGE_EMPTY = "The downloaded package is empty"
+    const val PLUGIN_UI_NO_PAGE = "The plugin returned no page ({uri})"
+    const val PLUGIN_UI_NOT_PAGE = "What the plugin returned isn't a web page ({type})"
+    const val PLUGIN_UI_NO_MIME_TYPE = "no type"
+    const val PLUGIN_UI_NO_HTML_TEXT = "The plugin didn't return the page as text"
+    const val PLUGIN_UI_TOO_LARGE = "The plugin's page exceeds 16 MiB"
+    const val PROJECT_TREE_NO_RESULT = "no result"
+    const val UPDATE_CHECK_HTTP = "Update check failed: the server returned HTTP {code}"
+    const val UPDATE_CHECK_EMPTY = "Update check failed: the server returned empty content"
+    const val UPDATE_CHECK_BAD_MANIFEST = "Update check failed: the server didn't return a valid manifest"
+    const val UPDATE_VERSION_FALLBACK = "New version"
+    const val UPDATE_DOWNLOAD_HTTP = "Download failed: the server returned HTTP {code}"
+    const val UPDATE_DOWNLOAD_EMPTY = "Download failed: the server returned no content"
+    const val UPDATE_DOWNLOAD_INCOMPLETE = "The download is incomplete ({read} / {total} bytes). Try again"
+    const val UPDATE_CHECKSUM_FAILED = "The downloaded file failed verification (its SHA-256 doesn't match the manifest) and was deleted; try again"
+    const val UPDATE_SAVE_FAILED = "The download finished but couldn't be saved as {name}"
+    const val UPDATE_NETWORK_ERROR = "Network unreachable: {message}"
+    const val RPC_CONNECT_FAILED = "Couldn't connect to the server"
+    const val RPC_HANDSHAKE_TIMEOUT = "The server didn't finish the handshake within {seconds} s"
+    const val RPC_HELLO_NO_OBJECT = "helloConversationV4 returned no object"
+    const val APP_DOC_REFUSE_RELATIVE = "Not a relative path inside the workspace"
+    const val APP_DOC_REFUSE_NOT_WORKSPACE = "Not one of the app's own workspaces"
+    const val APP_DOC_REFUSE_WORKSPACE_DIR = "Couldn't read the workspace directory"
+    const val APP_DOC_REFUSE_OUTSIDE_DIR = "Not under the workspaces directory"
+    const val APP_DOC_REFUSE_ROOT = "The workspace root can't be deleted"
+    const val APP_DOC_REFUSE_CONFIG = "Project config (.zcode) is protected"
+    const val APP_DOC_REFUSE_GIT = "Version history (.git) is protected"
+    const val APP_DOC_REFUSE_DEPENDENCY = "Clean up dependencies in “Project Management”"
+    const val APP_DOC_REFUSE_BUSY = "A task is running in this workspace"
+    const val APP_DOC_REFUSE_TARGET_DIR = "Couldn't read the target's location"
+    const val APP_DOC_REFUSE_TARGET_OUTSIDE = "The target is outside the workspace"
+    const val APP_DOC_REFUSE_GONE = "The file is already gone"
+    const val APP_DOC_FAIL_DELETE_LINK = "Couldn't delete the link {name}"
+    const val APP_DOC_FAIL_READ = "Couldn't read {name}"
+    const val APP_DOC_FAIL_OUTSIDE = "{name} is outside the workspace"
+    const val APP_DOC_FAIL_DELETE = "Couldn't delete {name}"
+
+    // ---- 装自己编出来的 App（build/ApkInstaller.kt、build/InstallResultReceiver.kt）----
+
+    // 涂鸦zcode 是 App 的名字，不翻（同 res/values-en/strings.xml）。
+    const val APK_INSTALL_NO_PERMISSION = "涂鸦zcode hasn't been given the “Install unknown apps” permission"
+    const val APK_INSTALL_NOT_FOUND = "Couldn't find {path}"
+    const val APK_INSTALLED = "Installed {name}"
+    const val APK_DEFAULT_APP_NAME = "app"
+    const val APK_INSTALL_CANCELLED = "The user cancelled the installation"
+    const val APK_INSTALL_NO_REASON = "The system gave no reason (status code {code})"
+    const val APK_NOT_INSTALLED = "Not installed: {reason}"
+
+    // ---- 通知（notify/LoginNotifier.kt）----
+
+    const val NOTICE_CHANNEL_LOGIN = "Sign-in & tasks"
+    const val NOTICE_SIGNED_IN_TITLE = "Signed in"
+    const val NOTICE_SIGNED_IN_TEXT = "Tap to go back to 涂鸦zcode"
+
+    // ---- 引擎起停的失败原因（engine/EngineController.kt）----
+
+    const val ENGINE_EXITED_DURING_STARTUP = "The engine exited while starting (code {code})"
+    const val ENGINE_START_TIMEOUT = "The engine did not start in time"
+    const val ENGINE_EXITED = "The engine exited (code {code})"
+    const val ENGINE_PROCESS_ENDED = "The engine process has ended"
+}
+
+/** 设置页文案入口：调用点一律从这里取，切语言不用改调用点。 */
+object StringsSettings {
+    // ---- 设置 → CLI：页头、分组、按钮（CliLogic.kt、CliSection.kt）----
+
+    val CLI_DELETE get() = uiText(StringsSettingsTable.CLI_DELETE, StringsSettingsEn.CLI_DELETE)
+    val CLI_INTRO_TITLE get() = uiText(StringsSettingsTable.CLI_INTRO_TITLE, StringsSettingsEn.CLI_INTRO_TITLE)
+    val CLI_INTRO_BODY get() = uiText(StringsSettingsTable.CLI_INTRO_BODY, StringsSettingsEn.CLI_INTRO_BODY)
+    val CLI_INTRO_NOTE_PREFIX get() = uiText(StringsSettingsTable.CLI_INTRO_NOTE_PREFIX, StringsSettingsEn.CLI_INTRO_NOTE_PREFIX)
+    val CLI_INTRO_NOTE_BOLD get() = uiText(StringsSettingsTable.CLI_INTRO_NOTE_BOLD, StringsSettingsEn.CLI_INTRO_NOTE_BOLD)
+    val CLI_INTRO_NOTE_SUFFIX get() = uiText(StringsSettingsTable.CLI_INTRO_NOTE_SUFFIX, StringsSettingsEn.CLI_INTRO_NOTE_SUFFIX)
+    val CLI_INSTALLED_HEADER get() = uiText(StringsSettingsTable.CLI_INSTALLED_HEADER, StringsSettingsEn.CLI_INSTALLED_HEADER)
+    val CLI_LOADING_TEXT get() = uiText(StringsSettingsTable.CLI_LOADING_TEXT, StringsSettingsEn.CLI_LOADING_TEXT)
+    val CLI_EMPTY_INSTALLED_TEXT get() = uiText(StringsSettingsTable.CLI_EMPTY_INSTALLED_TEXT, StringsSettingsEn.CLI_EMPTY_INSTALLED_TEXT)
+    val CLI_BROKEN_WARNING get() = uiText(StringsSettingsTable.CLI_BROKEN_WARNING, StringsSettingsEn.CLI_BROKEN_WARNING)
+    val CLI_AVAILABLE_HEADER get() = uiText(StringsSettingsTable.CLI_AVAILABLE_HEADER, StringsSettingsEn.CLI_AVAILABLE_HEADER)
+    val CLI_AVAILABLE_SUBTITLE_ALL get() = uiText(StringsSettingsTable.CLI_AVAILABLE_SUBTITLE_ALL, StringsSettingsEn.CLI_AVAILABLE_SUBTITLE_ALL)
+    val CLI_AVAILABLE_SUBTITLE_PARTIAL get() = uiText(StringsSettingsTable.CLI_AVAILABLE_SUBTITLE_PARTIAL, StringsSettingsEn.CLI_AVAILABLE_SUBTITLE_PARTIAL)
+    val CLI_ALL_INSTALLED_TEXT get() = uiText(StringsSettingsTable.CLI_ALL_INSTALLED_TEXT, StringsSettingsEn.CLI_ALL_INSTALLED_TEXT)
+    val CLI_MODE_SECTION_TITLE get() = uiText(StringsSettingsTable.CLI_MODE_SECTION_TITLE, StringsSettingsEn.CLI_MODE_SECTION_TITLE)
+    val CLI_INSTALLING_TITLE get() = uiText(StringsSettingsTable.CLI_INSTALLING_TITLE, StringsSettingsEn.CLI_INSTALLING_TITLE)
+    val CLI_INSTALLING_BUTTON_TEXT get() = uiText(StringsSettingsTable.CLI_INSTALLING_BUTTON_TEXT, StringsSettingsEn.CLI_INSTALLING_BUTTON_TEXT)
+    val CLI_INSTALLING_HINT get() = uiText(StringsSettingsTable.CLI_INSTALLING_HINT, StringsSettingsEn.CLI_INSTALLING_HINT)
+    val CLI_MEMORY_ADVICE get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE, StringsSettingsEn.CLI_MEMORY_ADVICE)
+    val CLI_MEMORY_ADVICE_PYTHON get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_PYTHON, StringsSettingsEn.CLI_MEMORY_ADVICE_PYTHON)
+    val CLI_MEMORY_ADVICE_JDK get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_JDK, StringsSettingsEn.CLI_MEMORY_ADVICE_JDK)
+    val CLI_MEMORY_ADVICE_DART get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_DART, StringsSettingsEn.CLI_MEMORY_ADVICE_DART)
+    val CLI_INSTALL get() = uiText(StringsSettingsTable.CLI_INSTALL, StringsSettingsEn.CLI_INSTALL)
+    val CLI_CLEAR_LOGIN get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN, StringsSettingsEn.CLI_CLEAR_LOGIN)
+    val CLI_DELETING get() = uiText(StringsSettingsTable.CLI_DELETING, StringsSettingsEn.CLI_DELETING)
+    val CLI_WORKING get() = uiText(StringsSettingsTable.CLI_WORKING, StringsSettingsEn.CLI_WORKING)
+    val CLI_CLEAR_RECORD get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD, StringsSettingsEn.CLI_CLEAR_RECORD)
+    val CLI_CLEAR get() = uiText(StringsSettingsTable.CLI_CLEAR, StringsSettingsEn.CLI_CLEAR)
+
+    // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
+
+    val CLI_TOTAL_SIZE get() = uiText(StringsSettingsTable.CLI_TOTAL_SIZE, StringsSettingsEn.CLI_TOTAL_SIZE)
+    val CLI_CREDENTIALS_SIZE get() = uiText(StringsSettingsTable.CLI_CREDENTIALS_SIZE, StringsSettingsEn.CLI_CREDENTIALS_SIZE)
+    val CLI_NOT_LOGGED_IN get() = uiText(StringsSettingsTable.CLI_NOT_LOGGED_IN, StringsSettingsEn.CLI_NOT_LOGGED_IN)
+    val CLI_OWN_DATA_SIZE get() = uiText(StringsSettingsTable.CLI_OWN_DATA_SIZE, StringsSettingsEn.CLI_OWN_DATA_SIZE)
+    val CLI_INSTALLED_AT get() = uiText(StringsSettingsTable.CLI_INSTALLED_AT, StringsSettingsEn.CLI_INSTALLED_AT)
+    val CLI_DISABLED_HINT_AUTH get() = uiText(StringsSettingsTable.CLI_DISABLED_HINT_AUTH, StringsSettingsEn.CLI_DISABLED_HINT_AUTH)
+    val CLI_DISABLED_HINT_PYTHON get() = uiText(StringsSettingsTable.CLI_DISABLED_HINT_PYTHON, StringsSettingsEn.CLI_DISABLED_HINT_PYTHON)
+    val CLI_DISABLED_HINT_FFMPEG get() = uiText(StringsSettingsTable.CLI_DISABLED_HINT_FFMPEG, StringsSettingsEn.CLI_DISABLED_HINT_FFMPEG)
+    val CLI_DISABLED_HINT_OTHER get() = uiText(StringsSettingsTable.CLI_DISABLED_HINT_OTHER, StringsSettingsEn.CLI_DISABLED_HINT_OTHER)
+    val CLI_MODE_LINE get() = uiText(StringsSettingsTable.CLI_MODE_LINE, StringsSettingsEn.CLI_MODE_LINE)
+    val CLI_DEFAULT_MODE_MARK get() = uiText(StringsSettingsTable.CLI_DEFAULT_MODE_MARK, StringsSettingsEn.CLI_DEFAULT_MODE_MARK)
+    val CLI_MODE_NECESSARY_NAME get() = uiText(StringsSettingsTable.CLI_MODE_NECESSARY_NAME, StringsSettingsEn.CLI_MODE_NECESSARY_NAME)
+    val CLI_MODE_HEAVY_NAME get() = uiText(StringsSettingsTable.CLI_MODE_HEAVY_NAME, StringsSettingsEn.CLI_MODE_HEAVY_NAME)
+    val CLI_MODE_DESC_PYTHON_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_PYTHON_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_PYTHON_NECESSARY)
+    val CLI_MODE_DESC_PYTHON_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_PYTHON_HEAVY, StringsSettingsEn.CLI_MODE_DESC_PYTHON_HEAVY)
+    val CLI_MODE_DESC_FFMPEG_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_FFMPEG_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_FFMPEG_NECESSARY)
+    val CLI_MODE_DESC_FFMPEG_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_FFMPEG_HEAVY, StringsSettingsEn.CLI_MODE_DESC_FFMPEG_HEAVY)
+    val CLI_MODE_DESC_JDK_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_JDK_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_JDK_NECESSARY)
+    val CLI_MODE_DESC_JDK_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_JDK_HEAVY, StringsSettingsEn.CLI_MODE_DESC_JDK_HEAVY)
+    val CLI_MODE_DESC_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_NECESSARY)
+    val CLI_MODE_DESC_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_HEAVY, StringsSettingsEn.CLI_MODE_DESC_HEAVY)
+
+    // ---- 设置 → CLI：能装的卡片，和引擎没报清单时用的离线默认表（data/CliStore.kt）----
+
+    val CLI_DOWNLOAD_SIZE get() = uiText(StringsSettingsTable.CLI_DOWNLOAD_SIZE, StringsSettingsEn.CLI_DOWNLOAD_SIZE)
+    val CLI_INSTALLED_SIZE get() = uiText(StringsSettingsTable.CLI_INSTALLED_SIZE, StringsSettingsEn.CLI_INSTALLED_SIZE)
+    val CLI_NEEDS_LOGIN get() = uiText(StringsSettingsTable.CLI_NEEDS_LOGIN, StringsSettingsEn.CLI_NEEDS_LOGIN)
+    val CLI_NO_LOGIN get() = uiText(StringsSettingsTable.CLI_NO_LOGIN, StringsSettingsEn.CLI_NO_LOGIN)
+    val CLI_TAP_FOR_DETAILS get() = uiText(StringsSettingsTable.CLI_TAP_FOR_DETAILS, StringsSettingsEn.CLI_TAP_FOR_DETAILS)
+    val CLI_NAME_PYTHON get() = uiText(StringsSettingsTable.CLI_NAME_PYTHON, StringsSettingsEn.CLI_NAME_PYTHON)
+    val CLI_NAME_JDK get() = uiText(StringsSettingsTable.CLI_NAME_JDK, StringsSettingsEn.CLI_NAME_JDK)
+    val CLI_NAME_DART get() = uiText(StringsSettingsTable.CLI_NAME_DART, StringsSettingsEn.CLI_NAME_DART)
+    val CLI_SUMMARY_LIBTV get() = uiText(StringsSettingsTable.CLI_SUMMARY_LIBTV, StringsSettingsEn.CLI_SUMMARY_LIBTV)
+    val CLI_SUMMARY_PYTHON get() = uiText(StringsSettingsTable.CLI_SUMMARY_PYTHON, StringsSettingsEn.CLI_SUMMARY_PYTHON)
+    val CLI_SUMMARY_FFMPEG get() = uiText(StringsSettingsTable.CLI_SUMMARY_FFMPEG, StringsSettingsEn.CLI_SUMMARY_FFMPEG)
+    val CLI_SUMMARY_RUST get() = uiText(StringsSettingsTable.CLI_SUMMARY_RUST, StringsSettingsEn.CLI_SUMMARY_RUST)
+    val CLI_SUMMARY_CURL get() = uiText(StringsSettingsTable.CLI_SUMMARY_CURL, StringsSettingsEn.CLI_SUMMARY_CURL)
+    val CLI_SUMMARY_JDK get() = uiText(StringsSettingsTable.CLI_SUMMARY_JDK, StringsSettingsEn.CLI_SUMMARY_JDK)
+    val CLI_SUMMARY_DART get() = uiText(StringsSettingsTable.CLI_SUMMARY_DART, StringsSettingsEn.CLI_SUMMARY_DART)
+    val CLI_VERSION_SUFFIX get() = uiText(StringsSettingsTable.CLI_VERSION_SUFFIX, StringsSettingsEn.CLI_VERSION_SUFFIX)
+
+    // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
+
+    val CLI_OFFICIAL_LINUX get() = uiText(StringsSettingsTable.CLI_OFFICIAL_LINUX, StringsSettingsEn.CLI_OFFICIAL_LINUX)
+    val CLI_DETAIL_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_WHAT, StringsSettingsEn.CLI_DETAIL_WHAT)
+    val CLI_DETAIL_WHAT_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_WHAT_CAN_DO, StringsSettingsEn.CLI_DETAIL_WHAT_CAN_DO)
+    val CLI_DETAIL_LOGIN get() = uiText(StringsSettingsTable.CLI_DETAIL_LOGIN, StringsSettingsEn.CLI_DETAIL_LOGIN)
+    val CLI_DETAIL_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_SIZE, StringsSettingsEn.CLI_DETAIL_SIZE)
+    val CLI_DETAIL_HOW_TO_USE get() = uiText(StringsSettingsTable.CLI_DETAIL_HOW_TO_USE, StringsSettingsEn.CLI_DETAIL_HOW_TO_USE)
+    val CLI_DETAIL_PYTHON_DIFF get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_DIFF, StringsSettingsEn.CLI_DETAIL_PYTHON_DIFF)
+    val CLI_DETAIL_PYTHON_SIZE_DEPS_HEADING get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_SIZE_DEPS_HEADING, StringsSettingsEn.CLI_DETAIL_PYTHON_SIZE_DEPS_HEADING)
+    val CLI_DETAIL_MEMORY get() = uiText(StringsSettingsTable.CLI_DETAIL_MEMORY, StringsSettingsEn.CLI_DETAIL_MEMORY)
+    val CLI_DETAIL_PYTHON_CANT_INSTALL_HEADING get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_CANT_INSTALL_HEADING, StringsSettingsEn.CLI_DETAIL_PYTHON_CANT_INSTALL_HEADING)
+    val CLI_DETAIL_FFMPEG_DIFF get() = uiText(StringsSettingsTable.CLI_DETAIL_FFMPEG_DIFF, StringsSettingsEn.CLI_DETAIL_FFMPEG_DIFF)
+    val CLI_DETAIL_JDK_DIFF get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_DIFF, StringsSettingsEn.CLI_DETAIL_JDK_DIFF)
+    val CLI_DETAIL_NO_LOGIN get() = uiText(StringsSettingsTable.CLI_DETAIL_NO_LOGIN, StringsSettingsEn.CLI_DETAIL_NO_LOGIN)
+    val CLI_DETAIL_LOGIN_REQUIRED get() = uiText(StringsSettingsTable.CLI_DETAIL_LOGIN_REQUIRED, StringsSettingsEn.CLI_DETAIL_LOGIN_REQUIRED)
+    val CLI_DETAIL_LIBTV_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_LIBTV_WHAT, StringsSettingsEn.CLI_DETAIL_LIBTV_WHAT)
+    val CLI_DETAIL_LIBTV_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_LIBTV_CAN_DO, StringsSettingsEn.CLI_DETAIL_LIBTV_CAN_DO)
+    val CLI_DETAIL_LIBTV_LOGIN get() = uiText(StringsSettingsTable.CLI_DETAIL_LIBTV_LOGIN, StringsSettingsEn.CLI_DETAIL_LIBTV_LOGIN)
+    val CLI_DETAIL_LIBTV_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_LIBTV_SIZE, StringsSettingsEn.CLI_DETAIL_LIBTV_SIZE)
+    val CLI_DETAIL_LIBTV_HOW get() = uiText(StringsSettingsTable.CLI_DETAIL_LIBTV_HOW, StringsSettingsEn.CLI_DETAIL_LIBTV_HOW)
+    val CLI_DETAIL_PYTHON_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_WHAT, StringsSettingsEn.CLI_DETAIL_PYTHON_WHAT)
+    val CLI_DETAIL_PYTHON_BUILTIN get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_BUILTIN, StringsSettingsEn.CLI_DETAIL_PYTHON_BUILTIN)
+    val CLI_DETAIL_PYTHON_EXTERNAL get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_EXTERNAL, StringsSettingsEn.CLI_DETAIL_PYTHON_EXTERNAL)
+    val CLI_DETAIL_PYTHON_COEXIST get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_COEXIST, StringsSettingsEn.CLI_DETAIL_PYTHON_COEXIST)
+    val CLI_DETAIL_PYTHON_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_SIZE, StringsSettingsEn.CLI_DETAIL_PYTHON_SIZE)
+    val CLI_DETAIL_PYTHON_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_PYTHON_LIMITS, StringsSettingsEn.CLI_DETAIL_PYTHON_LIMITS)
+    val CLI_DETAIL_FFMPEG_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_FFMPEG_WHAT, StringsSettingsEn.CLI_DETAIL_FFMPEG_WHAT)
+    val CLI_DETAIL_FFMPEG_BUILTIN get() = uiText(StringsSettingsTable.CLI_DETAIL_FFMPEG_BUILTIN, StringsSettingsEn.CLI_DETAIL_FFMPEG_BUILTIN)
+    val CLI_DETAIL_FFMPEG_EXTERNAL get() = uiText(StringsSettingsTable.CLI_DETAIL_FFMPEG_EXTERNAL, StringsSettingsEn.CLI_DETAIL_FFMPEG_EXTERNAL)
+    val CLI_DETAIL_FFMPEG_NOTE get() = uiText(StringsSettingsTable.CLI_DETAIL_FFMPEG_NOTE, StringsSettingsEn.CLI_DETAIL_FFMPEG_NOTE)
+    val CLI_DETAIL_FFMPEG_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_FFMPEG_SIZE, StringsSettingsEn.CLI_DETAIL_FFMPEG_SIZE)
+    val CLI_DETAIL_JDK_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_WHAT, StringsSettingsEn.CLI_DETAIL_JDK_WHAT)
+    val CLI_DETAIL_JDK_PROJECT get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_PROJECT, StringsSettingsEn.CLI_DETAIL_JDK_PROJECT)
+    val CLI_DETAIL_JDK_EXTERNAL get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_EXTERNAL, StringsSettingsEn.CLI_DETAIL_JDK_EXTERNAL)
+    val CLI_DETAIL_JDK_COEXIST get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_COEXIST, StringsSettingsEn.CLI_DETAIL_JDK_COEXIST)
+    val CLI_DETAIL_JDK_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_SIZE, StringsSettingsEn.CLI_DETAIL_JDK_SIZE)
+    val CLI_DETAIL_DART_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_WHAT, StringsSettingsEn.CLI_DETAIL_DART_WHAT)
+    val CLI_DETAIL_DART_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_CAN_DO, StringsSettingsEn.CLI_DETAIL_DART_CAN_DO)
+    val CLI_DETAIL_DART_EXE get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_EXE, StringsSettingsEn.CLI_DETAIL_DART_EXE)
+    val CLI_DETAIL_DART_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_SWITCH, StringsSettingsEn.CLI_DETAIL_DART_SWITCH)
+    val CLI_DETAIL_DART_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_SIZE, StringsSettingsEn.CLI_DETAIL_DART_SIZE)
+    val CLI_DETAIL_DOWNLOAD get() = uiText(StringsSettingsTable.CLI_DETAIL_DOWNLOAD, StringsSettingsEn.CLI_DETAIL_DOWNLOAD)
+    val CLI_DETAIL_INSTALLED_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_INSTALLED_SIZE, StringsSettingsEn.CLI_DETAIL_INSTALLED_SIZE)
+    val CLI_DETAIL_SIZE_LINE get() = uiText(StringsSettingsTable.CLI_DETAIL_SIZE_LINE, StringsSettingsEn.CLI_DETAIL_SIZE_LINE)
+    val CLI_LIST_COMMA get() = uiText(StringsSettingsTable.CLI_LIST_COMMA, StringsSettingsEn.CLI_LIST_COMMA)
+
+    // ---- 设置 → CLI：确认框 ----
+
+    val CLI_INSTALL_TITLE get() = uiText(StringsSettingsTable.CLI_INSTALL_TITLE, StringsSettingsEn.CLI_INSTALL_TITLE)
+    val CLI_INSTALL_DESC_LIBTV get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_LIBTV, StringsSettingsEn.CLI_INSTALL_DESC_LIBTV)
+    val CLI_INSTALL_DESC_PYTHON get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_PYTHON, StringsSettingsEn.CLI_INSTALL_DESC_PYTHON)
+    val CLI_INSTALL_DESC_FFMPEG get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_FFMPEG, StringsSettingsEn.CLI_INSTALL_DESC_FFMPEG)
+    val CLI_INSTALL_DESC_JDK get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_JDK, StringsSettingsEn.CLI_INSTALL_DESC_JDK)
+    val CLI_INSTALL_DESC_DART get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_DART, StringsSettingsEn.CLI_INSTALL_DESC_DART)
+    val CLI_INSTALL_SIZE_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_SIZE_DEFAULT, StringsSettingsEn.CLI_INSTALL_SIZE_DEFAULT)
+    val CLI_INSTALL_TAIL_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_TAIL_DEFAULT, StringsSettingsEn.CLI_INSTALL_TAIL_DEFAULT)
+    val CLI_REMOVE_TITLE get() = uiText(StringsSettingsTable.CLI_REMOVE_TITLE, StringsSettingsEn.CLI_REMOVE_TITLE)
+    val CLI_REMOVE_DESC_LIBTV get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_LIBTV, StringsSettingsEn.CLI_REMOVE_DESC_LIBTV)
+    val CLI_REMOVE_DESC_PYTHON get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_PYTHON, StringsSettingsEn.CLI_REMOVE_DESC_PYTHON)
+    val CLI_REMOVE_DESC_FFMPEG get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_FFMPEG, StringsSettingsEn.CLI_REMOVE_DESC_FFMPEG)
+    val CLI_REMOVE_DESC_JDK get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_JDK, StringsSettingsEn.CLI_REMOVE_DESC_JDK)
+    val CLI_REMOVE_DESC_DART get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_DART, StringsSettingsEn.CLI_REMOVE_DESC_DART)
+    val CLI_REMOVE_DESC_OTHER get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_OTHER, StringsSettingsEn.CLI_REMOVE_DESC_OTHER)
+    val CLI_CLEAR_RECORD_TITLE get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_TITLE, StringsSettingsEn.CLI_CLEAR_RECORD_TITLE)
+    val CLI_CLEAR_RECORD_DESC get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_DESC, StringsSettingsEn.CLI_CLEAR_RECORD_DESC)
+    val CLI_CLEAR_LOGIN_TITLE get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN_TITLE, StringsSettingsEn.CLI_CLEAR_LOGIN_TITLE)
+    val CLI_CLEAR_LOGIN_DESC get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN_DESC, StringsSettingsEn.CLI_CLEAR_LOGIN_DESC)
+
+    // ---- 设置 → CLI：安装进度横幅 ----
+
+    val CLI_PROGRESS_DOWNLOAD get() = uiText(StringsSettingsTable.CLI_PROGRESS_DOWNLOAD, StringsSettingsEn.CLI_PROGRESS_DOWNLOAD)
+    val CLI_PROGRESS_DOWNLOADED get() = uiText(StringsSettingsTable.CLI_PROGRESS_DOWNLOADED, StringsSettingsEn.CLI_PROGRESS_DOWNLOADED)
+    val CLI_PROGRESS_CONNECTING get() = uiText(StringsSettingsTable.CLI_PROGRESS_CONNECTING, StringsSettingsEn.CLI_PROGRESS_CONNECTING)
+    val CLI_PROGRESS_VERIFY get() = uiText(StringsSettingsTable.CLI_PROGRESS_VERIFY, StringsSettingsEn.CLI_PROGRESS_VERIFY)
+    val CLI_PROGRESS_UNPACK get() = uiText(StringsSettingsTable.CLI_PROGRESS_UNPACK, StringsSettingsEn.CLI_PROGRESS_UNPACK)
+    val CLI_PROGRESS_SWAP get() = uiText(StringsSettingsTable.CLI_PROGRESS_SWAP, StringsSettingsEn.CLI_PROGRESS_SWAP)
+    val CLI_PROGRESS_DONE get() = uiText(StringsSettingsTable.CLI_PROGRESS_DONE, StringsSettingsEn.CLI_PROGRESS_DONE)
+    val CLI_PROGRESS_GENERIC get() = uiText(StringsSettingsTable.CLI_PROGRESS_GENERIC, StringsSettingsEn.CLI_PROGRESS_GENERIC)
+    val CLI_BUSY_CONFLICT get() = uiText(StringsSettingsTable.CLI_BUSY_CONFLICT, StringsSettingsEn.CLI_BUSY_CONFLICT)
+
+    // ---- 设置 → CLI：装完 / 删完 / 换档之后的就地提示（data/CliStore.kt）----
+
+    val CLI_INSTALLED_NOTICE_AUTH get() = uiText(StringsSettingsTable.CLI_INSTALLED_NOTICE_AUTH, StringsSettingsEn.CLI_INSTALLED_NOTICE_AUTH)
+    val CLI_INSTALLED_NOTICE_MODES get() = uiText(StringsSettingsTable.CLI_INSTALLED_NOTICE_MODES, StringsSettingsEn.CLI_INSTALLED_NOTICE_MODES)
+    val CLI_INSTALLED_NOTICE get() = uiText(StringsSettingsTable.CLI_INSTALLED_NOTICE, StringsSettingsEn.CLI_INSTALLED_NOTICE)
+    val CLI_REMOVED_NOTICE_BROKEN get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_BROKEN, StringsSettingsEn.CLI_REMOVED_NOTICE_BROKEN)
+    val CLI_REMOVED_NOTICE_LIBTV get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_LIBTV, StringsSettingsEn.CLI_REMOVED_NOTICE_LIBTV)
+    val CLI_REMOVED_NOTICE_PYTHON get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_PYTHON, StringsSettingsEn.CLI_REMOVED_NOTICE_PYTHON)
+    val CLI_REMOVED_NOTICE_FFMPEG get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_FFMPEG, StringsSettingsEn.CLI_REMOVED_NOTICE_FFMPEG)
+    val CLI_REMOVED_NOTICE_JDK get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_JDK, StringsSettingsEn.CLI_REMOVED_NOTICE_JDK)
+    val CLI_REMOVED_NOTICE get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE, StringsSettingsEn.CLI_REMOVED_NOTICE)
+    val CLI_CLEAR_LOGIN_NOTICE get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN_NOTICE, StringsSettingsEn.CLI_CLEAR_LOGIN_NOTICE)
+    val CLI_MODE_CHANGED get() = uiText(StringsSettingsTable.CLI_MODE_CHANGED, StringsSettingsEn.CLI_MODE_CHANGED)
+
+    // ---- 设置 → CLI：报错条上的话（data/CliStore.kt）----
+
+    val CLI_SERVICE_UNAVAILABLE get() = uiText(StringsSettingsTable.CLI_SERVICE_UNAVAILABLE, StringsSettingsEn.CLI_SERVICE_UNAVAILABLE)
+    val CLI_LOAD_FAILED get() = uiText(StringsSettingsTable.CLI_LOAD_FAILED, StringsSettingsEn.CLI_LOAD_FAILED)
+    val CLI_INSTALL_FAILED_FALLBACK get() = uiText(StringsSettingsTable.CLI_INSTALL_FAILED_FALLBACK, StringsSettingsEn.CLI_INSTALL_FAILED_FALLBACK)
+    val CLI_POLL_FAILED get() = uiText(StringsSettingsTable.CLI_POLL_FAILED, StringsSettingsEn.CLI_POLL_FAILED)
+    val CLI_REMOVE_FAILED get() = uiText(StringsSettingsTable.CLI_REMOVE_FAILED, StringsSettingsEn.CLI_REMOVE_FAILED)
+    val CLI_CLEAR_HOME_FAILED get() = uiText(StringsSettingsTable.CLI_CLEAR_HOME_FAILED, StringsSettingsEn.CLI_CLEAR_HOME_FAILED)
+    val CLI_SET_ENABLED_FAILED get() = uiText(StringsSettingsTable.CLI_SET_ENABLED_FAILED, StringsSettingsEn.CLI_SET_ENABLED_FAILED)
+    val CLI_SET_MODE_FAILED get() = uiText(StringsSettingsTable.CLI_SET_MODE_FAILED, StringsSettingsEn.CLI_SET_MODE_FAILED)
+    val CLI_ERROR_UNAUTHORIZED get() = uiText(StringsSettingsTable.CLI_ERROR_UNAUTHORIZED, StringsSettingsEn.CLI_ERROR_UNAUTHORIZED)
+    val CLI_ERROR_UNSUPPORTED get() = uiText(StringsSettingsTable.CLI_ERROR_UNSUPPORTED, StringsSettingsEn.CLI_ERROR_UNSUPPORTED)
+    val CLI_ERROR_BAD_STATUS get() = uiText(StringsSettingsTable.CLI_ERROR_BAD_STATUS, StringsSettingsEn.CLI_ERROR_BAD_STATUS)
+    val CLI_ERROR_CONNECT get() = uiText(StringsSettingsTable.CLI_ERROR_CONNECT, StringsSettingsEn.CLI_ERROR_CONNECT)
+    val CLI_ERROR_TIMEOUT get() = uiText(StringsSettingsTable.CLI_ERROR_TIMEOUT, StringsSettingsEn.CLI_ERROR_TIMEOUT)
+
+    // ---- 设置 → 项目管理 → 项目依赖（DependencyCleanup.kt）----
+
+    val DEP_TITLE get() = uiText(StringsSettingsTable.DEP_TITLE, StringsSettingsEn.DEP_TITLE)
+    val DEP_DESCRIPTION get() = uiText(StringsSettingsTable.DEP_DESCRIPTION, StringsSettingsEn.DEP_DESCRIPTION)
+    val DEP_SCANNING get() = uiText(StringsSettingsTable.DEP_SCANNING, StringsSettingsEn.DEP_SCANNING)
+    val DEP_LAST_SCAN get() = uiText(StringsSettingsTable.DEP_LAST_SCAN, StringsSettingsEn.DEP_LAST_SCAN)
+    val DEP_LAST_SCAN_ONE get() = uiText(StringsSettingsTable.DEP_LAST_SCAN_ONE, StringsSettingsEn.DEP_LAST_SCAN_ONE)
+    val DEP_NOT_SCANNED get() = uiText(StringsSettingsTable.DEP_NOT_SCANNED, StringsSettingsEn.DEP_NOT_SCANNED)
+    val DEP_SCAN_BUSY get() = uiText(StringsSettingsTable.DEP_SCAN_BUSY, StringsSettingsEn.DEP_SCAN_BUSY)
+    val DEP_RESCAN get() = uiText(StringsSettingsTable.DEP_RESCAN, StringsSettingsEn.DEP_RESCAN)
+    val DEP_NO_PROJECTS get() = uiText(StringsSettingsTable.DEP_NO_PROJECTS, StringsSettingsEn.DEP_NO_PROJECTS)
+    val DEP_NONE get() = uiText(StringsSettingsTable.DEP_NONE, StringsSettingsEn.DEP_NONE)
+    val DEP_SIZE_DEPS get() = uiText(StringsSettingsTable.DEP_SIZE_DEPS, StringsSettingsEn.DEP_SIZE_DEPS)
+    val DEP_SIZE_CACHES get() = uiText(StringsSettingsTable.DEP_SIZE_CACHES, StringsSettingsEn.DEP_SIZE_CACHES)
+    val DEP_CLEAN_UP get() = uiText(StringsSettingsTable.DEP_CLEAN_UP, StringsSettingsEn.DEP_CLEAN_UP)
+    val DEP_ORPHANS_TITLE get() = uiText(StringsSettingsTable.DEP_ORPHANS_TITLE, StringsSettingsEn.DEP_ORPHANS_TITLE)
+    val DEP_CACHE get() = uiText(StringsSettingsTable.DEP_CACHE, StringsSettingsEn.DEP_CACHE)
+    val DEP_STRAY_NAME get() = uiText(StringsSettingsTable.DEP_STRAY_NAME, StringsSettingsEn.DEP_STRAY_NAME)
+    val DEP_ORPHAN_NOTE get() = uiText(StringsSettingsTable.DEP_ORPHAN_NOTE, StringsSettingsEn.DEP_ORPHAN_NOTE)
+    val DEP_STRAY_NOTE get() = uiText(StringsSettingsTable.DEP_STRAY_NOTE, StringsSettingsEn.DEP_STRAY_NOTE)
+    val DEP_PART_DEPS get() = uiText(StringsSettingsTable.DEP_PART_DEPS, StringsSettingsEn.DEP_PART_DEPS)
+    val DEP_PART_CACHES get() = uiText(StringsSettingsTable.DEP_PART_CACHES, StringsSettingsEn.DEP_PART_CACHES)
+    val DEP_AND get() = uiText(StringsSettingsTable.DEP_AND, StringsSettingsEn.DEP_AND)
+    val DEP_CONFIRM_TITLE get() = uiText(StringsSettingsTable.DEP_CONFIRM_TITLE, StringsSettingsEn.DEP_CONFIRM_TITLE)
+    val DEP_CONFIRM_BODY get() = uiText(StringsSettingsTable.DEP_CONFIRM_BODY, StringsSettingsEn.DEP_CONFIRM_BODY)
+    val DEP_CLEANED_PROJECT get() = uiText(StringsSettingsTable.DEP_CLEANED_PROJECT, StringsSettingsEn.DEP_CLEANED_PROJECT)
+    val DEP_NOTHING_PROJECT get() = uiText(StringsSettingsTable.DEP_NOTHING_PROJECT, StringsSettingsEn.DEP_NOTHING_PROJECT)
+    val DEP_ORPHAN_CONFIRM_TITLE get() = uiText(StringsSettingsTable.DEP_ORPHAN_CONFIRM_TITLE, StringsSettingsEn.DEP_ORPHAN_CONFIRM_TITLE)
+    val DEP_ORPHAN_CONFIRM_BODY get() = uiText(StringsSettingsTable.DEP_ORPHAN_CONFIRM_BODY, StringsSettingsEn.DEP_ORPHAN_CONFIRM_BODY)
+    val DEP_CLEANED get() = uiText(StringsSettingsTable.DEP_CLEANED, StringsSettingsEn.DEP_CLEANED)
+    val DEP_NOTHING get() = uiText(StringsSettingsTable.DEP_NOTHING, StringsSettingsEn.DEP_NOTHING)
+    val DEP_STRAY_CONFIRM_TITLE get() = uiText(StringsSettingsTable.DEP_STRAY_CONFIRM_TITLE, StringsSettingsEn.DEP_STRAY_CONFIRM_TITLE)
+    val DEP_STRAY_CONFIRM_BODY get() = uiText(StringsSettingsTable.DEP_STRAY_CONFIRM_BODY, StringsSettingsEn.DEP_STRAY_CONFIRM_BODY)
+
+    // ---- 设置 → 权限 → 无线调试（PermissionsSection.kt、engine/AdbwSetup.kt、engine/AdbwKeyVault.kt）----
+
+    val ADBW_CODE_PLACEHOLDER get() = uiText(StringsSettingsTable.ADBW_CODE_PLACEHOLDER, StringsSettingsEn.ADBW_CODE_PLACEHOLDER)
+    val ADBW_MODEL_UNKNOWN get() = uiText(StringsSettingsTable.ADBW_MODEL_UNKNOWN, StringsSettingsEn.ADBW_MODEL_UNKNOWN)
+    val ADBW_PAIR_FAILED get() = uiText(StringsSettingsTable.ADBW_PAIR_FAILED, StringsSettingsEn.ADBW_PAIR_FAILED)
+    val ADBW_PAIR_CONNECTED_MODEL get() = uiText(StringsSettingsTable.ADBW_PAIR_CONNECTED_MODEL, StringsSettingsEn.ADBW_PAIR_CONNECTED_MODEL)
+    val ADBW_PAIR_CONNECTED get() = uiText(StringsSettingsTable.ADBW_PAIR_CONNECTED, StringsSettingsEn.ADBW_PAIR_CONNECTED)
+    val ADBW_PAIR_OK_NOT_CONNECTED get() = uiText(StringsSettingsTable.ADBW_PAIR_OK_NOT_CONNECTED, StringsSettingsEn.ADBW_PAIR_OK_NOT_CONNECTED)
+    val ADBW_PAIR_OK_NOT_CONNECTED_HINT get() = uiText(StringsSettingsTable.ADBW_PAIR_OK_NOT_CONNECTED_HINT, StringsSettingsEn.ADBW_PAIR_OK_NOT_CONNECTED_HINT)
+    val ADBW_NO_REPLY get() = uiText(StringsSettingsTable.ADBW_NO_REPLY, StringsSettingsEn.ADBW_NO_REPLY)
+    val ADBW_BAD_REPLY get() = uiText(StringsSettingsTable.ADBW_BAD_REPLY, StringsSettingsEn.ADBW_BAD_REPLY)
+    val ADBW_NOT_UP get() = uiText(StringsSettingsTable.ADBW_NOT_UP, StringsSettingsEn.ADBW_NOT_UP)
+    val ADBW_STATUS_FAILED get() = uiText(StringsSettingsTable.ADBW_STATUS_FAILED, StringsSettingsEn.ADBW_STATUS_FAILED)
+    val ADBW_FORGOTTEN get() = uiText(StringsSettingsTable.ADBW_FORGOTTEN, StringsSettingsEn.ADBW_FORGOTTEN)
+    val ADBW_FORGET_FAILED get() = uiText(StringsSettingsTable.ADBW_FORGET_FAILED, StringsSettingsEn.ADBW_FORGET_FAILED)
+    val ADBW_BAD_ADDRESS get() = uiText(StringsSettingsTable.ADBW_BAD_ADDRESS, StringsSettingsEn.ADBW_BAD_ADDRESS)
+    val ADBW_BAD_CODE get() = uiText(StringsSettingsTable.ADBW_BAD_CODE, StringsSettingsEn.ADBW_BAD_CODE)
+    val ADBW_VAULT_FAILED get() = uiText(StringsSettingsTable.ADBW_VAULT_FAILED, StringsSettingsEn.ADBW_VAULT_FAILED)
+
+    // ---- 其它设置页上零散的几处 ----
+
+    val PLAN_QUOTA_REMAINING_TOTAL get() = uiText(StringsSettingsTable.PLAN_QUOTA_REMAINING_TOTAL, StringsSettingsEn.PLAN_QUOTA_REMAINING_TOTAL)
+    val SCOPE_PROJECT_LABEL get() = uiText(StringsSettingsTable.SCOPE_PROJECT_LABEL, StringsSettingsEn.SCOPE_PROJECT_LABEL)
+    val WORKFLOW_ERROR_DETAIL get() = uiText(StringsSettingsTable.WORKFLOW_ERROR_DETAIL, StringsSettingsEn.WORKFLOW_ERROR_DETAIL)
+    val WORKFLOW_RUN_PROJECT get() = uiText(StringsSettingsTable.WORKFLOW_RUN_PROJECT, StringsSettingsEn.WORKFLOW_RUN_PROJECT)
+
+    // ---- 数据层回给界面的话（data/）----
+
+    val SERVER_NOT_CONNECTED get() = uiText(StringsSettingsTable.SERVER_NOT_CONNECTED, StringsSettingsEn.SERVER_NOT_CONNECTED)
+    val SERVER_ZCODE_NOT_CONNECTED get() = uiText(StringsSettingsTable.SERVER_ZCODE_NOT_CONNECTED, StringsSettingsEn.SERVER_ZCODE_NOT_CONNECTED)
+    val ACCOUNT_NO_AUTHORIZE_URL get() = uiText(StringsSettingsTable.ACCOUNT_NO_AUTHORIZE_URL, StringsSettingsEn.ACCOUNT_NO_AUTHORIZE_URL)
+    val APP_RESTART_FAILED get() = uiText(StringsSettingsTable.APP_RESTART_FAILED, StringsSettingsEn.APP_RESTART_FAILED)
+    val APP_SESSION_NOT_READY get() = uiText(StringsSettingsTable.APP_SESSION_NOT_READY, StringsSettingsEn.APP_SESSION_NOT_READY)
+    val APP_ACTION_FAILED get() = uiText(StringsSettingsTable.APP_ACTION_FAILED, StringsSettingsEn.APP_ACTION_FAILED)
+    val APP_ADD_PROJECT_FAILED get() = uiText(StringsSettingsTable.APP_ADD_PROJECT_FAILED, StringsSettingsEn.APP_ADD_PROJECT_FAILED)
+    val APP_SESSION_GONE get() = uiText(StringsSettingsTable.APP_SESSION_GONE, StringsSettingsEn.APP_SESSION_GONE)
+    val COMMAND_SEND_FAILED get() = uiText(StringsSettingsTable.COMMAND_SEND_FAILED, StringsSettingsEn.COMMAND_SEND_FAILED)
+    val COMMAND_NO_ACK get() = uiText(StringsSettingsTable.COMMAND_NO_ACK, StringsSettingsEn.COMMAND_NO_ACK)
+    val TOPIC_SUBSCRIBE_FAILED get() = uiText(StringsSettingsTable.TOPIC_SUBSCRIBE_FAILED, StringsSettingsEn.TOPIC_SUBSCRIBE_FAILED)
+    val TOPIC_NO_SUBSCRIPTION_ID get() = uiText(StringsSettingsTable.TOPIC_NO_SUBSCRIPTION_ID, StringsSettingsEn.TOPIC_NO_SUBSCRIPTION_ID)
+    val UPLOAD_TOO_LARGE get() = uiText(StringsSettingsTable.UPLOAD_TOO_LARGE, StringsSettingsEn.UPLOAD_TOO_LARGE)
+    val UPLOAD_NO_REF get() = uiText(StringsSettingsTable.UPLOAD_NO_REF, StringsSettingsEn.UPLOAD_NO_REF)
+    val UPLOAD_BAD_PROGRESS get() = uiText(StringsSettingsTable.UPLOAD_BAD_PROGRESS, StringsSettingsEn.UPLOAD_BAD_PROGRESS)
+    val UPLOAD_NO_PROGRESS get() = uiText(StringsSettingsTable.UPLOAD_NO_PROGRESS, StringsSettingsEn.UPLOAD_NO_PROGRESS)
+    val NAS_ADDRESS_SCHEME get() = uiText(StringsSettingsTable.NAS_ADDRESS_SCHEME, StringsSettingsEn.NAS_ADDRESS_SCHEME)
+    val NAS_ADDRESS_INVALID get() = uiText(StringsSettingsTable.NAS_ADDRESS_INVALID, StringsSettingsEn.NAS_ADDRESS_INVALID)
+    val NAS_ADDRESS_NOT_LAN get() = uiText(StringsSettingsTable.NAS_ADDRESS_NOT_LAN, StringsSettingsEn.NAS_ADDRESS_NOT_LAN)
+    val NAS_PACKAGE_EMPTY get() = uiText(StringsSettingsTable.NAS_PACKAGE_EMPTY, StringsSettingsEn.NAS_PACKAGE_EMPTY)
+    val PLUGIN_UI_NO_PAGE get() = uiText(StringsSettingsTable.PLUGIN_UI_NO_PAGE, StringsSettingsEn.PLUGIN_UI_NO_PAGE)
+    val PLUGIN_UI_NOT_PAGE get() = uiText(StringsSettingsTable.PLUGIN_UI_NOT_PAGE, StringsSettingsEn.PLUGIN_UI_NOT_PAGE)
+    val PLUGIN_UI_NO_MIME_TYPE get() = uiText(StringsSettingsTable.PLUGIN_UI_NO_MIME_TYPE, StringsSettingsEn.PLUGIN_UI_NO_MIME_TYPE)
+    val PLUGIN_UI_NO_HTML_TEXT get() = uiText(StringsSettingsTable.PLUGIN_UI_NO_HTML_TEXT, StringsSettingsEn.PLUGIN_UI_NO_HTML_TEXT)
+    val PLUGIN_UI_TOO_LARGE get() = uiText(StringsSettingsTable.PLUGIN_UI_TOO_LARGE, StringsSettingsEn.PLUGIN_UI_TOO_LARGE)
+    val PROJECT_TREE_NO_RESULT get() = uiText(StringsSettingsTable.PROJECT_TREE_NO_RESULT, StringsSettingsEn.PROJECT_TREE_NO_RESULT)
+    val UPDATE_CHECK_HTTP get() = uiText(StringsSettingsTable.UPDATE_CHECK_HTTP, StringsSettingsEn.UPDATE_CHECK_HTTP)
+    val UPDATE_CHECK_EMPTY get() = uiText(StringsSettingsTable.UPDATE_CHECK_EMPTY, StringsSettingsEn.UPDATE_CHECK_EMPTY)
+    val UPDATE_CHECK_BAD_MANIFEST get() = uiText(StringsSettingsTable.UPDATE_CHECK_BAD_MANIFEST, StringsSettingsEn.UPDATE_CHECK_BAD_MANIFEST)
+    val UPDATE_VERSION_FALLBACK get() = uiText(StringsSettingsTable.UPDATE_VERSION_FALLBACK, StringsSettingsEn.UPDATE_VERSION_FALLBACK)
+    val UPDATE_DOWNLOAD_HTTP get() = uiText(StringsSettingsTable.UPDATE_DOWNLOAD_HTTP, StringsSettingsEn.UPDATE_DOWNLOAD_HTTP)
+    val UPDATE_DOWNLOAD_EMPTY get() = uiText(StringsSettingsTable.UPDATE_DOWNLOAD_EMPTY, StringsSettingsEn.UPDATE_DOWNLOAD_EMPTY)
+    val UPDATE_DOWNLOAD_INCOMPLETE get() = uiText(StringsSettingsTable.UPDATE_DOWNLOAD_INCOMPLETE, StringsSettingsEn.UPDATE_DOWNLOAD_INCOMPLETE)
+    val UPDATE_CHECKSUM_FAILED get() = uiText(StringsSettingsTable.UPDATE_CHECKSUM_FAILED, StringsSettingsEn.UPDATE_CHECKSUM_FAILED)
+    val UPDATE_SAVE_FAILED get() = uiText(StringsSettingsTable.UPDATE_SAVE_FAILED, StringsSettingsEn.UPDATE_SAVE_FAILED)
+    val UPDATE_NETWORK_ERROR get() = uiText(StringsSettingsTable.UPDATE_NETWORK_ERROR, StringsSettingsEn.UPDATE_NETWORK_ERROR)
+    val RPC_CONNECT_FAILED get() = uiText(StringsSettingsTable.RPC_CONNECT_FAILED, StringsSettingsEn.RPC_CONNECT_FAILED)
+    val RPC_HANDSHAKE_TIMEOUT get() = uiText(StringsSettingsTable.RPC_HANDSHAKE_TIMEOUT, StringsSettingsEn.RPC_HANDSHAKE_TIMEOUT)
+    val RPC_HELLO_NO_OBJECT get() = uiText(StringsSettingsTable.RPC_HELLO_NO_OBJECT, StringsSettingsEn.RPC_HELLO_NO_OBJECT)
+    val APP_DOC_REFUSE_RELATIVE get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_RELATIVE, StringsSettingsEn.APP_DOC_REFUSE_RELATIVE)
+    val APP_DOC_REFUSE_NOT_WORKSPACE get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_NOT_WORKSPACE, StringsSettingsEn.APP_DOC_REFUSE_NOT_WORKSPACE)
+    val APP_DOC_REFUSE_WORKSPACE_DIR get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_WORKSPACE_DIR, StringsSettingsEn.APP_DOC_REFUSE_WORKSPACE_DIR)
+    val APP_DOC_REFUSE_OUTSIDE_DIR get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_OUTSIDE_DIR, StringsSettingsEn.APP_DOC_REFUSE_OUTSIDE_DIR)
+    val APP_DOC_REFUSE_ROOT get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_ROOT, StringsSettingsEn.APP_DOC_REFUSE_ROOT)
+    val APP_DOC_REFUSE_CONFIG get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_CONFIG, StringsSettingsEn.APP_DOC_REFUSE_CONFIG)
+    val APP_DOC_REFUSE_GIT get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_GIT, StringsSettingsEn.APP_DOC_REFUSE_GIT)
+    val APP_DOC_REFUSE_DEPENDENCY get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_DEPENDENCY, StringsSettingsEn.APP_DOC_REFUSE_DEPENDENCY)
+    val APP_DOC_REFUSE_BUSY get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_BUSY, StringsSettingsEn.APP_DOC_REFUSE_BUSY)
+    val APP_DOC_REFUSE_TARGET_DIR get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_TARGET_DIR, StringsSettingsEn.APP_DOC_REFUSE_TARGET_DIR)
+    val APP_DOC_REFUSE_TARGET_OUTSIDE get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_TARGET_OUTSIDE, StringsSettingsEn.APP_DOC_REFUSE_TARGET_OUTSIDE)
+    val APP_DOC_REFUSE_GONE get() = uiText(StringsSettingsTable.APP_DOC_REFUSE_GONE, StringsSettingsEn.APP_DOC_REFUSE_GONE)
+    val APP_DOC_FAIL_DELETE_LINK get() = uiText(StringsSettingsTable.APP_DOC_FAIL_DELETE_LINK, StringsSettingsEn.APP_DOC_FAIL_DELETE_LINK)
+    val APP_DOC_FAIL_READ get() = uiText(StringsSettingsTable.APP_DOC_FAIL_READ, StringsSettingsEn.APP_DOC_FAIL_READ)
+    val APP_DOC_FAIL_OUTSIDE get() = uiText(StringsSettingsTable.APP_DOC_FAIL_OUTSIDE, StringsSettingsEn.APP_DOC_FAIL_OUTSIDE)
+    val APP_DOC_FAIL_DELETE get() = uiText(StringsSettingsTable.APP_DOC_FAIL_DELETE, StringsSettingsEn.APP_DOC_FAIL_DELETE)
+
+    // ---- 装自己编出来的 App（build/ApkInstaller.kt、build/InstallResultReceiver.kt）----
+
+    val APK_INSTALL_NO_PERMISSION get() = uiText(StringsSettingsTable.APK_INSTALL_NO_PERMISSION, StringsSettingsEn.APK_INSTALL_NO_PERMISSION)
+    val APK_INSTALL_NOT_FOUND get() = uiText(StringsSettingsTable.APK_INSTALL_NOT_FOUND, StringsSettingsEn.APK_INSTALL_NOT_FOUND)
+    val APK_INSTALLED get() = uiText(StringsSettingsTable.APK_INSTALLED, StringsSettingsEn.APK_INSTALLED)
+    val APK_DEFAULT_APP_NAME get() = uiText(StringsSettingsTable.APK_DEFAULT_APP_NAME, StringsSettingsEn.APK_DEFAULT_APP_NAME)
+    val APK_INSTALL_CANCELLED get() = uiText(StringsSettingsTable.APK_INSTALL_CANCELLED, StringsSettingsEn.APK_INSTALL_CANCELLED)
+    val APK_INSTALL_NO_REASON get() = uiText(StringsSettingsTable.APK_INSTALL_NO_REASON, StringsSettingsEn.APK_INSTALL_NO_REASON)
+    val APK_NOT_INSTALLED get() = uiText(StringsSettingsTable.APK_NOT_INSTALLED, StringsSettingsEn.APK_NOT_INSTALLED)
+
+    // ---- 通知（notify/LoginNotifier.kt）----
+
+    val NOTICE_CHANNEL_LOGIN get() = uiText(StringsSettingsTable.NOTICE_CHANNEL_LOGIN, StringsSettingsEn.NOTICE_CHANNEL_LOGIN)
+    val NOTICE_SIGNED_IN_TITLE get() = uiText(StringsSettingsTable.NOTICE_SIGNED_IN_TITLE, StringsSettingsEn.NOTICE_SIGNED_IN_TITLE)
+    val NOTICE_SIGNED_IN_TEXT get() = uiText(StringsSettingsTable.NOTICE_SIGNED_IN_TEXT, StringsSettingsEn.NOTICE_SIGNED_IN_TEXT)
+
+    // ---- 引擎起停的失败原因（engine/EngineController.kt）----
+
+    val ENGINE_EXITED_DURING_STARTUP get() = uiText(StringsSettingsTable.ENGINE_EXITED_DURING_STARTUP, StringsSettingsEn.ENGINE_EXITED_DURING_STARTUP)
+    val ENGINE_START_TIMEOUT get() = uiText(StringsSettingsTable.ENGINE_START_TIMEOUT, StringsSettingsEn.ENGINE_START_TIMEOUT)
+    val ENGINE_EXITED get() = uiText(StringsSettingsTable.ENGINE_EXITED, StringsSettingsEn.ENGINE_EXITED)
+    val ENGINE_PROCESS_ENDED get() = uiText(StringsSettingsTable.ENGINE_PROCESS_ENDED, StringsSettingsEn.ENGINE_PROCESS_ENDED)
+}

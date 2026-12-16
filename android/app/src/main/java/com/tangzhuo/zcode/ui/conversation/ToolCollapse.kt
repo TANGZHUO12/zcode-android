@@ -1,6 +1,9 @@
 package com.tangzhuo.zcode.ui.conversation
 
 import com.tangzhuo.zcode.data.ConversationRow
+import com.tangzhuo.zcode.ui.StringsChat
+import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.plural
 
 /**
  * 对话里连续的「思考 + 工具调用」折叠成一条（用户 2026-12-07 提的工具折叠，2026-12-08 提的把思考也并进去）。
@@ -40,6 +43,14 @@ internal fun isActiveWorkRow(row: ConversationRow): Boolean = when (row.kind) {
 }
 
 /**
+ * 折叠用的行：去掉钩子行。钩子收进一轮底部的按钮里（上游 conversationTurnRenderUnits.ts 的
+ * isVisibleConversationRow 明确钩子行不可见），既不显示，也不该把挨着的思考和工具切断。
+ * 分组和「组尾是不是这一轮最后一行」都按这份算；思考耗时的「紧跟在后面的那一行」仍用完整的行，不然耗时数字会变。
+ */
+internal fun foldableRows(rows: List<ConversationRow>): List<ConversationRow> =
+    rows.filterNot { it.kind == "hookInvocation" }
+
+/**
  * 把一轮里的可见行分成组：连续的思考和工具调用一组（[ToolGroup.collapsible] 表示要不要折起来），其余每行自己一组。
  * 折叠的条件照桌面端：这一组不止一项。
  */
@@ -75,14 +86,15 @@ internal fun groupHasFailure(rows: List<ConversationRow>): Boolean =
  *  - 只有工具：「已执行 5 项」；有出错、被取消的补一句「，2 个出错」；
  *  - 思考和工具都有：「思考 + 已执行 5 项」；
  *  - 只有思考：「思考」。
+ * 文案跟着界面语言走；带数量的那两句英文要分单复数（one / other 两条），中文两条一样。
  */
 internal fun summarizeToolGroup(rows: List<ConversationRow>): String {
     val tools = rows.filter { it.kind == "toolCall" }
     val failed = tools.count { it.status == "error" || it.status == "cancelled" }
     val head = when {
-        tools.isEmpty() -> "思考"
-        rows.any { it.kind == "reasoning" } -> "思考 + 已执行 ${tools.size} 项"
-        else -> "已执行 ${tools.size} 项"
+        tools.isEmpty() -> Zh.CHAT_SUMMARY_GROUP_REASONING
+        rows.any { it.kind == "reasoning" } -> plural(tools.size, StringsChat.TOOL_GROUP_REASONING_EXECUTED_ONE, StringsChat.TOOL_GROUP_REASONING_EXECUTED_OTHER)
+        else -> plural(tools.size, StringsChat.TOOL_GROUP_EXECUTED_ONE, StringsChat.TOOL_GROUP_EXECUTED_OTHER)
     }
-    return if (failed > 0) "$head，$failed 个出错" else head
+    return if (failed > 0) head + StringsChat.TOOL_GROUP_FAILED_SUFFIX.replace("{count}", failed.toString()) else head
 }

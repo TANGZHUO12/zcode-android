@@ -1,6 +1,9 @@
 package com.tangzhuo.zcode.ui.composer
 
+import com.tangzhuo.zcode.ui.DateFormat
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.formatCompactNumber
+import com.tangzhuo.zcode.ui.formatDate
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.arr
@@ -139,13 +142,8 @@ fun contextBreakdownSegments(breakdown: List<JsonObject>): List<ContextSegment> 
 fun contextHitRatePercent(hitRate: Float?): Float? =
     hitRate?.takeIf { it.isFinite() && it >= CACHE_HIT_RATE_DISPLAY_THRESHOLD }?.coerceIn(0f, 1f)
 
-/** 数字 compact 计数（上游 lib/tokenNumberFormat.ts 的中文写法）：一万以上写成「x.x万」，保留一位小数。 */
-fun formatTokens(value: Long): String {
-    if (value < 10_000) return value.toString()
-    val wan = value / 10_000.0
-    val text = String.format(java.util.Locale.US, "%.1f", wan).removeSuffix(".0")
-    return "${text}万"
-}
+/** 数字 compact 计数（上游 lib/tokenNumberFormat.ts）：按语言的单位表写（中文「1.2万」，英文「12.3K」），保留一位小数、四舍五入。 */
+fun formatTokens(value: Long): String = formatCompactNumber(value.toDouble(), roundHalfUp = true)
 
 /** 百分比文字，默认保留一位小数、去掉末尾的 0。 */
 fun formatPercent(fraction: Float, maximumFractionDigits: Int = 1): String {
@@ -204,13 +202,12 @@ fun quotaUnavailableMessage(snapshot: JsonObject): String = when (snapshot.str("
     else -> Zh.SIDEBAR_USAGE_PLAN_UNAVAILABLE
 }
 
-/** 额度的重置时间：当天只写「HH:mm」，不是当天写「M月D日」（上游 formatQuotaResetTime 的 adaptive 写法）。 */
+/** 额度的重置时间：当天只写「HH:mm」，不是当天写月日（中文「1月9日」，英文「Jan 9」；上游 formatQuotaResetTime 的 adaptive 写法）。 */
 fun formatQuotaResetTime(resetTime: Long?, now: Long = System.currentTimeMillis()): String? {
     val time = resetTime?.takeIf { it > 0 } ?: return null
-    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = time }
-    val nowCalendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
-    val sameDay = calendar.get(java.util.Calendar.YEAR) == nowCalendar.get(java.util.Calendar.YEAR) &&
-        calendar.get(java.util.Calendar.DAY_OF_YEAR) == nowCalendar.get(java.util.Calendar.DAY_OF_YEAR)
-    return if (sameDay) String.format(java.util.Locale.US, "%02d:%02d", calendar.get(java.util.Calendar.HOUR_OF_DAY), calendar.get(java.util.Calendar.MINUTE))
-    else "${calendar.get(java.util.Calendar.MONTH) + 1}月${calendar.get(java.util.Calendar.DAY_OF_MONTH)}日"
+    val zone = java.time.ZoneId.systemDefault()
+    val at = java.time.Instant.ofEpochMilli(time).atZone(zone)
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return if (at.toLocalDate() == today) String.format(java.util.Locale.US, "%02d:%02d", at.hour, at.minute)
+    else formatDate(at.toLocalDate(), DateFormat.MONTH_DAY)
 }

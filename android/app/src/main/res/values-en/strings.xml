@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  系统级文案的英文那一套（通知、引擎状态、权限弹窗）。和 values/strings.xml 一条对一条；系统语言是英文时安卓自己挑这一份。
+  app_name 是品牌名，不翻，照原样写一份是为了两边条目对得上。
+-->
+<resources>
+    <string name="app_name">涂鸦zcode</string>
+
+    <string name="engine_notification_title">涂鸦zcode engine is running</string>
+    <string name="engine_notification_text">Tap to open 涂鸦zcode</string>
+    <string name="engine_notification_stop">Stop engine</string>
+    <string name="engine_notification_channel">涂鸦zcode engine</string>
+
+    <string name="engine_state_starting">Starting ZCode…</string>
+    <string name="engine_state_stopped">Engine stopped</string>
+    <string name="engine_state_failed">Engine failed to start</string>
+    <string name="engine_action_start">Start engine</string>
+    <string name="engine_hint_log">See the engine log for details: %1$s</string>
+
+    <string name="storage_title">Allow file access</string>
+    <string name="storage_message">ZCode needs the “All files access” permission to read and write the projects in your phone\'s storage. Without it, ZCode can only access its own working directory.</string>
+    <string name="storage_grant">Open settings</string>
+    <string name="storage_later">Not now</string>
+</resources>

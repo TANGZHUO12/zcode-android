@@ -4,7 +4,7 @@
 
 - `engine/build-engine.mjs` 开头的 `applyUpstreamPatches()`：按文件名顺序逐个 `git apply`；
   已经打过的（`git apply --reverse --check` 能过）跳过；两边都对不上就报错，不带着半套改动去构建。
-- 补丁只改少量、集中的文件。现在有两个：
+- 补丁只改少量、集中的文件。现在有三个：
   - `0001-toolset-order-and-probe.patch`：工具清单稳定排序、指纹探针、可选会话冻结（见 `docs/02` 的「工具清单与缓存」）。
   - （`0002-git-snapshot-isomorphic-git.patch` 在 1.6.2 退役：手机上有了真的 git 命令，上游本来就会用 git 取快照，不需要退路。
     从上游源码里撤掉的办法：`git apply --reverse` 那份补丁；已经撤过了。）

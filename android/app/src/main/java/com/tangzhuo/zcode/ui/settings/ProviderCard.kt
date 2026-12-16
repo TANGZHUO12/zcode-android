@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.long
@@ -342,13 +343,15 @@ fun ProviderCard(
             }
             Column {
                 FieldLabel(Zh.SETTINGS_MODEL_PROVIDER_API_FORMAT)
-                val format = API_FORMATS.firstOrNull { it.first == draft.apiFormat }
+                // 名字按当前语言取值：语言一变这个 remember 的键就变，跟着重取。
+                val formats = remember(AppLanguage.current) { apiFormats() }
+                val format = formats.firstOrNull { it.first == draft.apiFormat }
                 if (readOnlyEndpoints) {
                     ReadOnlyValue(Zh.SETTINGS_MODEL_PROVIDER_API_FORMAT, format?.second ?: draft.apiFormat)
                 } else {
                     ZSelect(
                         value = draft.apiFormat,
-                        options = API_FORMATS,
+                        options = formats,
                         onSelect = {
                             draft = draft.copy(apiFormat = it)
                             // 换了格式立刻保存，不等失焦。

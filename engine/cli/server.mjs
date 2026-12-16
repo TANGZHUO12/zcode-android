@@ -14,7 +14,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { allowTools, disallowTools } from "../allowlist.mjs";
+import { t } from "../i18n/index.mjs";
 import { readZcodeConfig, writeZcodeConfig } from "../zcode-config.mjs";
+import { catalogText } from "./catalog-text.mjs";
 import { removeTool } from "./install.mjs";
 import { getInstallJob, startInstallJob } from "./install-job.mjs";
 import { runTool } from "./run.mjs";
@@ -41,6 +43,10 @@ const MODE_RULES = {
   ffmpeg: {
     necessary: "平时用内置媒体工具；内置做不到（无损快剪、MP3/GIF/MKV、软字幕轨、4K、不变调变速）时才用 ffmpeg",
     heavy: "长视频、批量处理、复杂滤镜链直接用 ffmpeg；看信息、抽帧、质检和常规小活仍用内置",
+  },
+  jdk: {
+    necessary: "平时用现有项目级 JDK 17（java / javac）和 zc build；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod / jshell 等）或 JDK 21 的新语法",
+    heavy: "大工程、需要完整版工具链时直接用外置 JDK；日常小编译仍用项目级 JDK 17",
   },
 };
 
@@ -83,7 +89,9 @@ export function toolDefinitions(appDir) {
         "跑一次已装且开着的命令行工具，参数和命令行一样（args 是数组）。例如 args: [\"--version\"]。要跑很久的可以给 timeoutMs（最多 600000）。" +
         "路径写绝对路径，或者相对当前工作区的路径。只在工具已装且开关开着时能用；没装或已停用时不要换别的路子，如实告诉用户。" +
         "有的工具有好几个入口（比如 Rust 的 rustc 和 cargo），用 program 选，名字见 cli_list 里那一项的 programs；只有一个入口的不用给。" +
-        `外置 Python 和 ffmpeg 各自和内置工具分工：按下面的档位说明选。\n${status}`,
+        "外置 JDK（jdk）的主入口直接当 java 用（jdk -version、jdk Hello）；javac / jar / javap / javadoc / jmod / jlink / keytool / jshell 用 program 选 jdk-javac 等入口，" +
+        "jdk javac … 这种写法不可用（首参会被 java 当成类名）。" +
+        `外置 Python、ffmpeg 和 JDK 各自和内置工具分工：按下面的档位说明选。\n${status}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -118,8 +126,13 @@ export function listView(appDir) {
       modeLabel: tool.mode ? MODE_LABELS[tool.mode] : null,
       modeRule: tool.mode ? modeRule(tool.name, tool.mode) : null,
       skill: tool.skill,
-      // 有多个入口的工具（Rust 的 rustc / cargo）：cli_run 用 program 选其中一个。
-      programs: tool.programs && Object.keys(tool.programs).length ? Object.keys(tool.programs) : null,
+      // 有多个入口的工具：cli_run 用 program 选其中一个。programs 一格是字符串（Rust 的 rustc / cargo，老写法）
+      // 就给键名数组（输出不变）；是对象（外置 JDK 的 -m 模块映射入口）就给「入口名 → 这是什么工具」，模型不用猜。
+      programs: tool.programs && Object.keys(tool.programs).length
+        ? (Object.values(tool.programs).every((value) => typeof value === "string")
+          ? Object.keys(tool.programs)
+          : Object.fromEntries(Object.entries(tool.programs).map(([key, value]) => [key, value.label ?? value.program ?? key])))
+        : null,
     })),
     available: CATALOG.filter((entry) => !names.has(entry.name)).map((entry) => ({
       name: entry.name,
@@ -173,8 +186,10 @@ export async function callTool(name, args, { appDir, engineDir, nativeDir, works
 }
 
 /* ── 设置页用的管理动作（引擎进程里跑；模型那一侧没有这些） ───────────────── */
+// 这一段里回给设置页的报错用 t() 取（engine/i18n）：经 cli/http.mjs 的 respond 进来时按界面语言，别处直接调（测试）是中文。
+// 上面给模型的那部分（清单视图、工具说明、cli_run 的结果）不翻，一直是中文。
 
-/** 设置页：已装列表 + 能装的 + 正在进行的安装。 */
+/** 设置页：已装列表 + 能装的 + 正在进行的安装。工具的名字、说明、许可、内存提醒给设置页的那一份按界面语言（cli/catalog-text.mjs）；上面给模型的 listView 用的还是清单原文。 */
 export function settingsView(appDir) {
   const installed = installedTools(appDir);
   const installedNames = new Set(installed.map((tool) => tool.name));
@@ -182,7 +197,8 @@ export function settingsView(appDir) {
     ok: true,
     installed: installed.map((tool) => ({
       name: tool.name,
-      displayName: tool.displayName,
+      // 清单里已经没有这个工具的（安装记录还在）：照用它原来的名字。
+      displayName: catalogText(catalogEntry(tool.name), "displayName", tool.displayName),
       version: tool.displayVersion,
       enabled: tool.enabled,
       mode: tool.mode,
@@ -197,15 +213,15 @@ export function settingsView(appDir) {
     })),
     available: CATALOG.filter((entry) => !installedNames.has(entry.name)).map((entry) => ({
       name: entry.name,
-      displayName: entry.displayName,
+      displayName: catalogText(entry, "displayName"),
       version: entry.displayVersion ?? entry.version,
-      description: entry.description,
+      description: catalogText(entry, "description"),
       downloadBytes: entry.downloadBytes ?? entry.bytes,
       installedBytes: entry.installedBytes,
       hasAuth: Boolean(entry.hasAuth),
-      license: entry.license ?? null,
+      license: catalogText(entry, "license", entry.license ?? null),
       upstream: entry.upstream ?? null,
-      memoryNote: entry.memoryNote ?? null,
+      memoryNote: catalogText(entry, "memoryNote", entry.memoryNote ?? null),
     })),
     job: getInstallJob(),
   };
@@ -214,9 +230,9 @@ export function settingsView(appDir) {
 /** 设置页传来的工具名：只认清单里那种简单的名字（挡住 ../.. 这类越出工具目录的写法）。 */
 function settingsToolName(value) {
   const wanted = String(value ?? "").trim();
-  if (!wanted) throw new Error("要操作哪个工具？");
+  if (!wanted) throw new Error(t("cli.toolNameMissing"));
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(wanted) || wanted.includes("..")) {
-    throw new Error(`工具名不对：${wanted}`);
+    throw new Error(t("cli.toolNameInvalid", { name: wanted }));
   }
   return wanted;
 }
@@ -258,11 +274,11 @@ export function settingsRemove(name, { appDir, engineDir, log = () => {} }) {
 export function settingsClearHome(name, { appDir, log = () => {} }) {
   const wanted = settingsToolName(name);
   const entry = catalogEntry(wanted);
-  if (!entry || !entry.hasAuth) throw new Error(`「${wanted}」没有登录凭据可清`);
-  if (!readRegistry(appDir)[wanted]) throw new Error(`没有装「${wanted}」`);
+  if (!entry || !entry.hasAuth) throw new Error(t("cli.noAuthToClear", { name: wanted }));
+  if (!readRegistry(appDir)[wanted]) throw new Error(t("cli.notInstalled", { name: wanted }));
   const home = homeDir(appDir, wanted);
   removeDirectory(home);
-  if (existsSync(home)) throw new Error(`清不掉：${home} 还在（可能有进程正在用它）`);
+  if (existsSync(home)) throw new Error(t("cli.notRemoved", { path: home }));
   log(`清掉了 ${wanted} 的登录凭据和缓存（程序还在）`);
   return { ok: true, name: wanted };
 }
@@ -276,16 +292,16 @@ export function settingsSetEnabled(name, enabled, { appDir, engineDir, log = () 
   const wanted = settingsToolName(name);
   const wantedState = Boolean(enabled);
   const registry = readRegistry(appDir);
-  if (!registry[wanted]) throw new Error(`没有装「${wanted}」`);
-  if (!catalogEntry(wanted)) throw new Error(`清单里已经没有「${wanted}」了，只能清除记录`);
+  if (!registry[wanted]) throw new Error(t("cli.notInstalled", { name: wanted }));
+  if (!catalogEntry(wanted)) throw new Error(t("cli.notInCatalog", { name: wanted }));
   setDisabled(appDir, wanted, !wantedState);
   try {
     writeRegistry(appDir, { ...registry, [wanted]: { ...registry[wanted], enabled: wantedState } });
     const back = readRegistry(appDir)[wanted];
-    if (!back || back.enabled !== wantedState) throw new Error("注册表没有写进去");
+    if (!back || back.enabled !== wantedState) throw new Error(t("cli.registryNotWritten"));
   } catch (error) {
     setDisabled(appDir, wanted, wantedState);
-    throw new Error(`开关没有切过去：${error && error.message ? error.message : error}`);
+    throw new Error(t("cli.enableFailed", { error: error && error.message ? error.message : error }));
   }
   syncSkillFor(appDir, engineDir, wanted, log);
   log(`cli: ${wanted} 已${wantedState ? "启用" : "停用"}`);
@@ -296,14 +312,16 @@ export function settingsSetEnabled(name, enabled, { appDir, engineDir, log = () 
 export function settingsSetMode(name, mode, { appDir, log = () => {} }) {
   const wanted = settingsToolName(name);
   const entry = catalogEntry(wanted);
-  if (!entry || !Array.isArray(entry.modes) || !entry.modes.length) throw new Error(`「${wanted}」没有档位可换`);
+  if (!entry || !Array.isArray(entry.modes) || !entry.modes.length) throw new Error(t("cli.noModes", { name: wanted }));
   const wantedMode = String(mode ?? "").trim();
-  if (!entry.modes.includes(wantedMode)) throw new Error(`「${wanted}」没有「${wantedMode}」这一档（可选：${entry.modes.join("、")}）`);
+  if (!entry.modes.includes(wantedMode)) {
+    throw new Error(t("cli.noSuchMode", { name: wanted, mode: wantedMode, modes: entry.modes.join(t("cli.listSeparator")) }));
+  }
   const registry = readRegistry(appDir);
-  if (!registry[wanted]) throw new Error(`没有装「${wanted}」`);
+  if (!registry[wanted]) throw new Error(t("cli.notInstalled", { name: wanted }));
   writeRegistry(appDir, { ...registry, [wanted]: { ...registry[wanted], mode: wantedMode } });
   const back = readRegistry(appDir)[wanted];
-  if (!back || back.mode !== wantedMode) throw new Error("注册表没有写进去");
+  if (!back || back.mode !== wantedMode) throw new Error(t("cli.registryNotWritten"));
   log(`cli: ${wanted} 切到「${MODE_LABELS[wantedMode] || wantedMode}」`);
   return { ok: true, name: wanted, mode: wantedMode };
 }

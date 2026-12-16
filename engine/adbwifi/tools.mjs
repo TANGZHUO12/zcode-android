@@ -9,11 +9,13 @@
 // 三个必须守住的点：
 //   1. 每条远程命令先过命令底线（checkRemoteCommand），命中就抛 HardlineRefusal，命令一个字节都不发；
 //   2. 每个碰设备的动作先过许可回调（checkPermission，默认允许）——用户确认在 ZCode 的权限那一层，这里是第二道；
-//   3. 报错一律中文，私钥、配对码不进返回内容、不进日志。
+//   3. 报错一律中文，私钥、配对码不进返回内容、不进日志。例外是回给设置页的那几条（配对、连接的提示）：它们用 t() 取
+//      （engine/i18n），在 server.mjs 给设置页用的 pair / status 里按界面语言。给模型的工具（call）那条路上 t() 照样回中文。
 import { createReadStream, createWriteStream, renameSync, statSync, unlinkSync } from "node:fs";
 import { finished } from "node:stream/promises";
 import { basename, dirname, resolve } from "node:path";
 import net from "node:net";
+import { t } from "../i18n/index.mjs";
 import { AdbConnection, pair } from "./lib/adbw.mjs";
 import { pull as syncPull, push as syncPush } from "./lib/sync.mjs";
 import * as state from "./state.mjs";
@@ -87,23 +89,24 @@ function withTimeout(promise, ms, message, onTimeout) {
   ]).finally(() => clearTimeout(timer));
 }
 
-/** 校验 host（IP 或主机名；端口要分开给）。 */
+/** 校验 host（IP 或主机名；端口要分开给）。只有设置页的配对走它：报错给用户看。 */
 export function normalizeHost(value) {
   const text = String(value ?? "").trim();
-  if (!text) throw new Error("缺少地址：对方设备的 IP 地址（要和本机在同一个局域网）。");
-  if (text.includes(":")) throw new Error(`地址只填 IP，端口分开给。收到的是「${text}」。`);
-  if (/[\s/]/.test(text)) throw new Error(`地址要是一个 IP 或主机名，收到的是「${text}」。`);
+  if (!text) throw new Error(t("adbw.hostMissing"));
+  if (text.includes(":")) throw new Error(t("adbw.hostHasPort", { text }));
+  if (/[\s/]/.test(text)) throw new Error(t("adbw.hostInvalid", { text }));
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) {
-    if (text.split(".").some((part) => Number(part) > 255)) throw new Error(`IP 地址不合法：${text}`);
+    if (text.split(".").some((part) => Number(part) > 255)) throw new Error(t("adbw.ipInvalid", { text }));
     return text;
   }
-  if (!/^[A-Za-z0-9.-]+$/.test(text)) throw new Error(`地址要是一个 IP 或主机名，收到的是「${text}」。`);
+  if (!/^[A-Za-z0-9.-]+$/.test(text)) throw new Error(t("adbw.hostInvalid", { text }));
   return text;
 }
 
+/** [label] 是参数的名字（「端口」），出错时放在句子前面。 */
 export function parsePort(value, label) {
   const n = Number(value);
-  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`${label} 要是一个 1–65535 的端口号。`);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(t("adbw.portInvalid", { label }));
   return n;
 }
 
@@ -490,26 +493,23 @@ export function createRunner({
     return { action, ...extra };
   }
 
-  /** 在一个 IP 上找到当前的调试端口（对方重开「无线调试」端口会变，所以每次要用时找）。 */
+  /** 在一个 IP 上找到当前的调试端口（对方重开「无线调试」端口会变，所以每次要用时找）。模型的工具和设置页的配对都走它。 */
   async function findDebugPort(host) {
-    const open = await withTimeout(
-      scanPorts(host, scanOptions),
-      DEFAULT_SCAN_TIMEOUT_MS,
-      `在 ${host} 上找调试端口，扫描超过 90 秒还没扫完。`,
-    );
+    const open = await withTimeout(scanPorts(host, scanOptions), DEFAULT_SCAN_TIMEOUT_MS, t("adbw.scanTimeout", { host }));
     const found = await probeDebugPorts(host, open, await getIdentity(), { log, deadline: now() + 30_000, timeoutMs: 8000 });
     return found[0] || null;
   }
 
   /**
    * 连上配对的那台设备。上次的端口连不上（对方重开了无线调试，端口变了）就在它的 IP 上重新找一次。
+   * 模型的工具和设置页的配对都走它：报的错用 t()，给模型时中文，回设置页时按界面语言。
    * @returns {Promise<{ conn: object, record: object, rescanned: boolean }>}
    */
   async function openDevice({ rescan = true } = {}) {
     const record = pairedDevice();
     if (!record) throw new NotConfiguredError();
     const host = record.host;
-    if (!host) throw new Error("配对记录里没有那台设备的地址。到「设置 → 权限 → 对外调试」里重新配对一次。");
+    if (!host) throw new Error(t("adbw.recordNoHost"));
     if (record.lastPort) {
       try {
         const conn = await pool.get(host, record.lastPort, { timeoutMs: CONNECT_TIMEOUT_MS });
@@ -522,9 +522,10 @@ export function createRunner({
     const found = await findDebugPort(host);
     if (!found) {
       throw new Error(
-        `连不上 ${host}：${record.lastPort ? `上次用的端口 ${record.lastPort} 连不上，` : ""}在这个地址上也没有找到能用的调试端口。\n` +
-          "检查：对方设备的「无线调试」开着吗？两台设备在同一个局域网吗？路由器的「AP 隔离」关了吗？" +
-          "对方刚重开过无线调试的话等几秒再试；还不行就到「设置 → 权限 → 对外调试」里重新配对。",
+        t("adbw.noDebugPort", {
+          host,
+          lastPort: record.lastPort ? t("adbw.lastPortFailed", { port: record.lastPort }) : "",
+        }),
       );
     }
     const next = state.touchDevice(dir, { guid: record.guid, host, port: found.port, model: found.model || record.model });
@@ -532,18 +533,17 @@ export function createRunner({
     return { conn, record: { ...record, ...(next || {}), lastPort: found.port }, rescanned: true };
   }
 
+  /** 上次的端口连不上时为什么（只在设置页「配对了但没连上」那条路上报；模型的工具会自己重找端口）。[message] 是底层的原始报错。 */
   function connectFailureText(host, port, error) {
     const message = String(error.message || error);
+    const target = `${host}:${port}`;
     if (/没配对|AUTH|授权|CNXN/.test(message)) {
-      return `连不上 ${host}:${port}：设备没有接受这把钥匙。让用户到「设置 → 权限 → 对外调试 → 无线调试」里重新配对。原始信息：${message}`;
+      return t("adbw.keyRejected", { target, error: message });
     }
     if (/连不上|ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|超时/.test(message)) {
-      return (
-        `连不上 ${host}:${port}：${message}\n` +
-        "检查：对方设备的无线调试开着吗、两台设备在同一个局域网吗、路由器的 AP 隔离关了吗。"
-      );
+      return t("adbw.connectRefused", { target, error: message });
     }
-    return `连接 ${host}:${port} 失败：${message}`;
+    return t("adbw.connectError", { target, error: message });
   }
 
   /** 给设置页看的设备信息（不含钥匙）。 */
@@ -570,11 +570,7 @@ export function createRunner({
   async function connectOnly(host, port) {
     const existing = pairedDevice();
     if (!existing) {
-      throw new Error(
-        "还没有配过对。要配对请在那台设备上打开「设置 → 开发者选项 → 无线调试 → 使用配对码配对设备」，" +
-          "把那一屏显示的 IP:端口 和 6 位配对码都填进来（两个都要）。\n" +
-          "只有已经配过对（那台手机的「无线调试 → 已配对的设备」里能看到涂鸦zcode）的时候，才可以只填地址、配对码留空。",
-      );
+      throw new Error(t("adbw.neverPaired"));
     }
     pool.closeAll();
     const candidates = [];
@@ -602,12 +598,12 @@ export function createRunner({
       const next = state.touchDevice(dir, { guid: existing.guid, host, port: found.port, model: found.model }) ?? { ...existing, host, lastPort: found.port };
       return { device: deviceView({ ...next, host, lastPort: found.port }, { connected: true }), warning: "" };
     }
-    const detail = lastError ? `（${lastError.message}）` : "";
+    const detail = lastError ? t("adbw.detailText", { text: lastError.message }) : "";
     throw new Error(
-      `连不上 ${host}${port === undefined ? "" : `:${port}`}${detail}。\n` +
-        "检查：地址是不是那台手机「无线调试」主页上现在显示的 IP:端口（重开无线调试会变）、那台设备的无线调试还开着吗、" +
-        "两台设备在同一个局域网吗。\n" +
-        "如果那台手机的「无线调试 → 已配对的设备」里没有涂鸦zcode，说明还没配对过——把配对码也填上再连。",
+      t("adbw.connectFailed", {
+        target: `${host}${port === undefined ? "" : `:${port}`}`,
+        detail,
+      }),
     );
   }
 
@@ -860,11 +856,12 @@ export function createRunner({
     async pairDevice(input = {}) {
       const host = normalizeHost(input.host);
       const code = String(input.code ?? "").replace(/\s/g, "");
-      const port = input.port === undefined || input.port === null || String(input.port).trim() === "" ? undefined : parsePort(input.port, "端口");
+      const port =
+        input.port === undefined || input.port === null || String(input.port).trim() === "" ? undefined : parsePort(input.port, t("adbw.portLabel"));
       // 配对码不入日志、不入报错（只做格式判断，不回显）
-      if (code && !/^\d{6}$/.test(code)) throw new Error("配对码是 6 位数字（在对方设备的「使用配对码配对设备」窗口上显示）。留空表示只连接、不配对。");
+      if (code && !/^\d{6}$/.test(code)) throw new Error(t("adbw.codeInvalid"));
       if (!code) return connectOnly(host, port);
-      if (port === undefined) throw new Error("要配对请把对方设备配对窗口上的 IP 和端口一起填进来（写成 192.168.1.5:37215 这样）。");
+      if (port === undefined) throw new Error(t("adbw.pairNeedsPort"));
       let id;
       try {
         id = await getIdentity();
@@ -884,7 +881,7 @@ export function createRunner({
         throw new Error(pairFailureText(error));
       }
       if (result.type !== 1) {
-        throw new Error(`配对握手完成了，但对方回的信息类型是 ${result.type}，不是设备 GUID。这次配对不算成功，请重新打开配对窗口再试。`);
+        throw new Error(t("adbw.pairBadReply", { type: result.type }));
       }
       // 协议已经成功。状态保存失败只提醒，不能把配对说成失败（第 6 节第 10 条）。
       pool.closeAll();
@@ -893,7 +890,7 @@ export function createRunner({
       try {
         record = state.upsertDevice(dir, record);
       } catch (error) {
-        warning = `配对成功了，但本机记录没存下来（${error.message}）。`;
+        warning = t("adbw.pairRecordNotSaved", { error: error.message });
         log(`adbw pair: 配对成功但保存记录失败：${error.message}`);
       }
       // 连一次：确认设备真的接受了这把钥匙，顺便记下当前的调试端口和型号。
@@ -904,8 +901,7 @@ export function createRunner({
         // 配对已经成功了（对方设备那边已经记下这把钥匙），只是自动找端口/连接这一步没成。
         // 别让用户以为配对失败又去点一次——那时配对窗口已经关了，只会得到 ECONNREFUSED。直接告诉他下一步怎么做。
         warning +=
-          `${warning ? "\n" : ""}配对成功了（对方设备里已经有这台手机），但还没连上：${error.message}\n` +
-          "下一步：把对方「无线调试」主页上显示的 IP:端口 填到地址栏、配对码清空，再点一次「连接」——不用再配对。";
+          (warning ? "\n" : "") + t("adbw.pairNotConnected", { error: error.message });
         log(`adbw pair: 配对成功但连接失败：${error.message}`);
       }
       return { device: deviceView(connected ? connected.record : record, { connected: !!connected }), warning };
@@ -931,32 +927,19 @@ export function createRunner({
   };
 }
 
-/** 配对失败时给用户的话：分得清「码不对/窗口关了」「端口没人听」「网络不通」，并且说明不会重试。 */
+/** 配对失败时给用户的话：分得清「码不对/窗口关了」「端口没人听」「网络不通」，并且说明不会重试。[error] 是 lib/ 里配对那一步的原始报错。 */
 export function pairFailureText(error) {
   const message = String((error && error.message) || error);
   if (/ECONNREFUSED|拒绝连接/i.test(message)) {
     // 端口上没有服务在听：几乎总是「配对窗口已经关了」——配对窗口一次有效，配成功（或失败）之后就关，那个端口随之消失。
     // 2026-12-11 平板实测：手机显示配对成功、平板再点一次就报这个。
-    return (
-      "配对失败：那个端口上没有服务在监听（连接被拒绝）。\n" +
-      "最可能的原因是**配对窗口已经关了**——配对窗口一次有效，配对成功之后它自己就关了，那个端口也随之消失。\n" +
-      "分两种情况：\n" +
-      "· 如果那台手机的「无线调试 → 已配对的设备」里已经能看到涂鸦zcode，说明配对其实成功了：把这一栏的配对码**清空**，" +
-      "地址改填那台手机「无线调试」**主页**上显示的 IP:端口（那是调试端口，和配对窗口的不是同一个），再点连接。\n" +
-      "· 如果看不到，说明还没配上：到那台手机上重新打开「使用配对码配对设备」，把那一屏的 IP:端口和 6 位配对码一起填进来（要在窗口开着的时候点连接）。"
-    );
+    return t("adbw.pairRefused");
   }
   if (/配对码不对|解不开|authenticate|bad decrypt|unable to authenticate/i.test(message)) {
-    return (
-      "配对失败：配对码不对，或者对方的配对窗口已经关了。\n" +
-      "配对码只能用一次、只在窗口开着时有效。请在对方设备上重新打开「使用配对码配对设备」，把新显示的 6 位配对码和地址填进来再试。"
-    );
+    return t("adbw.pairCodeWrong");
   }
   if (/连不上|TLS|握手|EHOSTUNREACH|ETIMEDOUT|超时|socket hang up/i.test(message)) {
-    return (
-      `配对失败：${message}\n` +
-      "检查：地址和端口是不是对方设备配对窗口上现在显示的（窗口关掉就失效）、那台设备还开着配对窗口吗、两台设备在同一个局域网吗。"
-    );
+    return t("adbw.pairNetwork", { error: message });
   }
-  return `配对失败：${message}\n请重新打开对方的配对窗口再试。`;
+  return t("adbw.pairFailed", { error: message });
 }

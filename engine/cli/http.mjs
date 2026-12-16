@@ -13,8 +13,12 @@
 // 没配令牌就不起这个服务。
 //
 // 1.6.6 的 POST /mcp（给模型的 HTTP 型 MCP）没有了：模型那一侧改成了 stdio 的 agent-server.mjs。
+//
+// 报错里的中文（「没有装「…」」「存储空间不够」这些）按界面语言给：这个接口只回给设置页，所以 respond() 整个包在
+// engine/i18n 的 toUser 里，它调到的模块（server.mjs 的管理动作、安装、下载、解包）里用 t() 取文案。
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { t, toUser } from "../i18n/index.mjs";
 import {
   settingsClearHome,
   settingsInstall,
@@ -62,9 +66,14 @@ function errorText(error) {
 }
 
 /** 应答一个请求（纯函数，测试直接调）。出错一律 200 + { ok: false, error: 人话 }——设置页直接拿这句话显示。 */
-export async function respond(adminToken, { method, url, authorization, body }, context) {
+export function respond(adminToken, request, context) {
+  // 整个应答都在「回给设置页」的路上：里面的 t() 按界面语言取（engine/i18n），异步的安装任务也从这里带着这个标记跑下去。
+  return toUser(() => reply(adminToken, request, context));
+}
+
+async function reply(adminToken, { method, url, authorization, body }, context) {
   const json = (status, value) => ({ status, body: value });
-  if (!adminToken) return json(503, { ok: false, error: "管理接口没有配令牌，不接受请求。" });
+  if (!adminToken) return json(503, { ok: false, error: t("cli.noAdminToken") });
   if (!sameToken(bearerOf(authorization), adminToken)) return json(401, { ok: false, error: "unauthorized" });
   const pathname = String(url || "/").split("?")[0];
   if (pathname === "/cli/list" && method === "GET") return json(200, settingsView(context.appDir));
@@ -75,7 +84,7 @@ export async function respond(adminToken, { method, url, authorization, body }, 
     try {
       input = JSON.parse(body || "{}");
     } catch {
-      return json(200, { ok: false, error: "请求的格式不对。" });
+      return json(200, { ok: false, error: t("cli.badRequest") });
     }
     try {
       return json(200, handler(input));

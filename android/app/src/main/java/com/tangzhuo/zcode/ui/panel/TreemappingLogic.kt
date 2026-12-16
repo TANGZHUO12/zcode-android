@@ -11,12 +11,17 @@ import kotlinx.serialization.json.JsonObject
  * 从当前这一轮的工具调用里算出每个文件被怎么动过。规格见 `docs/design/Treemapping面板-实现规格.md`。
  */
 
-/** 一个文件在这一轮里的变化。 */
-enum class FileChange(val label: String) {
-    WRITTEN(Zh.TREEMAPPING_CHANGE_WRITTEN),
-    MODIFIED(Zh.TREEMAPPING_CHANGE_MODIFIED),
-    DELETED(Zh.TREEMAPPING_CHANGE_DELETED),
-    VIEWED(Zh.TREEMAPPING_CHANGE_VIEWED),
+/** 一个文件在这一轮里的变化。[label] 每次现取：词条按当前语言取值，写在构造参数里只会在类加载时取一次，切了语言就不变。 */
+enum class FileChange {
+    WRITTEN, MODIFIED, DELETED, VIEWED;
+
+    val label: String
+        get() = when (this) {
+            WRITTEN -> Zh.TREEMAPPING_CHANGE_WRITTEN
+            MODIFIED -> Zh.TREEMAPPING_CHANGE_MODIFIED
+            DELETED -> Zh.TREEMAPPING_CHANGE_DELETED
+            VIEWED -> Zh.TREEMAPPING_CHANGE_VIEWED
+        }
 }
 
 class FileActivity(val path: String, val kind: FileChange, val added: Int, val removed: Int, val views: Int, val pending: Boolean) {

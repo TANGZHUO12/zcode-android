@@ -1,5 +1,5 @@
 #!/bin/bash
-# 编我们自己写的六个原生程序（源码在 tools/native/）→ android/prebuilts/jniLibs/arm64-v8a/
+# 编我们自己写的十个原生程序（源码在 tools/native/）→ android/prebuilts/jniLibs/arm64-v8a/
 #
 #   libzcguard.so   原生护栏（LD_PRELOAD 进模型的命令、终端、编出来的 C 程序）
 #   libzcrun.so     启动器（zc-run）：加载编成共享库的 C 程序、调它的 main

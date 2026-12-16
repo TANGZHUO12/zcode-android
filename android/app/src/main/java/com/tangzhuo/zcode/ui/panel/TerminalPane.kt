@@ -21,9 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.engine.EnginePrefs
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import java.io.ByteArrayInputStream
@@ -33,7 +35,8 @@ import java.io.ByteArrayInputStream
  * （engine/terminal-gateway.mjs）。护栏在网关里做，这一页只负责显示和收发。
  *
  * 页面和静态文件（xterm.js、样式、适配插件）都在安装包的 assets/terminal/ 里，由 [TerminalHost] 从内存供给：
- * 不落盘、不联网，假来源用 http（https 页面连 ws:// 会被当成混合内容拦掉）。
+ * 不落盘、不联网，假来源用 http（https 页面连 ws:// 会被当成混合内容拦掉）。页面本身跟着界面语言——英文读
+ * assets/terminal-en-US/index.html，见 [LocalizedAssets]；xterm 那三个文件没有语言，照旧读 assets/terminal/。
  *
  * 这一页是**常驻**的：切到别的标签只是从窗口上摘下来（和内置浏览器一样），终端里的进程和内容都还在；
  * Activity 销毁才放掉。
@@ -51,8 +54,8 @@ fun TerminalPane(model: AppModel, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val theme = if (dark) TERMINAL_THEME_DARK else TERMINAL_THEME_LIGHT
 
-    // 网关的端口 / 令牌变了（引擎重启过）就重新加载页面，页面会用新的配置重连；字体、字号、目录变了也一样。
-    LaunchedEffect(ready?.terminalPort, ready?.terminalToken, workspace, fontSize, fontFamily, dark) {
+    // 网关的端口 / 令牌变了（引擎重启过）就重新加载页面，页面会用新的配置重连；字体、字号、目录、界面语言变了也一样。
+    LaunchedEffect(ready?.terminalPort, ready?.terminalToken, workspace, fontSize, fontFamily, dark, AppLanguage.current) {
         if (ready != null && ready.terminalPort > 0) {
             host.configure(context, ready.terminalPort, ready.terminalToken, workspace, fontSize, fontFamily, theme)
         }
@@ -62,7 +65,7 @@ fun TerminalPane(model: AppModel, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         if (ready == null || ready.terminalPort <= 0) {
             // 引擎还没起来（或者这个安装包里没有终端网关）：说清楚，不显示一个空白页。
-            TerminalMessage("终端服务还没起来。等引擎就绪，或者到「设置 → 终端」里看一下。")
+            TerminalMessage(StringsChat.TERMINAL_SERVICE_DOWN_HINT)
         } else {
             key(webView) {
                 AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
@@ -140,7 +143,7 @@ class TerminalHost {
                     val url = request.url
                     if (url.host != HOST) return null
                     return when (url.path) {
-                        "/index.html" -> respond("text/html", asset(context, "terminal/index.html"))
+                        "/index.html" -> respond("text/html", localizedAsset(context, LocalizedAssets.inDirectory("terminal", "index.html")))
                         "/xterm.js" -> respond("application/javascript", asset(context, "terminal/xterm.js"))
                         "/xterm.css" -> respond("text/css", asset(context, "terminal/xterm.css"))
                         "/addon-fit.js" -> respond("application/javascript", asset(context, "terminal/addon-fit.js"))
@@ -211,6 +214,10 @@ class TerminalHost {
     }
 
     private fun asset(context: android.content.Context, name: String): ByteArray = context.assets.open(name).use { it.readBytes() }
+
+    /** 按界面语言挑出来的 asset（见 [LocalizedAssets]）：读第一个在的；一份都不在时抛 FileNotFoundException。 */
+    private fun localizedAsset(context: android.content.Context, candidates: List<String>): ByteArray =
+        LocalizedAssets.open(context, candidates)?.use { it.readBytes() } ?: throw java.io.FileNotFoundException(candidates.joinToString("、"))
 
     private fun respond(type: String, body: ByteArray): WebResourceResponse =
         WebResourceResponse(type, "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(body))

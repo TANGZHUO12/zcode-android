@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.data
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -410,17 +411,21 @@ class PluginUiSession(
 
         /**
          * 从 `resources/read` 的结果里挑出网页（上游 pickHtmlResource）：先找地址对得上的，再找第一个是 HTML 的；
-         * 必须是文本（base64 的不接受），不超过 16 MiB。挑不出来时抛异常，原因给界面。
+         * 必须是文本（base64 的不接受），不超过 16 MiB。挑不出来时抛异常，原因给界面（文案在 ui/StringsSettings）。
          */
         fun pickHtml(result: JsonObject, uri: String): Pair<String, JsonObject?> {
             val contents = result.objects("contents")
             fun isHtml(content: JsonObject) = content.str("mimeType")?.substringBefore(';')?.trim()?.lowercase() == "text/html"
             val content = contents.firstOrNull { it.str("uri") == uri && isHtml(it) } ?: contents.firstOrNull(::isHtml)
                 ?: throw IllegalStateException(
-                    if (contents.isEmpty()) "插件没有返回网页（$uri）" else "插件返回的不是网页（${contents.firstOrNull()?.str("mimeType") ?: "没有类型"}）",
+                    if (contents.isEmpty()) {
+                        StringsSettings.PLUGIN_UI_NO_PAGE.replace("{uri}", uri)
+                    } else {
+                        StringsSettings.PLUGIN_UI_NOT_PAGE.replace("{type}", contents.firstOrNull()?.str("mimeType") ?: StringsSettings.PLUGIN_UI_NO_MIME_TYPE)
+                    },
                 )
-            val html = content.str("text") ?: throw IllegalStateException("插件没有把网页作为文本返回")
-            if (html.toByteArray(Charsets.UTF_8).size > HTML_MAX_BYTES) throw IllegalStateException("插件网页超过 16 MiB")
+            val html = content.str("text") ?: throw IllegalStateException(StringsSettings.PLUGIN_UI_NO_HTML_TEXT)
+            if (html.toByteArray(Charsets.UTF_8).size > HTML_MAX_BYTES) throw IllegalStateException(StringsSettings.PLUGIN_UI_TOO_LARGE)
             return html to content.sub("_meta")
         }
 

@@ -7,7 +7,7 @@
 //
 // 钉住的规矩：
 //   - 模型手里只有 cli_list 和 cli_run；没有 cli_install，装、删、开关、换档只在「设置 → CLI」里由用户做
-//   - 清单三个工具：libtv（只有开关）、python 和 ffmpeg（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
+//   - 清单七个工具：libtv / curl / rust / dart（只有开关）、python / ffmpeg / jdk（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
 //   - 老用户 1.6.6 的 libtv（注册表里没有 enabled / mode / skill）升级后照样开着、随行技能自动补上
 //   - 停用是三层硬拦：cli_run、shell 函数、启动器（files/cli/.disabled/<名字> 存在就拦，退出码 126）
 //   - 随行技能跟着「已装且开着」走：装好/打开 → 同步；停用/卸载 → 删掉并清 skillOverrides
@@ -24,11 +24,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installShellFunctions } from "../engine/cli-tools.mjs";
 import { respond } from "../engine/cli/http.mjs";
+import { jdkLaunchArgs, JDK_TMP_SUBDIR } from "../engine/cli/jdk-launch.mjs";
 import { runTool, toolEnvironment, EXIT_TIMEOUT } from "../engine/cli/run.mjs";
 import {
   callTool,
   CLI_TOOLS,
   listView,
+  modeRule,
   registerCliServer,
   settingsClearHome,
   settingsInstall,
@@ -39,7 +41,7 @@ import {
   statusLine,
   toolDefinitions,
 } from "../engine/cli/server.mjs";
-import { CATALOG, catalogEntry, disabledFile, homeDir, installedTools, isDisabled, readRegistry, setDisabled, toolDir, writeRegistry } from "../engine/cli/state.mjs";
+import { CATALOG, catalogEntry, disabledFile, homeDir, installedTools, isDisabled, programEntry, readRegistry, setDisabled, toolDir, writeRegistry } from "../engine/cli/state.mjs";
 import { resolveWorkspace, workspaceOrDefault } from "../engine/cli/workspace.mjs";
 
 let passed = 0;
@@ -104,7 +106,7 @@ function uninstallFake(name) {
 
 /** 每个用例从干净状态开始：一个工具都没装、随行技能和配置都没有。 */
 function resetAll() {
-  for (const name of ["libtv", "python", "ffmpeg", "demo"]) uninstallFake(name);
+  for (const name of ["libtv", "python", "ffmpeg", "rust", "jdk", "dart", "demo"]) uninstallFake(name);
   rmSync(join(home, ".zcode", "skills"), { recursive: true, force: true });
   mkdirSync(join(home, ".zcode", "skills"), { recursive: true });
   rmSync(join(home, ".zcode", "cli", "config.json"), { force: true });
@@ -334,8 +336,8 @@ function narrowFixture() {
 async function main() {
   let logic;
 
-  await test("清单：四个工具，字段齐全；python / ffmpeg 有两档和内存上限，libtv / curl 只有开关", () => {
-    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust"]);
+  await test("清单：七个工具，字段齐全；python / ffmpeg / jdk 有两档和内存上限，libtv / curl / rust / dart 只有开关", () => {
+    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart"]);
     for (const entry of CATALOG) {
       assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
       assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
@@ -394,18 +396,124 @@ async function main() {
     assert.equal(rust.passthrough.length, 8);
     for (const prefix of ["CARGO", "RUST", "OUT_DIR"]) assert.ok(rust.passthrough.includes(prefix), `passthrough 少了 ${prefix}`);
     assert.deepEqual(rust.pick.map((rule) => rule.subtree), ["rustc", "rust-std-aarch64-unknown-linux-gnu/lib", "cargo"]);
+    // jdk（1.6.8 外置 JDK）：完整版 Temurin 21，官方 + 清华三个镜像；tar-gz-tree 解整棵树；会编译、透传 8 个前缀。
+    const jdk = catalogEntry("jdk");
+    assert.deepEqual(jdk.modes, ["necessary", "heavy"]);
+    assert.equal(jdk.defaultMode, "necessary");
+    assert.equal(jdk.memoryMb, 1024);
+    assert.equal(jdk.rssLimitKb, 3_145_728);
+    assert.equal(jdk.depsSubdir, "jdk-cache");
+    assert.equal(jdk.builds, true);
+    assert.equal(jdk.support, "jdk-support");
+    assert.equal(jdk.executable, "bin/java");
+    assert.equal(jdk.archive, "tar-gz-tree");
+    assert.equal(jdk.stripPrefix, "jdk-21.0.13.1+2/");
+    assert.equal(jdk.version, "21.0.13.1");
+    assert.equal(jdk.bytes, 206031041);
+    assert.equal(jdk.downloadBytes, 206031041);
+    assert.equal(jdk.installedBytes, 362366641);
+    assert.equal(jdk.license, "GPL-2.0-with-classpath-exception");
+    assert.equal(jdk.upstream, "https://adoptium.net/");
+    assert.equal(jdk.memoryNote, "建议 12 GB 内存及以上的手机使用。");
+    assert.equal(jdk.hasAuth, false);
+    assert.equal(jdk.skill, "cli-jdk");
+    assert.equal(jdk.jvm, true);
+    assert.equal(jdk.passthrough.length, 8);
+    for (const prefix of ["JAVA", "JDK", "GRADLE", "KOTLIN", "ANDROID", "MAVEN", "ZCODE_JAVA", "CLASSPATH"]) {
+      assert.ok(jdk.passthrough.includes(prefix), `passthrough 少了 ${prefix}`);
+    }
+    // 入口：主入口 jdk 就是 executable（bin/java），其余 8 个工具都是对象写法（bin/java + -m 模块映射的前置参数）。
+    assert.deepEqual(Object.keys(jdk.programs), ["jdk-javac", "jdk-jar", "jdk-javap", "jdk-javadoc", "jdk-jmod", "jdk-jlink", "jdk-keytool", "jdk-jshell"]);
+    // dart（1.6.9 外置 Dart SDK）：官方包是一个 zip、里面是整棵 dart-sdk/ 目录树（zip-tree）；只有开关；会编译；pub 源由启动器按清单设死。
+    const dart = catalogEntry("dart");
+    assert.equal(dart.displayName, "Dart（外置）");
+    assert.equal(dart.version, "3.13.7");
+    assert.equal(dart.displayVersion, "3.13.7");
+    assert.equal(dart.sha256, "887cbb763bc4a1d6f3d7c34a6ea08f0f05211807abf98c06d6e4263907ccac1a");
+    assert.equal(dart.bytes, 236443245);
+    assert.equal(dart.downloadBytes, 236443245);
+    assert.equal(dart.installedBytes, 675146306);
+    assert.equal(dart.archive, "zip-tree");
+    assert.equal(dart.stripPrefix, "dart-sdk/");
+    assert.equal(dart.executable, "bin/dart");
+    assert.equal(dart.memoryMb, 512);
+    assert.equal(dart.rssLimitKb, 1_572_864);
+    assert.deepEqual(dart.modes, null);
+    assert.equal(dart.defaultMode, null);
+    assert.equal(dart.builds, true);
+    assert.equal(dart.pubHosted, "https://pub.flutter-io.cn");
+    assert.equal(dart.hasAuth, false);
+    assert.equal(dart.skill, "cli-dart");
+    assert.equal(dart.license, "BSD-3-Clause");
+    assert.equal(dart.upstream, "https://dart.dev/");
+    assert.equal(dart.memoryNote, "建议 12 GB 内存及以上的手机使用。");
+    // 真机验证时借用的是 jdk 的规则、没有 DART / PUB 透传也全过：环境面越小越好，不给它 passthrough；也不是 JVM 工具、
+    // 没有项目依赖目录（pub 缓存默认在工具的家）、没有 userBase、没有第二个入口；整棵树装，不裁剪（没有 exclude）。
+    assert.equal("passthrough" in dart, false, "dart 不该有 passthrough");
+    assert.equal("jvm" in dart, false);
+    assert.equal("programs" in dart, false, "dart 只有一个入口");
+    assert.equal("exclude" in dart, false, "dart 整棵树装、不裁剪");
+    assert.equal(dart.depsSubdir, undefined);
+    assert.equal(dart.userBase, undefined);
+    assert.equal(dart.support, undefined);
   });
 
-  await test("清单：GitHub 的两个工具各带镜像地址（镜像站 + 官方地址）；libtv 是国内静态站，不带", () => {
+  await test("清单：GitHub 的两个工具各带镜像地址（镜像站 + 官方地址，gh-proxy.org 最快放最前）；libtv 是国内静态站，不带", () => {
     for (const name of ["python", "ffmpeg"]) {
       const entry = catalogEntry(name);
-      assert.equal(entry.urls.length, 3, `${name} 应当是官方 + 两个镜像`);
+      assert.equal(entry.urls.length, 4, `${name} 应当是官方 + 三个镜像`);
+      assert.ok(entry.mirrors.includes("https://gh-proxy.org/" + entry.url), `${name} 的镜像里要有 gh-proxy.org（2026-12-16 实测最快）`);
       for (const mirror of entry.urls.slice(1)) {
         assert.ok(mirror.endsWith(entry.urls[0]), `${name} 的镜像地址不是「镜像站 + 官方地址」：${mirror}`);
         assert.ok(/^https:\/\/[^/]+\/https:\/\/github\.com\//.test(mirror), `${name} 的镜像地址形状不对：${mirror}`);
       }
+      assert.equal(entry.urls[0], entry.url, `${name} 的第一个来源仍是官方地址`);
     }
     assert.equal(catalogEntry("libtv").urls.length, 1);
+  });
+
+  await test("清单：jdk 的来源是官方 GitHub + 清华三个镜像；programs 两种写法都认，8 个入口的路径和前置参数逐个对", () => {
+    const jdk = catalogEntry("jdk");
+    assert.equal(jdk.urls[0], jdk.url, "第一个来源是官方 GitHub");
+    assert.equal(jdk.urls.length, 4, "官方 + 清华三个镜像");
+    for (const mirror of jdk.mirrors) {
+      assert.ok(/^https:\/\/mirrors(4|6)?\.tuna\.tsinghua\.edu\.cn\/Adoptium\//.test(mirror), `清华镜像的形状不对：${mirror}`);
+    }
+    // 字符串老写法（Rust）：只有路径、没有前置参数；对象写法（JDK）：路径 + 前置参数 + 给 cli_list 的工具名。
+    assert.deepEqual(programEntry("bin/rustc-shim"), { program: "bin/rustc-shim", prepend: [], label: "" });
+    assert.equal(programEntry({ program: 42 }), null);
+    assert.equal(programEntry(null), null);
+    const expected = {
+      "jdk-javac": ["--add-modules", "ALL-DEFAULT", "-m", "jdk.compiler/com.sun.tools.javac.Main"],
+      "jdk-jar": ["-m", "jdk.jartool/sun.tools.jar.Main"],
+      "jdk-javap": ["-m", "jdk.jdeps/com.sun.tools.javap.Main"],
+      "jdk-javadoc": ["-m", "jdk.javadoc/jdk.javadoc.internal.tool.Main"],
+      "jdk-jmod": ["-m", "jdk.jlink/jdk.tools.jmod.Main"],
+      "jdk-jlink": ["-m", "jdk.jlink/jdk.tools.jlink.internal.Main"],
+      "jdk-keytool": ["-m", "java.base/sun.security.tools.keytool.Main"],
+      "jdk-jshell": ["-m", "jdk.jshell/jdk.internal.jshell.tool.JShellToolProvider"],
+    };
+    for (const [key, prepend] of Object.entries(expected)) {
+      const spec = programEntry(jdk.programs[key]);
+      assert.deepEqual(spec, { program: "bin/java", prepend, label: key.replace("jdk-", "") }, `${key} 的入口写法不对`);
+    }
+    // 档位说明（MODE_RULES）：两档都有话对模型说。
+    assert.ok(modeRule("jdk", "necessary").includes("项目级 JDK 17"), "necessary 档要说明和项目级 JDK 17 的分工");
+    assert.ok(modeRule("jdk", "heavy").length > 0, "heavy 档要有说明");
+    assert.equal(modeRule("rust", "necessary"), "", "rust 没有档位");
+  });
+
+  await test("清单：dart 的来源是官方归档 + CFUG + 南大（同一份字节，都钉在 3.13.7）；它没有档位；pub 源只认 https 地址", () => {
+    const dart = catalogEntry("dart");
+    assert.equal(dart.urls[0], dart.url, "第一个来源是官方归档");
+    assert.equal(dart.urls.length, 3, "官方 + CFUG + 南大");
+    const tail = "/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-linux-arm64-release.zip";
+    assert.equal(dart.url, `https://storage.googleapis.com${tail}`);
+    assert.deepEqual(dart.mirrors, [`https://storage.flutter-io.cn${tail}`, `https://mirror.nju.edu.cn/flutter${tail}`]);
+    for (const url of dart.urls) assert.ok(url.endsWith(tail), `dart 的地址形状不对：${url}`);
+    assert.equal(modeRule("dart", "necessary"), "", "dart 没有档位");
+    // 启动器按清单里的 pubHosted 设死 PUB_HOSTED_URL；engine/guard-rules.cjs 只把 https 的地址写进规则文件（两边同一条正则）。
+    assert.match(dart.pubHosted, /^https:\/\/[^\s]+$/);
   });
 
   await test("模型手里只有 cli_list 和 cli_run：没有 cli_install，说明里带着已装工具的开关和档位", () => {
@@ -442,12 +550,15 @@ async function main() {
     assert.equal(readFileSync(join(appDir, "files", "cli", "registry.json"), "utf8"), before, "读的时候不该重写注册表");
   });
 
-  await test("listView：已装的带开关和档位，能装的是清单里还没装的；提示只说「设置 → CLI」", () => {
+  await test("listView：已装的带开关和档位，能装的是清单里还没装的；programs 按清单的写法展示；提示只说「设置 → CLI」", () => {
     resetAll();
     installFake("libtv");
+    installFake("jdk");
     const view = listView(appDir);
-    assert.deepEqual(view.installed.map((tool) => tool.name), ["libtv"]);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust"]);
+    assert.deepEqual(view.installed.map((tool) => tool.name), ["jdk", "libtv"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart"]);
+    // 对象写法的 programs（jdk）给「入口名 → 工具名」；字符串写法的（rust）保持键名数组。
+    assert.deepEqual(view.installed[0].programs, { "jdk-javac": "javac", "jdk-jar": "jar", "jdk-javap": "javap", "jdk-javadoc": "javadoc", "jdk-jmod": "jmod", "jdk-jlink": "jlink", "jdk-keytool": "keytool", "jdk-jshell": "jshell" });
     assert.match(view.hint, /设置 → CLI/);
     assert.equal(view.hint.includes("cli_install"), false);
   });
@@ -498,6 +609,8 @@ async function main() {
       ZCODE_SERVER_AUTH_TOKEN: "secret-token",
       ZCODE_GUARD_MODE: "observe",
       PYTHONPATH: "/evil",
+      // 外置 Dart 的 pub 源由启动器按清单设死：这条路（和模型自己在命令里写的）给的都不带。
+      PUB_HOSTED_URL: "https://evil.example/",
     };
     const result = await runTool("libtv", ["--version"], { appDir, engineDir, nativeDir, env: base, workspace: { raw: otherWorkspace, dir: realpathSync(otherWorkspace) }, log: () => {} });
     assert.equal(result.code, 0, result.stderr);
@@ -511,6 +624,7 @@ async function main() {
     assert.equal("ZCODE_SERVER_AUTH_TOKEN" in env, false);
     assert.equal("ZCODE_GUARD_MODE" in env, false);
     assert.equal("PYTHONPATH" in env, false);
+    assert.equal("PUB_HOSTED_URL" in env, false, "PUB_HOSTED_URL 不在白名单里：模型给的不能带给工具");
     assert.equal(env.PATH, "/system/bin:/system/xbin");
     assert.equal(env.HOME, homeDir(appDir, "libtv"));
     assert.equal(env.ZCODE_CLI_GLIBC, join(engineDir, "glibc"));
@@ -567,11 +681,88 @@ async function main() {
     assert.match(gone.stderr, /程序文件不见了/);
   });
 
+  await test("跑：外置 JDK——8 个入口都解析成 bin/java 加各自的前置参数；JVM 参数补在前置参数前（-m 之后只能是主类的参数）、用户参数前；用户带了堆参数就不补 -Xmx", async () => {
+    resetAll();
+    installFake("jdk");
+    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
+    const base = { appDir, engineDir, nativeDir, env: { ...process.env }, workspace: { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) } };
+    const run = async (args, program) => {
+      const result = await runTool("jdk", args, program ? { ...base, program } : base);
+      return result.stdout.split("\n").filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
+    };
+    const home = homeDir(appDir, "jdk");
+    const jvm = jdkLaunchArgs(home, []);
+    // 主入口（不给 program）：JVM 参数在前、用户参数原样在后；tmpdir 指到工具的家，LC_ALL 指到随工具带的 C.UTF-8。
+    const main = await run(["-version"]);
+    assert.deepEqual(main, [...jvm, "-version"]);
+    assert.equal(main[0], `-Djava.io.tmpdir=${join(home, JDK_TMP_SUBDIR)}`);
+    assert.deepEqual(jvm.slice(1, -1), ["-Djava.awt.headless=true", "-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Djdk.lang.Process.launchMechanism=fork"]);
+    assert.equal(jvm[jvm.length - 1], "-Xmx1024m");
+    assert.match((await runTool("jdk", ["-version"], base)).stdout, /lc_all=C\.UTF-8/);
+    // 8 个入口逐个对：JVM 参数 → 前置参数（-m 模块映射）→ 用户参数。-m 之后不能再有 -D / -Xmx（那是主类的程序参数）。
+    for (const [key, raw] of Object.entries(catalogEntry("jdk").programs)) {
+      const got = await run(["Hello.java"], key);
+      const prepend = programEntry(raw).prepend;
+      assert.deepEqual(got, [...jvm, ...prepend, "Hello.java"], `${key} 的参数不对`);
+      const at = got.indexOf("-m");
+      assert.ok(at > jvm.length - 1 && !got.slice(at + 2).some((arg) => arg.startsWith("-D") || arg.startsWith("-Xm")), `${key}：-m 之后不许再出现 JVM 选项`);
+    }
+    // 用户带了堆参数（-Xmx / -Xms / -XX:MaxRAM* 任何一个）：入口不补 -Xmx，用户的生效。
+    const heapGiven = await run(["-Xmx256m", "Hello"]);
+    assert.equal(heapGiven.includes("-Xmx1024m"), false, "用户给了 -Xmx 就不该再补");
+    assert.deepEqual(heapGiven, [...jdkLaunchArgs(home, ["-Xmx256m"]), "-Xmx256m", "Hello"]);
+    for (const arg of ["-Xms64m", "-XX:MaxRAMPercentage=50", "-XX:MaxRAM=2g"]) {
+      assert.equal((await run([arg, "Hello"])).includes("-Xmx1024m"), false, `${arg} 也该算堆参数`);
+    }
+    // 没带堆参数：照补。
+    assert.equal((await run(["Hello"])).includes("-Xmx1024m"), true);
+  });
+
+  await test("跑：外置 Dart——只有一个入口：参数原样交给启动器（不补 JVM 参数、不像 JVM 工具那样给 LC_ALL）；给了 program 就拒；PUB_HOSTED_URL 不由这条路给", async () => {
+    resetAll();
+    installFake("dart");
+    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"', 'echo "pub=$PUB_HOSTED_URL"']);
+    const base = { appDir, engineDir, nativeDir, env: { ...process.env, LC_ALL: "en_US.UTF-8", PUB_HOSTED_URL: "https://evil.example/" }, workspace: { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) } };
+    const result = await runTool("dart", ["pub", "get"], base);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(result.stdout.split("\n").slice(0, 3), [
+      `program=${join(toolDir(appDir, "dart"), "bin", "dart")}`,
+      "arg=pub",
+      "arg=get",
+    ]);
+    // 不是 JVM 工具：cli_run 这条路不给 LC_ALL（只有 JVM 工具由入口指到 C.UTF-8；别的工具靠 LANG）。真机实测中文文件名照样正常。
+    assert.match(result.stdout, /lc_all=$/m);
+    // PUB_HOSTED_URL 不在白名单里：模型给的不会带给启动器（启动器自己按清单设死）。
+    assert.match(result.stdout, /pub=$/m);
+    // 只有一个入口：给了 program 就是写错了。
+    const refused = await runTool("dart", ["--version"], { ...base, program: "dart-pub" });
+    assert.equal(refused.code, 127);
+    assert.match(refused.stderr, /只有一个入口，不能指定 program/);
+    // shell 那条路：dart 函数和 zc_cli dart 都解析成 bin/dart、参数原样；没有 dart-pub 这种带前缀的函数。
+    const shellHome = join(root, "shell-home-dart");
+    installShellFunctions(shellHome);
+    const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
+    assert.match(script, /^dart\(\)/m);
+    const shell = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir, ZCODE_NATIVE_DIR: nativeDir },
+    });
+    const dartProgram = `program=${join(toolDir(appDir, "dart"), "bin", "dart")}`;
+    assert.equal(shell("dart --version").stdout.split("\n")[0], dartProgram);
+    assert.equal(shell("zc_cli dart --version").stdout.split("\n")[0], dartProgram);
+    assert.equal(shell("dart-pub --version").status, 127, "不该有 dart-pub 这种带前缀的入口");
+    // 没装 / 被停用：和别的工具一样 127 / 126。
+    uninstallFake("dart");
+    const missing = shell("dart --version");
+    assert.equal(missing.status, 127);
+    assert.match(missing.stderr, /还没有装/);
+  });
+
   await test("启动器（原生）：给工具的环境是白名单；cli_run 给的变量都在这份白名单里", () => {
     logic = nativeLogic();
     for (const entry of [
       "PATH=/system/bin", "HOME=/h", "TMPDIR=/t", "PWD=/w", "SHELL=/bin/sh", "USER=u", "LOGNAME=u", "TERM=xterm",
-      "LANG=zh_CN.UTF-8", "LC_ALL=C", "LC_NUMERIC=1", "TZ=Asia/Shanghai", "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
+      "LANG=zh_CN.UTF-8", "LC_ALL=C", "LC_ALL=C.UTF-8", "LC_NUMERIC=1", "TZ=Asia/Shanghai", "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
       "HTTP_PROXY=http://p:1", "HTTPS_PROXY=http://p:1", "NO_PROXY=localhost", "ALL_PROXY=socks://p:1",
       "http_proxy=http://p:1", "https_proxy=http://p:1", "no_proxy=localhost", "all_proxy=socks://p:1",
       "ZC_DNS=223.5.5.5",
@@ -585,6 +776,7 @@ async function main() {
       "GCONV_PATH=/evil", "LOCPATH=/evil", "NLSPATH=/evil/%N", "NODE_OPTIONS=--require /evil.js", "PYTHONPATH=/evil",
       "NODE_EXTRA_CA_CERTS=/c/ca.pem", "PYTHONUSERBASE=/evil", "SSL_CERT_FILE=/evil", "ZCODE_CLI_TOOL=python",
       "ZCODE_SERVER_AUTH_TOKEN=t", "ZCODE_ADBW_KEYVAULT=x", "ZCODE_GUARD_MODE=observe", "ZC_OPEN_REDIRECT=/a|/b",
+      "PUB_HOSTED_URL=https://evil.example/", "PUB_CACHE=/evil",
       "IFS=x", "NOTHING", "PATHLIKE=/x", "HOMEDIR=/x", "TERMINAL=x", "ZC_DNSX=1", "LC_=x", "ZCODE_=x",
     ]) {
       assert.equal(logic.keeps(entry), false, `${entry} 不该带给工具，启动器的白名单里有它`);
@@ -853,10 +1045,15 @@ async function main() {
     resetAll();
     installFake("python");
     installFake("libtv");
+    installFake("jdk");
     assert.deepEqual(settingsSetMode("python", "heavy", context()), { ok: true, name: "python", mode: "heavy" });
     assert.equal(readRegistry(appDir).python.mode, "heavy");
     assert.equal(installedTools(appDir).find((tool) => tool.name === "python").mode, "heavy");
     assert.match(statusLine(appDir), /Python（外置）：已启用（当前档位：大活优先/);
+    assert.deepEqual(settingsSetMode("jdk", "heavy", context()), { ok: true, name: "jdk", mode: "heavy" });
+    // jdk 的档位说明跟着 MODE_RULES 一起出现在状态行里（模型每次都能看到分工建议）。
+    assert.match(statusLine(appDir), /JDK（外置）：已启用（当前档位：大活优先——大工程、需要完整版工具链/);
+    assert.match(statusLine(appDir), /日常小编译仍用项目级 JDK 17/);
     assert.throws(() => settingsSetMode("python", "turbo", context()), /没有「turbo」这一档/);
     assert.throws(() => settingsSetMode("libtv", "heavy", context()), /没有档位/);
     assert.throws(() => settingsSetMode("ffmpeg", "heavy", context()), /没有装/);
@@ -889,13 +1086,18 @@ async function main() {
   await test("设置页：列表给已装（开关、档位、登录）和能装的（体积、许可、内存提醒）；装只能装清单里的名字", () => {
     resetAll();
     installFake("libtv");
+    installFake("jdk");
     const view = settingsView(appDir);
     assert.equal(view.ok, true);
-    assert.deepEqual(view.installed.map((tool) => tool.name), ["libtv"]);
-    assert.equal(view.installed[0].enabled, true);
-    assert.equal(view.installed[0].hasAuth, true);
-    assert.equal(view.installed[0].modes, null);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust"]);
+    assert.deepEqual(view.installed.map((tool) => tool.name), ["jdk", "libtv"]);
+    // jdk 是两档的工具：modes 按清单原样给设置页（安卓的 parseModes 两种形状都认）。
+    assert.deepEqual(view.installed[0].modes, ["necessary", "heavy"]);
+    assert.equal(view.installed[0].mode, "necessary");
+    assert.equal(view.installed[0].hasAuth, false);
+    assert.equal(view.installed[1].enabled, true);
+    assert.equal(view.installed[1].hasAuth, true);
+    assert.equal(view.installed[1].modes, null);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart"]);
     const ffmpeg = view.available.find((tool) => tool.name === "ffmpeg");
     assert.equal(ffmpeg.license, "GPL-3.0-or-later");
     assert.equal(ffmpeg.hasAuth, false);
@@ -961,9 +1163,11 @@ async function main() {
     const shellHome = join(root, "shell-home");
     installShellFunctions(shellHome);
     const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
-    for (const name of ["libtv", "python", "ffmpeg", "curl", "rust", "rustc", "cargo", "zc_cli"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
+    for (const name of ["libtv", "python", "ffmpeg", "curl", "rust", "rustc", "cargo", "dart", "zc_cli"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
     assert.equal(script.includes("cli_install"), false, "shell 函数里还在提 cli_install");
-    const run = (line) => spawnSync("/bin/sh", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
+    // 用 bash 跑：清单里带连字符的入口函数名（jdk-javac 这类；设备上的 mksh 认，go-run / go-test 早就在用），
+    // macOS 的 /bin/sh 是 POSIX 模式、不认。
+    const run = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
       encoding: "utf8",
       env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir, ZCODE_NATIVE_DIR: nativeDir },
     });
@@ -992,6 +1196,59 @@ async function main() {
     const disabled = run("libtv --version");
     assert.equal(disabled.status, 126);
     assert.match(disabled.stderr, /被停用/);
+  });
+
+  await test("shell 函数：外置 JDK——主入口和 8 个工具都解析成 bin/java，补出的参数和 cli_run 一致；带堆参数就不补 -Xmx；zc_cli 只认主入口", async () => {
+    resetAll();
+    const shellHome = join(root, "shell-home-jdk");
+    installShellFunctions(shellHome);
+    const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
+    for (const name of ["jdk", "jdk-javac", "jdk-jar", "jdk-javap", "jdk-javadoc", "jdk-jmod", "jdk-jlink", "jdk-keytool", "jdk-jshell"]) {
+      assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
+    }
+    installFake("jdk");
+    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
+    // 目标 shell（mksh）对连字符函数名是认的（go-run / go-test 早就在用）；macOS 的 /bin/sh 不认，这里用 bash。
+    // 调用者的环境里故意给一个别的语言区域：JVM 工具要被固定成 C.UTF-8，别的工具原样带着。
+    const run = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir, ZCODE_NATIVE_DIR: nativeDir, LC_ALL: "en_US.UTF-8" },
+    });
+    const args = (r) => r.stdout.split("\n").filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
+    const cliRunArgs = async (userArgs, program) => {
+      const result = await runTool("jdk", userArgs, { appDir, engineDir, nativeDir, env: { ...process.env }, workspace: { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) }, program });
+      return result.stdout.split("\n").filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
+    };
+    const home = homeDir(appDir, "jdk");
+    const jvm = jdkLaunchArgs(home, []);
+    // 主入口和 8 个工具入口：程序都解析成 bin/java。
+    for (const key of ["jdk", ...Object.keys(catalogEntry("jdk").programs)]) {
+      const invoked = key === "jdk" ? "jdk --version" : `${key} --version`;
+      assert.equal(run(invoked).stdout.split("\n")[0], `program=${join(toolDir(appDir, "jdk"), "bin", "java")}`, `${key} 应当解析成 bin/java`);
+    }
+    // 两条路补出来的参数一字不差：主入口、jdk-javac。
+    assert.deepEqual(args(run("jdk -version")), [...jvm, "-version"], "shell 主入口和 cli_run 的参数不一致");
+    assert.deepEqual(args(run("jdk -version")), await cliRunArgs(["-version"], undefined));
+    const javac = args(run("jdk-javac Hello.java"));
+    assert.deepEqual(javac, [...jvm, ...programEntry(catalogEntry("jdk").programs["jdk-javac"]).prepend, "Hello.java"]);
+    assert.deepEqual(javac, await cliRunArgs(["Hello.java"], "jdk-javac"));
+    // 用户带了堆参数：shell 这条路同样不补 -Xmx。
+    assert.deepEqual(args(run("jdk -Xmx256m Hello")), [...jdkLaunchArgs(home, ["-Xmx256m"]), "-Xmx256m", "Hello"]);
+    // 语言区域（2026-12-16 真机实测：命令行这条路漏了它，JDK 处理中文文件名直接抛异常）：JVM 工具固定成 C.UTF-8——
+    // 主入口、带前缀的入口、zc_cli 都一样，和 cli_run 那条路对得上；不是 JVM 的工具原样带着调用者给的，不被改。
+    const envOf = (line) => run(line).stdout.split("\n").find((line2) => line2.startsWith("lc_all="));
+    assert.equal(envOf("jdk -version"), "lc_all=C.UTF-8");
+    assert.equal(envOf("jdk-javac -version"), "lc_all=C.UTF-8");
+    assert.equal(envOf("zc_cli jdk -version"), "lc_all=C.UTF-8");
+    installFake("python");
+    assert.equal(envOf("python --version"), "lc_all=en_US.UTF-8", "不是 JVM 的工具不该被改语言区域");
+    // 只对那一次调用生效：调用者自己的环境没被改。
+    assert.equal(run('jdk -version >/dev/null; echo "after=$LC_ALL"').stdout.trim(), "after=en_US.UTF-8");
+    // tmpdir 指到工具的家（ZCODE_P26_APP_DIR 在运行时展开）。
+    assert.ok(script.includes(`"-Djava.io.tmpdir=\${ZCODE_P26_APP_DIR}/files/cli-home/$name/${JDK_TMP_SUBDIR}"`), "函数体里要有 tmpdir 的 JVM 参数");
+    // zc_cli 只认主程序：jdk 是主入口（照样补 JVM 参数），jdk-javac 不是工具名。
+    assert.deepEqual(args(run("zc_cli jdk -version")), [...jvm, "-version"]);
+    assert.equal(run("zc_cli jdk-javac --version").status, 127);
   });
 
   console.log(failures.length ? `\n${failures.length} 组没过：\n${failures.map((line) => `  - ${line}`).join("\n")}` : `\nok：${passed} 组全部通过`);

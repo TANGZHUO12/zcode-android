@@ -134,7 +134,7 @@ python script.py
 2. **要求高于 `GLIBC_2.31` 的轮子**（例如 `manylinux_2_34+`）或 `x86_64` / Windows / macOS 专用轮子：**装不了 / 跑不了**。
 3. **依赖桌面图形库和窗口的包**：`tkinter`（无 X11）、PyQt / PySide / wxPython / GTK、`opencv-python` 非 headless 版、OpenGL/GLX（宿主刻意不带 X11/OpenGL/GLib 桌面库）。画图用 `matplotlib` 时只能用无头后端 `matplotlib.use("Agg")` + `savefig()`，不能 `plt.show()`。
 4. **依赖 GPU / CUDA / NPU 加速的包**（如 PyTorch CUDA 版、TensorRT）：手机无对应环境，跑不了。
-5. **依赖 `/dev/shm` 的共享内存**（`multiprocessing.shared_memory` / `_posixshmem`）：安卓没有 `/dev/shm`，不可用。
+5. **依赖 `/dev/shm` 的共享内存和信号量**：安卓没有 `/dev/shm`，glibc 的命名信号量建不出来（2026-12-16 真机实测）。不可用的有 `multiprocessing.shared_memory` / `_posixshmem`，以及**所有带锁的 `multiprocessing` 部件**——`Lock`、`RLock`、`Semaphore`、`Event`、`Value`、`Array`、`Queue`、`Pool`（报 `PermissionError: [Errno 13]` 或 `FileNotFoundError: '/dev/shm'`）。要并行就开几个独立进程各跑各的（`subprocess`，或脚本里用 `multiprocessing.Process` + `Pipe`，这一种实测可用）。
 
 更多报错细节与常见包兼容性核查，见 `references/errors-and-packages.md`。
 

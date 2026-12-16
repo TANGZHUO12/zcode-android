@@ -36,9 +36,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.AppStore
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.DoodleImage
@@ -59,17 +61,19 @@ import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.theme.markerHighlight
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
 
-/** 三个标签页：名字和图标。顺序就是从左到右的顺序（用户 2026-12-05 定）。 */
+/** 一个标签页：哪一页、用什么图标、叫什么。 */
 private class TabEntry(val tab: AppModel.ProjectTab, val icon: DoodleIcon, val label: String)
 
-private val TABS = listOf(
+/**
+ * 第二层的标签页：对话、预览、文件，顺序就是从左到右的顺序（用户 2026-12-05 定）；[terminalOn] 时最后再加一个终端
+ * （1.5.8。设置里没开终端就没有这一个，用户定的：默认关）。
+ * 标签名按当前语言取值，所以是函数、用到的时候现取（存成顶层的表切了语言就不变了）。
+ */
+private fun projectTabs(terminalOn: Boolean): List<TabEntry> = listOf(
     TabEntry(AppModel.ProjectTab.Conversation, DoodleIcon.TabChat, Texts.TAB_CONVERSATION),
     TabEntry(AppModel.ProjectTab.Preview, DoodleIcon.TabPreview, Zh.CHAT_PREVIEW_CARDS_PREVIEW_IN_SIDE_PANE),
     TabEntry(AppModel.ProjectTab.Files, DoodleIcon.TabFiles, Zh.FILE_MANAGER_TITLE),
-)
-
-/** 第四个标签：终端（1.5.8）。设置里没开终端就没有这一个（用户定的：默认关）。 */
-private val TERMINAL_TAB = TabEntry(AppModel.ProjectTab.Terminal, DoodleIcon.TabTerminal, com.tangzhuo.zcode.ui.Texts.TAB_TERMINAL)
+) + if (terminalOn) listOf(TabEntry(AppModel.ProjectTab.Terminal, DoodleIcon.TabTerminal, Texts.TAB_TERMINAL)) else emptyList()
 
 /**
  * 项目列表页（用户 2026-12-05 定）。屏幕只有 720×720，放不下侧栏，所以任务从这里进。
@@ -147,7 +151,8 @@ private fun ProjectTabs(model: AppModel, selected: AppModel.ProjectTab, modifier
     val material = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val terminalOn by model.terminalEnabled.collectAsStateWithLifecycle()
-        val tabs = if (terminalOn) TABS + TERMINAL_TAB else TABS
+        // 标签名跟着界面语言变：语言（或者终端开没开）一变，这个 remember 的键就变，列表跟着重取；平时不重新分配。
+        val tabs = remember(AppLanguage.current, terminalOn) { projectTabs(terminalOn) }
         tabs.forEach { entry ->
             val active = entry.tab == selected
             val shape = rememberSketchShape(10.dp, seed = 30 + entry.tab.ordinal, wobble = 0.6.dp)
@@ -264,7 +269,7 @@ private fun TaskPicker(model: AppModel, projectId: String?, currentTask: JsonObj
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "${Texts.ARCHIVED_TASKS}（${groups.archived.size}）",
+                            StringsChat.SHELL_ARCHIVED_COUNT.replace("{label}", Texts.ARCHIVED_TASKS).replace("{count}", groups.archived.size.toString()),
                             style = ZCodeType.uiBaseMedium,
                             color = colors.foregroundSubtle,
                             modifier = Modifier.weight(1f),
@@ -377,7 +382,7 @@ private fun TaskList(model: AppModel, groups: TaskGroups, activity: Map<String, 
                 ) {
                     Icon(ZIcons.Archive, contentDescription = null, tint = doodle.inkFaint, modifier = Modifier.size(16.dp))
                     Text(
-                        "${Texts.ARCHIVED_TASKS}（${groups.archived.size}）",
+                        StringsChat.SHELL_ARCHIVED_COUNT.replace("{label}", Texts.ARCHIVED_TASKS).replace("{count}", groups.archived.size.toString()),
                         style = ZCodeType.uiBaseMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f).padding(start = 8.dp),

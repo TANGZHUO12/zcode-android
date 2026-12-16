@@ -47,6 +47,7 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.plural
 import com.tangzhuo.zcode.ui.shell.NewWorkspaceDialog
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
@@ -255,10 +256,10 @@ fun ProjectManagementSection(model: AppModel) {
         val sessions = targets.sumOf { it.sessions }
         ConfirmDialog(
             title = countMessage(targets.size, Zh.PROJECT_MANAGEMENT_CONFIRM_TITLE, Zh.PROJECT_MANAGEMENT_CONFIRM_TITLE_ONE),
-            description = (if (targets.size == 1) Zh.PROJECT_MANAGEMENT_CONFIRM_DESCRIPTION_ONE else Zh.PROJECT_MANAGEMENT_CONFIRM_DESCRIPTION)
+            description = plural(targets.size, one = Zh.PROJECT_MANAGEMENT_CONFIRM_DESCRIPTION_ONE, other = Zh.PROJECT_MANAGEMENT_CONFIRM_DESCRIPTION)
                 .replace("{sessions}", sessions.toString()) + "\n" + Zh.PROJECT_MANAGEMENT_CONFIRM_RESTORE_LOCAL,
             onDismiss = { removing = null },
-            confirmLabel = if (targets.size == 1) Zh.PROJECT_MANAGEMENT_REMOVE_SELECTED_ONE else Zh.PROJECT_MANAGEMENT_REMOVE_SELECTED.replace("{count}", targets.size.toString()),
+            confirmLabel = countMessage(targets.size, Zh.PROJECT_MANAGEMENT_REMOVE_SELECTED, Zh.PROJECT_MANAGEMENT_REMOVE_SELECTED_ONE),
             onConfirm = { remove(targets.map { it.id }) },
         )
     }
@@ -285,9 +286,9 @@ fun ProjectManagementSection(model: AppModel) {
     if (creating) NewWorkspaceDialog(model, onDismiss = { creating = false })
 }
 
-/** 上游失败横幅的说法：「N 个项目未能移除：{name}（{reason}）」，1 个的时候用单独的那条。 */
+/** 上游失败横幅的说法：「N 个项目未能移除：{name}（{reason}）」，1 个的时候用单独的那条（按语言的复数规则选，见 [countMessage]）。 */
 private fun failureMessage(many: String, one: String, count: Int, name: String, reason: String): String =
-    (if (count == 1) one else many.replace("{count}", count.toString())).replace("{name}", name).replace("{reason}", reason)
+    countMessage(count, many, one).replace("{name}", name).replace("{reason}", reason)
 
 /** 一行一个项目：复选框、图标、名字（置顶标记、疑似原因）、主目录、会话数和最近活动、「…」菜单。 */
 @Composable

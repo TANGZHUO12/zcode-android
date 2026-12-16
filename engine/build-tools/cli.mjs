@@ -417,7 +417,7 @@ const HELP = `zc —— 在这台手机上编安卓 App（涂鸦zcode 自带的�
   zc key                                       这台手机的签名密钥（第一次用时自动生成）
   zc doctor                                    检查工具、安卓 SDK 骨架、aapt2、改道镜像、内存预算
 
-单个的工具也能直接用：aapt2、d8、apksigner。javac 用项目 JDK 的那个（java-tools 技能里的 javac），
+单个的工具也能直接用：aapt2、d8、apksigner。javac 用项目 JDK 的那个（java-projects 技能里的 javac），
 单独编安卓代码时记得把 android.jar 放进类路径：javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …
 zc build 只能编纯 Java + XML 资源的 App；Kotlin、Compose、AndroidX 那种工程用 gradle（先 zc init --gradle）。`;
 

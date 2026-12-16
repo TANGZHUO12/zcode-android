@@ -41,12 +41,14 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.AppStore
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.AttachmentUploader
 import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.settings.SettingsSection
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -192,7 +194,7 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            files = FileSearch(error = error.message ?: "搜索失败")
+            files = FileSearch(error = error.message ?: StringsChat.MENTION_FILE_SEARCH_FAILED)
         }
     }
 
@@ -256,7 +258,8 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
     }
 
     // 编辑目标失效的提示：这条用户消息已经不是最后一条了，发送会作为新消息。
-    LaunchedEffect(conversation?.rows, composer.editing) {
+    // 存下来的是界面文案：切了语言要按新语言重取一次，所以 key 里带上 AppLanguage.current。
+    LaunchedEffect(conversation?.rows, composer.editing, AppLanguage.current) {
         val target = composer.editing as? EditTarget.UserQuery ?: return@LaunchedEffect
         val lastUser = conversation?.rows?.lastOrNull { it.kind == "userInput" }
         if (lastUser != null && lastUser.rowId != target.rowId) composer.editInvalid = Zh.CHAT_COMPOSER_EDIT_INVALID_NOT_LATEST
@@ -281,7 +284,8 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
     val pluginsFor = catalog.pluginsFor(workspacePath, sessionId)
     val subagentsFor = catalog.subagentsFor(workspacePath)
     val commands = slashCommands[workspacePath].orEmpty()
-    val panel = remember(token, plusOpen, skills, plugins, subagents, files, tasks, projects, workspacePath, isTask, draft.isEmpty, commands) {
+    // 面板里的标题、空态、来源标签都是界面文案：切了语言整个重建，所以 key 里带上 AppLanguage.current。
+    val panel = remember(token, plusOpen, skills, plugins, subagents, files, tasks, projects, workspacePath, isTask, draft.isEmpty, commands, AppLanguage.current) {
         when {
             plusOpen -> buildPlusPanel(
                 emptyDraft = draft.isEmpty, isDraft = !isTask, commands = commands, plugins = pluginsFor, files = files, tasks = tasks, workspacePath = workspacePath,

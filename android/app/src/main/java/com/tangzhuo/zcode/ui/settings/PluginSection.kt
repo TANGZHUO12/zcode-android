@@ -50,11 +50,16 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
-/** 插件分区顶上的三个子标签（上游 `PluginsSection` 的 tab）。 */
-enum class PluginTab(val label: String) {
-    Plugins(Zh.SETTINGS_PLUGIN_TAB_PLUGINS),
-    Mcps(Zh.SETTINGS_PLUGIN_TAB_MCPS),
-    Skills(Zh.SETTINGS_PLUGIN_TAB_SKILLS),
+/** 插件分区顶上的三个子标签（上游 `PluginsSection` 的 tab）。[label] 每次现取：词条按当前语言取值，写在构造参数里只会在类加载时取一次。 */
+enum class PluginTab {
+    Plugins, Mcps, Skills;
+
+    val label: String
+        get() = when (this) {
+            Plugins -> Zh.SETTINGS_PLUGIN_TAB_PLUGINS
+            Mcps -> Zh.SETTINGS_PLUGIN_TAB_MCPS
+            Skills -> Zh.SETTINGS_PLUGIN_TAB_SKILLS
+        }
 }
 
 /**

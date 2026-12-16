@@ -2,6 +2,7 @@ package com.tangzhuo.zcode.data
 
 import android.util.Log
 import com.tangzhuo.zcode.rpc.RpcException
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -174,13 +175,13 @@ class TopicFeed(
             } else {
                 log("subscribe $topic failed: ${error.message}")
             }
-            _status.value = Status.Failed(error.message ?: "订阅失败")
+            _status.value = Status.Failed(error.message ?: StringsSettings.TOPIC_SUBSCRIBE_FAILED)
             subscribed.completeExceptionally(error)
             onFailed?.invoke()
             return
         }
         if (id.isEmpty()) {
-            val message = "服务端没有返回订阅标识"
+            val message = StringsSettings.TOPIC_NO_SUBSCRIPTION_ID
             _status.value = Status.Failed(message)
             subscribed.completeExceptionally(IllegalStateException(message))
             onFailed?.invoke()

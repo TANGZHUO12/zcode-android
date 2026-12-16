@@ -1,15 +1,30 @@
-// glibc 程序的垫片（编成 engine/glibc/libzcshim.so，由启动器预加载到「官方 Linux 版」的命令行工具里）。1.6.6。
+// glibc 程序的垫片（编成安装库目录里的 libzcshim.so，由启动器预加载到「官方 Linux 版」的命令行工具里）。1.6.6。
 //
 // 安卓给 App 进程的系统调用是白名单式的：466 个里 251 个直接 SIGSYS 杀掉。glibc 2.31 初始化撞上的那一个
-// （set_robust_list）已经在取包时打补丁绕开；运行中还会撞上别的（rseq、faccessat2 等）。这个垫片做三件事：
+// （set_robust_list）已经在取包时打补丁绕开；运行中还会撞上别的（rseq、faccessat2 等）。这个垫片做四件事：
 //
-//   1. 装 SIGSYS 处理函数：处理函数直接返回，内核就把那次调用改成「不支持」（ENOSYS）交还给程序，
-//      而不是把整个进程杀掉。**SIG_IGN 不管用**（内核照样杀），必须是装处理函数并返回——施工说明实验 6–9 实测。
+//   1. 装 SIGSYS 处理函数：不让内核把整个进程杀掉，把那次调用如实回成「不支持」（-1、errno = ENOSYS）交给程序。
+//      **SIG_IGN 不管用**（内核照样杀），必须是装处理函数并返回——施工说明实验 6–9 实测。
+//      处理函数返回前必须把上下文里的返回值寄存器（aarch64 的 x0）写成 -ENOSYS，这一步不能省。以前这里写的是
+//      「处理函数直接返回，内核就把那次调用改成 ENOSYS」，不对：1.6.9 在 REDMI K100（Android 17）的 App 进程里
+//      实测 101 个被拦的号，直接返回的话调用对外返回的是它自己的第一个参数（传 0x55 进去返回 0x55、errno 不变），
+//      也就是假成功。调试身份（adb run-as）和 /data/local/tmp 下没有这层白名单，所以以前在那些地方测都是绿的。
+//      假成功比失败危险（下面几个都是这台机器上实测的）：accept 返回的是监听描述符本身，程序拿着它当连接用；
+//      setuid / setgid / setgroups 返回 0，程序以为自己降了权限；shmget 返回 0，程序拿着 0 当共享内存的 id 往下走；
+//      mount / chroot / swapon 返回 0，程序以为真挂上了。所以宁可让调用失败，程序自己的出错分支会处理。
+//      （unshare、ptrace、personality 在这台机器上不在白名单外，返回的是内核的真实结果，不受影响。）
 //   2. 路径重定向：pkg 打包的程序（libtv 就是）按 /proc/self/exe 读自己的代码，经加载器启动时那个路径指向加载器。
 //      启动器用 ZC_OPEN_REDIRECT="<加载器路径>|<程序路径>" 告诉这里，open 到那个路径时改成打开程序自己。
 //      只认完全相等的路径（不做前缀匹配，免得误伤）。
 //   3. getaddrinfo：安卓没有 /etc/resolv.conf，glibc 解析不了域名。这里自己发 UDP DNS 查询（只做 IPv4 的 A 记录，
-//      CNAME 跟着走），DNS 服务器从 ZC_DNS 来（引擎从系统网络里取；没给就用下面的缺省）。
+//      CNAME 跟着走），DNS 服务器从 ZC_DNS 来（引擎从系统网络里取；没给就用下面的缺省）。没给主机名的时候按 hints 里的
+//      AI_PASSIVE 给通配地址或回环地址（1.6.9 加；之前一律回「不认识的名字」，外置 Python 起不了监听服务）。
+//   4. accept 转给 accept4（1.6.9 加）：Debian 11 的 glibc（2.31，arm64）里 accept() 发的是老系统调用号 202，
+//      安卓 App 进程的白名单里只有 accept4（242）。被拦的调用经第 1 件事回 ENOSYS，所以经 libc 的 accept()
+//      接连接的程序，listen 之后一个连接也接不到。直接发 accept4 完全正常（REDMI K100 的 App 进程里实测）。
+//      这里把 accept 包一层，里面调真正的 accept4，flags 给 0（和 accept 的语义一致，不替程序加 SOCK_CLOEXEC）。
+//      这些老入口里只有 accept 需要这样：别的（epoll_wait → epoll_pwait、poll → ppoll、dup2 → dup3、pipe → pipe2
+//      这些）glibc 本来就走的新号。
 //
 // 怎么介入（2026-12-13 改）：**只有要重定向的那一下才自己发系统调用**，其余原样交给真正的 open / fopen。
 // 第一版是所有 open / fopen 都自己实现，fopen 的打开模式要自己解析，"w+" / "a+" 被解成了只写。
@@ -19,7 +34,7 @@
 // 加固版本的打开（__open_2 / __openat_2）也包着：编译器开着检查时，只读的 open 会换成这两个，不包的话重定向在这一条路上不生效。
 //
 // 两条实现约束（施工说明第六节，都是踩出来的）：
-//   - 处理函数里不做任何可能失败的事（只置一个标记、返回）。
+//   - 处理函数里不做任何可能失败的事（不分配内存、不写文件、不调别的函数；只改上下文里的返回值寄存器）。
 //   - 只做「够用」的 DNS：IPv4 A 记录、单次查询、5 秒超时、两次重试；不用 IPv6、不用 TCP、不做 DNSSEC。
 
 #define _GNU_SOURCE
@@ -38,6 +53,7 @@
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <time.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 /* 这个库只给 glibc 的程序用，所以直接要 next_symbol。 */
@@ -76,11 +92,18 @@ DEFINE_REAL(FILE *, fopen, (const char *, const char *));
 
 /* ── 1. SIGSYS ───────────────────────────────────────────────────────────── */
 
+/**
+ * 被白名单拦下的系统调用发的 SIGSYS。把上下文里的返回值寄存器（aarch64 的 x0）写成 -ENOSYS，处理函数返回后
+ * 那次调用对外就是「返回 -1、errno = ENOSYS」——glibc 的包装函数和程序自己发的原始系统调用都按失败处理。
+ * 不写的话 x0 还是调用时的第一个参数，对外是假成功（实测，见文件头第 1 件）。
+ * 这里不做任何可能失败的事：不分配内存、不写文件、不调别的函数，只改这一个寄存器。
+ */
 static void on_sigsys(int signal, siginfo_t *info, void *context) {
     (void)signal;
     (void)info;
-    (void)context;
-    // 什么都不做直接返回：内核把那次调用改成 ENOSYS 交还给程序。
+    if (!context) return;
+    ucontext_t *saved = (ucontext_t *)context;
+    saved->uc_mcontext.regs[0] = (unsigned long long)-ENOSYS;
 }
 
 __attribute__((constructor)) static void install_sigsys_handler(void) {
@@ -88,7 +111,8 @@ __attribute__((constructor)) static void install_sigsys_handler(void) {
     memset(&action, 0, sizeof action);
     action.sa_sigaction = on_sigsys;
     sigemptyset(&action.sa_mask);
-    // 不用 SA_RESTART：让被打断的调用按 ENOSYS 回给程序。
+    // 不加 SA_RESTART：被拦的那次调用不走「被打断后重发」那条路（内核不重启被 seccomp 拦下的调用），
+    // 它的返回值就是上面写进上下文的那一个。
     action.sa_flags = SA_SIGINFO;
     sigaction(SIGSYS, &action, NULL);
 }
@@ -341,30 +365,55 @@ static int query_a(const char *name, struct in_addr *out, int capacity) {
     return 0;
 }
 
+/** 服务名或端口字符串 → 端口号。解析不出来是 0。 */
+static int service_port(const char *service) {
+    if (!service || !service[0]) return 0;
+    int port = atoi(service);
+    if (port == 0) {
+        struct servent *entry = getservbyname(service, "tcp");
+        if (entry) port = ntohs((uint16_t)entry->s_port);
+    }
+    return port;
+}
+
+/**
+ * 拼一条 IPv4 的结果：地址、端口，套接字类型按 hints 里给的（没给按 TCP）。
+ * 地址紧跟在节点后面、和节点在同一块内存里：glibc 自己的 freeaddrinfo 只一个一个释放节点，不会单独释放 ai_addr。
+ */
+static struct addrinfo *ipv4_result(struct in_addr address, int port, const struct addrinfo *hints) {
+    struct addrinfo *one = calloc(1, sizeof(struct addrinfo) + sizeof(struct sockaddr_in));
+    if (!one) return NULL;
+    struct sockaddr_in *sock = (struct sockaddr_in *)(one + 1);
+    sock->sin_family = AF_INET;
+    sock->sin_port = htons((uint16_t)port);
+    sock->sin_addr = address;
+    one->ai_family = AF_INET;
+    one->ai_socktype = hints && hints->ai_socktype ? hints->ai_socktype : SOCK_STREAM;
+    one->ai_protocol = hints && hints->ai_protocol ? hints->ai_protocol : 0;
+    one->ai_addrlen = sizeof(struct sockaddr_in);
+    one->ai_addr = (struct sockaddr *)sock;
+    return one;
+}
+
 EXPORT int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **result) {
     if (result) *result = NULL;
-    if (!node || !node[0]) return EAI_NONAME;
+    if (!node || !node[0]) {
+        // 没给主机名：带 AI_PASSIVE 的是要 bind 的通配地址（Python 的 bind(("", 端口))、http.server、Flask 开发服务器都这么调），
+        // 给 0.0.0.0；没带的是「连本机」，给 127.0.0.1。1.6.8 及之前这里一律回 EAI_NONAME，外置 Python 起不了任何监听服务。
+        if (hints && hints->ai_family == AF_INET6) return EAI_NONAME;  // 这个垫片只做 IPv4
+        struct in_addr local;
+        local.s_addr = (hints && (hints->ai_flags & AI_PASSIVE)) ? htonl(INADDR_ANY) : htonl(INADDR_LOOPBACK);
+        struct addrinfo *one = ipv4_result(local, service_port(service), hints);
+        if (!one) return EAI_MEMORY;
+        if (result) *result = one;
+        return 0;
+    }
     if (is_ipv4_literal(node)) {
         // 字面量：自己拼一个结果，免得走 glibc 那条要找 /etc/resolv.conf 的路。
-        int port = 0;
-        if (service && service[0]) {
-            port = atoi(service);
-            if (port == 0) {
-                struct servent *entry = getservbyname(service, "tcp");
-                if (entry) port = ntohs((uint16_t)entry->s_port);
-            }
-        }
-        struct addrinfo *one = calloc(1, sizeof(struct addrinfo) + sizeof(struct sockaddr_in));
+        struct in_addr address;
+        inet_pton(AF_INET, node, &address);
+        struct addrinfo *one = ipv4_result(address, service_port(service), hints);
         if (!one) return EAI_MEMORY;
-        struct sockaddr_in *address = (struct sockaddr_in *)(one + 1);
-        address->sin_family = AF_INET;
-        address->sin_port = htons((uint16_t)port);
-        inet_pton(AF_INET, node, &address->sin_addr);
-        one->ai_family = AF_INET;
-        one->ai_socktype = hints && hints->ai_socktype ? hints->ai_socktype : SOCK_STREAM;
-        one->ai_protocol = hints && hints->ai_protocol ? hints->ai_protocol : 0;
-        one->ai_addrlen = sizeof(struct sockaddr_in);
-        one->ai_addr = (struct sockaddr *)address;
         if (result) *result = one;
         return 0;
     }
@@ -375,33 +424,30 @@ EXPORT int getaddrinfo(const char *node, const char *service, const struct addri
     struct in_addr addresses[8];
     int count = query_a(name, addresses, 8);
     if (count == 0) return EAI_NONAME;
-    int port = 0;
-    if (service && service[0]) {
-        port = atoi(service);
-        if (port == 0) {
-            struct servent *entry = getservbyname(service, "tcp");
-            if (entry) port = ntohs((uint16_t)entry->s_port);
-        }
-    }
+    int port = service_port(service);
     struct addrinfo *head = NULL;
     for (int i = count - 1; i >= 0; i--) {
-        struct addrinfo *one = calloc(1, sizeof(struct addrinfo) + sizeof(struct sockaddr_in));
+        struct addrinfo *one = ipv4_result(addresses[i], port, hints);
         if (!one) break;
-        struct sockaddr_in *address = (struct sockaddr_in *)(one + 1);
-        address->sin_family = AF_INET;
-        address->sin_port = htons((uint16_t)port);
-        address->sin_addr = addresses[i];
-        one->ai_family = AF_INET;
-        one->ai_socktype = hints && hints->ai_socktype ? hints->ai_socktype : SOCK_STREAM;
-        one->ai_protocol = hints && hints->ai_protocol ? hints->ai_protocol : 0;
-        one->ai_addrlen = sizeof(struct sockaddr_in);
-        one->ai_addr = (struct sockaddr *)address;
         one->ai_next = head;
         head = one;
     }
     if (!head) return EAI_MEMORY;
     if (result) *result = head;
     return 0;
+}
+
+/* ── 4. accept：转给 accept4 ─────────────────────────────────────────────── */
+
+DEFINE_REAL(int, accept4, (int, struct sockaddr *, socklen_t *, int));
+
+/**
+ * accept 的包装：调真正的 accept4，flags 给 0（和 accept 的语义一致：不替程序加 SOCK_CLOEXEC / SOCK_NONBLOCK）。
+ * 原因见文件头第 4 件。取真正的函数和上面一样走 next_symbol（不经过 libdl、不分配内存）；accept4 在 glibc 里
+ * 就是带取消点的那一个，所以线程取消的语义和原来的 accept 一样。
+ */
+EXPORT int accept(int fd, struct sockaddr *addr, socklen_t *addrlen) {
+    return REAL(accept4)(fd, addr, addrlen, 0);
 }
 
 // 源码指纹（build-native.sh 的 --check 靠它核对二进制和源码对不对得上）。

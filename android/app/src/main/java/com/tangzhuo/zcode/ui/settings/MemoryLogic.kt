@@ -2,6 +2,7 @@ package com.tangzhuo.zcode.ui.settings
 
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.weekdayName
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
@@ -82,9 +83,9 @@ object MemoryLogic {
         val updated = Instant.ofEpochMilli(updatedAt).atZone(zone)
         val updatedDate = updated.toLocalDate()
         val time = String.format(Locale.ROOT, "%02d:%02d", updated.hour, updated.minute)
-        // 本周从周一起算。
+        // 本周从周一起算。星期名按语言取（中文「周一」，英文「Mon」）。
         val weekStart = nowDate.minusDays((nowDate.dayOfWeek.value - 1).toLong())
-        val weekday = Zh.SETTINGS_MEMORY_VIEWER_UPDATED_WEEKDAY_ZH.replace("{weekday}", "日一二三四五六"[updated.dayOfWeek.value % 7].toString())
+        val weekday = weekdayName(updated.dayOfWeek)
         when {
             updatedDate == nowDate -> return Zh.SETTINGS_MEMORY_VIEWER_UPDATED_TODAY.replace("{time}", time)
             updatedDate == nowDate.minusDays(1) -> return Zh.SETTINGS_MEMORY_VIEWER_UPDATED_YESTERDAY.replace("{time}", time)

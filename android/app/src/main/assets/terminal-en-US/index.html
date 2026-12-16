@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Terminal</title>
+<link rel="stylesheet" href="/xterm.css">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #171717; overflow: hidden; }
+  /* 终端容器：贴着状态条下面。这里的高度只是个底——真正的尺寸由脚本按窗口大小写成像素值（见 fitToWindow）：
+     有的系统 WebView 把「相对窗口」的高度算成 0，只靠这几行终端会只剩 1 行。 */
+  #screen { position: absolute; inset: 0; }
+  #status {
+    position: absolute; left: 0; right: 0; top: 0; z-index: 12; height: 22px;
+    padding: 0 10px; font: 11px/22px system-ui, sans-serif; color: #a3a3a3; background: #171717;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #screen { top: 22px !important; }
+  #banner {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; display: none;
+    padding: 8px 12px; font: 13px/1.5 system-ui, sans-serif; color: #171717; background: #eab308;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  #overlay {
+    position: absolute; inset: 0; z-index: 9; display: none; align-items: center; justify-content: center;
+    background: rgba(23, 23, 23, 0.86); color: #e5e5e5; font: 14px/1.6 system-ui, sans-serif; text-align: center; padding: 24px;
+  }
+  #overlay button {
+    margin-top: 14px; padding: 8px 18px; font: inherit; color: #171717; background: #e5e5e5;
+    border: 0; border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+<div id="status">Preparing terminal…</div>
+<div id="screen"></div>
+<div id="banner"></div>
+<div id="overlay"><div><div id="overlayText"></div><button id="restart" type="button">Restart</button></div></div>
+<script src="/xterm.js"></script>
+<script src="/addon-fit.js"></script>
+<script>
+// 终端页（1.5.8）。跑在系统的 WebView 里，由 App 从内存供给（不落盘、不联网）。
+// 配置（网关端口、令牌、工作目录、字体、字号、配色）由 App 通过 ZcodeTerminal.config() 给。
+// 说明见 ui/panel/TerminalPane.kt 和 engine/terminal-gateway.mjs。
+(function () {
+  'use strict'
+  var config = null
+  try { config = JSON.parse(window.ZcodeTerminal ? window.ZcodeTerminal.config() : '{}') } catch (e) { config = {} }
+  var banner = document.getElementById('banner')
+  var overlay = document.getElementById('overlay')
+  var overlayText = document.getElementById('overlayText')
+  var restart = document.getElementById('restart')
+  var bannerTimer = null
+  var statusEl = document.getElementById('status')
+  function log(text) {
+    try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log(text) } catch (e) { /* 没有桥 */ }
+  }
+  function status(text) {
+    statusEl.textContent = text
+    log(text)
+  }
+  window.onerror = function (message, source, line) {
+    showOverlay('Terminal page error: ' + message + ' (' + (source || '') + ':' + line + ')')
+    status('Page error: ' + message)
+    return false
+  }
+
+  function showBanner(text, tone) {
+    banner.textContent = text
+    banner.style.background = tone === 'error' ? '#f87171' : '#eab308'
+    banner.style.display = 'block'
+    if (bannerTimer) clearTimeout(bannerTimer)
+    bannerTimer = setTimeout(function () { banner.style.display = 'none' }, 6000)
+  }
+  function showOverlay(text) {
+    overlayText.textContent = text
+    overlay.style.display = 'flex'
+  }
+  function hideOverlay() { overlay.style.display = 'none' }
+
+  var screenEl = document.getElementById('screen')
+  var root = document.documentElement
+  var STATUS_H = 22
+
+  // 只为日志：还没写任何尺寸之前，记下「只靠样式」时网页根元素和终端容器各有多高。正常的 WebView 里网页根元素和窗口一样高；
+  // 这里是 0 就说明这台机器的 WebView 把「相对窗口」的高度算错了（见下面 fitToWindow）。
+  var cssHeight = '?'
+  try { cssHeight = window.getComputedStyle(screenEl).getPropertyValue('height') } catch (e) { /* 还没布局好 */ }
+  log('window ' + window.innerWidth + '×' + window.innerHeight + '; with styles only, document root height ' + root.clientHeight + 'px, terminal container height ' + cssHeight)
+
+  /**
+   * 页面自己管尺寸：窗口多大，就把网页根元素、页面和终端容器写成多大的像素值。
+   * 高度不能交给样式去算（上下贴边、100%、vh 都不行）：有些安卓手机的系统 WebView 会把「相对窗口」的高度解析成 0，
+   * 而窗口自己的 innerHeight 是对的——那样终端容器就是 0 高，整个终端只剩 1 行，敲什么都被提示符刷掉
+   * （小米 2026-12-08 实测：窗口 658px、终端 51×1）。插件界面的外壳页（PluginSandbox）就是为同一个毛病这么做的。
+   * 窗口一变（软键盘弹出、转屏）会重新写一遍。
+   */
+  function fitToWindow() {
+    var width = window.innerWidth
+    var height = window.innerHeight
+    if (!(width > 0) || !(height > 0)) return false
+    root.style.width = width + 'px'
+    root.style.height = height + 'px'
+    document.body.style.width = width + 'px'
+    document.body.style.height = height + 'px'
+    screenEl.style.width = width + 'px'
+    screenEl.style.height = Math.max(0, height - STATUS_H) + 'px'
+    return true
+  }
+  fitToWindow()
+
+  status(config.port ? 'Connecting to the terminal service (port ' + config.port + ')…' : 'No terminal service address')
+  var theme = config.theme || {}
+  var term = new Terminal({
+    fontFamily: config.fontFamily && config.fontFamily.length ? config.fontFamily : 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: config.fontSize || 14,
+    lineHeight: 1.15,
+    cursorBlink: true,
+    scrollback: 1000,
+    allowProposedApi: false,
+    theme: theme
+  })
+  var fit = new FitAddon.FitAddon()
+  term.loadAddon(fit)
+  term.open(screenEl)
+  document.body.style.background = theme.background || '#171717'
+
+  var socket = null
+  var sessionId = null
+  var connecting = false
+  var retry = 0
+
+  function send(message) {
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+  }
+  var lastSize = ''
+  function dimensions() {
+    // 窗口还没大小就不量（量出来是 0 行，没有意义），沿用上一次的大小。
+    if (fitToWindow()) { try { fit.fit() } catch (e) { /* 还没布局好 */ } }
+    var size = { cols: term.cols || 80, rows: term.rows || 24 }
+    var text = size.cols + '×' + size.rows
+    if (size.cols > 0 && size.rows > 0 && text !== lastSize) {
+      lastSize = text
+      status((sessionId ? 'Terminal window ' : 'Preparing ') + text)
+      if (sessionId) send({ t: 'resize', id: sessionId, cols: size.cols, rows: size.rows })
+    }
+    return size
+  }
+  var openAttempts = 0
+  function connect() {
+    if (connecting || !config.port) return
+    // 窗口还没量到大小（WebView 还没摆好）：等一小会儿，最多 3 秒；不按猜的大小开终端。
+    if (window.innerHeight < STATUS_H + 80 && openAttempts < 30) {
+      openAttempts++
+      status('Waiting for the window layout (window ' + window.innerWidth + '×' + window.innerHeight + ')…')
+      setTimeout(connect, 100)
+      return
+    }
+    var size = dimensions()
+    connecting = true
+    hideOverlay()
+    socket = new WebSocket('ws://127.0.0.1:' + config.port + '/terminal?token=' + encodeURIComponent(config.token || ''))
+    socket.onopen = function () {
+      retry = 0
+      status('Connected to the terminal service, opening the terminal…')
+      // 目录和大小在 open 里给；之后窗口一变再单独发 resize。
+      send({ t: 'open', cwd: config.cwd || '', cols: size.cols, rows: size.rows })
+    }
+    socket.onmessage = function (event) {
+      var message
+      try { message = JSON.parse(event.data) } catch (e) { return }
+      if (message.t === 'opened') {
+        sessionId = message.id
+        connecting = false
+        var now = dimensions()
+      if (now.cols && now.rows) send({ t: 'resize', id: message.id, cols: now.cols, rows: now.rows })
+      status('Connected · ' + (message.shell || 'shell') + ' · ' + (now.cols || term.cols) + '×' + (now.rows || term.rows))
+        term.focus()
+        return
+      }
+      if (message.t === 'data' && message.id === sessionId) {
+        if (!window.__zcFirstData) {
+          window.__zcFirstData = true
+          try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log('first output (' + message.data.length + ' chars)') } catch (e) { /* 没有桥 */ }
+        }
+        term.write(message.data)
+        return
+      }
+      if (message.t === 'refused') { showBanner(message.reason, 'error'); return }
+      if (message.t === 'failed') {
+        connecting = false
+        showBanner('Cannot open the terminal: ' + message.reason, 'error')
+        showOverlay('Cannot open the terminal: ' + message.reason)
+        status('Cannot open the terminal: ' + message.reason)
+        return
+      }
+      if (message.t === 'exit' && message.id === sessionId) {
+        sessionId = null
+        term.write('\r\n\x1b[2m[process exited' + (message.code != null ? ', exit code ' + message.code : '') + ']\x1b[0m\r\n')
+        showOverlay('The process has exited' + (message.code != null ? ' (exit code ' + message.code + ')' : '') + '.')
+      }
+    }
+    socket.onclose = function (event) {
+      status('Disconnected (code ' + event.code + (event.reason ? ': ' + event.reason : '') + ')')
+      // 引擎重启、App 切后台被系统掐掉：等一会儿再连（新连接是新的终端，旧的那一页留在上面当记录）。
+      connecting = false
+      sessionId = null
+      if (!config.port) return
+      retry = Math.min(retry + 1, 6)
+      var wait = Math.min(500 * Math.pow(1.6, retry), 8000)
+      showBanner('Disconnected, retrying in ' + Math.round(wait / 1000) + ' seconds…', 'warn')
+      setTimeout(connect, wait)
+    }
+    socket.onerror = function () {
+      // 浏览器不告诉我们具体原因；常驻状态行 + onclose 的代码至少能看出卡在哪一步。
+      status('Cannot connect over WebSocket (' + (config.port ? '127.0.0.1:' + config.port : 'no address') + ')')
+    }
+  }
+
+  var typed = ''
+  term.onData(function (data) {
+    for (var i = 0; i < data.length; i++) {
+      var code = data.charCodeAt(i)
+      if (code === 13 || code === 10) {
+        try { if (window.ZcodeTerminal && window.ZcodeTerminal.log) window.ZcodeTerminal.log('enter, line ' + typed.length + ' chars: ' + typed.slice(0, 60)) } catch (e) { /* 没有桥 */ }
+        status('Enter pressed (' + typed.length + ' chars on this line), waiting for output…')
+        typed = ''
+      } else if (code >= 32 && typed.length < 500) {
+        typed += data[i]
+      }
+    }
+    if (sessionId) send({ t: 'input', id: sessionId, data: data })
+    else status('The terminal is not open yet (no session); nothing was sent')
+  })
+
+  var resizeTimer = null
+  function scheduleResize() {
+    if (resizeTimer) clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(function () {
+      lastSize = '' // 强制重新报一次
+      dimensions()
+    }, 250)
+  }
+  window.addEventListener('resize', scheduleResize)
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleResize)
+  if (window.ResizeObserver) new ResizeObserver(scheduleResize).observe(screenEl)
+
+  // 复制 / 粘贴：长按弹菜单（xterm 是自绘选区，没有系统的手柄）。
+  document.addEventListener('contextmenu', function (event) {
+    event.preventDefault()
+    var selected = term.getSelection()
+    if (selected) {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(selected).then(function () { showBanner('Copied', 'warn') }, function () { showBanner('Copy failed', 'error') })
+      else showBanner('Copy failed', 'error')
+      return
+    }
+    var paste = window.prompt('Text to paste')
+    if (paste && sessionId) send({ t: 'input', id: sessionId, data: paste })
+  })
+
+  restart.addEventListener('click', function () {
+    hideOverlay()
+    if (!socket || socket.readyState !== WebSocket.OPEN) { connect(); return }
+    send({ t: 'open', cwd: config.cwd || '', cols: term.cols || 80, rows: term.rows || 24 })
+  })
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { scheduleResize(); if (!socket || socket.readyState !== WebSocket.OPEN) connect() }
+  })
+
+  window.addEventListener('load', function () { setTimeout(function () { dimensions(); connect() }, 50) })
+})()
+</script>
+</body>
+</html>

@@ -17,6 +17,7 @@ const { spawnSync } = require('node:child_process')
 const P26 = 'p26-fake-serial'
 const Q25 = 'q25-fake-serial'
 const XIAOMI = 'xiaomi-fake-serial'
+const K100 = 'k100-fake-serial'
 
 const tools = __dirname
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-p26-device-')))
@@ -46,7 +47,7 @@ function run(args, { qemu = '1', device, serials = true } = {}) {
       FAKE_ADB_LOG: log,
       FAKE_ADB_QEMU: qemu,
       ...(device ? { ZCODE_DEVICE: device } : {}),
-      ...(serials ? { ZCODE_SERIAL_P26: P26, ZCODE_SERIAL_Q25: Q25, ZCODE_SERIAL_XIAOMI: XIAOMI } : {}),
+      ...(serials ? { ZCODE_SERIAL_P26: P26, ZCODE_SERIAL_Q25: Q25, ZCODE_SERIAL_XIAOMI: XIAOMI, ZCODE_SERIAL_K100: K100 } : {}),
     },
     encoding: 'utf8',
   })
@@ -59,7 +60,7 @@ try {
   let passed = 0
 
   // 1. 每个包装脚本发到它名字对应的那一台。模拟器那两个会先问一句「是不是模拟器」，所以看最后一条。
-  for (const [script, target] of [['p26.sh', P26], ['q25.sh', Q25], ['xiaomi.sh', XIAOMI], ['emu-p26.sh', 'emulator-5556'], ['emu-q25.sh', 'emulator-5558'], ['emu-portrait.sh', 'emulator-5560']]) {
+  for (const [script, target] of [['p26.sh', P26], ['q25.sh', Q25], ['xiaomi.sh', XIAOMI], ['k100.sh', K100], ['emu-p26.sh', 'emulator-5556'], ['emu-q25.sh', 'emulator-5558'], ['emu-portrait.sh', 'emulator-5560']]) {
     const result = run([path.join(tools, script), 'shell', 'echo', 'hi'])
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.last, `-s ${target} shell echo hi`, `${script} 没有发到它名字对应的那台设备`)
@@ -102,7 +103,7 @@ try {
     passed++
   }
   // 5. 真机通道没设序列号：必须拒绝执行，一条 adb 命令都不许发出去（不能猜、也不能落到唯一连着的那台）。
-  for (const script of ['p26.sh', 'q25.sh', 'xiaomi.sh']) {
+  for (const script of ['p26.sh', 'q25.sh', 'xiaomi.sh', 'k100.sh']) {
     const result = run([path.join(tools, script), 'shell', 'echo', 'hi'], { serials: false })
     assert.equal(result.status, 2, `${script}：没设序列号时应当退出码 2，实际 ${result.status}`)
     assert.match(result.stderr, /没有设置序列号/, `${script}：报错里应当说明缺哪个环境变量`)

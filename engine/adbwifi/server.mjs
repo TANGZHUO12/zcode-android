@@ -17,6 +17,7 @@
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { toUser } from "../i18n/index.mjs";
 import { createRunner, TOOLS } from "./tools.mjs";
 import { keyVaultFromEnv } from "./keyvault.mjs";
 
@@ -57,12 +58,14 @@ export function createAdbwServer(options = {}) {
     tools: TOOLS,
     home: runner.home,
     callTool,
+    // 设置页用的三样（下面 pair / status 的说明）。文案按界面语言取：包在 toUser 里，runner 里共用那段代码的 t() 就知道
+    // 这一次是替设置页跑的；上面 callTool 是给模型的，不包，一律中文。
     /** 设置页用：配对一台设备并连一次。出错抛 Error（文字给用户看）。 */
-    pair: (input) => runner.pairDevice(input),
+    pair: (input) => toUser(() => runner.pairDevice(input)),
     /** 设置页用：忘掉那台设备。 */
     forget: () => runner.forget(),
     /** 设置页用：配没配、配的哪台、连没连着。 */
-    status: () => runner.status(),
+    status: () => toUser(() => runner.status()),
     close: () => runner.close(),
   };
 }

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.tangzhuo.zcode.R
+import com.tangzhuo.zcode.ui.StringsSettings
 
 /**
  * 「登录完成」的通知。登录的授权网页在系统浏览器里打开时（Q25 版的行办法），用户授权完通常还停在浏览器里，
@@ -22,7 +23,7 @@ object LoginNotifier {
     fun notifySignedIn(context: Context, openIntent: Intent) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "登录与任务", NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(false) })
+            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, StringsSettings.NOTICE_CHANNEL_LOGIN, NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(false) })
         }
         if (!manager.areNotificationsEnabled()) {
             Log.i(TAG, "notifications disabled, skip")
@@ -36,8 +37,8 @@ object LoginNotifier {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_zcode)
-            .setContentTitle("登录完成")
-            .setContentText("点按回到涂鸦zcode")
+            .setContentTitle(StringsSettings.NOTICE_SIGNED_IN_TITLE)
+            .setContentText(StringsSettings.NOTICE_SIGNED_IN_TEXT)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .build()

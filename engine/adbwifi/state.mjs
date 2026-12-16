@@ -11,8 +11,11 @@
 //
 // 从经验总结来的一条规矩：「协议成功」和「状态保存」分开（第 6 节第 10 条）：配对握手成功但保存记录失败，
 // 不能回报成配对失败——这一层只管存取，怎么回报在 tools.mjs。
+//
+// 这里的报错模型的工具和设置页都会看到，用 t() 取（engine/i18n）：给模型时中文，回设置页时按界面语言。
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { t } from "../i18n/index.mjs";
 import { checkIdentity, fingerprint, issueCert, newIdentity } from "./lib/identity.mjs";
 
 /** 证书名字的写法；和官方 adb 登记钥匙的格式一致。改这个值会让已保存的证书按新格式重签（钥匙不变，不用重新配对）。 */
@@ -56,12 +59,12 @@ function readJson(file) {
     text = readFileSync(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return undefined;
-    throw new Error(`读不了 ${file}：${error.message}`);
+    throw new Error(t("adbw.readFileFailed", { file, error: error.message }));
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`${file} 的内容不是合法的 JSON。它可能是上次写入中断留下的坏文件；修好或删掉它之前，这里不会继续。`);
+    throw new Error(t("adbw.notJson", { file }));
   }
 }
 
@@ -71,7 +74,7 @@ function readBytes(file) {
     return readFileSync(file);
   } catch (error) {
     if (error.code === "ENOENT") return undefined;
-    throw new Error(`读不了 ${file}：${error.message}`);
+    throw new Error(t("adbw.readFileFailed", { file, error: error.message }));
   }
 }
 
@@ -104,7 +107,7 @@ async function writeSealed(file, id, vault) {
 
 function assertIdentity(id, file) {
   if (!id || typeof id !== "object" || typeof id.privateKeyPem !== "string") {
-    throw new Error(`${file} 不是有效的身份文件。到「设置 → 权限 → 对外调试」里忘掉设备、重新配对一次就好。`);
+    throw new Error(t("adbw.identityInvalid", { file }));
   }
 }
 
@@ -131,13 +134,13 @@ export async function loadIdentity(dir, { vault } = {}) {
       try {
         text = (await vault.unwrap(sealed)).toString("utf8");
       } catch (error) {
-        throw new BrokenIdentityError(`本机钥匙解不开：${error.message}`);
+        throw new BrokenIdentityError(t("adbw.keyUnreadable", { error: error.message }));
       }
       let id;
       try {
         id = JSON.parse(text);
       } catch {
-        throw new BrokenIdentityError(`${sealedFile} 里的内容不是有效的身份`);
+        throw new BrokenIdentityError(t("adbw.sealedIdentityInvalid", { file: sealedFile }));
       }
       assertIdentity(id, sealedFile);
       const renewed = renewedIdentity(id);
@@ -175,7 +178,7 @@ export async function loadIdentity(dir, { vault } = {}) {
 /** 本机钥匙坏了（解不开、读不了）：要重新配对；重新配对之前先把它清掉（见 [resetIdentity]）。 */
 export class BrokenIdentityError extends Error {
   constructor(message) {
-    super(`${message}。多半是系统密钥库变了（恢复出厂、换了设备）。请到「设置 → 权限 → 对外调试 → 无线调试」里重新配对一次。`);
+    super(t("adbw.identityBroken", { error: message }));
     this.name = "BrokenIdentityError";
   }
 }
@@ -188,7 +191,7 @@ export function resetIdentity(dir) {
       try {
         unlinkSync(file);
       } catch (error) {
-        if (error.code !== "ENOENT") throw new Error(`删不了 ${file}：${error.message}`);
+        if (error.code !== "ENOENT") throw new Error(t("adbw.deleteFailed", { file, error: error.message }));
       }
     }
   }
@@ -199,7 +202,7 @@ export function loadDevices(dir) {
   ensureHome(dir);
   const value = readJson(join(dir, DEVICES_FILE));
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error(`${join(dir, DEVICES_FILE)} 不是配对记录（应该是数组）。`);
+  if (!Array.isArray(value)) throw new Error(t("adbw.notDevicesFile", { file: join(dir, DEVICES_FILE) }));
   return value.filter((item) => item && typeof item === "object" && typeof item.guid === "string").map((item) => ({
     guid: item.guid,
     host: typeof item.host === "string" ? item.host : "",

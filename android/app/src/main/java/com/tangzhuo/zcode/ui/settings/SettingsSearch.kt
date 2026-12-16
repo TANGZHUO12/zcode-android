@@ -16,19 +16,22 @@ data class SettingsSearchEntry(
     val description: String? = null,
 )
 
-/** 搜索索引：每个分区自己一条，后面跟着分区里的设置项（各页做完后往 [SETTINGS_SEARCH_ITEMS] 里加）。 */
+/** 搜索索引：每个分区自己一条，后面跟着分区里的设置项（各页做完后往 [settingsSearchItems] 里加）。 */
 fun settingsSearchIndex(): List<SettingsSearchEntry> = SettingsSection.entries.flatMap { section ->
-    listOf(SettingsSearchEntry(section, item = null, label = section.title)) + SETTINGS_SEARCH_ITEMS.filter { it.section == section }
+    listOf(SettingsSearchEntry(section, item = null, label = section.title)) + settingsSearchItems().filter { it.section == section }
 }
 
 /**
  * 各分区里可以被搜到的设置项（上游 `settings-search/settingsSearchIndex.ts`），只列已经做了的页。
  * [label] 是设置行的名字，[description] 是它的说明；名字和说明都能匹配。
+ * 每次调用现取文案（Zh 的词条按当前语言取值）：索引是打开搜索时现查的，切了语言下回搜索就是新文案，
+ * 所以这里必须是函数、不能存成顶层的表。
  */
-private val SETTINGS_SEARCH_ITEMS: List<SettingsSearchEntry> = listOf(
+private fun settingsSearchItems(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(SettingsSection.Appearance, "settings.themeMode", Zh.SETTINGS_THEME_MODE, Zh.SETTINGS_THEME_MODE_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.uiFontSize", Zh.SETTINGS_UI_FONT_SIZE, Zh.SETTINGS_UI_FONT_SIZE_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.uiFont", Texts.SETTINGS_UI_FONT, Texts.SETTINGS_UI_FONT_DESCRIPTION),
+    SettingsSearchEntry(SettingsSection.Appearance, "settings.locale", Zh.SETTINGS_LOCALE, Zh.SETTINGS_LOCALE_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.lightTheme", Zh.SETTINGS_LIGHT_THEME, Zh.SETTINGS_LIGHT_THEME_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.darkTheme", Zh.SETTINGS_DARK_THEME, Zh.SETTINGS_DARK_THEME_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.wrapLongLines", Zh.SETTINGS_WRAP_LONG_LINES, Zh.SETTINGS_WRAP_LONG_LINES_DESCRIPTION),

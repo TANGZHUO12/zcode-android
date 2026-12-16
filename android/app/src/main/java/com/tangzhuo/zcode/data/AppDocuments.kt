@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.data
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -143,44 +144,44 @@ fun deleteAppDoc(
     relative: String,
     workspaceBusy: () -> Boolean = { false },
 ): AppDocDeleteResult {
-    // 路径只能是工作区里的相对路径：空、绝对路径、带 .. 的都不要。
+    // 路径只能是工作区里的相对路径：空、绝对路径、带 .. 的都不要。拒绝的理由都是给用户看的，文案在 ui/StringsSettings（APP_DOC_*）。
     val clean = relative.trim('/')
-    if (clean.isEmpty() || clean.split('/').any { it.isEmpty() || it == "." || it == ".." }) return refused("不是工作区里的相对路径")
-    if (!isWorkspaceName(workspace.name)) return refused("不是 App 自己的工作区")
-    val parent = runCatching { workspacesDir.canonicalPath }.getOrNull() ?: return refused("读不到工作区目录")
-    val root = runCatching { workspace.canonicalPath }.getOrNull() ?: return refused("读不到工作区目录")
-    if (!strictlyUnder(parent, root)) return refused("不在工作区目录之下")
+    if (clean.isEmpty() || clean.split('/').any { it.isEmpty() || it == "." || it == ".." }) return refused(StringsSettings.APP_DOC_REFUSE_RELATIVE)
+    if (!isWorkspaceName(workspace.name)) return refused(StringsSettings.APP_DOC_REFUSE_NOT_WORKSPACE)
+    val parent = runCatching { workspacesDir.canonicalPath }.getOrNull() ?: return refused(StringsSettings.APP_DOC_REFUSE_WORKSPACE_DIR)
+    val root = runCatching { workspace.canonicalPath }.getOrNull() ?: return refused(StringsSettings.APP_DOC_REFUSE_WORKSPACE_DIR)
+    if (!strictlyUnder(parent, root)) return refused(StringsSettings.APP_DOC_REFUSE_OUTSIDE_DIR)
     when (protectionOf(clean)) {
-        AppDocProtection.Root -> return refused("工作区根目录不能删除")
-        AppDocProtection.ProjectConfig -> return refused("项目配置（.zcode）受保护")
-        AppDocProtection.Git -> return refused("版本记录（.git）受保护")
-        AppDocProtection.Dependency -> return refused("依赖请到「项目管理」里清理")
+        AppDocProtection.Root -> return refused(StringsSettings.APP_DOC_REFUSE_ROOT)
+        AppDocProtection.ProjectConfig -> return refused(StringsSettings.APP_DOC_REFUSE_CONFIG)
+        AppDocProtection.Git -> return refused(StringsSettings.APP_DOC_REFUSE_GIT)
+        AppDocProtection.Dependency -> return refused(StringsSettings.APP_DOC_REFUSE_DEPENDENCY)
         null -> Unit
     }
-    if (workspaceBusy()) return refused("有任务正在这个工作区里运行")
+    if (workspaceBusy()) return refused(StringsSettings.APP_DOC_REFUSE_BUSY)
     // 真正动手之前再按文件系统对一遍：目标所在的文件夹必须是工作区或者它下面的（符号链接指到外面的过不了这一关）。
     val target = File(workspace, clean)
-    val holder = target.parentFile?.let { runCatching { it.canonicalPath }.getOrNull() } ?: return refused("读不到目标位置")
-    if (holder != root && !strictlyUnder(root, holder)) return refused("目标不在工作区之内")
-    if (!target.exists() && !runCatching { Files.isSymbolicLink(target.toPath()) }.getOrDefault(false)) return refused("文件已经不在了")
+    val holder = target.parentFile?.let { runCatching { it.canonicalPath }.getOrNull() } ?: return refused(StringsSettings.APP_DOC_REFUSE_TARGET_DIR)
+    if (holder != root && !strictlyUnder(root, holder)) return refused(StringsSettings.APP_DOC_REFUSE_TARGET_OUTSIDE)
+    if (!target.exists() && !runCatching { Files.isSymbolicLink(target.toPath()) }.getOrDefault(false)) return refused(StringsSettings.APP_DOC_REFUSE_GONE)
     var freed = 0L
     var count = 0
     fun remove(file: File): String? {
         val isLink = runCatching { Files.isSymbolicLink(file.toPath()) }.getOrDefault(false)
         if (isLink) {
             // 链接：只删链接本身。
-            return if (file.delete()) null else "删不掉链接 ${file.name}"
+            return if (file.delete()) null else StringsSettings.APP_DOC_FAIL_DELETE_LINK.replace("{name}", file.name)
         }
         if (file.isDirectory) {
             // 进任何一层之前都确认它还在工作区里面。
-            val real = runCatching { file.canonicalPath }.getOrNull() ?: return "读不到 ${file.name}"
-            if (real != root && !strictlyUnder(root, real)) return "${file.name} 不在工作区之内"
+            val real = runCatching { file.canonicalPath }.getOrNull() ?: return StringsSettings.APP_DOC_FAIL_READ.replace("{name}", file.name)
+            if (real != root && !strictlyUnder(root, real)) return StringsSettings.APP_DOC_FAIL_OUTSIDE.replace("{name}", file.name)
             for (child in file.listFiles().orEmpty()) remove(child)?.let { return it }
         } else {
             freed += runCatching { file.length() }.getOrDefault(0L)
             count++
         }
-        return if (file.delete()) null else "删不掉 ${file.name}"
+        return if (file.delete()) null else StringsSettings.APP_DOC_FAIL_DELETE.replace("{name}", file.name)
     }
     val failure = try {
         remove(target)

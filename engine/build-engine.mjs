@@ -283,6 +283,7 @@ async function main() {
   await cp(join(engineDir, "media-bridge.mjs"), join(stageDir, "media-bridge.mjs"));
   await cp(join(engineDir, "media-mcp.mjs"), join(stageDir, "media-mcp.mjs"));
   await cp(join(engineDir, "media-paths.mjs"), join(stageDir, "media-paths.mjs")); // 两头共用的路径参数表：少了它，上面两个文件都 import 不了
+  await cp(join(engineDir, "i18n"), join(stageDir, "i18n"), { recursive: true }); // 引擎里回给设置页的文案（中英两套 + t()）：main.mjs、cli/、adbwifi/ 都 import 它，少了引擎起不来
   // CLI（1.6.7）：引擎里的管理接口和共用逻辑（cli/，含 stdio 的 agent-server.mjs、随行技能 cli/skills/）、模型命令里的 shell 函数。
   await cp(join(engineDir, "cli"), join(stageDir, "cli"), { recursive: true });
   await cp(join(engineDir, "cli-tools.mjs"), join(stageDir, "cli-tools.mjs"));
@@ -338,7 +339,7 @@ async function main() {
   // 自己重编的 Python 原生库（1.6.5）：libxml2 / libxslt 的 16KB 对齐版，随安装包带、装 py-office 时不用下载。
   // 官方那份是 4KB 对齐的，16KB 内存页的手机上加载不了；我们不往自己的服务器上放依赖，所以只能随包。
   await cp(join(engineDir, "python-libs"), join(stageDir, "python-libs"), { recursive: true });
-  // 内置技能（十份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
+  // 内置技能（十二份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));

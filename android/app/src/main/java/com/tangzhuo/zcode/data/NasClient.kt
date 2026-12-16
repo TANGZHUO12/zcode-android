@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.data
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -44,12 +45,12 @@ object NasClient {
         if (text.isEmpty()) return ""
         val withScheme = if (text.contains("://")) text else "http://$text"
         val scheme = withScheme.substringBefore("://").lowercase()
-        if (scheme != "http" && scheme != "https") throw NasError("地址要以 http:// 或 https:// 开头")
+        if (scheme != "http" && scheme != "https") throw NasError(StringsSettings.NAS_ADDRESS_SCHEME)
         // 端口是不是用户自己写的：写了就照用，没写补 8787。解析器给的是协议的默认端口，分不出「没写」和「写了默认值」。
         val authority = withScheme.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
         val explicitPort = authority.substringAfterLast(':', "").toIntOrNull() != null
-        val url = withScheme.toHttpUrlOrNull() ?: throw NasError("这个地址看不懂。写成 192.168.1.5 或 http://192.168.1.5:8787 这样")
-        if (!isLanHost(url.host)) throw NasError("只能连家里局域网的 NAS 地址（比如 192.168.1.5），不支持公网地址")
+        val url = withScheme.toHttpUrlOrNull() ?: throw NasError(StringsSettings.NAS_ADDRESS_INVALID)
+        if (!isLanHost(url.host)) throw NasError(StringsSettings.NAS_ADDRESS_NOT_LAN)
         val host = if (':' in url.host) "[${url.host}]" else url.host
         return "${url.scheme}://$host:${if (explicitPort) url.port else 8787}"
     }
@@ -124,7 +125,7 @@ object NasClient {
     suspend fun downloadPackage(output: java.io.OutputStream): Long = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(PACKAGE_URL).build()).execute().use { response ->
             if (!response.isSuccessful) throw NasError("HTTP ${response.code}", response.code)
-            val body = response.body ?: throw NasError("下载包是空的")
+            val body = response.body ?: throw NasError(StringsSettings.NAS_PACKAGE_EMPTY)
             var total = 0L
             body.byteStream().use { input -> total = input.copyTo(output) }
             total

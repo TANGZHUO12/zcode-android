@@ -44,6 +44,7 @@ import com.tangzhuo.zcode.data.AttachmentUploader
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.ZRadiusMd
@@ -240,7 +241,8 @@ suspend fun readAttachment(context: Context, uri: Uri): Result<ComposerAttachmen
                 if (total > AttachmentUploader.MAX_BYTES) throw AttachmentUploader.TooLargeException(total)
                 buffer.write(chunk, 0, read)
             }
-        } ?: throw IllegalStateException("无法打开文件")
+        // 这句会经「读取附件失败：{message}」原样给用户看，所以是界面文案。
+        } ?: throw IllegalStateException(StringsChat.ATTACHMENT_OPEN_FAILED)
         ComposerAttachment(fileName, mime, buffer.size(), buffer.toByteArray())
     }
 }

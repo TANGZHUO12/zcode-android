@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    // 内置 Python：Chaquopy（MIT）把 CPython 3.12 和标准库打进 APK，Python 跑在独立的 :python 进程里。
+    // 内置 Python：Chaquopy（MIT）把 CPython 3.13 和标准库打进 APK（1.6.5 起是 3.13，之前是 3.12），Python 跑在独立的 :python 进程里。
     id("com.chaquo.python")
 }
 
@@ -37,7 +37,10 @@ android {
     //        每工具开关和两档、随行技能、窄权限（不碰下载文件夹）、45% 内存预算和看门狗、公共 CA 证书。
     // 1.6.8：外置 curl / Rust、Excel 公式（xlsx_calc）、对话里选字复制、截图修根因、无线调试本机路径护栏、
     //        glibc 版护栏不再依赖 dlsym、启动器放行当前工作区里编出来的程序。
-    versionName = "1.6.8"
+    // 1.6.9：设置 → CLI 新增外置 JDK 21（和项目级 JDK 17 并存）；中英双语（界面层，设置 → 外观里切换，默认中文）；
+    //        对话流里不再显示钩子调用（收进一轮底部的按钮）；修内置 Python 的内存看门狗读不到内存时误杀；
+    //        修外置 Python 起不了监听服务；Python / ffmpeg 的下载多一个镜像。
+    versionName = "1.6.9"
         ndk { abiFilters += "arm64-v8a" }
     }
 

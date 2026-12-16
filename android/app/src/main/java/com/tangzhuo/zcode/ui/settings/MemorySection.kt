@@ -38,6 +38,7 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.plural
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
@@ -139,7 +140,7 @@ private fun MemoryViewer(model: AppModel) {
                     )
                     Box(Modifier.width(1.dp).height(16.dp).background(material.outline))
                     Text(
-                        Zh.SETTINGS_MEMORY_VIEWER_MEMORY_COUNT_OTHER.replace("{count}", allFiles.size.toString()),
+                        plural(allFiles.size, one = Zh.SETTINGS_MEMORY_VIEWER_MEMORY_COUNT_ONE, other = Zh.SETTINGS_MEMORY_VIEWER_MEMORY_COUNT_OTHER),
                         style = ZCodeType.uiSm,
                         color = colors.foregroundSubtle,
                     )

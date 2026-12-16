@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -163,7 +164,7 @@ class AccountStore(
         loginJob = scope.launch {
             try {
                 val start = s.startOAuthWithPolling(providerId)
-                val url = start.str("authorizeUrl")?.takeIf { it.isNotBlank() } ?: error("服务端没有返回授权地址")
+                val url = start.str("authorizeUrl")?.takeIf { it.isNotBlank() } ?: error(StringsSettings.ACCOUNT_NO_AUTHORIZE_URL)
                 _login.value = LoginFlow.Waiting(providerId, url)
                 openAuthorize(url)
                 val deadline = System.currentTimeMillis() + LOGIN_TIMEOUT_MS
@@ -266,7 +267,7 @@ class AccountStore(
 
     /** 用 API Key 登录（上游 LoginApiKeyForm）：按内置模板新建一家带 Key 的服务商，模板找不到就报错。 */
     fun saveApiKey(providerChoice: String, apiKey: String, onDone: (Result<Unit>) -> Unit) {
-        val s = services ?: return onDone(Result.failure(IllegalStateException("还没有连上服务端")))
+        val s = services ?: return onDone(Result.failure(IllegalStateException(StringsSettings.SERVER_NOT_CONNECTED)))
         scope.launch {
             onDone(
                 runCatching {
@@ -282,7 +283,7 @@ class AccountStore(
 
     /** API Key 表单上的「暂时跳过」：只表示用户认了当前的服务商区域，不写任何 Key。 */
     fun skipApiKey(providerChoice: String, onDone: (Result<Unit>) -> Unit = {}) {
-        val s = services ?: return onDone(Result.failure(IllegalStateException("还没有连上服务端")))
+        val s = services ?: return onDone(Result.failure(IllegalStateException(StringsSettings.SERVER_NOT_CONNECTED)))
         scope.launch {
             onDone(
                 runCatching {
@@ -298,7 +299,7 @@ class AccountStore(
      * 把它的连接方式记成个人套餐，然后重读服务商目录和模型目录。账号相关的设置要带旧值做并发校验。
      */
     fun selectConnection(family: String, onDone: (Result<Unit>) -> Unit = {}) {
-        val s = services ?: return onDone(Result.failure(IllegalStateException("还没有连上服务端")))
+        val s = services ?: return onDone(Result.failure(IllegalStateException(StringsSettings.SERVER_NOT_CONNECTED)))
         scope.launch {
             onDone(
                 runCatching {

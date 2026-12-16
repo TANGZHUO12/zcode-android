@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Texts
@@ -56,7 +58,8 @@ import kotlin.math.sin
  *  竖屏手机上横过来排在顶上，从左到右还是这个顺序（PrimaryBar.kt 复用它）。 */
 internal class DockEntry(val page: AppModel.Page, val icon: DoodleIcon, val label: String)
 
-internal val DOCK = listOf(
+/** dock 上的六项。小字按当前语言取值，所以是函数、用到的时候现取（存成顶层的表切了语言就不变了）。 */
+internal fun dockEntries(): List<DockEntry> = listOf(
     DockEntry(AppModel.Page.NewTask, DoodleIcon.DockNewTask, Texts.NEW_TASK),
     DockEntry(AppModel.Page.Workflows, DoodleIcon.DockWorkflow, Zh.AUTOMATIONS_PAGE_TAB_WORKFLOW),
     DockEntry(AppModel.Page.Plugins, DoodleIcon.DockMarket, Texts.PLUGIN_MARKET),
@@ -83,14 +86,16 @@ fun Dock(model: AppModel, modifier: Modifier = Modifier) {
     // 宽度和图标大小按两档尺寸走（P26 那一档放大一成），见 UiScale.kt。
     val dockWidth = 58.dp.scaled()
     val itemHeight = ITEM_HEIGHT.scaled()
+    // 小字跟着界面语言变：语言一变这个 remember 的键就变，列表跟着重取；平时不重新分配。
+    val entries = remember(AppLanguage.current) { dockEntries() }
     BoxWithConstraints(modifier.width(dockWidth).fillMaxHeight()) {
-        val showLabel = maxHeight >= itemHeight * DOCK.size
+        val showLabel = maxHeight >= itemHeight * entries.size
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(6.dp))
-            DOCK.forEach { entry ->
+            entries.forEach { entry ->
                 val active = page == entry.page
                 val badge = if (entry.page == AppModel.Page.Projects) attentionBadge(doodle, tasks, activity) else null
                 DockItem(entry, active = active, badge = badge, showLabel = showLabel) { model.open(entry.page) }

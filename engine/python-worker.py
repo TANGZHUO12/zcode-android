@@ -74,15 +74,26 @@ class Bridge:
 
 
 
-def rss_kb():
+def rss_kb(status_path="/proc/self/status"):
+    """这个进程现在的常驻内存（KB）。读不到返回 None：「不知道」不能当成 0——看门狗只认「读到了、而且超过上限」。
+
+    1.6.8 及之前读不到返回 0，被当成「超过上限」：正在跑的脚本 0.5 秒内就被结束，还告诉模型「内存超限」。
+    触发面很窄（/proc/self/status 读失败才会，比如脚本把文件描述符耗光了），但一旦中招，模型会据此以为要省内存、改写脚本。
+    """
     try:
-        with open("/proc/self/status", "r", encoding="utf-8", errors="replace") as handle:
+        with open(status_path, "r", encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 if line.startswith("VmRSS:"):
                     return int(line.split()[1])
     except Exception:
         pass
-    return 0
+    return None
+
+
+def exceeds_memory_limit(used_kb, limit_kb):
+    """看门狗的判定：读到了内存数、而且确实超过上限，才算超限。读不到（None）不算——和 cli_run 的看门狗、
+    45% 内存预算同一个口径（读不到不拦）。"""
+    return used_kb is not None and used_kb > limit_kb
 
 
 def preload_project_libs():
@@ -165,7 +176,7 @@ def main():
             if not busy or request_id is None:
                 continue
             used = rss_kb()
-            if 0 < used <= MEMORY_LIMIT_KB:
+            if not exceeds_memory_limit(used, MEMORY_LIMIT_KB):
                 continue
             log(f"内存超过上限（{used // 1024} MB > {MEMORY_LIMIT_KB // 1024} MB），结束进程")
             finish_with({

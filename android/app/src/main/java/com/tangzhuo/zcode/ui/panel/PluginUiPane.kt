@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.PluginUiDocument
 import com.tangzhuo.zcode.data.PluginUiSession
 import com.tangzhuo.zcode.data.PluginUiTarget
@@ -56,7 +57,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.ByteArrayInputStream
-import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 
@@ -245,10 +245,10 @@ class PluginUiController(
     }
 }
 
-/** 握手时告诉页面的宿主环境（上游 buildPluginUiHostContext）。手机上：触屏、没有悬停，平台报 mobile。 */
+/** 握手时告诉页面的宿主环境（上游 buildPluginUiHostContext）。手机上：触屏、没有悬停，平台报 mobile；语言报界面语言（不是系统语言）。 */
 internal fun pluginUiHostContext(dark: Boolean, width: Int, height: Int): JsonObject = jsonObj(
     "theme" to if (dark) "dark" else "light",
-    "locale" to Locale.getDefault().toLanguageTag(),
+    "locale" to AppLanguage.current.tag,
     "displayMode" to "fullscreen",
     "availableDisplayModes" to JsonArray(listOf(JsonPrimitive("fullscreen"))),
     // 这块面板就是全屏的：页面自己占满，高度不用跟随内容。

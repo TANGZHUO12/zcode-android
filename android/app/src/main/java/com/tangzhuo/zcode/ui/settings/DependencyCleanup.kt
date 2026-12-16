@@ -24,8 +24,10 @@ import androidx.compose.ui.unit.dp
 import com.tangzhuo.zcode.data.ProjectCaches
 import com.tangzhuo.zcode.data.WorkspaceDependencies
 import com.tangzhuo.zcode.data.formatBytes
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDivider
+import com.tangzhuo.zcode.ui.plural
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.Dispatchers
@@ -93,31 +95,37 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("项目依赖", style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(StringsSettings.DEP_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "各项目装过的包（node_modules）和各项目的工具缓存（Go、Rust 下载的依赖和编译缓存）。归档和删除会话都不会动它们；" +
-                        "清掉之后这个项目下的所有会话下次运行都要重新装（需要联网）。",
+                    StringsSettings.DEP_DESCRIPTION,
                     style = ZCodeType.uiSm,
                     color = ZCodeTheme.colors.foregroundSubtle,
                 )
                 Text(
                     when {
-                        scanning.value -> "正在扫描…"
-                        scannedAt != null -> "上次扫描：${scannedAt}（共 ${projects.size} 个项目）"
-                        else -> "还没扫描"
+                        scanning.value -> StringsSettings.DEP_SCANNING
+                        scannedAt != null ->
+                            // 项目数是 1 时英文是单数（1 project），走单复数；中文两条写出来一样。
+                            plural(
+                                projects.size,
+                                one = StringsSettings.DEP_LAST_SCAN_ONE,
+                                other = StringsSettings.DEP_LAST_SCAN,
+                            ).replace("{time}", scannedAt.orEmpty())
+
+                        else -> StringsSettings.DEP_NOT_SCANNED
                     },
                     style = ZCodeType.uiXs,
                     color = ZCodeTheme.colors.foregroundSubtle,
                 )
             }
             ZButton(
-                if (scanning.value) "扫描中…" else "重新扫描",
+                if (scanning.value) StringsSettings.DEP_SCAN_BUSY else StringsSettings.DEP_RESCAN,
                 onClick = { scope.launch { scan() } },
                 enabled = !scanning.value,
             )
         }
         if (projects.isEmpty() && usage?.orphans.orEmpty().isEmpty() && usage?.stray.orEmpty().isEmpty()) {
-            Text("还没有项目。", style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
+            Text(StringsSettings.DEP_NO_PROJECTS, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
         }
         for (project in usage?.projects.orEmpty()) {
             val bytes = project.deps + project.caches
@@ -126,10 +134,10 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
                     Text(project.name, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                     Text(
                         when {
-                            bytes == 0L -> "没有依赖"
+                            bytes == 0L -> StringsSettings.DEP_NONE
                             else -> listOfNotNull(
-                                project.deps.takeIf { it > 0 }?.let { "依赖 ${formatBytes(it)}" },
-                                project.caches.takeIf { it > 0 }?.let { "工具缓存 ${formatBytes(it)}" },
+                                project.deps.takeIf { it > 0 }?.let { StringsSettings.DEP_SIZE_DEPS.replace("{size}", formatBytes(it)) },
+                                project.caches.takeIf { it > 0 }?.let { StringsSettings.DEP_SIZE_CACHES.replace("{size}", formatBytes(it)) },
                             ).joinToString(" · ")
                         },
                         style = ZCodeType.uiSm,
@@ -138,7 +146,7 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
                 }
                 // 只有确实占了地方才给清理按钮：没东西的点了也没意义。
                 if (bytes > 0) {
-                    ZButton("清理", onClick = { confirm = Target.Project(project) }, danger = true, enabled = !scanning.value)
+                    ZButton(StringsSettings.DEP_CLEAN_UP, onClick = { confirm = Target.Project(project) }, danger = true, enabled = !scanning.value)
                 }
             }
         }
@@ -149,30 +157,30 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
         }.filter { it.bytes > 0 }
         if (loose.isNotEmpty()) {
             ZDivider()
-            Text("不属于任何项目的缓存", style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(StringsSettings.DEP_ORPHANS_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
         }
         for (item in loose) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         when (item) {
-                            is Target.Orphan -> item.entry.project?.let { File(it).name.orIfBlank { it } } ?: "缓存"
-                            is Target.Stray -> "不在项目里时产生的"
+                            is Target.Orphan -> item.entry.project?.let { File(it).name.orIfBlank { it } } ?: StringsSettings.DEP_CACHE
+                            is Target.Stray -> StringsSettings.DEP_STRAY_NAME
                             is Target.Project -> ""
                         },
                         style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
                     )
                     Text(
                         "${formatBytes(item.bytes)}" + when (item) {
-                            is Target.Orphan -> " · 项目目录已经不在了"
-                            is Target.Stray -> " · 脚本直接调用工具时留下的"
+                            is Target.Orphan -> " · " + StringsSettings.DEP_ORPHAN_NOTE
+                            is Target.Stray -> " · " + StringsSettings.DEP_STRAY_NOTE
                             is Target.Project -> ""
                         },
                         style = ZCodeType.uiSm,
                         color = ZCodeTheme.colors.foregroundSubtle,
                     )
                 }
-                ZButton("清理", onClick = { confirm = item }, danger = true, enabled = !scanning.value)
+                ZButton(StringsSettings.DEP_CLEAN_UP, onClick = { confirm = item }, danger = true, enabled = !scanning.value)
             }
         }
         notice?.let { Text(it, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface) }
@@ -182,14 +190,15 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
         null -> Unit
         is Target.Project -> {
             val parts = buildList {
-                target.project.deps.takeIf { it > 0 }?.let { add("依赖（node_modules，${formatBytes(it)}）") }
-                target.project.caches.takeIf { it > 0 }?.let { add("工具缓存和项目级依赖（下载的 Python 包、JDK / Kotlin / Gradle、编译缓存，${formatBytes(it)}）") }
+                target.project.deps.takeIf { it > 0 }?.let { add(StringsSettings.DEP_PART_DEPS.replace("{size}", formatBytes(it))) }
+                target.project.caches.takeIf { it > 0 }?.let { add(StringsSettings.DEP_PART_CACHES.replace("{size}", formatBytes(it))) }
             }
             ConfirmDialog(
-                title = "清理这个项目的依赖？",
-                description = "「${target.project.name}」的${parts.joinToString("和")}会被删掉。" +
-                    "这个项目下的所有会话下次运行都要重新装依赖，需要联网。会话记录和项目文件不受影响。",
-                confirmLabel = "清理",
+                title = StringsSettings.DEP_CONFIRM_TITLE,
+                description = StringsSettings.DEP_CONFIRM_BODY
+                    .replace("{name}", target.project.name)
+                    .replace("{parts}", parts.joinToString(StringsSettings.DEP_AND)),
+                confirmLabel = StringsSettings.DEP_CLEAN_UP,
                 onDismiss = { confirm = null },
                 onConfirm = {
                     confirm = null
@@ -197,36 +206,38 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
                         val freedDeps = withContext(Dispatchers.IO) { WorkspaceDependencies.clean(File(target.project.path)) }
                         val freedCaches = withContext(Dispatchers.IO) { target.project.cachesEntries.sumOf { ProjectCaches.clean(it) } }
                         val freed = freedDeps + freedCaches
-                        notice = if (freed > 0) "已清理「${target.project.name}」，腾出 ${formatBytes(freed)}。" else "这个项目没有可以清理的东西。"
+                        notice = if (freed > 0) StringsSettings.DEP_CLEANED_PROJECT.replace("{name}", target.project.name).replace("{size}", formatBytes(freed)) else StringsSettings.DEP_NOTHING_PROJECT
                         scan()
                     }
                 },
             )
         }
         is Target.Orphan -> ConfirmDialog(
-            title = "清掉这个项目的缓存？",
-            description = "项目目录 ${target.entry.project ?: ""} 已经不在了，这份缓存（${formatBytes(target.bytes)}）没人在用。清掉不影响任何项目。",
-            confirmLabel = "清理",
+            title = StringsSettings.DEP_ORPHAN_CONFIRM_TITLE,
+            description = StringsSettings.DEP_ORPHAN_CONFIRM_BODY
+                .replace("{path}", target.entry.project ?: "")
+                .replace("{size}", formatBytes(target.bytes)),
+            confirmLabel = StringsSettings.DEP_CLEAN_UP,
             onDismiss = { confirm = null },
             onConfirm = {
                 confirm = null
                 scope.launch {
                     val freed = withContext(Dispatchers.IO) { ProjectCaches.clean(target.entry) }
-                    notice = if (freed > 0) "已清掉，腾出 ${formatBytes(freed)}。" else "这里没有可以清理的东西。"
+                    notice = if (freed > 0) StringsSettings.DEP_CLEANED.replace("{size}", formatBytes(freed)) else StringsSettings.DEP_NOTHING
                     scan()
                 }
             },
         )
         is Target.Stray -> ConfirmDialog(
-            title = "清掉这些缓存？",
-            description = "这些缓存（${formatBytes(target.bytes)}）是不在项目里时直接调用工具产生的，清掉只是下次重新下载、重新编译。不影响任何项目。",
-            confirmLabel = "清理",
+            title = StringsSettings.DEP_STRAY_CONFIRM_TITLE,
+            description = StringsSettings.DEP_STRAY_CONFIRM_BODY.replace("{size}", formatBytes(target.bytes)),
+            confirmLabel = StringsSettings.DEP_CLEAN_UP,
             onDismiss = { confirm = null },
             onConfirm = {
                 confirm = null
                 scope.launch {
                     val freed = withContext(Dispatchers.IO) { ProjectCaches.clean(target.entry) }
-                    notice = if (freed > 0) "已清掉，腾出 ${formatBytes(freed)}。" else "这里没有可以清理的东西。"
+                    notice = if (freed > 0) StringsSettings.DEP_CLEANED.replace("{size}", formatBytes(freed)) else StringsSettings.DEP_NOTHING
                     scan()
                 }
             },

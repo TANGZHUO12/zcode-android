@@ -18,10 +18,11 @@ import kotlinx.serialization.json.JsonObject
  * PDF、Word、Excel、PPT 在安卓上都没有现成的渲染办法，所以用一套网页库来画（安装包里 assets/viewer/ 的一套，
  * 由 tools/fetch-viewer-assets.mjs 生成：pdf.js、docx-preview、SheetJS、pptx-renderer）。页面约定见 viewer.js 的头部：
  * `index.html?type=<pdf|docx|xlsx|pptx>&src=<文件地址>&page=<页码>`，画完第一屏把 `window.__zcodeViewerReady` 设成 true，
- * 失败把中文原因放进 `window.__zcodeViewerError`；`&mode=shot` 是给模型截图用的（只画第一页、不带工具条）。
+ * 失败把原因（跟着界面语言，中文或英文）放进 `window.__zcodeViewerError`；`&mode=shot` 是给模型截图用的（只画第一页、不带工具条）。
  *
  * 地址都在同一个虚拟域名下面（appassets.androidplatform.net，安卓给 WebView 资源用的保留域名），**不联网**：
- *  - `/assets/viewer/…` 是安装包里的网页和库，从 assets 里读；
+ *  - `/assets/viewer/…` 是安装包里的网页和库，从 assets 里读；页面文字跟着界面语言——英文读 assets/viewer-en-US/ 里的同名文件，
+ *    那里没有的（pdf.js、第三方库）照旧读 assets/viewer/（见 [LocalizedAssets]）；
  *  - `/file?path=…` 是文档本身的字节，从手机上的文件读。只给 [allowedRoots] 里那些目录下面的文件——
  *    页面里的脚本是第三方的、文档的内容也是别人写的，不能让它们读到这个 App 的其它东西；
  *  - 别的地址一律不给（返回空的 404），所以就算页面里被塞了外链也出不去。
@@ -319,7 +320,8 @@ internal object DocumentViewer {
     private fun serveAsset(context: Context, relative: String): WebResourceResponse {
         val name = relative.substringBefore('?')
         if (name.isEmpty() || name.split('/').any { it == ".." || it.isEmpty() }) return none()
-        val stream = runCatching { context.assets.open("$ASSET_DIR/$name") }.getOrNull() ?: return none()
+        // 先读当前界面语言的那一份（assets/viewer-en-US/），没有再读默认那一套（assets/viewer/）。
+        val stream = LocalizedAssets.open(context, LocalizedAssets.inDirectory(ASSET_DIR, name)) ?: return none()
         return WebResourceResponse(ASSET_MIME[name.substringAfterLast('.', "").lowercase()] ?: "application/octet-stream", null, stream)
     }
 

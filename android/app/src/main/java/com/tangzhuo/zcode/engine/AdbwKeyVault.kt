@@ -6,6 +6,7 @@ import android.os.Process
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import com.tangzhuo.zcode.ui.StringsSettings
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -123,9 +124,11 @@ object AdbwKeyVault {
                 }
                 JSONObject().put("ok", true).put("data", Base64.getEncoder().encodeToString(result))
             } catch (error: Exception) {
-                // 不把异常的原文回给对方、也不记进日志：里面可能带着和私钥有关的细节。
+                // 不把异常的原文回给对方、也不记进日志：里面可能带着和私钥有关的细节。回给对方的那句会经引擎回到设置页
+                // （adbw.vaultRefused 的 reason），所以是给用户看的：文案在 ui/StringsSettings，按 App 里选的界面语言取
+                // （这个进程里的语言由 EngineService 启动时恢复，见那边的 onCreate）。
                 Log.w(TAG, "keyvault: ${request.opt("op")} failed: ${error.javaClass.simpleName}")
-                JSONObject().put("ok", false).put("error", "系统密钥库没能完成这次操作（${error.javaClass.simpleName}）")
+                JSONObject().put("ok", false).put("error", StringsSettings.ADBW_VAULT_FAILED.replace("{error}", error.javaClass.simpleName))
             }
             val output = client.outputStream
             output.write((reply.toString() + "\n").toByteArray(Charsets.UTF_8))

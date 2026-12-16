@@ -4,7 +4,7 @@
 #   tools/rust-support/build.sh            生成。要 NDK（和 tools/build-native.sh 同一个）、Debian 11 的 glibc 头文件
 #                                          （python3 -I tools/fetch-glibc.py --dev 解出来）；两个 Debian 包和一份版权说明会自己下、核对
 #   tools/rust-support/build.sh --check    只核对，不重编、不用 NDK：校验清单、没有软链、三个程序和源码对得上、架构对。
-#                                          出包前的一道关卡（建议加进 tools/build-release.sh，和 fetch-glibc.py --check 并排）
+#                                          出包前的一道关卡（tools/build-release.sh 里和 fetch-glibc.py --check 并排着跑）
 #
 # 产物随引擎包带（engine/cli/ 整个目录本来就在包里，engine/build-engine.mjs 不用加行），装 Rust 时由安装器拷进
 # files/cli/rust/ 下同样相对的位置：
