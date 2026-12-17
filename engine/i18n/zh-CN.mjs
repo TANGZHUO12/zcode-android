@@ -104,6 +104,14 @@ const messages = {
   "catalog.dart.description": "官方 Dart SDK 3.13.7：写、编、跑 Dart 程序（dart run / compile / pub / analyze / test）；编出来的可执行文件可以在当前工作区里直接运行。",
   "catalog.dart.license": "BSD-3-Clause",
   "catalog.dart.memoryNote": "建议 12 GB 内存及以上的手机使用。",
+  "catalog.r.displayName": "R工程",
+  "catalog.r.description": "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。",
+  "catalog.r.license": "GPL-2.0-or-later / GPL-3.0",
+  "catalog.r.memoryNote": "建议 8 GB 内存及以上的手机使用。",
+  "catalog.octave.displayName": "科学计算",
+  "catalog.octave.description": "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。",
+  "catalog.octave.license": "GPL-3.0-or-later",
+  "catalog.octave.memoryNote": "建议 8 GB 内存及以上的手机使用。",
 
   // —— 解包时的安全检查（cli/tar.mjs）。包都是先按 sha256 核对过才解的，正常用户碰不到；碰到了是包的结构变了。
   "tar.sizeOutOfRange": "压缩包里有超出范围的文件大小",

@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
@@ -7,13 +8,16 @@ import com.tangzhuo.zcode.data.strings
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.DateFormat
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.formatCompactNumber
 import com.tangzhuo.zcode.ui.formatDate
 import com.tangzhuo.zcode.ui.formatDateTime
+import com.tangzhuo.zcode.ui.languageRules
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -21,6 +25,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.max
 
 /**
  * 「使用统计」的纯逻辑（上游 `settings/usage-stats/` 下各图表的 view model、`usageStatsUiParts.tsx` 的格式、
@@ -238,11 +243,54 @@ fun buildQuotaCards(entitlement: JsonObject?, usage: JsonObject?): List<QuotaCar
     )
 }
 
-/** 「已用 N / 共 M」：接口给的 usage 和 usage + remaining。 */
-private fun usedText(limit: JsonObject): String {
-    val used = limit.double("usage")
-    val total = used + limit.double("remaining")
-    return if (total > 0) "${compactNumber(used)} / ${compactNumber(total)}" else compactNumber(used)
+/**
+ * 额度卡上「已用」和「总额度」两个数；接口里一个数都没给就返回 null。
+ *
+ * 套餐额度接口每一条的字段（2026-12-17 从真机上取下来的原样）：`usage` 是**总额度**、`currentValue` 是**已用**、`remaining`
+ * 是还剩、`percentage` 是已用的百分比（5 小时那条：usage 28000、currentValue 27、remaining 27972、percentage 1）。
+ * 1.7.0 之前把 `usage` 当成了「已用」，卡片上写成「2.8万 / 5.6万」——其实已用 27、总共 2.8万；百分比走的是 `percentage`，所以只有
+ * 这两个数不对。现在有 `currentValue` 的以它为已用、总额度取 `currentValue + remaining` 和 `usage` 里大的那个（`currentValue` 和
+ * `remaining` 各自取整，加起来可能比 `usage` 少 1：57406 + 82593 = 139999，实际是 140000）；没有 `currentValue` 的（别的接口、
+ * 旧写法）照旧把 `usage` 当已用、`usage + remaining` 当总额度。
+ */
+fun quotaUsageNumbers(limit: JsonObject): Pair<Double, Double>? {
+    val current = limit.num("currentValue")
+    val remaining = limit.num("remaining")
+    val usage = limit.num("usage")
+    val used = current ?: usage ?: return null
+    val total = when {
+        current != null && remaining != null -> max(current + remaining, usage ?: 0.0)
+        current != null -> max(current, usage ?: 0.0)
+        usage != null && remaining != null -> usage + remaining
+        else -> (usage ?: 0.0) + (remaining ?: 0.0)
+    }
+    return used to total
+}
+
+/** 总额度到了这个数（一千万）就用紧凑记法，没到写完整的整数；一张卡上的两个数用同一种写法。 */
+const val QUOTA_COMPACT_ABOVE = 10_000_000.0
+
+/** 带千分位的整数（「28,000」），按语言的区域写。 */
+fun quotaInteger(value: Double, language: AppLanguage = AppLanguage.current): String =
+    NumberFormat.getIntegerInstance(languageRules(language).locale).format(value.toLong())
+
+/** 额度按什么计：积分（CREDIT_LIMIT）、token（TOKENS_LIMIT）、次数（每月工具调用、MCP 额度）。 */
+fun quotaUnit(type: String?): String = when (type) {
+    "CREDIT_LIMIT" -> StringsSettings.USAGE_QUOTA_UNIT_CREDITS
+    "TOKENS_LIMIT" -> StringsSettings.USAGE_QUOTA_UNIT_TOKENS
+    else -> StringsSettings.USAGE_QUOTA_UNIT_CALLS
+}
+
+/**
+ * 「已用 N / 共 M 单位」：两个数见 [quotaUsageNumbers]；接口没给数就只写「已用」那一个。
+ * 积分这种不到一千万的写完整的整数（已用 27 就是 27，不是「不到 0.1万」）；token 动辄上亿，总额度到了一千万就用紧凑记法
+ * （「100万 / 1.2亿」「1M / 124M」）。
+ */
+internal fun usedText(limit: JsonObject): String {
+    val (used, total) = quotaUsageNumbers(limit) ?: return ""
+    val show: (Double) -> String = if (total >= QUOTA_COMPACT_ABOVE) { value -> compactNumber(value) } else { value -> quotaInteger(value) }
+    val numbers = if (total > used) "${show(used)} / ${show(total)}" else show(used)
+    return "$numbers ${quotaUnit(limit.str("type"))}"
 }
 
 /** 明细用哪种数：有积分数据时才有「积分消耗」可选。 */

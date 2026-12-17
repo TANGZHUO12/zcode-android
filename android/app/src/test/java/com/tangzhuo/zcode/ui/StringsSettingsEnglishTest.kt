@@ -103,6 +103,85 @@ class StringsSettingsEnglishTest {
             "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace.",
             CliStore.defaultSummary("dart"),
         )
+        // R 的名字不带「(external)」；简介和引擎英文表里的 catalog.r.description 逐字一样。
+        assertEquals("R Projects", CliStore.defaultDisplayName("r", null))
+        assertEquals(
+            "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler).",
+            CliStore.defaultSummary("r"),
+        )
+        // Octave 在界面上叫 Scientific Computing（和引擎英文表的 catalog.octave.displayName 一样）；简介和 catalog.octave.description 逐字一样。
+        assertEquals("Scientific Computing", CliStore.defaultDisplayName("octave", null))
+        assertEquals(
+            "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python.",
+            CliStore.defaultSummary("octave"),
+        )
+    }
+
+    @Test
+    fun `the feedback row under updates names the author's email in both languages`() {
+        // 设置 → 通用：更新卡片下面的「问题反馈」（用户 2026-12-17 定：只放一行说明，邮箱是作者给的）。中英两种语言邮箱一字不差。
+        val email = "ttzz0012@163.com"
+        AppLanguage.current = AppLanguage.ZH_CN
+        assertEquals("问题反馈", StringsSettings.GENERAL_FEEDBACK_TITLE)
+        assertEquals("App 有什么问题，可以发邮件给作者：$email", StringsSettings.GENERAL_FEEDBACK_DESCRIPTION)
+        AppLanguage.current = AppLanguage.EN_US
+        try {
+            assertEquals("Feedback", StringsSettings.GENERAL_FEEDBACK_TITLE)
+            assertEquals("If something goes wrong with the app, you can email the author: $email", StringsSettings.GENERAL_FEEDBACK_DESCRIPTION)
+        } finally {
+            AppLanguage.current = AppLanguage.ZH_CN
+        }
+    }
+
+    @Test
+    fun `the r cards and dialogs are english and say switch only no modes`() {
+        AppLanguage.current = AppLanguage.EN_US
+        // 引擎只报了名字和版本：显示名、简介、大小都从离线默认表补，跟着界面语言走。
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"r","version":"4.5.1","hasAuth":false}]}""").available.single()
+        assertEquals("About 86 MB download · About 146 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("R Projects", detail.title)
+        assertEquals("v4.5.1 · Official Linux build · GPL-2.0-or-later / GPL-3.0", detail.subtitle)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("r --slave --no-echo -f") && body.contains("r-script"))
+        assertTrue(body, body.contains("Newer packages can't be installed"))
+        assertTrue(body, body.contains("no display server"))
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “R Projects”?", install.title)
+        assertTrue(install.description, install.description.startsWith("Downloads about 86 MB over the network and takes about 146 MB once installed (the download is deleted automatically afterwards)."))
+        assertTrue(install.description, install.description.contains(StringsSettings.CLI_MEMORY_ADVICE_R + " It works as soon as it's installed"))
+        assertTrue(install.description, install.description.contains("no modes"))
+        assertFalse(install.description, install.description.contains("As needed"))
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("r", "R Projects", "4.5.1", true, null, emptyList(), false, 0L, 1000L, null))
+        assertEquals("Delete “R Projects”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_R, remove.description)
+    }
+
+    @Test
+    fun `the scientific computing cards and dialogs are english and say compute only no modes`() {
+        AppLanguage.current = AppLanguage.EN_US
+        // 引擎只报了名字和版本：显示名、简介、大小都从离线默认表补，跟着界面语言走。
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"octave","version":"6.2.0","hasAuth":false}]}""").available.single()
+        assertEquals("About 40 MB download · About 112 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("Scientific Computing", detail.title)
+        assertEquals("v6.2.0 · Official Linux build · GPL-3.0-or-later", detail.subtitle)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("open-source software, not MATLAB"))
+        assertTrue(body, body.contains("computes only and does not plot") && body.contains("csvwrite") && body.contains("matplotlib"))
+        assertTrue(body, body.contains("octave --eval") && body.contains("octave script.m"))
+        assertTrue(body, body.contains("no linprog") && body.contains("no Simulink"))
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “Scientific Computing”?", install.title)
+        assertTrue(install.description, install.description.startsWith("Downloads about 40 MB over the network and takes about 112 MB once installed (the download is deleted automatically afterwards)."))
+        assertTrue(install.description, install.description.contains(StringsSettings.CLI_MEMORY_ADVICE_OCTAVE + " It works as soon as it's installed"))
+        assertTrue(install.description, install.description.contains("no modes"))
+        assertFalse(install.description, install.description.contains("As needed"))
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("octave", "Scientific Computing", "6.2.0", true, null, emptyList(), false, 0L, 1000L, null))
+        assertEquals("Delete “Scientific Computing”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_OCTAVE, remove.description)
     }
 
     @Test

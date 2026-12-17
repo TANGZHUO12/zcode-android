@@ -49,7 +49,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 | rtf / odt / epub | 正文；epub 按章节（`pages` 按章，默认前 10 章），rtf 按行（`range`，默认 400 行）；odt 一次读完，靠 `maxChars` 截断 |
 | txt / md / markdown / csv / tsv / json / jsonl / log / xml / html / htm / yaml / yml / ini / conf / srt / vtt | 自动识别 UTF-8、UTF-16（带 BOM）、GB18030（中文老文件常见）；按行分页，默认 400 行；md 的 `outline` 给标题目录，csv / tsv 给表头 |
 
-旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。`.xlsm`（带宏的工作簿）也不在支持列表里：`read_document`、`document_screenshot`、`document_pdf`、`xlsx_lint` 都不认，改用 `python_run` 里的 openpyxl（`load_workbook(..., keep_vba=True)`）；带宏的 `.docm` / `.pptm` 同样不认（`docx_lint` / `pptx_lint` 也只认 `.docx` / `.pptx`），先让用户另存为 `.docx` / `.pptx`。
+旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。R 的数据文件（`.rds` / `.RData` / `.rda`）和 MATLAB 的 `.mat` 这里读不了：装了「R工程」（`cli-r`）用 `readRDS()` / `load()` 读出来转成表格；`.mat` 用「科学计算」（`cli-octave`）的 `load()`，或外置 Python 装 `scipy`。`.xlsm`（带宏的工作簿）也不在支持列表里：`read_document`、`document_screenshot`、`document_pdf`、`xlsx_lint` 都不认，改用 `python_run` 里的 openpyxl（`load_workbook(..., keep_vba=True)`）；带宏的 `.docm` / `.pptm` 同样不认（`docx_lint` / `pptx_lint` 也只认 `.docx` / `.pptx`），先让用户另存为 `.docx` / `.pptx`。
 
 `docx` 的 Heading 1 读出来是 `##`（文档标题 Title 才是 `#`），回读核对时别以为层级错了。修订里删掉的内容（`w:del`）和批注不读；新写的公式没有缓存值，`xlsx` 里读出来是公式文本（如 `SUM(A1:B1)`，不带 `=`），不是算好的结果。
 
@@ -195,7 +195,7 @@ Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` /
 写修订，`id` / `author` / `date` 三个属性都要给；WPS / Word 的显示效果要在真机或电脑上验一次）。图表可以先用 matplotlib
 （项目级包 `py-data`）画成 PNG / SVG 再插入，数据简单的仍优先用表格。要**转 PDF** 用 `document_pdf`（每一页是一张图，
 文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定；一次最多 200 页、单次 150 秒；Word 的页按分页标记切，
-没有分页标记的长文可能整篇算一页）；要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF）；
+没有分页标记的长文可能整篇算一页）；要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF、R 的 `cairo_pdf()` 或 `pdf()`）；
 `docx` 库只能生成 `.docx`，产不出 PDF，也不是从 Word 转。
 
 ### 写 Excel（xlsx）

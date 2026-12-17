@@ -93,7 +93,7 @@ when_to_use: "手机上已安装并开启外置 ffmpeg，且任务涉及音视�
 - 所有涉及视频软编或复杂滤镜的命令，**默认加 `-threads 2`**（最多 `-threads 4`），绝不用默认满核 `-threads 0`。
 - 能 `-c copy` 绝不重编码；不需要 4K 时优先缩放至 1080p。
 - **4K 软编高内存预警**：如果用户明确要 4K 重编码，先提醒内存占 1 GB 以上（建议 12 GB 及以上内存手机）、耗时较长且可能发热，同时加上 `-preset veryfast -x264-params rc-lookahead=10 -filter_threads 1 -threads 2` 压低帧缓冲，避免撞到 1.5 GB 硬上限或被系统 LMK 杀掉。
-- **严禁并发**：不要让 `ffmpeg` 和内置 `:media` 重活、外置 Python 大任务同时运行。
+- **一次只跑一个大活**：`ffmpeg` 软编 / 长视频处理，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart 的大编译、外置 Python / R / Octave 的大计算同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
 
 ### 2. 联网与 HTTPS 证书校验
 

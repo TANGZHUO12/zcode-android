@@ -21,6 +21,8 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -201,6 +203,15 @@ function entryUrls(entry) {
   return [];
 }
 
+/** 解析后的真实路径（安卓上 /data/user/0/<包名> 是指向 /data/data/<包名> 的链接）；还不存在就按原样。 */
+function realOrGiven(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 /**
  * 把引擎包里给这个工具自带的目录原样叠到 staging 上（1.6.8；Rust 的三个包装程序 + 最小 glibc 链接环境，都是普通文件，没有软链）。
  * bin/ 下的给可执行位——shell 函数用 -x 判断装没装。和官方包里的文件撞了名就报错，不悄悄盖掉。
@@ -208,29 +219,48 @@ function entryUrls(entry) {
  * 不用 cpSync(…, { errorOnExist: true })：真机上它连「目标目录已经存在」都当冲突（staging 是解包时建的），报
  * 「Target already exists: cp returned EEXIST」——2026-12-15 统一真机验时安装 Rust 撞到的。这里自己逐项合并：
  * 目录缺了就建，文件撞名才报错。
+ *
+ * 外置 R 加的两处（1.7.0）：
+ *   - 没有 bin/ 目录的工具（外置 R 的入口在 usr/lib/R/bin/exec/ 下，可执行位是包里带的）跳过「给 bin/ 下的可执行位」那一步。
+ *     以前这里对没有 bin/ 的工具会直接抛 ENOENT，等于带附件的工具必须有 bin/。
+ *   - 附件里名字以 .tmpl 结尾的文件是模板（文本）：落盘时去掉 .tmpl，把正文里的 {tool} / {home} 换成这个工具的目录和家
+ *     （places；解析后的真实路径，和清单 env 里的写法同一个约定——engine/guard-rules.cjs 展开那两处用的也是解析后的路径）。
+ *     有的配置只能写绝对路径——fontconfig 2.13.1 的 <dir> 不认相对路径，而工具目录在手机上的位置只有装的时候才知道。
+ *     只对 .tmpl 做替换，别的文件原样拷。
  */
-function copySupport(from, staging, name) {
+function copySupport(from, staging, name, places = {}) {
   if (!existsSync(from)) throw new Error(t("cli.supportMissing", { name }));
   const walk = (src, dst) => {
     mkdirSync(dst, { recursive: true });
     for (const item of readdirSync(src, { withFileTypes: true })) {
       const source = join(src, item.name);
-      const target = join(dst, item.name);
+      const isTemplate = !item.isDirectory() && item.name.endsWith(".tmpl");
+      const target = isTemplate ? join(dst, item.name.slice(0, -".tmpl".length)) : join(dst, item.name);
       if (item.isDirectory()) {
         walk(source, target);
       } else if (item.isSymbolicLink()) {
         throw new Error(t("cli.supportSymlink", { path: source }));
       } else {
         if (existsSync(target)) throw new Error(t("cli.supportClash", { path: target }));
-        copyFileSync(source, target);
+        if (isTemplate) {
+          writeFileSync(
+            target,
+            readFileSync(source, "utf8").replaceAll("{tool}", places.tool ?? "{tool}").replaceAll("{home}", places.home ?? "{home}"),
+          );
+        } else {
+          copyFileSync(source, target);
+        }
         chmodSync(target, statSync(source).mode & 0o777);
       }
     }
   };
   walk(from, staging);
-  for (const item of readdirSync(join(staging, "bin"))) {
-    const file = join(staging, "bin", item);
-    if (statSync(file).isFile()) chmodSync(file, 0o755);
+  const binDir = join(staging, "bin");
+  if (existsSync(binDir)) {
+    for (const item of readdirSync(binDir)) {
+      const file = join(binDir, item);
+      if (statSync(file).isFile()) chmodSync(file, 0o755);
+    }
   }
 }
 
@@ -362,6 +392,8 @@ async function installOne(
   { appDir, cacheDir, log, onProgress, totalTimeoutMs, idleTimeoutMs, speedtestTimeoutMs, statfsImpl, fetchImpl },
 ) {
   cleanStale(appDir, cacheDir, log);
+  // 同一组下载源在这一次安装里只测一次速（多包工具：外置 R 有 88 个包，不然要测 88×3 次，弱网下会耗光时限）。
+  const speedtestCache = new Map();
   const dir = toolDir(appDir, entry.name);
   const home = homeDir(appDir, entry.name);
   const cliRoot = join(appDir, "files", "cli");
@@ -434,6 +466,7 @@ async function installOne(
           idleTimeoutMs,
           speedtestTimeoutMs,
           fetchImpl,
+          speedtestCache,
         });
         downloadedBytes += got.bytes;
         sourceUrl = got.url;
@@ -455,6 +488,7 @@ async function installOne(
         idleTimeoutMs,
         speedtestTimeoutMs,
         fetchImpl,
+        speedtestCache,
       });
       downloadedBytes = downloaded.bytes;
       sourceUrl = downloaded.url;
@@ -465,9 +499,16 @@ async function installOne(
       await unpackArchive(entry, archive, staging);
     }
 
-    // 3.5 工具自带的附件（1.6.8；Rust：三个包装程序 + 最小 glibc 链接环境）：叠到 staging 上。
+    // 3.5 工具自带的附件（1.6.8；Rust：三个包装程序 + 最小 glibc 链接环境；外置 R：locale 数据 + R 的 etc 配置 + fontconfig 配置模板）：叠到 staging 上。
     // 放在核对入口之前——Rust 的入口 bin/cargo-shim 就在附件里；也在原子切换之前，所以工具目录要么完整、要么不存在。
-    if (entry.support) copySupport(join(import.meta.dirname, entry.support), staging, entry.support);
+    // 模板里的 {tool} / {home}（外置 R 的 fonts.conf）：按最终位置算，不是 staging——staging 等下会改名成 dir。
+    // 都从解析过的 App 目录往下拼（家目录要到装完才建，直接 realpath 它会拿到没解析的写法）。
+    if (entry.support) {
+      copySupport(join(import.meta.dirname, entry.support), staging, entry.support, {
+        tool: join(realOrGiven(cliRoot), entry.name),
+        home: join(realOrGiven(appDir), "files", "cli-home", entry.name),
+      });
+    }
 
     // 4 核对入口存在且非空
     const staged = join(staging, entry.executable);

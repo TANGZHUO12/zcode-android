@@ -43,7 +43,7 @@ description: 用 App 内置的浏览器打开网页、读页面内容、点击�
 ## 看本地开发服务器（做网页、Vite 项目时）
 
 - 先在命令里把开发服务器起在回环地址上（`node node_modules/vite/bin/vite.js --host 127.0.0.1`），再 `browser_open` 打开
-  `http://127.0.0.1:<端口>`。这台手机的网络配置**对明文 http 整体放行**（家里 NAS 的工具站只有 http），
+  `http://127.0.0.1:<端口>`。装了外置 Python 的话，`python -m http.server` / Flask 绑 `127.0.0.1` 也起得来（见 `cli-python`）。这台手机的网络配置**对明文 http 整体放行**（家里 NAS 的工具站只有 http），
   所以 `http://` 的地址技术上也能开；但公网上的网站优先用 https，明文不加密。
 - 开发服务器是前台进程：用 `nohup … > 日志 2>&1 &` 放到后台，从日志里读出端口。
 - 直接用 `file://` 打开带 `import` 的本地 HTML 会被浏览器按跨域拦掉，所以要走开发服务器。

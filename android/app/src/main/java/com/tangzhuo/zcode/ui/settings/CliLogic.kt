@@ -391,6 +391,61 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
             ),
         )
 
+        // 外置 R（1.7.0）：App 里同样没有内置 R，照 Dart 的样子来（没有「和内置工具什么关系」那一节，不提两档）；
+        // 「能干什么」里多一条说清哪些包装不了（没有编译器、预装库只读），这条限制用户最容易踩。
+        "r" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                // 兜底的许可照清单里 r 条目的 license 抄（引擎没报的时候才用）。
+                item.license ?: "GPL-2.0-or-later / GPL-3.0",
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_R_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_R_CAN_DO,
+                        StringsSettings.CLI_DETAIL_R_ENTRY,
+                        StringsSettings.CLI_DETAIL_R_LIMITS,
+                        StringsSettings.CLI_DETAIL_R_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_R_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE_R)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
+        // 外置 GNU Octave（1.7.0，界面上叫「科学计算」）：App 里没有内置 Octave，照 R 的结构来。
+        // 「能干什么」下面五条：数值计算、只能算不能画图（要图存成 CSV 交给内置 Python 画）、入口、用不了的、只有开关不分两档。
+        "octave" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                // 兜底的许可照清单里 octave 条目的 license 抄（引擎没报的时候才用）。
+                item.license ?: "GPL-3.0-or-later",
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_OCTAVE_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_OCTAVE_CAN_DO,
+                        StringsSettings.CLI_DETAIL_OCTAVE_NO_PLOT,
+                        StringsSettings.CLI_DETAIL_OCTAVE_ENTRY,
+                        StringsSettings.CLI_DETAIL_OCTAVE_LIMITS,
+                        StringsSettings.CLI_DETAIL_OCTAVE_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_OCTAVE_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE_OCTAVE)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
         else -> CliToolDetail(
             title = item.displayName,
             subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, linux, item.license).joinToString(" · "),
@@ -437,6 +492,10 @@ fun cliInstallConfirmDialog(item: CliStore.Available): CliConfirmDialog {
 
         "dart" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_DART, StringsSettings.CLI_MEMORY_ADVICE_DART)
 
+        "r" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_R, StringsSettings.CLI_MEMORY_ADVICE_R)
+
+        "octave" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_OCTAVE, StringsSettings.CLI_MEMORY_ADVICE_OCTAVE)
+
         else -> StringsSettings.CLI_INSTALL_SIZE_DEFAULT.withSizes(dlMb, instMb) +
             (item.memoryNote ?: "") +
             StringsSettings.CLI_INSTALL_TAIL_DEFAULT
@@ -463,6 +522,10 @@ fun cliRemoveConfirmDialog(tool: CliStore.Tool): CliConfirmDialog {
         "jdk" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_JDK, confirmLabel = confirmLabel, danger = true)
 
         "dart" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_DART, confirmLabel = confirmLabel, danger = true)
+
+        "r" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_R, confirmLabel = confirmLabel, danger = true)
+
+        "octave" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_OCTAVE, confirmLabel = confirmLabel, danger = true)
 
         else -> CliConfirmDialog(
             title = title,

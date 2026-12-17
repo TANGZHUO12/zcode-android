@@ -39,6 +39,27 @@ function borrowRuleFunction(engineDir, env) {
   }
 }
 
+/**
+ * 清单的 env 里不许出现的变量名（1.7.0）：这些是启动器自己拥有的——护栏和加载器那一组（LD_*、GCONV_PATH、LOCPATH）、
+ * 启动器给工具定的位置和路径（PATH、HOME、TMPDIR、PWD）、启动器和护栏自己的变量族（ZCODE_*、ZC_*、XDG_*）、
+ * 证书（SSL_CERT_*、REQUESTS_CA_BUNDLE、CURL_CA_BUNDLE）、Python / pip / pub / Node 的行为开关（PYTHON*、PYTHONDONTWRITEBYTECODE、
+ * PIP_*、PUB_HOSTED_URL、NODE_OPTIONS、NODE_EXTRA_CA_CERTS）。它们的值只由启动器（tools/native/ldlaunch.c）按自己的算法定；
+ * 清单里写了也不写进规则文件，启动器解析到也丢掉。名单和启动器的 env_name_forbidden 是同一组，
+ * tools/test-cli.mjs、tools/test-native-guard.cjs 两边钉着。按名字整段比、区分大小写；
+ * 名字正好就是前缀本身（"LD_"、"PYTHON"）也算。允许的是 LC_ALL / LANG / R_* / FONTCONFIG_PATH 这类只管工具自己的。
+ */
+const ENV_FORBIDDEN_EXACT = new Set([
+  "GCONV_PATH", "LOCPATH", "PATH", "HOME", "TMPDIR", "PWD",
+  "PYTHONDONTWRITEBYTECODE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+  // glibc 自己的三个：GLIBC_TUNABLES 改运行库的行为，NLSPATH / HOSTALIASES 让它去指定的地方读文件。
+  "PUB_HOSTED_URL", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "GLIBC_TUNABLES", "NLSPATH", "HOSTALIASES",
+]);
+const ENV_FORBIDDEN_FAMILIES = ["LD_", "ZCODE_", "ZC_", "XDG_", "PYTHON", "PIP_", "SSL_CERT_"];
+
+function envNameForbidden(name) {
+  return ENV_FORBIDDEN_EXACT.has(name) || ENV_FORBIDDEN_FAMILIES.some((prefix) => name.startsWith(prefix));
+}
+
 function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR || __dirname, log = () => {} } = {}) {
   const appDir = env.ZCODE_P26_APP_DIR;
   if (!appDir) {
@@ -89,6 +110,27 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       // 1.6.9：清单里钉死的 pub 源（外置 Dart 的 PUB_HOSTED_URL）——启动器按它设死，模型和工具自己都改不了。
       // 只写 https 的地址；别的写法不写进规则文件（启动器那一侧也只认 https，两边一个规矩）。
       if (typeof entry.pubHosted === "string" && /^https:\/\/[^\s]+$/.test(entry.pubHosted)) item.pubHosted = entry.pubHosted;
+      // 1.7.0：清单里按工具钉死的环境变量（env：名字 -> 值；外置 R 的 R_HOME / R_SHARE_DIR / R_LIBS_SITE / R_LIBS_USER /
+      // FONTCONFIG_PATH / LC_ALL）。启动器按它 setenv 并读回来核对，模型和工具都改不了。
+      // 值里的 {tool} / {home} 展开成这个工具的目录和家（解析后的真实路径；和安装器展开附件模板用的是同一个约定）。
+      // 名字或值不合规矩的整条丢掉（宁可不设）；**启动器自己拥有的变量名不许出现**（envNameForbidden：护栏、加载器、
+      // 给工具定的位置、启动器自己的变量族、证书、Python / Node 的行为开关）——这里不写进规则文件，启动器解析到也丢掉。
+      // 理由：env 的值只来自清单，但名单能防以后有人手滑用清单去覆盖启动器的护栏设置。
+      // 启动器最多认 8 条，这里也只写前 8 条（名单只算写进去的）。
+      if (entry.env && typeof entry.env === "object" && !Array.isArray(entry.env)) {
+        const toolDir = resolved(rules.appDir, "files", "cli", entry.name);
+        const toolHome = resolved(rules.appDir, "files", "cli-home", entry.name);
+        const env = {};
+        for (const [key, value] of Object.entries(entry.env)) {
+          if (Object.keys(env).length >= 8) break;
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key.length > 63) continue;
+          if (envNameForbidden(key)) continue;
+          if (typeof value !== "string" || value.length === 0 || value.length > 511) continue;
+          if (/[\u0000-\u001f\u007f]/.test(value)) continue;
+          env[key] = value.replaceAll("{tool}", toolDir).replaceAll("{home}", toolHome);
+        }
+        if (Object.keys(env).length) item.env = env;
+      }
       tools[entry.name] = item;
     }
     const cliPolicy = {

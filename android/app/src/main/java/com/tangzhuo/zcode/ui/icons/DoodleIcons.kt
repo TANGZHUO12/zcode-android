@@ -42,6 +42,7 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     SetNas(R.drawable.doodle_set_nas),
     SetDocuments(R.drawable.doodle_set_documents),
     SetCli(R.drawable.doodle_set_cli),
+    SetFeedback(R.drawable.doodle_set_feedback),
     TabTerminal(R.drawable.doodle_tab_terminal),
     BrowserScreenshot(R.drawable.doodle_browser_screenshot),
     BrowserRecord(R.drawable.doodle_browser_record),
@@ -52,4 +53,6 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     ToolCurl(R.drawable.doodle_tool_curl),
     ToolJdk(R.drawable.doodle_tool_jdk),
     ToolDart(R.drawable.doodle_tool_dart),
+    ToolR(R.drawable.doodle_tool_r),
+    ToolOctave(R.drawable.doodle_tool_octave),
 }

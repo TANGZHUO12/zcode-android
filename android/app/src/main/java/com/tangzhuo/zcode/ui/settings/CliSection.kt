@@ -307,6 +307,9 @@ private fun CliToolIcon(name: String, size: Dp = 28.dp) {
         "curl" -> DoodleIcon.ToolCurl
         "jdk" -> DoodleIcon.ToolJdk
         "dart" -> DoodleIcon.ToolDart
+        "r" -> DoodleIcon.ToolR
+        // GNU Octave（1.7.0，界面上叫「科学计算」）：一台手绘的计算器。
+        "octave" -> DoodleIcon.ToolOctave
         else -> DoodleIcon.SetCli
     }
     DoodleImage(icon = icon, size = size)

@@ -2,6 +2,9 @@
 //
 // 规则：
 //   - urls 逐个试：多个源时先并发取一小段测速挑快的；失败或太慢换下一个。
+//   - 同一组源只测一次速（1.7.0，外置 R）：一个工具要下几十上百个包时（外置 R 有 88 个包），
+//     第一包测过、把「host 的先后顺序」记在本次安装的 cache 里，后面的包直接用；换源的兜底照旧，
+//     不依赖测速结果（源中途变慢/挂了，照样会按顺序换到下一个）。不传 cache 时和以前一样，每个包都测。
 //   - 流式边下边算 sha256、边计字节，超过 expectedBytes 立刻中止。
 //   - 总时限默认 600,000 ms（10 分钟），30,000 ms 没有新字节算卡死。
 //   - 下完核对字节数和 sha256，不符立刻删包；任何来源都一样校验。
@@ -51,8 +54,19 @@ function waitForDrain(out, limitMs) {
  * 对多个下载地址并发取一小段测速，按「可用优先、速度从快到慢、原序兜底」排序。
  * 只有一个地址时跳过测速直接返回。
  */
-export async function rankUrls(urls, { fetchImpl = fetch, speedtestTimeoutMs = DEFAULT_SPEEDTEST_TIMEOUT_MS, log = () => {} } = {}) {
+export async function rankUrls(urls, { fetchImpl = fetch, speedtestTimeoutMs = DEFAULT_SPEEDTEST_TIMEOUT_MS, log = () => {}, cache = null } = {}) {
   if (urls.length <= 1) return urls.slice();
+  // 同一组源（host 序列一样）测过一次就不再测：按上次排好的 host 顺序排这一组的地址，换源的兜底不依赖它。
+  const cacheKey = [...new Set(urls.map(hostOf))].sort().join("\u0000");  // 和顺序无关：同一组 host 就是一个 key
+  if (cache && cache.has(cacheKey)) {
+    const preferred = cache.get(cacheKey);
+    log(`测速：这组源测过了，沿用上次的顺序（${preferred.join(" > ")}）`);
+    const orderOf = (url) => {
+      const at = preferred.indexOf(hostOf(url));
+      return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+    };
+    return urls.slice().sort((a, b) => orderOf(a) - orderOf(b));
+  }
   const measured = await Promise.all(
     urls.map(async (url, index) => {
       const started = Date.now();
@@ -93,10 +107,12 @@ export async function rankUrls(urls, { fetchImpl = fetch, speedtestTimeoutMs = D
     const host = hostOf(item.url);
     log(item.ok ? `测速：${host} ${(item.bps / 1024 / 1024).toFixed(2)} MB/s` : `测速：${host} 不可用（${item.error}）`);
   }
-  return measured
+  const ordered = measured
     .slice()
     .sort((a, b) => Number(b.ok) - Number(a.ok) || b.bps - a.bps || a.index - b.index)
     .map((item) => item.url);
+  if (cache) cache.set(cacheKey, ordered.map(hostOf));
+  return ordered;
 }
 
 /**
@@ -223,6 +239,7 @@ async function downloadOnce(url, dest, { expectedBytes, expectedSha256, remainin
  *   idleTimeoutMs?: number,
  *   speedtestTimeoutMs?: number,
  *   fetchImpl?: typeof fetch,
+ *   speedtestCache?: Map<string, string[]> | null,   同一组源测过就复用（见 rankUrls）
  * }} options
  * @returns {Promise<{ url: string, bytes: number, sha256: string }>}
  */
@@ -237,6 +254,7 @@ export async function downloadWithMirrors({
   idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
   speedtestTimeoutMs = DEFAULT_SPEEDTEST_TIMEOUT_MS,
   fetchImpl = fetch,
+  speedtestCache = null,
 }) {
   const candidates = (Array.isArray(urls) ? urls : []).filter((u) => typeof u === "string" && u.length > 0);
   if (candidates.length === 0) {
@@ -247,6 +265,7 @@ export async function downloadWithMirrors({
     fetchImpl,
     speedtestTimeoutMs: Math.min(speedtestTimeoutMs, Math.max(500, totalTimeoutMs)),
     log,
+    cache: speedtestCache,
   });
 
   let lastError = null;

@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.ui.Zh
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -186,6 +187,43 @@ class UsageStatsLogicTest {
         assertEquals(0.6f, fromUsage.single().remainingRatio!!, 1e-6f)
         assertEquals(1_796_388_000_000L, fromUsage.single().resetAt)
         assertTrue(buildQuotaCards(null, null).isEmpty())
+    }
+
+    @Test
+    fun `quota numbers take the used amount from currentValue and the total from the larger of currentValue plus remaining and usage`() {
+        // 真机上取下来的原样（2026-12-17，智谱按积分计的个人套餐）：usage 是总额度、currentValue 是已用、percentage 是已用的百分比。
+        val entitlement = json("""{"quota": {"limits": [
+            {"type": "CREDIT_LIMIT", "unit": 3, "number": 5, "usage": 28000, "currentValue": 27, "remaining": 27972, "percentage": 1, "nextResetTime": 1797493553886},
+            {"type": "CREDIT_LIMIT", "unit": 6, "number": 1, "usage": 140000, "currentValue": 57406, "remaining": 82593, "percentage": 41, "nextResetTime": 1797938814983}]},
+            "mcpQuota": {"aggregate": {"type": "MCP_USAGE_LIMIT", "usage": 0, "currentValue": 0, "remaining": 1000, "percentage": 0}}}""")
+        AppLanguage.current = AppLanguage.ZH_CN
+        val cards = buildQuotaCards(entitlement, null).associateBy { it.kind }
+        // 百分比照旧（接口的 percentage 是已用，反过来是剩余）。
+        assertEquals("99%", cards.getValue(QuotaKind.FiveHour).remaining)
+        assertEquals("59%", cards.getValue(QuotaKind.Weekly).remaining)
+        // 1.7.0 修之前把 usage 当成了已用，这两张卡写的是「2.8万 / 5.6万」「14万 / 28万」。
+        assertEquals("27 / 28,000 积分", cards.getValue(QuotaKind.FiveHour).usedText)
+        assertEquals("57,406 / 140,000 积分", cards.getValue(QuotaKind.Weekly).usedText)
+        assertEquals("0 / 1,000 次", cards.getValue(QuotaKind.ZCodeMcp).usedText)
+        assertEquals(27.0 to 28000.0, quotaUsageNumbers(json("""{"usage": 28000, "currentValue": 27, "remaining": 27972}""")))
+        // 没有 currentValue 的（别的接口、旧写法）照旧：usage 当已用、usage + remaining 当总额度。
+        assertEquals(40.0 to 100.0, quotaUsageNumbers(json("""{"usage": 40, "remaining": 60}""")))
+        assertEquals("40 / 100 积分", usedText(json("""{"type": "CREDIT_LIMIT", "usage": 40, "remaining": 60}""")))
+        // 一个数都没有：不写。
+        assertEquals("", usedText(json("""{"type": "CREDIT_LIMIT", "percentage": 40}""")))
+        // 不到一千万写完整整数；总额度到了一千万，一张卡上的两个数都用紧凑记法。
+        assertEquals("9,999,999", quotaInteger(9_999_999.0))
+        assertEquals("100万 / 1.2亿 tokens", usedText(json("""{"type": "TOKENS_LIMIT", "usage": 124074000, "currentValue": 1000000, "remaining": 123074000}""")))
+        // 英文界面：单位换英文，大数用英文的紧凑记法。
+        AppLanguage.current = AppLanguage.EN_US
+        try {
+            assertEquals("27 / 28,000 credits", usedText(json("""{"type": "CREDIT_LIMIT", "usage": 28000, "currentValue": 27, "remaining": 27972}""")))
+            assertEquals("3.8M / 120M tokens", usedText(json("""{"type": "TOKENS_LIMIT", "usage": 120000000, "currentValue": 3800000, "remaining": 116200000}""")))
+            assertEquals("5 / 95 calls", usedText(json("""{"type": "TIME_LIMIT", "usage": 5, "remaining": 90, "currentValue": 5}""")))
+            assertEquals("9,999,999", quotaInteger(9_999_999.0))
+        } finally {
+            AppLanguage.current = AppLanguage.ZH_CN
+        }
     }
 
     @Test

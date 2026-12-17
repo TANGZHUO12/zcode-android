@@ -61,7 +61,7 @@ dart compile exe hello.dart -o hello
 - **缓存位置**：`dart pub` 下载的包缓存在工具自己的家（`files/cli-home/dart` 下的 `.pub-cache`，模型连读都不许）。它**不在**项目依赖目录里，所以「设置 → 项目管理 → 项目依赖」里看不到它；卸载工具时随工具的家一起删掉。
 - **项目文件照常放在当前工作区**：`pubspec.yaml`、`pubspec.lock` 都跟着项目走。`pubspec.lock` 里记的包源就是这个镜像的地址；把工程拿到电脑上接着用时，那边如果报包源对不上，先删掉 `pubspec.lock` 再 `dart pub get`。
 - **要联网**：`dart pub get` 走 HTTPS，证书由启动器提供（`SSL_CERT_FILE` 指向引擎内置的 `cli-certs/cacert.pem`），照常校验。**严禁关闭证书校验**，不要换不明来源的源。
-- **工具的 PATH 里没有 `git`，用 git 依赖的 pub 包会失败**：工具的 PATH 只有 `/system/bin:/system/xbin`。依赖里写了 `git:` 地址的包（`dependencies` / `dependency_overrides` 里直接写的，或者某个包的传递依赖）要 `git clone` 才能拿到，这里拿不到。遇到这种依赖如实告诉用户「这个包在手机上装不了」，优先改用同一个包在 pub 上的正式版本（`dart pub add <包名>`）；不要自己去装 git，也不要换路子。
+- **经 `cli_run` 跑时，工具的 PATH 里没有 `git`，用 git 依赖的 pub 包会失败**：`cli_run` 那条路的 PATH 只有 `/system/bin:/system/xbin`（命令行里直接敲 `dart` 时 PATH 是模型 shell 的、带着 App 自带的命令，和 `cli_run` 不一样，没验证过；以 `cli_run` 这条为准）。依赖里写了 `git:` 地址的包（`dependencies` / `dependency_overrides` 里直接写的，或者某个包的传递依赖）要 `git clone` 才能拿到，这里拿不到。遇到这种依赖如实告诉用户「这个包在手机上装不了」，优先改用同一个包在 pub 上的正式版本（`dart pub add <包名>`）；不要自己去装 git，也不要换路子。
 
 ---
 
@@ -86,7 +86,7 @@ dart compile exe hello.dart -o hello
 - **启动前预留 512 MB**：过 45% 后台内存预算，不够直接拒（退出码 126，stderr 里有「内存不够，不启动」的人话提示）。
 - **Dart 自己不设内存上限**：一般程序 130–180 MB，程序申请多少就涨多少（实测申请 2 GB 也跑得动）。所以「能用多少」由看门狗说了算，不由 Dart 说了算。
 - **经 `cli_run` 跑有 1.5 GB 的运行期看门狗**：进程组内存超过 1.5 GB 就整组停掉，退出码 **125**。要跑大数据、大工程的程序得拆小、分批；这是有意的闸，不要想法子绕。命令行直跑没有这个看门狗，内存吃爆可能被安卓系统直接杀掉。
-- **一次只跑一个大活**（`dart compile`、`dart analyze` 大工程、大批量 `pub get`），不要和外置 ffmpeg 软编、外置 Rust / JDK 大编译并行。
+- **一次只跑一个大活**：`dart compile` / `dart analyze` 大工程 / 大批量 `pub get`，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart 的大编译、外置 Python / R / Octave 的大计算同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
 
 ---
 

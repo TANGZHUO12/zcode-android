@@ -170,6 +170,151 @@ try {
     assert.equal(policy.tools.rust.builds, true)
     // 1.6.9 外置 Dart：没有依赖子目录、会编译，外加清单里钉死的 pub 源——启动器按它设死 PUB_HOSTED_URL（模型改不了）。
     assert.deepEqual(policy.tools.dart, { memoryMb: 512, builds: true, pubHosted: 'https://pub.flutter-io.cn' })
+    // 1.7.0 外置 R：只有开关（不编译、没有依赖子目录），外加清单里钉死的六条环境变量——启动器按它设死 R_HOME 这些（模型改不了）。
+    // 六条都是只管工具自己的名字（启动器自己拥有的名字不许出现在清单的 env 里，见下面「清单的 env」那一条）。
+    assert.deepEqual(Object.keys(policy.tools.r), ['memoryMb', 'env'])
+    assert.equal(policy.tools.r.memoryMb, 512)
+    assert.deepEqual(policy.tools.r.env, {
+      R_HOME: path.join(appDir, 'files', 'cli', 'r', 'usr', 'lib', 'R'),
+      R_SHARE_DIR: path.join(appDir, 'files', 'cli', 'r', 'usr', 'share', 'R', 'share'),
+      R_LIBS_SITE: path.join(appDir, 'files', 'cli', 'r', 'usr', 'lib', 'R', 'library'),
+      R_LIBS_USER: path.join(appDir, 'files', 'cli-home', 'r', 'library'),
+      FONTCONFIG_PATH: path.join(appDir, 'files', 'cli', 'r', 'etc', 'fonts'),
+      LC_ALL: 'C.UTF-8',
+    })
+  })
+
+  test('清单的 env（1.7.0）：启动器那一段 C 解析规则文件里的 env——启动器自己拥有的变量名（LD_*、PATH、HOME、ZCODE_* 这些）解析到就丢掉，和 engine/guard-rules.cjs 写出来的是同一组；规矩内的照收、{tool} / {home} 已展开', () => {
+    // 两边各有一份名单（guard-rules.cjs 的 envNameForbidden、ldlaunch.c 的 env_name_forbidden），这里拿同一组名字把两边都问一遍。
+    // 规则文件那一侧从一开始就不写启动器自己的名字；万一规则文件被别的路子写进了这些名字（手改、以后的 bug），启动器这一侧也要丢掉。
+    // 所以问 C 的那份规则文件是这里手拼的——把那些名字故意塞进去，看启动器认不认。
+    const { CATALOG } = require(path.join(engineDir, 'cli', 'state.mjs'))
+    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const forbidden = [
+      'GCONV_PATH', 'LOCPATH', 'PATH', 'HOME', 'TMPDIR', 'PWD',
+      'PYTHONDONTWRITEBYTECODE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+      'PUB_HOSTED_URL', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'GLIBC_TUNABLES', 'NLSPATH', 'HOSTALIASES',
+      'LD_PRELOAD', 'LD_LIBRARY_PATH', 'LD_AUDIT', 'LD_DEBUG', 'LD_', 'LD_BIND_NOW',
+      'ZCODE_GUARD_RULES', 'ZCODE_CLI_TOOL', 'ZCODE_CLI_HOME', 'ZCODE_P26_APP_DIR', 'ZCODE_SERVER_AUTH_TOKEN', 'ZCODE_GUARD_MODE', 'ZCODE_',
+      'ZC_OPEN_REDIRECT', 'ZC_DNS', 'ZC_',
+      'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_',
+      'PYTHONUSERBASE', 'PYTHONPATH', 'PYTHONHOME', 'PYTHONWARNINGS', 'PYTHON',
+      'PIP_NO_CACHE_DIR', 'PIP_INDEX_URL', 'PIP_',
+      'SSL_CERT_FILE', 'SSL_CERT_DIR', 'SSL_CERT_',
+    ]
+    // 只管工具自己的：照收（R 的六条就在这一类里）。
+    const allowed = { LC_ALL: 'C.UTF-8', LANG: 'zh_CN.UTF-8', R_HOME: '/data/data/pkg/files/cli/r/usr/lib/R', FONTCONFIG_PATH: '/x/etc/fonts', EDITOR: 'internal', R_LIBS_USER: '/h/library' }
+    // 电脑上编一个小程序，带着启动器的源码（ldlaunch.c），问它 parse_env_object——和启动器 main 里走的是同一条路：
+    // zc_cli_policy_tool 找到这个工具 → zc_json_key 取 env → zc_json_object → parse_env_object。不跑启动器的 main。
+    const native = path.resolve(__dirname, 'native')
+    const source = path.join(root, 'env-parse.c')
+    const program = path.join(root, 'env-parse')
+    fs.writeFileSync(source, [
+      '/* 由 tools/test-native-guard.cjs 生成。电脑上问启动器解析 env 的那一段 C（ldlaunch.c），不跑启动器的 main。 */',
+      '#define main launcher_main',
+      '#include "ldlaunch.c"',
+      '#undef main',
+      'static char *slurp(const char *path) {',
+      '    FILE *file = fopen(path, "rb");',
+      '    if (!file) return NULL;',
+      '    fseek(file, 0, SEEK_END);',
+      '    long size = ftell(file);',
+      '    fseek(file, 0, SEEK_SET);',
+      '    char *text = malloc((size_t)size + 1);',
+      '    size_t got = fread(text, 1, (size_t)size, file);',
+      '    fclose(file);',
+      '    text[got] = 0;',
+      '    return text;',
+      '}',
+      'int main(int argc, char **argv) {',
+      '    if (argc < 3) return 64;',
+      '    char *json = slurp(argv[1]);',
+      '    if (!json) return 66;',
+      '    const char *tool_open = NULL, *tool_close = NULL;',
+      '    if (!zc_cli_policy_tool(json, argv[2], &tool_open, &tool_close)) { printf("found=0\\n"); free(json); return 0; }',
+      '    char names[8][64];',
+      '    char values[8][512];',
+      '    int count = 0;',
+      '    const char *env_value = zc_json_key(tool_open, tool_close, "env");',
+      '    if (env_value) {',
+      '        const char *env_open = NULL, *env_close = NULL;',
+      '        if (zc_json_object(env_value, tool_close, &env_open, &env_close)) {',
+      '            count = parse_env_object(env_open, env_close, names, values, 8);',
+      '        }',
+      '    }',
+      '    printf("found=1\\ncount=%d\\n", count);',
+      '    for (int i = 0; i < count; i++) printf("item=%s=%s\\n", names[i], values[i]);',
+      '    free(json);',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n'))
+    const built = spawnSync('cc', ['-std=gnu11', '-O2', '-Wall', '-Wextra', `-I${native}`, source, '-o', program], { encoding: 'utf8' })
+    if (built.error) throw new Error(`找不到 C 编译器 cc，编不出启动器的 env 解析测试：${built.error.message}`)
+    assert.equal(built.status, 0, `编不出启动器的 env 解析测试：\n${built.stderr}`)
+    assert.equal(built.stderr, '', `编启动器有警告：\n${built.stderr}`)
+    const ask = (envObject, tool = 'probe') => {
+      const file = path.join(root, 'env-rules.json')
+      fs.writeFileSync(file, JSON.stringify({ cliPolicy: { tools: { [tool]: { memoryMb: 1, env: envObject } } } }))
+      const result = spawnSync(program, [file, tool], { encoding: 'utf8' })
+      assert.equal(result.status, 0, `问启动器的 env 解析没答上来：${result.stderr}`)
+      const out = {}
+      for (const line of result.stdout.split('\n')) {
+        if (line.startsWith('item=')) {
+          const rest = line.slice(5)
+          const at = rest.indexOf('=')
+          out[rest.slice(0, at)] = rest.slice(at + 1)
+        } else if (line.includes('=')) out[line.slice(0, line.indexOf('='))] = line.slice(line.indexOf('=') + 1)
+      }
+      return out
+    }
+    // 1. 六条允许的 + 一大批启动器自己的：启动器只收允许的，值一字不差。
+    const mixed = { ...allowed, ...Object.fromEntries(forbidden.map((name) => [name, '/evil'])) }
+    const accepted = ask(mixed)
+    assert.equal(accepted.found, '1')
+    assert.equal(accepted.count, String(Object.keys(allowed).length))
+    assert.deepEqual(accepted, { found: '1', count: String(Object.keys(allowed).length), ...allowed })
+    for (const name of forbidden) assert.equal(name in accepted, false, `启动器把 ${name} 收下了：它是启动器自己的变量，清单里写了也要丢掉`)
+    // 2. 规则文件那一侧（guard-rules.cjs）对同一份 env 给出的是同一组名字——两边一个规矩。
+    const probe = { name: 'envprobe', memoryMb: 1, env: mixed }
+    CATALOG.push(probe)
+    try {
+      const written = JSON.parse(fs.readFileSync(writeGuardRules({
+        env: { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') },
+        log: () => {},
+      }), 'utf8')).cliPolicy.tools.envprobe.env
+      assert.deepEqual(Object.keys(written).sort(), Object.keys(allowed).sort())
+    } finally {
+      CATALOG.splice(CATALOG.indexOf(probe), 1)
+    }
+    // 3. 转义和边界：\" 和 \\ 解得开；名字带连字符 / 数字开头 / 太长的、值里带换行 / 制表这类控制字符的，整条丢掉；
+    //    JSON 的 \u0001 这种转义它不认，按字面文本收下（解不出控制字符来，设进去的就是这几个字母数字）。
+    assert.deepEqual(ask({ A: 'x"y', B: 'x\\y', 'BAD-NAME': 'x', '1BAD': 'x', ['A'.repeat(64)]: 'x', NL: 'x\ny', TAB: 'x\ty', CTRL: 'x\u0001y' }),
+      { found: '1', count: '3', A: 'x"y', B: 'x\\y', CTRL: 'xu0001y' })
+    const twelve = ask(Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`R_PROBE_${index}`, String(index)])))
+    assert.equal(twelve.count, '8')
+    assert.deepEqual(Object.keys(twelve).filter((name) => name.startsWith('R_PROBE_')), Array.from({ length: 8 }, (_, index) => `R_PROBE_${index}`))
+    // 被丢掉的不占名额：前面 10 个是启动器自己的，后面 8 个合规的照样都收。
+    const notCounted = ask({ ...Object.fromEntries(forbidden.slice(0, 10).map((name) => [name, '/evil'])), ...Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`R_OK_${index}`, 'x'])) })
+    assert.deepEqual(Object.keys(notCounted).filter((name) => name.startsWith('R_OK_')), Array.from({ length: 8 }, (_, index) => `R_OK_${index}`))
+    assert.equal(notCounted.count, '8')
+    // 4. 没有 env 的工具、env 不是对象的、空的：一条都不设。
+    const bare = path.join(root, 'env-rules-bare.json')
+    fs.writeFileSync(bare, JSON.stringify({ cliPolicy: { tools: { none: { memoryMb: 1 }, notObject: { memoryMb: 1, env: 'x' }, empty: { memoryMb: 1, env: {} }, array: { memoryMb: 1, env: ['R_HOME'] } } } }))
+    for (const tool of ['none', 'notObject', 'empty', 'array']) {
+      const result = spawnSync(program, [bare, tool], { encoding: 'utf8' })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout, 'found=1\ncount=0\n', `${tool} 不该设任何环境变量`)
+    }
+    // 真实的 R：六条都收，值是规则文件里展开好的那一份。
+    const realFile = writeGuardRules({
+      env: { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') },
+      log: () => {},
+    })
+    const realResult = spawnSync(program, [realFile, 'r'], { encoding: 'utf8' })
+    assert.equal(realResult.status, 0, realResult.stderr)
+    assert.deepEqual(realResult.stdout.split('\n').filter((line) => line.startsWith('item=')).map((line) => line.slice(5).split('=')[0]).sort(),
+      ['FONTCONFIG_PATH', 'LC_ALL', 'R_HOME', 'R_LIBS_SITE', 'R_LIBS_USER', 'R_SHARE_DIR'])
   })
 
   test('借判定函数不会把护栏装进本进程', () => {
@@ -200,7 +345,8 @@ try {
     // 2026-12-13 查到两处：execveat、system、popen 以前根本没有包装；垫片编的时候带着 -fvisibility=hidden、函数没标可见性，
     // 结果一个符号都没导出，路径重定向和 DNS 其实是空的。
     const jni = path.resolve(__dirname, '..', 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')   // 这个文件里的 root 是临时目录，仓库根目录要另取
-    const entries = ['execve', 'execveat', 'fexecve', 'posix_spawn', 'posix_spawnp', 'system', 'popen', 'setenv', 'putenv', 'unsetenv']
+    // 2026-12-17 又补了 execl / execle / execlp：glibc 的 execl 在 libc 内部直接发 __execve、不走钩住的 execve，外置 Octave 的 system() 就是它。
+    const entries = ['execve', 'execv', 'execvp', 'execvpe', 'execl', 'execle', 'execlp', 'execveat', 'fexecve', 'posix_spawn', 'posix_spawnp', 'system', 'popen', 'setenv', 'putenv', 'unsetenv']
     for (const file of ['libzcguard.so', 'libzcrun.so', 'libzcguard31.so']) {
       const exported = elfExports(path.join(jni, file))
       for (const name of entries) assert.ok(exported.has(name), `${file} 没有导出 ${name}`)

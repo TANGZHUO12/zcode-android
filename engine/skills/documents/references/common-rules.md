@@ -173,7 +173,7 @@ Word 没有原生图表（`docx` 库没有这个能力），可以先用 matplot
   也能加批注（`Document.add_comment(run, text=..., author=...)`），但没有改修订的接口。写完要在 Word / WPS 里打开确认显示效果；
   PPT 的批注做不到，需要的话用一张「修改对照表」（原文 / 改后 / 原因）代替。
 - **不能 npm / pip 装任意包、不能联网下字体**：写文档的库随 App 带；画图、PDF、改已有 Office 文件那几组用 `zc_dep_ensure`
-  （`py-data` / `py-pdf` / `py-office`），也没有 `bun`。
+  （`py-data` / `py-pdf` / `py-office`），也没有 `bun`。内置环境不装东西；用户装了并打开「Python（外置）」的话，缺的库按 `cli-python` 技能里的分工去装，没装不主动劝装。
 - **不要派子智能体做文档质检**：这条链路上的检查就是 lint + 截图 + 回读，自己做完。
 
 ## 十三、交付时说什么

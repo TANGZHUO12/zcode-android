@@ -24,6 +24,20 @@ package com.tangzhuo.zcode.ui
 
 /** 设置页文案的中文原文。 */
 object StringsSettingsTable {
+    // ---- 设置 → 使用统计：额度卡上「已用 / 共」后面的单位（UsageStatsLogic.kt 的 usedText）----
+
+    /** 额度的计量单位：按量的积分（智谱按积分计的套餐，接口里是 CREDIT_LIMIT）。 */
+    const val USAGE_QUOTA_UNIT_CREDITS = "积分"
+    /** 额度的计量单位：token（按 token 计的套餐，接口里是 TOKENS_LIMIT；上游中文也写 tokens）。 */
+    const val USAGE_QUOTA_UNIT_TOKENS = "tokens"
+    /** 额度的计量单位：次数（每月的工具调用、MCP 额度）。 */
+    const val USAGE_QUOTA_UNIT_CALLS = "次"
+
+    // ---- 设置 → 通用：更新卡片下面的「问题反馈」（GeneralSection.kt 的 FeedbackCard；用户 2026-12-17 定，只说明、不做按钮）----
+
+    const val GENERAL_FEEDBACK_TITLE = "问题反馈"
+    const val GENERAL_FEEDBACK_DESCRIPTION = "App 有什么问题，可以发邮件给作者：ttzz0012@163.com"
+
     // ---- 设置 → CLI：页头、分组、按钮（CliLogic.kt、CliSection.kt）----
 
     /** 设置 → CLI 已装卡片上的「删除」按钮（原来写死在 CliLogic.kt 里）。 */
@@ -48,12 +62,14 @@ object StringsSettingsTable {
     const val CLI_INSTALLING_TITLE = "正在下载并安装…"
     const val CLI_INSTALLING_BUTTON_TEXT = "正在下载安装…"
     const val CLI_INSTALLING_HINT = "大包最多允许下载 10 分钟；核对校验值并装好后会自动删掉下载包。"
-    // 设备内存建议：写了专门介绍的工具各一句（ffmpeg、外置 Python、外置 JDK、外置 Dart）。Python 的那句 1.6.8 以前和 ffmpeg 共用一句，Python 的介绍和确认框里
-    // 就带着「ffmpeg 做 4K 软编」——那是别的工具的事；JDK 和 Dart 的那句口径同 Rust 的「建议 12 GB 内存及以上」，前面先说运行时占用的量级。
+    // 设备内存建议：写了专门介绍的工具各一句（ffmpeg、外置 Python、外置 JDK、外置 Dart、外置 R、外置 Octave）。Python 的那句 1.6.8 以前和 ffmpeg 共用一句，Python 的介绍和确认框里
+    // 就带着「ffmpeg 做 4K 软编」——那是别的工具的事；JDK 和 Dart 的那句口径同 Rust 的「建议 12 GB 内存及以上」，前面先说运行时占用的量级；R 和 Octave 占得少，建议的是 8 GB。
     const val CLI_MEMORY_ADVICE = "适合 12 GB 内存及以上的手机；内存小的手机可能带不动（ffmpeg 做 4K 软编时尤其吃内存）。"
     const val CLI_MEMORY_ADVICE_PYTHON = "适合 12 GB 内存及以上的手机；内存小的手机跑大表或重计算时可能带不动。"
     const val CLI_MEMORY_ADVICE_JDK = "运行时占内存不少（堆上限 1024 MB，Gradle 大工程峰值约 1.7 GB），建议 12 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_DART = "运行时一般占 130–180 MB 内存，大程序占得更多，建议 12 GB 内存及以上的手机使用。"
+    const val CLI_MEMORY_ADVICE_R = "运行时一般占 50–300 MB 内存（写大的 CSV、做大的回归时更多），建议 8 GB 内存及以上的手机使用。"
+    const val CLI_MEMORY_ADVICE_OCTAVE = "运行时基线约 40 MB，内存全看矩阵多大（解 2000 阶的方程组要 700 MB 以上），建议 8 GB 内存及以上的手机使用。"
     const val CLI_INSTALL = "安装"
     const val CLI_CLEAR_LOGIN = "清除登录"
     /** 已装卡片的「删除」按钮在删除进行中的字样；其它动作进行中都是「处理中…」。 */
@@ -104,6 +120,10 @@ object StringsSettingsTable {
     const val CLI_NAME_PYTHON = "Python（外置）"
     const val CLI_NAME_JDK = "JDK（外置）"
     const val CLI_NAME_DART = "Dart（外置）"
+    // R 的显示名不带「外置」：引擎清单里就叫「R工程」（engine/i18n 的 catalog.r.displayName），英文是 R Projects。
+    const val CLI_NAME_R = "R工程"
+    // Octave 在界面上也不叫本名，叫「科学计算」（engine/i18n 的 catalog.octave.displayName），英文是 Scientific Computing。
+    const val CLI_NAME_OCTAVE = "科学计算"
     const val CLI_SUMMARY_LIBTV = "LibTV 命令行：操作画布、生成图片和视频、下载产物。"
     const val CLI_SUMMARY_PYTHON = "独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。"
     const val CLI_SUMMARY_FFMPEG = "专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。"
@@ -112,6 +132,10 @@ object StringsSettingsTable {
     const val CLI_SUMMARY_JDK = "完整版 OpenJDK 21 LTS（Temurin），与项目级 JDK 17 并存、不接管 java / javac：带 javap / javadoc / jlink / jmod / jshell 等全套工具。"
     // 和引擎清单里给设置页的那句简介（engine/i18n 的 catalog.dart.description）逐字一样：引擎连不上时卡片上看到的是同一句话。
     const val CLI_SUMMARY_DART = "官方 Dart SDK 3.13.7：写、编、跑 Dart 程序（dart run / compile / pub / analyze / test）；编出来的可执行文件可以在当前工作区里直接运行。"
+    // 和引擎清单里给设置页的那句简介（engine/i18n 的 catalog.r.description）逐字一样：引擎连不上时卡片上看到的是同一句话。
+    const val CLI_SUMMARY_R = "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。"
+    // 同上，和 catalog.octave.description 逐字一样。
+    const val CLI_SUMMARY_OCTAVE = "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。"
     /** 装好的提示里跟在名字后面的版本号（「已装好「libtv」（v1.2.0），…」）；没有版本号就不带。 */
     const val CLI_VERSION_SUFFIX = "（v{version}）"
 
@@ -165,6 +189,22 @@ object StringsSettingsTable {
     const val CLI_DETAIL_DART_EXE = "• dart compile exe 能把程序编成可执行文件，编出来的文件放在当前工作区里就能直接运行；它的权限比装好的工具更窄（拿不到工具自己的家）。"
     const val CLI_DETAIL_DART_SWITCH = "• App 里没有内置的 Dart，它和内置工具不重叠，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
     const val CLI_DETAIL_DART_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 外置 R（1.7.0）：App 里也没有内置 R，照 Dart 的样子来。「能干什么」下面四条：出图（格式照清单写 png / svg / pdf；真机验过中文直接能显示、`pdf()` 设备除外）、入口、哪些包装不了（最容易踩的限制）、只有开关不分两档。
+    const val CLI_DETAIL_R_WHAT = "R 4.5.1，用的是 CRAN 给 Debian 11 出的官方包。来源是官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 GPL。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_R_CAN_DO = "• 统计计算、数据处理、建模和出图都用它：图出成 png / svg / pdf 文件，图上的中文标题正常显示（两个中文字体随 R 一起装；要中文的 PDF 用 cairo_pdf()）；手机上没有显示服务器，开不了图形窗口，出图都走文件。"
+    const val CLI_DETAIL_R_ENTRY = "• 入口只有 r 一个。跑脚本写成 r --slave --no-echo -f 脚本.R；另有一个 r-script 入口，等于这一串（相当于官方的 Rscript）。"
+    const val CLI_DETAIL_R_LIMITS = "• 装不了新版本的包：手机上没有编译器，预装的库也是只读的，能用的就是随 R 预装的 base 和 15 个推荐包。"
+    const val CLI_DETAIL_R_SWITCH = "• App 里没有内置的 R，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_R_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 外置 GNU Octave（1.7.0，界面叫「科学计算」）：照 R 的结构来。「是什么」里写明开源软件、不是 MATLAB；「能干什么」下面五条：数值计算、
+    // 只能算不能画图（plot 在这台手机上不出图，要图存成 CSV 交给内置 Python 画）、入口、用不了的、只有开关不分两档。
+    const val CLI_DETAIL_OCTAVE_WHAT = "GNU Octave 6.2.0，Debian 11 的官方包。它是开源软件，不是 MATLAB，语法和 MATLAB 高度兼容，多数 .m 脚本不用改就能跑。来源是官方归档加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 GPL-3。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_OCTAVE_CAN_DO = "• 数值计算都用它：矩阵运算、线性方程、特征值、FFT、插值与拟合、常微分方程（ode45 / ode15s）、线性规划与整数规划（glpk）、凸包与三角化（convhull / delaunay / voronoi）。"
+    const val CLI_DETAIL_OCTAVE_NO_PLOT = "• 只能算不能画图：plot 这类画图命令在这台手机上不出图。要图就把结果用 csvwrite 存成 CSV，交给 App 内置的 Python（matplotlib）画。中文文件名、中文输出都正常。"
+    const val CLI_DETAIL_OCTAVE_ENTRY = "• 入口只有 octave 一个（就是命令行版的 octave-cli，没有图形界面）。跑一段代码写 octave --eval \"…\"，跑脚本写 octave 脚本.m。"
+    const val CLI_DETAIL_OCTAVE_LIMITS = "• 用不了这些：Octave 的扩展包（statistics / signal / optim 这些）装不了；Octave 6.2 自己没有 linprog，线性规划用 glpk；音频读写和界面工具包那几个模块没带；没有 Simulink，也没有 MATLAB 的工具箱。"
+    const val CLI_DETAIL_OCTAVE_SWITCH = "• App 里没有内置的 Octave，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_OCTAVE_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     // 清单里有、没写专门介绍的工具：「占多大地方」一节是两段（下载、装好）用逗号拼起来再接一句。
     const val CLI_DETAIL_DOWNLOAD = "下载约 {dlMb} MB"
     const val CLI_DETAIL_INSTALLED_SIZE = "装好约占 {instMb} MB"
@@ -180,16 +220,20 @@ object StringsSettingsTable {
     const val CLI_INSTALL_DESC_FFMPEG = "需要联网下载约 {dlMb} MB，只安装 ffmpeg 程序（约占 {instMb} MB，装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；默认「省着用」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_INSTALL_DESC_JDK = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice} 装完当场能用，不用重启引擎；与项目级 JDK 17 并存、不接管 java / javac 这些名字，默认「省着用」，「技能」里会多出一份分工说明，关掉开关或卸载时会一起消失。"
     const val CLI_INSTALL_DESC_DART = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 Dart，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_R = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 R，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_OCTAVE = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 Octave，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     // 没写专门介绍的工具：第一段，然后引擎给的内存建议（可能没有），最后一段。
     const val CLI_INSTALL_SIZE_DEFAULT = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     const val CLI_INSTALL_TAIL_DEFAULT = "装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_REMOVE_TITLE = "删除「{name}」？"
-    // 卸载确认框的正文：libtv / 要登录的工具、Python、ffmpeg、JDK、Dart 各一条，其它工具一条。都收在「工作区里的文件不受影响」上。
+    // 卸载确认框的正文：libtv / 要登录的工具、Python、ffmpeg、JDK、Dart、R、Octave 各一条，其它工具一条。都收在「工作区里的文件不受影响」上。
     const val CLI_REMOVE_DESC_LIBTV = "会把它的程序、登录凭据、缓存，以及「技能」里对应的那份使用说明一起删掉，删了以后要用得在这里重新装、重新登录。工作区里的文件不受影响。"
     const val CLI_REMOVE_DESC_PYTHON = "会把外置 Python 程序、它自己目录里的数据，以及「技能」里对应的那份使用规划一起删掉。App 自带的内置 Python 和工作区里的文件不受影响；各项目之前装过的第三方包留在「项目管理 → 项目依赖」里，按需要单独清理。"
     const val CLI_REMOVE_DESC_FFMPEG = "会把 ffmpeg 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。App 自带的 15 个内置媒体工具和工作区里的文件都不受影响。"
     const val CLI_REMOVE_DESC_JDK = "会把外置 JDK 程序、它自己目录里的数据，以及「技能」里对应的那份分工说明一起删掉。项目级 JDK 17 不受影响，java / javac / Gradle / zc build 照旧；工作区里的文件也不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_DART = "会把外置 Dart SDK 程序、它自己目录里的数据（包括 dart pub 下载的包缓存），以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_R = "会把外置 R 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_OCTAVE = "会把外置 Octave 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_OTHER = "会把「{name}」程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响。"
     const val CLI_CLEAR_RECORD_TITLE = "清除「{name}」的记录？"
     const val CLI_CLEAR_RECORD_DESC = "程序文件本来就不在了，只会清掉这条失效记录以及残留的缓存和技能。工作区里的文件不受影响。"
@@ -415,6 +459,17 @@ object StringsSettingsTable {
 
 /** 设置页文案的英文。 */
 object StringsSettingsEn {
+    // ---- 设置 → 使用统计：额度卡上「已用 / 共」后面的单位（UsageStatsLogic.kt 的 usedText）----
+
+    const val USAGE_QUOTA_UNIT_CREDITS = "credits"
+    const val USAGE_QUOTA_UNIT_TOKENS = "tokens"
+    const val USAGE_QUOTA_UNIT_CALLS = "calls"
+
+    // ---- 设置 → 通用：更新卡片下面的「问题反馈」（GeneralSection.kt 的 FeedbackCard）----
+
+    const val GENERAL_FEEDBACK_TITLE = "Feedback"
+    const val GENERAL_FEEDBACK_DESCRIPTION = "If something goes wrong with the app, you can email the author: ttzz0012@163.com"
+
     // ---- 设置 → CLI：页头、分组、按钮（CliLogic.kt、CliSection.kt）----
 
     const val CLI_DELETE = "Delete"
@@ -440,6 +495,8 @@ object StringsSettingsEn {
     const val CLI_MEMORY_ADVICE_PYTHON = "Suited to phones with 12 GB of RAM or more; phones with less memory may struggle with large spreadsheets or heavy computation."
     const val CLI_MEMORY_ADVICE_JDK = "It uses a fair amount of memory at runtime (heap limit 1024 MB; Gradle peaks at about 1.7 GB on large projects), so a phone with 12 GB of RAM or more is recommended."
     const val CLI_MEMORY_ADVICE_DART = "It normally uses 130–180 MB of RAM at runtime, and more for large programs, so a phone with 12 GB of RAM or more is recommended."
+    const val CLI_MEMORY_ADVICE_R = "It normally uses 50–300 MB of RAM at runtime (more when writing large CSV files or fitting large regressions), so a phone with 8 GB of RAM or more is recommended."
+    const val CLI_MEMORY_ADVICE_OCTAVE = "It uses about 40 MB of RAM as a baseline at runtime, and the rest depends entirely on how big the matrices are (solving a 2000×2000 system of equations takes over 700 MB), so a phone with 8 GB of RAM or more is recommended."
     const val CLI_INSTALL = "Install"
     const val CLI_CLEAR_LOGIN = "Clear login"
     const val CLI_DELETING = "Deleting…"
@@ -483,6 +540,10 @@ object StringsSettingsEn {
     const val CLI_NAME_PYTHON = "Python (external)"
     const val CLI_NAME_JDK = "JDK (external)"
     const val CLI_NAME_DART = "Dart (external)"
+    // R 的名字不带「(external)」：照引擎英文表里的叫法（engine/i18n/en-US.mjs 的 catalog.r.displayName），中文叫「R工程」。
+    const val CLI_NAME_R = "R Projects"
+    // Octave 在界面上叫「科学计算」，英文照引擎英文表里的 catalog.octave.displayName。
+    const val CLI_NAME_OCTAVE = "Scientific Computing"
     const val CLI_SUMMARY_LIBTV = "LibTV command line: work with canvases, generate images and videos, and download the results."
     const val CLI_SUMMARY_PYTHON = "A standalone command-line Python 3.13 with pip; install third-party packages per project."
     const val CLI_SUMMARY_FFMPEG = "A professional audio/video command-line tool: lossless trimming, MP3, GIF, soft subtitles, 4K and batch processing."
@@ -490,6 +551,8 @@ object StringsSettingsEn {
     const val CLI_SUMMARY_CURL = "A complete command-line HTTP / HTTPS client: uploads, resumable downloads, cookies and response headers."
     const val CLI_SUMMARY_JDK = "Full OpenJDK 21 LTS (Temurin) that coexists with the project-level JDK 17 without taking over java / javac: the complete toolset including javap / javadoc / jlink / jmod / jshell."
     const val CLI_SUMMARY_DART = "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace."
+    const val CLI_SUMMARY_R = "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler)."
+    const val CLI_SUMMARY_OCTAVE = "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python."
     const val CLI_VERSION_SUFFIX = " (v{version})"
 
     // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
@@ -541,6 +604,21 @@ object StringsSettingsEn {
     const val CLI_DETAIL_DART_EXE = "• dart compile exe builds a program into an executable that runs directly from the current workspace; it has narrower permissions than the installed tool itself (it can't reach the tool's own home)."
     const val CLI_DETAIL_DART_SWITCH = "• There's no built-in Dart in the app and it doesn't overlap with any built-in tool, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
     const val CLI_DETAIL_DART_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 外置 R（1.7.0）
+    const val CLI_DETAIL_R_WHAT = "R 4.5.1, from the official Debian 11 package published by CRAN. It comes from the official site plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under GPL. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_R_CAN_DO = "• Use it for statistical computing, data processing, modeling and plotting: charts are saved as png / svg / pdf files, and Chinese titles in charts display correctly (two Chinese fonts are installed along with R; use cairo_pdf() for a PDF with Chinese); there is no display server on the phone, no graphical window can be opened, so plots always go to files."
+    const val CLI_DETAIL_R_ENTRY = "• There is a single entry point, r. To run a script, write r --slave --no-echo -f script.R; there is also an r-script entry point that stands for exactly this (it works like the official Rscript)."
+    const val CLI_DETAIL_R_LIMITS = "• Newer packages can't be installed: there is no compiler on the phone and the preinstalled library is read-only, so what's available is the base package and the 15 recommended packages that come with R."
+    const val CLI_DETAIL_R_SWITCH = "• There's no built-in R in the app, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_R_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 外置 GNU Octave（1.7.0，界面叫「科学计算」）
+    const val CLI_DETAIL_OCTAVE_WHAT = "GNU Octave 6.2.0, from the official Debian 11 package. It's open-source software, not MATLAB; its syntax is largely MATLAB-compatible, so most .m scripts run unchanged. It comes from the official archive plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under GPL-3. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_OCTAVE_CAN_DO = "• Use it for numerical computing: matrix operations, linear systems, eigenvalues, FFT, interpolation and fitting, ordinary differential equations (ode45 / ode15s), linear and integer programming (glpk), convex hulls and triangulation (convhull / delaunay / voronoi)."
+    const val CLI_DETAIL_OCTAVE_NO_PLOT = "• It computes only and does not plot: plotting commands such as plot produce no figure on this phone. For a chart, save the results as CSV with csvwrite and plot them with the app's built-in Python (matplotlib). Chinese file names and Chinese output work correctly."
+    const val CLI_DETAIL_OCTAVE_ENTRY = "• There is a single entry point, octave (it's the command-line octave-cli, with no graphical interface). To run a snippet, write octave --eval \"…\"; to run a script, write octave script.m."
+    const val CLI_DETAIL_OCTAVE_LIMITS = "• What doesn't work: Octave packages (statistics / signal / optim and the like) can't be installed; Octave 6.2 has no linprog of its own, so use glpk for linear programming; the audio I/O and the GUI toolkit modules aren't included; there is no Simulink and no MATLAB toolboxes."
+    const val CLI_DETAIL_OCTAVE_SWITCH = "• There's no built-in Octave in the app, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_OCTAVE_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
     const val CLI_DETAIL_DOWNLOAD = "About {dlMb} MB download"
     const val CLI_DETAIL_INSTALLED_SIZE = "About {instMb} MB installed"
     const val CLI_DETAIL_SIZE_LINE = "{parts} (the download is deleted automatically afterwards)."
@@ -554,6 +632,8 @@ object StringsSettingsEn {
     const val CLI_INSTALL_DESC_FFMPEG = "Downloads about {dlMb} MB over the network and installs only the ffmpeg program (about {instMb} MB; the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it defaults to “As needed”, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_DESC_JDK = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it coexists with the project-level JDK 17 without taking over names like java / javac, and defaults to “As needed”. A note on how work is split is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_DESC_DART = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in Dart in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_R = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in R in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_OCTAVE = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in Octave in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_SIZE_DEFAULT = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards)."
     // 中文是直接接在前一句后面的（内存建议可能没有，所以不并进上一条）；英文句子之间要空一格，空格写在这一条开头。
     const val CLI_INSTALL_TAIL_DEFAULT = " It works as soon as it's installed, with no engine restart; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
@@ -563,6 +643,8 @@ object StringsSettingsEn {
     const val CLI_REMOVE_DESC_FFMPEG = "This deletes the ffmpeg program, the data in its own directory, and its instructions in “Skills”. The app's 15 built-in media tools and files in the workspace are not affected."
     const val CLI_REMOVE_DESC_JDK = "This deletes the external JDK program, the data in its own directory, and its division-of-labour note in “Skills”. The project-level JDK 17 is unaffected and java / javac / Gradle / zc build carry on as before; files in the workspace are not affected either, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_DART = "This deletes the external Dart SDK program, the data in its own directory (including the package cache downloaded by dart pub), and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_R = "This deletes the external R program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_OCTAVE = "This deletes the external Octave program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_OTHER = "This deletes the “{name}” program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected."
     const val CLI_CLEAR_RECORD_TITLE = "Clear the record for “{name}”?"
     const val CLI_CLEAR_RECORD_DESC = "The program files are already gone; this only clears the stale record along with any leftover cache and skill. Files in the workspace are not affected."
@@ -758,6 +840,17 @@ object StringsSettingsEn {
 
 /** 设置页文案入口：调用点一律从这里取，切语言不用改调用点。 */
 object StringsSettings {
+    // ---- 设置 → 使用统计：额度卡上「已用 / 共」后面的单位（UsageStatsLogic.kt 的 usedText）----
+
+    val USAGE_QUOTA_UNIT_CREDITS get() = uiText(StringsSettingsTable.USAGE_QUOTA_UNIT_CREDITS, StringsSettingsEn.USAGE_QUOTA_UNIT_CREDITS)
+    val USAGE_QUOTA_UNIT_TOKENS get() = uiText(StringsSettingsTable.USAGE_QUOTA_UNIT_TOKENS, StringsSettingsEn.USAGE_QUOTA_UNIT_TOKENS)
+    val USAGE_QUOTA_UNIT_CALLS get() = uiText(StringsSettingsTable.USAGE_QUOTA_UNIT_CALLS, StringsSettingsEn.USAGE_QUOTA_UNIT_CALLS)
+
+    // ---- 设置 → 通用：更新卡片下面的「问题反馈」----
+
+    val GENERAL_FEEDBACK_TITLE get() = uiText(StringsSettingsTable.GENERAL_FEEDBACK_TITLE, StringsSettingsEn.GENERAL_FEEDBACK_TITLE)
+    val GENERAL_FEEDBACK_DESCRIPTION get() = uiText(StringsSettingsTable.GENERAL_FEEDBACK_DESCRIPTION, StringsSettingsEn.GENERAL_FEEDBACK_DESCRIPTION)
+
     // ---- 设置 → CLI：页头、分组、按钮（CliLogic.kt、CliSection.kt）----
 
     val CLI_DELETE get() = uiText(StringsSettingsTable.CLI_DELETE, StringsSettingsEn.CLI_DELETE)
@@ -782,6 +875,8 @@ object StringsSettings {
     val CLI_MEMORY_ADVICE_PYTHON get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_PYTHON, StringsSettingsEn.CLI_MEMORY_ADVICE_PYTHON)
     val CLI_MEMORY_ADVICE_JDK get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_JDK, StringsSettingsEn.CLI_MEMORY_ADVICE_JDK)
     val CLI_MEMORY_ADVICE_DART get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_DART, StringsSettingsEn.CLI_MEMORY_ADVICE_DART)
+    val CLI_MEMORY_ADVICE_R get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_R, StringsSettingsEn.CLI_MEMORY_ADVICE_R)
+    val CLI_MEMORY_ADVICE_OCTAVE get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_OCTAVE, StringsSettingsEn.CLI_MEMORY_ADVICE_OCTAVE)
     val CLI_INSTALL get() = uiText(StringsSettingsTable.CLI_INSTALL, StringsSettingsEn.CLI_INSTALL)
     val CLI_CLEAR_LOGIN get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN, StringsSettingsEn.CLI_CLEAR_LOGIN)
     val CLI_DELETING get() = uiText(StringsSettingsTable.CLI_DELETING, StringsSettingsEn.CLI_DELETING)
@@ -823,6 +918,8 @@ object StringsSettings {
     val CLI_NAME_PYTHON get() = uiText(StringsSettingsTable.CLI_NAME_PYTHON, StringsSettingsEn.CLI_NAME_PYTHON)
     val CLI_NAME_JDK get() = uiText(StringsSettingsTable.CLI_NAME_JDK, StringsSettingsEn.CLI_NAME_JDK)
     val CLI_NAME_DART get() = uiText(StringsSettingsTable.CLI_NAME_DART, StringsSettingsEn.CLI_NAME_DART)
+    val CLI_NAME_R get() = uiText(StringsSettingsTable.CLI_NAME_R, StringsSettingsEn.CLI_NAME_R)
+    val CLI_NAME_OCTAVE get() = uiText(StringsSettingsTable.CLI_NAME_OCTAVE, StringsSettingsEn.CLI_NAME_OCTAVE)
     val CLI_SUMMARY_LIBTV get() = uiText(StringsSettingsTable.CLI_SUMMARY_LIBTV, StringsSettingsEn.CLI_SUMMARY_LIBTV)
     val CLI_SUMMARY_PYTHON get() = uiText(StringsSettingsTable.CLI_SUMMARY_PYTHON, StringsSettingsEn.CLI_SUMMARY_PYTHON)
     val CLI_SUMMARY_FFMPEG get() = uiText(StringsSettingsTable.CLI_SUMMARY_FFMPEG, StringsSettingsEn.CLI_SUMMARY_FFMPEG)
@@ -830,6 +927,8 @@ object StringsSettings {
     val CLI_SUMMARY_CURL get() = uiText(StringsSettingsTable.CLI_SUMMARY_CURL, StringsSettingsEn.CLI_SUMMARY_CURL)
     val CLI_SUMMARY_JDK get() = uiText(StringsSettingsTable.CLI_SUMMARY_JDK, StringsSettingsEn.CLI_SUMMARY_JDK)
     val CLI_SUMMARY_DART get() = uiText(StringsSettingsTable.CLI_SUMMARY_DART, StringsSettingsEn.CLI_SUMMARY_DART)
+    val CLI_SUMMARY_R get() = uiText(StringsSettingsTable.CLI_SUMMARY_R, StringsSettingsEn.CLI_SUMMARY_R)
+    val CLI_SUMMARY_OCTAVE get() = uiText(StringsSettingsTable.CLI_SUMMARY_OCTAVE, StringsSettingsEn.CLI_SUMMARY_OCTAVE)
     val CLI_VERSION_SUFFIX get() = uiText(StringsSettingsTable.CLI_VERSION_SUFFIX, StringsSettingsEn.CLI_VERSION_SUFFIX)
 
     // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
@@ -874,6 +973,19 @@ object StringsSettings {
     val CLI_DETAIL_DART_EXE get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_EXE, StringsSettingsEn.CLI_DETAIL_DART_EXE)
     val CLI_DETAIL_DART_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_SWITCH, StringsSettingsEn.CLI_DETAIL_DART_SWITCH)
     val CLI_DETAIL_DART_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_SIZE, StringsSettingsEn.CLI_DETAIL_DART_SIZE)
+    val CLI_DETAIL_R_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_R_WHAT, StringsSettingsEn.CLI_DETAIL_R_WHAT)
+    val CLI_DETAIL_R_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_R_CAN_DO, StringsSettingsEn.CLI_DETAIL_R_CAN_DO)
+    val CLI_DETAIL_R_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_R_ENTRY, StringsSettingsEn.CLI_DETAIL_R_ENTRY)
+    val CLI_DETAIL_R_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_R_LIMITS, StringsSettingsEn.CLI_DETAIL_R_LIMITS)
+    val CLI_DETAIL_R_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_R_SWITCH, StringsSettingsEn.CLI_DETAIL_R_SWITCH)
+    val CLI_DETAIL_R_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_R_SIZE, StringsSettingsEn.CLI_DETAIL_R_SIZE)
+    val CLI_DETAIL_OCTAVE_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_WHAT, StringsSettingsEn.CLI_DETAIL_OCTAVE_WHAT)
+    val CLI_DETAIL_OCTAVE_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_CAN_DO, StringsSettingsEn.CLI_DETAIL_OCTAVE_CAN_DO)
+    val CLI_DETAIL_OCTAVE_NO_PLOT get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_NO_PLOT, StringsSettingsEn.CLI_DETAIL_OCTAVE_NO_PLOT)
+    val CLI_DETAIL_OCTAVE_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_ENTRY, StringsSettingsEn.CLI_DETAIL_OCTAVE_ENTRY)
+    val CLI_DETAIL_OCTAVE_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_LIMITS, StringsSettingsEn.CLI_DETAIL_OCTAVE_LIMITS)
+    val CLI_DETAIL_OCTAVE_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_SWITCH, StringsSettingsEn.CLI_DETAIL_OCTAVE_SWITCH)
+    val CLI_DETAIL_OCTAVE_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_SIZE, StringsSettingsEn.CLI_DETAIL_OCTAVE_SIZE)
     val CLI_DETAIL_DOWNLOAD get() = uiText(StringsSettingsTable.CLI_DETAIL_DOWNLOAD, StringsSettingsEn.CLI_DETAIL_DOWNLOAD)
     val CLI_DETAIL_INSTALLED_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_INSTALLED_SIZE, StringsSettingsEn.CLI_DETAIL_INSTALLED_SIZE)
     val CLI_DETAIL_SIZE_LINE get() = uiText(StringsSettingsTable.CLI_DETAIL_SIZE_LINE, StringsSettingsEn.CLI_DETAIL_SIZE_LINE)
@@ -887,6 +999,8 @@ object StringsSettings {
     val CLI_INSTALL_DESC_FFMPEG get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_FFMPEG, StringsSettingsEn.CLI_INSTALL_DESC_FFMPEG)
     val CLI_INSTALL_DESC_JDK get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_JDK, StringsSettingsEn.CLI_INSTALL_DESC_JDK)
     val CLI_INSTALL_DESC_DART get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_DART, StringsSettingsEn.CLI_INSTALL_DESC_DART)
+    val CLI_INSTALL_DESC_R get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_R, StringsSettingsEn.CLI_INSTALL_DESC_R)
+    val CLI_INSTALL_DESC_OCTAVE get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_OCTAVE, StringsSettingsEn.CLI_INSTALL_DESC_OCTAVE)
     val CLI_INSTALL_SIZE_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_SIZE_DEFAULT, StringsSettingsEn.CLI_INSTALL_SIZE_DEFAULT)
     val CLI_INSTALL_TAIL_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_TAIL_DEFAULT, StringsSettingsEn.CLI_INSTALL_TAIL_DEFAULT)
     val CLI_REMOVE_TITLE get() = uiText(StringsSettingsTable.CLI_REMOVE_TITLE, StringsSettingsEn.CLI_REMOVE_TITLE)
@@ -895,6 +1009,8 @@ object StringsSettings {
     val CLI_REMOVE_DESC_FFMPEG get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_FFMPEG, StringsSettingsEn.CLI_REMOVE_DESC_FFMPEG)
     val CLI_REMOVE_DESC_JDK get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_JDK, StringsSettingsEn.CLI_REMOVE_DESC_JDK)
     val CLI_REMOVE_DESC_DART get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_DART, StringsSettingsEn.CLI_REMOVE_DESC_DART)
+    val CLI_REMOVE_DESC_R get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_R, StringsSettingsEn.CLI_REMOVE_DESC_R)
+    val CLI_REMOVE_DESC_OCTAVE get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_OCTAVE, StringsSettingsEn.CLI_REMOVE_DESC_OCTAVE)
     val CLI_REMOVE_DESC_OTHER get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_OTHER, StringsSettingsEn.CLI_REMOVE_DESC_OTHER)
     val CLI_CLEAR_RECORD_TITLE get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_TITLE, StringsSettingsEn.CLI_CLEAR_RECORD_TITLE)
     val CLI_CLEAR_RECORD_DESC get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_DESC, StringsSettingsEn.CLI_CLEAR_RECORD_DESC)

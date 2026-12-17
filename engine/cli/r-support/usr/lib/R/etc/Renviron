@@ -1,0 +1,35 @@
+### ${R_HOME}/etc/Renviron —— 外置 R 在手机上的系统环境变量。本项目自己写：Debian 包里那份写的是 /usr/bin、/bin 下的程序，
+### 手机上都没有，这里换成 R 自带的实现，或者干脆不设。R 读它的方式不变（R 4.5.1 的读法见 src/main/Renviron.c）：
+###   · 以 # 开头的行是注释；其余每行「名字=值」，值两边的引号会被去掉；
+###   · 值里可以引用已经设好的变量：${VAR}；${VAR-default} 只在 VAR 没设时用 default，${VAR:-default} 在 VAR 没设或为空时用 default；
+###   · 展开后是空串的行不设置；其余每行都是 setenv(名字, 值, 1)：写什么就覆盖什么。
+### 所以 R_HOME / R_SHARE_DIR / R_LIBS* 不在这里设——那几个由启动器按清单设死（engine/cli/state.mjs 里 R 条目的 env），
+### 在这里再写一遍只会盖掉它们。
+
+R_PLATFORM='aarch64-unknown-linux-gnu'
+
+## 纸张（pdf() / postscript() 的默认 paper）。先记下用户自己设的 R_PAPERSIZE（Rprofile 据此决定要不要按 locale 推断），
+## 没设就用 A4（Debian 包里写的是 letter）。Rprofile 的规则：LC_PAPER 是 *_US / *_CA 才用 letter，其余一律 a4。
+R_PAPERSIZE_USER=${R_PAPERSIZE}
+R_PAPERSIZE=${R_PAPERSIZE-'a4'}
+
+## 打印（R_PRINTCMD）、看 PDF（R_PDFVIEWER）、LaTeX（R_RD4PDF、R_TEXI2DVICMD）、浏览器（R_BROWSER）、pager（PAGER）：
+## 手机上都没有这些程序，不设；用到它们的 R 函数会报「不可用」，不会去找一个不存在的程序。
+##
+## EDITOR 不能不设：utils 包加载时要给 options("editor") 设初值，取的就是环境变量 EDITOR
+## （src/library/utils/R/zzz.R：`editor = Sys.getenv("EDITOR")`）。EDITOR 没设时它是空串，options() 会报
+## 「invalid value for 'editor'」，utils 加载失败、stats（要用 utils）也跟着起不来——2026-12-17 在 pad 上实测踩到。
+## 设成 internal：R 内置编辑器（?edit 会用；cli_run 没有终端，真用到时如实失败）。
+## 用 ${EDITOR:-internal}：没设或为空都取 internal；用户自己设了别的就尊重他的。
+EDITOR=${EDITOR:-internal}
+
+## 归档 / 压缩：一律用 R 自带的实现。
+## TAR：untar() 的默认命令（tar = Sys.getenv("TAR")），装源码包时解包也用它。internal = R 内置的 tar 读取器，
+##      能读 .tar / .tar.gz / .tar.xz / .tar.bz2。Debian 包里写的是 /bin/tar。
+TAR=internal
+## R_UNZIPCMD：只在 utils 包加载时用来给 options("unzip") 设初值（src/library/utils/R/zzz.R）。这个选项的合法取值是
+## 「外部 unzip 程序的路径」或者 "internal"（见 ?options）。R 4.5.1 的 utils::unzip() 自己的默认参数已经是
+## unzip = "internal"、不看这个选项；写 internal 是为了照顾按老写法 unzip(f, unzip = getOption("unzip")) 的第三方代码。
+## Debian 包里写的是 /usr/bin/unzip。（空串在这里设不了：展开后为空的行 R 会跳过。）
+R_UNZIPCMD='internal'
+## R_ZIPCMD（utils::zip() 用）、R_BZIPCMD、R_GZIPCMD：手机上没有 zip / bzip2 / gzip 程序，不设。

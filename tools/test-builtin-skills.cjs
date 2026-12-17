@@ -86,10 +86,14 @@ try {
     for (const [, , name] of pinned) assert.ok(!/cron|schedule/i.test(fs.readFileSync(path.join(dir, name), 'utf8')), `${name} 里出现了定时 / cron 的说法，和「手机上没有自动化」冲突，要来核对`)
   })
 
-  test('涂鸦zcode使用引导：android-cli 的内容都并进来了；CLI 与外置 Python 说法对齐 1.6.7', () => {
+  test('涂鸦zcode使用引导：android-cli 的内容都并进来了；CLI 与外置 Python 说法对齐 1.6.7，外置工具八个（第八个是外置 R，界面名「R工程」）', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', '设置 → CLI', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart']) {
+    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程', '设置 → CLI', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', '`r` / `r-script`', '科学计算', '`octave`', 'cli-octave']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
+    }
+    // 外置工具写死「七个」的地方都要跟着改成八个。
+    for (const stale of ['`Dart（外置）` 七个', '`Dart（外置）` 八个', '`Dart（外置）`，安装、开关', '`cli-jdk` / `cli-dart`）', '`cli-dart` / `cli-r`）', '`Dart（外置）`、`R工程` 八个']) {
+      assert.ok(!guide.includes(stale), `使用引导里外置工具的名单还没加上 R：「${stale}」`)
     }
     // 命令底线那一段必须把「不许绕」说死：模型换个写法去试，比不拦还糟。
     assert.ok(guide.includes('不要换个写法、换个命令或换个工具去绕'), '使用引导里的命令底线要写明不要绕')
@@ -106,15 +110,18 @@ try {
     const cli = byName['cli'].content
     // 1.6.9：清单里多了第六个工具外置 JDK（入口 jdk / jdk-javac 等带前缀，依赖目录 jdk-cache），一并钉住。
     // 1.6.9：第七个是外置 Dart（唯一入口 dart、子命令写成 dart <子命令>、只有开关、pub 源设死、没有项目依赖目录）。
-    for (const needed of ['cli_list', 'cli_run', 'libtv', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'jdk-javac', 'jdk-cache', '"program": "cargo"', 'dart <子命令>', 'dart compile exe', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装']) {
+    // 1.7.0：第八个是外置 R（界面名「R工程」；两个入口 r / r-script、装不了新的 CRAN 包、只有开关）。
+    for (const needed of ['cli_list', 'cli_run', 'libtv', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'jdk-javac', 'jdk-cache', '"program": "cargo"', 'dart <子命令>', 'dart compile exe', '"program": "r-script"', '`r-script`', '装不了新的 CRAN 包', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装', '科学计算', '`octave`', 'cli-octave']) {
       assert.ok(cli.includes(needed), `cli 技能里缺少「${needed}」`)
     }
+    // 写死「七个」的地方要跟着改成八个。
+    assert.ok(!cli.includes('七个') && !cli.includes('八个'), 'cli 技能里还写着「七个 / 八个」工具')
     // 模型不再有 cli_install；libtv 专属内容已迁到随行技能 cli-libtv。
     for (const stale of ['cli_install', '清单里现在只有', 'libtv login', 'libtv download', '.libtv/project.json', '--watermark', 'libtv-login.log']) {
       assert.ok(!cli.includes(stale), `cli 技能里不该再出现：「${stale}」`)
     }
     // 随行技能在 engine/cli/skills/，不该混进内置 12 份名单。
-    for (const companion of ['cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart']) {
+    for (const companion of ['cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'cli-octave']) {
       assert.ok(!skills.some(skill => skill.name === companion), `随行技能 ${companion} 不该出现在 builtinSkills() 里`)
     }
   })

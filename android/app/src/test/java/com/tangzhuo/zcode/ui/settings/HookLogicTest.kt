@@ -33,6 +33,11 @@ class HookLogicTest {
         assertTrue(isEditableHook(hook("event" to "Stop", "location" to zcodeHook())))
         assertFalse(isEditableHook(hook("event" to "Stop", "location" to jsonObj("source" to "claude"))))
         assertFalse(isEditableHook(hook("event" to "Stop", "editable" to false, "location" to zcodeHook())))
+        // 写了 editable 就以它为准：true 是用户自己的钩子，能编辑、能删除，不是「旧版」（1.7.0 修的运算符优先级）。
+        assertTrue(isEditableHook(hook("event" to "Stop", "editable" to true, "location" to zcodeHook())))
+        assertTrue(isEditableHook(hook("event" to "Stop", "editable" to true, "location" to zcodeHook("project"))))
+        assertFalse(isLegacyHook(hook("event" to "Stop", "editable" to true, "location" to zcodeHook())))
+        assertTrue(isLegacyHook(hook("event" to "Stop", "editable" to false, "location" to jsonObj("source" to "claude"))))
         // ZCode 自己的只读钩子留在「已安装」里（没写来源也算 ZCode 的）；别的来源的是「旧版」。
         assertTrue(isReadOnlyZCodeHook(hook("event" to "Stop", "editable" to false, "location" to zcodeHook())))
         assertTrue(isReadOnlyZCodeHook(hook("event" to "Stop", "editable" to false)))
@@ -73,6 +78,26 @@ class HookLogicTest {
         assertEquals(listOf("1"), groupHooks(listOf(mine, legacy), "user", "bash").installed.map { it.str("id") })
         assertEquals(listOf("3"), groupHooks(listOf(mine, legacy), "user", ".claude").legacy.map { it.str("id") })
         assertTrue(groupHooks(listOf(mine), "user", "nothing").installed.isEmpty())
+    }
+
+    @Test
+    fun `a hook exactly as the server returns it lands in installed where it can be edited and deleted`() {
+        // 服务端 loadHooks 返回的原样（2026-12-17 从平板上取下来的）：能改的带 editable=true，所在目录是解析后的真实路径。
+        // 1.7.0 之前这一条被分到「旧版」里，只有「导入」、没有「删除」——用户说「钩子删不掉」就是它。
+        val served = hook(
+            "id" to "hook-zcode-user-0", "event" to "UserPromptSubmit", "type" to "command", "command" to "echo hook-ran", "timeout" to 60,
+            "enabled" to true, "editable" to true,
+            "configuredState" to jsonObj("sourceRootEnabled" to true, "declarationEnabled" to true, "runtimeHooksEnabled" to true, "configuredEnabled" to true, "sourcePath" to "/home/.zcode/cli/config.json"),
+            "location" to jsonObj("source" to "zcode", "scope" to "user", "directoryPath" to "/home/.zcode/cli"),
+        )
+        val readOnly = hook("id" to "hook-zcode-user-1", "event" to "Stop", "editable" to false, "location" to zcodeHook())
+        val legacy = hook("id" to "hook-claude-user-0", "event" to "Stop", "editable" to false, "location" to jsonObj("source" to "claude", "scope" to "user"))
+        val groups = groupHooks(listOf(served, readOnly, legacy), "user", "")
+        assertEquals(listOf("hook-zcode-user-0", "hook-zcode-user-1"), groups.installed.map { it.str("id") })
+        assertEquals(listOf("hook-claude-user-0"), groups.legacy.map { it.str("id") })
+        assertTrue(isEditableHook(served))
+        assertFalse(isReadOnlyZCodeHook(served))
+        assertTrue(isReadOnlyZCodeHook(readOnly))
     }
 
     @Test

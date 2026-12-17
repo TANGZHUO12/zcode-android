@@ -10,6 +10,8 @@
 // 清单（CATALOG）是**精选目录**：只能按名字装，不能传任意网址。所有来源下下来的包都要过 sha256 和字节数校验。
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+// 科学计算（外置 GNU Octave 6.2.0）的包清单：由 tools/build-octave-packages.py 生成（89 个 Debian 11 的 .deb、每个包取哪些文件），不要手改。
+import { OCTAVE_DOWNLOAD_BYTES, OCTAVE_INSTALLED_BYTES, OCTAVE_PACKAGES, OCTAVE_PACKAGES_SHA256 } from "./octave-packages.mjs";
 
 const MB = 1024 * 1024;
 
@@ -339,6 +341,958 @@ const CURL_PACKAGES = [
   },
 ];
 
+// 外置 R 4.5.1（1.7.0）：不自己托管，装的时候在设备上直接从公开源下 91 个官方 .deb，逐包校验（和 curl 同一个装法）。
+//   · R 本体 16 个包：CRAN 的 Debian 11 仓库 bullseye-cran40（r-base-core + 15 个推荐包 boot / class / cluster / codetools /
+//     foreign / kernsmooth / lattice / mass / matrix / mgcv / nlme / nnet / rpart / spatial / survival）。不要 r-base、r-recommended
+//     这种只带依赖关系的空壳包。
+//   · 运行库 71 个包：Debian 11（bullseye）官方归档里 R 的 ELF 实际 NEEDS 到的那些（按 NEEDED 逐层算出来的闭包）。
+//     libc / libm / libz 这些 App 自带（engine/glibc），不取；Tk / tcl 那几个库不取（tcltk 包裁掉了）。X11 的 libX11 / libXt / libSM /
+//     libICE 留着：R 的图形模块 R_X11.so 加载时要它们，少了每次画图 stderr 里都会多一条警告（1.7.0 真机上补的）；手机上没有显示服务器，
+//     x11() 照样开不了窗口。
+//   · 字体 3 个包：fonts-dejavu-core（拉丁）+ fonts-wqy-microhei、fonts-wqy-zenhei（中文，微米黑主力、正黑兜底补字形）。
+//   · gcc-10-base：只为取 libgfortran / libgomp 的许可文本（那两个包自己不带 copyright 文件）。
+// 每个包：{ file, urls, bytes, sha256, pick }。三个来源是同一份字节（2026-12-17 逐包实测：原 88 个包 × 3 个源字节数和 sha256 全对；后加的 3 个 X11 库也三个源核过），
+// 下载后照样按 sha256 和字节数核对，对不上就删包换下一个来源。CRAN：官方（cloud.r-project.org）+ 清华 + 中科大；
+// Debian：官方归档（archive.debian.org）+ 阿里云 + 华为云（curlPackageUrls）。
+// pick（解包那一步做什么——下载的始终是完整的官方 .deb，裁剪在解包时自动做，用户不需要做任何事）：
+//   · { exact: "包内路径", dest: "工具目录里的相对路径", mode }  取一个文件。运行库都取包里的真实文件、用 dest 改名成 soname
+//     落到 lib/（解包器不落盘软链；启动器的库搜索路径里有 <工具>/lib）。
+//   · { subtree: "包内前缀", dest?: "目标前缀", exclude?: [glob…] }        取一整棵子树；glob 按子树里的相对路径比（* 不跨目录、
+//     ** 跨目录、? 一个字符）。窗口（R_X11.so、R_de.so、tcltk）、文档（usr/share/R/doc、share/texmf）、翻译（translations、各包的 po/）、
+//     头文件（usr/share/R/include、Matrix 的 include/）就是这样不落盘的。
+//   · 每个包的 copyright 文件取到 LICENSES/ 下（各依赖库的许可全文）。
+// 明细就在下面这个数组里：每个包的归档路径、字节数、sha256、三个来源和取哪些文件（r-base-core 那一包的来源另外记在
+// engine/cli/r-support/SOURCES.txt）。
+const R_CRAN_BASES = [
+  "https://cloud.r-project.org/bin/linux/debian/",
+  "https://mirrors.tuna.tsinghua.edu.cn/CRAN/bin/linux/debian/",
+  "https://mirrors.ustc.edu.cn/CRAN/bin/linux/debian/",
+];
+/** R 的某个包在三个来源上的地址：CRAN 的包走 R_CRAN_BASES，Debian 的包沿用 curlPackageUrls（官方归档 + 阿里云 + 华为云）。 */
+const rPackageUrls = (pool, file) => (pool === "cran" ? R_CRAN_BASES.map((base) => base + file) : curlPackageUrls(pool, file));
+const R_PACKAGES = [
+  {
+    file: "bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb"),
+    bytes: 28537588,
+    sha256: "0279ffb21203bc37828e7816b832e1ba910ff7d268710acc132800d9af57e995",
+    pick: [
+      { exact: "usr/lib/R/lib/libR.so", dest: "lib/libR.so", mode: 0o755 },
+      { subtree: "usr/lib/R", exclude: ["modules/R_de.so", "library/tcltk/**", "library/translations/**"] },
+      { subtree: "usr/share/R/share", exclude: ["texmf/**"] },
+      { exact: "usr/share/doc/r-base-core/copyright", dest: "LICENSES/r-base-core_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-boot_1.3-31-1~bullseyecran.0_all.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-boot_1.3-31-1~bullseyecran.0_all.deb"),
+    bytes: 642924,
+    sha256: "ef1cb80089935027c8f4e668e52160b32e6b5d600bc77d9bbc36b85705e032b1",
+    pick: [
+      { subtree: "usr/lib/R/library/boot", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-boot/copyright", dest: "LICENSES/r-cran-boot_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-class_7.3-23-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-class_7.3-23-1~bullseyecran.0_arm64.deb"),
+    bytes: 90092,
+    sha256: "274279bbb6b5bbea6f6a649b059cfa904b66a36de496ff8dbd0810b08a1e4cbc",
+    pick: [
+      { subtree: "usr/lib/R/library/class", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-class/copyright", dest: "LICENSES/r-cran-class_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-cluster_2.1.8.1-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-cluster_2.1.8.1-1~bullseyecran.0_arm64.deb"),
+    bytes: 583700,
+    sha256: "09a34f529015f71165f2465a04a0339187b32a33ca6201ed7464c6f49fd7b3dd",
+    pick: [
+      { subtree: "usr/lib/R/library/cluster", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-cluster/copyright", dest: "LICENSES/r-cran-cluster_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-codetools_0.2-20-1~bullseyecran.1_all.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-codetools_0.2-20-1~bullseyecran.1_all.deb"),
+    bytes: 94120,
+    sha256: "346df136a51e5bec4b65496a9c02aa5f2da59607f859eda868ef9c5a8bac6f04",
+    pick: [
+      { subtree: "usr/lib/R/library/codetools", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-codetools/copyright", dest: "LICENSES/r-cran-codetools_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-foreign_0.8.90-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-foreign_0.8.90-1~bullseyecran.0_arm64.deb"),
+    bytes: 251604,
+    sha256: "65055fea583002639063e0106681bb8fc234605ab3565ddadf42a4c06b99df7b",
+    pick: [
+      { subtree: "usr/lib/R/library/foreign", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-foreign/copyright", dest: "LICENSES/r-cran-foreign_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-kernsmooth_2.23-26-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-kernsmooth_2.23-26-1~bullseyecran.0_arm64.deb"),
+    bytes: 93552,
+    sha256: "c0943e6ef4e366b33db8552532fa8be97727652ce128f3192f431db024ff7e37",
+    pick: [
+      { subtree: "usr/lib/R/library/KernSmooth", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-kernsmooth/copyright", dest: "LICENSES/r-cran-kernsmooth_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-lattice_0.22-7-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-lattice_0.22-7-1~bullseyecran.0_arm64.deb"),
+    bytes: 1427068,
+    sha256: "c042539be99b95512b346e8458b5d2f6e913c94a8e458e2862fce7711962667e",
+    pick: [
+      { subtree: "usr/lib/R/library/lattice", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-lattice/copyright", dest: "LICENSES/r-cran-lattice_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-mass_7.3-65-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-mass_7.3-65-1~bullseyecran.0_arm64.deb"),
+    bytes: 1121280,
+    sha256: "87b4efd19816af716757500ce7d324011496afb7242ddd0c952aa8982ebf2b65",
+    pick: [
+      { subtree: "usr/lib/R/library/MASS", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-mass/copyright", dest: "LICENSES/r-cran-mass_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-matrix_1.7-3-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-matrix_1.7-3-1~bullseyecran.0_arm64.deb"),
+    bytes: 4027068,
+    sha256: "70d3c0d3d2532f63db9cf7707575e59bd37cdbef1d14f56c45e36d7b9dbcdef6",
+    pick: [
+      { subtree: "usr/lib/R/library/Matrix", exclude: ["po/**", "include/**"] },
+      { exact: "usr/share/doc/r-cran-matrix/copyright", dest: "LICENSES/r-cran-matrix_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-mgcv_1.9-3-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-mgcv_1.9-3-1~bullseyecran.0_arm64.deb"),
+    bytes: 3368936,
+    sha256: "870d1184c3ff2e72b8b30692615ec01a28232219f0b8e4c5e5d3b992a738214c",
+    pick: [
+      { subtree: "usr/lib/R/library/mgcv", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-mgcv/copyright", dest: "LICENSES/r-cran-mgcv_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-nlme_3.1.168-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-nlme_3.1.168-1~bullseyecran.0_arm64.deb"),
+    bytes: 2331988,
+    sha256: "6550206a01fb0a38e3e9819114daca826c007e4d8b67230bf712f538f5b091bb",
+    pick: [
+      { subtree: "usr/lib/R/library/nlme", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-nlme/copyright", dest: "LICENSES/r-cran-nlme_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-nnet_7.3-20-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-nnet_7.3-20-1~bullseyecran.0_arm64.deb"),
+    bytes: 112008,
+    sha256: "8137f8c9d820cbd7d3de814ba768d094c7983010e847f8d8733806b521a354a3",
+    pick: [
+      { subtree: "usr/lib/R/library/nnet", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-nnet/copyright", dest: "LICENSES/r-cran-nnet_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-rpart_4.1.24-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-rpart_4.1.24-1~bullseyecran.0_arm64.deb"),
+    bytes: 689328,
+    sha256: "2b976622bc2c7090b61e0a38863d46883e3f8ea789717d0c5a07b18ba9bfd131",
+    pick: [
+      { subtree: "usr/lib/R/library/rpart", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-rpart/copyright", dest: "LICENSES/r-cran-rpart_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-spatial_7.3-18-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-spatial_7.3-18-1~bullseyecran.0_arm64.deb"),
+    bytes: 130120,
+    sha256: "a8a5be5ca8dc7a3ed7f4a8ff7ee9ff41bbb3d47e735a5bce950f10994d57568e",
+    pick: [
+      { subtree: "usr/lib/R/library/spatial", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-spatial/copyright", dest: "LICENSES/r-cran-spatial_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "bullseye-cran40/r-cran-survival_3.8-3-1~bullseyecran.0_arm64.deb",
+    urls: rPackageUrls("cran", "bullseye-cran40/r-cran-survival_3.8-3-1~bullseyecran.0_arm64.deb"),
+    bytes: 8257460,
+    sha256: "b4ad9b533b1f18748a0e9b1d1c12bf8bec13afa81391b47d1fa8600bc89585aa",
+    pick: [
+      { subtree: "usr/lib/R/library/survival", exclude: ["po/**"] },
+      { exact: "usr/share/doc/r-cran-survival/copyright", dest: "LICENSES/r-cran-survival_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/l/lapack/libblas3_3.9.0-3+deb11u1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/l/lapack/libblas3_3.9.0-3+deb11u1_arm64.deb"),
+    bytes: 100480,
+    sha256: "110e3097a39569b752938bf0900f872be46673ccce75ae9af7a348c495fa5cfa",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/blas/libblas.so.3.9.0", dest: "lib/libblas.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libblas3/copyright", dest: "LICENSES/libblas3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/u/util-linux/libblkid1_2.36.1-8+deb11u2_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/u/util-linux/libblkid1_2.36.1-8+deb11u2_arm64.deb"),
+    bytes: 187248,
+    sha256: "3fbb4e3ffd78dcc7e181d424beb934233d5717a15998ad2e18d241b14ddf2e10",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libblkid.so.1.1.0", dest: "lib/libblkid.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libblkid1/copyright", dest: "LICENSES/libblkid1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb"),
+    bytes: 266964,
+    sha256: "52ca7f90de6cb6576a0a5cf5712fc4ae7344b79c44b8a1548087fd5d92bf1f64",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libbrotlicommon.so.1.0.9", dest: "lib/libbrotlicommon.so.1", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libbrotlidec.so.1.0.9", dest: "lib/libbrotlidec.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libbrotli1/copyright", dest: "LICENSES/libbrotli1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libb/libbsd/libbsd0_0.11.3-1+deb11u1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libb/libbsd/libbsd0_0.11.3-1+deb11u1_arm64.deb"),
+    bytes: 106012,
+    sha256: "614d36d41b670955a75526865bd321703f2accb6e0c07ee4c283fbba12e494df",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libbsd.so.0.11.3", dest: "lib/libbsd.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libbsd0/copyright", dest: "LICENSES/libbsd0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/c/cairo/libcairo2_1.16.0-5_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/c/cairo/libcairo2_1.16.0-5_arm64.deb"),
+    bytes: 647736,
+    sha256: "5b18336974b045dda5fbd64799f06247f6b216ee54f3391adc90f0bf81596de5",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libcairo.so.2.11600.0", dest: "lib/libcairo.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libcairo2/copyright", dest: "LICENSES/libcairo2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/e/e2fsprogs/libcom-err2_1.46.2-2+deb11u1_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/e/e2fsprogs/libcom-err2_1.46.2-2+deb11u1_arm64.deb"),
+    bytes: 74148,
+    sha256: "e2e8d7bd8b4edcc20f4fcee0db1ab50d81c7879e17b58a62fe96974d414a6e11",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libcom_err.so.2.1", dest: "lib/libcom_err.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libcom-err2/copyright", dest: "LICENSES/libcom-err2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/c/curl/libcurl4_7.74.0-1.3+deb11u16_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/c/curl/libcurl4_7.74.0-1.3+deb11u16_arm64.deb"),
+    bytes: 326616,
+    sha256: "1c621b8c4787c4c155c198552b4d8d47ec6e3a4cb87a371fffef790f870a476b",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libcurl.so.4.7.0", dest: "lib/libcurl.so.4", mode: 0o755 },
+      { exact: "usr/share/doc/libcurl4/copyright", dest: "LICENSES/libcurl4_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libd/libdatrie/libdatrie1_0.2.13-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libd/libdatrie/libdatrie1_0.2.13-1_arm64.deb"),
+    bytes: 42100,
+    sha256: "e2953eec7abf0addebb53d6690a5b52b0e8429492328636e495ce016d819c4c7",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libdatrie.so.1.4.0", dest: "lib/libdatrie.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libdatrie1/copyright", dest: "LICENSES/libdatrie1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libd/libdeflate/libdeflate0_1.7-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libd/libdeflate/libdeflate0_1.7-1_arm64.deb"),
+    bytes: 47684,
+    sha256: "a1adc22600ea5e44e8ea715972ac2af7994cc7ff4d94bba8e8b01abb9ddbdfd0",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libdeflate.so.0", dest: "lib/libdeflate.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libdeflate0/copyright", dest: "LICENSES/libdeflate0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libf/libffi/libffi7_3.3-6_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libf/libffi/libffi7_3.3-6_arm64.deb"),
+    bytes: 20648,
+    sha256: "eb748e33ae4ed46f5a4c14b7a2a09792569f2029ede319d0979c373829ba1532",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libffi.so.7.1.0", dest: "lib/libffi.so.7", mode: 0o755 },
+      { exact: "usr/share/doc/libffi7/copyright", dest: "LICENSES/libffi7_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2_arm64.deb"),
+    bytes: 343668,
+    sha256: "18b13ef8a46e9d79ba6a6ba2db0c86e42583277b5d47f6942f3223e349c22641",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libfontconfig.so.1.12.0", dest: "lib/libfontconfig.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libfontconfig1/copyright", dest: "LICENSES/libfontconfig1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/f/freetype/libfreetype6_2.10.4+dfsg-1+deb11u2_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/f/freetype/libfreetype6_2.10.4+dfsg-1+deb11u2_arm64.deb"),
+    bytes: 393276,
+    sha256: "0e8e39f26802a8e7695c058ac4fe704fbcc0b4e2c911bfdf2b53c31939e8c029",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libfreetype.so.6.17.4", dest: "lib/libfreetype.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libfreetype6/copyright", dest: "LICENSES/libfreetype6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/f/fribidi/libfribidi0_1.0.8-2+deb11u1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/f/fribidi/libfribidi0_1.0.8-2+deb11u1_arm64.deb"),
+    bytes: 64916,
+    sha256: "3312d582ecb8b396ec09a10dfed4d06e9b74952dedf94a13f71c8a93a5f4661e",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libfribidi.so.0.4.0", dest: "lib/libfribidi.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libfribidi0/copyright", dest: "LICENSES/libfribidi0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libg/libgcrypt20/libgcrypt20_1.8.7-6_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libg/libgcrypt20/libgcrypt20_1.8.7-6_arm64.deb"),
+    bytes: 493972,
+    sha256: "61ec779149f20923b30adad7bdf4732957e88a5b6a26d94b2210dfe79409959b",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgcrypt.so.20.2.8", dest: "lib/libgcrypt.so.20", mode: 0o755 },
+      { exact: "usr/share/doc/libgcrypt20/copyright", dest: "LICENSES/libgcrypt20_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/g/gcc-10/libgfortran5_10.2.1-6_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/g/gcc-10/libgfortran5_10.2.1-6_arm64.deb"),
+    bytes: 333028,
+    sha256: "967866fc2caf00fd28a3a515234131d7301043288b4a36e46b7dc16050a6f862",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgfortran.so.5.0.0", dest: "lib/libgfortran.so.5", mode: 0o755 },
+    ],
+  },
+  {
+    file: "pool/updates/main/g/glib2.0/libglib2.0-0_2.66.8-1+deb11u8_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/g/glib2.0/libglib2.0-0_2.66.8-1+deb11u8_arm64.deb"),
+    bytes: 1290200,
+    sha256: "ab5094e1692417fbf9543c834d0b18a5cde9fe7a0f68f480279bda809a5c134c",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgio-2.0.so.0.6600.8", dest: "lib/libgio-2.0.so.0", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libglib-2.0.so.0.6600.8", dest: "lib/libglib-2.0.so.0", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libgmodule-2.0.so.0.6600.8", dest: "lib/libgmodule-2.0.so.0", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libgobject-2.0.so.0.6600.8", dest: "lib/libgobject-2.0.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libglib2.0-0/copyright", dest: "LICENSES/libglib2.0-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/g/gmp/libgmp10_6.2.1+dfsg-1+deb11u1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/g/gmp/libgmp10_6.2.1+dfsg-1+deb11u1_arm64.deb"),
+    bytes: 541192,
+    sha256: "d52619b6ff8829aa5424dfe3189dd05f22118211e69273e9576030584ffcce80",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgmp.so.10.4.1", dest: "lib/libgmp.so.10", mode: 0o755 },
+      { exact: "usr/share/doc/libgmp10/copyright", dest: "LICENSES/libgmp10_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/g/gnutls28/libgnutls30_3.7.1-5+deb11u10_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/g/gnutls28/libgnutls30_3.7.1-5+deb11u10_arm64.deb"),
+    bytes: 1267852,
+    sha256: "a5d731be1bb0b6de3f1a10bfbe10b9a32826972041bc4d8c61caab1d6bb5c08a",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgnutls.so.30.29.1", dest: "lib/libgnutls.so.30", mode: 0o755 },
+      { exact: "usr/share/doc/libgnutls30/copyright", dest: "LICENSES/libgnutls30_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/g/gcc-10/libgomp1_10.2.1-6_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/g/gcc-10/libgomp1_10.2.1-6_arm64.deb"),
+    bytes: 91556,
+    sha256: "813af2e0b8ba0a7cea18c988cd843412ef6d0415700fc860d62816750e741670",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgomp.so.1.0.0", dest: "lib/libgomp.so.1", mode: 0o755 },
+    ],
+  },
+  {
+    file: "pool/main/libg/libgpg-error/libgpg-error0_1.38-2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libg/libgpg-error/libgpg-error0_1.38-2_arm64.deb"),
+    bytes: 74576,
+    sha256: "d1116f4281d6db35279799a21051e0d0e2600d110d7ee2b95b3cca6bec28067c",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libgpg-error.so.0.29.0", dest: "lib/libgpg-error.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libgpg-error0/copyright", dest: "LICENSES/libgpg-error0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/g/graphite2/libgraphite2-3_1.3.14-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/g/graphite2/libgraphite2-3_1.3.14-1_arm64.deb"),
+    bytes: 75560,
+    sha256: "473362a74ba74ae630fc43675460fb5a1058564a635a301875e00f1c6f9b27cb",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgraphite2.so.3.2.1", dest: "lib/libgraphite2.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libgraphite2-3/copyright", dest: "LICENSES/libgraphite2-3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/k/krb5/libgssapi-krb5-2_1.18.3-6+deb11u8_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/k/krb5/libgssapi-krb5-2_1.18.3-6+deb11u8_arm64.deb"),
+    bytes: 156564,
+    sha256: "06579dd253a284c87f60cc421d531efeaab54341abab6f3abdacc96796dcdfe6",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libgssapi_krb5.so.2.2", dest: "lib/libgssapi_krb5.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libgssapi-krb5-2/copyright", dest: "LICENSES/libgssapi-krb5-2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1_arm64.deb"),
+    bytes: 1444764,
+    sha256: "d9f0345391cc661503d1508ccd318b3db48add354e706cf9d66fa16bf99e2d03",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libharfbuzz.so.0.20704.0", dest: "lib/libharfbuzz.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libharfbuzz0b/copyright", dest: "LICENSES/libharfbuzz0b_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/n/nettle/libhogweed6_3.7.3-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/n/nettle/libhogweed6_3.7.3-1_arm64.deb"),
+    bytes: 316160,
+    sha256: "3e9eea5e474dd98a7de9e4c1ecfbfd6f6efb1d40bf51d6473de9713cf41d2191",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libhogweed.so.6.4", dest: "lib/libhogweed.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libhogweed6/copyright", dest: "LICENSES/libhogweed6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/i/icu/libicu67_67.1-7+deb11u1_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/i/icu/libicu67_67.1-7+deb11u1_arm64.deb"),
+    bytes: 8466388,
+    sha256: "dc6962480cb81fbf46b69397a10b778151027c917a1e0d40f2c8ed9ec881f8d0",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libicudata.so.67.1", dest: "lib/libicudata.so.67", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libicui18n.so.67.1", dest: "lib/libicui18n.so.67", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libicuuc.so.67.1", dest: "lib/libicuuc.so.67", mode: 0o755 },
+      { exact: "usr/share/doc/libicu67/copyright", dest: "LICENSES/libicu67_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libi/libidn2/libidn2-0_2.3.0-5_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libi/libidn2/libidn2-0_2.3.0-5_arm64.deb"),
+    bytes: 85288,
+    sha256: "0d2e6d39bf65f16861f284be567c1a6c5d4dc6b54dcfdf9dba631546ff4e6796",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libidn2.so.0.3.7", dest: "lib/libidn2.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libidn2-0/copyright", dest: "LICENSES/libidn2-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/j/jbigkit/libjbig0_2.1-3.1+b2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/j/jbigkit/libjbig0_2.1-3.1+b2_arm64.deb"),
+    bytes: 27756,
+    sha256: "b71b3e62e162f64cb24466bf7c6e40b05ce2a67ca7fed26d267d498f2896d549",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libjbig.so.0", dest: "lib/libjbig.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libjbig0/copyright", dest: "LICENSES/libjbig0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.0.6-4_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.0.6-4_arm64.deb"),
+    bytes: 133464,
+    sha256: "8903394de23dc6ead5abfc80972c8fd44300c9903ad4589d0df926e71977d881",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libjpeg.so.62.3.0", dest: "lib/libjpeg.so.62", mode: 0o755 },
+      { exact: "usr/share/doc/libjpeg62-turbo/copyright", dest: "LICENSES/libjpeg62-turbo_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/k/krb5/libk5crypto3_1.18.3-6+deb11u8_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/k/krb5/libk5crypto3_1.18.3-6+deb11u8_arm64.deb"),
+    bytes: 115364,
+    sha256: "366d6fb7b17507d56818f2c41774d13df3831deee86b927eec417cfc250da8b5",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libk5crypto.so.3.1", dest: "lib/libk5crypto.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libk5crypto3/copyright", dest: "LICENSES/libk5crypto3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/k/keyutils/libkeyutils1_1.6.1-2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/k/keyutils/libkeyutils1_1.6.1-2_arm64.deb"),
+    bytes: 15364,
+    sha256: "7101c2380ab47a3627a6fa076a149ab71078263064f936fccbd43efbaed4a2da",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libkeyutils.so.1.9", dest: "lib/libkeyutils.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libkeyutils1/copyright", dest: "LICENSES/libkeyutils1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/k/krb5/libkrb5-3_1.18.3-6+deb11u8_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/k/krb5/libkrb5-3_1.18.3-6+deb11u8_arm64.deb"),
+    bytes: 346784,
+    sha256: "22cf8b164f4c6b68ff827e61feaa2cb514835b0d4393998de68a589c448cbe50",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libkrb5.so.3.3", dest: "lib/libkrb5.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libkrb5-3/copyright", dest: "LICENSES/libkrb5-3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/k/krb5/libkrb5support0_1.18.3-6+deb11u8_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/k/krb5/libkrb5support0_1.18.3-6+deb11u8_arm64.deb"),
+    bytes: 66004,
+    sha256: "ab24fb0fa34f5fa17b5122a3469de10f967432fb32b9e6541f97990de1640643",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libkrb5support.so.0.1", dest: "lib/libkrb5support.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libkrb5support0/copyright", dest: "LICENSES/libkrb5support0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/l/lapack/liblapack3_3.9.0-3+deb11u1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/l/lapack/liblapack3_3.9.0-3+deb11u1_arm64.deb"),
+    bytes: 1538072,
+    sha256: "71d9bfa4715d9a56575d1ea7a2530a4d0d9982ccdc7fc3a788eb88bb921f9918",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/lapack/liblapack.so.3.9.0", dest: "lib/liblapack.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/liblapack3/copyright", dest: "LICENSES/liblapack3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/o/openldap/libldap-2.4-2_2.4.57+dfsg-3+deb11u1_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/o/openldap/libldap-2.4-2_2.4.57+dfsg-3+deb11u1_arm64.deb"),
+    bytes: 221596,
+    sha256: "4803bddc9ff915cd91d0cc4ec22c6ab5e07b213e6a44118025fdab8bfa6d20ba",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/liblber-2.4.so.2.11.5", dest: "lib/liblber-2.4.so.2", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libldap_r-2.4.so.2.11.5", dest: "lib/libldap_r-2.4.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libldap-2.4-2/copyright", dest: "LICENSES/libldap-2.4-2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libm/libmd/libmd0_1.0.3-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libm/libmd/libmd0_1.0.3-3_arm64.deb"),
+    bytes: 27868,
+    sha256: "3c490cdcce9d25e702e6587b6166cd8e7303fce8343642d9d5d99695282a9e5c",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libmd.so.0.0.4", dest: "lib/libmd.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libmd0/copyright", dest: "LICENSES/libmd0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/u/util-linux/libmount1_2.36.1-8+deb11u2_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/u/util-linux/libmount1_2.36.1-8+deb11u2_arm64.deb"),
+    bytes: 202716,
+    sha256: "1ff25c96e811f2dd31c6217bfe646476b6290e4a7e575af03d3053b038dd8e66",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libmount.so.1.1.0", dest: "lib/libmount.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libmount1/copyright", dest: "LICENSES/libmount1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/n/nettle/libnettle8_3.7.3-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/n/nettle/libnettle8_3.7.3-1_arm64.deb"),
+    bytes: 277252,
+    sha256: "5061c931f95dc7277d95fc58bce7c17b1a95c6aa9a9aac781784f3b3dc909047",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libnettle.so.8.4", dest: "lib/libnettle.so.8", mode: 0o755 },
+      { exact: "usr/share/doc/libnettle8/copyright", dest: "LICENSES/libnettle8_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/n/nghttp2/libnghttp2-14_1.43.0-1+deb11u3_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/n/nghttp2/libnghttp2-14_1.43.0-1+deb11u3_arm64.deb"),
+    bytes: 74364,
+    sha256: "cc931465b8e5afd330f67336a579f28d9dc72e1d065140146652279d9bded4a5",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libnghttp2.so.14.20.1", dest: "lib/libnghttp2.so.14", mode: 0o755 },
+      { exact: "usr/share/doc/libnghttp2-14/copyright", dest: "LICENSES/libnghttp2-14_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/p/p11-kit/libp11-kit0_0.23.22-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/p/p11-kit/libp11-kit0_0.23.22-1_arm64.deb"),
+    bytes: 327844,
+    sha256: "ac6e8eda3277708069bc6f03aff06dc319855d64ede9fca219938e52f92ee09c",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libp11-kit.so.0.3.0", dest: "lib/libp11-kit.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libp11-kit0/copyright", dest: "LICENSES/libp11-kit0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/p/pango1.0/libpango-1.0-0_1.46.2-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/p/pango1.0/libpango-1.0-0_1.46.2-3_arm64.deb"),
+    bytes: 183236,
+    sha256: "6bbb5d942bf5075e07ba2290687cf03939e29dd89c67cba4d868a5d5ca94d360",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpango-1.0.so.0.4600.2", dest: "lib/libpango-1.0.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libpango-1.0-0/copyright", dest: "LICENSES/libpango-1.0-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/p/pango1.0/libpangocairo-1.0-0_1.46.2-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/p/pango1.0/libpangocairo-1.0-0_1.46.2-3_arm64.deb"),
+    bytes: 48588,
+    sha256: "6947061235f6a3fce541b985ae38509298f7b46299e31fd985d7c596e31e4bbf",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpangocairo-1.0.so.0.4600.2", dest: "lib/libpangocairo-1.0.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libpangocairo-1.0-0/copyright", dest: "LICENSES/libpangocairo-1.0-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/p/pango1.0/libpangoft2-1.0-0_1.46.2-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/p/pango1.0/libpangoft2-1.0-0_1.46.2-3_arm64.deb"),
+    bytes: 59404,
+    sha256: "75c9b7f28b80822b6e4edea5e2235257f877ac6cade7930c6683e24395e952ec",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpangoft2-1.0.so.0.4600.2", dest: "lib/libpangoft2-1.0.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libpangoft2-1.0-0/copyright", dest: "LICENSES/libpangoft2-1.0-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/p/pcre2/libpcre2-8-0_10.36-2+deb11u1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/p/pcre2/libpcre2-8-0_10.36-2+deb11u1_arm64.deb"),
+    bytes: 216184,
+    sha256: "27a4362a4793cb67a8ae571bd8c3f7e8654dc2e56d99088391b87af1793cca9c",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpcre2-8.so.0.10.1", dest: "lib/libpcre2-8.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libpcre2-8-0/copyright", dest: "LICENSES/libpcre2-8-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/p/pcre3/libpcre3_8.39-13_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/p/pcre3/libpcre3_8.39-13_arm64.deb"),
+    bytes: 318400,
+    sha256: "21cac4064a41dbc354295c437f37bf623f9004513a97a6fa030248566aa986e9",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libpcre.so.3.13.3", dest: "lib/libpcre.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libpcre3/copyright", dest: "LICENSES/libpcre3_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/p/pixman/libpixman-1-0_0.40.0-1.1~deb11u1_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/p/pixman/libpixman-1-0_0.40.0-1.1~deb11u1_arm64.deb"),
+    bytes: 444672,
+    sha256: "f891c7a1015e3c234d6dc1219caa1fecb9fc2abffd3072d93a5fbf1a4b0a1756",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpixman-1.so.0.40.0", dest: "lib/libpixman-1.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libpixman-1-0/copyright", dest: "LICENSES/libpixman-1-0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/libp/libpng1.6/libpng16-16_1.6.37-3+deb11u4_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/libp/libpng1.6/libpng16-16_1.6.37-3+deb11u4_arm64.deb"),
+    bytes: 289812,
+    sha256: "c2d7462269c4ffcb97253ad9ab503b90a9614c187a9807a4d47b7d62a366ff0f",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpng16.so.16.37.0", dest: "lib/libpng16.so.16", mode: 0o755 },
+      { exact: "usr/share/doc/libpng16-16/copyright", dest: "LICENSES/libpng16-16_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libp/libpsl/libpsl5_0.21.0-1.2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libp/libpsl/libpsl5_0.21.0-1.2_arm64.deb"),
+    bytes: 57080,
+    sha256: "12637647316e770c37a4bfec7aef27ed472f2850b5f59dd508505dda32519584",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libpsl.so.5.3.2", dest: "lib/libpsl.so.5", mode: 0o755 },
+      { exact: "usr/share/doc/libpsl5/copyright", dest: "LICENSES/libpsl5_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/r/readline/libreadline8_8.1-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/r/readline/libreadline8_8.1-1_arm64.deb"),
+    bytes: 160276,
+    sha256: "500c3cdc00dcaea2c4ed736e00bfcb6cb43c3415e808566c5dfa266dbfc0c5e5",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libreadline.so.8.1", dest: "lib/libreadline.so.8", mode: 0o755 },
+      { exact: "usr/share/doc/libreadline8/copyright", dest: "LICENSES/libreadline8_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b2_arm64.deb"),
+    bytes: 59364,
+    sha256: "a3a1a6e4b02bcd3254e932b1972ed744082fd7dd5cc1545eec3dd3d539ce6c93",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/librtmp.so.1", dest: "lib/librtmp.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/librtmp1/copyright", dest: "LICENSES/librtmp1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/c/cyrus-sasl2/libsasl2-2_2.1.27+dfsg-2.1+deb11u1_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/c/cyrus-sasl2/libsasl2-2_2.1.27+dfsg-2.1+deb11u1_arm64.deb"),
+    bytes: 105104,
+    sha256: "fc4c943224b8fb6aaa86439ff60dcec4ca1aeb4730f121e594c68a37b3e0c88f",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libsasl2.so.2.0.25", dest: "lib/libsasl2.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libsasl2-2/copyright", dest: "LICENSES/libsasl2-2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libs/libselinux/libselinux1_3.1-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libs/libselinux/libselinux1_3.1-3_arm64.deb"),
+    bytes: 84236,
+    sha256: "da98279a47dabaa46a83514142f5c691c6a71fa7e582661a3a3db6887ad3e9d1",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libselinux.so.1", dest: "lib/libselinux.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libselinux1/copyright", dest: "LICENSES/libselinux1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libs/libssh2/libssh2-1_1.9.0-2+deb11u1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libs/libssh2/libssh2-1_1.9.0-2+deb11u1_arm64.deb"),
+    bytes: 150468,
+    sha256: "35d5bc7a9c7b7b9eabca475598142cd2dad24118e78822670b928ab07d2a3ba4",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libssh2.so.1.0.1", dest: "lib/libssh2.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libssh2-1/copyright", dest: "LICENSES/libssh2-1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/o/openssl/libssl1.1_1.1.1w-0+deb11u8_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/o/openssl/libssl1.1_1.1.1w-0+deb11u8_arm64.deb"),
+    bytes: 1396228,
+    sha256: "0fba4e602e499c97c4b623bd56295115667c312ff583221a71b476dd6983a5e0",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libcrypto.so.1.1", dest: "lib/libcrypto.so.1.1", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libssl.so.1.1", dest: "lib/libssl.so.1.1", mode: 0o755 },
+      { exact: "usr/share/doc/libssl1.1/copyright", dest: "LICENSES/libssl1.1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/libt/libtasn1-6/libtasn1-6_4.16.0-2+deb11u2_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/libt/libtasn1-6/libtasn1-6_4.16.0-2+deb11u2_arm64.deb"),
+    bytes: 53604,
+    sha256: "ab522eb1456a3686a1b66477a47bba08d95d9b544bcfa4ab64d54158dff05132",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libtasn1.so.6.6.0", dest: "lib/libtasn1.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libtasn1-6/copyright", dest: "LICENSES/libtasn1-6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libt/libthai/libthai0_0.1.28-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libt/libthai/libthai0_0.1.28-3_arm64.deb"),
+    bytes: 53016,
+    sha256: "e7ac0d861936385cca0ea7e3b9b04d20e85a7dfbfaa801e093d9f7fcbcf841f6",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libthai.so.0.3.1", dest: "lib/libthai.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libthai0/copyright", dest: "LICENSES/libthai0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/t/tiff/libtiff5_4.2.0-1+deb11u8_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/t/tiff/libtiff5_4.2.0-1+deb11u8_arm64.deb"),
+    bytes: 278640,
+    sha256: "5bbf4670b8a7285abe014afe94ff2ea2e73ea4447f0cc050721f6237c549b7ee",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libtiff.so.5.6.0", dest: "lib/libtiff.so.5", mode: 0o755 },
+      { exact: "usr/share/doc/libtiff5/copyright", dest: "LICENSES/libtiff5_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/n/ncurses/libtinfo6_6.2+20201114-2+deb11u2_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/n/ncurses/libtinfo6_6.2+20201114-2+deb11u2_arm64.deb"),
+    bytes: 336124,
+    sha256: "58027c991756930a2abb2f87a829393d3fdbfb76f4eca9795ef38ea2b0510e27",
+    pick: [
+      { exact: "lib/aarch64-linux-gnu/libtinfo.so.6.2", dest: "lib/libtinfo.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libtinfo6/copyright", dest: "LICENSES/libtinfo6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libu/libunistring/libunistring2_0.9.10-4_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libu/libunistring/libunistring2_0.9.10-4_arm64.deb"),
+    bytes: 372448,
+    sha256: "53ff395ea4d8cf17c52155a452a0dc15af0ee2fa5cb3b0085b9c7335de8d5f7f",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libunistring.so.2.1.0", dest: "lib/libunistring.so.2", mode: 0o755 },
+      { exact: "usr/share/doc/libunistring2/copyright", dest: "LICENSES/libunistring2_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/u/util-linux/libuuid1_2.36.1-8+deb11u2_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/u/util-linux/libuuid1_2.36.1-8+deb11u2_arm64.deb"),
+    bytes: 83444,
+    sha256: "2b3df73a725c3fe4ec8565ec04124e556122370fc63fd7886f7dfa25092df0ba",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libuuid.so.1.3.0", dest: "lib/libuuid.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libuuid1/copyright", dest: "LICENSES/libuuid1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/libw/libwebp/libwebp6_0.6.1-2.1+deb11u2_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/libw/libwebp/libwebp6_0.6.1-2.1+deb11u2_arm64.deb"),
+    bytes: 243732,
+    sha256: "edeb260e528fecae77457a63a468e55837a98079fdd7f1e20e9813c358f8c755",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libwebp.so.6.0.2", dest: "lib/libwebp.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libwebp6/copyright", dest: "LICENSES/libwebp6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/updates/main/libx/libx11/libx11-6_1.7.2-1+deb11u2_arm64.deb",
+    urls: rPackageUrls("security", "pool/updates/main/libx/libx11/libx11-6_1.7.2-1+deb11u2_arm64.deb"),
+    bytes: 743576,
+    sha256: "1ddb1a4d3dbdaeac8fd8d0009a27e6453b15d97362fdd1d3efb1d5f577364f30",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libX11.so.6.4.0", dest: "lib/libX11.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libx11-6/copyright", dest: "LICENSES/libx11-6_copyright", mode: 0o644 },
+    ],
+  },
+  // X11 的另外三个库（1.7.0 真机上加的）：R 的图形模块 modules/R_X11.so 直接需要 libXt（它再要 libSM / libICE）。少了它们，
+  // 每次画图 stderr 里都会多一条「grSoftVersion(): unable to load shared object … R_X11.so」的警告（模块本身也留着，见 r-base-core 的 pick）。
+  // 手机上没有显示服务器，x11() 照样开不了窗口——带上它们只是为了不让那行警告每次都出现。
+  {
+    file: "pool/main/libx/libxt/libxt6_1.2.0-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxt/libxt6_1.2.0-1_arm64.deb"),
+    bytes: 175528,
+    sha256: "63302543152076939104aa610930596fa2496551bfcf0b29547baa055d3dc26d",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libXt.so.6.0.0", dest: "lib/libXt.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libxt6/copyright", dest: "LICENSES/libxt6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libs/libsm/libsm6_1.2.3-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libs/libsm/libsm6_1.2.3-1_arm64.deb"),
+    bytes: 33956,
+    sha256: "4871361a83b7952eed12e9516e5b5475c8ffc1e6e2d12842373c82f291e82178",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libSM.so.6.0.1", dest: "lib/libSM.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libsm6/copyright", dest: "LICENSES/libsm6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libi/libice/libice6_1.0.10-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libi/libice/libice6_1.0.10-1_arm64.deb"),
+    bytes: 55552,
+    sha256: "1067dcf02c2fcc4e227a911a4b8916f8295a0ac2bcd20ef3e84e550a97733d60",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libICE.so.6.3.0", dest: "lib/libICE.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libice6/copyright", dest: "LICENSES/libice6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libx/libxau/libxau6_1.0.9-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxau/libxau6_1.0.9-1_arm64.deb"),
+    bytes: 19696,
+    sha256: "36c2bf400641a80521093771dc2562c903df4065f9eb03add50d90564337ea6c",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libXau.so.6.0.0", dest: "lib/libXau.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libxau6/copyright", dest: "LICENSES/libxau6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libx/libxcb/libxcb-render0_1.14-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxcb/libxcb-render0_1.14-3_arm64.deb"),
+    bytes: 110768,
+    sha256: "e794ba2657c5f21dcca327343b41b1997a150b6ac27977970404d60f471be48a",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libxcb-render.so.0.0.0", dest: "lib/libxcb-render.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libxcb-render0/copyright", dest: "LICENSES/libxcb-render0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libx/libxcb/libxcb-shm0_1.14-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxcb/libxcb-shm0_1.14-3_arm64.deb"),
+    bytes: 101496,
+    sha256: "e7f59fc41744fe6b8b9ba97b262a051621173689e2a3e5ebb26dc253c9bdc48b",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libxcb-shm.so.0.0.0", dest: "lib/libxcb-shm.so.0", mode: 0o755 },
+      { exact: "usr/share/doc/libxcb-shm0/copyright", dest: "LICENSES/libxcb-shm0_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libx/libxcb/libxcb1_1.14-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxcb/libxcb1_1.14-3_arm64.deb"),
+    bytes: 138164,
+    sha256: "48f82b65c93adb7af7757961fdd2730928316459f008d767b7104a56bc20a8f1",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libxcb.so.1.1.0", dest: "lib/libxcb.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libxcb1/copyright", dest: "LICENSES/libxcb1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_arm64.deb"),
+    bytes: 25358,
+    sha256: "e92569ac33247261aa09adfadc34ced3994ac301cf8b58de415a2d5dbf15ccfc",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libXdmcp.so.6.0.0", dest: "lib/libXdmcp.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libxdmcp6/copyright", dest: "LICENSES/libxdmcp6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libx/libxext/libxext6_1.3.3-1.1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxext/libxext6_1.3.3-1.1_arm64.deb"),
+    bytes: 51620,
+    sha256: "57237ecf54662372e206b154c0ab6096e05955e048552575b45d3ad14a6ff6e5",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libXext.so.6.4.0", dest: "lib/libXext.so.6", mode: 0o755 },
+      { exact: "usr/share/doc/libxext6/copyright", dest: "LICENSES/libxext6_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/libx/libxrender/libxrender1_0.9.10-1_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/libx/libxrender/libxrender1_0.9.10-1_arm64.deb"),
+    bytes: 30440,
+    sha256: "fcae69900b599e7b31b31eafa203a184e00376ade1d2f74f9b3d7b24991573a0",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libXrender.so.1.3.0", dest: "lib/libXrender.so.1", mode: 0o755 },
+      { exact: "usr/share/doc/libxrender1/copyright", dest: "LICENSES/libxrender1_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/g/gcc-10/gcc-10-base_10.2.1-6_arm64.deb",
+    urls: rPackageUrls("main", "pool/main/g/gcc-10/gcc-10-base_10.2.1-6_arm64.deb"),
+    bytes: 201340,
+    sha256: "7d782bece7b4a36bed045a7e17d17244cb8f7e4732466091b01412ebf215defb",
+    pick: [
+      { exact: "usr/share/doc/gcc-10-base/copyright", dest: "LICENSES/gcc-10-base_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-2_all.deb",
+    urls: rPackageUrls("main", "pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-2_all.deb"),
+    bytes: 1068896,
+    sha256: "1f67421437b6eb18669d2868e3e02cb88668683d635198142f48aacc5b397118",
+    pick: [
+      { subtree: "usr/share/fonts/truetype/dejavu" },
+      { exact: "usr/share/doc/fonts-dejavu-core/copyright", dest: "LICENSES/fonts-dejavu-core_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-3.1_all.deb",
+    urls: rPackageUrls("main", "pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-3.1_all.deb"),
+    bytes: 1605712,
+    sha256: "239163df984eea5c9da3b551aee374936222cdbd67f1a1be3cdcf3d76143ad66",
+    pick: [
+      { subtree: "usr/share/fonts/truetype/wqy" },
+      { exact: "usr/share/doc/fonts-wqy-microhei/copyright", dest: "LICENSES/fonts-wqy-microhei_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    file: "pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb",
+    urls: rPackageUrls("main", "pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb"),
+    bytes: 7478908,
+    sha256: "cfed2c29164ff2f133e40ed2046610b172b8618d174840936ac4ec9b6fd668e7",
+    pick: [
+      { subtree: "usr/share/fonts/truetype/wqy" },
+      { exact: "usr/share/doc/fonts-wqy-zenhei/copyright", dest: "LICENSES/fonts-wqy-zenhei_copyright", mode: 0o644 },
+    ],
+  },
+];
+
 // Rust：官方的合并安装包（rustc + rust-std + cargo + rust-docs + rustfmt + clippy 都在里面），只取要用的三个组件；
 // 镜像 rsproxy.cn 是同一份字节（真机实测 2.2 MB/s，官方源只有 20 KB/s），下完照样按 sha256 和字节数核对。
 const RUST_URL = "https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz";
@@ -627,6 +1581,94 @@ export const CATALOG = [
     license: "BSD-3-Clause",
     upstream: "https://dart.dev/",
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
+  },
+  {
+    name: "r",
+    displayName: "R工程",
+    kind: "glibc",
+    version: "4.5.1",
+    displayVersion: "4.5.1",
+    description: "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。",
+    archive: "deb-pick",
+    packages: R_PACKAGES,
+    // 整组包的指纹（registry 的 sha256 字段拿它当版本标识，不是单个文件的哈希）：按清单顺序把每个包的
+    // 「归档路径 + 空格 + sha256 + 换行」拼起来再算一次 sha256。+ 91 个包的总下载字节数。
+    sha256: "7bf25ebd697b75194f4eb92ad1bbb9b75975a0be71c15b91bc2027e0d4a9926f",
+    bytes: 89226950,
+    downloadBytes: 89226950,
+    // 装好的真实字节：真机上装完量的（1232 个文件 = 包里取的 1213 个 + 附件 19 个；1.7.0 补了 X11 的三个库和 R_X11.so）。
+    // 附件里的 fonts.conf 是模板展开出来的，路径长度不一样的设备上会差几个字节。
+    installedBytes: 152279441,
+    executable: "usr/lib/R/bin/exec/R",
+    // Rscript = R 本体加 --slave --no-echo -f <脚本>。不走官方的 Rscript 可执行文件：它要去 exec 包里 bin/R 那个 /bin/sh 脚本。
+    programs: { "r-script": { program: "usr/lib/R/bin/exec/R", prepend: ["--slave", "--no-echo", "-f"], label: "Rscript" } },
+    // 附件（engine/cli/r-support）：locale 数据、R 的 etc 配置、fontconfig 配置模板（装的时候展开）。
+    support: "r-support",
+    // 启动器按它设死的环境变量（{tool} / {home} 由 engine/guard-rules.cjs 展开成这个工具的目录和家）。
+    // R_HOME / R_SHARE_DIR 必须给：入口直接是 usr/lib/R/bin/exec/R，不经过会设这两项的 R 包装脚本，而 share 不在 R_HOME 下面。
+    // 库路径只认 R_LIBS_SITE / R_LIBS_USER 这两条（Renviron、Renviron.site 里都不设）。FONTCONFIG_PATH：fontconfig 的配置在附件里。
+    // LC_ALL：和附件里的 locale/C.UTF-8 数据配套。
+    // 这里只能写只管工具自己的变量（LC_ALL / LANG / R_* / FONTCONFIG_PATH 这些）：启动器自己拥有的名字（LD_*、PATH、HOME、
+    // ZCODE_* 这些）两边都拦——guard-rules.cjs 不写进规则文件，启动器解析到就丢掉。
+    env: {
+      R_HOME: "{tool}/usr/lib/R",
+      R_SHARE_DIR: "{tool}/usr/share/R/share",
+      R_LIBS_SITE: "{tool}/usr/lib/R/library",
+      R_LIBS_USER: "{home}/library",
+      FONTCONFIG_PATH: "{tool}/etc/fonts",
+      LC_ALL: "C.UTF-8",
+    },
+    // 手机内置没有 R，没有「和内置工具重叠」要仲裁的对象：和 curl / Dart 一样只有开关、不配两档。
+    // 不编译（没有编译器），不给 passthrough（环境面越小越好，和 Dart 一样）。
+    hasAuth: false, skill: "cli-r", modes: null, defaultMode: null,
+    // 启动前预留 512 MB、运行期看门狗 1.5 GB（真机实测峰值 51–310 MB：启动 → 写 100 万行 CSV）。
+    memoryMb: 512, rssLimitKb: 1_572_864, builds: false,
+    license: "GPL-2.0-or-later / GPL-3.0",
+    upstream: "https://www.r-project.org/",
+    memoryNote: "建议 8 GB 内存及以上的手机使用。",
+  },
+  // 科学计算（1.7.0）：外置 GNU Octave 6.2.0——开源软件，不是 MATLAB（说明里要写明，用户定的），语法和 MATLAB 高度兼容。
+  // 用户已定（调研分支那一轮）：只算不画——手机上 Octave 自己起 gnuplot 那一步过不去，画图交给内置 Python 的 matplotlib；
+  // 版本钉死 Debian 11 的 6.2.0（Debian 12 的包要 glibc 2.32 以上，App 自带 2.31 加载不了）；启动前预留 256 MB、看门狗 1.5 GB；
+  // 没有两档（App 里没有内置 Octave）。入口不写 C、也不编包装程序（调研稿的 octave-shim 不要）：OCTAVE_HOME / OCTAVE_EXEC_HOME
+  // 这两条由启动器按下面的 env 设死（和 R 同一个机制），不配 passthrough、不标 jvm（标了 cli_run 会把 JVM 参数塞给 octave-cli）。
+  {
+    name: "octave",
+    displayName: "科学计算",
+    kind: "glibc",
+    version: "6.2.0",
+    displayVersion: "6.2.0",
+    description: "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。",
+    archive: "deb-pick",
+    packages: OCTAVE_PACKAGES,
+    // 整组包的指纹、下载字节、装好字节：生成器算出来的常量（算法和 r 条目一样，见 octave-packages.mjs 的文件头）。
+    sha256: OCTAVE_PACKAGES_SHA256,
+    bytes: OCTAVE_DOWNLOAD_BYTES,
+    downloadBytes: OCTAVE_DOWNLOAD_BYTES,
+    installedBytes: OCTAVE_INSTALLED_BYTES,
+    // 只有一个入口：包里的 usr/bin/octave-cli，落到 bin/octave-cli。子命令 / 脚本都写成 octave <参数>（octave 脚本.m、octave --eval "…"）。
+    executable: "bin/octave-cli",
+    // 附件（engine/cli/octave-support，由 tools/build-octave-packages.py 产出）：一份裁过的 PKG_ADD（原装那句 gnuplot 探测和
+    // 没带的音频模块 autoload 都去掉了，原装的不落盘）和 locale/C.UTF-8/（12 个文件，不设的话中文文件名和中文输出都会变成 ?）。
+    support: "octave-support",
+    hasAuth: false,
+    skill: "cli-octave",
+    modes: null,
+    defaultMode: null,
+    // Octave 自己的基线只有 40 MB 左右，内存全看矩阵多大（实测典型脚本 36–48 MB，2000² 的方程组 741 MB）。
+    memoryMb: 256,
+    rssLimitKb: 1_572_864,
+    builds: false,
+    // Octave 编在二进制里的搜索路径只认 OCTAVE_HOME / OCTAVE_EXEC_HOME（脚本目录、模块目录都从它们拼）：都指工具目录本身。
+    // LC_ALL：glibc 2.31 没有内置 UTF-8 locale，不设中文文件名会坏（调研稿实测只要这一个变量、不用 locale 数据文件）。
+    env: {
+      OCTAVE_HOME: "{tool}",
+      OCTAVE_EXEC_HOME: "{tool}",
+      LC_ALL: "C.UTF-8",
+    },
+    license: "GPL-3.0-or-later",
+    upstream: "https://octave.org/",
+    memoryNote: "建议 8 GB 内存及以上的手机使用。",
   },
 ];
 

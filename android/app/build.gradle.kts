@@ -40,7 +40,7 @@ android {
     // 1.6.9：设置 → CLI 新增外置 JDK 21（和项目级 JDK 17 并存）；中英双语（界面层，设置 → 外观里切换，默认中文）；
     //        对话流里不再显示钩子调用（收进一轮底部的按钮）；修内置 Python 的内存看门狗读不到内存时误杀；
     //        修外置 Python 起不了监听服务；Python / ffmpeg 的下载多一个镜像。
-    versionName = "1.6.9"
+    versionName = "1.7.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 

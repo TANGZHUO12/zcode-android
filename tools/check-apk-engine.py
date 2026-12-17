@@ -30,7 +30,7 @@ DEFAULT_APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release"
 ENGINE_FILES = [
     "main.mjs", "file-guard.cjs", "hardline.cjs", "guard-rules.cjs", "allowlist.mjs", "zcode-config.mjs",
     "media-bridge.mjs", "media-mcp.mjs", "media-paths.mjs", "cli-tools.mjs",
-    "cli/state.mjs", "cli/install.mjs", "cli/install-job.mjs", "cli/download.mjs", "cli/tar.mjs", "cli/run.mjs",
+    "cli/state.mjs", "cli/octave-packages.mjs", "cli/install.mjs", "cli/install-job.mjs", "cli/download.mjs", "cli/tar.mjs", "cli/run.mjs",
     "cli/server.mjs", "cli/http.mjs", "cli/agent-server.mjs", "cli/skills.mjs", "cli/workspace.mjs",
     "cli-certs/cacert.pem",
     "glibc/ld-2.31.so", "glibc/libc.so.6", "glibc/libpthread.so.0",

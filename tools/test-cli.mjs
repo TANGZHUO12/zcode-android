@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -336,8 +337,8 @@ function narrowFixture() {
 async function main() {
   let logic;
 
-  await test("清单：七个工具，字段齐全；python / ffmpeg / jdk 有两档和内存上限，libtv / curl / rust / dart 只有开关", () => {
-    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart"]);
+  await test("清单：九个工具，字段齐全；python / ffmpeg / jdk 有两档和内存上限，libtv / curl / rust / dart / r / octave 只有开关", () => {
+    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave"]);
     for (const entry of CATALOG) {
       assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
       assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
@@ -456,6 +457,74 @@ async function main() {
     assert.equal(dart.depsSubdir, undefined);
     assert.equal(dart.userBase, undefined);
     assert.equal(dart.support, undefined);
+    // r（1.7.0 外置 R 4.5.1，界面名「R工程」）：91 个官方 .deb 走 deb-pick（CRAN 的 16 个 R 包 + Debian 11 的 71 个运行库 + gcc-10-base
+    // + 3 个字体包；整棵子树 + 排除在解包时裁剪）；入口直接是包里的 usr/lib/R/bin/exec/R；附件 r-support；只有开关、不编译、
+    // 没有 passthrough；六条环境变量由启动器按清单设死（engine/guard-rules.cjs 写进规则文件，{tool} / {home} 在那边展开）。
+    const r = catalogEntry("r");
+    assert.equal(r.displayName, "R工程");
+    assert.equal(r.version, "4.5.1");
+    assert.equal(r.displayVersion, "4.5.1");
+    assert.equal(r.archive, "deb-pick");
+    assert.equal(r.packages.length, 91);
+    assert.equal(r.bytes, r.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是 91 个包的下载字节之和");
+    assert.equal(r.downloadBytes, r.bytes);
+    assert.equal(r.installedBytes, 152279441);
+    // octave（1.7.0 科学计算：外置 GNU Octave 6.2.0）：89 个 Debian 11 的官方 .deb 走 deb-pick，包清单由生成器出（engine/cli/octave-packages.mjs）；
+    // 入口是包里的 usr/bin/octave-cli 落到 bin/octave-cli；只有开关、不编译、没有 passthrough、没有附件；三条环境变量由启动器按清单设死。
+    const octave = catalogEntry("octave");
+    assert.equal(octave.displayName, "科学计算");
+    assert.match(octave.description, /不是 MATLAB/);
+    assert.equal(octave.version, "6.2.0");
+    assert.equal(octave.archive, "deb-pick");
+    assert.equal(octave.packages.length, 89);
+    assert.equal(octave.bytes, octave.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是 89 个包的下载字节之和");
+    assert.equal(octave.bytes, 41898946);
+    assert.equal(octave.downloadBytes, 41898946);
+    assert.equal(octave.installedBytes, 116549412);
+    assert.match(octave.sha256, /^[0-9a-f]{64}$/);
+    for (const pkg of octave.packages) {
+      assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+      // 四个公开来源、按这个顺序：三个国内镜像 + 归档站兜底；都是 https，没有私有桶。
+      assert.deepEqual(pkg.urls.map((url) => new URL(url).host), ["mirrors.huaweicloud.com", "mirrors.tuna.tsinghua.edu.cn", "mirror.nju.edu.cn", "archive.debian.org"], pkg.file);
+      assert.ok(pkg.urls.every((url) => url.startsWith("https://")), pkg.file);
+    }
+    assert.equal(octave.executable, "bin/octave-cli");
+    assert.equal(octave.programs, undefined);
+    assert.equal(octave.modes, null);
+    assert.equal(octave.defaultMode, null);
+    assert.equal(octave.memoryMb, 256);
+    assert.equal(octave.rssLimitKb, 1_572_864);
+    assert.equal(octave.builds, false);
+    assert.equal(octave.passthrough, undefined);
+    assert.equal(octave.support, "octave-support");
+    assert.deepEqual(octave.env, { OCTAVE_HOME: "{tool}", OCTAVE_EXEC_HOME: "{tool}", LC_ALL: "C.UTF-8" });
+    assert.equal(octave.skill, "cli-octave");
+    assert.equal(octave.memoryNote, "建议 8 GB 内存及以上的手机使用。");
+    for (const pkg of r.packages) assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+    assert.equal(r.executable, "usr/lib/R/bin/exec/R");
+    assert.deepEqual(r.programs, { "r-script": { program: "usr/lib/R/bin/exec/R", prepend: ["--slave", "--no-echo", "-f"], label: "Rscript" } });
+    assert.equal(r.support, "r-support");
+    assert.deepEqual(r.modes, null);
+    assert.equal(r.defaultMode, null);
+    assert.equal(r.memoryMb, 512);
+    assert.equal(r.rssLimitKb, 1_572_864);
+    assert.equal(r.builds, false);
+    assert.equal("passthrough" in r, false, "r 不该有 passthrough");
+    assert.equal(r.hasAuth, false);
+    assert.equal(r.skill, "cli-r");
+    assert.equal(r.license, "GPL-2.0-or-later / GPL-3.0");
+    assert.equal(r.upstream, "https://www.r-project.org/");
+    assert.equal(r.memoryNote, "建议 8 GB 内存及以上的手机使用。");
+    // 六条环境变量：只管工具自己的（启动器自己拥有的名字不许出现，见下面「清单的 env」那一条），值里没有控制字符。
+    assert.deepEqual(Object.keys(r.env), ["R_HOME", "R_SHARE_DIR", "R_LIBS_SITE", "R_LIBS_USER", "FONTCONFIG_PATH", "LC_ALL"]);
+    assert.deepEqual(r.env, {
+      R_HOME: "{tool}/usr/lib/R",
+      R_SHARE_DIR: "{tool}/usr/share/R/share",
+      R_LIBS_SITE: "{tool}/usr/lib/R/library",
+      R_LIBS_USER: "{home}/library",
+      FONTCONFIG_PATH: "{tool}/etc/fonts",
+      LC_ALL: "C.UTF-8",
+    });
   });
 
   await test("清单：GitHub 的两个工具各带镜像地址（镜像站 + 官方地址，gh-proxy.org 最快放最前）；libtv 是国内静态站，不带", () => {
@@ -516,6 +585,92 @@ async function main() {
     assert.match(dart.pubHosted, /^https:\/\/[^\s]+$/);
   });
 
+  await test("清单的 env：启动器自己拥有的变量名不许出现（LD_*、PATH、HOME、ZCODE_* 这些）——规则文件里不写；只管工具自己的照写，{tool} / {home} 换成解析后的真实路径；不合规矩的整条丢掉、最多 8 条", () => {
+    const { writeGuardRules } = createRequire(import.meta.url)("../engine/guard-rules.cjs");
+    // 名单（2026-12-17 用户定的）：护栏和加载器那一组、启动器给工具定的位置、启动器和护栏自己的变量族、证书、Python / pip / pub / Node 的行为开关。
+    // 这里按「名字」逐个钉；tools/test-native-guard.cjs 拿同一组去问启动器那一段 C（两边一个规矩）。
+    const forbidden = [
+      "GCONV_PATH", "LOCPATH", "PATH", "HOME", "TMPDIR", "PWD",
+      "PYTHONDONTWRITEBYTECODE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+      "PUB_HOSTED_URL", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "GLIBC_TUNABLES", "NLSPATH", "HOSTALIASES",
+      "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "LD_DEBUG", "LD_", "LD_BIND_NOW",
+      "ZCODE_GUARD_RULES", "ZCODE_CLI_TOOL", "ZCODE_CLI_HOME", "ZCODE_P26_APP_DIR", "ZCODE_SERVER_AUTH_TOKEN", "ZCODE_GUARD_MODE", "ZCODE_",
+      "ZC_OPEN_REDIRECT", "ZC_DNS", "ZC_",
+      "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_",
+      "PYTHONUSERBASE", "PYTHONPATH", "PYTHONHOME", "PYTHONWARNINGS", "PYTHON",
+      "PIP_NO_CACHE_DIR", "PIP_INDEX_URL", "PIP_",
+      "SSL_CERT_FILE", "SSL_CERT_DIR", "SSL_CERT_",
+    ];
+    const allowed = ["LC_ALL", "LANG", "LC_NUMERIC", "R_HOME", "R_LIBS_USER", "FONTCONFIG_PATH", "EDITOR"];
+    // 清单里临时塞一个探测用的条目（测完拿掉）。guard-rules.cjs 和这里拿到的是同一份 CATALOG。
+    const probe = {
+      name: "envprobe",
+      memoryMb: 1,
+      env: {
+        ...Object.fromEntries(allowed.map((name) => [name, name === "R_HOME" ? "{tool}/usr/lib/R" : name === "R_LIBS_USER" ? "{home}/library" : "x"])),
+        ...Object.fromEntries(forbidden.map((name) => [name, "/evil"])),
+        // 不合规矩的：名字带连字符、数字开头、太长；值是空串、不是字符串、带控制字符、太长。
+        "BAD-NAME": "x", "1BAD": "x", ["A".repeat(64)]: "x", EMPTY: "", NUMBER: 42, CTRL: "a\u0000b", TAB: "a\tb", DEL: "a\u007fb", TOOLONG: "x".repeat(512),
+      },
+    };
+    CATALOG.push(probe);
+    try {
+      const envApp = join(root, "env-rules-app");
+      // App 目录要先存在（真机上它一直在；工具目录可以还没有）：guard-rules.cjs 从解析过的 App 目录往下拼。
+      mkdirSync(envApp, { recursive: true });
+      const file = writeGuardRules({
+        env: { ZCODE_P26_APP_DIR: envApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir },
+        log: () => {},
+      });
+      const policy = JSON.parse(readFileSync(file, "utf8")).cliPolicy;
+      const real = (target) => { try { return realpathSync(target); } catch { return target; } };
+      // 探测条目真的进了规则文件（不然下面几句是空的）。
+      assert.ok(policy.tools.envprobe, "规则文件里没有探测的条目");
+      // 只管工具自己的留着，启动器自己的一个都没有。
+      assert.deepEqual(Object.keys(policy.tools.envprobe.env).sort(), [...allowed].sort());
+      for (const name of forbidden) assert.equal(name in policy.tools.envprobe.env, false, `${name} 是启动器自己的，不该写进规则文件`);
+      // {tool} / {home} 换成解析后的真实路径（安卓上 /data/user/0/<包名> 是 /data/data/<包名> 的链接，启动器和护栏用的都是解析后的写法）。
+      assert.equal(policy.tools.envprobe.env.R_HOME, join(real(envApp), "files", "cli", "envprobe", "usr/lib/R"));
+      assert.equal(policy.tools.envprobe.env.R_LIBS_USER, join(real(envApp), "files", "cli-home", "envprobe", "library"));
+      assert.equal(/\{(tool|home)\}/.test(JSON.stringify(policy.tools.envprobe.env)), false, "占位符没换干净");
+      // 整个规则文件里都不该出现那些名字（别的字段里也不会有）。
+      const text = readFileSync(file, "utf8");
+      for (const name of forbidden.slice(0, 12)) assert.equal(text.includes(`"${name}":`), false, `规则文件里写进了 ${name}`);
+      // 真实的 R：六条都是允许的名字，展开后一个占位符不留；别的工具都没有 env。
+      assert.deepEqual(Object.keys(policy.tools.r.env), ["R_HOME", "R_SHARE_DIR", "R_LIBS_SITE", "R_LIBS_USER", "FONTCONFIG_PATH", "LC_ALL"]);
+      assert.equal(policy.tools.r.env.R_HOME, join(real(envApp), "files", "cli", "r", "usr/lib/R"));
+      assert.equal(policy.tools.r.env.LC_ALL, "C.UTF-8");
+      // 真实的 octave（科学计算）：三条，都指工具目录本身（Octave 编在二进制里的脚本 / 模块目录从 OCTAVE_HOME / OCTAVE_EXEC_HOME 拼）。
+      assert.deepEqual(Object.keys(policy.tools.octave.env), ["OCTAVE_HOME", "OCTAVE_EXEC_HOME", "LC_ALL"]);
+      assert.equal(policy.tools.octave.env.OCTAVE_HOME, join(real(envApp), "files", "cli", "octave"));
+      assert.equal(policy.tools.octave.env.OCTAVE_EXEC_HOME, join(real(envApp), "files", "cli", "octave"));
+      assert.equal(policy.tools.octave.env.LC_ALL, "C.UTF-8");
+      for (const entry of CATALOG) if (!["r", "octave", "envprobe"].includes(entry.name)) assert.equal("env" in policy.tools[entry.name], false, `${entry.name} 没有 env，不该凭空写出来`);
+      // 最多 8 条：给 12 个合规的名字只写前 8 个。
+      probe.env = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`R_PROBE_${index}`, "x"]));
+      writeGuardRules({
+        env: { ZCODE_P26_APP_DIR: envApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir },
+        log: () => {},
+      });
+      const capped = JSON.parse(readFileSync(file, "utf8")).cliPolicy.tools.envprobe.env;
+      assert.deepEqual(Object.keys(capped), Array.from({ length: 8 }, (_, index) => `R_PROBE_${index}`));
+      // 被丢掉的不占 8 个名额：前面 10 个是启动器自己的名字时，后面 8 个合规的照样都写进去。
+      probe.env = {
+        ...Object.fromEntries(forbidden.slice(0, 10).map((name) => [name, "/evil"])),
+        ...Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`R_OK_${index}`, "x"])),
+      };
+      writeGuardRules({
+        env: { ZCODE_P26_APP_DIR: envApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir },
+        log: () => {},
+      });
+      assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).cliPolicy.tools.envprobe.env), Array.from({ length: 8 }, (_, index) => `R_OK_${index}`));
+    } finally {
+      const at = CATALOG.indexOf(probe);
+      if (at >= 0) CATALOG.splice(at, 1);
+    }
+    assert.equal(catalogEntry("envprobe"), undefined, "探测的条目测完要拿掉");
+  });
+
   await test("模型手里只有 cli_list 和 cli_run：没有 cli_install，说明里带着已装工具的开关和档位", () => {
     resetAll();
     installFake("libtv");                              // 老用户的记录：没有 enabled / mode / skill
@@ -556,7 +711,7 @@ async function main() {
     installFake("jdk");
     const view = listView(appDir);
     assert.deepEqual(view.installed.map((tool) => tool.name), ["jdk", "libtv"]);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave"]);
     // 对象写法的 programs（jdk）给「入口名 → 工具名」；字符串写法的（rust）保持键名数组。
     assert.deepEqual(view.installed[0].programs, { "jdk-javac": "javac", "jdk-jar": "jar", "jdk-javap": "javap", "jdk-javadoc": "javadoc", "jdk-jmod": "jmod", "jdk-jlink": "jlink", "jdk-keytool": "keytool", "jdk-jshell": "jshell" });
     assert.match(view.hint, /设置 → CLI/);
@@ -1097,7 +1252,7 @@ async function main() {
     assert.equal(view.installed[1].enabled, true);
     assert.equal(view.installed[1].hasAuth, true);
     assert.equal(view.installed[1].modes, null);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave"]);
     const ffmpeg = view.available.find((tool) => tool.name === "ffmpeg");
     assert.equal(ffmpeg.license, "GPL-3.0-or-later");
     assert.equal(ffmpeg.hasAuth, false);
@@ -1249,6 +1404,52 @@ async function main() {
     // zc_cli 只认主程序：jdk 是主入口（照样补 JVM 参数），jdk-javac 不是工具名。
     assert.deepEqual(args(run("zc_cli jdk -version")), [...jvm, "-version"]);
     assert.equal(run("zc_cli jdk-javac --version").status, 127);
+  });
+
+  await test("跑 / shell 函数：外置 R——r 是 R 本体（不补任何参数），r-script 解析成同一个程序加 --slave --no-echo -f；两条路拼出来的参数一致；父进程给的 R_HOME 不带进去", async () => {
+    resetAll();
+    const shellHome = join(root, "shell-home-r");
+    installShellFunctions(shellHome);
+    const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
+    for (const name of ["r", "r-script"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
+    installFake("r");
+    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "r_home=${R_HOME-unset}"', 'echo "lc_all=${LC_ALL-unset}"']);
+    const workspace = { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) };
+    const run = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir, ZCODE_NATIVE_DIR: nativeDir, R_HOME: "/evil" },
+    });
+    const cliRun = async (userArgs, program) => {
+      const result = await runTool("r", userArgs, { appDir, engineDir, nativeDir, env: { ...process.env, R_HOME: "/evil" }, workspace, program });
+      assert.equal(result.code, 0, result.stderr);
+      return result.stdout.split("\n");
+    };
+    const shellLines = (line) => run(line).stdout.split("\n");
+    const argsOf = (lines) => lines.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
+    const exec = join(toolDir(appDir, "r"), "usr/lib/R/bin/exec/R");
+    // 主入口：程序就是包里真正的 R 二进制，后面全是 R 自己的参数。
+    const main = await cliRun(["--slave", "-e", "mean(1:10)"], undefined);
+    assert.equal(main[0], `program=${exec}`);
+    assert.deepEqual(argsOf(main), ["--slave", "-e", "mean(1:10)"]);
+    assert.deepEqual(argsOf(shellLines("r --slave -e 'mean(1:10)'")), argsOf(main), "shell 函数和 cli_run 的参数不一致");
+    // r-script：同一个程序，前面补 --slave --no-echo -f（脚本要带参数得自己写 --args）。
+    const viaScript = await cliRun(["分析.R", "--args", "数据.csv"], "r-script");
+    assert.equal(viaScript[0], `program=${exec}`);
+    assert.deepEqual(argsOf(viaScript), [...programEntry(catalogEntry("r").programs["r-script"]).prepend, "分析.R", "--args", "数据.csv"]);
+    assert.deepEqual(argsOf(shellLines("r-script 分析.R --args 数据.csv")), argsOf(viaScript));
+    // 父进程给的 R_HOME 不在白名单里：cli_run 这条路（toolEnvironment）不带；shell 函数那条路函数本身不改环境，交给启动器，
+    // 由启动器换成白名单再按规则文件设成真的 R_HOME（tools/test-native-guard.cjs 和真机验的是这一步；这里的假启动器看不到）。
+    assert.equal(viaScript.find((line) => line.startsWith("r_home=")), "r_home=unset");
+    assert.equal(shellLines("r --version").find((line) => line.startsWith("r_home=")), "r_home=/evil");
+    // 不是 JVM 工具：这两条路都不设语言区域（LC_ALL 在清单的 env 里，由启动器设）。
+    assert.equal(viaScript.find((line) => line.startsWith("lc_all=")), "lc_all=unset");
+    // zc_cli 只认主程序：r 可以，r-script 不是工具名。
+    assert.deepEqual(argsOf(shellLines("zc_cli r --version")), ["--version"]);
+    assert.equal(run("zc_cli r-script x.R").status, 127);
+    // 入口名写错是 127，并列出能用的。
+    const bad = await runTool("r", ["x.R"], { appDir, engineDir, nativeDir, env: { ...process.env }, workspace, program: "rscript" });
+    assert.equal(bad.code, 127);
+    assert.match(bad.stderr, /r-script/);
   });
 
   console.log(failures.length ? `\n${failures.length} 组没过：\n${failures.map((line) => `  - ${line}`).join("\n")}` : `\nok：${passed} 组全部通过`);

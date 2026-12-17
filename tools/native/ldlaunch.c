@@ -46,6 +46,17 @@
 // PUB_HOSTED_URL 设成它——它不在 keep_for_tool 的白名单里，所以父进程（模型）给的一律不带；只有规则文件里的值算数
 // （files/run 是受保护目录，模型和工具都写不了）。没带这个字段的工具完全不受影响。
 //
+// 1.7.0 加的第三件事：清单里钉死的环境变量。规则文件里 cliPolicy.tools.<工具名>.env 是一个「名字 -> 值」的对象
+// （外置 R 用它设 R_HOME / R_SHARE_DIR / R_LIBS_SITE / R_LIBS_USER / FONTCONFIG_PATH / LC_ALL）。规矩和 pub 源一样：这些名字不在
+// keep_for_tool 的白名单里，所以父进程（模型）给的一律不带；只有规则文件里的值算数；设完读回来核对，设不上就不运行（126）。
+// 名字只认 [A-Za-z_][A-Za-z0-9_]*（最长 63）、值最长 511 且不许有控制字符，不合规矩的整条丢掉；最多 8 条。
+// **启动器自己拥有的变量名不许出现在这个对象里**（env_name_forbidden 的名单：护栏和加载器那一组 LD_* / GCONV_PATH / LOCPATH、
+// 启动器给工具定的位置 PATH / HOME / TMPDIR / PWD、启动器和护栏自己的变量族 ZCODE_* / ZC_* / XDG_*、证书 SSL_CERT_* /
+// REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE、Python / pip / pub / Node 的行为开关 PYTHON* / PYTHONDONTWRITEBYTECODE / PIP_* /
+// PUB_HOSTED_URL / NODE_OPTIONS / NODE_EXTRA_CA_CERTS）：这些的值只能由上面那几段按自己的算法定，清单里写了也不认，解析到就丢掉。
+// 名单和 engine/guard-rules.cjs 是同一组（那边从一开始就不写进规则文件）。允许的是 LC_ALL / LANG / R_* / FONTCONFIG_PATH
+// 这类只管工具自己的。没带 env 的工具完全不受影响。
+//
 // 1.6.6 写的那句「真机上没验证过」已经过期：1.6.6 发布前在平板上跑过（见 docs/1.6.6 第十至十二节）。
 
 #define _GNU_SOURCE
@@ -308,6 +319,95 @@ static int passthrough_for_tool(const char *entry, const char passthrough[][64],
     return 0;
 }
 
+/**
+ * 清单的 env 里不许出现的变量名（1.7.0）：这些是启动器自己拥有的——护栏、加载器、给工具定的位置和路径、启动器和护栏
+ * 自己的变量族、证书、Python / pip / pub / Node 的行为开关。它们的值只由 main 里那几段按启动器自己的算法定；清单要是写了
+ * （以后有人手滑），engine/guard-rules.cjs 不写进规则文件，这里解析到就丢掉，启动器自己的值原样留着。
+ * [name] 是变量名（不带 '='），[length] 是它的长度。名单和 guard-rules.cjs 的 envNameForbidden 是同一组，tools/test-cli.mjs、
+ * tools/test-native-guard.cjs 两边钉着。按名字整段比、区分大小写（环境变量名本来就区分大小写，keep_for_tool 也是这么比的）。
+ */
+static int env_name_forbidden(const char *name, size_t length) {
+    static const char *const exact[] = {
+        "GCONV_PATH", "LOCPATH", "PATH", "HOME", "TMPDIR", "PWD",
+        "PYTHONDONTWRITEBYTECODE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+        "PUB_HOSTED_URL", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS",
+        // glibc 自己的三个：GLIBC_TUNABLES 改运行库的行为，NLSPATH / HOSTALIASES 让它去指定的地方读文件。
+        "GLIBC_TUNABLES", "NLSPATH", "HOSTALIASES",
+    };
+    static const char *const families[] = {"LD_", "ZCODE_", "ZC_", "XDG_", "PYTHON", "PIP_", "SSL_CERT_"};
+    for (size_t i = 0; i < sizeof exact / sizeof exact[0]; i++) {
+        if (strlen(exact[i]) == length && strncmp(name, exact[i], length) == 0) return 1;
+    }
+    for (size_t i = 0; i < sizeof families / sizeof families[0]; i++) {
+        size_t width = strlen(families[i]);
+        // 名字正好就是前缀本身（"LD_"、"PYTHON"）也算：宁可多丢一条。
+        if (width <= length && strncmp(name, families[i], width) == 0) return 1;
+    }
+    return 0;
+}
+
+/**
+ * 规则文件里这个工具的 env 对象（按清单设死的环境变量，名字 -> 值）有几条、都是什么。
+ * 名字只认 [A-Za-z_][A-Za-z0-9_]*（最长 63）；值最长 511、不许有控制字符；不合规矩的整条丢掉——
+ * 宁可少设一条，也不要把一个怪值设进工具的环境里。值的转义和 zc_json_string 一个规矩（只认 \" \\ \n \t）。
+ */
+static int parse_env_object(const char *open, const char *close, char names[][64], char values[][512], int capacity) {
+    int count = 0;
+    const char *cursor = open;
+    while (count < capacity) {
+        cursor = zc_json_skip_space(cursor, close);
+        if (cursor >= close || *cursor == '}') break;
+        if (*cursor == ',') { cursor++; continue; }
+        if (*cursor != '"') break;
+        const char *name_start = cursor + 1;
+        const char *name_end = memchr(name_start, '"', (size_t)(close - name_start));
+        if (!name_end) break;
+        size_t name_length = (size_t)(name_end - name_start);
+        cursor = zc_json_skip_space(name_end + 1, close);
+        if (cursor >= close || *cursor != ':') break;
+        cursor = zc_json_skip_space(cursor + 1, close);
+        if (cursor >= close || *cursor != '"') break;
+        char value[512];
+        size_t used = 0;
+        int parsed = 1;
+        const char *scan = cursor + 1;
+        while (scan < close && *scan != '"') {
+            char piece = *scan++;
+            if (piece == '\\' && scan < close) {
+                piece = *scan++;
+                if (piece == 'n') piece = '\n';
+                else if (piece == 't') piece = '\t';
+            }
+            if (used + 1 >= sizeof value) { parsed = 0; break; }
+            value[used++] = piece;
+        }
+        if (!parsed || scan >= close) break;
+        value[used] = 0;
+        cursor = scan + 1;
+        // 空值不收（guard-rules.cjs 那一边也不写空值）：两边一个规矩。
+        int acceptable = name_length > 0 && name_length < 64 && used > 0;
+        for (size_t i = 0; acceptable && i < name_length; i++) {
+            char letter = name_start[i];
+            int alpha = (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z') || letter == '_';
+            int digit = (letter >= '0' && letter <= '9');
+            if (!(alpha || (digit && i > 0))) acceptable = 0;
+        }
+        // 启动器自己拥有的变量名：清单里写了也丢掉（见 env_name_forbidden）。
+        if (acceptable && env_name_forbidden(name_start, name_length)) acceptable = 0;
+        for (size_t i = 0; acceptable && i < used; i++) {
+            unsigned char byte = (unsigned char)value[i];
+            if (byte < 0x20 || byte == 0x7f) acceptable = 0;
+        }
+        if (acceptable) {
+            memcpy(names[count], name_start, name_length);
+            names[count][name_length] = 0;
+            memcpy(values[count], value, used + 1);
+            count++;
+        }
+    }
+    return count;
+}
+
 /** 父进程已经是工具进程的嵌套启动：内存预算只按一个小值预留（见 main 里那一段）。 */
 #define NESTED_RESERVE_MB 256
 
@@ -551,6 +651,18 @@ int main(int argc, char **argv) {
         }
         if (!acceptable) pub_hosted[0] = 0;
     }
+    // 清单里给这个工具钉死的环境变量（env 对象，外置 R 的 R_HOME / FONTCONFIG_PATH / LC_ALL 这些）：同样只认规则文件里的值。
+    // 名字不合规矩的、启动器自己拥有的（env_name_forbidden），parse_env_object 里就丢掉了。
+    char env_names[8][64];
+    char env_values[8][512];
+    int env_count = 0;
+    const char *env_value = zc_json_key(tool_open, tool_close, "env");
+    if (env_value) {
+        const char *env_open = NULL, *env_close = NULL;
+        if (zc_json_object(env_value, tool_close, &env_open, &env_close)) {
+            env_count = parse_env_object(env_open, env_close, env_names, env_values, 8);
+        }
+    }
     free(rules_text);
     // 当前工作区（1.6.8）：两种写法都认；设了但不是「workspace 下面正好一层、已经存在的目录」就拒绝（126），不再静默退回
     // 默认工作区——那会让工具在 A 工作区干活、却只能读写 B 工作区，而且不报错。没设就还是默认工作区（嵌套启动会走到这里：
@@ -705,6 +817,9 @@ int main(int argc, char **argv) {
     setenv("ZC_OPEN_REDIRECT", mapping, 1);
     // 清单里钉死的 pub 源（只有规则里带 pubHosted 的工具才有）：设死，模型和工具自己都改不了。
     if (pub_hosted[0]) setenv("PUB_HOSTED_URL", pub_hosted, 1);
+    // 清单里钉死的环境变量（只有规则里带 env 的工具才有）：同样设死。这些名字不会是上面那些启动器自己的
+    // （env_name_forbidden 已经把它们筛掉了），所以盖不掉护栏、加载器、家目录、临时目录那些。
+    for (int i = 0; i < env_count; i++) setenv(env_names[i], env_values[i], 1);
     // 读回来核对。护栏库和垫片设不上（身上带着别的东西拦住了改 LD_PRELOAD），就绝不能把工具跑起来。
     const char *checked = getenv("LD_PRELOAD");
     if (!checked || strcmp(checked, preload) != 0) {
@@ -730,6 +845,14 @@ int main(int argc, char **argv) {
         checked = getenv("PUB_HOSTED_URL");
         if (!checked || strcmp(checked, pub_hosted) != 0) {
             fprintf(stderr, "libzccli：这个工具的 pub 源设不上（PUB_HOSTED_URL 没有变成要求的值），不运行 %s。\n", name);
+            return 126;
+        }
+    }
+    // 清单里钉死了环境变量的工具：设不上就不运行——R 这类程序少了 R_HOME 会去读 /usr/lib/R，报出来的是「找不到文件」。
+    for (int i = 0; i < env_count; i++) {
+        checked = getenv(env_names[i]);
+        if (!checked || strcmp(checked, env_values[i]) != 0) {
+            fprintf(stderr, "libzccli：这个工具的环境变量 %s 设不上（没有变成要求的值），不运行 %s。\n", env_names[i], name);
             return 126;
         }
     }

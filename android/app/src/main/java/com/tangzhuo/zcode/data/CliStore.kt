@@ -717,6 +717,8 @@ class CliStore {
                 "ffmpeg" -> "ffmpeg"
                 "jdk" -> StringsSettings.CLI_NAME_JDK
                 "dart" -> StringsSettings.CLI_NAME_DART
+                "r" -> StringsSettings.CLI_NAME_R
+                "octave" -> StringsSettings.CLI_NAME_OCTAVE
                 else -> name
             }
 
@@ -774,6 +776,8 @@ class CliStore {
             "curl" -> StringsSettings.CLI_SUMMARY_CURL
             "jdk" -> StringsSettings.CLI_SUMMARY_JDK
             "dart" -> StringsSettings.CLI_SUMMARY_DART
+            "r" -> StringsSettings.CLI_SUMMARY_R
+            "octave" -> StringsSettings.CLI_SUMMARY_OCTAVE
             else -> ""
         }
 
@@ -787,6 +791,9 @@ class CliStore {
             "curl" -> 7_598_696L
             "jdk" -> 206_031_041L
             "dart" -> 236_443_245L
+            "r" -> 89_226_950L
+            // octave 的两个数在清单里是生成器算出来的常量（engine/cli/octave-packages.mjs 的 OCTAVE_DOWNLOAD_BYTES / OCTAVE_INSTALLED_BYTES）。
+            "octave" -> 41_898_946L
             else -> 0L
         }
 
@@ -798,6 +805,8 @@ class CliStore {
             "curl" -> 15L * 1024L * 1024L
             "jdk" -> 362_366_641L
             "dart" -> 675_146_306L
+            "r" -> 152_279_441L
+            "octave" -> 116_549_412L
             else -> 0L
         }
 

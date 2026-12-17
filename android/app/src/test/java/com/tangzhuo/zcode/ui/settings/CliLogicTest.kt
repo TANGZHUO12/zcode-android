@@ -638,21 +638,22 @@ class CliLogicTest {
     @Test
     fun `offline byte tables match the engine manifest entry by entry`() {
         // 离线默认表里的下载 / 装好字节数是照引擎清单抄的；清单换了版本这边没跟着改，引擎没连上时设置页显示的大小就是错的
-        // （1.6.9 盘点时 curl 的下载、rust 的装好两处已经对不上）。这里直接拿清单文件逐个核对，名字以清单为准。
-        val manifest = listOf(File("../../engine/cli/state.mjs"), File("../engine/cli/state.mjs"))
-            .firstOrNull { it.isFile }?.readText() ?: error("找不到 engine/cli/state.mjs（工作目录是 ${File(".").absolutePath}）")
+        // （1.6.9 盘点时发现 curl 的下载、rust 的装好两处已经对不上）。这里直接拿清单文件逐个核对，名字以清单为准。
+        val manifestFile = listOf(File("../../engine/cli/state.mjs"), File("../engine/cli/state.mjs"))
+            .firstOrNull { it.isFile } ?: error("找不到 engine/cli/state.mjs（工作目录是 ${File(".").absolutePath}）")
+        val manifest = manifestFile.readText()
         val names = Regex("""^    name: "([a-z0-9-]+)",?$""", RegexOption.MULTILINE).findAll(manifest).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart"), names)
+        assertEquals(listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave"), names)
         for (name in names) {
             val entry = manifest.entry(name)
             assertEquals(
                 "$name 的 downloadBytes 和清单对不上（改 data/CliStore.kt 的 defaultDownloadBytes）",
-                entry.bytes("downloadBytes"),
+                entry.bytes("downloadBytes", manifestFile),
                 CliStore.defaultDownloadBytes(name),
             )
             assertEquals(
                 "$name 的 installedBytes 和清单对不上（改 data/CliStore.kt 的 defaultInstalledBytes）",
-                entry.bytes("installedBytes"),
+                entry.bytes("installedBytes", manifestFile),
                 CliStore.defaultInstalledBytes(name),
             )
         }
@@ -754,6 +755,214 @@ class CliLogicTest {
         assertTrue(remove.description.contains("工作区里的文件不受影响"))
     }
 
+    @Test
+    fun `r offline defaults match the manifest and finalized copy`() {
+        // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 r 条目的 description 逐字一样）、下载与装好字节数。
+        // r 不配两档，没有两档的短说明；显示名不带「外置」，叫「R工程」。
+        assertEquals("R工程", CliStore.defaultDisplayName("r", null))
+        assertEquals(
+            "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。",
+            CliStore.defaultSummary("r"),
+        )
+        assertEquals(89_226_950L, CliStore.defaultDownloadBytes("r"))
+        assertEquals(152_279_441L, CliStore.defaultInstalledBytes("r"))
+
+        // 服务器只报了名字和版本（没有大小、简介、modes）：卡片按离线默认表补齐。两处换算成 MB 的口径不一样：
+        // 「能装的」卡片和确认框向上取整（89,226,950 → 86 MB；152,279,441 → 146 MB），已装卡片那一行走 formatBytes 四舍五入（152,279,441 → 145 MB）。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "r", "version": "4.5.1", "enabled": true, "modes": null, "hasAuth": false, "homeBytes": 0, "installedBytes": 152279441 }
+              ],
+              "available": [ { "name": "r", "version": "4.5.1", "hasAuth": false } ]
+            }
+        """.trimIndent()
+        val page = parseCliListToPageModel(json)
+        val card = page.installedCards.single()
+        assertEquals("R工程", card.displayName)
+        assertEquals("v4.5.1", card.versionLabel)
+        assertFalse(card.showModeSelector) // 不配两档，卡片上没有「使用方式」
+        assertFalse(card.showClearLogin)
+        assertEquals("共 145 MB", card.metaLine)
+        assertNull(card.disabledHint)
+        // 关掉开关：走通用的那条停用说明（程序和数据留着）。
+        assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
+
+        val rAvail = page.availableCards.single()
+        assertEquals("R工程", rAvail.displayName)
+        assertEquals(CliStore.defaultSummary("r"), rAvail.summary)
+        assertEquals("下载约 86 MB · 装好约 146 MB · 不用登录 · 点开看介绍", rAvail.footerLine)
+
+        // 装好 / 删掉的提示：r 和 dart 一样没有两档，走「其它」那两条。
+        assertEquals(
+            "已装好「R工程」（v4.5.1），对应的使用技能也已出现。现在就能用。",
+            CliStore.installSuccessNotice(card.tool),
+        )
+        assertEquals(CliStore.installSuccessNotice(card.tool), CliStore.installSuccessNoticeFallback("r", rAvail.item))
+        assertEquals(
+            "已删除「R工程」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("r", "R工程", broken = false),
+        )
+    }
+
+    @Test
+    fun `r detail and confirm dialogs say no new packages switch only and no login`() {
+        val r = CliStore.Available(
+            "r",
+            "R工程",
+            "4.5.1",
+            "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。",
+            89_226_950L,
+            152_279_441L,
+            false,
+            "GPL-2.0-or-later / GPL-3.0",
+            "https://www.r-project.org/",
+            "建议 8 GB 内存及以上的手机使用。",
+        )
+
+        val detail = cliToolDetail(r)
+        assertEquals("R工程", detail.title)
+        assertEquals("v4.5.1 · 官方 Linux 版 · GPL-2.0-or-later / GPL-3.0", detail.subtitle)
+        // 和 dart 一样没有「和内置工具什么关系」那一节（App 里没有内置 R）。
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("CRAN") && body.contains("Debian 11")) // 说清是哪来的包
+        assertTrue(body.contains("不随 App 包分发")) // 不随 App 分发，由用户自己下载安装
+        assertTrue(body.contains("中文标题") && body.contains("png / svg / pdf")) // 出图（清单里现在是 png / svg / pdf），中文标题正常
+        assertTrue(body.contains("开不了图形窗口") && body.contains("出图都走文件")) // 手机上没有显示服务器，开不了图形窗口，出图都走文件（文案里不再写 X11）
+        assertTrue(body.contains("r --slave --no-echo -f") && body.contains("r-script")) // 入口
+        assertTrue(body.contains("装不了新版本的包") && body.contains("15 个推荐包")) // 最容易踩的限制
+        assertTrue(body.contains("只有开关")) // 不配两档
+        assertFalse(body.contains("项目级 JDK")) // 不带 JDK 那套分工说明
+        assertEquals("下载约 86 MB，装好约占 146 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        val memory = detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single()
+        assertTrue(memory.contains("8 GB") && memory.contains("50–300 MB"))
+
+        // 安装确认框：大小、内存建议、「只有开关、不分两档」都要说清。
+        val install = cliInstallConfirmDialog(r)
+        assertFalse(install.danger)
+        assertEquals("安装「R工程」？", install.title)
+        assertEquals("安装", install.confirmLabel)
+        assertTrue(install.description.contains("86 MB") && install.description.contains("146 MB"))
+        assertTrue(install.description.contains("8 GB"))
+        assertTrue(install.description.contains("只有开关、不分两档"))
+        assertFalse(install.description.contains("默认「省着用」"))
+
+        // 卸载确认框：工作区里的文件不受影响。
+        val rTool = CliStore.Tool("r", "R工程", "4.5.1", true, null, emptyList(), false, 0L, 152_279_441L, null)
+        val remove = cliRemoveConfirmDialog(rTool)
+        assertEquals("删除「R工程」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("外置 R"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    @Test
+    fun `octave offline defaults match the manifest and finalized copy`() {
+        // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 octave 条目的 description 逐字一样）、下载与装好字节数。
+        // octave 不配两档；界面上不叫本名，叫「科学计算」。
+        assertEquals("科学计算", CliStore.defaultDisplayName("octave", null))
+        assertEquals(
+            "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。",
+            CliStore.defaultSummary("octave"),
+        )
+        assertEquals(41_898_946L, CliStore.defaultDownloadBytes("octave"))
+        assertEquals(116_549_412L, CliStore.defaultInstalledBytes("octave"))
+
+        // 服务器只报了名字和版本（没有大小、简介、modes）：卡片按离线默认表补齐。向上取整是 41,898,946 → 40 MB、116,549,412 → 112 MB；
+        // 已装卡片那一行四舍五入是 111 MB（口径的差别见上面 r 那条的注释）。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "octave", "version": "6.2.0", "enabled": true, "modes": null, "hasAuth": false, "homeBytes": 0, "installedBytes": 116549412 }
+              ],
+              "available": [ { "name": "octave", "version": "6.2.0", "hasAuth": false } ]
+            }
+        """.trimIndent()
+        val page = parseCliListToPageModel(json)
+        val card = page.installedCards.single()
+        assertEquals("科学计算", card.displayName)
+        assertEquals("v6.2.0", card.versionLabel)
+        assertFalse(card.showModeSelector) // 不配两档，卡片上没有「使用方式」
+        assertFalse(card.showClearLogin)
+        assertEquals("共 111 MB", card.metaLine)
+        assertNull(card.disabledHint)
+        assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
+
+        val octaveAvail = page.availableCards.single()
+        assertEquals("科学计算", octaveAvail.displayName)
+        assertEquals(CliStore.defaultSummary("octave"), octaveAvail.summary)
+        assertEquals("下载约 40 MB · 装好约 112 MB · 不用登录 · 点开看介绍", octaveAvail.footerLine)
+
+        // 装好 / 删掉的提示：octave 和 r 一样没有两档，走「其它」那两条。
+        assertEquals(
+            "已装好「科学计算」（v6.2.0），对应的使用技能也已出现。现在就能用。",
+            CliStore.installSuccessNotice(card.tool),
+        )
+        assertEquals(CliStore.installSuccessNotice(card.tool), CliStore.installSuccessNoticeFallback("octave", octaveAvail.item))
+        assertEquals(
+            "已删除「科学计算」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("octave", "科学计算", broken = false),
+        )
+    }
+
+    @Test
+    fun `octave detail and confirm dialogs say not matlab compute only and no login`() {
+        val octave = CliStore.Available(
+            "octave",
+            "科学计算",
+            "6.2.0",
+            "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。",
+            41_898_946L,
+            116_549_412L,
+            false,
+            "GPL-3.0-or-later",
+            "https://octave.org/",
+            "建议 8 GB 内存及以上的手机使用。",
+        )
+
+        val detail = cliToolDetail(octave)
+        assertEquals("科学计算", detail.title)
+        assertEquals("v6.2.0 · 官方 Linux 版 · GPL-3.0-or-later", detail.subtitle)
+        // 和 r 一样的五节（App 里没有内置 Octave）。
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("GNU Octave 6.2.0") && body.contains("Debian 11")) // 是什么、哪来的包
+        assertTrue(body.contains("开源软件，不是 MATLAB")) // 用户定的：写明不是 MATLAB
+        assertTrue(body.contains(".m 脚本不用改就能跑")) // 语法和 MATLAB 兼容
+        assertTrue(body.contains("不随 App 包分发")) // 由用户自己下载安装
+        assertTrue(body.contains("ode45") && body.contains("glpk") && body.contains("convhull")) // 数值计算清单
+        assertTrue(body.contains("只能算不能画图") && body.contains("csvwrite") && body.contains("matplotlib")) // 不出图：存成 CSV 交给内置 Python 画
+        assertTrue(body.contains("中文文件名")) // 中文文件名、中文输出正常
+        assertTrue(body.contains("octave --eval") && body.contains("octave 脚本.m") && body.contains("octave-cli")) // 入口
+        assertTrue(body.contains("没有 linprog") && body.contains("扩展包") && body.contains("Simulink")) // 用不了的
+        assertTrue(body.contains("只有开关")) // 不配两档
+        assertFalse(body.contains("项目级 JDK")) // 不带 JDK 那套分工说明
+        assertEquals("下载约 40 MB，装好约占 112 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        val memory = detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single()
+        assertTrue(memory.contains("8 GB") && memory.contains("40 MB") && memory.contains("700 MB"))
+
+        // 安装确认框：大小、内存建议、「只有开关、不分两档」都要说清。
+        val install = cliInstallConfirmDialog(octave)
+        assertFalse(install.danger)
+        assertEquals("安装「科学计算」？", install.title)
+        assertEquals("安装", install.confirmLabel)
+        assertTrue(install.description.contains("40 MB") && install.description.contains("112 MB"))
+        assertTrue(install.description.contains("8 GB"))
+        assertTrue(install.description.contains("只有开关、不分两档"))
+        assertFalse(install.description.contains("默认「省着用」"))
+
+        // 卸载确认框：工作区里的文件不受影响。
+        val octaveTool = CliStore.Tool("octave", "科学计算", "6.2.0", true, null, emptyList(), false, 0L, 116_549_412L, null)
+        val remove = cliRemoveConfirmDialog(octaveTool)
+        assertEquals("删除「科学计算」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("外置 Octave"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
     /** 清单里 [name] 那一个条目的正文：从 `name: "x",` 这一行到这一个条目收尾的 `  },` 为止（条目里嵌套的对象缩进都更深，不会撞上）。 */
     private fun String.entry(name: String): String {
         val start = indexOf("\n    name: \"$name\",")
@@ -763,11 +972,26 @@ class CliLogicTest {
         return substring(start + 1, end)
     }
 
-    /** 条目里 `字段: 数字` 或者 `字段: 数字 * MB`（清单顶上的 MB 是 1024 * 1024）算出来的字节数。 */
-    private fun String.bytes(field: String): Long {
-        val match = Regex("""^    $field: ([\d_]+)( \* MB)?,$""", RegexOption.MULTILINE).find(this)
+    /**
+     * 条目里这个字段的字节数：`字段: 数字` 或者 `字段: 数字 * MB`（清单顶上的 MB 是 1024 * 1024），也可以是 `字段: 常量名`。
+     * 常量先在清单自己里找定义，找不到就照 import 它的那一行去同目录的文件里找（octave 的两个数是生成器算出来的常量，
+     * 定义在 engine/cli/octave-packages.mjs 里）。找不到定义就报错，不悄悄跳过这一项。
+     */
+    private fun String.bytes(field: String, manifestFile: File): Long {
+        val value = Regex("""^    $field: (.+),$""", RegexOption.MULTILINE).find(this)?.groupValues?.get(1)?.trim()
             ?: error("条目里没有 $field：$this")
-        val number = match.groupValues[1].replace("_", "").toLong()
-        return if (match.groupValues[2].isEmpty()) number else number * 1024L * 1024L
+        Regex("""^([\d_]+)( \* MB)?$""").find(value)?.let { match ->
+            val number = match.groupValues[1].replace("_", "").toLong()
+            return if (match.groupValues[2].isEmpty()) number else number * 1024L * 1024L
+        }
+        val constant = Regex("""^([A-Za-z_][A-Za-z0-9_]*)$""").find(value)?.groupValues?.get(1) ?: error("清单里认不出 $field 的值：$value")
+        val definition = Regex("""^(?:export )?const $constant = ([\d_]+);?$""", RegexOption.MULTILINE)
+        val manifest = manifestFile.readText()
+        definition.find(manifest)?.let { return it.groupValues[1].replace("_", "").toLong() }
+        val importedFrom = Regex("""import \{[^}]*\b$constant\b[^}]*\} from "\./([^"]+)";""").find(manifest)
+            ?: error("清单里没有常量 $constant 的定义，也没有 import 它的语句")
+        val source = File(manifestFile.parentFile, importedFrom.groupValues[1])
+        return definition.find(source.readText())?.groupValues?.get(1)?.replace("_", "")?.toLong()
+            ?: error("${source.path} 里没有常量 $constant 的定义")
     }
 }

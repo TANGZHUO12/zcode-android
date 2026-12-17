@@ -1,0 +1,69 @@
+R工程（「设置 → CLI」里的外置 R 工具，清单名 r，files/cli/r/）自带的附件，随引擎包带；装 R 时由安装器（engine/cli/install.mjs 的
+copySupport）叠进 files/cli/r/ 下同样相对的位置（*.tmpl 是模板，展开后落盘；其余原样拷）。
+全是普通文件（0644），没有软链，没有可执行文件。
+
+usr/lib/R/etc/Renviron
+  本项目自己写的 R 系统环境变量（R 启动时读 R_HOME/etc/Renviron）。Debian 包里那份（usr/lib/R/etc/Renviron.ucf）写的都是
+  /usr/bin、/bin 下的程序，手机上没有。这里：TAR=internal、R_UNZIPCMD=internal、R_PAPERSIZE 默认 a4；打印 / PDF / LaTeX / 浏览器 /
+  编辑器那几项不设；R_HOME、R_SHARE_DIR、R_LIBS* 不在这里设（由启动器按清单设死，在这里再写会盖掉）。
+  写法规则见文件头的说明（R 4.5.1 的 src/main/Renviron.c：注释、${VAR-default}、${VAR:-default}、空值不设、setenv 覆盖）。
+
+usr/lib/R/etc/Renviron.site        ef0446d5a92b267c9ac44b8ab01998d1c7b4b1c0c7b64c5ad461b617d1f526c5
+  取自 r-base-core 4.5.1-1~bullseyecran.0 包里的 /etc/R/Renviron.site（原件 sha256 3c5d3f46212b3eb03b0ef7987577fbd18cf3b62346d4d28826abed36919e2d24），只改一处：
+  最后一行 R_LIBS_SITE="…" 注释掉了（它会盖掉启动器设的 R_LIBS_SITE；站点文件在系统 Renviron 之后读）。
+
+usr/lib/R/etc/Rprofile.site        e37b83106c0072aab3c291ba443e0a00cc92508f66a4d87fc1f51d804a7276e3
+  取自同一个包的 /etc/R/Rprofile.site（原件 sha256 1450a2ad5848cc27960e39e67c2c39e0bb7eaa68013f8e42dbb52342c2aa4690），改了三处：① 默认 CRAN 源
+  https://cloud.r-project.org → https://mirrors.tuna.tsinghua.edu.cn/CRAN/（和 repositories 里改的是同一个地址；这一段在 utils
+  包加载之后执行、会盖掉 repositories 里的默认值，所以两个文件一起改）；② 把 base 的 Sys.which 换成按 PATH 找 which、找不到
+  返回空串的版本（文件里第二段；utils 加载时要调它，Debian 构建里写死的 /usr/bin/which 手机上没有）；③ 每次启动清掉 TMPDIR 里
+  12 小时以前的 Rtmp*（文件里第三段；R 退出时靠系统的 rm 删自己的临时目录，那一步在手机上删不掉，不清会每跑一次留一个）。
+
+usr/lib/R/etc/repositories         f32b2271001c2c0d8aec8fd6ea5f15c04e46bbfd2c73c3d6476fede5645df8bb
+  取自同一个包的 /etc/R/repositories（原件 sha256 14d3baca79339b50084bd2bc7a30e4f86f61f82718dd55c30e55bb0370970262），只改 CRAN 那一行的地址：@CRAN@ →
+  https://mirrors.tuna.tsinghua.edu.cn/CRAN/，另在表头前加了两行说明（R 用 read.delim、comment.char = "#" 读，注释行会跳过）。
+
+usr/lib/R/etc/Makeconf             66e90007697f9d1b1866b5bbe64c3e8b025eab785229a18ece5b5b0dabdf51a0
+  取自同一个包的 /etc/R/Makeconf，原样不动（sha256 同原件 66e90007697f9d1b1866b5bbe64c3e8b025eab785229a18ece5b5b0dabdf51a0）。只有 R CMD SHLIB / INSTALL 这类要编译器的
+  路径读它；里面都是 $() 引用，路径不用改。包里 usr/lib/R/etc/ 下那几个是指向 /etc/R 的绝对软链，解包时不落盘，
+  所以这几个文件只能从附件来。
+
+etc/fonts/fonts.conf.tmpl          8ed2d3f59f68ad5db20ea8cc92b31fed3c0caf46a562049a1963a4f2d8e84da5
+  本项目自己写的 fontconfig 配置，装的时候由安装器展开成 etc/fonts/fonts.conf：正文里的 {tool} 换成工具目录、{home} 换成工具的家
+  （解析后的真实路径）。fontconfig 2.13.1 的 <dir> 只认绝对路径（相对路径按当前工作目录算），而工具目录在手机上的位置只有装的时候
+  才知道，所以做成模板。启动器设 FONTCONFIG_PATH=<工具>/etc/fonts 指过来。内容：<dir> 指工具目录的 usr/share/fonts，
+  <cachedir> 指工具的家里的 .cache/fontconfig；Helvetica / times / Courier（R 的 cairo 设备用的名字）和几个常见的中文字体名接到
+  通用字族；通用字族 sans-serif / serif / monospace 排成 DejaVu 在前、文泉驿微米黑其次、文泉驿正黑兜底；文泉驿两个字体关掉内嵌点阵。
+  R 4.5.1 的 cairo 设备用 pango 排版、按字逐个往后找字体（src/library/grDevices/src/cairo/cairoFns.c、cairoBM.c）。
+
+locale/C.UTF-8/  （12 个文件，共 1869963 字节）
+  glibc 的 C.UTF-8 locale 数据，从 engine/cli/jdk-support/locale/C.UTF-8/ 逐字节拷过来的（来源和理由见那边的 SOURCES.txt：
+  Debian 11 libc-bin 2.31-13+deb11u11，LGPL-2.1-or-later）。启动器看到工具目录下有 locale/ 这个真实目录就把 LOCPATH 指过去，
+  配合清单 env 里的 LC_ALL=C.UTF-8。
+  每个文件的 sha256（和 jdk-support 里的完全一样）：
+    e56fdac7f4d70bdb7517a9a3c98bbfefef52fcfb082d3a49c26eec93fd8f9d9d  C.UTF-8/LC_ADDRESS  (131 字节)
+    ac9ba9a7212536aa34e772cfe2666c55e14a1c057062c8e152bd8493569f6645  C.UTF-8/LC_COLLATE  (1519554 字节)
+    e19b13d271385be968316e97e08ef7a33d7702b8c370e93dbd9e7470933411c7  C.UTF-8/LC_CTYPE  (346132 字节)
+    a18e79a14c660aa2eb90d2e145e79c23a20915552797403eed8732c6a75b6500  C.UTF-8/LC_IDENTIFICATION  (252 字节)
+    bb14a6f2cbd5092a755e8f272079822d3e842620dd4542a8dfa1e5e72fc6115b  C.UTF-8/LC_MEASUREMENT  (23 字节)
+    f9ad02f1d8eba721d4cbd50c365b5c681c39aec008f90bfc2be2dc80bfbaddcb  C.UTF-8/LC_MESSAGES/SYS_LC_MESSAGES  (48 字节)
+    cafa798824e8125971c72f9491b95f02f0fbeeb2429bcaeb17491fa5ef1a7f49  C.UTF-8/LC_MONETARY  (270 字节)
+    14507aad9f806112e464b9ca94c93b2e4d759ddc612b5f87922d7cac7170697d  C.UTF-8/LC_NAME  (62 字节)
+    f5976e6b3e6b24dfe03caad6a5b98d894d8110d8bd15507e690fd60fd3e04ab2  C.UTF-8/LC_NUMERIC  (50 字节)
+    cde048b81e2a026517cc707c906aebbd50f5ee3957b6f0c1c04699dffcb7c015  C.UTF-8/LC_PAPER  (34 字节)
+    f4caf0d12844219b65ba42edc7ec2f5ac1b2fc36a3c88c28887457275daca1ee  C.UTF-8/LC_TELEPHONE  (47 字节)
+    0910b595d1d5d4e52cc0f415bbb1ff07c015d6860d34aae02505dd9973a63154  C.UTF-8/LC_TIME  (3360 字节)
+
+对应源码 / 原件
+  r-base-core 4.5.1-1~bullseyecran.0（arm64）：bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+    sha256 0279ffb21203bc37828e7816b832e1ba910ff7d268710acc132800d9af57e995，28537588 字节
+    https://cloud.r-project.org/bin/linux/debian/bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/CRAN/bin/linux/debian/bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+    https://mirrors.ustc.edu.cn/CRAN/bin/linux/debian/bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+  R 源码：https://cran.r-project.org/src/base/R-4/R-4.5.1.tar.gz
+
+许可证
+  R：GPL-2.0-or-later / GPL-3.0（包里的 usr/share/R/share/licenses/ 有 GPL-2、GPL-3 等全文，装 R 时一起落盘）。
+  etc/R 那四个文件是 Debian 打包时生成的配置文本，随 r-base-core 以同样的许可分发。
+  locale 数据：glibc 的一部分，LGPL-2.1-or-later。
+  Renviron、fonts.conf.tmpl：本项目写的，随引擎。

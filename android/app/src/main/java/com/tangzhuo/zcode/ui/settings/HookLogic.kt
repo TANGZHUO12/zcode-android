@@ -28,8 +28,13 @@ private fun JsonObject.location() = sub("location")
 /** 钩子在哪个层级：用户级的还是项目里的；没写按用户级算。 */
 fun hookScope(hook: JsonObject): String = hook.location()?.str("scope") ?: "user"
 
-/** 能新建、编辑、删除的 ZCode 钩子。没写 editable 时看来源是不是 zcode。 */
-fun isEditableHook(hook: JsonObject): Boolean = hook.bool("editable") ?: (hook.location()?.str("source") ?: "zcode") == "zcode"
+/**
+ * 能新建、编辑、删除的 ZCode 钩子。没写 editable 时看来源是不是 zcode。
+ * 右边那对括号不能省：Kotlin 里 `?:` 比 `==` 结合得紧，写成 `a ?: b == c` 实际是 `(a ?: b) == c`——
+ * 服务端返回的钩子都带 `editable`（能改的是 true），少了括号它就成了「true 和 "zcode" 相等吗」，永远是 false，
+ * 用户自己建的钩子于是被分到「旧版」里、只有「导入」没有「删除」（1.0 起就有，1.7.0 修）。
+ */
+fun isEditableHook(hook: JsonObject): Boolean = hook.bool("editable") ?: ((hook.location()?.str("source") ?: "zcode") == "zcode")
 
 /** ZCode 自带的只读钩子：留在「已安装」里，不能改，项目里的那种要先信任才会执行。 */
 fun isReadOnlyZCodeHook(hook: JsonObject): Boolean = hook.bool("editable") == false && (hook.location()?.str("source") ?: "zcode") == "zcode"

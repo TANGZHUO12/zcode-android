@@ -1,0 +1,3 @@
+if (__have_feature__ ("FLTK") && __have_feature__ ("OPENGL") && have_window_system () && ! (ismac () && __event_manager_enabled__ ())) register_graphics_toolkit ("fltk"); endif
+autoload ("__have_gnuplot__", "__init_gnuplot__.oct");
+autoload ("bzip2", "gzip.oct");

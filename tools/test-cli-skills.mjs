@@ -32,7 +32,7 @@ const { safeRemoveDirectory, syncDirectory } = await import(
   join(engineDir, "builtin-skills.mjs")
 );
 
-const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-ffmpeg", "cli-jdk", "cli-libtv", "cli-python", "cli-rust"];
+const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-ffmpeg", "cli-jdk", "cli-libtv", "cli-octave", "cli-python", "cli-r", "cli-rust"];
 const root = realpathSync(mkdtempSync(join(tmpdir(), "zcode-cli-skills-")));
 let passed = 0;
 
@@ -106,9 +106,9 @@ function readConfig(home) {
 }
 
 try {
-  // ── 1. 七份随行技能静态规范与正文要点 ────────────────────────────────────
+  // ── 1. 八份随行技能静态规范与正文要点 ────────────────────────────────────
 
-  test("七份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
+  test("八份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
     const dirs = readdirSync(cliSkillsRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
@@ -137,7 +137,7 @@ try {
     }
 
     const mdFiles = walkFiles(cliSkillsRoot).filter((rel) => rel.endsWith(".md"));
-    assert.ok(mdFiles.length >= 9, "应当至少有 7 份 SKILL.md + 2 份 references");
+    assert.ok(mdFiles.length >= 10, "应当至少有 8 份 SKILL.md + 2 份 references");
     for (const rel of mdFiles) {
       const text = readFileSync(join(cliSkillsRoot, rel), "utf8");
       const count = text.split("\n").length;
@@ -395,6 +395,117 @@ try {
     // Dart 没有档位、没有项目依赖目录、也没有 passthrough：这些别的工具的词不该出现在它这份里。
     for (const stale of ["省着用", "大活优先", "待填", "depsSubdir", "passthrough", "cli_install", "/Users/"]) {
       assert.ok(!text.includes(stale), `cli-dart 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("cli-octave：是开源的 GNU Octave 不是 MATLAB、只有 octave 一个入口、只算不画（图交给 matplotlib）、用不了的函数、装不了包、设死的环境变量、中文、256 MB / 1.5 GB、只有开关、界面名「科学计算」、8 GB、清除别的工具的词", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-octave", "SKILL.md"), "utf8");
+    for (const needed of [
+      "6.2.0",
+      "GNU Octave",
+      "不是 MATLAB",
+      "MATLAB",
+      "只算不画",
+      "matplotlib",
+      "`octave`",
+      "octave --eval",
+      "不给 `program`",
+      "`glpk`",
+      "`linprog`",
+      "`pkg install`",
+      "csvwrite",
+      "OCTAVE_HOME",
+      "OCTAVE_EXEC_HOME",
+      "LC_ALL=C.UTF-8",
+      "256 MB",
+      "45%",
+      "1.5 GB",
+      "退出码 125",
+      "files/cli-home/octave",
+      "整个存储",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      "「科学计算」",
+      "8 GB",
+    ]) {
+      assert.ok(text.includes(needed), `cli-octave 缺少「${needed}」`);
+    }
+    // 没有档位、不编译、没有 passthrough：这些别的工具的词不该出现在它那份里；调研稿里的旧做法和旧的内存数字不许留。
+    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "12 GB", "octave-shim", "jvm", "gnuplot-shim", "MATLAB（外置）"]) {
+      assert.ok(!text.includes(stale), `cli-octave 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("cli-r：版本与来源、两个入口 r / r-script 的写法（--args）、装不了新版本的包、版本以机器为准、出图存文件不开窗口、外部命令只调系统自带的、设死的环境变量、中文、1.5 GB 看门狗、只有开关、界面名「R工程」、8 GB、清除别的工具的词", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-r", "SKILL.md"), "utf8");
+    for (const needed of [
+      "4.5.1",
+      "Debian 11",
+      "15 个推荐包",
+      "`r`",
+      "`r-script`",
+      "`R --slave --no-echo -f`",
+      "`--args`",
+      "commandArgs(trailingOnly = TRUE)",
+      "不给 `program`",
+      "\"program\": \"r-script\"",
+      "zc_cli",
+      "install.packages()",
+      "没有编译器",
+      "packageVersion(",
+      "不要凭记忆报版本号",
+      "`system()` / `system2()` / `pipe()`",
+      "/bin/sh",
+      "`parallel::mclapply`",
+      "makeCluster()",
+      // 出图（2026-12-17 真机实测）：cairo 一族都能出、中文直接能显示；pdf() 设备不用系统字体，图里不能有中文。
+      "`png()` / `jpeg()` / `tiff()` / `bmp()` / `svg()` / `cairo_pdf()`",
+      "中文直接能显示",
+      "cairo_pdf()",
+      "RtmpXXXXXX: No such file or directory",
+      "下载约 **86 MB**、装好约 **146 MB**",
+      "dev.off()",
+      "`pdf()`",
+      "`x11()`",
+      "`tcltk`",
+      "DejaVu",
+      "Rplots.pdf",
+      "当前工作区",
+      "`R_HOME`",
+      "`R_SHARE_DIR`",
+      "`R_LIBS_SITE`",
+      "`R_LIBS_USER`",
+      "`FONTCONFIG_PATH`",
+      "`LC_ALL=C.UTF-8`",
+      "改不了",
+      "中文文件名",
+      "没有两档",
+      "512 MB",
+      "45%",
+      "1.5 GB",
+      "退出码 125",
+      "files/cli-home/r",
+      "整个存储",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      // 界面名和内存提醒跟着清单走（1.7.0 用户定的：显示名「R工程」、建议 8 GB；分支写的是「R（外置）」/ 12 GB）。
+      "「R工程」",
+      "8 GB",
+      // 第四节的标题说的是实话：system() 能用，只是子进程只有整机护栏（2026-12-17 真机实测）。
+      "外部命令只调系统自带的，PSOCK 集群用不了",
+      "整机护栏",
+      "退出码",
+      "126",
+      "127",
+      "124 / 125",
+    ]) {
+      assert.ok(text.includes(needed), `cli-r 缺少「${needed}」`);
+    }
+    // R 没有档位、不编译、也没有 passthrough：这些别的工具的词不该出现在它那份里；旧界面名和旧的内存数字不许留。
+    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "R（外置）", "12 GB", "调不了外部命令"]) {
+      assert.ok(!text.includes(stale), `cli-r 里不该出现：「${stale}」`);
     }
   });
 

@@ -16,11 +16,13 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 ### 手机上就能做，不要上 NAS
 
 - **Go**：`go build`（交叉编译）、`gofmt`、`go vet` 手机上都能跑；要看程序运行、跑测试用 `go-run` / `go-test`（编成 wasm）。只有真需要 cgo 的工程才上 NAS。
-- **数据分析**：Python 带 numpy 1.26.2、pandas 2.1.3，几百 MB 以内的表手机上就能算（一次 300 秒 / 约 1 GB 以内）。
+- **数据分析**：Python 带 numpy 1.26.2、pandas 2.1.3，几百 MB 以内的表手机上就能算（一次 300 秒 / 约 1 GB 以内）；装了外置 R / 科学计算的话看门狗是 1.5 GB、`cli_run` 最长 600 秒。
 - **文档**：docx / xlsx / pptx / pdf 的读、写、自检、看任意一页手机上都有（documents 技能）。文档任务默认在手机上做。
 - **C 程序**：`cc` / `gcc` / `make`，编出来的程序用 `zc-run` 跑（安卓不让直接执行数据目录里的程序，见 c-go-projects 技能）。`zip` / `tar` / `xz`、文本处理、小脚本也都在手机上。
 - **Rust**：要写 Rust 用外置 Rust（「设置 → CLI」里装，见 `cli-rust` 技能）；没装就如实说这台手机现在没有 Rust，需要的话请用户去那里看介绍，不要主动劝装。
 - **Dart**：要写 Dart 用外置 Dart（「设置 → CLI」里装，见 `cli-dart` 技能）；没装就如实说这台手机现在没有 Dart，需要的话请用户去那里看介绍，不要主动劝装。
+- **R**：统计计算、数据处理、建模、出图用外置 R（「设置 → CLI」里装「R工程」，见 `cli-r` 技能；只有 base 和 15 个推荐包）；没装就如实说这台手机现在没有 R，需要的话请用户去那里看介绍，不要主动劝装。
+- **MATLAB 风格的数值计算**：矩阵、线性方程、FFT、数值积分，或用户手里有 `.m` 脚本，用「科学计算」（GNU Octave，不是 MATLAB，见 `cli-octave` 技能；只算不画，图交给 `python-run` 的 matplotlib）；没装同上。
 - 复制、改名、看文件、普通文本处理：这些本来就不用 NAS。
 
 上面这些如果被提交到 NAS 上排队了，就撤回来在手机上做（`nas_job` 的 `stop: true`）。
@@ -35,7 +37,7 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
   普通的 Kotlin / Java 编译、单模块的 Kotlin + Compose / AndroidX 安卓工程（模板钉死 `compileSdk 35`、AGP 8.7.3）都能编；
   工程要求更高的 `compileSdk`（36/37）、插件版本超出手机这套，或者特别大的多模块工程（编译要跑很久），才值得上 NAS。
 - **需要 libc / 系统库的 native 工具**：`apt-get` 里装的那种（数据库服务、系统级工具）。
-- **特别大的编译、特别大的数据**：手机的内置 Python 一次只有 300 秒 / 约 1 GB（内置 `python_run` 的限制；装了外置 Python 的话能跑更久，`cli_run` 最长 600 秒，见 `cli-python`；Java 默认堆 1 GB，C / Go / 普通命令不受这个限），慢到不现实的就上 NAS。
+- **特别大的编译、特别大的数据**：手机的内置 Python 一次只有 300 秒 / 约 1 GB（内置 `python_run` 的限制；装了外置 Python 的话能跑更久，`cli_run` 最长 600 秒，见 `cli-python`；外置 R / 科学计算 同样是 `cli_run` 最长 600 秒、看门狗 1.5 GB；Java 默认堆 1 GB，C / Go / 普通命令不受这个限），慢到不现实的就上 NAS。
 
 ### 两个档的区别
 

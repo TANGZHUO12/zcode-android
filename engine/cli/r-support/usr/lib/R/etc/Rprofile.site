@@ -1,0 +1,72 @@
+##						Emacs please make this -*- R -*-
+## empty Rprofile.site for R on Debian
+##
+## Copyright (C) 2008 - 2018  Dirk Eddelbuettel and GPL'ed
+##
+## see help(Startup) for documentation on ~/.Rprofile and Rprofile.site
+
+# ## Example of .Rprofile
+# options(width=65, digits=5)
+# options(show.signif.stars=FALSE)
+# setHook(packageEvent("grDevices", "onLoad"),
+#         function(...) grDevices::ps.options(horizontal=FALSE))
+# set.seed(1234)
+# .First <- function() cat("\n   Welcome to R!\n\n")
+# .Last <- function()  cat("\n   Goodbye!\n\n")
+
+# ## Example of Rprofile.site
+# local({
+#  # add MASS to the default packages, set a CRAN mirror
+#  old <- getOption("defaultPackages"); r <- getOption("repos")
+#  r["CRAN"] <- "http://my.local.cran"
+#  options(defaultPackages = c(old, "MASS"), repos = r)
+#})
+
+## 外置 R（手机）：CRAN 的默认源用清华的镜像（原文件是 https://cloud.r-project.org，国内访问慢），和 etc/repositories 里
+## CRAN 那一行是同一个地址。这一段在 utils 包加载之后执行、会盖掉 repositories 里的默认值，所以两个文件要一起改。
+local({
+    r <- getOption("repos")
+    r["CRAN"] <- "https://mirrors.tuna.tsinghua.edu.cn/CRAN/"
+    options(repos = r)
+})
+
+## ── 外置 R 在手机上的适配：Sys.which（R 模块；2026-12-17 在 pad 上真机踩到）──────────────
+## R 编译时把 which 的绝对路径写死成 @WHICH@（Debian 的构建是 /usr/bin/which），手机上没有这个路径，
+## sh 以 127 退出；R 的 system(intern = TRUE) 遇到 127 直接报「error in running command」
+## （src/unix/sys-unix.c），而 utils 包一加载就会调到 Sys.which（.onLoad 里的 .osVersion()），
+## 于是 utils 和 stats 整个起不来（rnorm、install.packages、sessionInfo 这些全没了）。
+## 这里把 base 里的 Sys.which 换成「按 PATH 找 which、找不到就返回空串、绝不报错」的版本。
+## Rprofile.site 在默认包挂上之前执行（.Rprofile 里能改 options(defaultPackages) 就是这个道理），所以赶得上 utils 加载。
+local({
+    ns <- asNamespace("base")
+    replacement <- function(names) {
+        res <- character(length(names))
+        names(res) <- names
+        for (i in seq_along(names)) {
+            if (is.na(names[i])) { res[i] <- NA_character_; next }
+            ans <- tryCatch(
+                suppressWarnings(system(paste("which", shQuote(names[i])), intern = TRUE, ignore.stderr = TRUE)),
+                error = function(e) character()
+            )
+            res[i] <- if (length(ans) && file.exists(ans[1])) ans[1] else ""
+        }
+        res
+    }
+    unlockBinding("Sys.which", ns)
+    assign("Sys.which", replacement, envir = ns)
+    lockBinding("Sys.which", ns)
+})
+
+## ── 外置 R 在手机上的适配：临时目录（1.7.0 主会话真机踩到）────────────────────────────────────
+## R 退出时用系统的 rm 删自己这一次的临时目录（TMPDIR/RtmpXXXXXX）。那一步在手机上删不掉：系统的 rm 是另一个进程，看不到
+## 工具自己的家（护栏不许），stderr 里于是多一行「rm: …/RtmpXXXX: No such file or directory」，目录也留了下来——每跑一次留一个。
+## R 自己删得掉：每次启动时把 TMPDIR 里 12 小时以前的 Rtmp* 清掉（正在跑的别的 R 会话的目录都是 12 小时以内建的，不会被碰）。
+local({
+    tmp <- Sys.getenv("TMPDIR")
+    if (nzchar(tmp) && dir.exists(tmp)) {
+        old <- list.files(tmp, pattern = "^Rtmp", all.files = TRUE, full.names = TRUE)
+        info <- file.info(old, extra_cols = FALSE)
+        stale <- old[is.na(info$mtime) | info$mtime < Sys.time() - 12 * 3600]
+        if (length(stale)) unlink(stale, recursive = TRUE, force = TRUE)
+    }
+})

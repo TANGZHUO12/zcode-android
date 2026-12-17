@@ -1,5 +1,7 @@
 // 1.6.7 外置 CLI 工具：清单、注册表归一化、停用标记、多源下载、流式 tar 解包、安装器、异步任务、卸载。
 // 1.6.9 加 zip-tree（官方 Dart SDK 的包：一个 zip、里面是整棵目录树）：解包、安全检查、ZIP64、安装全流程的用例在「zip-tree」那几段。
+// deb-pick 取整棵子树（subtree / exclude，给 R 这类一个包里上千个文件的包用）：解包的用例在「deb-pick 的 subtree」那一段，安装全流程在
+// 「安装：deb-pick 的 subtree / exclude」。
 //
 //   node tools/test-cli-install.mjs
 import assert from "node:assert/strict";
@@ -15,6 +17,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -26,7 +29,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
-import { downloadWithMirrors } from "../engine/cli/download.mjs";
+import { downloadWithMirrors, rankUrls } from "../engine/cli/download.mjs";
 import { clearFinishedJob, getInstallJob, startInstallJob, waitForInstallJob } from "../engine/cli/install-job.mjs";
 import { cleanStale, installTool, removeTool } from "../engine/cli/install.mjs";
 import {
@@ -287,8 +290,11 @@ function makeTarXz(entries) {
   return res.stdout;
 }
 
-/** 造一个最小的 .deb（ar 归档：debian-binary + control.tar.gz + data.tar.gz）。entries 和 makeTar 的一样。 */
-function makeDeb(entries) {
+/**
+ * 造一个最小的 .deb（ar 归档：debian-binary + control.tar.gz + data.tar.*）。entries 和 makeTar 的一样。
+ * data 成员默认压成 gz；Debian 的包两种压缩都有（curl 那批是 gz），要 xz 的传 { data: "xz" }。
+ */
+function makeDeb(entries, { data: compression = "gz" } = {}) {
   const member = (name, data) => {
     const header = Buffer.alloc(60);
     header.write(name.padEnd(16, " "), 0, 16, "ascii");
@@ -301,12 +307,12 @@ function makeDeb(entries) {
     return Buffer.concat([header, data, ...(data.length % 2 ? [Buffer.from("\n")] : [])]);
   };
   const control = gzipSync(makeTar([{ name: "./control", typeflag: "0", mode: 0o644, content: "Package: test\nVersion: 1\n" }]));
-  const data = gzipSync(makeTar(entries));
+  const data = compression === "xz" ? makeTarXz(entries) : gzipSync(makeTar(entries));
   return Buffer.concat([
     Buffer.from("!<arch>\n"),
     member("debian-binary", Buffer.from("2.0\n")),
     member("control.tar.gz", control),
-    member("data.tar.gz", data),
+    member(`data.tar.${compression}`, data),
   ]);
 }
 
@@ -360,6 +366,46 @@ const debLibcurl = makeDeb([
   { name: "./usr/lib/aarch64-linux-gnu/libcurl.so.4.7.0", typeflag: "0", mode: 0o755, content: "libcurl-real" },
   { name: "./usr/lib/aarch64-linux-gnu/libcurl.so.4", typeflag: "2", linkname: "libcurl.so.4.7.0" },
   { name: "./usr/share/doc/libcurl4/copyright", typeflag: "0", mode: 0o644, content: "libcurl copyright\n" },
+]);
+
+// 取整棵子树的包（给 R 这类「一个包里上千个文件、只要其中一棵子树」的包用）。模拟 CRAN 的 r-base-core：程序都在 usr/lib/R 下面，
+// 其中几处配置是指向 /etc/R 的绝对软链（以前这种链接会让整包失败）；子树外面还有没选的东西。每次调用给一份新的，用例可以往里加条目。
+// 路径都不到 100 个字符（makeTar 不写 GNU 长名）。
+const rCoreEntries = () => [
+  { name: "./usr/lib/R/", typeflag: "5", mode: 0o755 },
+  { name: "./usr/lib/R/bin/exec/R", typeflag: "0", mode: 0o755, content: "R-binary" },
+  { name: "./usr/lib/R/bin/R", typeflag: "2", linkname: "exec/R" },
+  { name: "./usr/lib/R/etc/Renviron", typeflag: "0", mode: 0o644, content: "R_ENVIRON\n" },
+  { name: "./usr/lib/R/etc/Rprofile.site", typeflag: "2", linkname: "/etc/R/Rprofile.site" },
+  { name: "./usr/lib/R/etc/ldpaths", typeflag: "2", linkname: "/etc/R/ldpaths" },
+  { name: "./usr/lib/R/etc/javaconf", typeflag: "2", linkname: "/etc/R/javaconf" },
+  { name: "./usr/lib/R/library/base/DESCRIPTION", typeflag: "0", mode: 0o644, content: "Package: base\n" },
+  { name: "./usr/lib/R/library/base/R/base.rdx", typeflag: "0", mode: 0o644, content: "rdx" },
+  { name: "./usr/lib/R/library/base/R/base.rdb", typeflag: "1", linkname: "./usr/lib/R/library/base/R/base.rdx" },
+  { name: "./usr/lib/R/library/stats/DESCRIPTION", typeflag: "0", mode: 0o644, content: "Package: stats\n" },
+  { name: "./usr/lib/R/library/stats/libs/stats.so", typeflag: "0", mode: 0o755, content: "so" },
+  { name: "./usr/lib/R/share/encodings/CP1252", typeflag: "0", mode: 0o644, content: "cp1252" },
+  { name: "./usr/lib/R/share/中文/说明.txt", typeflag: "0", mode: 0o644, content: "说明\n" },
+  { name: "./usr/lib/R/doc/html/index.html", typeflag: "0", mode: 0o644, content: "help index" },
+  { name: "./usr/lib/R/doc/html/packages/base.html", typeflag: "0", mode: 0o644, content: "help base" },
+  { name: "./usr/lib/R/doc/manual/R-intro.pdf", typeflag: "0", mode: 0o644, content: "PDF" },
+  { name: "./usr/bin/Rscript", typeflag: "0", mode: 0o755, content: "Rscript" },
+  { name: "./usr/bin/R", typeflag: "2", linkname: "/usr/lib/R/bin/R" },
+  { name: "./usr/share/doc/r-base-core/copyright", typeflag: "0", mode: 0o644, content: "GPL-3\n" },
+  { name: "./etc/R/Rprofile.site", typeflag: "0", mode: 0o644, content: "site profile\n" },
+];
+/** r-base-core 这种类包的取法：子树 usr/lib/R 整棵落到工具目录根下（doc/ 不要），子树外面的 Rscript 用 exact + dest 取（curl 那种老写法）。 */
+const rCorePicks = [
+  { exact: "usr/bin/Rscript", dest: "bin/Rscript", mode: 0o755 },
+  { subtree: "usr/lib/R", dest: "", exclude: ["doc/**"] },
+];
+const rCoreDeb = makeDeb(rCoreEntries(), { data: "xz" });
+// 一个推荐包（模拟 r-cran-mass）：包的文件在 usr/lib/R/site-library/<包名>/ 下面，取这一个目录。
+const rMassDeb = makeDeb([
+  { name: "./usr/lib/R/site-library/MASS/DESCRIPTION", typeflag: "0", mode: 0o644, content: "Package: MASS\n" },
+  { name: "./usr/lib/R/site-library/MASS/R/MASS.rdb", typeflag: "0", mode: 0o644, content: "rdb" },
+  { name: "./usr/lib/R/site-library/MASS/NEWS", typeflag: "0", mode: 0o644, content: "news" },
+  { name: "./usr/share/doc/r-cran-mass/copyright", typeflag: "0", mode: 0o644, content: "GPL\n" },
 ]);
 
 // 模拟官方 JDK 的包（tar-gz-tree + stripPrefix）：顶层目录 jdk-21.0.13.1+2/，legal/ 下是相对软链
@@ -443,6 +489,44 @@ async function zipTreeTest(name, body) {
   });
 }
 
+/** 目录里的全部条目（目录也算），排好序的相对路径；软链标成 link:<路径>——deb-pick 落盘的只该有普通文件和目录。 */
+function treeOf(dir) {
+  if (!existsSync(dir)) return [];
+  const out = [];
+  const walk = (at, prefix) => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isSymbolicLink()) out.push(`link:${rel}`);
+      else if (entry.isDirectory()) {
+        out.push(`${rel}/`);
+        walk(join(at, entry.name), rel);
+      } else out.push(rel);
+    }
+  };
+  walk(dir, "");
+  return out.sort();
+}
+
+/**
+ * deb-pick 取子树的用例一个一个沙盒（root 下的 dp-NN/）：里面只有 case.deb、dest* 和金丝雀 canary/canary.txt。
+ * 用例过了再核对金丝雀没被动、沙盒里没多出东西——解包器解 .deb 时会往系统临时目录抽一份 data.tar（收尾时删掉），落盘的只该在 dest 里。
+ */
+let debPickCaseNumber = 0;
+async function debPickTest(name, body) {
+  debPickCaseNumber += 1;
+  const sandbox = join(root, `dp-${String(debPickCaseNumber).padStart(2, "0")}`);
+  mkdirSync(join(sandbox, "canary"), { recursive: true });
+  writeFileSync(join(sandbox, "canary", "canary.txt"), "untouched");
+  const context = { sandbox, deb: join(sandbox, "case.deb"), dest: join(sandbox, "dest") };
+  await test(name, async () => {
+    await body(context);
+    assert.equal(text(join(sandbox, "canary", "canary.txt")), "untouched", "金丝雀文件被动了");
+    assert.deepEqual(readdirSync(join(sandbox, "canary")), ["canary.txt"], "金丝雀目录被动了");
+    const extra = readdirSync(sandbox).filter((entry) => entry !== "canary" && entry !== "case.deb" && !entry.startsWith("dest"));
+    assert.deepEqual(extra, [], "沙盒里多出了不该有的东西（写到 dest 外面了？）");
+  });
+}
+
 // 起本机 HTTP 服务器
 const server = createServer((req, res) => {
   if (req.url === "/fail") {
@@ -488,6 +572,16 @@ const server = createServer((req, res) => {
   if (req.url === "/deb-libcurl.deb") {
     res.writeHead(200, { "content-length": String(debLibcurl.length) });
     res.end(debLibcurl);
+    return;
+  }
+  if (req.url === "/deb-r-core.deb") {
+    res.writeHead(200, { "content-length": String(rCoreDeb.length) });
+    res.end(rCoreDeb);
+    return;
+  }
+  if (req.url === "/deb-r-mass.deb") {
+    res.writeHead(200, { "content-length": String(rMassDeb.length) });
+    res.end(rMassDeb);
     return;
   }
   if (req.url === "/jdk.tar.gz") {
@@ -545,9 +639,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 try {
   // 1. 清单与归一化
-  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart 七个工具，字段完整", () => {
+  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave 九个工具，字段完整", () => {
     const names = CATALOG.map((e) => e.name);
-    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart"]);
+    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave"]);
     for (const name of names) {
       const e = catalogEntry(name);
       assert.ok(e.displayName && e.version && e.sha256 && e.bytes > 0);
@@ -606,6 +700,53 @@ try {
     assert.equal(dart.exclude, undefined);
     assert.equal(dart.passthrough, undefined);
     assert.equal(dart.depsSubdir, undefined);
+    // r（1.7.0 外置 R 4.5.1，界面名「R工程」）：deb-pick 多包（CRAN 的 16 个 R 包 + Debian 11 的 71 个运行库 + gcc-10-base + 3 个字体包），
+    // 每个包三个公开来源；空间预检按装好的真实字节数算；入口在 usr/lib/R/bin/ 下，附件是 r-support。
+    const r = catalogEntry("r");
+    assert.equal(r.displayName, "R工程");
+    assert.equal(r.archive, "deb-pick");
+    assert.equal(r.packages.length, 91);
+    assert.equal(r.bytes, r.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是 91 个包的下载字节之和");
+    assert.equal(r.bytes, 89226950);
+    assert.equal(r.downloadBytes, 89226950);
+    // 装好的字节数：真机上装完量的（分支在电脑上量的是 151532918；之后附件加了两处适配、1.7.0 又补了 X11 的三个库和图形模块）。
+    assert.equal(r.installedBytes, 152279441);
+    assert.equal(r.memoryNote, "建议 8 GB 内存及以上的手机使用。");
+    for (const pkg of r.packages) {
+      assert.equal(pkg.urls.length, 3, `${pkg.file} 要有三个来源`);
+      assert.equal(new Set(pkg.urls).size, 3, `${pkg.file} 的三个来源不该重复`);
+    }
+    assert.deepEqual(r.packages[0].urls.slice(0, 1), ["https://cloud.r-project.org/bin/linux/debian/bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb"]);
+    assert.equal(r.executable, "usr/lib/R/bin/exec/R");
+    assert.deepEqual(r.programs, { "r-script": { program: "usr/lib/R/bin/exec/R", prepend: ["--slave", "--no-echo", "-f"], label: "Rscript" } });
+    assert.equal(r.support, "r-support");
+    assert.equal(r.env.R_HOME, "{tool}/usr/lib/R");
+    assert.equal(r.env.R_SHARE_DIR, "{tool}/usr/share/R/share");
+    assert.equal(r.env.FONTCONFIG_PATH, "{tool}/etc/fonts");
+    assert.equal(r.env.LC_ALL, "C.UTF-8");
+    assert.equal(Object.keys(r.env).length, 6, "启动器最多认 8 条，这里定了 6 条");
+    assert.equal(r.memoryMb, 512);
+    assert.equal(r.rssLimitKb, 1_572_864);
+    assert.equal(r.builds, false);
+    assert.deepEqual(r.modes, null);
+    assert.equal(r.defaultMode, null);
+    assert.equal(r.license, "GPL-2.0-or-later / GPL-3.0");
+    // 每个包都取了文件；运行库都是「真实文件 + dest 改名成 soname」落在 lib/ 下（解包器不落盘软链）。
+    for (const pkg of r.packages) assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+    const libPicks = r.packages.flatMap((pkg) => pkg.pick.filter((p) => p.exact && p.dest.startsWith("lib/")));
+    assert.equal(libPicks.length, 80, "lib/ 下的 80 个文件：79 个 Debian 运行库（其中 libXt / libSM / libICE 三个是 1.7.0 真机验证后补的，图形模块加载要它们）+ libR.so");
+    assert.ok(libPicks.every((p) => !p.exact.includes(".so.3 -> ") && p.mode === 0o755));
+    assert.ok(libPicks.some((p) => p.exact === "usr/lib/aarch64-linux-gnu/libcairo.so.2.11600.0" && p.dest === "lib/libcairo.so.2"));
+    // 入口那一包：libR.so 取到 lib/（exec/R 的 NEEDED 是 libR.so，启动器的库搜索路径里有 <工具>/lib）；窗口、翻译在解包时裁掉。
+    const core = r.packages[0].pick;
+    assert.ok(core.some((p) => p.exact === "usr/lib/R/lib/libR.so" && p.dest === "lib/libR.so"));
+    // 窗口相关的只裁掉 R_de.so 和 tcltk；R_X11.so 留着（1.7.0 真机验证：少了它每次画图 stderr 里都多一条加载失败的警告，
+    // 所以把 libXt / libSM / libICE 也补进了清单）——手机上没有显示服务器，x11() 照样开不了窗口。
+    const rCorePick = core.find((p) => p.subtree === "usr/lib/R");
+    assert.ok(rCorePick && rCorePick.exclude.includes("modules/R_de.so") && rCorePick.exclude.includes("library/tcltk/**"));
+    assert.equal(rCorePick.exclude.includes("modules/R_X11.so"), false, "图形模块 R_X11.so 现在是留着的");
+    for (const soname of ["libXt.so.6", "libSM.so.6", "libICE.so.6"]) assert.ok(r.packages.some((pkg) => pkg.pick.some((rule) => rule.dest === `lib/${soname}`)), `少了 ${soname}`);
+    assert.ok(core.some((p) => p.subtree === "usr/share/R/share"));
   });
 
   await test("注册表归一化：1.6.6 老用户 libtv 缺字段默认开着、无档位、随行技能 cli-libtv，且不重写注册表", () => {
@@ -721,6 +862,54 @@ try {
       /下载超时/,
     );
     assert.equal(existsSync(dest), false);
+  });
+
+  await test("下载：同一组源只测一次速（按源只测一次）——第一包测过就记住 host 顺序，后面的包沿用；换一组源要重新测", async () => {
+    const calls = [];
+    const delays = { "slow.example": 300, "fast.example": 0, "mid.example": 100 };
+    const fakeFetch = async (url) => {
+      calls.push(url);
+      const host = new URL(url).host;
+      await new Promise((resolve) => setTimeout(resolve, delays[host] ?? 0));
+      let sent = false;
+      const chunk = new Uint8Array(128 * 1024);
+      return {
+        ok: true,
+        body: {
+          getReader: () => ({
+            read: async () => (sent ? { done: true } : ((sent = true), { done: false, value: chunk })),
+            cancel: async () => {},
+          }),
+        },
+      };
+    };
+    const cache = new Map();
+    const first = await rankUrls(
+      ["https://slow.example/a1.zip", "https://fast.example/a1.zip", "https://mid.example/a1.zip"],
+      { fetchImpl: fakeFetch, cache },
+    );
+    assert.deepEqual(first, [
+      "https://fast.example/a1.zip",
+      "https://mid.example/a1.zip",
+      "https://slow.example/a1.zip",
+    ]);
+    assert.equal(calls.length, 3, "第一组源要真的测速（每个地址一个请求）");
+    const second = await rankUrls(
+      ["https://slow.example/b2.zip", "https://mid.example/b2.zip", "https://fast.example/b2.zip"],
+      { fetchImpl: fakeFetch, cache },
+    );
+    assert.equal(calls.length, 3, "同一组源的第二个包不该再测速（沿用上一次的顺序）");
+    assert.deepEqual(second, [
+      "https://fast.example/b2.zip",
+      "https://mid.example/b2.zip",
+      "https://slow.example/b2.zip",
+    ]);
+    const other = await rankUrls(["https://other1.example/x.zip", "https://other2.example/x.zip"], {
+      fetchImpl: fakeFetch,
+      cache,
+    });
+    assert.equal(calls.length, 5, "另一组源（host 不一样）要自己测一遍");
+    assert.equal(other.length, 2);
   });
 
   // 3. 流式 tar 解包与安全检查
@@ -1325,6 +1514,225 @@ try {
     );
   });
 
+  // ── deb-pick 的 subtree / exclude（engine/cli/tar.mjs 的 extractDebPick；给 R 这类「一个包里上千个文件、只要其中一棵子树」的包用）。
+  //    规矩：链接（软链 / 硬链）一律不落盘——没被选中的不再校验、不让整包失败（以前包里任何一条绝对软链都让整包失败），
+  //    被 exact 选中的按「缺文件」报；设备节点照旧——包里出现任何一条都让整包失败（和 1.6.9 一样，只有链接目标这一处放松了）；exclude 按「子树里的相对路径」比（* 不跨目录、** 跨）；
+  //    单文件 / 总量上限只算落盘的文件。每个用例一个带金丝雀的沙盒（debPickTest）。
+  await debPickTest("deb-pick 子树：usr/lib/R 整棵落到工具目录根下、子树外的 Rscript 按 curl 那种老写法 exact 取；exclude 的不落盘、链接不落盘；gz 和 xz 两种包结果一样", async ({ deb, dest }) => {
+    const expected = [
+      "bin/", "bin/Rscript", "bin/exec/", "bin/exec/R",
+      "etc/", "etc/Renviron",
+      "library/", "library/base/", "library/base/DESCRIPTION", "library/base/R/", "library/base/R/base.rdx",
+      "library/stats/", "library/stats/DESCRIPTION", "library/stats/libs/", "library/stats/libs/stats.so",
+      "share/", "share/encodings/", "share/encodings/CP1252", "share/中文/", "share/中文/说明.txt",
+    ].sort();
+    for (const compression of ["gz", "xz"]) {
+      writeFileSync(deb, makeDeb(rCoreEntries(), { data: compression }));
+      const out = `${dest}-${compression}`;
+      const result = await extractDebPick(deb, out, rCorePicks);
+      // extracted 只有 exact 那条（老的返回形状不变）；subtreeFiles 是子树里落盘的文件数；skippedLinks 是整包里跳过的链接数。
+      assert.deepEqual(result, { extracted: ["bin/Rscript"], subtreeFiles: 8, skippedLinks: 6 }, compression);
+      // 落盘的正好是这些，一个不多一个不少：目录条目和空目录不建（doc/ 整棵被 exclude，就没有 doc 目录）。
+      assert.deepEqual(treeOf(out), expected, compression);
+      assert.equal(readFileSync(join(out, "bin", "exec", "R"), "utf8"), "R-binary");
+      assert.equal(readFileSync(join(out, "etc", "Renviron"), "utf8"), "R_ENVIRON\n");
+      assert.equal(readFileSync(join(out, "share", "中文", "说明.txt"), "utf8"), "说明\n");
+      // 权限位：可执行位照包里的来；exact 那条用清单里给的 mode。
+      for (const file of ["bin/exec/R", "bin/Rscript", "library/stats/libs/stats.so"]) {
+        assert.equal(statSync(join(out, file)).mode & 0o111, 0o111, `${file} 该可执行`);
+      }
+      for (const file of ["etc/Renviron", "library/base/DESCRIPTION", "library/base/R/base.rdx", "share/encodings/CP1252"]) {
+        assert.equal(statSync(join(out, file)).mode & 0o111, 0, `${file} 不该带可执行位`);
+      }
+      // 链接（子树里的相对软链、指向 /etc/R 的绝对软链、硬链）、被 exclude 的、没选的：都不在盘上。
+      for (const gone of ["bin/R", "etc/Rprofile.site", "etc/ldpaths", "etc/javaconf", "library/base/R/base.rdb", "doc", "usr", "etc/R"]) {
+        assert.equal(existsSync(join(out, gone)), false, `${gone} 不该落盘`);
+      }
+    }
+    assert.deepEqual(treeOf(`${dest}-xz`), treeOf(`${dest}-gz`), "两种压缩解出来要一模一样");
+  });
+
+  await debPickTest("deb-pick 子树的目标路径：给了 dest 就换到它下面，不给就是包里的原路径；几棵子树同时取、互不干扰", async ({ deb, dest }) => {
+    writeFileSync(deb, makeDeb(rCoreEntries()));
+    await extractDebPick(deb, dest, [
+      { subtree: "usr/lib/R/library", dest: "R-library" },
+      { subtree: "usr/lib/R/etc" },
+    ]);
+    assert.deepEqual(treeOf(dest), [
+      "R-library/", "R-library/base/", "R-library/base/DESCRIPTION", "R-library/base/R/", "R-library/base/R/base.rdx",
+      "R-library/stats/", "R-library/stats/DESCRIPTION", "R-library/stats/libs/", "R-library/stats/libs/stats.so",
+      "usr/", "usr/lib/", "usr/lib/R/", "usr/lib/R/etc/", "usr/lib/R/etc/Renviron",
+    ].sort());
+  });
+
+  await debPickTest("deb-pick 子树的 exclude：按子树里的相对路径比——** 跨目录、* 和 ? 不跨目录、「**/」是零层或多层目录、? 只占一个字符；空串和非字符串的模式不当回事", async ({ deb, dest }) => {
+    const file = (name) => ({ name: `./usr/lib/R/${name}`, typeflag: "0", mode: 0o644, content: name });
+    writeFileSync(deb, makeDeb([
+      file("doc/html/index.html"),
+      file("doc/html/packages/base.html"),
+      file("doc/manual/R-intro.pdf"),
+      file("library/base/NEWS.md"),
+      file("library/base/R/NEWS.md"),
+      file("library/base/INDEX"),
+      file("library/stats/INDEX"),
+      file("library/a1.txt"),
+      file("library/a2.txt"),
+      file("library/b10.txt"),
+      file("library/c.txt"),
+      file("library/sub/a1.txt"),
+      file("NEWS"),
+      file("keep.bin"),
+    ]));
+    await extractDebPick(deb, dest, [
+      { subtree: "usr/lib/R", dest: "", exclude: ["doc/**", "library/*/NEWS.md", "**/INDEX", "library/??.txt", "", 42] },
+    ]);
+    // doc/ 整棵不要；library/*/NEWS.md 只管一层下面的（library/base/R/NEWS.md 留着，* 不跨目录）；任何一层的 INDEX 不要；
+    // library/??.txt 只管 library/ 紧挨着的那一层里名字正好两个字符的：a1.txt、a2.txt 不要，b10.txt、c.txt、sub/a1.txt 留着；
+    // "" 和 42 什么也不排除。
+    assert.deepEqual(treeOf(dest), [
+      "library/", "library/base/", "library/base/R/", "library/base/R/NEWS.md", "library/b10.txt", "library/c.txt",
+      "library/sub/", "library/sub/a1.txt", "NEWS", "keep.bin",
+    ].sort());
+  });
+
+  await debPickTest("deb-pick：没被选中的链接直接跳过——绝对软链、逃出根目录的软链、目标为空的软链、硬链都不再让整包失败，也不落盘（以前任何一条绝对软链都让整包失败）", async ({ deb, dest }) => {
+    const curlFile = { name: "./usr/bin/curl", typeflag: "0", mode: 0o755, content: "#!/bin/sh\necho curl-bundle\n" };
+    writeFileSync(deb, makeDeb([
+      curlFile,
+      { name: "./usr/bin/R", typeflag: "2", linkname: "/usr/lib/R/bin/R" },
+      { name: "./opt/link", typeflag: "2", linkname: "../../outside" },
+      { name: "./usr/bin/empty", typeflag: "2", linkname: "" },
+      { name: "./usr/lib/hard", typeflag: "1", linkname: "./usr/bin/curl" },
+    ]));
+    const picks = [{ exact: "usr/bin/curl", dest: "bin/curl", mode: 0o755 }];
+    assert.deepEqual(await extractDebPick(deb, dest, picks), { extracted: ["bin/curl"], subtreeFiles: 0, skippedLinks: 4 });
+    assert.deepEqual(treeOf(dest), ["bin/", "bin/curl"]);
+    // 对照：放松的只是链接目标。条目路径本身的检查对包里每一条都照旧——没被选中的绝对路径、.. 一样让整包失败。
+    for (const [label, entry, re] of [
+      ["绝对路径", { name: "/etc/passwd", typeflag: "0", content: "x" }, /绝对路径/],
+      ["越权路径", { name: "usr/share/../..", typeflag: "0", content: "x" }, /越权路径/],
+    ]) {
+      writeFileSync(deb, makeDeb([curlFile, entry]));
+      await assert.rejects(() => extractDebPick(deb, `${dest}-${label}`, picks), re, label);
+    }
+  });
+
+  await debPickTest("deb-pick：被 exact 选中的那条在包里是链接——按「缺少必需的文件」报错（报的是 dest），链接本身不落盘", async ({ deb, dest }) => {
+    for (const [label, link] of [
+      ["绝对软链", { name: "./usr/bin/R", typeflag: "2", linkname: "/usr/lib/R/bin/R" }],
+      ["硬链", { name: "./usr/bin/R", typeflag: "1", linkname: "./usr/bin/Rscript" }],
+    ]) {
+      writeFileSync(deb, makeDeb([
+        { name: "./usr/bin/Rscript", typeflag: "0", mode: 0o755, content: "Rscript" },
+        link,
+      ]));
+      const out = `${dest}-${label}`;
+      await assert.rejects(
+        () =>
+          extractDebPick(deb, out, [
+            { exact: "usr/bin/Rscript", dest: "bin/Rscript", mode: 0o755 },
+            { exact: "usr/bin/R", dest: "bin/R", mode: 0o755 },
+          ]),
+        /缺少必需的文件：bin\/R$/,
+        label,
+      );
+      assert.equal(existsSync(join(out, "bin", "R")), false, `${label}：链接不该落盘`);
+      // 要的文件在包里是链接时，清单写 exact + dest 指到真正的文件上（加载器按文件名找库，不要求它是软链）。
+    }
+  });
+
+  await debPickTest("deb-pick：子树一个文件都没取到就报错——包里没有这个路径、下面的文件全被 exclude 掉了、下面只有链接和目录；几棵都空就都列出来", async ({ deb, dest }) => {
+    // 包里没有这个路径
+    writeFileSync(deb, makeDeb(rCoreEntries()));
+    await assert.rejects(
+      () => extractDebPick(deb, dest, [{ subtree: "usr/lib/R/nope" }]),
+      /缺少必需的文件：usr\/lib\/R\/nope$/,
+    );
+    // 按整段路径比、不是字符串前缀：usr/lib/R/lib 是 usr/lib/R/library/… 的前缀，但那不算取到 usr/lib/R/lib
+    await assert.rejects(
+      () => extractDebPick(deb, `${dest}-prefix`, [{ subtree: "usr/lib/R/lib" }]),
+      /缺少必需的文件：usr\/lib\/R\/lib$/,
+    );
+    // 有文件，但全被 exclude 掉了（exclude 写得太宽就是这样）：算没取到
+    await assert.rejects(
+      () => extractDebPick(deb, `${dest}-excluded`, [{ subtree: "usr/lib/R/doc", exclude: ["**"] }]),
+      /缺少必需的文件：usr\/lib\/R\/doc$/,
+    );
+    // 下面只有目录和链接（链接不落盘）
+    writeFileSync(deb, makeDeb([
+      { name: "./usr/lib/R/bin/", typeflag: "5", mode: 0o755 },
+      { name: "./usr/lib/R/bin/R", typeflag: "2", linkname: "exec/R" },
+    ]));
+    await assert.rejects(
+      () => extractDebPick(deb, `${dest}-links`, [{ subtree: "usr/lib/R/bin" }]),
+      /缺少必需的文件：usr\/lib\/R\/bin$/,
+    );
+    // 几棵都空：按清单里的顺序都列出来；exact 那条取到了就不在名单里
+    writeFileSync(deb, makeDeb([{ name: "./usr/bin/Rscript", typeflag: "0", mode: 0o755, content: "Rscript" }]));
+    await assert.rejects(
+      () => extractDebPick(deb, `${dest}-two`, [
+        { exact: "usr/bin/Rscript", dest: "bin/Rscript" },
+        { subtree: "a" },
+        { subtree: "b" },
+      ]),
+      /缺少必需的文件：a、b$/,
+    );
+  });
+
+  await debPickTest("deb-pick：设备节点（字符设备 / 块设备 / FIFO）在包里任何位置都让整包失败——落在要取的子树里、被 exact 选中、落在子树外面都一样（和 1.6.9 一致，护栏只紧不松）；报的是那一条", async ({ deb, dest }) => {
+    for (const [label, typeflag] of [["字符设备", "3"], ["块设备", "4"], ["FIFO", "6"]]) {
+      // 落在要取的子树里
+      writeFileSync(deb, makeDeb([...rCoreEntries(), { name: "./usr/lib/R/dev/x", typeflag }]));
+      await assert.rejects(
+        () => extractDebPick(deb, `${dest}-in-${typeflag}`, rCorePicks),
+        /设备节点（.*usr\/lib\/R\/dev\/x），拒绝解包/,
+        label,
+      );
+      // 落在子树外面、根本不取的：照样让整包失败。分支的原型是「不取就不拦」，接进真实仓库时按 1.6.9 的行为收紧了
+      // （放松的只有链接目标那一处）；88 个官方 .deb 里一条设备节点都没有，收紧对 R 没有影响。
+      writeFileSync(deb, makeDeb([...rCoreEntries(), { name: `./dev/node-${typeflag}`, typeflag }]));
+      await assert.rejects(
+        () => extractDebPick(deb, `${dest}-out-${typeflag}`, rCorePicks),
+        new RegExp(`设备节点（.*dev/node-${typeflag}），拒绝解包`),
+        label,
+      );
+      // 被 exact 选中的
+      writeFileSync(deb, makeDeb([{ name: "./dev/null", typeflag }]));
+      await assert.rejects(() => extractDebPick(deb, `${dest}-exact-${typeflag}`, [{ exact: "dev/null", dest: "dev/null" }]), /设备节点/, label);
+    }
+    // 一条设备节点都没有的包照常解；设备节点从来不会落盘。
+    writeFileSync(deb, makeDeb(rCoreEntries()));
+    assert.deepEqual(await extractDebPick(deb, dest, rCorePicks), { extracted: ["bin/Rscript"], subtreeFiles: 8, skippedLinks: 6 });
+    for (const typeflag of ["3", "4", "6"]) {
+      for (const suffix of [`in-${typeflag}`, `out-${typeflag}`, `exact-${typeflag}`]) {
+        assert.equal(existsSync(join(`${dest}-${suffix}`, "dev")), false, `设备节点不该落盘（${suffix}）`);
+      }
+    }
+    assert.equal(existsSync(join(dest, "dev")), false, "设备节点不该落盘");
+  });
+
+  await debPickTest("deb-pick 的上限：单文件超了报那个文件、总量超了报总量（都只算落盘的文件，被 exclude 的和没选的不算）；正好到线放行、多一个字节拒", async ({ deb, dest }) => {
+    // 没选中的那个放在最前面：总量要是错把没选中的也算进去，紧接着的第一个落盘文件就会撞线。
+    writeFileSync(deb, makeDeb([
+      { name: "./b/huge.bin", typeflag: "0", mode: 0o644, content: "z".repeat(1000) },
+      { name: "./a/big.bin", typeflag: "0", mode: 0o644, content: "x".repeat(20) },
+      { name: "./a/small.txt", typeflag: "0", mode: 0o644, content: "y".repeat(5) },
+    ]));
+    const picks = [{ subtree: "a", dest: "" }];
+    // 单文件：20 字节的文件，上限 20 放行、19 拒；报的是落盘的路径
+    await extractDebPick(deb, dest, picks, { maxFileBytes: 20 });
+    await assert.rejects(
+      () => extractDebPick(deb, `${dest}-file`, picks, { maxFileBytes: 19 }),
+      /文件「big\.bin」解压后超过上限/,
+    );
+    // 总量：20 + 5 = 25，上限 25 放行、24 拒；没选中的 b/huge.bin（1000 字节）不算在内
+    await extractDebPick(deb, `${dest}-total-ok`, picks, { maxTotalBytes: 25 });
+    await assert.rejects(() => extractDebPick(deb, `${dest}-total`, picks, { maxTotalBytes: 24 }), /解压后超过上限/);
+    // 被 exclude 掉的也不算：a 下面只留 5 字节的那个，总量上限 5 照样过（dest 是空串，子树的根 a/ 不带过来）
+    await extractDebPick(deb, `${dest}-excluded`, [{ subtree: "a", dest: "", exclude: ["big.bin"] }], { maxTotalBytes: 5 });
+    assert.deepEqual(treeOf(`${dest}-excluded`), ["small.txt"]);
+  });
+
   // 4. 安装器全流程（注入测试条目到 CATALOG）
   const tZip = {
     name: "tzip",
@@ -1448,6 +1856,55 @@ try {
     defaultMode: null,
     skill: "cli-tcurl",
   };
+  // 模拟 R 那种装法的清单条目（deb-pick + subtree / exclude）：一个包取整棵 usr/lib/R（xz 压缩）、一个包取一个推荐包的目录。
+  const tRBase = {
+    name: "trbase",
+    displayName: "测试R",
+    kind: "glibc",
+    version: "4.5.1",
+    archive: "deb-pick",
+    packages: [
+      {
+        file: "pool/main/r/r-base/r-base-core_4.5.1-1_arm64.deb",
+        urls: [`${base}/deb-r-core.deb`],
+        bytes: rCoreDeb.length,
+        sha256: sha(rCoreDeb),
+        pick: rCorePicks,
+      },
+      {
+        file: "pool/main/r/r-cran-mass/r-cran-mass_7.3-65-1_all.deb",
+        urls: [`${base}/deb-r-mass.deb`],
+        bytes: rMassDeb.length,
+        sha256: sha(rMassDeb),
+        pick: [{ subtree: "usr/lib/R/site-library/MASS", dest: "library/MASS" }],
+      },
+    ],
+    sha256: "c".repeat(64),
+    bytes: rCoreDeb.length + rMassDeb.length,
+    downloadBytes: rCoreDeb.length + rMassDeb.length,
+    installedBytes: 1024,
+    executable: "bin/exec/R",
+    modes: null,
+    defaultMode: null,
+    skill: "cli-trbase",
+  };
+  // 同样的装法，第二个包里却没有要取的那个子树（下到的是 curl 的包）：安装器要整体拒绝，不留半截。
+  const tRBaseBad = {
+    ...tRBase,
+    name: "trbasebad",
+    displayName: "测试坏R",
+    packages: [
+      tRBase.packages[0],
+      {
+        file: "pool/main/r/r-cran-nnet/r-cran-nnet_7.3-20-1_all.deb",
+        urls: [`${base}/deb-curl.deb`],
+        bytes: debCurl.length,
+        sha256: sha(debCurl),
+        pick: [{ subtree: "usr/lib/R/site-library/nnet", dest: "library/nnet" }],
+      },
+    ],
+    skill: "cli-trbasebad",
+  };
   // 模拟清单里的 jdk 条目：tar-gz-tree + stripPrefix + support 附件（引擎包里的 jdk-support，locale 数据 + SOURCES.txt）。
   const tJdk = {
     name: "tjdk",
@@ -1500,7 +1957,7 @@ try {
     downloadBytes: dartBadZip.length,
     skill: "cli-tztbad",
   };
-  CATALOG.push(tZip, tPy, tFf, tRust, tRustClash, tCurl, tJdk, tzt, tztBad);
+  CATALOG.push(tZip, tPy, tFf, tRust, tRustClash, tCurl, tJdk, tzt, tztBad, tRBase, tRBaseBad);
 
   await test("安装：空间预检不足时用中文拒绝", async () => {
     await assert.rejects(
@@ -1716,6 +2173,67 @@ try {
     }
   });
 
+  await test("安装：deb-pick 的 subtree / exclude（模拟 R 那种装法：一个包取整棵 usr/lib/R、一个包取一个推荐包的目录）——落盘位置对、入口可执行、注册表记录对、不留下载包和 staging、幂等、卸载干净；有一个包子树取不到就整体失败、不留半截", async () => {
+    const treeApp = join(root, "app-deb-tree");
+    const treeCache = join(root, "cache-deb-tree");
+    mkdirSync(join(treeApp, "files", "cli"), { recursive: true });
+    const res = await installTool("trbase", { appDir: treeApp, cacheDir: treeCache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(treeApp, "trbase");
+    // 两个包取出来的叠在同一个工具目录里：核心包的 usr/lib/R 在根下（doc/ 被 exclude），推荐包的目录落在 library/MASS。
+    assert.deepEqual(treeOf(dir), [
+      "bin/", "bin/Rscript", "bin/exec/", "bin/exec/R",
+      "etc/", "etc/Renviron",
+      "library/", "library/base/", "library/base/DESCRIPTION", "library/base/R/", "library/base/R/base.rdx",
+      "library/stats/", "library/stats/DESCRIPTION", "library/stats/libs/", "library/stats/libs/stats.so",
+      "library/MASS/", "library/MASS/DESCRIPTION", "library/MASS/NEWS", "library/MASS/R/", "library/MASS/R/MASS.rdb",
+      "share/", "share/encodings/", "share/encodings/CP1252", "share/中文/", "share/中文/说明.txt",
+    ].sort());
+    assert.equal(readFileSync(join(dir, "bin", "exec", "R"), "utf8"), "R-binary");
+    assert.equal(statSync(join(dir, "bin", "exec", "R")).mode & 0o111, 0o111, "入口要带可执行位");
+    assert.equal(readFileSync(join(dir, "library", "MASS", "R", "MASS.rdb"), "utf8"), "rdb");
+    // 注册表：版本、入口、没有档位、随行技能都按清单记。
+    const record = readRegistry(treeApp).trbase;
+    assert.equal(record.version, "4.5.1");
+    assert.equal(record.kind, "glibc");
+    assert.equal(record.executable, "bin/exec/R");
+    assert.equal(record.enabled, true);
+    assert.equal(record.mode, null);
+    assert.equal(record.skill, "cli-trbase");
+    assert.ok(/^[0-9a-f]{64}$/.test(record.sha256));
+    // 幂等；不留下载包和 staging。
+    const again = await installTool("trbase", { appDir: treeApp, cacheDir: treeCache });
+    assert.equal(again.already, true);
+    assert.deepEqual(readdirSync(join(treeCache, "cli")), [], "装完不该留下载包");
+    assert.deepEqual(
+      readdirSync(join(treeApp, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")),
+      [],
+      "装完不该留 staging 或 old",
+    );
+    // 卸载干净（程序目录、家目录、注册表一起没了）。
+    removeTool("trbase", { appDir: treeApp });
+    assert.equal(existsSync(dir), false);
+    assert.equal(existsSync(homeDir(treeApp, "trbase")), false);
+    assert.equal(readRegistry(treeApp).trbase, undefined);
+
+    // 第二个包里没有要取的子树：整体失败，不留工具目录、staging、下载包，也不写注册表。
+    const badApp = join(root, "app-deb-tree-bad");
+    const badCache = join(root, "cache-deb-tree-bad");
+    mkdirSync(join(badApp, "files", "cli"), { recursive: true });
+    await assert.rejects(
+      () => installTool("trbasebad", { appDir: badApp, cacheDir: badCache }),
+      /缺少必需的文件：usr\/lib\/R\/site-library\/nnet/,
+    );
+    assert.equal(existsSync(toolDir(badApp, "trbasebad")), false, "失败的安装不该留下工具目录");
+    assert.deepEqual(
+      readdirSync(join(badApp, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")),
+      [],
+      "失败的安装不该留下 staging",
+    );
+    assert.deepEqual(readdirSync(join(badCache, "cli")), [], "失败也不该留下载包");
+    assert.deepEqual(readRegistry(badApp), {}, "失败的安装不该写注册表");
+  });
+
   await test("安装：升级保留家目录和用户的 enabled / mode；清单变旧不降级；升级失败回滚旧版本完好", async () => {
     // 模拟用户关闭了开关、切换了档位、并在家目录写入凭据
     const reg = readRegistry(appDir);
@@ -1871,6 +2389,85 @@ try {
     } finally {
       writeRegistry(appDir, { ...readRegistry(appDir), [name]: saved });
     }
+  });
+
+  // 附件没有 bin/ 目录（外置 R 的入口在 usr/lib/R/bin/ 下）+ 附件带模板（*.tmpl 里的 {tool} / {home} 装的时候展开）：
+  // 用引擎包里真实的 r-support（locale 数据 + R 的 etc 配置 + fonts.conf 模板 + SOURCES.txt）走一遍安装全流程。
+  const tRTree = {
+    name: "trtree",
+    displayName: "测试R附件",
+    kind: "glibc",
+    version: "4.5.1",
+    archive: "deb-pick",
+    packages: [
+      {
+        file: "pool/main/r/r-base/r-base-core_4.5.1-1_arm64.deb",
+        urls: [`${base}/deb-r-core.deb`],
+        bytes: rCoreDeb.length,
+        sha256: sha(rCoreDeb),
+        // 只取入口那一个文件（整棵子树的取法在上面「deb-pick 的 subtree / exclude」那段验过）；这里看的是附件那一半。
+        pick: [{ exact: "usr/lib/R/bin/exec/R", dest: "usr/lib/R/bin/exec/R", mode: 0o755 }],
+      },
+    ],
+    sha256: "e".repeat(64),
+    bytes: rCoreDeb.length,
+    downloadBytes: rCoreDeb.length,
+    installedBytes: 1024,
+    executable: "usr/lib/R/bin/exec/R",
+    modes: null,
+    defaultMode: null,
+    skill: "cli-trtree",
+    support: "r-support",
+  };
+  CATALOG.push(tRTree);
+
+  await test("安装：附件没有 bin/ 目录、带模板（真实的 r-support）——不因为缺 bin/ 报错；*.tmpl 展开成正式文件（{tool} / {home} 换成解析后的真实路径），模板本身不落盘", async () => {
+    const supportApp = join(root, "app-r-support");
+    const supportCache = join(root, "cache-r-support");
+    mkdirSync(join(supportApp, "files", "cli"), { recursive: true });
+    const res = await installTool("trtree", { appDir: supportApp, cacheDir: supportCache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(supportApp, "trtree");
+    const realDir = join(realpathSync(join(supportApp, "files", "cli")), "trtree");
+    const realHome = join(realpathSync(supportApp), "files", "cli-home", "trtree");
+    // 入口是包里取的，可执行位照清单；没有凭空造出 bin/。
+    const entryFile = join(dir, "usr", "lib", "R", "bin", "exec", "R");
+    assert.equal(readFileSync(entryFile, "utf8"), "R-binary");
+    assert.equal(statSync(entryFile).mode & 0o111, 0o111);
+    assert.equal(existsSync(join(dir, "bin")), false, "没有 bin/ 的工具不该凭空造一个 bin/");
+    // 模板展开成 etc/fonts/fonts.conf：路径是解析后的真实路径，占位符一个不留，模板本身不在盘上。
+    const conf = readFileSync(join(dir, "etc", "fonts", "fonts.conf"), "utf8");
+    assert.ok(conf.includes(`<dir>${realDir}/usr/share/fonts</dir>`), conf);
+    assert.ok(conf.includes(`<cachedir>${realHome}/.cache/fontconfig</cachedir>`), conf);
+    assert.equal(/\{(tool|home)\}/.test(conf), false, "模板占位符没换干净");
+    assert.equal(existsSync(join(dir, "etc", "fonts", "fonts.conf.tmpl")), false, "模板本身不该落盘");
+    // 普通附件原样拷：locale 12 个文件、R 的 etc 配置、SOURCES.txt。全是普通文件（copySupport 严禁软链）。
+    let count = 0;
+    const walk = (d) => {
+      for (const item of readdirSync(d, { withFileTypes: true })) {
+        if (item.isDirectory()) walk(join(d, item.name));
+        else {
+          count += 1;
+          assert.equal(item.isSymbolicLink(), false, "附件里不该有软链");
+          assert.equal(statSync(join(d, item.name)).mode & 0o111, 0, "附件里不该有可执行文件");
+        }
+      }
+    };
+    walk(join(dir, "locale"));
+    assert.equal(count, 12, "locale 数据应是 12 个文件");
+    assert.ok(readFileSync(join(dir, "usr", "lib", "R", "etc", "Renviron"), "utf8").includes("TAR=internal"));
+    for (const name of ["Renviron.site", "Rprofile.site", "repositories", "Makeconf"]) {
+      assert.ok(existsSync(join(dir, "usr", "lib", "R", "etc", name)), `缺 ${name}`);
+    }
+    assert.ok(existsSync(join(dir, "SOURCES.txt")), "SOURCES.txt 该在");
+    // 注册表记录对；幂等；卸载干净。
+    assert.equal(readRegistry(supportApp).trtree.executable, "usr/lib/R/bin/exec/R");
+    const again = await installTool("trtree", { appDir: supportApp, cacheDir: supportCache });
+    assert.equal(again.already, true);
+    removeTool("trtree", { appDir: supportApp });
+    assert.equal(existsSync(dir), false);
+    assert.equal(existsSync(homeDir(supportApp, "trtree")), false);
+    assert.equal(readRegistry(supportApp).trtree, undefined);
   });
 } finally {
   server.close();

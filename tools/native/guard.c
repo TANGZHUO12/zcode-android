@@ -26,7 +26,9 @@
 //      验证见 tools/test-native-guard-on-device.cjs）。
 //   2. 启动别的程序时过一遍「命令底线」里按动作判的那部分（重启、关机、格式化、卸载系统应用、删系统设置）。
 //      这一层不看命令文本，所以变量拼出来的（r=reboot; $r）、套了几层 shell 的，到最后那一下都跑不掉。
-//      起进程的入口都要包到（execve 一家、posix_spawn 一家、fexecve、execveat、system、popen）：漏一个，那一队就整个绕过去。
+//      起进程的入口都要包到（execve / execv / execvp / execvpe / execl / execle / execlp 一家、posix_spawn 一家、fexecve、execveat、system、popen）：漏一个，那一队就整个绕过去。
+//      （1.7.0 补上 execl / execle / execlp：glibc 的 execl 在 libc 内部直接发 __execve、不走钩住的 execve，外置 Octave 的
+//      system() 就是它——以前既绕过了这里的检查，子进程又拿到 glibc 版护栏而起不来。）
 //   3. 子进程的环境里必须有这一层：env -i、exec -c 把它去掉的，exec 的时候补回去；unset LD_PRELOAD 无效。
 //      护栏自己的配置（规则文件、「只记录」的开关）在进程里也不许改；system() / popen() 在 libc 里面起子进程，
 //      起之前把全局的环境换成重新给出的那一份（见 swap_environ）。
@@ -1621,6 +1623,64 @@ VIS int execvpe(const char *file, char *const argv[], char *const environment[])
     if (!tried) errno = ENOENT;
     free(copy);
     return -1;
+}
+
+/*
+ * execl / execle / execlp（1.7.0 补的）：和 execv / execvp 一样是「execve 一家」的入口，以前漏了没包到。
+ * 漏了的后果（2026-12-17 在 Octave 上碰到）：glibc 的 execl 在 libc 里面直接发 __execve，不经过这里钩住的 execve——
+ * 命令底线、glibc 程序和加载器的转交、子进程环境的重新给出（换成安卓版护栏）全绕过去了。外置 Octave 的 system() 走的就是
+ * execl，子进程 /system/bin/sh 拿到的是留给 glibc 程序的 LD_PRELOAD（libzcguard31.so），bionic 的 sh 加载不了它，直接起不来
+ * （CANNOT LINK EXECUTABLE "sh": cannot locate symbol "__errno_location"）。现在把变长参数收成 argv 数组，后面走和
+ * execv / execvp 完全一样的路（execve → plan_exec），一个口子都不留。最多收 256 个参数（含 argv[0]），再多按 E2BIG 报错。
+ */
+#define EXECL_ARGS_MAX 256
+
+/** 把 execl 一家的变长参数收成以 NULL 结尾的 argv；[with_env] 时再收一个 envp（execle）。收不下返回 -1、errno = E2BIG。 */
+static int collect_execl_args(const char *arg0, va_list args, char **argv, int with_env, char *const **environment) {
+    size_t count = 0;
+    if (arg0) argv[count++] = (char *)arg0;
+    for (;;) {
+        char *next = va_arg(args, char *);
+        if (!next) break;
+        if (count + 1 >= EXECL_ARGS_MAX) { errno = E2BIG; return -1; }
+        argv[count++] = next;
+    }
+    argv[count] = NULL;
+    *environment = with_env ? va_arg(args, char *const *) : environ;
+    return 0;
+}
+
+VIS int execl(const char *path, const char *arg, ...) {
+    char *argv[EXECL_ARGS_MAX];
+    char *const *environment = NULL;
+    va_list args;
+    va_start(args, arg);
+    int built = collect_execl_args(arg, args, argv, 0, &environment);
+    va_end(args);
+    if (built != 0) return -1;
+    return execve(path, argv, environment);
+}
+
+VIS int execle(const char *path, const char *arg, ...) {
+    char *argv[EXECL_ARGS_MAX];
+    char *const *environment = NULL;
+    va_list args;
+    va_start(args, arg);
+    int built = collect_execl_args(arg, args, argv, 1, &environment);
+    va_end(args);
+    if (built != 0) return -1;
+    return execve(path, argv, environment);
+}
+
+VIS int execlp(const char *file, const char *arg, ...) {
+    char *argv[EXECL_ARGS_MAX];
+    char *const *environment = NULL;
+    va_list args;
+    va_start(args, arg);
+    int built = collect_execl_args(arg, args, argv, 0, &environment);
+    va_end(args);
+    if (built != 0) return -1;
+    return execvpe(file, argv, environment);
 }
 
 /**

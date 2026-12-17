@@ -1,0 +1,48 @@
+科学计算工具（「设置 → CLI」里的外置 Octave，清单名 octave，files/cli/octave/）自带的附件，随引擎包带；装 Octave 时由安装器（engine/cli/install.mjs 的
+copySupport）叠进 files/cli/octave/ 下同样相对的位置（原样拷，全是普通文件 0644，没有软链，没有可执行文件）。
+由 tools/build-octave-packages.py 生成（和 engine/cli/octave-packages.mjs 同一个生成器），不要手改：python3 -I tools/build-octave-packages.py --check 会逐字节核。
+
+lib/aarch64-linux-gnu/octave/6.2.0/oct/aarch64-unknown-linux-gnu/PKG_ADD   4363509505ce27dd55f49b9c24b76414e5e7084c045f4b6aaf6954243bcd144b  (264 字节)
+  Octave 每次启动都把 lib/aarch64-linux-gnu/octave/6.2.0/oct/aarch64-unknown-linux-gnu/ 加进搜索路径并执行里面的 PKG_ADD。
+  取自 octave 6.2.0-1 包（octave_6.2.0-1_arm64.deb）里的 usr/lib/aarch64-linux-gnu/octave/6.2.0/oct/aarch64-unknown-linux-gnu/PKG_ADD
+  （原件 sha256 3a1ff524c55f5004a5455905f9a28906579b1bbfc01e6be23133d7749b42ec98，2545 字节，44 行），逐行照抄，只去掉两类行：
+    · 去掉 40 行 autoload（第 4–43 行）：目标是我们没带的 .oct——audiodevinfo.oct（37 行：__player_audioplayer__、__player_get_channels__、__player_get_fs__、__player_get_id__、__player_get_nbits__、__player_get_sample_number__、__player_get_tag__、__player_get_total_samples__、__player_get_userdata__、__player_isplaying__、__player_pause__、__player_play__、__player_playblocking__、__player_resume__、__player_set_fs__、__player_set_tag__、__player_set_userdata__、__player_stop__、__recorder_audiorecorder__、__recorder_get_channels__、__recorder_get_fs__、__recorder_get_id__、__recorder_get_nbits__、__recorder_get_sample_number__、__recorder_get_tag__、__recorder_get_total_samples__、__recorder_get_userdata__、__recorder_getaudiodata__、__recorder_isrecording__、__recorder_pause__、__recorder_record__、__recorder_recordblocking__、__recorder_resume__、__recorder_set_fs__、__recorder_set_tag__、__recorder_set_userdata__、__recorder_stop__）；audioread.oct（3 行：audioformats、audioinfo、audiowrite）。
+      音频设备和读写音频在手机上用不上，模块目录里没有这两个 .oct；留着的话启动时每行报一条
+      「autoload: '…' is not an absolute filename」。
+    · 去掉 1 行（原文件第 3 行）：if (__have_gnuplot__ ()) register_graphics_toolkit ("gnuplot"); endif
+      它每次启动都去跑 gnuplot --version 探测 gnuplot，手机上打出一行 /system/xbin/gnuplot: Permission denied。
+      手机上没有 gnuplot（Octave 只算不画图），不在启动时探它。
+  保留 3 行，一字没改：
+    第 1  行   if (__have_feature__ ("FLTK") && __have_feature__ ("OPENGL") && have_window_system () && ! (ismac () && __event_manager_enabled__ ())) register_graphics_toolkit ("fltk"); endif
+    第 2  行   autoload ("__have_gnuplot__", "__init_gnuplot__.oct");
+    第 44 行   autoload ("bzip2", "gzip.oct");
+  为什么 autoload ("__have_gnuplot__", "__init_gnuplot__.oct"); 留着：autoload 只登记「调用这个名字时去加载哪个文件」，不马上加载；
+  __init_gnuplot__.oct 在模块目录里（它只依赖 Octave 自己的库），登记它是合法的。第 1 行只在有窗口系统时才登记 fltk 工具包，
+  手机上条件为假，什么都不做。
+  原装的那份不从包里取（清单里没有那条 pick）：copySupport 遇到官方包里已有同名文件会报错，工具目录里只能是这一份。
+  生成器核过：这份文件里每个 .oct 的名字都在实际取了的模块里。
+
+locale/C.UTF-8/  （12 个文件，共 1869963 字节）
+  glibc 的 C.UTF-8 locale 数据，从 engine/cli/jdk-support/locale/C.UTF-8/ 逐字节拷过来的（来源和理由见那边的 SOURCES.txt：
+  Debian 11 libc-bin 2.31-13+deb11u11，LGPL-2.1-or-later；不另处下载、不重编）。为什么要带：App 的 glibc 2.31 没有内置
+  UTF-8 locale。只给 LC_ALL=C.UTF-8 而 glibc 找不到这个 locale 时，Octave 的字符集退成 ASCII——脚本写出的中文文件名在
+  磁盘上变成一串 ?（中文结果.txt → ???????????.txt），输出里的中文也成了 ?（2026-12-17 平板实测）。启动器看到工具目录下
+  有 locale/ 这个真实目录就把 LOCPATH 指过去，配合清单 env 里的 LC_ALL=C.UTF-8，字符集才是 UTF-8。这些是纯数据文件，
+  glibc 解析时不执行代码。
+  每个文件的 sha256（和 jdk-support 里的完全一样）：
+    e56fdac7f4d70bdb7517a9a3c98bbfefef52fcfb082d3a49c26eec93fd8f9d9d  locale/C.UTF-8/LC_ADDRESS  (131 字节)
+    ac9ba9a7212536aa34e772cfe2666c55e14a1c057062c8e152bd8493569f6645  locale/C.UTF-8/LC_COLLATE  (1519554 字节)
+    e19b13d271385be968316e97e08ef7a33d7702b8c370e93dbd9e7470933411c7  locale/C.UTF-8/LC_CTYPE  (346132 字节)
+    a18e79a14c660aa2eb90d2e145e79c23a20915552797403eed8732c6a75b6500  locale/C.UTF-8/LC_IDENTIFICATION  (252 字节)
+    bb14a6f2cbd5092a755e8f272079822d3e842620dd4542a8dfa1e5e72fc6115b  locale/C.UTF-8/LC_MEASUREMENT  (23 字节)
+    f9ad02f1d8eba721d4cbd50c365b5c681c39aec008f90bfc2be2dc80bfbaddcb  locale/C.UTF-8/LC_MESSAGES/SYS_LC_MESSAGES  (48 字节)
+    cafa798824e8125971c72f9491b95f02f0fbeeb2429bcaeb17491fa5ef1a7f49  locale/C.UTF-8/LC_MONETARY  (270 字节)
+    14507aad9f806112e464b9ca94c93b2e4d759ddc612b5f87922d7cac7170697d  locale/C.UTF-8/LC_NAME  (62 字节)
+    f5976e6b3e6b24dfe03caad6a5b98d894d8110d8bd15507e690fd60fd3e04ab2  locale/C.UTF-8/LC_NUMERIC  (50 字节)
+    cde048b81e2a026517cc707c906aebbd50f5ee3957b6f0c1c04699dffcb7c015  locale/C.UTF-8/LC_PAPER  (34 字节)
+    f4caf0d12844219b65ba42edc7ec2f5ac1b2fc36a3c88c28887457275daca1ee  locale/C.UTF-8/LC_TELEPHONE  (47 字节)
+    0910b595d1d5d4e52cc0f415bbb1ff07c015d6860d34aae02505dd9973a63154  locale/C.UTF-8/LC_TIME  (3360 字节)
+
+许可证
+  locale 数据：glibc 的一部分，LGPL-2.1-or-later，全文和例外说明见 engine/glibc/SOURCES.txt。
+  PKG_ADD：Octave 的一部分，GPL-3，全文见工具目录的 LICENSES/GPL-3。

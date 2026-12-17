@@ -11,12 +11,13 @@ tab-chat tab-preview tab-files
 set-general set-appearance set-model set-browser set-permissions
 set-personalization set-behavior set-memory set-subagents set-plugin set-mcp set-skill set-commands set-hooks
 set-usage set-projects set-archives
-set-terminal set-nas set-documents set-cli tab-terminal
+set-terminal set-nas set-documents set-cli set-feedback tab-terminal
 browser-screenshot browser-record
 tool-libtv tool-python tool-ffmpeg
 tool-rust tool-curl
 tool-jdk
 tool-dart
+tool-r tool-octave
 "
 
 # prompt_of <id> [序号]：序号 2 是自己决定的那次重生成，可以换一个更明确的说法（见 retry_subject_of）。
@@ -35,6 +36,8 @@ retry_subject_of() {
     set-memory) echo "一个简笔画的大脑：圆润饱满的一整块轮廓（灰绿），里面只画几道米白的弯弯沟回纹，底下连着一小段脑干。颜色只有灰绿和米白，不分区块涂色" ;;
     set-behavior) echo "一个扁平的简笔小机器人：方方的脑袋（雾霭蓝）、两只圆圆的眼睛、头顶一根小天线，身前横着一把芥末黄的小扳手。平涂色块，没有立体光影" ;;
     set-personalization) echo "一枚圆形的手绘头像徽章（米白的圆脸、两点眼睛、一弯微笑、一小撮头发），徽章右下角斜着一支小铅笔（芥末黄）。平涂色块" ;;
+    # 第一次整个钟形涂成了一块蓝色，芥末黄没出来，看着像个蓝山包：这次按「芥末黄的山丘 + 蓝色粗线勾轮廓」说。
+    tool-r) echo "一座圆润饱满的手绘小山丘，整个山丘平涂成芥末黄：山丘的轮廓是一道雾霭蓝的粗线，左右对称、像一个钟形，略带手绘的抖动感；山丘底下一条短短的深藏青墨线横轴；山丘左边和右边的空白处各散落两个灰绿的小圆点，圆点是光溜溜的圆点，不带杆。扁平的涂鸦，没有字母，没有数字" ;;
     *) return 1 ;;
   esac
 }
@@ -92,6 +95,12 @@ subject_of() {
     tool-jdk) echo "一只手绘的咖啡杯：芥末黄的杯身，杯口冒出两缕弯弯的米白热气，杯子右边一个雾霭蓝的杯柄，杯子底下垫着一只陶土红的小碟" ;;
     # ---- 1.6.9：设置 → CLI 里新增的外置 Dart SDK（飞镖扎在靶心上，是 Dart 这个名字本来的意思）----
     tool-dart) echo "一支手绘的飞镖斜插在圆形靶子的靶心上：靶子是三圈同心圆（外圈米白、中圈陶土红、靶心芥末黄），飞镖从右上斜着扎下来，镖身是雾霭蓝，镖尾两片小小的芥末黄羽翼" ;;
+    # ---- 1.7.0：设置 → CLI 里新增的外置 R（钟形曲线是统计最通用的意象；不写字，免得和别的字母撞形）----
+    tool-r) echo "一条手绘的正态分布钟形曲线：一条雾霭蓝的粗线画成左右对称、圆润饱满的钟形，略带手绘的抖动感，曲线下面平涂一片芥末黄，曲线底下一条短短的米白横线，钟形左右两侧各点缀一两个灰绿的小圆点。只是一个图形，没有字母，没有数字" ;;
+    # ---- 1.7.0：设置 → CLI 里新增的外置 GNU Octave（科学计算，画一台计算器）----
+    tool-octave) echo "一台手绘的计算器，正面朝前：米白的圆角机身，上面一块雾霭蓝的小屏幕，屏幕上用陶土红画一条弯弯的曲线（一起一伏的波浪线），屏幕下面整整齐齐排着雾霭蓝的圆角小方块按键。平涂色块，没有数字和符号" ;;
+    # ---- 1.7.0：设置 → 通用里「问题反馈」那一行（一封信；不写字，信封上只留两道地址线）----
+    set-feedback) echo "一只手绘的信封，正面朝前：胖胖的横向米白信封，封口盖是一个雾霭蓝的大三角、从信封上面两个角斜下来、尖收在信封正中；信封右上角贴一枚陶土红的小圆邮票；信封左上角，一张芥末黄的信纸从信封后面向上探出一个小角，露出来的那个角折了一个小三角；信封下半部两道短短的深藏青墨线当地址线。平涂色块，信封上没有文字" ;;
     *) return 1 ;;
   esac
 }

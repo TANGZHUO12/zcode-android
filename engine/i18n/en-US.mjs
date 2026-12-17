@@ -73,7 +73,8 @@ const messages = {
   "cli.zip.broken": "The installer is not a readable zip file. Details: {error}",
 
   // —— 清单里给设置页看的字段（cli/catalog-text.mjs）：每个工具四条，中文在 zh-CN.mjs（和 CATALOG 逐字一样）。
-  // 名字：外置的四个写「(external)」，本来就是英文名的（libtv / ffmpeg / curl）不动；许可名原样；内存提醒统一一句。
+  // 名字：外置的 python / rust / jdk / dart 写「(external)」，外置 R 暂定「R Projects」；本来就是英文名的（libtv / ffmpeg / curl）不动。
+  // 许可名原样；内存提醒统一一句（外置 R 是 8 GB）。
   "catalog.libtv.displayName": "libtv",
   "catalog.libtv.description": "LibTV command line: work with LibTV canvases, generate images / videos, and download the results. Run its own --help for usage.",
   "catalog.libtv.license": "LibTV official terms",
@@ -102,6 +103,14 @@ const messages = {
   "catalog.dart.description": "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace.",
   "catalog.dart.license": "BSD-3-Clause",
   "catalog.dart.memoryNote": "Recommended for phones with 12 GB of RAM or more.",
+  "catalog.r.displayName": "R Projects",
+  "catalog.r.description": "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler).",
+  "catalog.r.license": "GPL-2.0-or-later / GPL-3.0",
+  "catalog.r.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
+  "catalog.octave.displayName": "Scientific Computing",
+  "catalog.octave.description": "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python.",
+  "catalog.octave.license": "GPL-3.0-or-later",
+  "catalog.octave.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
 
   // —— 解包时的安全检查（cli/tar.mjs）
   "tar.sizeOutOfRange": "The archive contains a file size out of range",

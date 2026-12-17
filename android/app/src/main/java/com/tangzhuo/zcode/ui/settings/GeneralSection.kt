@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,9 +28,12 @@ import com.tangzhuo.zcode.data.UpdateStore
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.DoodleImage
 import com.tangzhuo.zcode.ui.components.ZButton
+import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
@@ -75,6 +79,34 @@ fun GeneralSection(model: AppModel) {
         }
         // 版本号和检查更新（原来是单独一行居中的版本号；用户 2026-12-06 要求在这里能检查更新、下载、安装）。
         UpdateCard(model)
+        // 更新的下面：问题反馈的邮箱（用户 2026-12-17 定：只放一行说明，不做按钮）。
+        FeedbackCard()
+    }
+}
+
+/**
+ * 问题反馈（1.7.0）：一行说明加作者的邮箱，放在「通用」里更新那一张卡的下面。用户说「不用怎么着，就是增加一个邮箱地址说明」，
+ * 所以不放按钮、不调邮件应用；左边是信封的涂鸦贴纸（LibTV 生成，和分区图标同一套画风）。
+ */
+@Composable
+private fun FeedbackCard() {
+    SettingsCard {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DoodleImage(DoodleIcon.SetFeedback, size = 28.dp)
+            Column {
+                Text(StringsSettings.GENERAL_FEEDBACK_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    StringsSettings.GENERAL_FEEDBACK_DESCRIPTION,
+                    style = ZCodeType.uiBase.copy(lineHeight = 24.sp),
+                    color = ZCodeTheme.colors.foregroundSubtle,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
     }
 }
 

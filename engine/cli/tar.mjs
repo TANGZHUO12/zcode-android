@@ -797,7 +797,12 @@ function extractDebDataMember(debPath, target) {
  * picks 的 exact（包内路径，不带 ./）落到 destDir，别的流过丢弃。只支持 data.tar.xz / data.tar.gz；zst 不支持就报错。
  * picks: [{ exact: "usr/bin/curl", dest: "bin/curl", mode: 0o755 }, ...]
  */
-export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 256 * 1024 * 1024 } = {}) {
+export async function extractDebPick(
+  debPath,
+  destDir,
+  picks,
+  { maxFileBytes = 256 * 1024 * 1024, maxTotalBytes = 1024 * 1024 * 1024 } = {},
+) {
   if (!Array.isArray(picks) || picks.length === 0) {
     throw new Error(t("deb.noPicks"));
   }
@@ -810,20 +815,39 @@ export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 2
     if (!compression) {
       throw new Error(t("deb.compressionUnsupported", { member }));
     }
+    // 两种规则：
+    //   { exact: "包内路径", dest: "目标相对路径", mode? }   取一个文件（1.6.8 的 curl 就是这个）
+    //   { subtree: "包内前缀", dest?: "目标前缀", exclude?: [glob…] }  取一整棵子树（1.7.0 给外置 R 这类「上千个文件」的包用）
+    // 软链、硬链一律不落盘：需要的库用 exact + dest 改名成 soname（加载器按名字找文件，不要求是软链）。
+    // 没被选中的链接直接跳过、不再校验——以前是「包里任何一条绝对软链都让整包失败」，R 的包里就有 6 条指向 /etc/R 的。
+    // 放松的只有链接目标这一处：条目路径本身的检查（绝对路径、..）对包里每一条都照旧；设备节点也照旧——包里任何一条都让整包失败（上面第一项）。
     const extracted = new Set();
+    const subtreeFiles = new Map();
+    let totalBytes = 0;
+    let skippedLinks = 0;
+    const findExact = (normalized) =>
+      picks.findIndex((rule, at) => typeof rule.exact === "string" && !extracted.has(at) && rule.exact === normalized);
+    const findSubtree = (normalized) =>
+      picks.findIndex(
+        (rule) =>
+          typeof rule.subtree === "string" &&
+          rule.subtree !== "" &&
+          (normalized === rule.subtree || normalized.startsWith(`${rule.subtree}/`)),
+      );
     await withCompressedTarStream(dataTar, compression, async (stream) => {
       await readTarStream(stream, async (entry, readData, skipData) => {
+        // 设备节点：包里出现任何一条（不管取不取）都让整包失败，和 1.6.9 一样——护栏只紧不松。
         if (entry.typeflag === "3" || entry.typeflag === "4" || entry.typeflag === "6") {
           throw new Error(t("tar.deviceNode", { name: entry.name }));
         }
         const rel = sanitizeEntryPath(entry.name);
-        if (entry.typeflag === "2") {
-          validateSymlinkTarget(destDir, rel, entry.linkname);
-          await skipData();
-          return;
-        }
-        if (entry.typeflag === "1") {
-          validateHardlinkTarget(destDir, rel, entry.linkname, "");
+        const normalized = posix.normalize(rel);
+        const exactIndex = findExact(normalized);
+        const subtreeIndex = exactIndex < 0 ? findSubtree(normalized) : -1;
+        const picked = exactIndex >= 0 || subtreeIndex >= 0;
+        if (entry.typeflag === "2" || entry.typeflag === "1") {
+          // 链接不落盘。被 exact 选中的那条如果是链接，extracted 里就没有它，结束时会按「缺文件」报错。
+          skippedLinks += 1;
           await skipData();
           return;
         }
@@ -831,17 +855,37 @@ export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 2
           await skipData();
           return;
         }
-        const normalized = posix.normalize(rel);
-        const index = picks.findIndex((rule, at) => !extracted.has(at) && rule.exact === normalized);
-        if (index < 0) {
+        if (!picked) {
           await skipData();
           return;
         }
-        const matched = picks[index];
-        if (entry.size > maxFileBytes) {
-          throw new Error(t("tar.fileTooLarge", { path: matched.dest }));
+        let dest;
+        let mode;
+        if (exactIndex >= 0) {
+          dest = picks[exactIndex].dest;
+          mode = picks[exactIndex].mode;
+        } else {
+          const rule = picks[subtreeIndex];
+          const inner = normalized.slice(rule.subtree.length).replace(/^\/+/, "");
+          if (!inner) {
+            await skipData();
+            return;
+          }
+          const exclude = Array.isArray(rule.exclude) ? rule.exclude : [];
+          if (exclude.some((pattern) => typeof pattern === "string" && pattern !== "" && globToRegExp(pattern).test(inner))) {
+            await skipData();
+            return;
+          }
+          dest = posix.join(rule.dest ?? rule.subtree, inner);
         }
-        const targetPath = assertInsideRoot(destDir, join(destDir, matched.dest), t("tar.labelTargetFile", { path: matched.dest }));
+        if (entry.size > maxFileBytes) {
+          throw new Error(t("tar.fileTooLarge", { path: dest }));
+        }
+        totalBytes += entry.size;
+        if (totalBytes > maxTotalBytes) {
+          throw new Error(t("tar.tooLargeExtracted", { mb: Math.round(maxTotalBytes / 1024 / 1024) }));
+        }
+        const targetPath = assertInsideRoot(destDir, join(destDir, dest), t("tar.labelTargetFile", { path: dest }));
         mkdirSync(dirname(targetPath), { recursive: true });
         const out = createWriteStream(targetPath);
         try {
@@ -852,15 +896,31 @@ export async function extractDebPick(debPath, destDir, picks, { maxFileBytes = 2
           rmSync(targetPath, { force: true });
           throw error;
         }
-        chmodSync(targetPath, matched.mode ?? ((entry.mode & 0o111) !== 0 ? 0o755 : 0o644));
-        extracted.add(index);
+        chmodSync(targetPath, mode ?? ((entry.mode & 0o111) !== 0 ? 0o755 : 0o644));
+        if (exactIndex >= 0) {
+          extracted.add(exactIndex);
+        } else {
+          subtreeFiles.set(subtreeIndex, (subtreeFiles.get(subtreeIndex) ?? 0) + 1);
+        }
       });
     });
-    const missing = picks.filter((rule, at) => !extracted.has(at)).map((rule) => rule.dest);
+    const missing = picks
+      .filter((rule, at) => typeof rule.exact === "string" && !extracted.has(at))
+      .map((rule) => rule.dest);
     if (missing.length > 0) {
       throw new Error(t("deb.filesMissing", { missing: missing.join(t("cli.listSeparator")) }));
     }
-    return { extracted: picks.map((rule) => rule.dest) };
+    const emptySubtrees = picks
+      .filter((rule, at) => typeof rule.subtree === "string" && !(subtreeFiles.get(at) > 0))
+      .map((rule) => rule.subtree);
+    if (emptySubtrees.length > 0) {
+      throw new Error(t("deb.filesMissing", { missing: emptySubtrees.join(t("cli.listSeparator")) }));
+    }
+    return {
+      extracted: picks.filter((rule) => typeof rule.exact === "string").map((rule) => rule.dest),
+      subtreeFiles: [...subtreeFiles.values()].reduce((sum, count) => sum + count, 0),
+      skippedLinks,
+    };
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
