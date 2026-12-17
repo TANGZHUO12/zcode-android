@@ -201,11 +201,11 @@ private fun ZCodeApp(model: AppModel) {
     val oauthPage by model.oauthPage.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val accountRestored by model.account.restored.collectAsStateWithLifecycle()
-    val accountSettings by model.account.settings.collectAsStateWithLifecycle()
-    val modelView by model.store.modelView.collectAsStateWithLifecycle()
     val loginPageOpen by model.loginPageOpen.collectAsStateWithLifecycle()
-    // 启动时要不要显示登录页（上游 useProviderAvailabilityLoginEntryGuard）：等登录态、设置和模型目录都读到了再判断。
-    val startupWelcome = accountSettings != null && modelView != null && model.account.shouldShowWelcomeAtStartup(model.store.hasUsableModel)
+    // 启动时要不要显示登录页（上游 useProviderAvailabilityLoginEntryGuard）：AppModel 按登录态、设置、模型目录判，
+    // 用户过过登录页（跳过 / 存好 API Key / 登录成功）之后不再弹回来，登出了才重新拦。
+    // 1.7.1 之前是每次重组都重判，「暂时跳过」关不掉登录页。
+    val startupWelcome by model.account.startupLoginGuard.required.collectAsStateWithLifecycle()
     val needReauthentication = account is AccountState.ReauthRequired
     val showWelcome = accountRestored && (loginPageOpen || startupWelcome || needReauthentication)
     // 用户自己点开的登录页可以用返回键关掉；启动时必须登录的那种关不了。

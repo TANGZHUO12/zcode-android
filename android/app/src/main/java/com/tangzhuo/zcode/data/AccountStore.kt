@@ -150,11 +150,10 @@ class AccountStore(
     }
 
     /**
-     * 启动时要不要显示登录页（上游 useProviderAvailabilityLoginEntryGuard）：
-     * 还没有服务商区域，或者没登录又没有可用的模型。
+     * 启动时的登录守卫（1.7.1，上游 useProviderAvailabilityLoginEntryGuard）：要不要先过登录页。
+     * 判定、什么时候不再拦、1.7.1 之前错在哪，都写在 [StartupLoginGuard]。
      */
-    fun shouldShowWelcomeAtStartup(hasUsableModel: Boolean): Boolean =
-        providerFamilyDomain == null || (!signedIn && !hasUsableModel)
+    val startupLoginGuard = StartupLoginGuard()
 
     /** 开始登录：拿到授权地址后打开它（App 内的授权页），然后每秒问一次结果。 */
     fun startLogin(providerId: String) {

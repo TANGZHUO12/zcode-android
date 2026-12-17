@@ -163,7 +163,7 @@ fun WelcomeScreen(model: AppModel, onClose: () -> Unit) {
                         }
                     }
 
-                    showApiKey -> ApiKeyForm(model, onCancel = { showApiKey = false }, onSkipped = onClose)
+                    showApiKey -> ApiKeyForm(model, onCancel = { showApiKey = false }, onComplete = onClose)
 
                     providers == null -> NoticeBox(spinning = true, text = Zh.LOGIN_OAUTH_LOADING_PROVIDERS)
 
@@ -194,9 +194,12 @@ fun WelcomeScreen(model: AppModel, onClose: () -> Unit) {
     }
 }
 
-/** API Key 表单（上游 LoginApiKeyForm）：选提供方、填 Key、「继续」「取消」，最下面「暂时跳过」。 */
+/**
+ * API Key 表单（上游 LoginApiKeyForm）：选提供方、填 Key、「继续」「取消」，最下面「暂时跳过」。
+ * 「继续」存好了和「暂时跳过」都走 [onComplete] 把登录页关掉（上游的 onComplete；跳过只表示用户认了当前的服务商区域，不写任何 Key）。
+ */
 @Composable
-private fun ApiKeyForm(model: AppModel, onCancel: () -> Unit, onSkipped: () -> Unit) {
+private fun ApiKeyForm(model: AppModel, onCancel: () -> Unit, onComplete: () -> Unit) {
     val account = model.account
     val urls by account.apiKeyUrls.collectAsStateWithLifecycle()
     // 中文界面默认 BigModel（上游 resolveLoginApiKeyDefaultProvider）。
@@ -246,7 +249,7 @@ private fun ApiKeyForm(model: AppModel, onCancel: () -> Unit, onSkipped: () -> U
                 error = null
                 account.saveApiKey(choice, apiKey.trim()) { result ->
                     busy = false
-                    result.onFailure { error = Zh.LOGIN_API_KEY_SAVE_ERROR.replace("{error}", if (it.message == "provider-missing") Zh.LOGIN_API_KEY_PROVIDER_MISSING_ERROR.replace("{provider}", label) else it.message.orEmpty()) }
+                    result.onSuccess { onComplete() }.onFailure { error = Zh.LOGIN_API_KEY_SAVE_ERROR.replace("{error}", if (it.message == "provider-missing") Zh.LOGIN_API_KEY_PROVIDER_MISSING_ERROR.replace("{provider}", label) else it.message.orEmpty()) }
                 }
             }
             SecondaryButton(Zh.LOGIN_API_KEY_CANCEL, enabled = !busy, modifier = Modifier.weight(1f), onClick = onCancel)
@@ -261,7 +264,7 @@ private fun ApiKeyForm(model: AppModel, onCancel: () -> Unit, onSkipped: () -> U
                     busy = true
                     account.skipApiKey(choice) { result ->
                         busy = false
-                        result.onSuccess { onSkipped() }.onFailure { error = Zh.LOGIN_API_KEY_SKIP_ERROR.replace("{error}", it.message.orEmpty()) }
+                        result.onSuccess { onComplete() }.onFailure { error = Zh.LOGIN_API_KEY_SKIP_ERROR.replace("{error}", it.message.orEmpty()) }
                     }
                 }
                 .padding(vertical = 6.dp),

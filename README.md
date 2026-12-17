@@ -114,6 +114,8 @@ docs/             开发文档（不随仓库分发）
 
 ## 更新记录
 
+**1.7.1** — 紧急更新：修登录页上「暂时跳过」没反应。全新安装、不想登录账号的用户，点「使用 API key」→「暂时跳过」现在能直接进主界面（和官方桌面版一致）。
+
 **1.7.0** — 「设置 → CLI」新增外置 R 4.5.1（「R工程」）和 GNU Octave 6.2.0（「科学计算」）；修设置里的钩子删不掉；修个人套餐额度卡的数字（带积分单位）；设置 → 通用新增问题反馈邮箱；护栏补上 `execl` 一家。
 
 - **外置 R 4.5.1（「R工程」）**：「设置 → CLI」的第八个工具，CRAN 给 Debian 11 编的官方包（base + 15 个推荐包），下载约 86 MB、装好约 146 MB，建议 8 GB 内存及以上的手机。入口 `r`（R 本体）和 `r-script`（`R --slave --no-echo -f`）；装不了新版本的包（没有编译器）；没有显示服务器开不了窗口，出图存成 png / svg / pdf 文件，图里的中文直接能显示（要中文 PDF 用 `cairo_pdf()`）。
@@ -390,6 +392,8 @@ docs/             development docs (not distributed with the repository)
 ```
 
 ## Changelog
+
+**1.7.1** — Hotfix: "Skip for now" on the login screen did nothing. On a fresh install, "Use API key" → "Skip for now" now takes you straight into the app without signing in (same as the official desktop app).
 
 **1.7.0** — External R 4.5.1 ("R Projects") and GNU Octave 6.2.0 ("Scientific Computing") join "Settings → CLI"; fixed hooks that couldn't be deleted; fixed the plan quota card numbers (with credit units); added a feedback email row under Settings → General; the guard now covers the `execl` family.
 

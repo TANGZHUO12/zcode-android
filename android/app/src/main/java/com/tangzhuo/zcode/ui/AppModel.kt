@@ -538,6 +538,19 @@ class AppModel(private val application: Application) : ViewModel() {
                 }
             }
         }
+        // 启动时的登录守卫（上游 useProviderAvailabilityLoginEntryGuard，1.7.1）：登录态、设置、模型目录读到了之后判，
+        // 其中哪个有变化就再判一次；用户过过登录页（跳过 / 存好 API Key / 登录成功）之后不会再弹回来，见 data/StartupLoginGuard.kt。
+        viewModelScope.launch {
+            combine(account.restored, account.state, account.settings, store.modelView) { restored, _, accountSettings, models ->
+                if (restored && accountSettings != null && models != null) {
+                    Triple(account.signedIn, store.hasUsableModel, account.providerFamilyDomain)
+                } else {
+                    null
+                }
+            }.collect { inputs ->
+                inputs?.let { (signedIn, hasUsableModel, domain) -> account.startupLoginGuard.check(signedIn, hasUsableModel, domain) }
+            }
+        }
         // 在新建任务页上发出了第一条消息：草稿会话成了任务，而任务的主界面在项目列表页的「对话」标签页上，
         // 所以跟着转过去（打开的任务在哪个项目里，左边的下拉就是哪个）。
         viewModelScope.launch {
@@ -649,6 +662,8 @@ class AppModel(private val application: Application) : ViewModel() {
 
     fun closeLoginPage() {
         _loginPageOpen.value = false
+        // 登录页关掉就是用户过了这一关（跳过、存好 API Key、登录成功）：启动守卫这次不再拦（见 data/StartupLoginGuard.kt）。
+        account.startupLoginGuard.dismiss()
     }
 
     /** 登出之后重启引擎（上游是重启整个 App）：正在运行的任务会被中断，账号相关的进程全部重来。 */
