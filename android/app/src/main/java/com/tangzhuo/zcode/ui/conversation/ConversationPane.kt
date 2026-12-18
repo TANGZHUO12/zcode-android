@@ -81,7 +81,12 @@ private fun SessionPane(model: AppModel, modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                PendingInteractionCard(conversation, session)
+                // 要用户处理的卡片（审批、提问、计划确认）也随内容长：1.7.2 及之前它不限高、不能滚，长计划一来，
+                // 上面带权重的时间线被挤成 0、卡片自己又被屏幕裁掉，只能看到最上面一截。这里最多给七成，多出来的在卡片里滚
+                // （InteractionCard 里带 verticalScroll），时间线和输入框都留得住。
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    PendingInteractionCard(conversation, session, Modifier.heightIn(max = maxHeight * 0.7f))
+                }
             }
         }
         RuntimeExitBanner(model, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))

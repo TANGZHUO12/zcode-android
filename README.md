@@ -114,6 +114,11 @@ docs/             开发文档（不随仓库分发）
 
 ## 更新记录
 
+**1.7.3** — 紧急更新：修两个问题，都在界面上，不涉及引擎和命令行工具。
+- **项目管理里移除 / 恢复项目报错**：以前一删就报「Provided value cannot be bound to SQLite parameter 3」，项目删不掉。原因是发给服务端的参数形状不对，已改成服务端认的写法，移除和恢复都能用了（移除仍是软删除：会话保留、磁盘上的文件不动，可以在「已移除的项目」里恢复）。顺带修了同一个页面上的一个小问题：做完一次移除 / 改名 / 置顶后按钮一直变灰，要刷新或重进才恢复。
+- **计划模式的确认卡**：① 卡片不能滚动，长计划只能看到最上面一截，还把上面的对话挤没了——现在卡片最多占屏幕七成，内容在卡片里滚；② 卡片不显示计划正文——现在显示模型写的完整计划；③ 点「批准」会被当成拒绝（答案的格式和服务端对不上）——现在点「批准」直接生效，什么都不填就确认也算批准，只在文字框里写意见就是「不批准，按这些意见改」。
+- **普通提问卡**：同一个答案格式问题也影响它——用户选的答案一直传不到模型手里，现在能传到了；卡片的样子没变。
+
 **1.7.2** — 「设置 → CLI」新增三个外置工具：`PHP（外置）`（PHP 8.4.29）、`ImageMagick（外置）`（ImageMagick 7.1.1，带 Ghostscript 10.05）和 `C#（外置）`（微软官方 .NET 10 SDK 10.0.405）；全部外置工具的时间跟设备时区走；个人套餐额度卡的数字改成和进度条一致的剩余口径；平台加了第二套 glibc 2.41 运行库和共用的时区数据库；安装器支持附加 .deb、往工具的家预置配置、按清单调大解包上限，下载源测速更稳。
 
 - **PHP（外置）**：第十个工具，PHP 8.4.29（Debian 13 官方包，命令行 `php`），带 29 个扩展（curl / sqlite3 / gd / intl / mbstring / zip 等）、可用 Composer；下载约 35 MB、装好约 111 MB，建议 8 GB 内存及以上的手机；用第二套 glibc 2.41。没有 fpm / apache / mysqli，不能用 mail()、System V IPC、FFI；自带时区数据库，默认 UTC。
@@ -406,6 +411,11 @@ docs/             development docs (not distributed with the repository)
 ```
 
 ## Changelog
+
+**1.7.3** — Hotfix for two user-facing problems. Neither touches the engine or the command-line tools.
+- **Removing or restoring a project under project management failed** with "Provided value cannot be bound to SQLite parameter 3". The parameters sent to the server had the wrong shape; they are now sent the way the server expects, and both remove and restore work (remove is still a soft delete: conversations are kept, files on disk are untouched, and the project can be restored from "Removed projects"). Also fixed on the same page: after one remove / rename / pin, the buttons stayed greyed out until you refreshed or re-entered the page.
+- **The plan-mode confirmation card**: (1) the card could not scroll, so a long plan showed only its top and pushed the conversation off screen — the card now takes at most 70% of the screen and scrolls internally; (2) it never showed the plan itself — it now shows the full plan the model wrote; (3) tapping "Approve" was treated as a rejection because the answer format did not match what the server reads — "Approve" now submits immediately, confirming with nothing filled in also counts as approval, and typing feedback without choosing anything means "do not approve; revise along these lines".
+- **Regular question cards** had the same answer-format problem: the answers you picked never reached the model. Now they do; the card looks the same as before.
 
 **1.7.2** — Three new external tools under "Settings → CLI": `PHP (external)` (PHP 8.4.29), `ImageMagick (external)` (ImageMagick 7.1.1 with Ghostscript 10.05) and `C# (external)` (Microsoft's official .NET 10 SDK 10.0.405); all external tools now follow the device time zone; the plan quota card's small print now shows the remaining amount consistent with the bar; the platform adds a second glibc runtime (2.41) and a shared time-zone database; the installer gains extra .deb packages, home-directory presets, per-tool extraction limits and steadier mirror speed tests.
 

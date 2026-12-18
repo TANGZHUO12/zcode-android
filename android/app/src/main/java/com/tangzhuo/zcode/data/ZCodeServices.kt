@@ -172,14 +172,20 @@ class ZCodeServices(val rpc: RpcClient, private val appVersion: String) : Plugin
     suspend fun updateProject(id: String, name: String? = null, pinned: Boolean? = null): JsonObject =
         (rpc.call(Channels.Project, "saveProject", jsonObj("id" to id, "name" to name, "pinned" to pinned)) as? JsonObject) ?: jsonObj()
 
-    /** 移除项目（软删除：侧栏和项目选择器里不再出现，会话保留，磁盘上的文件不动）。 */
+    /**
+     * 移除项目（软删除：侧栏和项目选择器里不再出现，会话保留，磁盘上的文件不动）。
+     * 上游的签名是位置参数 `deleteProject(id: string, hostId?: string)`：这里必须发一个字符串，不能发 `{id}` 对象
+     * （1.7.2 及之前发的是对象，服务端原样转给仓库层，绑到 SQL 参数上报「Provided value cannot be bound to SQLite parameter 3」，
+     * 所以移除一直失败；1.7.3 修）。不给 hostId 就是本服务端自己持有的项目（这个 App 里项目的宿主是 `remote:server:…`）；
+     * 不要写死 "local"，那会被当成别的宿主、报 `project.host-offline`。
+     */
     suspend fun deleteProject(id: String) {
-        rpc.call(Channels.Project, "deleteProject", jsonObj("id" to id))
+        rpc.call(Channels.Project, "deleteProject", JsonPrimitive(id))
     }
 
-    /** 把移除的项目恢复回来。 */
+    /** 把移除的项目恢复回来（同上：位置参数，发字符串）。 */
     suspend fun restoreProject(id: String): JsonObject =
-        (rpc.call(Channels.Project, "restoreProject", jsonObj("id" to id)) as? JsonObject) ?: jsonObj()
+        (rpc.call(Channels.Project, "restoreProject", JsonPrimitive(id)) as? JsonObject) ?: jsonObj()
 
     /**
      * 添加项目（相当于「打开文件夹」）。返回建好的项目。

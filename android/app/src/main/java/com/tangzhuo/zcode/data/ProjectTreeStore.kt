@@ -65,7 +65,11 @@ class ProjectTreeStore {
         for (id in ids) {
             val failure = runCatching { s.deleteProject(id) }.exceptionOrNull()
             if (failure is CancellationException) throw failure
-            if (failure != null && first == null) first = failure.message ?: failure.toString()
+            if (failure != null) {
+                // 失败原因只靠界面上一闪而过的提示是留不下来的：写一行日志，真机上 logcat -s ProjectTreeStore 就能看到。
+                Log.w(TAG, "deleteProject $id failed: ${failure.message}", failure)
+                if (first == null) first = failure.message ?: failure.toString()
+            }
         }
         first
     }
@@ -100,7 +104,13 @@ class ProjectTreeStore {
             _state.update { it.copy(error = message) }
             return message
         } finally {
-            _state.update { it.copy(busy = it.busy + (label to ((it.busy[label] ?: 1) - 1))) }
+            // 归零就把这个键删掉（和下面归档操作的写法一致）。1.7.3 之前是减一：可上面 load() 成功时已经把整个状态换成新的，
+            // busy 是空的，减完会留下一个值为 0 的键；界面判断「有没有操作在进行」（State.changing）只看键在不在，于是移除 /
+            // 恢复 / 改名 / 置顶做完一次之后，页面上的按钮一直是灰的，直到刷新或离开重进。
+            _state.update { current ->
+                val running = (current.busy[label] ?: 0) - 1
+                current.copy(busy = if (running > 0) current.busy + (label to running) else current.busy - label)
+            }
         }
     }
 
