@@ -141,7 +141,7 @@ try {
   })
 
   test('规则里的 cliPolicy（1.6.7）：外置工具的窄权限按它收窄——工作区根、默认工作区、项目依赖目录、glibc、证书；每个工具的内存预估和依赖子目录来自清单', () => {
-    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const { writeGuardRules, GLIBC_SET_IDS } = require(path.join(engineDir, 'guard-rules.cjs'))
     const env = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
     const written = JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8'))
     const policy = written.cliPolicy
@@ -162,17 +162,37 @@ try {
       else assert.equal(item.memoryMb, entry.memoryMb, `${entry.name} 的内存预估和清单不一致`)
       assert.equal(item.deps || null, entry.depsSubdir || null, `${entry.name} 的依赖子目录和清单不一致`)
       assert.equal(Boolean(item.userBase), Boolean(entry.userBase), `${entry.name} 的 userBase 和清单不一致`)
+      // 多套 glibc：清单里写了 glibc 的工具才有这一项、值相等；没写的不写。
+      if (entry.glibc !== undefined) assert.equal(item.glibc, entry.glibc, `${entry.name} 的 glibc 和清单不一致`)
+      else assert.equal('glibc' in item, false, `${entry.name} 没写 glibc，不该凭空写出来`)
     }
-    assert.deepEqual(policy.tools.libtv, { memoryMb: 128 })
-    assert.deepEqual(policy.tools.python, { memoryMb: 256, deps: 'py-ext', userBase: true })
-    assert.deepEqual(policy.tools.ffmpeg, { memoryMb: 512, deps: 'ffmpeg-cache' })
+    // 每一套的目录只在清单里有工具用它时才写；php 选的是已知的套之一（具体编号还没定稿）。
+    for (const id of GLIBC_SET_IDS) {
+      const used = CATALOG.some((entry) => entry.glibc === id)
+      assert.equal(`glibc${id}Dir` in policy, used, `glibc${id}Dir 只在清单里有工具用它时才写`)
+      if (used) assert.equal(policy[`glibc${id}Dir`], real(path.join(appDir, 'files', 'engine', `glibc${id}`)))
+    }
+    const php = policy.tools.php
+    assert.ok(php, '规则里没有 php')
+    assert.ok(GLIBC_SET_IDS.includes(php.glibc), `php 的 glibc 必须是已知的套之一，现在是 ${JSON.stringify(php.glibc)}`)
+    assert.ok(php.memoryMb > 0)
+    assert.deepEqual(php.env, {
+      PHP_INI_SCAN_DIR: path.join(appDir, 'files', 'cli', 'php', 'etc', 'php', 'conf.d'),
+      LC_ALL: 'C.UTF-8',
+    })
+    assert.equal('deps' in php, false)
+    assert.equal('builds' in php, false)
+    assert.deepEqual(policy.tools.libtv, { memoryMb: 128, systemTimezone: true })
+    assert.deepEqual(policy.tools.python, { memoryMb: 256, deps: 'py-ext', userBase: true, systemTimezone: true })
+    assert.deepEqual(policy.tools.ffmpeg, { memoryMb: 512, deps: 'ffmpeg-cache', systemTimezone: true })
     assert.equal(policy.tools.rust.memoryPercent, 18)
     assert.equal(policy.tools.rust.builds, true)
     // 1.6.9 外置 Dart：没有依赖子目录、会编译，外加清单里钉死的 pub 源——启动器按它设死 PUB_HOSTED_URL（模型改不了）。
-    assert.deepEqual(policy.tools.dart, { memoryMb: 512, builds: true, pubHosted: 'https://pub.flutter-io.cn' })
+    assert.deepEqual(policy.tools.dart, { memoryMb: 512, builds: true, pubHosted: 'https://pub.flutter-io.cn', systemTimezone: true })
     // 1.7.0 外置 R：只有开关（不编译、没有依赖子目录），外加清单里钉死的六条环境变量——启动器按它设死 R_HOME 这些（模型改不了）。
     // 六条都是只管工具自己的名字（启动器自己拥有的名字不许出现在清单的 env 里，见下面「清单的 env」那一条）。
-    assert.deepEqual(Object.keys(policy.tools.r), ['memoryMb', 'env'])
+    assert.deepEqual(Object.keys(policy.tools.r).sort(), ['env', 'memoryMb', 'systemTimezone'])
+    assert.equal(policy.tools.r.systemTimezone, true)
     assert.equal(policy.tools.r.memoryMb, 512)
     assert.deepEqual(policy.tools.r.env, {
       R_HOME: path.join(appDir, 'files', 'cli', 'r', 'usr', 'lib', 'R'),
@@ -196,7 +216,7 @@ try {
       'PUB_HOSTED_URL', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'GLIBC_TUNABLES', 'NLSPATH', 'HOSTALIASES',
       'LD_PRELOAD', 'LD_LIBRARY_PATH', 'LD_AUDIT', 'LD_DEBUG', 'LD_', 'LD_BIND_NOW',
       'ZCODE_GUARD_RULES', 'ZCODE_CLI_TOOL', 'ZCODE_CLI_HOME', 'ZCODE_P26_APP_DIR', 'ZCODE_SERVER_AUTH_TOKEN', 'ZCODE_GUARD_MODE', 'ZCODE_',
-      'ZC_OPEN_REDIRECT', 'ZC_DNS', 'ZC_',
+      'ZC_OPEN_REDIRECT', 'ZC_PATH_REDIRECT', 'ZC_DNS', 'ZC_',
       'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_',
       'PYTHONUSERBASE', 'PYTHONPATH', 'PYTHONHOME', 'PYTHONWARNINGS', 'PYTHON',
       'PIP_NO_CACHE_DIR', 'PIP_INDEX_URL', 'PIP_',
@@ -315,6 +335,488 @@ try {
     assert.equal(realResult.status, 0, realResult.stderr)
     assert.deepEqual(realResult.stdout.split('\n').filter((line) => line.startsWith('item=')).map((line) => line.slice(5).split('=')[0]).sort(),
       ['FONTCONFIG_PATH', 'LC_ALL', 'R_HOME', 'R_LIBS_SITE', 'R_LIBS_USER', 'R_SHARE_DIR'])
+    // 真实的 php：两条都收（PHP_INI_SCAN_DIR / LC_ALL）。
+    const phpResult = spawnSync(program, [realFile, 'php'], { encoding: 'utf8' })
+    assert.equal(phpResult.status, 0, phpResult.stderr)
+    assert.deepEqual(phpResult.stdout.split('\n').filter((line) => line.startsWith('item=')).map((line) => line.slice(5).split('=')[0]).sort(),
+      ['LC_ALL', 'PHP_INI_SCAN_DIR'])
+  })
+
+  test('多套 glibc：每套产物和加载器各自对得上、护栏按表认得所有加载器；C 和 JS 的套编号表一样；规则字段只认表里的编号、写错就抛错、每一套的目录按需写；启动器选哪一套、库路径里不出现 2.31 目录、缺东西不运行', () => {
+    const read = (file) => fs.readFileSync(file)
+    const jni = path.resolve(__dirname, '..', 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')
+    const { CATALOG } = require(path.join(engineDir, 'cli', 'state.mjs'))
+    const { writeGuardRules, GLIBC_SET_IDS } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const runtimeFiles = fs.readdirSync(path.join(engineDir, 'glibc')).filter((name) => !['SOURCES.txt', 'manifest.json'].includes(name)).sort()
+    assert.deepEqual(read(path.join(jni, 'libld231.so')), read(path.join(engineDir, 'glibc', 'ld-2.31.so')))
+    for (const id of GLIBC_SET_IDS) {
+      const dir = path.join(engineDir, `glibc${id}`)
+      const manifest = JSON.parse(read(path.join(dir, 'manifest.json')))
+      const loaders = Object.keys(manifest).filter((name) => name.startsWith('ld-') && name.endsWith('.so'))
+      assert.equal(loaders.length, 1, `glibc${id} 的 manifest 里应该正好有一个加载器`)
+      assert.deepEqual(read(path.join(jni, `libld${id}.so`)), read(path.join(dir, loaders[0])))
+      const expectedFiles = runtimeFiles.map((name) => (name.startsWith('ld-') && name.endsWith('.so') ? loaders[0] : name)).sort()
+      // 2.31 那套的文件每一套都要有；另外允许表里这几样 2.31 没有的（libmvec：ImageMagick 写 HEIC 用的 libx265 要它）。
+      const setOnlyFiles = ['libmvec.so.1']
+      for (const name of expectedFiles) assert.ok(manifest[name], `glibc${id} 缺 2.31 那套也有的 ${name}`)
+      for (const name of Object.keys(manifest)) assert.ok(expectedFiles.includes(name) || setOnlyFiles.includes(name), `glibc${id} 多出一个不认识的文件 ${name}`)
+      for (const name of Object.keys(manifest)) assert.ok(fs.existsSync(path.join(dir, name)), `glibc${id} 缺 ${name}`)
+      assert.notDeepEqual(read(path.join(dir, 'libc.so.6')), read(path.join(engineDir, 'glibc', 'libc.so.6')))
+    }
+    // 编出来的几份护栏都认得 2.31 的加载器名，并按表拼每一套的 libld<编号>.so。
+    for (const file of ['libzcguard.so', 'libzcrun.so', 'libzcguard31.so']) {
+      const data = read(path.join(jni, file))
+      assert.ok(data.includes(Buffer.from('/libld231.so')), `${file} 里没有 libld231.so 的名字`)
+      assert.ok(data.includes(Buffer.from('libld%s.so')), `${file} 里没有按表拼加载器名的格式串`)
+    }
+    // 规则文件：清单里写了 glibc 的工具才有这一项、值相等；没写的没有；glibc<编号>Dir 只在清单里有工具用那一套时才写。
+    const rulesEnv = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    const writeRules = () => JSON.parse(fs.readFileSync(writeGuardRules({ env: rulesEnv, log: () => {} }), 'utf8')).cliPolicy
+    let policy = writeRules()
+    for (const entry of CATALOG) {
+      if (entry.glibc !== undefined) assert.equal(policy.tools[entry.name].glibc, entry.glibc, `${entry.name} 的 glibc 和清单不一致`)
+      else assert.equal('glibc' in policy.tools[entry.name], false, `${entry.name} 没写 glibc，不该凭空写出来`)
+    }
+    for (const id of GLIBC_SET_IDS) {
+      const used = CATALOG.some((entry) => entry.glibc === id)
+      assert.equal(`glibc${id}Dir` in policy, used, `glibc${id}Dir 只在清单里有工具用它时才写`)
+      if (used) assert.equal(policy[`glibc${id}Dir`], path.join(appDir, 'files', 'engine', `glibc${id}`))
+    }
+    const probe = { name: 'glibcprobe', memoryMb: 1, glibc: GLIBC_SET_IDS[0] }
+    CATALOG.push(probe)
+    try {
+      for (const id of GLIBC_SET_IDS) {
+        probe.glibc = id
+        policy = writeRules()
+        assert.equal(policy.tools.glibcprobe.glibc, id)
+        assert.equal(policy[`glibc${id}Dir`], path.join(appDir, 'files', 'engine', `glibc${id}`))
+      }
+      for (const wrong of ['999', 123, '', null]) {
+        probe.glibc = wrong
+        assert.throws(() => writeGuardRules({ env: rulesEnv, log: () => {} }), /glibc/, `清单里 glibc=${JSON.stringify(wrong)} 该抛错`)
+      }
+    } finally {
+      const at = CATALOG.indexOf(probe)
+      if (at >= 0) CATALOG.splice(at, 1)
+    }
+    // 启动器那两段 C：规则里的 glibc 字段读法、套编号表（和 JS 一样）、选哪一套 / 库路径，在电脑上编成小程序直接问。
+    const native = path.resolve(__dirname, 'native')
+    const source = path.join(root, 'glibc-select.c')
+    const program = path.join(root, 'glibc-select')
+    fs.writeFileSync(source, [
+      '/* 由 tools/test-native-guard.cjs 生成。电脑上问启动器的 glibc 选择那一段 C（ldlaunch.c），不跑启动器的 main。 */',
+      '#define main launcher_main',
+      '#include "ldlaunch.c"',
+      '#undef main',
+      'static char *slurp(const char *path) {',
+      '    FILE *file = fopen(path, "rb");',
+      '    if (!file) return NULL;',
+      '    fseek(file, 0, SEEK_END);',
+      '    long size = ftell(file);',
+      '    fseek(file, 0, SEEK_SET);',
+      '    char *text = malloc((size_t)size + 1);',
+      '    size_t got = fread(text, 1, (size_t)size, file);',
+      '    fclose(file);',
+      '    text[got] = 0;',
+      '    return text;',
+      '}',
+      'int main(int argc, char **argv) {',
+      '    if (argc < 2) return 64;',
+      '    if (strcmp(argv[1], "field") == 0) {',
+      '        if (argc < 4) return 64;',
+      '        char *json = slurp(argv[2]);',
+      '        if (!json) return 66;',
+      '        const char *open = NULL, *close = NULL;',
+      '        char value[32] = "";',
+      '        int state = zc_cli_policy_tool(json, argv[3], &open, &close) ? glibc_field(open, close, value, sizeof value) : -2;',
+      '        printf("state=%d\\nvalue=%s\\n", state, value);',
+      '        free(json);',
+      '        return 0;',
+      '    }',
+      '    if (strcmp(argv[1], "ids") == 0) {',
+      '        for (int i = 0; i < ZC_CLI_GLIBC_SET_COUNT; i++) printf("id=%s\\n", zc_cli_glibc_set_ids[i]);',
+      '        return 0;',
+      '    }',
+      '    if (strcmp(argv[1], "info") == 0) {',
+      '        char dir[32] = "", loader[32] = "";',
+      '        int known = zc_cli_glibc_set_known(argv[2]);',
+      '        if (known) { zc_cli_glibc_set_dir_name(argv[2], dir, sizeof dir); zc_cli_glibc_set_loader_name(argv[2], loader, sizeof loader); }',
+      '        printf("known=%d\\ndir=%s\\nloader=%s\\n", known, dir, loader);',
+      '        return 0;',
+      '    }',
+      '    if (strcmp(argv[1], "select") == 0) {',
+      '        if (argc < 5) return 64;',
+      '        char id[16] = "", dir[PATH_MAX], loader[PATH_MAX];',
+      '        const char *why = "";',
+      '        const char *version = strcmp(argv[2], "-") == 0 ? NULL : argv[2];',
+      '        int choice = select_glibc(version, argv[3], argv[4], id, sizeof id, dir, sizeof dir, loader, sizeof loader, &why);',
+      '        printf("choice=%d\\nid=%s\\nwhy=%s\\ndir=%s\\nloader=%s\\n", choice, id, why, choice >= 0 ? dir : "", choice >= 0 ? loader : "");',
+      '        return 0;',
+      '    }',
+      '    if (strcmp(argv[1], "libpath") == 0) {',
+      '        if (argc < 5) return 64;',
+      '        char path[PATH_MAX * 3];',
+      '        library_path_for(argv[2], argv[3], argv[4], path, sizeof path);',
+      '        printf("path=%s\\n", path);',
+      '        return 0;',
+      '    }',
+      '    return 65;',
+      '}',
+      '',
+    ].join('\n'))
+    const built = spawnSync('cc', ['-std=gnu11', '-O2', '-Wall', '-Wextra', `-I${native}`, source, '-o', program], { encoding: 'utf8' })
+    if (built.error) throw new Error(`找不到 C 编译器 cc，编不出启动器的 glibc 选择测试：${built.error.message}`)
+    assert.equal(built.status, 0, `编不出启动器的 glibc 选择测试：\n${built.stderr}`)
+    assert.equal(built.stderr, '', `编启动器有警告：\n${built.stderr}`)
+    const run = (...args) => {
+      const result = spawnSync(program, args.map(String), { encoding: 'utf8' })
+      assert.equal(result.status, 0, `问启动器的 glibc 选择没答上来：${result.stderr}`)
+      return result.stdout
+    }
+    const parse = (stdout) => {
+      const out = {}
+      for (const line of stdout.split('\n')) {
+        const at = line.indexOf('=')
+        if (at >= 0) out[line.slice(0, at)] = line.slice(at + 1)
+      }
+      return out
+    }
+    const ask = (...args) => parse(run(...args))
+    // C 的套编号表和 JS 的套编号表一样；目录名、加载器名都按编号拼。
+    assert.deepEqual(run('ids').split('\n').filter((line) => line.startsWith('id=')).map((line) => line.slice(3)), GLIBC_SET_IDS, 'cli-policy.h 的套编号表和 guard-rules.cjs 必须一样')
+    for (const id of GLIBC_SET_IDS) {
+      assert.deepEqual(ask('info', id), { known: '1', dir: `glibc${id}`, loader: `libld${id}.so` })
+    }
+    assert.deepEqual(ask('info', '999'), { known: '0', dir: '', loader: '' })
+
+    const sampleId = GLIBC_SET_IDS[0]
+    const fields = path.join(root, 'glibc-fields.json')
+    fs.writeFileSync(fields, JSON.stringify({
+      cliPolicy: { tools: { legacy: { memoryMb: 1 }, modern: { memoryMb: 1, glibc: sampleId }, bad: { memoryMb: 1, glibc: 123 } } },
+    }))
+    assert.deepEqual(ask('field', fields, 'legacy'), { state: '0', value: '' })
+    assert.deepEqual(ask('field', fields, 'modern'), { state: '1', value: sampleId })
+    assert.deepEqual(ask('field', fields, 'bad'), { state: '-1', value: '' })
+
+    const tree = path.join(root, 'glibc-switch')
+    const base = path.join(tree, 'files', 'engine', 'glibc')
+    const loaderDir = path.join(tree, 'lib')
+    for (const dir of [base, loaderDir]) fs.mkdirSync(dir, { recursive: true })
+    for (const id of GLIBC_SET_IDS) {
+      const dir = path.join(tree, 'files', 'engine', `glibc${id}`)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'libc.so.6'), 'libc')
+      fs.writeFileSync(path.join(loaderDir, `libld${id}.so`), 'loader')
+      fs.chmodSync(path.join(loaderDir, `libld${id}.so`), 0o755)
+    }
+    const toolLib = path.join(tree, 'files', 'cli', 'demo', 'lib')
+    const parentLib = '/parent/lib'
+    // 没写 glibc：库目录和加载器和以前逐字节一样（libld231.so + 原来的 glibc 目录）。
+    const oldAnswer = ask('select', '-', base, loaderDir)
+    assert.equal(oldAnswer.choice, '0')
+    assert.equal(oldAnswer.id, '')
+    assert.equal(oldAnswer.dir, base)
+    assert.equal(oldAnswer.loader, path.join(loaderDir, 'libld231.so'))
+    assert.equal(ask('libpath', oldAnswer.dir, toolLib, '').path, `${base}:${toolLib}`)
+    assert.equal(ask('libpath', oldAnswer.dir, toolLib, parentLib).path, `${base}:${toolLib}:${parentLib}`)
+    // 写了表里的每一套：只放它那一套的目录和工具的 lib（嵌套时再跟父进程那串），不出现 2.31 的目录。
+    for (const id of GLIBC_SET_IDS) {
+      const expectedDir = path.join(tree, 'files', 'engine', `glibc${id}`)
+      const expectedLoader = path.join(loaderDir, `libld${id}.so`)
+      const answer = ask('select', id, base, loaderDir)
+      assert.equal(answer.choice, '1', `选 ${id} 该成功：${answer.why}`)
+      assert.equal(answer.id, id)
+      assert.equal(answer.dir, expectedDir)
+      assert.equal(answer.loader, expectedLoader)
+      const libraryPath = ask('libpath', answer.dir, toolLib, '').path
+      assert.equal(libraryPath, `${expectedDir}:${toolLib}`)
+      assert.deepEqual(libraryPath.split(':'), [expectedDir, toolLib])
+      assert.equal(libraryPath.split(':').includes(base), false, `${id} 的库搜索路径里不该出现 2.31 的目录`)
+      assert.equal(ask('libpath', answer.dir, toolLib, parentLib).path, `${expectedDir}:${toolLib}:${parentLib}`)
+    }
+    // 不认识的版本、目录缺失、目录是软链、没有 libc.so.6、加载器缺失或不能执行：都不运行。
+    for (const bad of ['999', '', `${sampleId} `]) {
+      const answer = ask('select', bad, base, loaderDir)
+      assert.equal(answer.choice, '-1', `glibc=${JSON.stringify(bad)} 不该运行`)
+      assert.match(answer.why, /glibc 版本不认识/)
+    }
+    for (const id of GLIBC_SET_IDS) {
+      const absentBase = path.join(root, `glibc-absent-${id}`, 'files', 'engine', 'glibc')
+      fs.mkdirSync(absentBase, { recursive: true })
+      assert.equal(ask('select', id, absentBase, loaderDir).choice, '-1', `缺 glibc${id} 目录不该运行`)
+      const linkedBase = path.join(root, `glibc-link-${id}`, 'files', 'engine', 'glibc')
+      fs.mkdirSync(linkedBase, { recursive: true })
+      fs.symlinkSync(linkedBase, path.join(root, `glibc-link-${id}`, 'files', 'engine', `glibc${id}`))
+      assert.equal(ask('select', id, linkedBase, loaderDir).choice, '-1', `glibc${id} 是指向别处的软链不该运行`)
+      const noLibcBase = path.join(root, `glibc-nolibc-${id}`, 'files', 'engine', 'glibc')
+      fs.mkdirSync(noLibcBase, { recursive: true })
+      fs.mkdirSync(path.join(root, `glibc-nolibc-${id}`, 'files', 'engine', `glibc${id}`), { recursive: true })
+      assert.equal(ask('select', id, noLibcBase, loaderDir).choice, '-1', `glibc${id} 里没有 libc.so.6 不该运行`)
+      const emptyLoaderDir = path.join(root, `glibc-noloader-${id}`)
+      fs.mkdirSync(emptyLoaderDir, { recursive: true })
+      assert.equal(ask('select', id, base, emptyLoaderDir).choice, '-1', `缺 libld${id}.so 不该运行`)
+      fs.writeFileSync(path.join(emptyLoaderDir, `libld${id}.so`), 'loader')
+      fs.chmodSync(path.join(emptyLoaderDir, `libld${id}.so`), 0o644)
+      assert.equal(ask('select', id, base, emptyLoaderDir).choice, '-1', `libld${id}.so 不能执行不该运行`)
+    }
+  })
+
+  test('窄权限只读名单：写了 glibc 的工具只读它那一套的目录、没有 glibcDir（2.31 那个）；没写的照旧只有 glibcDir；规则里缺 glibc<编号>Dir 或编号不认识都不运行', () => {
+    const { writeGuardRules, GLIBC_SET_IDS } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const rulesEnv = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    const rulesFile = writeGuardRules({ env: rulesEnv, log: () => {} })
+    const native = path.resolve(__dirname, 'native')
+    const source = path.join(root, 'narrow-plan.c')
+    const program = path.join(root, 'narrow-plan')
+    fs.writeFileSync(source, [
+      '/* 由 tools/test-native-guard.cjs 生成。电脑上问窄权限方案（cli-policy.h 的 zc_cli_narrow_plan），不跑启动器的 main。 */',
+      '#define main launcher_main',
+      '#include "ldlaunch.c"',
+      '#undef main',
+      'static int host_resolve(const char *path, char *out, size_t capacity) {',
+      '    char *resolved = realpath(path, out);',
+      '    return resolved != NULL && strlen(resolved) < capacity;',
+      '}',
+      'static char *slurp(const char *path) {',
+      '    FILE *file = fopen(path, "rb");',
+      '    if (!file) return NULL;',
+      '    fseek(file, 0, SEEK_END);',
+      '    long size = ftell(file);',
+      '    fseek(file, 0, SEEK_SET);',
+      '    char *text = malloc((size_t)size + 1);',
+      '    size_t got = fread(text, 1, (size_t)size, file);',
+      '    fclose(file);',
+      '    text[got] = 0;',
+      '    return text;',
+      '}',
+      'int main(int argc, char **argv) {',
+      '    if (argc < 6) return 64;',
+      '    char *json = slurp(argv[1]);',
+      '    if (!json) return 66;',
+      '    static zc_cli_plan plan;',
+      '    const char *why = "";',
+      '    char *base_ro[] = { "/system", "/proc" };',
+      '    int ok = zc_cli_narrow_plan(json, argv[2], argv[3][0] ? argv[3] : NULL, argv[4], argv[5], base_ro, 2, host_resolve, &plan, &why);',
+      '    printf("ok=%d\\nwhy=%s\\n", ok, why);',
+      '    if (ok) {',
+      '        for (int i = 0; i < plan.nrw; i++) printf("rw=%s\\n", plan.rw[i]);',
+      '        for (int i = 0; i < plan.nro; i++) printf("ro=%s\\n", plan.ro[i]);',
+      '    }',
+      '    free(json);',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n'))
+    const built = spawnSync('cc', ['-std=gnu11', '-O2', '-Wall', '-Wextra', `-I${native}`, source, '-o', program], { encoding: 'utf8' })
+    if (built.error) throw new Error(`找不到 C 编译器 cc，编不出窄权限只读名单测试：${built.error.message}`)
+    assert.equal(built.status, 0, `编不出窄权限只读名单测试：\n${built.stderr}`)
+    assert.equal(built.stderr, '', `编窄权限只读名单测试有警告：\n${built.stderr}`)
+    const ask = (file, tool) => {
+      const result = spawnSync(program, [file, tool, workspace, path.join(appDir, 'files', 'cli'), path.join(appDir, 'files', 'cli-home')], { encoding: 'utf8' })
+      assert.equal(result.status, 0, `问窄权限方案没答上来：${result.stderr}`)
+      const ro = []
+      const rw = []
+      let ok
+      let why
+      for (const line of result.stdout.split('\n')) {
+        if (line.startsWith('ro=')) ro.push(line.slice(3))
+        else if (line.startsWith('rw=')) rw.push(line.slice(3))
+        else if (line.startsWith('ok=')) ok = line.slice(3)
+        else if (line.startsWith('why=')) why = line.slice(4)
+      }
+      return { ok, why, ro, rw }
+    }
+    const glibcDir = path.join(appDir, 'files', 'engine', 'glibc')
+    const setDirs = {}
+    for (const id of GLIBC_SET_IDS) {
+      setDirs[id] = path.join(appDir, 'files', 'engine', `glibc${id}`)
+      fs.mkdirSync(setDirs[id], { recursive: true })
+    }
+    const baseRules = JSON.parse(fs.readFileSync(rulesFile, 'utf8'))
+    const phpId = baseRules.cliPolicy.tools.php.glibc
+    assert.ok(GLIBC_SET_IDS.includes(phpId), `php 的 glibc 必须是已知的套之一，现在是 ${JSON.stringify(phpId)}`)
+    const php = ask(rulesFile, 'php')
+    assert.equal(php.ok, '1', php.why)
+    assert.ok(php.ro.includes(setDirs[phpId]), `php 的只读名单里该有 glibc${phpId}：${php.ro.join(', ')}`)
+    assert.equal(php.ro.includes(glibcDir), false, 'php 的只读名单里不该有 2.31 那个 glibcDir')
+    for (const id of GLIBC_SET_IDS) if (id !== phpId) assert.equal(php.ro.includes(setDirs[id]), false, `php 的只读名单里不该有 glibc${id}`)
+    const libtv = ask(rulesFile, 'libtv')
+    assert.equal(libtv.ok, '1', libtv.why)
+    assert.ok(libtv.ro.includes(glibcDir), `libtv 的只读名单里该有 glibcDir：${libtv.ro.join(', ')}`)
+    for (const id of GLIBC_SET_IDS) assert.equal(libtv.ro.includes(setDirs[id]), false, `libtv 的只读名单里不该有 glibc${id}`)
+    // 写了 redirect 的工具：规则里 redirect 的每个键（系统路径前缀）进只读名单、不进可写名单；
+    // 没写 redirect 的工具一个都没有（libtv 的只读/可写名单里不该出现这些前缀）。
+    const redirectPrefixes = new Set()
+    for (const [name, item] of Object.entries(baseRules.cliPolicy.tools)) {
+      if (!item.redirect) continue
+      const keys = Object.keys(item.redirect)
+      for (const prefix of keys) redirectPrefixes.add(prefix)
+      const plan = ask(rulesFile, name)
+      assert.equal(plan.ok, '1', `${name}：${plan.why}`)
+      for (const prefix of keys) {
+        assert.ok(plan.ro.includes(prefix), `${name} 的只读名单里该有 redirect 前缀 ${prefix}：${plan.ro.join(', ')}`)
+        assert.equal(plan.rw.includes(prefix), false, `${name} 的可写名单里不该有 redirect 前缀 ${prefix}`)
+      }
+    }
+    for (const prefix of redirectPrefixes) {
+      assert.equal(libtv.ro.includes(prefix), false, `libtv 没写 redirect，只读名单里不该有 ${prefix}`)
+      assert.equal(libtv.rw.includes(prefix), false, `libtv 没写 redirect，可写名单里不该有 ${prefix}`)
+    }
+    // 造一个带 redirect 的工具：前缀排在现有的只读项后面；写仍然不在可写名单里；坏前缀不运行。
+    const redirectProbe = JSON.parse(JSON.stringify(baseRules))
+    redirectProbe.cliPolicy.tools.redirectprobe = { memoryMb: 1, redirect: { '/usr/share/zoneinfo': '/x/zoneinfo', '/opt/zone': '/x/zone' } }
+    const redirectProbeFile = path.join(root, 'narrow-plan-redirect.json')
+    fs.writeFileSync(redirectProbeFile, JSON.stringify(redirectProbe))
+    const redirectPlan = ask(redirectProbeFile, 'redirectprobe')
+    assert.equal(redirectPlan.ok, '1', redirectPlan.why)
+    assert.deepEqual(redirectPlan.ro.slice(-2), ['/usr/share/zoneinfo', '/opt/zone'], `redirect 前缀该排在只读名单最后：${redirectPlan.ro.join(', ')}`)
+    assert.equal(redirectPlan.rw.includes('/usr/share/zoneinfo'), false, 'redirect 前缀只进只读名单，不进可写名单')
+    assert.equal(redirectPlan.rw.includes('/opt/zone'), false, 'redirect 前缀只进只读名单，不进可写名单')
+    redirectProbe.cliPolicy.tools.badredirect = { memoryMb: 1, redirect: { '/opt/': '/x/zone' } }
+    const badRedirectFile = path.join(root, 'narrow-plan-bad-redirect.json')
+    fs.writeFileSync(badRedirectFile, JSON.stringify(redirectProbe))
+    const badRedirect = ask(badRedirectFile, 'badredirect')
+    assert.equal(badRedirect.ok, '0')
+    assert.match(badRedirect.why, /redirect/)
+    for (const id of GLIBC_SET_IDS) {
+      // 造一份规则：这个工具选这一套、规则里有 glibc<编号>Dir（清单里暂时没有工具用它时也照样能测窄权限这一段）。
+      const raw = JSON.parse(JSON.stringify(baseRules))
+      raw.cliPolicy[`glibc${id}Dir`] = setDirs[id]
+      raw.cliPolicy.tools[`set-${id}`] = { memoryMb: 1, glibc: id }
+      const goodFile = path.join(root, `narrow-plan-${id}.json`)
+      fs.writeFileSync(goodFile, JSON.stringify(raw))
+      const plan = ask(goodFile, `set-${id}`)
+      assert.equal(plan.ok, '1', `${id}：${plan.why}`)
+      assert.ok(plan.ro.includes(setDirs[id]), `${id} 的只读名单里该有 glibc${id}：${plan.ro.join(', ')}`)
+      assert.equal(plan.ro.includes(glibcDir), false, `${id} 的只读名单里不该有 2.31 那个 glibcDir`)
+      for (const other of GLIBC_SET_IDS) if (other !== id) assert.equal(plan.ro.includes(setDirs[other]), false, `${id} 的只读名单里不该有 glibc${other}`)
+      // 规则里少了这一套的 glibc<编号>Dir：不运行（宁可不起，不能用错）。
+      delete raw.cliPolicy[`glibc${id}Dir`]
+      const broken = path.join(root, `narrow-plan-no-${id}.json`)
+      fs.writeFileSync(broken, JSON.stringify(raw))
+      const bad = ask(broken, `set-${id}`)
+      assert.equal(bad.ok, '0')
+      assert.match(bad.why, /glibc/)
+    }
+    // 不认识的 glibc 编号：不运行。
+    const unknown = JSON.parse(JSON.stringify(baseRules))
+    unknown.cliPolicy.tools.ghost = { memoryMb: 1, glibc: '999' }
+    const unknownFile = path.join(root, 'narrow-plan-unknown.json')
+    fs.writeFileSync(unknownFile, JSON.stringify(unknown))
+    const ghost = ask(unknownFile, 'ghost')
+    assert.equal(ghost.ok, '0')
+    assert.match(ghost.why, /glibc/)
+  })
+
+  test('规则文件里的 redirect（1.7.x）：写了才有、{tool}/{home} 已展开、写错抛错；护栏的规则和判定不变（不认 ZC_PATH_REDIRECT，rw/ro/protected/secret 不因 redirect 变）', () => {
+    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const { CATALOG } = require(path.join(engineDir, 'cli', 'state.mjs'))
+    const env = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    const read = () => JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8'))
+    const baseline = read()
+    const probe = { name: 'redirectprobe', memoryMb: 1, redirect: { '/usr/share/zoneinfo': '{tool}/usr/share/zoneinfo', '/home-data': '{home}/data' } }
+    CATALOG.push(probe)
+    try {
+      const after = read()
+      const real = (target) => { try { return fs.realpathSync(target) } catch { return target } }
+      assert.deepEqual(after.cliPolicy.tools.redirectprobe.redirect, {
+        '/usr/share/zoneinfo': path.join(real(path.join(appDir, 'files', 'cli', 'redirectprobe')), 'usr/share/zoneinfo'),
+        '/home-data': path.join(real(path.join(appDir, 'files', 'cli-home', 'redirectprobe')), 'data'),
+      })
+      for (const entry of CATALOG) {
+        if (entry.redirect === undefined) {
+          assert.equal('redirect' in after.cliPolicy.tools[entry.name], false, `${entry.name} 没写 redirect，不该凭空写出来`)
+          continue
+        }
+        const toolDir = real(path.join(appDir, 'files', 'cli', entry.name))
+        const toolHome = real(path.join(appDir, 'files', 'cli-home', entry.name))
+        const expected = {}
+        for (const [key, value] of Object.entries(entry.redirect)) expected[key] = value.replaceAll('{tool}', toolDir).replaceAll('{home}', toolHome)
+        assert.deepEqual(after.cliPolicy.tools[entry.name].redirect, expected, `${entry.name} 的 redirect 展开后和清单不一致`)
+      }
+      // redirect 只是启动器给垫片的环境：护栏的规则（哪些目录可写/只读/受保护/秘密）一个都不变。
+      assert.deepEqual(after.rw, baseline.rw)
+      assert.deepEqual(after.ro, baseline.ro)
+      assert.deepEqual(after.protected, baseline.protected)
+      assert.deepEqual(after.secret, baseline.secret)
+      const badValues = [
+        'not-an-object', [], null,
+        { '/a': '{tool}/a', '/b': '{tool}/b', '/c': '{tool}/c', '/d': '{tool}/d', '/e': '{tool}/e' },
+        { 'usr/share/zoneinfo': '{tool}/usr/share/zoneinfo' },
+        { '/usr/share/zoneinfo/': '{tool}/usr/share/zoneinfo' },
+        { '/usr/share/zoneinfo': '/etc/passwd' },
+        { '/usr/share/zoneinfo': '{tool}/../outside' },
+        { '/usr/share/zoneinfo': '{tool}/x;y' },
+        { '/usr/share/zoneinfo': '' },
+      ]
+      for (const bad of badValues) {
+        probe.redirect = bad
+        assert.throws(() => writeGuardRules({ env, log: () => {} }), /redirect/, `清单里 redirect=${JSON.stringify(bad)} 该抛错`)
+      }
+    } finally {
+      const at = CATALOG.indexOf(probe)
+      if (at >= 0) CATALOG.splice(at, 1)
+    }
+    // 护栏本身不认 ZC_PATH_REDIRECT：路径重定向只由启动器设环境、垫片做映射。
+    const guardSource = fs.readFileSync(path.resolve(__dirname, 'native', 'guard.c'), 'utf8')
+    assert.equal(guardSource.includes('ZC_PATH_REDIRECT'), false, '护栏不该认 ZC_PATH_REDIRECT：它按原始路径判，重定向只影响垫片')
+  })
+
+  test('垫片目录级重定向（path-redirect.h）：按路径段匹配 / 不匹配 / 精确命中 / 坏规则跳过 / 没设变量不改路径', () => {
+    const native = path.resolve(__dirname, 'native')
+    const source = path.join(root, 'path-redirect.c')
+    const program = path.join(root, 'path-redirect')
+    fs.writeFileSync(source, [
+      '/* 由 tools/test-native-guard.cjs 生成。电脑上问垫片的前缀映射（tools/native/path-redirect.h）。 */',
+      '#include <stdio.h>',
+      '#include <string.h>',
+      '#include "path-redirect.h"',
+      'int main(int argc, char **argv) {',
+      '    if (argc < 3) return 64;',
+      '    const char *rules = strcmp(argv[1], "-") == 0 ? NULL : argv[1];',
+      '    char out[256];',
+      '    int mapped = zc_path_redirect_map(rules, argv[2], out, sizeof out);',
+      '    printf("mapped=%d\\nout=%s\\n", mapped, mapped ? out : "");',
+      '    return 0;',
+      '}',
+      '',
+    ].join('\n'))
+    const built = spawnSync('cc', ['-std=gnu11', '-O2', '-Wall', '-Wextra', `-I${native}`, source, '-o', program], { encoding: 'utf8' })
+    if (built.error) throw new Error(`找不到 C 编译器 cc，编不出垫片路径重定向测试：${built.error.message}`)
+    assert.equal(built.status, 0, `编不出垫片路径重定向测试：\n${built.stderr}`)
+    assert.equal(built.stderr, '', `编垫片路径重定向测试有警告：\n${built.stderr}`)
+    const ask = (rules, target) => {
+      const result = spawnSync(program, [rules === null || rules === undefined ? '-' : rules, target], { encoding: 'utf8' })
+      assert.equal(result.status, 0, `问垫片路径重定向没答上来：${result.stderr}`)
+      const out = {}
+      for (const line of result.stdout.split('\n')) {
+        const at = line.indexOf('=')
+        if (at >= 0) out[line.slice(0, at)] = line.slice(at + 1)
+      }
+      return out
+    }
+    const rules = '/usr/share/zoneinfo|/data/data/pkg/files/cli/php/usr/share/zoneinfo'
+    // 没设变量 / 空变量：不改路径。
+    assert.deepEqual(ask(null, '/usr/share/zoneinfo/UTC'), { mapped: '0', out: '' })
+    assert.deepEqual(ask('', '/usr/share/zoneinfo/UTC'), { mapped: '0', out: '' })
+    // 命中：前缀后面是 / 或者正好结束；前缀本身留在目标后面补上。
+    assert.deepEqual(ask(rules, '/usr/share/zoneinfo/UTC'), { mapped: '1', out: '/data/data/pkg/files/cli/php/usr/share/zoneinfo/UTC' })
+    assert.deepEqual(ask(rules, '/usr/share/zoneinfo'), { mapped: '1', out: '/data/data/pkg/files/cli/php/usr/share/zoneinfo' })
+    // 不命中：按路径段比，不做子串匹配；相对路径也不改。
+    for (const miss of ['/usr/share/zoneinfo2/x', '/usr/share/zoneinfo-UTC', '/usr/share/zone', '/etc/passwd', 'usr/share/zoneinfo/UTC']) {
+      assert.deepEqual(ask(rules, miss), { mapped: '0', out: '' }, `${miss} 不该命中`)
+    }
+    // 多对：合法的前缀命中，不合法的那对跳过（两段非空、都以 / 开头、没有控制字符）。
+    const mixed = '/bad|;|/nope|/x;/usr/share/zoneinfo|/target;/bad2|relative'
+    assert.deepEqual(ask(mixed, '/usr/share/zoneinfo/UTC'), { mapped: '1', out: '/target/UTC' })
+    assert.deepEqual(ask('/usr/share/zoneinfo|/tar\nget', '/usr/share/zoneinfo/UTC'), { mapped: '0', out: '' })
+    // 拼出来超过目标缓冲区：不改（返回 0），不会截半截路径。
+    const longPath = `/usr/share/zoneinfo/${'x'.repeat(260)}`
+    assert.deepEqual(ask(rules, longPath), { mapped: '0', out: '' })
+    // 垫片的 redirected() 先做 ZC_OPEN_REDIRECT 的完全相等映射，再做 ZC_PATH_REDIRECT；没设变量时第一段的结果就是全部行为。
+    const shimSource = fs.readFileSync(path.resolve(__dirname, 'native', 'glibc-shim.c'), 'utf8')
+    assert.match(shimSource, /getenv\("ZC_PATH_REDIRECT"\)/)
+    assert.match(shimSource, /if \(redirect_path\(path, out, capacity\)\) return 1;\s*\n\s*return path_redirect\(path, out, capacity\);/)
   })
 
   test('借判定函数不会把护栏装进本进程', () => {
@@ -352,9 +854,50 @@ try {
       for (const name of entries) assert.ok(exported.has(name), `${file} 没有导出 ${name}`)
     }
     const shim = elfExports(path.join(jni, 'libzcshim.so'))
-    for (const name of ['open', 'open64', 'openat', 'openat64', '__open_2', '__openat_2', 'fopen', 'fopen64', 'getaddrinfo']) {
+    for (const name of [
+      'open', 'open64', 'openat', 'openat64', '__open_2', '__openat_2', 'fopen', 'fopen64', 'getaddrinfo',
+      'opendir', 'stat', 'lstat', 'fstatat', 'scandir', 'scandirat', 'access', 'faccessat', 'readlink', 'readlinkat', 'realpath',
+      '__readlinkat_chk', '__realpath_chk',
+    ]) {
       assert.ok(shim.has(name), `libzcshim.so 没有导出 ${name}`)
     }
+    // 目录 / 属性这一族：都有包装，都是「先 replace_path 映射、再转给真函数」，不自己发系统调用（护栏排前面已经按原始路径判过）。
+    const shimSource = fs.readFileSync(path.resolve(__dirname, 'native', 'glibc-shim.c'), 'utf8')
+    const sectionStart = shimSource.indexOf('/* ── 2.1')
+    const sectionEnd = shimSource.indexOf('/* ── 3. getaddrinfo')
+    assert.ok(sectionStart > 0 && sectionEnd > sectionStart, 'glibc-shim.c 里找不到 2.1 节（目录/属性包装）')
+    const section = shimSource.slice(sectionStart, sectionEnd)
+    const wrapperBlocks = section.split(/\n(?=EXPORT\s)/).filter((block) => block.startsWith('EXPORT'))
+    const wrappedNames = wrapperBlocks.map((block) => /^EXPORT\s+.*?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(block)?.[1]).filter(Boolean)
+    for (const name of ['opendir', 'stat', 'lstat', 'fstatat', 'scandir', 'scandirat', 'access', 'faccessat', 'readlink', 'readlinkat', 'realpath']) {
+      assert.ok(wrappedNames.includes(name), `glibc-shim.c 里没有 ${name} 的 EXPORT 包装`)
+    }
+    for (const block of wrapperBlocks) {
+      assert.match(block, /replace_path\(/, `垫片这个包装没有走 replace_path 映射：\n${block}`)
+      assert.match(block, /REAL\(|real_stat\(|real_lstat\(|real_fstatat\(/, `垫片这个包装没有转给真函数：\n${block}`)
+      assert.doesNotMatch(block, /syscall/, `垫片这个包装不许自己发系统调用：\n${block}`)
+    }
+    // 没设 ZC_PATH_REDIRECT、或者路径不落在前缀下：replace_path 原样返回原路径（和以前完全一样）。
+    assert.match(section, /if \(!path \|\| path\[0\] != '\/' \|\| !path_redirect\(path, buffer, capacity\)\) return path;/)
+    assert.match(shimSource, /const char \*rules = getenv\("ZC_PATH_REDIRECT"\);\s*\n\s*if \(!rules \|\| !rules\[0\]\) return 0;/)
+    // 2.2 节（1.7.2）：问「自己在哪」时如实回答——只有启动器设了 ZC_SELF_EXE 的工具（清单里声明了 selfExe）才走；
+    // 没设变量的工具，readlink / readlinkat / realpath / 加固版都原样转给真函数，和以前一字不差。
+    const selfStart = shimSource.indexOf('/* ── 2.2')
+    assert.ok(selfStart > sectionStart && selfStart < sectionEnd, 'glibc-shim.c 里找不到 2.2 节（/proc/self/exe 如实回答）')
+    const answer = shimSource.slice(selfStart, sectionEnd)
+    assert.match(answer, /const char \*program = getenv\("ZC_SELF_EXE"\);\s*\n\s*if \(!program \|\| !program\[0\] \|\| !path\) return NULL;/)
+    // 只认这三种写法：/proc/self/exe、/proc/thread-self/exe、/proc/<自己的 pid>/exe；别的进程的不答。
+    assert.match(answer, /strcmp\(path, "\/proc\/self\/exe"\) == 0 \|\| strcmp\(path, "\/proc\/thread-self\/exe"\) == 0/)
+    assert.match(answer, /strcmp\(scan, "\/exe"\) != 0\) return NULL;/)
+    assert.match(answer, /== getpid\(\) \? program : NULL;/)
+    for (const name of ['readlink', 'readlinkat', 'realpath', '__readlinkat_chk', '__realpath_chk']) {
+      const block = wrapperBlocks.find((candidate) => new RegExp(`^EXPORT\\s+.*?\\b${name}\\s*\\(`).test(candidate))
+      assert.ok(block, `2.1 / 2.2 节里没有 ${name} 的 EXPORT 包装`)
+      assert.match(block, /const char \*self = self_exe_answer\(path\);\s*\n\s*if \(self\)/, `${name} 没有先问「是不是在问自己」`)
+      assert.match(block.slice(block.indexOf('self_exe_answer')), /return answer_(link|real)\(self/, `${name} 问到自己时没有按 ZC_SELF_EXE 回答`)
+    }
+    // 护栏不认 ZC_SELF_EXE：它认进程身份走的是裸系统调用，不受垫片如实回答的影响。
+    assert.equal(fs.readFileSync(path.resolve(__dirname, 'native', 'guard.c'), 'utf8').includes('ZC_SELF_EXE'), false, '护栏不该认 ZC_SELF_EXE')
     // glibc 版护栏起安卓程序时要把垫片从预加载串里去掉：它得知道垫片叫什么（和自己同一个目录下的 libzcshim.so）。
     for (const file of ['libzcguard.so', 'libzcguard31.so']) assert.ok(fs.readFileSync(path.join(jni, file)).includes(Buffer.from('/libzcshim.so')), `${file} 里没有垫片的名字`)
   })
@@ -411,12 +954,21 @@ try {
     const shimFile = path.join(jni, 'libzcshim.so')
     assert.ok(elfExports(shimFile).has('accept'), 'libzcshim.so 没有导出 accept')
     assert.ok(fs.readFileSync(shimFile).includes(Buffer.from('accept4')), 'libzcshim.so 里没有 accept4 这个名字（next_symbol 靠它找真正的函数）')
-    // next_symbol("accept4") 不会取错对象：和上面护栏那一条同一个前提——垫片要的那几个名字在 libc.so.6 里恰好一个、不是 IFUNC。
-    const libc = elfDynsyms(path.join(engineDir, 'glibc', 'libc.so.6')).filter(entry => entry.shndx !== 0)
+    // next_symbol("accept4") 不会取错对象：和上面护栏那一条同一个前提——垫片要的那几个名字在每一套 libc 里
+    // 要么没有、要么恰好一个而且不是 IFUNC（stat / lstat / fstatat 在 2.31 里没有，2.33 起才导出；垫片里有 __xstat 那套退路）。
+    const libcDirs = ['glibc', ...require(path.join(engineDir, 'guard-rules.cjs')).GLIBC_SET_IDS.map((id) => `glibc${id}`)]
+    const libcSets = libcDirs.map((dir) => elfDynsyms(path.join(engineDir, dir, 'libc.so.6')).filter(entry => entry.shndx !== 0))
     for (const [, name] of source.matchAll(/^DEFINE_REAL\([^,]+,\s*([A-Za-z0-9_]+),/gm)) {
-      const found = libc.filter(entry => entry.name === name)
-      assert.equal(found.length, 1, `libc.so.6 里有 ${found.length} 个 ${name}（垫片的 next_symbol 要它恰好一个）`)
-      assert.notEqual(found[0].info & 0xf, 10, `libc.so.6 的 ${name} 是 IFUNC（next_symbol 不调它的解析函数）`)
+      let seen = 0
+      for (const libc of libcSets) {
+        const found = libc.filter(entry => entry.name === name)
+        assert.ok(found.length <= 1, `libc.so.6 里有 ${found.length} 个 ${name}（垫片的 next_symbol 要它最多一个）`)
+        if (found.length) {
+          seen++
+          assert.notEqual(found[0].info & 0xf, 10, `libc.so.6 的 ${name} 是 IFUNC（next_symbol 不调它的解析函数）`)
+        }
+      }
+      assert.ok(seen >= 1, `三套 libc 里都没有 ${name}（垫片的 DEFINE_REAL 写错了？）`)
     }
   })
 

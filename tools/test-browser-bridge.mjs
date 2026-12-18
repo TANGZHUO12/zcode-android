@@ -139,6 +139,7 @@ try {
   assert.deepEqual(Object.keys(properties("document_screenshot")).sort(), ["page", "path", "width"]);
   assert.deepEqual(tools.document_screenshot.inputSchema.required, ["path"]);
   assert.match(tools.document_screenshot.description, /一次只画一页/);
+  assert.match(tools.document_screenshot.description, /cli-imagemagick/);
   // 1.6.1：document_pdf 的参数都登记了模型才看得见；说明里要讲清楚能转什么、图片型 PDF 的文字不能选中、
   // 一次 200 页上限、产物写在 .zcode/artifacts/<会话ID>/ 里。
   assert.deepEqual(Object.keys(properties("document_pdf")).sort(), ["landscape", "pages", "paper", "path", "quality", "scale"]);
@@ -147,6 +148,7 @@ try {
   assert.match(tools.document_pdf.description, /不能选中/);
   assert.match(tools.document_pdf.description, /200 页/);
   assert.match(tools.document_pdf.description, /\.zcode\/artifacts\/<会话ID>\//);
+  assert.match(tools.document_pdf.description, /cli-imagemagick/);
   // 1.5.8 加的三个工具和 browser_open 的 newTab：标签页是「谁的」要在说明里讲清楚（模型关不掉、切不了用户的页面）。
   assert.deepEqual(Object.keys(properties("browser_open")).sort(), ["newTab", "url"]);
   assert.deepEqual(properties("browser_navigate").action.enum, ["back", "forward", "reload"]);
@@ -155,6 +157,7 @@ try {
   assert.match(tools.browser_tabs.description, /只能动自己开的标签/);
   assert.match(tools.browser_tabs.description, /not_owned/);
   assert.match(tools.browser_open.description, /不会被切走/);
+  assert.match(tools.browser_open.description, /127\.0\.0\.1/);
   assert.ok(!("browser_record" in tools), "录屏是用户用的按钮，不该是模型的工具");
   for (const tool of listed.result.tools) {
     assert.equal(tool.inputSchema.type, "object", `${tool.name} 的参数要是对象`);

@@ -1,0 +1,61 @@
+; 外置 PHP 8.4 的扩展与路径配置（engine/cli/php-support/etc/php/conf.d/zz-zcode.ini.tmpl）。
+; 安装时 copySupport 去掉 .tmpl 后缀，把 {tool} 换成工具目录、{home} 换成工具的家。
+; 这是 PHP 唯一的配置来源：清单用 env 设 PHP_INI_SCAN_DIR={tool}/etc/php/conf.d，没有主 php.ini。
+
+; 不设 date.timezone：PHP 8.4 的默认值就是 UTC，也不读 TZ 环境变量（ext/date/php_date.c 的 STD_PHP_INI_ENTRY 默认 "UTC"；
+;   guess_timezone 里没有 getenv("TZ")）。要用本地时间就在脚本里 date_default_timezone_set('Asia/Shanghai')，或用 DateTimeZone。
+; 不设 memory_limit：PHP 8.4 CLI 在没有 php.ini 时的内置默认是 128M
+;   （php-src php-8.4.29 的 main/main.c：PHP_INI_ENTRY("memory_limit", "128M", PHP_INI_ALL, OnChangeMemoryLimit)；
+;    sapi/cli/php_cli.c 没有为 CLI 改它）。真机核过：php -r 'echo ini_get("memory_limit");' 输出 128M。
+extension_dir="{tool}/lib/php/20240924"
+
+; PHP 的 http 流（file_get_contents('https://…') 等）默认不发 User-Agent：ext/standard/http_fopen_wrapper.c 里
+; user_agent 没设就不写这个头。阿里云镜像和 GitHub 的接口对没有 UA 的请求回 403（真机实测带上就通）。
+; 脚本要换可以传 stream context 的 http.user_agent，或 ini_set('user_agent', …) / php -d user_agent=…。
+user_agent="PHP/8.4"
+
+; Debian 13 的 php8.4-common 包里没有 filter.so / filter.ini：filter 编在 CLI 二进制里，这里不写它。
+
+; pdo 要先于 pdo_sqlite 加载（Debian 的 ini 优先级也是 pdo=10、其余=20）；其余按文件名排。
+extension=pdo.so
+extension=bcmath.so
+extension=bz2.so
+extension=calendar.so
+extension=ctype.so
+extension=curl.so
+extension=dom.so
+extension=exif.so
+extension=fileinfo.so
+extension=ftp.so
+extension=gd.so
+extension=gettext.so
+extension=iconv.so
+extension=intl.so
+extension=mbstring.so
+extension=pdo_sqlite.so
+extension=phar.so
+extension=posix.so
+extension=readline.so
+extension=simplexml.so
+extension=sockets.so
+extension=sqlite3.so
+extension=tokenizer.so
+extension=xml.so
+extension=xmlreader.so
+extension=xmlwriter.so
+extension=xsl.so
+extension=zip.so
+
+; opcache 是 Zend 扩展，命令行下默认关（这里显式写上）；锁文件放在工具家的 tmp 里（/tmp 不可写）。
+zend_extension=opcache.so
+opcache.enable_cli=0
+opcache.jit=off
+opcache.lockfile_path="{home}/tmp"
+
+; 临时目录：启动器把 TMPDIR 指到 {home}/tmp，这里再显式设一次 sys_temp_dir。
+sys_temp_dir="{home}/tmp"
+
+; HTTPS 证书：openssl 扩展和 curl 扩展都指向附件里的公共 CA 根证书包（engine/cli-certs/cacert.pem 的原样拷贝）。
+; 上一轮调研核过：curl 扩展先读 openssl.cafile 再读 curl.cainfo。
+openssl.cafile="{tool}/etc/ssl/cacert.pem"
+curl.cainfo="{tool}/etc/ssl/cacert.pem"

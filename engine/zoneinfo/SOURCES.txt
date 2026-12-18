@@ -1,0 +1,33 @@
+共用的时区数据库（外置工具里清单声明了 systemTimezone 的那些用：启动器把 TZ、TZDIR、PYTHONTZPATH 指到这里）。
+来源：Debian 13 官方包 tzdata 和 tzdata-legacy（同一个版本；字节、校验值见下表），只取 usr/share/zoneinfo 下的时区文件：
+  zone.tab + 各地区时区文件；不取 posix/、right/（闰秒变体）和 tzdata.zi、leap-seconds.list、leapseconds、
+  iso3166.tab、zone1970.tab、zonenow.tab、localtime、posixrules。包里的时区别名都是软链，这里把目标的内容复制成真文件。
+共 599 个文件、718259 字节（其中 tzdata-legacy 补进来的老时区名 162 个）。每个文件的 sha256 见 manifest.json。
+许可：时区数据是公有领域；两个包在 Debian 里的 copyright 全文附在下面。生成器：tools/build-zoneinfo.py（--check 核对）。
+
+tzdata  pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb  267528 字节  sha256 2c1c561091402883430d0d47c57a3c0aa00b44afc8a6239265065a87211a5c11
+  来源：https://deb.debian.org/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb 、https://mirrors.aliyun.com/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb 、https://mirrors.huaweicloud.com/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb 、https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb
+tzdata-legacy  pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb  186704 字节  sha256 92bb8f5ee8f87e6ee641ec3b24876d2d83b64dd1d7fe864b1cceac4cea7f1549
+  来源：https://deb.debian.org/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb 、https://mirrors.aliyun.com/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb 、https://mirrors.huaweicloud.com/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb 、https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb
+
+===== usr/share/doc/tzdata/copyright =====
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Source: https://www.iana.org/time-zones
+Upstream-Contact: The Internet Assigned Numbers Authority (IANA)
+                  Commentary should be addressed to tz@iana.org
+
+Files: *
+Copyright: The Internet Assigned Numbers Authority (IANA)
+License: public-domain
+ This database is in the public domain.
+
+===== usr/share/doc/tzdata-legacy/copyright =====
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Source: https://www.iana.org/time-zones
+Upstream-Contact: The Internet Assigned Numbers Authority (IANA)
+                  Commentary should be addressed to tz@iana.org
+
+Files: *
+Copyright: The Internet Assigned Numbers Authority (IANA)
+License: public-domain
+ This database is in the public domain.

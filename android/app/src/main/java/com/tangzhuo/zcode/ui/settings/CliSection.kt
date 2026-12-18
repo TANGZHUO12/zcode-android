@@ -310,6 +310,12 @@ private fun CliToolIcon(name: String, size: Dp = 28.dp) {
         "r" -> DoodleIcon.ToolR
         // GNU Octave（1.7.0，界面上叫「科学计算」）：一台手绘的计算器。
         "octave" -> DoodleIcon.ToolOctave
+        // PHP（1.7.x）：一枚手绘的椭圆 PHP 标志。
+        "php" -> DoodleIcon.ToolPhp
+        // ImageMagick（1.7.x）：一支手绘的魔法棒加一张小图。
+        "imagemagick" -> DoodleIcon.ToolImagemagick
+        // C#（1.7.x）：一枚手绘的 C# 徽章。
+        "dotnet" -> DoodleIcon.ToolDotnet
         else -> DoodleIcon.SetCli
     }
     DoodleImage(icon = icon, size = size)

@@ -12,6 +12,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { join } from "node:path";
 // 科学计算（外置 GNU Octave 6.2.0）的包清单：由 tools/build-octave-packages.py 生成（89 个 Debian 11 的 .deb、每个包取哪些文件），不要手改。
 import { OCTAVE_DOWNLOAD_BYTES, OCTAVE_INSTALLED_BYTES, OCTAVE_PACKAGES, OCTAVE_PACKAGES_SHA256 } from "./octave-packages.mjs";
+// 外置 PHP 8.4（Debian 13 官方包）的包清单：由 tools/build-php-packages.py 生成（83 个 Debian 13 的 .deb、每个包取哪些文件），不要手改。
+import { PHP_DOWNLOAD_BYTES, PHP_INSTALLED_BYTES, PHP_PACKAGES, PHP_PACKAGES_SHA256 } from "./php-packages.mjs";
+// ImageMagick（外置，Debian 13 官方包，带 Ghostscript）的包清单：由 tools/build-imagemagick-packages.py 生成（111 个 .deb、每个包取哪些文件），不要手改。
+import { IMAGEMAGICK_DOWNLOAD_BYTES, IMAGEMAGICK_INSTALLED_BYTES, IMAGEMAGICK_PACKAGES, IMAGEMAGICK_PACKAGES_SHA256 } from "./imagemagick-packages.mjs";
 
 const MB = 1024 * 1024;
 
@@ -1335,9 +1339,64 @@ const JDK_PROGRAMS = {
   "jdk-jshell": { program: "bin/java", prepend: ["-m", "jdk.jshell/jdk.internal.jshell.tool.JShellToolProvider"], label: "jshell" },
 };
 
+// C#（外置）：微软官方 .NET 10 SDK（2026-12-18 从本机核对：235,455,556 字节，sha256 和微软的发布元数据一致）。版本钉死，和 JDK / Dart 一样。
+// 用户 2026-12-18 定：下载源只留微软自己的服务器（国内没有这个包的镜像；华为云的地址给的是网页首页，安装器按字节数和 sha256 会拒掉），
+// 说明里要写清「只有微软一个源」。
+const DOTNET_URL = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz";
+const DOTNET_MIRRORS = ["https://dotnetcli.blob.core.windows.net/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz"];
+const DOTNET_SHA256 = "3b0d8c79e3d1344218bc998a5e6bef2024a6d033826d246911a23d810097af69";
+const DOTNET_BYTES = 235455556;
+// 主包之外附加的 .deb（安装器的 extraPackages）：.NET 运行时要、而 App 的运行库里没有的两个库，都是 Debian 13 官方包。
+// OpenSSL（SHA / AES / 随机数，SDK 一启动就要用）；ICU 是语言包（用户定：必须带——中文格式、文字排序、时区都要对）。
+// 每个包四个公开源 + snapshot.debian.org 兜底（按文件的 SHA1 存，旧版本被安全更新顶掉之后还下得到）。
+const TRIXIE_BASES = [
+  "https://mirrors.huaweicloud.com/debian/",
+  "https://mirrors.tuna.tsinghua.edu.cn/debian/",
+  "https://mirror.nju.edu.cn/debian/",
+  "https://deb.debian.org/debian/",
+];
+const trixieUrls = (file, sha1) => [
+  ...TRIXIE_BASES.map((base) => base + file),
+  `https://snapshot.debian.org/file/${sha1}/${file.slice(file.lastIndexOf("/") + 1)}`,
+];
+const DOTNET_EXTRA_PACKAGES = [
+  {
+    file: "pool/main/o/openssl/libssl3t64_3.5.9-1~deb13u1_arm64.deb",
+    urls: trixieUrls("pool/main/o/openssl/libssl3t64_3.5.9-1~deb13u1_arm64.deb", "a4864524fcbe219fa7f98f99ff3965677c28a3c7"),
+    bytes: 2775368,
+    sha256: "18edc2b123e8e81efcc14ea5502454b4505285aa9d3325c22315e9304acb25ca",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libssl.so.3", dest: "lib/libssl.so.3", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libcrypto.so.3", dest: "lib/libcrypto.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libssl3t64/copyright", dest: "LICENSES/libssl3t64_copyright", mode: 0o644 },
+    ],
+  },
+  {
+    // .NET 按 libicuuc.so.<版本> / libicui18n.so.<版本> / libicudata.so.<版本> 找语言包（支持 60 到「编译时版本 + 30」）。
+    file: "pool/main/i/icu/libicu76_76.1-4_arm64.deb",
+    urls: trixieUrls("pool/main/i/icu/libicu76_76.1-4_arm64.deb", "8bfd53ff793d1cb46b0fe3905bb123634e1c5830"),
+    bytes: 9523672,
+    sha256: "62eb15577c881b7d02aa861e3eb860902335630cc8174daf525b48c2fa39298f",
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libicudata.so.76.1", dest: "lib/libicudata.so.76", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libicui18n.so.76.1", dest: "lib/libicui18n.so.76", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libicuuc.so.76.1", dest: "lib/libicuuc.so.76", mode: 0o755 },
+      { exact: "usr/share/doc/libicu76/copyright", dest: "LICENSES/libicu76_copyright", mode: 0o644 },
+    ],
+  },
+];
+const DOTNET_EXTRA_BYTES = DOTNET_EXTRA_PACKAGES.reduce((sum, pkg) => sum + pkg.bytes, 0);
+// 装好后的字节 = SDK 解出来的普通文件 677,004,619 + 两个附加包取的文件 45,455,173 + 附件 dotnet-support（SOURCES.txt，3,590）。
+// pad 上实装核对过（2026-12-18）：4,915 个文件、722,463,382 字节，和这个数一样。tools/test-cli.mjs 钉着「前两项之和 + 附件目录的实际大小」，
+// 附件改了这里要跟着改。
+const DOTNET_INSTALLED_BYTES = 722463382;
+
 export const CATALOG = [
   {
     name: "libtv",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "libtv",
     // glibc：官方 Linux 版，走 libzccli 启动器（glibc 2.31 + 垫片 + glibc 版护栏）。
     kind: "glibc",
@@ -1367,6 +1426,9 @@ export const CATALOG = [
   },
   {
     name: "python",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "Python（外置）",
     kind: "glibc",
     version: "3.13.18",
@@ -1397,6 +1459,9 @@ export const CATALOG = [
   },
   {
     name: "ffmpeg",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "ffmpeg",
     kind: "glibc",
     version: "n9.1-7-gb19b76de55",
@@ -1429,6 +1494,9 @@ export const CATALOG = [
   },
   {
     name: "curl",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "curl",
     kind: "glibc",
     version: "7.74.0",
@@ -1463,6 +1531,9 @@ export const CATALOG = [
   },
   {
     name: "rust",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "Rust（外置）",
     kind: "glibc",
     version: "1.100.1",
@@ -1508,6 +1579,9 @@ export const CATALOG = [
   },
   {
     name: "jdk",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "JDK（外置）",
     kind: "glibc",
     version: "21.0.13.1",
@@ -1546,6 +1620,9 @@ export const CATALOG = [
   },
   {
     name: "dart",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "Dart（外置）",
     kind: "glibc",
     version: "3.13.7",
@@ -1584,6 +1661,9 @@ export const CATALOG = [
   },
   {
     name: "r",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "R工程",
     kind: "glibc",
     version: "4.5.1",
@@ -1634,6 +1714,9 @@ export const CATALOG = [
   // 这两条由启动器按下面的 env 设死（和 R 同一个机制），不配 passthrough、不标 jvm（标了 cli_run 会把 JVM 参数塞给 octave-cli）。
   {
     name: "octave",
+    // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
+    // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
+    systemTimezone: true,
     displayName: "科学计算",
     kind: "glibc",
     version: "6.2.0",
@@ -1669,6 +1752,182 @@ export const CATALOG = [
     license: "GPL-3.0-or-later",
     upstream: "https://octave.org/",
     memoryNote: "建议 8 GB 内存及以上的手机使用。",
+  },
+  {
+    name: "php",
+    displayName: "PHP（外置）",
+    kind: "glibc",
+    version: "8.4.29",
+    displayVersion: "8.4.29",
+    description: "PHP 8.4（Debian 13 官方包，命令行 php）：跑 PHP 脚本、连 SQLite、处理图片（gd）、发 HTTPS 请求、用 Composer 管依赖；没有 fpm / apache / pear / mysqli，不能用 mail()、System V IPC、FFI。下载约 35 MB、装好约 111 MB。",
+    archive: "deb-pick",
+    packages: PHP_PACKAGES,
+    // 整组包的指纹、下载字节、装好字节：生成器算出来的常量（算法和 R / Octave 一样，见 php-packages.mjs 的文件头）。
+    sha256: PHP_PACKAGES_SHA256,
+    bytes: PHP_DOWNLOAD_BYTES,
+    downloadBytes: PHP_DOWNLOAD_BYTES,
+    installedBytes: PHP_INSTALLED_BYTES,
+    // 只有一个入口：包里的 usr/bin/php8.4，落到 bin/php（php 脚本.php、php -r "…"）。
+    executable: "bin/php",
+    // 附件（engine/cli/php-support，由 tools/build-php-packages.py 产出）：配置模板 etc/php/conf.d/zz-zcode.ini.tmpl
+    // （扩展目录、要开的扩展、证书、临时目录；安装时 {tool} / {home} 换成真实路径）、公共 CA 根证书包 etc/ssl/cacert.pem、SOURCES.txt。
+    support: "php-support",
+    hasAuth: false,
+    skill: "cli-php",
+    modes: null,
+    defaultMode: null,
+    // 内存（2026-12-18 和用户对齐）：启动前预留 256 MB（和外置 Python / Octave 一样）；运行期看门狗 1 GB（真机实测最高 458 MB
+    // 的 2 倍余量；不限上限一直分配时实测 1.15 秒被看门狗停掉、退出码 125）。PHP 自己的 memory_limit 保持内置默认 128M
+    // （没有在 ini 里设；脚本可以用 -d memory_limit=… 自己调，看门狗仍是硬上限）。
+    memoryMb: 256,
+    rssLimitKb: 1_048_576,
+    builds: false,
+    // 目录级路径重定向：Debian 编的 PHP 把时区数据库的路径写死成 /usr/share/zoneinfo（二进制里没有环境变量可改），安卓上没有这个
+    // 目录。清单的包里带了 tzdata 的时区文件（落在 usr/share/zoneinfo/**），由启动器告诉垫片把这个前缀改到工具目录里
+    // （垫片的 ZC_PATH_REDIRECT；护栏不动，它按原始路径判，实际读的是工具目录里只读的数据）。
+    redirect: {
+      "/usr/share/zoneinfo": "{tool}/usr/share/zoneinfo",
+    },
+    // 这个工具用第二套 glibc（2.41，engine/glibc241/ + 安装库目录里的 libld241.so）：PHP / ImageMagick / C# 三个写这一项用 2.41，其余 9 个不写、照旧 2.31。
+    // PHP 8.4 的官方包（Debian 13）要 GLIBC_2.38 的符号，2.31 加载不了；而能配 2.31 的 PHP 官方包只有早已停止支持的 7.4
+    // （Debian 11 / Ubuntu 20.04 自带的那一版，给它们编 PHP 8 的第三方仓库也都删了）。
+    glibc: "241",
+    // PHP 不带主 php.ini 也能跑，只靠扫描目录里的配置（PHP 没有主 ini 时 Loaded Configuration File 是 none，扫描目录照读）。
+    // LC_ALL：glibc 2.35 起 C.UTF-8 是内置 locale，不用带 locale 数据文件。
+    env: {
+      PHP_INI_SCAN_DIR: "{tool}/etc/php/conf.d",
+      LC_ALL: "C.UTF-8",
+    },
+    license: "PHP-3.01",
+    upstream: "https://www.php.net/",
+    // 用户 2026-12-18 定：PHP 建议 8 GB 及以上（预留 256 MB、看门狗 1 GB，和科学计算同一档）。
+    memoryNote: "建议 8 GB 内存及以上的手机使用。",
+  },
+  {
+    // ImageMagick（外置，1.7.2）：Debian 13 官方包，全部都装（133 个格式模块 + HEIC / AVIF 读写插件 + Ghostscript 10.05 + 文泉驿两个中文字体）。
+    // 用户 2026-12-18 定：基线是第二套 glibc（2.41）；档位只管模型平时先用内置还是先用外置，不影响装多少；护栏不动，
+    // 安全加固都在 ImageMagick 自己的配置里（附件的 policy.xml）；内存建议 8 GB。包清单由 tools/build-imagemagick-packages.py 生成。
+    name: "imagemagick",
+    displayName: "ImageMagick（外置）",
+    kind: "glibc",
+    glibc: "241",
+    version: "7.1.1",
+    displayVersion: "7.1.1-43",
+    description: "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+    archive: "deb-pick",
+    packages: IMAGEMAGICK_PACKAGES,
+    // 整组包的指纹、下载字节、装好字节：生成器算出来的常量（算法和 R / Octave / PHP 一样）。
+    sha256: IMAGEMAGICK_PACKAGES_SHA256,
+    bytes: IMAGEMAGICK_DOWNLOAD_BYTES,
+    downloadBytes: IMAGEMAGICK_DOWNLOAD_BYTES,
+    // 生成器产出 = 包里取的 151,497,378 + 附件模板原大小 2,028,984；pad 实装 153,529,986，多的 3,624 是 4 个模板展开
+    // （{tool} / {home} 换成真实路径）后变长的部分，随路径长度变化，所以清单数按生成器的写。
+    installedBytes: IMAGEMAGICK_INSTALLED_BYTES,
+    // 包里只有一个真程序 usr/bin/magick-im7.q16，落到 bin/magick。convert / identify 这些在 Debian 里是指向它的软链，
+    // 解包器不落盘软链，所以做成「映射入口」：magick 后面跟子命令（magick convert …），ImageMagick 7 认这种写法。
+    executable: "bin/magick",
+    programs: {
+      convert: { program: "bin/magick", prepend: ["convert"], label: "convert（= magick convert：改图、转格式）" },
+      identify: { program: "bin/magick", prepend: ["identify"], label: "identify（看尺寸、格式、EXIF）" },
+      mogrify: { program: "bin/magick", prepend: ["mogrify"], label: "mogrify（原地批量改）" },
+      composite: { program: "bin/magick", prepend: ["composite"], label: "composite（合成）" },
+      montage: { program: "bin/magick", prepend: ["montage"], label: "montage（拼图 / 联系表）" },
+      compare: { program: "bin/magick", prepend: ["compare"], label: "compare（比较两张图）" },
+      conjure: { program: "bin/magick", prepend: ["conjure"], label: "conjure（跑 MSL 脚本；策略里默认关了）" },
+      stream: { program: "bin/magick", prepend: ["stream"], label: "stream（按矩形流式取像素）" },
+    },
+    // 附件（engine/cli/imagemagick-support，生成器产出）：加固过的 policy.xml、只留 gs 条目的 delegates.xml（{tool}/bin/gs 绝对路径）、
+    // type.xml、fontconfig 的 fonts.conf（都是 *.tmpl）、locale/C.UTF-8/、SOURCES.txt。
+    support: "imagemagick-support",
+    hasAuth: false,
+    skill: "cli-imagemagick",
+    // 两档只管路由（MODE_RULES）：默认「省着用」= 内置够用就用内置，内置做不到的才用它；「大活优先」= 成批、大图、多步直接用它。
+    modes: ["necessary", "heavy"],
+    defaultMode: "necessary",
+    // 内存（pad 上实测峰值后定的）：Q16 一张 1200 万像素的图一份就是 96 MB，常见的操作手里同时有两三份；最大峰值约 446 MB（png→avif），阈值 512 MB / 1.5 GB。
+    memoryMb: 512,
+    rssLimitKb: 1_572_864,
+    builds: false,
+    // 7 条，上限是 8。Debian 的构建里没有 MAGICK_HOME，编死的路径（/etc/ImageMagick-7 等）手机上不存在，所以必须指路。
+    // 临时目录不用设：它认启动器给的 TMPDIR（工具自己家的 tmp/）。线程数、内存 / 磁盘 / 宽高 / 时间上限写在 policy.xml 里。
+    env: {
+      MAGICK_CONFIGURE_PATH: "{tool}/etc/ImageMagick-7:{tool}/lib/ImageMagick-7.1.1/config-Q16",
+      MAGICK_CODER_MODULE_PATH: "{tool}/lib/ImageMagick-7.1.1/modules-Q16/coders",
+      MAGICK_CODER_FILTER_PATH: "{tool}/lib/ImageMagick-7.1.1/modules-Q16/filters",
+      LIBHEIF_PLUGIN_PATH: "{tool}/lib/libheif/plugins",
+      FONTCONFIG_PATH: "{tool}/etc/fonts",
+      // Ghostscript 的资源目录和字体目录也是编死的绝对路径（libgs 里：/usr/share/ghostscript/10.05.1/…）。它认 GS_LIB。
+      GS_LIB: "{tool}/share/ghostscript/10.05.1/Resource/Init:{tool}/share/ghostscript/10.05.1/lib:{tool}/share/ghostscript/10.05.1/Resource:{tool}/share/ghostscript/10.05.1/Resource/Font:{tool}/share/fonts",
+      LC_ALL: "C.UTF-8",
+    },
+    license: "ImageMagick License（类 Apache-2.0）+ 各依赖库许可见 LICENSES/",
+    upstream: "https://imagemagick.org/",
+    memoryNote: "建议 8 GB 内存及以上的手机使用。",
+  },
+  {
+    // C#（外置，1.7.2）：微软官方 .NET 10 SDK（长期支持版，支持到 2028-11），linux-arm64 的 tar.gz，整棵树（没有最外层目录）。
+    // 要第二套 glibc（2.41）：SDK 自己只要 GLIBC 2.27，但附加的 OpenSSL 要 2.38、语言包 ICU 要 GLIBCXX 3.4.32（Debian 13 的 libstdc++）。
+    // 没在真机上验过的前提（调研第八节）：JIT 的可执行内存（memfd_create 在不在安卓的系统调用白名单里）、MSBuild 起子进程、
+    // 本地套接字、NuGet 走 HTTPS——真机探针过了才算数。
+    name: "dotnet",
+    displayName: "C#（外置）",
+    kind: "glibc",
+    glibc: "241",
+    version: "10.0.405",
+    displayVersion: "10.0.405",
+    description: "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。",
+    url: DOTNET_URL,
+    mirrors: DOTNET_MIRRORS,
+    urls: makeUrls(DOTNET_URL, DOTNET_MIRRORS),
+    sha256: DOTNET_SHA256,
+    bytes: DOTNET_BYTES,
+    downloadBytes: DOTNET_BYTES + DOTNET_EXTRA_BYTES,
+    installedBytes: DOTNET_INSTALLED_BYTES,
+    archive: "tar-gz-tree",
+    // SDK 装好 645.6 MiB，整树解包的默认上限是 512 MiB：按工具放宽到 768 MiB（安装器的 maxTotalBytes，别的工具照旧 512）。
+    maxTotalBytes: 768 * MB,
+    // 主包之外的两个 .deb（OpenSSL + ICU），解到同一个工具目录的 lib/ 下。
+    extraPackages: DOTNET_EXTRA_PACKAGES,
+    // 只有微软一个源：225 MB 在慢网络下 10 分钟下不完，这一个工具的下载总时限放宽到 20 分钟（别的工具照旧 10 分钟）。
+    downloadTimeoutMs: 20 * 60_000,
+    // 只有一个入口，就在工具目录的根上；子命令写成 dotnet <子命令>。
+    executable: "dotnet",
+    hasAuth: false,
+    skill: "cli-dotnet",
+    // App 里没有内置 .NET，不配两档。
+    modes: null,
+    defaultMode: null,
+    // 内存（pad 上实测峰值后定的）：峰值 65–176 MB，阈值 768 MB / 2 GB。
+    memoryMb: 768,
+    rssLimitKb: 2_097_152,
+    // dotnet build 编出来的 apphost 是当前工作区里的 glibc 程序，经启动器跑（和 Rust / JDK / Dart 一样放行）。
+    builds: true,
+    // 官方的 dotnet 一启动就 realpath("/proc/self/exe")，接着要求文件名正好是 dotnet——经加载器启动时那个路径是加载器，
+    // 它会直接退出。垫片据实回答（按工具开关，见 glibc-shim.c 的 2.2）。
+    selfExe: true,
+    // 本地时区跟设备走（启动器设 TZ；.NET 靠 TZ + 自带的 ICU 拿到本地时区）。
+    systemTimezone: true,
+    // 工具自己再起 dotnet（MSBuild 节点、dotnet run、编译服务）是嵌套启动，父进程给的变量只按这几个前缀带下去。
+    passthrough: ["DOTNET", "NUGET", "MSBUILD", "MSBuild"],
+    // 清单的 env 最多 8 条，下面正好 8 条（带了语言包，不需要「不变文化」那条）。
+    env: {
+      DOTNET_ROOT: "{tool}",
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+      DOTNET_NOLOGO: "1",
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1",
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: "false",
+      MSBUILDDISABLENODEREUSE: "1",
+      UseSharedCompilation: "false",
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: "1",
+    },
+    support: "dotnet-support",
+    // 往工具的家预置 NuGet 的源配置（官方 + 华为云，用户定：一键安装、不让用户手动配）；只补缺的，不覆盖已有的。
+    // 放在 <家>/.nuget/NuGet/NuGet.Config：pad 上实测这版 NuGet 只读这里，不读调研方案假设的 ~/.config/NuGet/。
+    homeSupport: "dotnet-home-support",
+    license: "MIT（.NET SDK）；OpenSSL、ICU 的许可见 LICENSES/",
+    upstream: "https://dotnet.microsoft.com/",
+    // 用户 2026-12-18 定：C# 建议 12 GB 及以上（会编译，和 JDK / Rust / Dart 同一档）。
+    memoryNote: "建议 12 GB 内存及以上的手机使用。",
   },
 ];
 

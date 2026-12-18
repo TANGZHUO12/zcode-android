@@ -1,0 +1,16 @@
+glibc 2.41（Debian 13 trixie）的运行库与加载器，给需要更新 glibc 的官方 Linux 版命令行工具用。
+来源：Debian 官方软件源（镜像：清华 TUNA / 中科大 USTC / 阿里云 / deb.debian.org），包与校验值见下表。
+libc.so.6 改过：2 处 set_robust_list 的 svc 换成 mov x0, xzr；加载器（ld-2.41.so / libld241.so）改过：1 处同样处理（见 tools/fetch-glibc-sets.py 的文件头）。
+rseq：默认不补，由启动器设 GLIBC_TUNABLES=glibc.pthread.rseq=0；打开 PATCH_RSEQ 后 libc.so.6 与加载器各 1 处 rseq 的 svc 换成 mov x0, #-38。
+许可证：LGPL-2.1-or-later（glibc）、GPL-3.0-with-GCC-exception（libgcc/libstdc++/libatomic）、zlib（zlib1g）、MIT（expat）、BSD-3-Clause（zstd）、Public-Domain/LGPL-2.1+（xz/lzma）、bzip2-1.0.6（bzip2）。
+加载器另有一份原样放在安装库目录里（android/prebuilts/jniLibs/arm64-v8a/libld241.so）：它必须由内核直接执行，实际跑工具用的是那一份。
+
+libc6 2.41-12+deb13u5  sha256 0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5  pool/main/g/glibc/libc6_2.41-12+deb13u5_arm64.deb
+libgcc-s1 14.2.0-19  sha256 1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851  pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb
+libstdc++6 14.2.0-19  sha256 6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee  pool/main/g/gcc-14/libstdc++6_14.2.0-19_arm64.deb
+libatomic1 14.2.0-19  sha256 7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc  pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb
+zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1  sha256 0e41b3d7ad8ad7fcd36dd4d61ca91a70018478fc4af652e044f4be770784ddff  pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_arm64.deb
+libexpat1 2.9.0-1~deb13u1  sha256 d9e1c50fcdad079fe16d77f1578adcc763be1bf7f2da7fa8adca7010b0c84c83  pool/main/e/expat/libexpat1_2.9.0-1~deb13u1_arm64.deb
+libzstd1 1.5.7+dfsg-1  sha256 924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448  pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_arm64.deb
+liblzma5 5.8.1-1+deb13u2  sha256 88f3aa499dc30edf01b9209ab40f11e37edfbecef971f84f4721de1874ed4827  pool/main/x/xz-utils/liblzma5_5.8.1-1+deb13u2_arm64.deb
+libbz2-1.0 1.0.8-6  sha256 3537fe4fc577a60c8a9568873cd577db7ebc135eb8bb1825f18caf8972d9d2f2  pool/main/b/bzip2/libbz2-1.0_1.0.8-6_arm64.deb

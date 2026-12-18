@@ -2,6 +2,8 @@
 // 1.6.9 加 zip-tree（官方 Dart SDK 的包：一个 zip、里面是整棵目录树）：解包、安全检查、ZIP64、安装全流程的用例在「zip-tree」那几段。
 // deb-pick 取整棵子树（subtree / exclude，给 R 这类一个包里上千个文件的包用）：解包的用例在「deb-pick 的 subtree」那一段，安装全流程在
 // 「安装：deb-pick 的 subtree / exclude」。
+// 1.7.x 给 C# / .NET SDK 加的四个通用能力：2.2 整树解包上限、2.3 主包之外附加 .deb、2.4 往工具的家预置文件、2.6 单个工具的下载总时限，
+// 清单校验和安装全流程的用例在最后一段。
 //
 //   node tools/test-cli-install.mjs
 import assert from "node:assert/strict";
@@ -26,12 +28,18 @@ import {
   writeSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
-import { downloadWithMirrors, rankUrls } from "../engine/cli/download.mjs";
+import { DEFAULT_TOTAL_TIMEOUT_MS, downloadWithMirrors, noteThroughput, rankUrls } from "../engine/cli/download.mjs";
 import { clearFinishedJob, getInstallJob, startInstallJob, waitForInstallJob } from "../engine/cli/install-job.mjs";
-import { cleanStale, installTool, removeTool } from "../engine/cli/install.mjs";
+import {
+  cleanStale,
+  installTool,
+  removeTool,
+  resolveDownloadTimeoutMs,
+  validateCatalogEntryFields,
+} from "../engine/cli/install.mjs";
 import {
   CATALOG,
   catalogEntry,
@@ -276,6 +284,28 @@ function makeTar(entries) {
   return Buffer.concat(chunks);
 }
 
+/**
+ * 造一个「只有 tar 头、没有文件数据」的 tar：头里声明文件大小是 [declaredSize]。
+ * 用来探整树解包的总字节上限：解包器核完上限就抛错（或往下读文件内容时发现提前结束），不用真写几百 MB 的数据。
+ */
+function makeTarDeclaredSize(name, declaredSize) {
+  const header = Buffer.alloc(512);
+  header.write(name, 0, 100, "utf8");
+  header.write("0000644\0", 100, 8, "ascii");
+  header.write("0000000\0", 108, 8, "ascii");
+  header.write("0000000\0", 116, 8, "ascii");
+  header.write(declaredSize.toString(8).padStart(11, "0") + "\0", 124, 12, "ascii");
+  header.write("00000000000\0", 136, 12, "ascii");
+  header.fill(0x20, 148, 156);
+  header.write("0", 156, 1, "ascii");
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) sum += header[i];
+  header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
+  return gzipSync(Buffer.concat([header, Buffer.alloc(1024)]));
+}
+
 function makeTarXz(entries) {
   const tar = makeTar(entries);
   let res = spawnSync("xz", ["-c"], { input: tar });
@@ -319,6 +349,32 @@ function makeDeb(entries, { data: compression = "gz" } = {}) {
 const root = mkdtempSync(join(tmpdir(), "zc-cli-167-"));
 const appDir = join(root, "app");
 const cacheDir = join(root, "cache");
+// 外置 PHP 安装用例用本机缓存里的真实 .deb（不联网）：~/.zcode-android/deps-cache/ 下的 php-* 目录（目前有 Debian 12 / 13 两套）。
+const PHP_DEB_CACHE_ROOT = join(homedir(), ".zcode-android", "deps-cache");
+const phpDebCacheDirs = () => {
+  try {
+    return readdirSync(PHP_DEB_CACHE_ROOT, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith("php-"))
+      .map((entry) => join(PHP_DEB_CACHE_ROOT, entry.name));
+  } catch {
+    return [];
+  }
+};
+const findPhpDeb = (name) => {
+  for (const dir of phpDebCacheDirs()) {
+    const file = join(dir, name);
+    if (existsSync(file)) return file;
+  }
+  return null;
+};
+// ImageMagick / C# 的真实安装用例用本机缓存里的真实包（不联网）：~/.zcode-android/deps-cache/<目录名>/<文件名>。
+// 目录名和文件名都不许带斜杠和「..」：只读得到这个缓存目录下面一层里的文件。
+const findCachedPackage = (dirName, fileName) => {
+  // Debian 的版本号里有「~」（3.5.9-1~deb13u1）：目录名和文件名里放行它，别的不变。
+  if (!/^[\w.~+-]+$/.test(dirName) || !/^[\w.~+-]+$/.test(fileName)) return null;
+  const file = join(PHP_DEB_CACHE_ROOT, dirName, fileName);
+  return existsSync(file) ? file : null;
+};
 mkdirSync(join(appDir, "files", "cli"), { recursive: true });
 
 // 造测试样本包
@@ -450,6 +506,44 @@ const dartZip = zipBytes(join(root, "dart-sdk.zip"), dartTreeEntries);
 const dartBadZip = zipBytes(join(root, "dart-sdk-bad.zip"), [
   { name: "dart-sdk/bin/dart", content: dartRun, deflate: true, mode: 0o755 },
   { name: "dart-sdk/lib/../../evil", content: "should never be written", deflate: true, mode: 0o644 },
+]);
+
+// ── 2.2 整树解包的总字节上限：声明 512 MiB / 512 MiB + 1 的超小 tar.gz ───────────────────────────────
+const LIMIT_512_MIB = 512 * 1024 * 1024;
+// 正好 512 MiB：默认上限放行（再往下读内容才发现没数据，报「压缩包不完整」）
+const tarDeclared512 = makeTarDeclaredSize("tool/big.bin", LIMIT_512_MIB);
+// 512 MiB + 1：差一个字节就撞上限
+const tarDeclaredOver512 = makeTarDeclaredSize("tool/big.bin", LIMIT_512_MIB + 1);
+// 10001 个目录条目：探条数上限（清单最小 10000 条；默认 30000 条）。全是同一条目录，几万字节、解包很快。
+const tarManyDirs = gzipSync(
+  makeTar(Array.from({ length: 10_001 }, () => ({ name: "d/", typeflag: "5", mode: 0o755 }))),
+);
+
+// ── 2.3 主包之外带一组附加 .deb（模拟 .NET SDK：tar.gz 整树 + 两个 .deb 各取若干文件） ──────────────
+const extraMainTarGz = gzipSync(
+  makeTar([
+    { name: "dotnet/", typeflag: "5", mode: 0o755 },
+    { name: "dotnet/dotnet", typeflag: "0", mode: 0o755, content: "#!/bin/sh\necho dotnet\n" },
+    { name: "dotnet/sdk/version", typeflag: "0", mode: 0o644, content: "10.0.405\n" },
+  ]),
+);
+const extraDebOpenSsl = makeDeb([
+  { name: "./usr/lib/aarch64-linux-gnu/libssl.so.3", typeflag: "0", mode: 0o755, content: "ssl-real" },
+  { name: "./usr/lib/aarch64-linux-gnu/libcrypto.so.3", typeflag: "0", mode: 0o755, content: "crypto-real" },
+  { name: "./usr/share/doc/libssl3t64/copyright", typeflag: "0", mode: 0o644, content: "ssl copyright\n" },
+  { name: "./usr/lib/aarch64-linux-gnu/unused.so", typeflag: "0", mode: 0o644, content: "NOT_NEEDED" },
+]);
+const extraDebIcu = makeDeb(
+  [
+    { name: "./usr/lib/aarch64-linux-gnu/libicudata.so.76.1", typeflag: "0", mode: 0o755, content: "icu-data" },
+    { name: "./usr/share/doc/libicu76/copyright", typeflag: "0", mode: 0o644, content: "icu copyright\n" },
+  ],
+  { data: "xz" },
+);
+// 带设备节点的附加包（设备节点在包内任何位置都让整包失败，哪怕没被 pick 选中）。
+const extraDebDevice = makeDeb([
+  { name: "./usr/lib/aarch64-linux-gnu/libssl.so.3", typeflag: "0", mode: 0o755, content: "ssl-real" },
+  { name: "./dev/null", typeflag: "3" },
 ]);
 
 const text = (path) => readFileSync(path, "utf8");
@@ -584,6 +678,33 @@ const server = createServer((req, res) => {
     res.end(rMassDeb);
     return;
   }
+  if (req.url.startsWith("/deps-cache/")) {
+    // ImageMagick / C# 的真实包从本机缓存读（/deps-cache/<目录名>/<文件名>；只读，不经网络）；缺文件就 404。
+    const [, , dirName, ...rest] = req.url.split("/");
+    const file = findCachedPackage(dirName, rest.join("/"));
+    if (!file) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const body = readFileSync(file);
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
+    return;
+  }
+  if (req.url.startsWith("/php-cache/")) {
+    // 外置 PHP 的真实 .deb 从本机缓存读（只读，不经网络）；缺文件就 404。
+    const file = findPhpDeb(basename(req.url));
+    if (!file) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const body = readFileSync(file);
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
+    return;
+  }
   if (req.url === "/jdk.tar.gz") {
     res.writeHead(200, { "content-length": String(jdkTarGz.length) });
     res.end(jdkTarGz);
@@ -631,6 +752,24 @@ const server = createServer((req, res) => {
     }, 180);
     return;
   }
+  if (req.url === "/tar-512.tar.gz" || req.url === "/tar-512-plus1.tar.gz" || req.url === "/tar-many-dirs.tar.gz") {
+    const body =
+      req.url === "/tar-512.tar.gz" ? tarDeclared512 : req.url === "/tar-512-plus1.tar.gz" ? tarDeclaredOver512 : tarManyDirs;
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
+    return;
+  }
+  if (req.url === "/extra-main.tar.gz" || req.url === "/extra-ssl.deb" || req.url === "/extra-icu.deb" || req.url === "/extra-device.deb") {
+    const body = {
+      "/extra-main.tar.gz": extraMainTarGz,
+      "/extra-ssl.deb": extraDebOpenSsl,
+      "/extra-icu.deb": extraDebIcu,
+      "/extra-device.deb": extraDebDevice,
+    }[req.url];
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
+    return;
+  }
   res.writeHead(404);
   res.end();
 });
@@ -639,9 +778,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 try {
   // 1. 清单与归一化
-  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave 九个工具，字段完整", () => {
+  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave / php / imagemagick / dotnet 十二个工具，字段完整", () => {
     const names = CATALOG.map((e) => e.name);
-    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave"]);
+    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet"]);
     for (const name of names) {
       const e = catalogEntry(name);
       assert.ok(e.displayName && e.version && e.sha256 && e.bytes > 0);
@@ -747,6 +886,32 @@ try {
     assert.equal(rCorePick.exclude.includes("modules/R_X11.so"), false, "图形模块 R_X11.so 现在是留着的");
     for (const soname of ["libXt.so.6", "libSM.so.6", "libICE.so.6"]) assert.ok(r.packages.some((pkg) => pkg.pick.some((rule) => rule.dest === `lib/${soname}`)), `少了 ${soname}`);
     assert.ok(core.some((p) => p.subtree === "usr/share/R/share"));
+    // php（1.7.x 外置 PHP，界面名「PHP（外置）」）：Debian 官方 .deb 走 deb-pick；每个包至少四个公开来源；
+    // 入口是包里的可执行文件落到 bin/php；附件 php-support；两条环境变量；只有开关、不编译、没有依赖目录、没有 passthrough；
+    // 用第二套 glibc 2.41。底座已定稿：Debian 13 / PHP 8.4.29 / 83 个 .deb / 29 个扩展（下载约 35 MB、装好约 111 MB），这里不写死。
+    // 内存预留 256 MB、看门狗 1 GB 已定稿（这里只断言正数）。
+    const php = catalogEntry("php");
+    assert.equal(php.displayName, "PHP（外置）");
+    assert.equal(php.archive, "deb-pick");
+    assert.equal(php.bytes, php.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是清单里各包下载字节之和");
+    assert.equal(php.downloadBytes, php.bytes);
+    for (const pkg of php.packages) {
+      assert.ok(pkg.urls.length >= 4, `${pkg.file} 的来源太少`);
+      assert.ok(pkg.urls.every((url) => url.startsWith("https://")), `${pkg.file} 的来源要是 https`);
+      assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+    }
+    assert.equal(php.executable, "bin/php");
+    assert.equal(php.support, "php-support");
+    assert.equal(php.skill, "cli-php");
+    assert.deepEqual(php.modes, null);
+    assert.equal(php.defaultMode, null);
+    assert.equal(php.builds, false);
+    assert.equal("glibc" in php, true, "PHP 用第二套 glibc，清单里要有 glibc 一项（值随底座定）");
+    assert.equal(php.passthrough, undefined);
+    assert.equal(php.depsSubdir, undefined);
+    assert.deepEqual(Object.keys(php.env).sort(), ["LC_ALL", "PHP_INI_SCAN_DIR"]);
+    // 内存预留 256 MB、看门狗 1 GB 已定稿（这里只断言正数）。
+    assert.ok(php.memoryMb > 0 && php.rssLimitKb > 0);
   });
 
   await test("注册表归一化：1.6.6 老用户 libtv 缺字段默认开着、无档位、随行技能 cli-libtv，且不重写注册表", () => {
@@ -910,6 +1075,98 @@ try {
     });
     assert.equal(calls.length, 5, "另一组源（host 不一样）要自己测一遍");
     assert.equal(other.length, 2);
+  });
+
+  await test("测速：探针取 512 KB；装的过程中整包下载很慢的源，后面的包不再先用它（2026-12-18 pad 上同一个工具 22 秒 / 231 秒）", async () => {
+    // noteThroughput 的规矩：只看 256 KB 以上的包；慢 = 不到 300 KB/s 且不到测速最快那家的 15%。
+    const cache = new Map();
+    cache.bestBps = 3 * 1024 * 1024; // 测速最快 3 MB/s
+    const lines = [];
+    assert.equal(noteThroughput(cache, "tiny.example", 100 * 1024, 10, (l) => lines.push(l)), false, "太小的包不拿来判断");
+    assert.equal(noteThroughput(cache, "ok.example", 1024 * 1024, 0.5, (l) => lines.push(l)), false, "2 MB/s 不算慢");
+    assert.equal(noteThroughput(cache, "slow.example", 1024 * 1024, 8, (l) => lines.push(l)), true, "128 KB/s、不到最快那家的 15%：慢");
+    assert.ok(lines.some((l) => l.includes("slow.example") && l.includes("不再先用它")));
+    assert.equal(noteThroughput(cache, "slow.example", 1024 * 1024, 8), true, "已经记过的还是返回「是慢的」，但不重复记");
+    assert.deepEqual([...cache.slowHosts], ["slow.example"]);
+    // 最快那家只有 1.5 MB/s 时，15% 是 225 KB/s：293 KB/s 虽然不到 300 KB/s，但比最快那家慢得不多，不算慢。
+    cache.bestBps = 1.5 * 1024 * 1024;
+    assert.equal(noteThroughput(cache, "mid.example", 1024 * 1024, 3.5), false, "293 KB/s 但过了最快那家的 15%：不算慢");
+    cache.bestBps = 3 * 1024 * 1024;
+    assert.equal(noteThroughput(null, "x.example", 1024 * 1024, 20), false, "没有缓存就什么都不做");
+    // rankUrls 把记成慢的源排到最后：测过速的那条路和没测过的那条路都要。
+    const slow = new Map();
+    slow.slowHosts = new Set(["fast.example"]);
+    const fakeFetch = async (url) => {
+      const host = new URL(url).host;
+      const size = host === "fast.example" ? 512 * 1024 : 64 * 1024;
+      let sent = false;
+      return { ok: true, body: { getReader: () => ({ read: async () => (sent ? { done: true } : ((sent = true), { done: false, value: new Uint8Array(size) })), cancel: async () => {} }) } };
+    };
+    const fresh = await rankUrls(["https://fast.example/a.deb", "https://mid.example/a.deb", "https://slow.example/a.deb"], { fetchImpl: fakeFetch, cache: slow });
+    assert.deepEqual(fresh, ["https://mid.example/a.deb", "https://slow.example/a.deb", "https://fast.example/a.deb"], "测速最快的源被记成慢的，也要排到最后");
+    assert.ok(slow.bestBps > 0, "记下这一组测出来的最快速度");
+    const cached = await rankUrls(["https://fast.example/b.deb", "https://slow.example/b.deb", "https://mid.example/b.deb"], { fetchImpl: async () => { throw new Error("不该再测速"); }, cache: slow });
+    assert.deepEqual(cached, ["https://mid.example/b.deb", "https://slow.example/b.deb", "https://fast.example/b.deb"]);
+    // 探针大小：请求头里要的是前 512 KB。
+    const probeRanges = [];
+    await rankUrls(["https://p1.example/x", "https://p2.example/x"], {
+      fetchImpl: async (url, init) => {
+        probeRanges.push(init.headers.Range);
+        let sent = false;
+        return { ok: true, body: { getReader: () => ({ read: async () => (sent ? { done: true } : ((sent = true), { done: false, value: new Uint8Array(64 * 1024) })), cancel: async () => {} }) } };
+      },
+    });
+    assert.deepEqual([...new Set(probeRanges)], ["bytes=0-524287"]);
+    // 整条流程：甲源测速快、整包慢（每 64 KB 拖 300 ms），乙源始终不拖。同一个缓存连下两个包：
+    // 第一个包被甲的测速骗了、从甲下（下完就把它记成慢的）；第二个包改成先从乙下。
+    const packageBytes = 320 * 1024;
+    const goodPackage = Buffer.alloc(packageBytes, 0x67);
+    const packageSha = createHash("sha256").update(goodPackage).digest("hex");
+    const served = [];
+    const flowCache = new Map();
+    const flowFetch = async (url, init = {}) => {
+      const host = new URL(url).host;
+      const probe = Boolean(init.headers && init.headers.Range);
+      served.push(`${host}:${probe ? "probe" : "full"}`);
+      const total = probe ? 512 * 1024 : packageBytes;
+      const piece = goodPackage.subarray(0, 64 * 1024);
+      const delayMs = host === "a.example" && !probe ? 300 : 0;
+      let sent = 0;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        body: {
+          getReader: () => ({
+            read: async () => {
+              if (sent >= total) return { done: true };
+              if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
+              sent += piece.length;
+              return { done: false, value: new Uint8Array(piece) };
+            },
+            cancel: async () => {},
+          }),
+        },
+      };
+    };
+    const download = async (name) => downloadWithMirrors({
+      urls: [`https://a.example/${name}`, `https://b.example/${name}`],
+      dest: join(root, `rank-${name}`),
+      expectedBytes: packageBytes,
+      expectedSha256: packageSha,
+      fetchImpl: flowFetch,
+      speedtestCache: flowCache,
+      speedtestTimeoutMs: 4000,
+    });
+    served.length = 0;
+    const firstResult = await download("one.deb");
+    assert.equal(firstResult.url, "https://a.example/one.deb", "第一个包：甲的测速快，先从甲下");
+    assert.deepEqual([...flowCache.slowHosts], ["a.example"], "甲整包下载慢（约 210 KB/s），被记成慢的");
+    served.length = 0;
+    const secondResult = await download("two.deb");
+    assert.equal(secondResult.url, "https://b.example/two.deb", "第二个包：先从乙下");
+    assert.deepEqual(served, ["b.example:full"], "第二个包不再测速、也不再去甲");
+    assert.equal(sha(readFileSync(join(root, "rank-two.deb"))), packageSha);
   });
 
   // 3. 流式 tar 解包与安全检查
@@ -2468,6 +2725,837 @@ try {
     assert.equal(existsSync(dir), false);
     assert.equal(existsSync(homeDir(supportApp, "trtree")), false);
     assert.equal(readRegistry(supportApp).trtree, undefined);
+  });
+
+  // 外置 PHP 的真实安装用例：用本机缓存 ~/.zcode-android/deps-cache/php-*/ 里的三个真实 .deb（不联网）：
+  // 从清单里按 pick 规则挑（入口 bin/php、扩展 calendar.so、依赖库 libedit.so.2），不写死包名 / 版本 / 扩展目录。
+  // pick 规则 / 字节数 / sha256 照真实清单；源改成本机 HTTP 服务器；附件用引擎包里真实的 php-support。
+  // 内存预留 / 看门狗已定稿（256 MB / 1 GB）：这个测试条目只用来测安装，memoryMb 填 1。
+  const phpCatalog = catalogEntry("php");
+  const phpCachedPackage = (predicate, label) => {
+    const pkg = phpCatalog.packages.find((item) => item.pick.some(predicate));
+    assert.ok(pkg, `真实清单里找不到${label}的包`);
+    const name = basename(pkg.file);
+    assert.ok(findPhpDeb(name), `本机缓存里缺 ${name}（在 ${phpDebCacheDirs().join("、")} 找不到）`);
+    return { ...pkg, urls: [`${base}/php-cache/${name}`] };
+  };
+  const phpCliPkg = phpCachedPackage((rule) => rule.dest === "bin/php", "入口（bin/php）");
+  const phpCommonPkg = phpCachedPackage(
+    (rule) => rule.dest && rule.dest.endsWith("/calendar.so"),
+    "扩展（calendar.so）",
+  );
+  const phpLibPkg = phpCachedPackage((rule) => rule.dest === "lib/libedit.so.2", "依赖库（libedit.so.2）");
+  const phpPackages = [phpCliPkg, phpCommonPkg, phpLibPkg];
+  const extDir = dirname(phpCommonPkg.pick.find((rule) => rule.dest && rule.dest.endsWith("/calendar.so")).dest);
+  const tPhp = {
+    name: "tphp",
+    displayName: "测试PHP",
+    kind: "glibc",
+    version: phpCatalog.version,
+    description: "测试",
+    archive: "deb-pick",
+    packages: phpPackages,
+    sha256: "f".repeat(64),
+    bytes: phpPackages.reduce((sum, pkg) => sum + pkg.bytes, 0),
+    downloadBytes: phpPackages.reduce((sum, pkg) => sum + pkg.bytes, 0),
+    installedBytes: 20 * 1024 * 1024,
+    executable: phpCatalog.executable,
+    support: phpCatalog.support,
+    hasAuth: false,
+    skill: "cli-tphp",
+    modes: null,
+    defaultMode: null,
+    memoryMb: 1,
+    builds: false,
+    ...(phpCatalog.glibc ? { glibc: phpCatalog.glibc } : {}),
+    env: { ...phpCatalog.env },
+  };
+  CATALOG.push(tPhp);
+
+  await test("安装：PHP（外置）用真实 .deb（入口 / 扩展 / 依赖库，本机缓存，不联网）——按 pick 取文件、入口 bin/php 落地、库平铺到 lib/、附件叠进去、zz-zcode.ini.tmpl 展开、清单变旧不降级、卸载隔离", async () => {
+    const phpApp = join(root, "app-php");
+    const phpCache = join(root, "cache-php");
+    mkdirSync(join(phpApp, "files", "cli"), { recursive: true });
+    // 隔壁放一个别的工具（卸载隔离用）。
+    mkdirSync(join(phpApp, "files", "cli", "other-tool", "bin"), { recursive: true });
+    writeFileSync(join(phpApp, "files", "cli", "other-tool", "bin", "keep"), "keep");
+    const res = await installTool("tphp", { appDir: phpApp, cacheDir: phpCache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(phpApp, "tphp");
+    const realDir = join(realpathSync(join(phpApp, "files", "cli")), "tphp");
+    const realHome = join(realpathSync(phpApp), "files", "cli-home", "tphp");
+    // 入口：入口包里的程序落到 bin/php，带可执行位（真实二进制，不是脚本）。
+    const entry = join(dir, phpCatalog.executable);
+    assert.ok(existsSync(entry), `缺 ${phpCatalog.executable}`);
+    assert.ok(statSync(entry).size > 1_000_000, "bin/php 应该是一份真的 PHP 二进制");
+    assert.equal(statSync(entry).mode & 0o111, 0o111, "bin/php 该可执行");
+    // 扩展：扩展包里 pick 到的 .so 落到清单写的扩展目录（extDir 从清单读，不写死 20220829）；ffi.so / shmop.so 没在 pick 里，不落盘。
+    const extPicks = phpCommonPkg.pick.filter((rule) => rule.dest.startsWith(`${extDir}/`) && rule.dest.endsWith(".so"));
+    assert.ok(extPicks.length > 0, "扩展包里应当有要取的 .so");
+    for (const rule of extPicks) {
+      assert.ok(existsSync(join(dir, rule.dest)), `缺扩展 ${rule.dest}`);
+      assert.equal(statSync(join(dir, rule.dest)).mode & 0o111, 0o111, `${rule.dest} 该可执行`);
+    }
+    assert.equal(existsSync(join(dir, extDir, "ffi.so")), false, "ffi.so 不该被取出来");
+    assert.equal(existsSync(join(dir, extDir, "shmop.so")), false, "shmop.so 不该被取出来");
+    // 依赖库平铺到 lib/（改名为 soname）；没选的文件不落盘。工具目录下的 usr/ 里只许有时区数据（清单按固定路径读的
+    // /usr/share/zoneinfo，垫片重定向用）；包里别的 usr/**（程序、文档、头文件）都不该有。
+    const libRule = phpLibPkg.pick.find((rule) => rule.dest.startsWith("lib/"));
+    assert.ok(libRule, "依赖库包应当有 lib/ 下的 pick");
+    assert.ok(existsSync(join(dir, libRule.dest)), `缺 ${libRule.dest}`);
+    assert.equal(statSync(join(dir, libRule.dest)).mode & 0o111, 0o111, "库该可执行");
+    // （这个用例只装了三个包，zone.tab 在 tzdata 包里、这里不装；时区数据的落盘由 test-php-packages.mjs 用真实解包器核。）
+    const walk = (at, prefix = "") => (existsSync(at) ? readdirSync(at, { withFileTypes: true }).flatMap((item) =>
+      item.isDirectory() ? walk(join(at, item.name), `${prefix}${item.name}/`) : [`${prefix}${item.name}`]) : []);
+    for (const landed of walk(join(dir, "usr"), "usr/")) {
+      assert.ok(landed.startsWith("usr/share/zoneinfo/"), `没选的文件不该落盘：${landed}`);
+    }
+    const commonLicense = phpCommonPkg.pick.find((rule) => rule.dest.startsWith("LICENSES/"));
+    const libLicense = phpLibPkg.pick.find((rule) => rule.dest.startsWith("LICENSES/"));
+    assert.ok(commonLicense && existsSync(join(dir, commonLicense.dest)), "缺扩展包的许可文件");
+    assert.ok(libLicense && existsSync(join(dir, libLicense.dest)), "缺依赖库包的许可文件");
+    // 附件：真实的 php-support 叠进来；模板展开成 zz-zcode.ini（{tool} / {home} 换成解析后的真实路径），模板本身不落盘。
+    assert.ok(existsSync(join(dir, "etc", "ssl", "cacert.pem")));
+    assert.ok(existsSync(join(dir, "SOURCES.txt")));
+    const ini = readFileSync(join(dir, "etc", "php", "conf.d", "zz-zcode.ini"), "utf8");
+    assert.ok(ini.includes(`extension_dir="${realDir}/${extDir}"`), ini);
+    assert.ok(ini.includes(`sys_temp_dir="${realHome}/tmp"`), ini);
+    assert.ok(ini.includes(`openssl.cafile="${realDir}/etc/ssl/cacert.pem"`), ini);
+    assert.ok(ini.includes(`curl.cainfo="${realDir}/etc/ssl/cacert.pem"`), ini);
+    assert.equal(/\{(tool|home)\}/.test(ini), false, "模板占位符没换干净");
+    assert.equal(existsSync(join(dir, "etc", "php", "conf.d", "zz-zcode.ini.tmpl")), false, "模板本身不该落盘");
+    // 注册表：版本、入口、没有档位、随行技能都按清单记。
+    const record = readRegistry(phpApp).tphp;
+    assert.equal(record.version, phpCatalog.version);
+    assert.equal(record.kind, "glibc");
+    assert.equal(record.executable, phpCatalog.executable);
+    assert.equal(record.enabled, true);
+    assert.equal(record.mode, null);
+    assert.equal(record.skill, "cli-tphp");
+    assert.ok(/^[0-9a-f]{64}$/.test(record.sha256));
+    // 幂等；不留下载包和 staging。
+    const again = await installTool("tphp", { appDir: phpApp, cacheDir: phpCache });
+    assert.equal(again.already, true);
+    assert.deepEqual(readdirSync(join(phpCache, "cli")), [], "装完不该留下载包");
+    assert.deepEqual(readdirSync(join(phpApp, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")), [], "装完不该留 staging 或 old");
+    // 清单变旧不降级（改完还原）。用一个比任何 PHP 8 都旧的版本号，不写死小版本。
+    const savedVersion = tPhp.version;
+    try {
+      tPhp.version = "0.0.1";
+      const older = await installTool("tphp", { appDir: phpApp, cacheDir: phpCache });
+      assert.equal(older.catalogOlder, true);
+      assert.equal(readRegistry(phpApp).tphp.version, phpCatalog.version);
+    } finally {
+      tPhp.version = savedVersion;
+    }
+    // 卸载隔离：只删 tphp 的程序目录、家目录和注册表条目；隔壁的 other-tool 完好。
+    removeTool("tphp", { appDir: phpApp });
+    assert.equal(existsSync(dir), false);
+    assert.equal(existsSync(homeDir(phpApp, "tphp")), false);
+    assert.equal(readRegistry(phpApp).tphp, undefined);
+    assert.equal(readFileSync(join(phpApp, "files", "cli", "other-tool", "bin", "keep"), "utf8"), "keep", "别的工具不该被动");
+  });
+
+  // ── 1.7.x 新加的四个通用能力：2.2 上限 / 2.3 附加 .deb / 2.4 家里预置 / 2.6 下载总时限 ────────────────
+  const freshAppCache = (label) => {
+    const app = join(root, `app-${label}`);
+    const cache = join(root, `cache-${label}`);
+    mkdirSync(join(app, "files", "cli"), { recursive: true });
+    return { app, cache };
+  };
+  const noStagingOrOld = (app) =>
+    assert.deepEqual(
+      readdirSync(join(app, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")),
+      [],
+      "不该留下 staging / old",
+    );
+  const noCachedPackages = (cache) => {
+    const dir = join(cache, "cli");
+    assert.deepEqual(existsSync(dir) ? readdirSync(dir) : [], [], "不该留下载包");
+  };
+
+  // 2.2：整树解包上限
+  const tarLimitEntry = (name, overrides = {}) => ({
+    name,
+    displayName: "测试上限",
+    kind: "glibc",
+    version: "1.0.0",
+    archive: "tar-gz-tree",
+    urls: [`${base}/tar-512-plus1.tar.gz`],
+    url: `${base}/tar-512-plus1.tar.gz`,
+    sha256: sha(tarDeclaredOver512),
+    bytes: tarDeclaredOver512.length,
+    downloadBytes: tarDeclaredOver512.length,
+    installedBytes: 1024,
+    executable: "bin/tool",
+    modes: null,
+    defaultMode: null,
+    skill: `cli-${name}`,
+    ...overrides,
+  });
+  const tLimitDefault = tarLimitEntry("tlimitdefault");
+  const tLimitMin = tarLimitEntry("tlimitmin", { maxTotalBytes: LIMIT_512_MIB });
+  const tLimitExact = tarLimitEntry("tlimexact", {
+    urls: [`${base}/tar-512.tar.gz`],
+    url: `${base}/tar-512.tar.gz`,
+    sha256: sha(tarDeclared512),
+    bytes: tarDeclared512.length,
+    downloadBytes: tarDeclared512.length,
+  });
+  const tLimitExactMin = {
+    ...tLimitExact,
+    name: "tlimexactmin",
+    skill: "cli-tlimexactmin",
+    maxTotalBytes: LIMIT_512_MIB,
+  };
+  const tLimitRaised = tarLimitEntry("tlimitraised", { maxTotalBytes: LIMIT_512_MIB + 1024 });
+  const tLimitEntries = tarLimitEntry("tlimitentries", {
+    urls: [`${base}/tar-many-dirs.tar.gz`],
+    url: `${base}/tar-many-dirs.tar.gz`,
+    sha256: sha(tarManyDirs),
+    bytes: tarManyDirs.length,
+    downloadBytes: tarManyDirs.length,
+    maxEntries: 10_000,
+  });
+  const tLimitEntriesDefault = {
+    ...tLimitEntries,
+    name: "tlimitentriesdefault",
+    skill: "cli-tlimitentriesdefault",
+    maxEntries: undefined,
+  };
+
+  await test("清单校验（2.2）：maxTotalBytes 只收 512 MiB～2 GiB 的整数、maxEntries 只收 1 万～10 万的整数；非法值被拒，错误类型由调用方定", () => {
+    const baseEntry = { name: "tvalid" };
+    for (const value of [LIMIT_512_MIB, LIMIT_512_MIB + 1, 2 * 1024 * 1024 * 1024]) {
+      assert.doesNotThrow(() => validateCatalogEntryFields({ ...baseEntry, maxTotalBytes: value }), String(value));
+    }
+    for (const value of [LIMIT_512_MIB - 1, 2 * 1024 * 1024 * 1024 + 1, LIMIT_512_MIB + 0.5, "536870912", null, NaN, Infinity]) {
+      assert.throws(() => validateCatalogEntryFields({ ...baseEntry, maxTotalBytes: value }), /maxTotalBytes/, String(value));
+    }
+    for (const value of [10_000, 50_000, 100_000]) {
+      assert.doesNotThrow(() => validateCatalogEntryFields({ ...baseEntry, maxEntries: value }), String(value));
+    }
+    for (const value of [9_999, 100_001, 10_000.5, "10000", null]) {
+      assert.throws(() => validateCatalogEntryFields({ ...baseEntry, maxEntries: value }), /maxEntries/, String(value));
+    }
+    class MyCatalogError extends Error {}
+    assert.throws(
+      () => validateCatalogEntryFields({ name: "bad", maxTotalBytes: 1 }, (message) => new MyCatalogError(message)),
+      (error) => error instanceof MyCatalogError && /maxTotalBytes/.test(error.message),
+      "调用方可以指定自己的错误类型（state.mjs / guard-rules.cjs 的 CatalogError）",
+    );
+  });
+
+  await test("安装（2.2）：清单给了 maxTotalBytes 就按清单的上限（512 MiB 差一个字节都拦；给了更高上限就不按 512 拦），没给还是默认 512 MiB；maxEntries 也一样（给了 10000 就按它拦，没给默认 30000）", async () => {
+    CATALOG.push(tLimitDefault, tLimitMin, tLimitExact, tLimitExactMin, tLimitRaised, tLimitEntries, tLimitEntriesDefault);
+    // 512 MiB + 1：默认和清单最小上限 512 MiB 都在解压上限处拦下
+    for (const name of ["tlimitdefault", "tlimitmin"]) {
+      const { app, cache } = freshAppCache(`limit-${name}`);
+      await assert.rejects(() => installTool(name, { appDir: app, cacheDir: cache }), /解压后超过上限/, name);
+      assert.equal(existsSync(toolDir(app, name)), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+    }
+    // 正好 512 MiB：默认和显式 512 MiB 都放行上限（夹具没有文件内容，往下读时报「不完整」）
+    for (const name of ["tlimexact", "tlimexactmin"]) {
+      const { app, cache } = freshAppCache(`limit-exact-${name}`);
+      await assert.rejects(() => installTool(name, { appDir: app, cacheDir: cache }), /压缩包不完整/, name);
+      assert.equal(existsSync(toolDir(app, name)), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+    }
+    // 清单给了 512 MiB + 1024：512 MiB + 1 的包过得了解压上限（证明清单的上限真的传进解包器了），因夹具没内容报「不完整」
+    {
+      const { app, cache } = freshAppCache("limit-raised");
+      await assert.rejects(
+        () => installTool("tlimitraised", { appDir: app, cacheDir: cache }),
+        (error) => {
+          assert.match(error.message, /压缩包不完整/);
+          assert.doesNotMatch(error.message, /解压后超过上限/);
+          return true;
+        },
+      );
+      assert.equal(existsSync(toolDir(app, "tlimitraised")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+    }
+    // maxEntries：清单给 10000 条，10001 条的包按清单拦；没给用默认 30000 条，同样 10001 条的包不按条数拦（落到后面的缺入口）
+    {
+      const { app, cache } = freshAppCache("limit-entries");
+      await assert.rejects(
+        () => installTool("tlimitentries", { appDir: app, cacheDir: cache }),
+        /文件太多（超过 10000 个）/,
+      );
+      assert.equal(existsSync(toolDir(app, "tlimitentries")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      const ok = freshAppCache("limit-entries-default");
+      await assert.rejects(
+        () => installTool("tlimitentriesdefault", { appDir: ok.app, cacheDir: ok.cache }),
+        /入口文件不在或为空/,
+      );
+      assert.equal(existsSync(toolDir(ok.app, "tlimitentriesdefault")), false);
+      noStagingOrOld(ok.app);
+      noCachedPackages(ok.cache);
+    }
+  });
+
+  // 2.3：附加 .deb
+  const extraPkgOpenSsl = {
+    file: "pool/main/o/openssl/libssl3t64_3.5.9-1~deb13u1_arm64.deb",
+    urls: [`${base}/extra-ssl.deb`],
+    bytes: extraDebOpenSsl.length,
+    sha256: sha(extraDebOpenSsl),
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libssl.so.3", dest: "lib/libssl.so.3", mode: 0o755 },
+      { exact: "usr/lib/aarch64-linux-gnu/libcrypto.so.3", dest: "lib/libcrypto.so.3", mode: 0o755 },
+      { exact: "usr/share/doc/libssl3t64/copyright", dest: "LICENSES/libssl3t64_copyright", mode: 0o644 },
+    ],
+  };
+  const extraPkgIcu = {
+    file: "pool/main/i/icu/libicu76_76.1-4_arm64.deb",
+    urls: [`${base}/extra-icu.deb`],
+    bytes: extraDebIcu.length,
+    sha256: sha(extraDebIcu),
+    pick: [
+      { exact: "usr/lib/aarch64-linux-gnu/libicudata.so.76.1", dest: "lib/libicudata.so.76", mode: 0o755 },
+      { exact: "usr/share/doc/libicu76/copyright", dest: "LICENSES/libicu76_copyright", mode: 0o644 },
+    ],
+  };
+  const extraEntry = (name, { extraPackages = [extraPkgOpenSsl, extraPkgIcu], ...overrides } = {}) => ({
+    name,
+    displayName: "测试附加包",
+    kind: "glibc",
+    version: "10.0.405",
+    archive: "tar-gz-tree",
+    stripPrefix: "dotnet/",
+    urls: [`${base}/extra-main.tar.gz`],
+    url: `${base}/extra-main.tar.gz`,
+    sha256: sha(extraMainTarGz),
+    bytes: extraMainTarGz.length,
+    downloadBytes: extraMainTarGz.length + extraDebOpenSsl.length + extraDebIcu.length,
+    installedBytes: 1024,
+    extraPackages,
+    executable: "dotnet",
+    modes: null,
+    defaultMode: null,
+    skill: `cli-${name}`,
+    ...overrides,
+  });
+  const tExtra = extraEntry("textra");
+  const tExtraBadSha = extraEntry("textrabadsha", {
+    extraPackages: [extraPkgOpenSsl, { ...extraPkgIcu, sha256: "0".repeat(64) }],
+  });
+  const tExtraMissing = extraEntry("textramissing", {
+    extraPackages: [
+      extraPkgOpenSsl,
+      { ...extraPkgIcu, pick: [{ exact: "usr/lib/aarch64-linux-gnu/nope.so", dest: "lib/nope.so" }] },
+    ],
+  });
+  const tExtraDevice = extraEntry("textradevice", {
+    extraPackages: [
+      {
+        ...extraPkgOpenSsl,
+        urls: [`${base}/extra-device.deb`],
+        bytes: extraDebDevice.length,
+        sha256: sha(extraDebDevice),
+        pick: [{ exact: "usr/lib/aarch64-linux-gnu/libssl.so.3", dest: "lib/libssl.so.3", mode: 0o755 }],
+      },
+    ],
+    downloadBytes: extraMainTarGz.length + extraDebDevice.length,
+  });
+  CATALOG.push(tExtra, tExtraBadSha, tExtraMissing, tExtraDevice);
+
+  await test("清单校验（2.3）：extraPackages 必须是数组，每项形状和 deb-pick 的 packages 一致（file / urls / bytes / sha256 / pick，pick 只认 exact 或 subtree 规则）", () => {
+    assert.doesNotThrow(() => validateCatalogEntryFields({ name: "x", extraPackages: [extraPkgOpenSsl, extraPkgIcu] }));
+    assert.doesNotThrow(() => validateCatalogEntryFields({ name: "x", extraPackages: [] }));
+    for (const bad of [null, {}, "x", 1]) {
+      assert.throws(() => validateCatalogEntryFields({ name: "x", extraPackages: bad }), /extraPackages/);
+    }
+    const badItems = [
+      null,
+      { ...extraPkgOpenSsl, file: "" },
+      { ...extraPkgOpenSsl, urls: [] },
+      { ...extraPkgOpenSsl, urls: [""] },
+      { ...extraPkgOpenSsl, bytes: 0 },
+      { ...extraPkgOpenSsl, bytes: 1.5 },
+      { ...extraPkgOpenSsl, sha256: "abc" },
+      { ...extraPkgOpenSsl, pick: [] },
+      { ...extraPkgOpenSsl, pick: [null] },
+      { ...extraPkgOpenSsl, pick: [{ exact: "a" }] },
+      { ...extraPkgOpenSsl, pick: [{ dest: "a" }] },
+      { ...extraPkgOpenSsl, pick: [{ exact: "a", dest: "b", subtree: "c" }] },
+      { ...extraPkgOpenSsl, pick: [{ subtree: "a", dest: 5 }] },
+      { ...extraPkgOpenSsl, pick: [{ exact: "a", dest: "b", mode: 0o1000 }] },
+    ];
+    for (const item of badItems) {
+      assert.throws(
+        () => validateCatalogEntryFields({ name: "x", extraPackages: [item] }),
+        /extraPackages/,
+        JSON.stringify(item),
+      );
+    }
+  });
+
+  await test("安装（2.3）：主 tar.gz + 附加 .deb 装到同一个工具目录——主包整树、附加包按 pick 改名落地并带权限位，解完删包，注册表对、幂等、卸载把附加包解出来的文件一起带走", async () => {
+    const { app, cache } = freshAppCache("extra");
+    const res = await installTool("textra", { appDir: app, cacheDir: cache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(res.sourceUrl, `${base}/extra-main.tar.gz`);
+    const dir = toolDir(app, "textra");
+    assert.equal(readFileSync(join(dir, "dotnet"), "utf8"), "#!/bin/sh\necho dotnet\n");
+    assert.equal(statSync(join(dir, "dotnet")).mode & 0o111, 0o111, "主包的入口保留可执行位");
+    assert.equal(readFileSync(join(dir, "sdk", "version"), "utf8"), "10.0.405\n");
+    assert.equal(readFileSync(join(dir, "lib", "libssl.so.3"), "utf8"), "ssl-real");
+    assert.equal(statSync(join(dir, "lib", "libssl.so.3")).mode & 0o111, 0o111, "附加包的库保留可执行位");
+    assert.equal(readFileSync(join(dir, "lib", "libcrypto.so.3"), "utf8"), "crypto-real");
+    assert.equal(readFileSync(join(dir, "lib", "libicudata.so.76"), "utf8"), "icu-data");
+    assert.equal(statSync(join(dir, "lib", "libicudata.so.76")).mode & 0o111, 0o111);
+    assert.equal(readFileSync(join(dir, "LICENSES", "libssl3t64_copyright"), "utf8"), "ssl copyright\n");
+    assert.equal(readFileSync(join(dir, "LICENSES", "libicu76_copyright"), "utf8"), "icu copyright\n");
+    assert.equal(existsSync(join(dir, "usr")), false, "附加包里没选的文件不该落盘");
+    assert.equal(existsSync(join(dir, "lib", "unused.so")), false, "附加包里没选的文件不该落盘");
+    noCachedPackages(cache);
+    noStagingOrOld(app);
+    const record = readRegistry(app).textra;
+    assert.equal(record.version, "10.0.405");
+    assert.equal(record.kind, "glibc");
+    assert.equal(record.executable, "dotnet");
+    assert.equal(record.enabled, true);
+    assert.equal(record.mode, null);
+    assert.equal(record.skill, "cli-textra");
+    const again = await installTool("textra", { appDir: app, cacheDir: cache });
+    assert.equal(again.already, true);
+    removeTool("textra", { appDir: app });
+    assert.equal(existsSync(dir), false, "卸载要把附加包解出来的文件一起带走");
+    assert.equal(existsSync(homeDir(app, "textra")), false);
+    assert.equal(readRegistry(app).textra, undefined);
+  });
+
+  await test("安装（2.3）：空间预检把附加包的字节算进下载量（主包 + 两个附加包 + 装好 + 100 MB），差一个字节都拒、正好够就放行", async () => {
+    const download = extraMainTarGz.length + extraDebOpenSsl.length + extraDebIcu.length;
+    const need = download + 1024 + 100 * 1024 * 1024;
+    const { app, cache } = freshAppCache("extra-space");
+    await assert.rejects(
+      () =>
+        installTool("textra", {
+          appDir: app,
+          cacheDir: cache,
+          statfsImpl: () => ({ bavail: Math.ceil(need / 4096) - 1, bsize: 4096 }),
+        }),
+      (error) => {
+        assert.match(error.message, /存储空间不够/);
+        assert.ok(error.message.includes(`至少需要 ${Math.ceil(need / (1024 * 1024))} MB`), error.message);
+        return true;
+      },
+    );
+    assert.equal(existsSync(toolDir(app, "textra")), false);
+    noCachedPackages(cache);
+    // 正好够：放行。要是安装器把附加包重复算进去（或漏算），这里都过不了
+    const ok = freshAppCache("extra-space-ok");
+    const res = await installTool("textra", {
+      appDir: ok.app,
+      cacheDir: ok.cache,
+      statfsImpl: () => ({ bavail: Math.ceil(need / 4096), bsize: 4096 }),
+    });
+    assert.equal(res.ok, true, JSON.stringify(res));
+  });
+
+  await test("安装（2.3）：附加包坏一个（sha256 对不上）整次安装失败——无工具目录、无 staging / 下载包、不写注册表", async () => {
+    const { app, cache } = freshAppCache("extra-badsha");
+    await assert.rejects(() => installTool("textrabadsha", { appDir: app, cacheDir: cache }), /校验值/);
+    assert.equal(existsSync(toolDir(app, "textrabadsha")), false);
+    noStagingOrOld(app);
+    noCachedPackages(cache);
+    assert.deepEqual(readRegistry(app), {});
+  });
+
+  await test("安装（2.3）：附加包里 exact 找不到就整次失败（主包已经解进 staging 也整份回滚）", async () => {
+    const { app, cache } = freshAppCache("extra-missing");
+    await assert.rejects(
+      () => installTool("textramissing", { appDir: app, cacheDir: cache }),
+      /缺少必需的文件：lib\/nope\.so/,
+    );
+    assert.equal(existsSync(toolDir(app, "textramissing")), false);
+    noStagingOrOld(app);
+    noCachedPackages(cache);
+    assert.deepEqual(readRegistry(app), {});
+  });
+
+  await test("安装（2.3）：附加包里有设备节点整包拒（即使没被 pick 选中）——整次安装失败、无残留", async () => {
+    const { app, cache } = freshAppCache("extra-device");
+    await assert.rejects(() => installTool("textradevice", { appDir: app, cacheDir: cache }), /设备节点/);
+    assert.equal(existsSync(toolDir(app, "textradevice")), false);
+    noStagingOrOld(app);
+    noCachedPackages(cache);
+    assert.deepEqual(readRegistry(app), {});
+  });
+
+  await test("安装（2.3）：进度上报把附加包的已下字节累加进去（主包之后继续涨到主包 + 两个附加包，total 是总下载量）", async () => {
+    const { app, cache } = freshAppCache("extra-progress");
+    const total = extraMainTarGz.length + extraDebOpenSsl.length + extraDebIcu.length;
+    const events = [];
+    const res = await installTool("textra", {
+      appDir: app,
+      cacheDir: cache,
+      onProgress: (progress) => events.push(progress),
+    });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const downloads = events.filter((event) => event.phase === "download");
+    assert.ok(downloads.length >= 4, `下载进度事件太少：${downloads.length}`);
+    assert.ok(
+      downloads.every((event) => event.total === total),
+      `total 该是主包 + 附加包的下载字节：${JSON.stringify(downloads)}`,
+    );
+    assert.equal(downloads[0].received, 0);
+    for (let index = 1; index < downloads.length; index += 1) {
+      assert.ok(downloads[index].received >= downloads[index - 1].received, "已下字节只增不减");
+    }
+    assert.ok(
+      downloads.some((event) => event.received > extraMainTarGz.length),
+      "附加包的字节要累加进 received",
+    );
+    assert.equal(downloads[downloads.length - 1].received, total);
+    const last = events[events.length - 1];
+    assert.equal(last.phase, "done");
+    assert.equal(last.received, total);
+    assert.equal(last.total, total);
+  });
+
+  // 2.4：往工具的家预置文件（用引擎包里真实的 r-support 当 homeSupport：有普通文件、有目录、有 *.tmpl 模板）
+  const tHome = {
+    name: "thome",
+    displayName: "测试家附件",
+    kind: "glibc",
+    version: "1.0.0",
+    urls: [`${base}/zip-v1.zip`],
+    url: `${base}/zip-v1.zip`,
+    sha256: sha(zipPkg),
+    bytes: zipPkg.length,
+    downloadBytes: zipPkg.length,
+    installedBytes: 1024,
+    archive: "zip-single",
+    entry: "tool-1.0/tool",
+    executable: "bin/tool",
+    homeSupport: "r-support",
+    modes: null,
+    defaultMode: null,
+    skill: "cli-thome",
+  };
+  CATALOG.push(tHome);
+
+  await test("清单校验（2.4）：homeSupport 必须是 engine/cli 下的目录名（不含路径分隔符 / 控制字符，不是 . 或 ..）", () => {
+    assert.doesNotThrow(() => validateCatalogEntryFields({ name: "x", homeSupport: "dotnet-home-support" }));
+    for (const bad of ["", ".", "..", "a/b", "a\\b", "/abs", "a\0b", "a\nb", 123, null]) {
+      assert.throws(() => validateCatalogEntryFields({ name: "x", homeSupport: bad }), /homeSupport/, JSON.stringify(bad));
+    }
+  });
+
+  await test("安装（2.4）：homeSupport 往工具的家预置文件——只补缺、目录 0700 / 文件 0600、*.tmpl 展开 {tool} / {home}、模板本身不落盘", async () => {
+    const { app, cache } = freshAppCache("home");
+    const res = await installTool("thome", { appDir: app, cacheDir: cache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const home = homeDir(app, "thome");
+    const realTool = join(realpathSync(join(app, "files", "cli")), "thome");
+    const realHome = join(realpathSync(app), "files", "cli-home", "thome");
+    assert.ok(existsSync(join(home, "SOURCES.txt")), "r-support 里的文件该补进家");
+    assert.ok(existsSync(join(home, "locale", "C.UTF-8", "LC_CTYPE")), "子目录里的文件也要补");
+    assert.equal(mode(home), 0o700, "家目录该是 0700");
+    assert.equal(mode(join(home, "etc", "fonts")), 0o700, "新建的目录该是 0700");
+    assert.equal(mode(join(home, "SOURCES.txt")), 0o600, "文件该是 0600");
+    const confPath = join(home, "etc", "fonts", "fonts.conf");
+    const conf = readFileSync(confPath, "utf8");
+    assert.ok(conf.includes(`<dir>${realTool}/usr/share/fonts</dir>`), conf);
+    assert.ok(conf.includes(`<cachedir>${realHome}/.cache/fontconfig</cachedir>`), conf);
+    assert.equal(/\{(tool|home)\}/.test(conf), false, "模板占位符要换干净");
+    assert.equal(mode(confPath), 0o600, "模板展开出来的文件该是 0600");
+    assert.equal(existsSync(join(home, "etc", "fonts", "fonts.conf.tmpl")), false, "模板本身不该落盘");
+    const walk = (dir) => {
+      for (const item of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, item.name);
+        assert.equal(item.isSymbolicLink(), false, "预置的文件里不该有软链");
+        if (item.isDirectory()) {
+          assert.equal(mode(full), 0o700, `${full} 该是 0700`);
+          walk(full);
+        } else {
+          assert.equal(mode(full), 0o600, `${full} 该是 0600`);
+        }
+      }
+    };
+    walk(home);
+    const again = await installTool("thome", { appDir: app, cacheDir: cache });
+    assert.equal(again.already, true);
+    noCachedPackages(cache);
+  });
+
+  await test("安装（2.4）：家里已有的同名文件绝不覆盖（内容一字不变）；升级、重装、再跑一遍都不覆盖，缺的仍补", async () => {
+    const { app, cache } = freshAppCache("home-keep");
+    const home = homeDir(app, "thome");
+    mkdirSync(join(home, "etc", "fonts"), { recursive: true });
+    mkdirSync(join(home, ".config", "NuGet"), { recursive: true });
+    writeFileSync(join(home, "etc", "fonts", "fonts.conf"), "用户自己的字体配置");
+    writeFileSync(join(home, "SOURCES.txt"), "user-secret");
+    writeFileSync(join(home, ".config", "NuGet", "NuGet.Config"), "user-nuget");
+    const assertUserFiles = () => {
+      assert.equal(readFileSync(join(home, "etc", "fonts", "fonts.conf"), "utf8"), "用户自己的字体配置");
+      assert.equal(readFileSync(join(home, "SOURCES.txt"), "utf8"), "user-secret");
+      assert.equal(readFileSync(join(home, ".config", "NuGet", "NuGet.Config"), "utf8"), "user-nuget");
+    };
+    const res = await installTool("thome", { appDir: app, cacheDir: cache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assertUserFiles();
+    assert.ok(existsSync(join(home, "locale", "C.UTF-8", "LC_CTYPE")), "家里缺的文件要补");
+    const oldVersion = tHome.version;
+    try {
+      tHome.version = "1.1.0";
+      const up = await installTool("thome", { appDir: app, cacheDir: cache });
+      assert.equal(up.updated, true, JSON.stringify(up));
+      assertUserFiles();
+      // 重装：程序目录和注册表记录没了、家还在 → 还是只补缺，不覆盖；被删掉的那个文件补回来
+      rmSync(toolDir(app, "thome"), { recursive: true, force: true });
+      const registry = readRegistry(app);
+      delete registry.thome;
+      writeRegistry(app, registry);
+      rmSync(join(home, "locale", "C.UTF-8", "LC_CTYPE"));
+      const again = await installTool("thome", { appDir: app, cacheDir: cache });
+      assert.equal(again.ok, true, JSON.stringify(again));
+      assert.equal(again.already, undefined);
+      assertUserFiles();
+      assert.ok(existsSync(join(home, "locale", "C.UTF-8", "LC_CTYPE")), "重装时缺的文件要补回来");
+      // 同版本再跑一遍：幂等，不动家里
+      writeFileSync(join(home, "SOURCES.txt"), "user-edited-again");
+      const same = await installTool("thome", { appDir: app, cacheDir: cache });
+      assert.equal(same.already, true);
+      assert.equal(readFileSync(join(home, "SOURCES.txt"), "utf8"), "user-edited-again");
+    } finally {
+      tHome.version = oldVersion;
+    }
+  });
+
+  await test("安装（2.4）：homeSupport 写失败不让安装失败（记日志、继续补其它文件）；已有的东西不动", async () => {
+    const { app, cache } = freshAppCache("home-fail");
+    const home = homeDir(app, "thome");
+    mkdirSync(home, { recursive: true });
+    // 把 locale 占成一个普通文件：往它下面建目录会失败；别的顶层文件（SOURCES.txt 等）照常补
+    writeFileSync(join(home, "locale"), "not-a-directory");
+    const logs = [];
+    const res = await installTool("thome", { appDir: app, cacheDir: cache, log: (line) => logs.push(line) });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.ok(existsSync(join(toolDir(app, "thome"), "bin", "tool")), "工具本身该装好");
+    assert.ok(existsSync(join(home, "SOURCES.txt")), "别的文件照样补");
+    assert.equal(readFileSync(join(home, "locale"), "utf8"), "not-a-directory");
+    assert.ok(
+      logs.some((line) => line.includes("往工具的家预置文件")),
+      `失败要进日志：${logs.join("\n")}`,
+    );
+  });
+
+  // 2.6：单个工具的下载总时限
+  const tTimeoutBase = {
+    displayName: "测试超时",
+    kind: "glibc",
+    version: "1.0.0",
+    urls: [`${base}/drip`],
+    url: `${base}/drip`,
+    sha256: sha(zipPkg),
+    bytes: zipPkg.length,
+    downloadBytes: zipPkg.length,
+    installedBytes: 1024,
+    archive: "zip-single",
+    entry: "tool-1.0/tool",
+    modes: null,
+    defaultMode: null,
+  };
+  const tTimeout = { ...tTimeoutBase, name: "ttimeout", executable: "bin/ttimeout", skill: "cli-ttimeout" };
+  const tTimeoutOk = {
+    ...tTimeoutBase,
+    name: "ttimeoutok",
+    urls: [`${base}/zip-v1.zip`],
+    url: `${base}/zip-v1.zip`,
+    executable: "bin/ttimeoutok",
+    skill: "cli-ttimeoutok",
+  };
+  const tTimeoutManifest = {
+    ...tTimeoutBase,
+    name: "ttimeoutmanifest",
+    downloadTimeoutMs: 60_000,
+    executable: "bin/ttimeoutmanifest",
+    skill: "cli-ttimeoutmanifest",
+  };
+  CATALOG.push(tTimeout, tTimeoutOk, tTimeoutManifest);
+
+  await test("清单校验（2.6）：downloadTimeoutMs 只收 1 分钟到 60 分钟的整数；没给照旧是默认 10 分钟，给了按清单 / 调用方选项算", () => {
+    assert.equal(DEFAULT_TOTAL_TIMEOUT_MS, 600_000);
+    assert.doesNotThrow(() => validateCatalogEntryFields({ name: "x", downloadTimeoutMs: 60_000 }));
+    assert.doesNotThrow(() => validateCatalogEntryFields({ name: "x", downloadTimeoutMs: 20 * 60_000 }));
+    assert.doesNotThrow(() => validateCatalogEntryFields({ name: "x", downloadTimeoutMs: 60 * 60_000 }));
+    for (const bad of [59_999, 60 * 60_000 + 1, 60_000.5, "60000", null, NaN]) {
+      assert.throws(() => validateCatalogEntryFields({ name: "x", downloadTimeoutMs: bad }), /downloadTimeoutMs/, String(bad));
+    }
+    assert.equal(resolveDownloadTimeoutMs({}), DEFAULT_TOTAL_TIMEOUT_MS);
+    assert.equal(resolveDownloadTimeoutMs({ downloadTimeoutMs: 20 * 60_000 }), 20 * 60_000);
+    assert.equal(resolveDownloadTimeoutMs({ downloadTimeoutMs: 20 * 60_000 }, 1234), 1234, "调用方显式给的选项优先");
+  });
+
+  await test("安装（2.6）：给的下载总时限短就按短的超时（慢服务器拖过时限就失败、无残留）；没给照旧能装完", async () => {
+    const { app, cache } = freshAppCache("timeout-short");
+    const started = Date.now();
+    await assert.rejects(
+      () => installTool("ttimeout", { appDir: app, cacheDir: cache, downloadTimeoutMs: 120 }),
+      /下载超时/,
+    );
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 2000, `该在很短的时间内超时，实际 ${elapsed} ms`);
+    assert.equal(existsSync(toolDir(app, "ttimeout")), false);
+    noStagingOrOld(app);
+    noCachedPackages(cache);
+    const ok = freshAppCache("timeout-default");
+    const res = await installTool("ttimeoutok", { appDir: ok.app, cacheDir: ok.cache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+  });
+
+  await test("安装（2.6）：清单里的 downloadTimeoutMs 真用来算这一次安装的总时限（清单值 1 分钟下限：把那个 60 秒定时器压到 60 ms 后按「超过 60 秒」超时，而不是默认的 10 分钟）", async () => {
+    const { app, cache } = freshAppCache("timeout-manifest");
+    const realSetTimeout = globalThis.setTimeout;
+    // 只拦截 59～60 秒的定时器（安装器的总时限定时器），压成 60 ms；服务器 /drip 的 30 ms 定时器不受影响。
+    globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms >= 59_000 && ms <= 60_000 ? 60 : ms, ...args);
+    try {
+      await assert.rejects(
+        () => installTool("ttimeoutmanifest", { appDir: app, cacheDir: cache }),
+        /下载超时（超过 60 秒）/,
+      );
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    assert.equal(existsSync(toolDir(app, "ttimeoutmanifest")), false);
+    noStagingOrOld(app);
+    noCachedPackages(cache);
+  });
+
+  await test("清单预检：用安装器装的时候，这四个字段的非法值在装之前就被拒（不碰工具目录 / 缓存）", async () => {
+    const badEntry = { ...tTimeoutOk, name: "tbadfield", skill: "cli-tbadfield" };
+    const cases = [
+      [{ maxTotalBytes: 123 }, /maxTotalBytes/],
+      [{ maxEntries: 5 }, /maxEntries/],
+      [{ extraPackages: [{ nope: true }] }, /extraPackages/],
+      [{ homeSupport: "../escape" }, /homeSupport/],
+      [{ downloadTimeoutMs: 1 }, /downloadTimeoutMs/],
+    ];
+    for (const [fields, pattern] of cases) {
+      Object.assign(badEntry, { maxTotalBytes: undefined, maxEntries: undefined, extraPackages: undefined, homeSupport: undefined, downloadTimeoutMs: undefined }, fields);
+      if (!CATALOG.some((entry) => entry.name === badEntry.name)) CATALOG.push(badEntry);
+      const { app, cache } = freshAppCache(`badfield-${Object.keys(fields)[0]}`);
+      await assert.rejects(() => installTool(badEntry.name, { appDir: app, cacheDir: cache }), pattern);
+      assert.equal(existsSync(toolDir(app, badEntry.name)), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+    }
+  });
+
+  // ── ImageMagick / C# 的真实安装（1.7.2）：全部真实的包走一遍安装器（本机缓存，不联网）──────────────────────────
+  // ImageMagick：111 个 .deb + 附件；C#：微软的 SDK 整树 + 两个附加 .deb + 家里的附件。
+  // 这两个工具的预留 / 看门狗已定稿（ImageMagick 512 MB / 1.5 GB，C# 768 MB / 2 GB）：测试条目只用来测安装，memoryMb 填 1。本机缓存里缺包就跳过那一条。
+  const isElf = (file) => readFileSync(file).subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+  const listFiles = (at, prefix = "") => (existsSync(at) ? readdirSync(at, { withFileTypes: true }).flatMap((item) =>
+    item.isDirectory() ? listFiles(join(at, item.name), `${prefix}${item.name}/`) : [`${prefix}${item.name}`]) : []);
+  const engineRoot = join(import.meta.dirname, "..", "engine");
+
+  const magickCatalog = catalogEntry("imagemagick");
+  const magickCacheDir = "imagemagick-trixie";
+  const magickCached = magickCatalog.packages.every((pkg) => findCachedPackage(magickCacheDir, basename(pkg.file)));
+  const tMagick = {
+    ...magickCatalog, name: "tmagick", displayName: "测试ImageMagick", skill: "cli-tmagick", memoryMb: 1,
+    packages: magickCatalog.packages.map((pkg) => ({ ...pkg, urls: [`${base}/deps-cache/${magickCacheDir}/${basename(pkg.file)}`] })),
+  };
+  if (magickCached) CATALOG.push(tMagick);
+  await test("安装：ImageMagick（外置）用全部 111 个真实 .deb + 附件（本机缓存，不联网）——入口和 Ghostscript 落地并带可执行位、格式模块和 HEIC / AVIF 插件齐、配置模板展开、文件数和字节数对得上", async () => {
+    if (!magickCached) {
+      console.log("  跳过：本机缓存里没有 ImageMagick 的全部 .deb");
+      return;
+    }
+    const { app, cache } = freshAppCache("imagemagick-real");
+    const res = await installTool("tmagick", { appDir: app, cacheDir: cache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(app, "tmagick");
+    const realDir = join(realpathSync(join(app, "files", "cli")), "tmagick");
+    assert.ok(isElf(join(dir, magickCatalog.executable)), "bin/magick 该是一份真的可执行文件");
+    assert.equal(statSync(join(dir, magickCatalog.executable)).mode & 0o111, 0o111, "bin/magick 该可执行");
+    assert.ok(isElf(join(dir, "bin", "gs")), "Ghostscript（bin/gs）该落地");
+    assert.equal(statSync(join(dir, "bin", "gs")).mode & 0o111, 0o111, "bin/gs 该可执行");
+    const coders = listFiles(join(dir, "lib", "ImageMagick-7.1.1", "modules-Q16", "coders"));
+    assert.ok(coders.length >= 130, `格式模块只有 ${coders.length} 个`);
+    assert.equal(listFiles(join(dir, "lib", "libheif", "plugins")).length, 7, "HEIC / AVIF 的插件该有 7 个");
+    for (const name of ["policy.xml", "delegates.xml", "type.xml"]) {
+      const text = readFileSync(join(dir, "etc", "ImageMagick-7", name), "utf8");
+      assert.equal(/\{(tool|home)\}/.test(text), false, `${name} 的模板占位符没换干净`);
+    }
+    assert.ok(readFileSync(join(dir, "etc", "ImageMagick-7", "delegates.xml"), "utf8").includes(`${realDir}/bin/gs`), "delegates.xml 里 Ghostscript 该是绝对路径");
+    assert.ok(existsSync(join(dir, "etc", "fonts", "fonts.conf")), "缺 etc/fonts/fonts.conf");
+    assert.equal(existsSync(join(dir, "etc", "fonts", "fonts.conf.tmpl")), false, "模板本身不该落盘");
+    assert.equal(listFiles(join(dir, "locale", "C.UTF-8")).length, 12, "locale/C.UTF-8 该有 12 个文件");
+    assert.equal(listFiles(join(dir, "LICENSES")).length, 121, "LICENSES/ 该有 109 个 copyright + 12 个通用许可全文");
+    const files = listFiles(dir);
+    assert.equal(files.length, 1110, `装好的文件数该是 1110，实际 ${files.length}`);
+    const bytes = files.reduce((sum, name) => sum + statSync(join(dir, name)).size, 0);
+    assert.ok(Math.abs(bytes - magickCatalog.installedBytes) / magickCatalog.installedBytes < 0.01, `装好的字节 ${bytes} 和清单的 ${magickCatalog.installedBytes} 差太多`);
+    assert.equal(readRegistry(app).tmagick.version, magickCatalog.version);
+    noStagingOrOld(app);
+    noCachedPackages(cache);
+  });
+
+  const dotnetCatalog = catalogEntry("dotnet");
+  const dotnetCacheDir = "dotnet-sdk-10.0.405";
+  const sdkName = basename(dotnetCatalog.url);
+  const dotnetCached = Boolean(findCachedPackage(dotnetCacheDir, sdkName))
+    && dotnetCatalog.extraPackages.every((pkg) => findCachedPackage(dotnetCacheDir, basename(pkg.file)));
+  const tDotnet = {
+    ...dotnetCatalog, name: "tdotnet", displayName: "测试C#", skill: "cli-tdotnet", memoryMb: 1,
+    urls: [`${base}/deps-cache/${dotnetCacheDir}/${sdkName}`],
+    extraPackages: dotnetCatalog.extraPackages.map((pkg) => ({ ...pkg, urls: [`${base}/deps-cache/${dotnetCacheDir}/${basename(pkg.file)}`] })),
+  };
+  if (dotnetCached) CATALOG.push(tDotnet);
+  await test("安装：C#（外置）用真实的 .NET SDK 整树 + 两个附加 .deb（本机缓存，不联网）——超过 512 MiB 的整树按清单的上限装下、入口 dotnet 可执行、OpenSSL 和 ICU 落到 lib/、家里补上 NuGet 配置且升级时不覆盖", async () => {
+    if (!dotnetCached) {
+      console.log("  跳过：本机缓存里没有 .NET SDK 或附加的 .deb");
+      return;
+    }
+    const { app, cache } = freshAppCache("dotnet-real");
+    const res = await installTool("tdotnet", { appDir: app, cacheDir: cache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(app, "tdotnet");
+    assert.ok(isElf(join(dir, "dotnet")), "dotnet 该是一份真的可执行文件");
+    assert.equal(statSync(join(dir, "dotnet")).mode & 0o111, 0o111, "dotnet 该可执行");
+    for (const name of ["sdk", "shared", "host", "packs", "LICENSE.txt", "ThirdPartyNotices.txt", "SOURCES.txt"]) {
+      assert.ok(existsSync(join(dir, name)), `缺 ${name}`);
+    }
+    for (const pkg of dotnetCatalog.extraPackages) {
+      for (const rule of pkg.pick) {
+        assert.ok(existsSync(join(dir, rule.dest)), `缺 ${rule.dest}`);
+        if (/\.so\.(3|76)$/.test(rule.dest)) assert.equal(statSync(join(dir, rule.dest)).mode & 0o111, 0o111, `${rule.dest} 该可执行`);
+      }
+    }
+    assert.ok(listFiles(dir).length >= 4900, "SDK 的四千九百多个文件该都在");
+    // 家里的附件：NuGet 的源配置补上了，内容和引擎包里的一样；新建的文件 0600。
+    // 位置是 pad 上实测定的：这版 NuGet 只读 ~/.nuget/NuGet/NuGet.Config（不读 ~/.config/NuGet/）。
+    const homeConfig = join(app, "files", "cli-home", "tdotnet", ".nuget", "NuGet", "NuGet.Config");
+    assert.ok(existsSync(homeConfig), "家里该有 .nuget/NuGet/NuGet.Config");
+    assert.equal(readFileSync(homeConfig, "utf8"), readFileSync(join(engineRoot, "cli", "dotnet-home-support", ".nuget", "NuGet", "NuGet.Config"), "utf8"));
+    assert.equal(statSync(homeConfig).mode & 0o777, 0o600);
+    // 升级（清单版本变新）时重装：家里已有的 NuGet.Config 一个字节不动。
+    const custom = "<configuration><!-- 用户自己的 --></configuration>";
+    writeFileSync(homeConfig, custom);
+    const upgraded = { ...tDotnet, version: `${tDotnet.version}.1` };
+    CATALOG.splice(CATALOG.indexOf(tDotnet), 1, upgraded);
+    try {
+      const again = await installTool("tdotnet", { appDir: app, cacheDir: cache });
+      assert.equal(again.ok, true, JSON.stringify(again));
+      assert.equal(readRegistry(app).tdotnet.version, upgraded.version, "升级后注册表该记新版本");
+    } finally {
+      CATALOG.splice(CATALOG.indexOf(upgraded), 1, tDotnet);
+    }
+    assert.equal(readFileSync(homeConfig, "utf8"), custom, "升级不该覆盖家里已有的文件");
+    noStagingOrOld(app);
+    noCachedPackages(cache);
   });
 } finally {
   server.close();

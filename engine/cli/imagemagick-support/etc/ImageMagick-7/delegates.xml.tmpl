@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  外置 ImageMagick 7.1.1 的代理命令表——调研建议稿，没有上过真机。
+  放进附件目录 engine/cli/imagemagick-support/etc/ImageMagick-7/delegates.xml.tmpl，安装器展开 {tool}。
+  只留 Ghostscript 的这几条（读 PDF / PS / EPS、互相转换），并把命令里的 gs 写成绝对路径：工具的 PATH 里只有 /system/bin 和
+  /system/xbin，裸写 gs 找不到。其余 57 条（curl、ffmpeg、rsvg-convert、libreoffice、display、lpr、xdg-open …）一条不留，
+  由 policy.xml 里「先全禁、再按名单放行」兜住库里编着的那份默认代理表。
+  ImageMagick（glibc）→ /system/bin/sh → gs（glibc）：护栏的 plan_exec 会把 glibc 程序转交给 CLI 启动器（guard.c 1503–1547 行），不用改护栏。
+  待真机验：附件里这份的同名条目能不能盖掉库里编着的那份默认代理表。
+-->
+<delegatemap>
+  <delegate decode="eps" encode="pdf" mode="bi" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 &apos;-sDEVICE=pdfwrite&apos; &apos;-sOutputFile=%o&apos; &apos;-f%i&apos;"/>
+  <delegate decode="eps" encode="ps" mode="bi" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=ps2write&apos; &apos;-sOutputFile=%o&apos; &apos;-f%i&apos;"/>
+  <delegate decode="pdf" encode="eps" mode="bi" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=eps2write&apos; &apos;-sPDFPassword=%a&apos; &apos;-sOutputFile=%o&apos; &apos;-f%i&apos;"/>
+  <delegate decode="pdf" encode="ps" mode="bi" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=ps2write&apos; &apos;-sPDFPassword=%a&apos; &apos;-sOutputFile=%o&apos; &apos;-f%i&apos;"/>
+  <delegate decode="ps:alpha" stealth="True" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=pngalpha&apos; -dTextAlphaBits=%u -dGraphicsAlphaBits=%u &apos;-r%s&apos; %s &apos;-sOutputFile=%s&apos; &apos;-f%s&apos; &apos;-f%s&apos;"/>
+  <delegate decode="ps:cmyk" stealth="True" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=pamcmyk32&apos; -dTextAlphaBits=%u -dGraphicsAlphaBits=%u &apos;-r%s&apos; %s &apos;-sOutputFile=%s&apos; &apos;-f%s&apos; &apos;-f%s&apos;"/>
+  <delegate decode="ps:color" stealth="True" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=png16m&apos; -dTextAlphaBits=%u -dGraphicsAlphaBits=%u &apos;-r%s&apos; %s &apos;-sOutputFile=%s&apos; &apos;-f%s&apos; &apos;-f%s&apos;"/>
+  <delegate decode="ps" encode="eps" mode="bi" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=eps2write&apos; &apos;-sOutputFile=%o&apos; &apos;-f%i&apos;"/>
+  <delegate decode="ps" encode="pdf" mode="bi" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=pdfwrite&apos; &apos;-sOutputFile=%o&apos; &apos;-f%i&apos;"/>
+  <delegate decode="ps:mono" stealth="True" command="&apos;{tool}/bin/gs&apos; -sstdout=%%stderr -dQUIET -dSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=2 &apos;-sDEVICE=pbmraw&apos; -dTextAlphaBits=%u -dGraphicsAlphaBits=%u &apos;-r%s&apos; %s &apos;-sOutputFile=%s&apos; &apos;-f%s&apos; &apos;-f%s&apos;"/>
+</delegatemap>

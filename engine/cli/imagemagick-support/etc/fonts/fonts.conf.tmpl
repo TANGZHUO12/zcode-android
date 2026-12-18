@@ -1,0 +1,77 @@
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!--
+  外置 ImageMagick 的 fontconfig 配置。装 ImageMagick 的时候由安装器从这个模板生成 etc/fonts/fonts.conf：{tool} 换成工具目录、
+  {home} 换成工具的家（engine/cli/install.mjs 的 copySupport）。
+
+  - 启动器设 FONTCONFIG_PATH=<工具>/etc/fonts，libfontconfig 就读这里的 fonts.conf（它只认 FONTCONFIG_PATH / FONTCONFIG_FILE
+    两个环境变量，不读别的）。
+  - <dir> 只能写绝对路径：fontconfig 的 <dir> 只认原样的路径和 prefix="xdg"，相对路径按进程的当前工作目录算，所以用模板。
+  - 不 include 别的文件：Debian 的 fontconfig-config 的 conf.d 里都是指向 /usr/share/fontconfig 的软链（解包器不落软链），
+    需要的规则都在这一个文件里（和 engine/cli/r-support/etc/fonts/fonts.conf.tmpl 同一套写法）。
+  - 规则是顺序执行的：先把常用字体名接到通用字族上（下面第一段），再给通用字族排先后（第二段）。
+  -->
+<fontconfig>
+  <!-- 字体目录：dejavu/（拉丁）、wqy/（文泉驿微米黑、文泉驿正黑）都在这下面，fontconfig 会递归扫 -->
+  <dir>{tool}/share/fonts</dir>
+
+  <!-- 字体缓存放工具的家（工具目录对 ImageMagick 自己是只读的）；建不出来只是每次启动多扫一遍字体，不影响出图 -->
+  <cachedir>{home}/.cache/fontconfig</cachedir>
+
+  <!-- 第一段：字体名 → 通用字族 -->
+  <alias binding="same"><family>Helvetica</family><accept><family>sans-serif</family></accept></alias>
+  <alias binding="same"><family>Arial</family><accept><family>sans-serif</family></accept></alias>
+  <alias binding="same"><family>Times</family><accept><family>serif</family></accept></alias>
+  <alias binding="same"><family>Times New Roman</family><accept><family>serif</family></accept></alias>
+  <alias binding="same"><family>Courier</family><accept><family>monospace</family></accept></alias>
+  <!-- 中文脚本里常写的几个名字（手机上没有这些字体）：黑体类的接到文泉驿微米黑，宋体类的接到文泉驿正黑，再往后是通用字族 -->
+  <alias binding="same"><family>SimHei</family><accept><family>WenQuanYi Micro Hei</family><family>sans-serif</family></accept></alias>
+  <alias binding="same"><family>黑体</family><accept><family>WenQuanYi Micro Hei</family><family>sans-serif</family></accept></alias>
+  <alias binding="same"><family>Microsoft YaHei</family><accept><family>WenQuanYi Micro Hei</family><family>sans-serif</family></accept></alias>
+  <alias binding="same"><family>微软雅黑</family><accept><family>WenQuanYi Micro Hei</family><family>sans-serif</family></accept></alias>
+  <alias binding="same"><family>SimSun</family><accept><family>WenQuanYi Zen Hei</family><family>serif</family></accept></alias>
+  <alias binding="same"><family>宋体</family><accept><family>WenQuanYi Zen Hei</family><family>serif</family></accept></alias>
+
+  <!-- 第二段：通用字族的先后。拉丁字母用 DejaVu；中文先找文泉驿微米黑，它没有的字（扩展 A、扩展 B–F 的一部分、若干符号）
+       再找文泉驿正黑。 -->
+  <alias><family>sans-serif</family><prefer><family>DejaVu Sans</family><family>WenQuanYi Micro Hei</family><family>WenQuanYi Zen Hei</family></prefer></alias>
+  <alias><family>serif</family><prefer><family>DejaVu Serif</family><family>WenQuanYi Micro Hei</family><family>WenQuanYi Zen Hei</family></prefer></alias>
+  <alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family><family>WenQuanYi Micro Hei Mono</family><family>WenQuanYi Zen Hei Mono</family></prefer></alias>
+
+  <!-- 直接点名中文字体时，它没有的字还能落回通用字族（default = 只在没别的字族时接在最后） -->
+  <alias><family>WenQuanYi Micro Hei</family><default><family>sans-serif</family></default></alias>
+  <alias><family>WenQuanYi Micro Hei Mono</family><default><family>monospace</family></default></alias>
+  <alias><family>WenQuanYi Zen Hei</family><default><family>sans-serif</family></default></alias>
+  <alias><family>WenQuanYi Zen Hei Mono</family><default><family>monospace</family></default></alias>
+
+  <!-- 第三段：单个字体的渲染设置（照 Debian 给这两个字体包写的 fontconfig 片段，etc/fonts/conf.avail/65-wqy-microhei.conf、
+       25-wqy-zenhei.conf）。文泉驿正黑的小字号点阵（Zen Hei Sharp 那个字面带内嵌点阵）在出图里会发糊，关掉，只用轮廓 -->
+  <match target="font">
+    <test name="family"><string>WenQuanYi Micro Hei</string></test>
+    <edit name="hinting" mode="assign"><bool>false</bool></edit>
+  </match>
+  <match target="font">
+    <test name="family"><string>WenQuanYi Micro Hei Mono</string></test>
+    <edit name="hinting" mode="assign"><bool>false</bool></edit>
+  </match>
+  <match target="font">
+    <test name="family"><string>WenQuanYi Zen Hei</string></test>
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintnone</const></edit>
+    <edit name="autohint" mode="assign"><bool>false</bool></edit>
+    <edit name="embeddedbitmap" mode="assign"><bool>false</bool></edit>
+  </match>
+  <match target="font">
+    <test name="family"><string>WenQuanYi Zen Hei Mono</string></test>
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintnone</const></edit>
+    <edit name="autohint" mode="assign"><bool>false</bool></edit>
+    <edit name="embeddedbitmap" mode="assign"><bool>false</bool></edit>
+  </match>
+  <match target="font">
+    <test name="family"><string>WenQuanYi Zen Hei Sharp</string></test>
+    <edit name="embeddedbitmap" mode="assign"><bool>false</bool></edit>
+  </match>
+</fontconfig>

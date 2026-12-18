@@ -43,11 +43,12 @@ const TOOLS = [
     name: "browser_open",
     description:
       "在 App 的内置浏览器里打开一个网址，等页面加载完。打开的是你自己那个标签里的页面：用户正在看自己的页面时不会被切走，" +
-      "浏览器面板没开时会自动展开。同一个网站要开好几个页面时，先用 browser_tabs 看一眼，已有的就接着用，不要每次都新开。",
+      "浏览器面板没开时会自动展开。同一个网站要开好几个页面时，先用 browser_tabs 看一眼，已有的就接着用，不要每次都新开。" +
+      "本地开发服务器（http://127.0.0.1:<端口>）也可以打开；Python / PHP / ASP.NET Core 起的本地服务按各自随行技能（cli-python / cli-php / cli-dotnet）。",
     inputSchema: {
       type: "object",
       properties: {
-        url: { type: "string", description: "要打开的网址（http / https 都可以，公网网站优先用 https）；或者工作区里 HTML 文件的绝对路径" },
+        url: { type: "string", description: "要打开的网址（http / https 都可以，公网网站优先用 https；本地开发服务器 http://127.0.0.1:<端口> 也行）；或者工作区里 HTML 文件的绝对路径" },
         newTab: { type: "boolean", description: "新开一个你自己的标签页来打开（默认在当前标签里打开）。标签页总数有上限，开不了会回 too_many_tabs" },
       },
       required: ["url"],
@@ -163,6 +164,7 @@ const TOOLS = [
       "写完文档、想确认版面对不对时用；read_document 说哪几页「没有文字层」时，用 page 逐页看那些页；read_document 说图片太大时，也用它看。" +
       "page：PDF 是页码、PPT 是第几张幻灯片、Excel 是第几张工作表、Word 是第几页（按文档里的分页标记切，和 Word 里显示的页码可能不同）；不给就是第一页。一次只画一页，要看几页就多调几次。" +
       "旧版 Office 格式（.doc / .xls / .ppt）画不出来，先让用户另存为新格式。" +
+      "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / PS / EPS 等）先按 media / cli-imagemagick 的指路转成 png / jpg 再读；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
       "图存成 PNG（path），同一张图随结果给你看。只读工作区和下载文件夹里的文件。",
     inputSchema: {
       type: "object",
@@ -183,6 +185,7 @@ const TOOLS = [
       "PDF 的每一页是一张画面：版面和「查看」面板里看到的一样，但文字不能选中、也不能搜索（要文字用 read_document）。" +
       "一次最多转 200 页，超过就用 pages 分几段转。Excel 每张表只转前 2000 行 × 64 列（再多会截断），Word 按文档里的分页标记分页（没有分页标记的长文可能整篇算一页）。" +
       "旧版 Office 格式（.doc / .xls / .ppt）转不了，先让用户另存为新格式。" +
+      "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / PS / EPS 等）先按 media / cli-imagemagick 的指路转成 png / jpg 再转；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
       "产物存在当前会话的 .zcode/artifacts/<会话ID>/ 里（没有会话时在 App 专属的下载目录）。只读工作区和下载文件夹里的文件。",
     inputSchema: {
       type: "object",

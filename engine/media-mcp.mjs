@@ -54,6 +54,8 @@ const PIXEL_NOTE =
  *  加在「做不到」最扎眼的四个工具上（video_edit / audio_edit / subtitle_burn / image_frames），和 engine/cli/server.mjs 的 MODE_RULES、
  *  media 技能最后一段是同一个口径：装没装外置 ffmpeg 由用户定，内置够用不主动劝装。 */
 const FFMPEG_NOTE = "内置做不到的（无损快剪、MP3/GIF/MKV、软字幕轨、4K、不变调变速）由外置 ffmpeg 补位（见 cli-ffmpeg 技能）。";
+/** 图像的外置补位（1.7.2）：内置图像工具做不到的格式 / 能力才用 ImageMagick；单张常规操作仍先用内置。写死，不带开关状态。 */
+const IMAGEMAGICK_NOTE = "内置图像工具做不到的格式 / 能力（TIFF / PSD / ICO / 相机 RAW / SVG、透明通道 / 蒙版 / 多图合成、动图逐帧、一次改一整个目录、montage 拼图、文字排版、精细滤镜、ICC、AVIF 输出、读 PDF / PS / EPS）由外置 ImageMagick 补位（见 cli-imagemagick 技能）；单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置。";
 
 /** 路径的统一说法（相对的在这里按项目目录解析成绝对路径）。 */
 const PATH = (what) => ({ type: "string", description: `${what}的绝对路径，或者相对当前项目目录的路径` });
@@ -74,7 +76,7 @@ const TOOLS = [
     description:
       "图片格式互转：HEIC→JPEG、PNG→WebP、WebP→PNG、AVIF→…；可以同时限最长边、限体积。系统能解 HEIC / WebP / AVIF，能存 JPEG / PNG / WebP（HEIC 要额外编码）。" +
       PIXEL_NOTE +
-      "转换超大图时默认先缩小再转，返回里会写清原图多大、按多大处理的。",
+      "转换超大图时默认先缩小再转，返回里会写清原图多大、按多大处理的。" + IMAGEMAGICK_NOTE,
     inputSchema: {
       type: "object",
       properties: {
@@ -92,7 +94,7 @@ const TOOLS = [
     name: "image_edit",
     description:
       "改一张图：裁剪、旋转、翻转、缩放、加文字/水印、调色（亮度 / 对比度 / 饱和度）、灰度 / 模糊 / 锐化 / 复古、拼接（长图 / 横排 / 九宫格）、压到指定体积。" +
-      "用安卓的图形 API 做（不依赖 Python）；需要更细的像素处理可以改用 python_run + Pillow。" + PIXEL_NOTE,
+      "用安卓的图形 API 做（不依赖 Python）；需要更细的像素处理可以改用 python_run + Pillow。" + PIXEL_NOTE + IMAGEMAGICK_NOTE,
     inputSchema: {
       type: "object",
       properties: {
@@ -126,7 +128,7 @@ const TOOLS = [
     name: "image_frames",
     description:
       "动图（GIF / 动图 WebP）只能取到第一帧，存成一张静态图随结果发给你看——安卓没有逐帧的接口，要逐帧请用 python_run + Pillow 拆；" +
-      "或者只取一张图的主色 / 配色（palette）。" + FFMPEG_NOTE + "动图逐帧拆解外置 ffmpeg 也能做。" + PIXEL_NOTE,
+      "或者只取一张图的主色 / 配色（palette）。" + FFMPEG_NOTE + "动图逐帧拆解外置 ffmpeg、外置 ImageMagick 也能做（见 cli-ffmpeg / cli-imagemagick 技能）。" + PIXEL_NOTE,
     inputSchema: {
       type: "object",
       properties: {
@@ -260,7 +262,7 @@ const TOOLS = [
   {
     name: "audio_edit",
     description:
-      "音频处理：裁剪、拼接、混音（背景+人声，调音量/偏移）、音量归一（按峰值）、淡入淡出、采样率/声道转换（线性插值，质量一般；要更高品质请在电脑上做）、" +
+      "音频处理：裁剪、拼接、混音（背景+人声，调音量/偏移）、音量归一（按峰值）、淡入淡出、采样率/声道转换（线性插值，质量一般；更高品质可用外置 ffmpeg 的 soxr 重采样，见 cli-ffmpeg；没装再建议在电脑上做）、" +
       "转码（AAC/FLAC/Opus/WAV；MP3 只能作输入）。不生成配音、不做录音转文字（如实告诉用户这两样不做）。长任务给 background:true。" + FFMPEG_NOTE,
     inputSchema: {
       type: "object",

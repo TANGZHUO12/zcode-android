@@ -55,4 +55,7 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     ToolDart(R.drawable.doodle_tool_dart),
     ToolR(R.drawable.doodle_tool_r),
     ToolOctave(R.drawable.doodle_tool_octave),
+    ToolPhp(R.drawable.doodle_tool_php),
+    ToolImagemagick(R.drawable.doodle_tool_imagemagick),
+    ToolDotnet(R.drawable.doodle_tool_dotnet),
 }

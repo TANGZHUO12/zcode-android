@@ -1,0 +1,810 @@
+外置 PHP 8.4（「设置 → CLI」里的「PHP（外置）」，清单名 php，files/cli/php/）自带的附件，随引擎包带；装 PHP 时由安装器（engine/cli/install.mjs 的
+copySupport）叠进 files/cli/php/ 下同样相对的位置（原样拷，全是普通文件 0644，没有软链，没有可执行文件）。
+由 tools/build-php-packages.py 生成（和 engine/cli/php-packages.mjs 同一个生成器），不要手改：python3 -I tools/build-php-packages.py --check 会逐字节核。
+
+etc/php/conf.d/zz-zcode.ini.tmpl   ea2beb858e05ccba484562e1111170b9f36e67893761ae44145d0367df3c1139  (2841 字节)
+  PHP 唯一的配置来源（清单 env 设 PHP_INI_SCAN_DIR={tool}/etc/php/conf.d；没有主 php.ini）。由生成器按收进来的扩展生成：
+    扩展：pdo、bcmath、bz2、calendar、ctype、curl、dom、exif、fileinfo、ftp、gd、gettext、iconv、intl、mbstring、opcache、pdo_sqlite、phar、posix、readline、simplexml、sockets、sqlite3、tokenizer、xml、xmlreader、xmlwriter、xsl、zip
+    extension_dir="{tool}/lib/php/20240924"；sys_temp_dir="{home}/tmp"
+    opcache：zend_extension=opcache.so、opcache.enable_cli=0、opcache.jit=off、opcache.lockfile_path="{home}/tmp"
+    openssl.cafile / curl.cainfo 都指向 "{tool}/etc/ssl/cacert.pem"
+    user_agent="PHP/8.4"：PHP 的 http 流默认不发 User-Agent（ext/standard/http_fopen_wrapper.c），阿里云镜像 / GitHub 接口会 403
+  不设 date.timezone：PHP 8.4 默认就是 UTC，也不读 TZ 环境变量（ext/date/php_date.c）；脚本要用本地时间就
+  date_default_timezone_set(...) 或用 DateTimeZone。不设 memory_limit：PHP 8.4 CLI 在没有任何 php.ini 时的内置默认是 128M
+  （php-src php-8.4.29 的 main/main.c 里 PHP_INI_ENTRY("memory_limit", "128M", PHP_INI_ALL, OnChangeMemoryLimit)；
+   sapi/cli/php_cli.c 没有为 CLI 改它），真机核过 php -r 输出 128M。
+  Debian 13 的 php8.4-common 包里没有 filter.so / filter.ini（filter 编在 CLI 二进制里），所以扩展列表里没有 filter。
+  这次可选扩展：没带的 （无）。
+
+etc/ssl/cacert.pem   e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12  (189475 字节)
+  从 engine/cli-certs/cacert.pem 逐字节拷过来（同一个 sha256）。来源：https://curl.se/ca/cacert.pem（curl 官方从 Mozilla 的
+  certdata.txt 抽出来的公共 CA 根证书包；MPL-2.0），由 tools/fetch-ca-bundle.mjs 取并核对字节数 / sha256。
+  为什么要带：安卓上没有 /etc/ssl/cert.pem，PHP 的 openssl 扩展和 curl 扩展默认找不到 CA 包；模板里用
+  openssl.cafile / curl.cainfo 把它们指到这里（只读、公开的根证书，不含秘密）。
+
+固定路径数据（不在 NEEDED 闭包里；PHP 按编进二进制的绝对路径读系统时区库）：
+  tzdata、tzdata-legacy（Debian php8.4 的 0006/0020 补丁把 ZONEINFO_PREFIX 写死为 /usr/share/zoneinfo；ext/date/lib/parse_tz.c 的 create_location_table 读 zone.tab，map_tzfile / timelib_timezone_id_is_valid 读 %s，create_zone_index 递归 scandir/stat 读 %s/%s；启动器用清单条目的 redirect 把这个目录指到工具目录）
+      subtree usr/share/zoneinfo -> usr/share/zoneinfo（exclude: posix/**、right/**、tzdata.zi、leap-seconds.list、leapseconds、iso3166.tab、zone1970.tab、zonenow.tab、localtime、posixrules）：zone.tab + 各地区 tzfile（PHP 按写死的 /usr/share/zoneinfo 路径读）
+      为什么不取 posix/、right/：同一批数据的 Leap 秒变体（trixie 的 tzdata 没有这两棵，tzdata-legacy 的 436 个真文件全在 right/ 下）；tzdata.zi、leap-seconds.list、leapseconds、iso3166.tab、zone1970.tab、zonenow.tab PHP 源码都不读；localtime、posixrules 是软链，解包器不落盘。
+      两个数据包里共 326 条软链，解包器一条都不落盘；其中 162 条（tzdata 49 条 + tzdata-legacy 113 条）指向包内真 tzfile，复制到附件（共 245172 字节）；没补的 164 条：tzdata: localtime、posixrules（不是时区名（glibc 用的））；tzdata-legacy: 162 条（被 exclude 排除（posix/right 等）；如 right/Africa/Asmera、right/Africa/Timbuktu、right/America/Argentina/ComodRivadavia、right/America/Atka 等）。
+      Etc/UTC 本身是真文件，按原路径落盘；UTC 是它的软链别名，由附件复制一份（两个名字都在）。
+      tzdata-legacy：包里 zoneinfo 的真文件 436 个全在 right/ 下（已排除），没有可按 subtree 落的真 tzfile，所以清单里只取它的 copyright；113 个老时区名软链（US/Pacific、Japan、PRC 等）复制目标（目标都在 tzdata 主包）到附件。
+  实际取到（不含 copyright）：437 个文件、473087 字节；tzdata 包总共 438 个文件 / 473462 字节；tzdata-legacy 包 1 个文件 / 375 字节（只有 copyright）。
+
+时区别名（附件，安装时叠进工具目录的 usr/share/zoneinfo/；解包器不落软链，所以把目标文件内容复制一份）：
+  共 162 个文件、245172 字节。每个文件都来自目标所在包里的真 tzfile（「tzdata 包里的 <目标> 复制」）：
+    usr/share/zoneinfo/Africa/Timbuktu  sha256 a212ea76ad201e8a956438bd008cd333ead81dac3ebcd2df4fcddc5b0f59165e  (208 字节) <- tzdata 包里的 Africa/Bamako 复制
+    usr/share/zoneinfo/America/Atka  sha256 9d767d4f8dfffee4fdf29e594a8552a41aa77d41cdb4a2e5f7687c94b5699e54  (2356 字节) <- tzdata 包里的 America/Adak 复制
+    usr/share/zoneinfo/America/Coral_Harbour  sha256 e1af781ad3c751d43edac773f568a7b0a9fd57f4223385e6163e3c1533cc7920  (336 字节) <- tzdata 包里的 America/Atikokan 复制
+    usr/share/zoneinfo/America/Ensenada  sha256 8c2e7b321726e6345912da396796bdb3672bfc4bd1a91c65ee58b38e004d4ca5  (2906 字节) <- tzdata 包里的 America/Tijuana 复制
+    usr/share/zoneinfo/America/Kralendijk  sha256 646108ca5019e62cbfac806c5d112d1ff65f5912242c8f5d4233ff108ca7dec6  (186 字节) <- tzdata 包里的 America/Curacao 复制
+    usr/share/zoneinfo/America/Lower_Princes  sha256 646108ca5019e62cbfac806c5d112d1ff65f5912242c8f5d4233ff108ca7dec6  (186 字节) <- tzdata 包里的 America/Curacao 复制
+    usr/share/zoneinfo/America/Marigot  sha256 d7b813d9e39530528917fb32a700cfb9d905c061228eb45f90153e68adc52fad  (148 字节) <- tzdata 包里的 America/Port_of_Spain 复制
+    usr/share/zoneinfo/America/Montreal  sha256 a587a1a1607439f7bac283e1815f2bdbafb9649a453d18e06c2e44e6996d888f  (3494 字节) <- tzdata 包里的 America/Toronto 复制
+    usr/share/zoneinfo/America/Nipigon  sha256 a587a1a1607439f7bac283e1815f2bdbafb9649a453d18e06c2e44e6996d888f  (3494 字节) <- tzdata 包里的 America/Toronto 复制
+    usr/share/zoneinfo/America/Pangnirtung  sha256 7de3a7c40374374afe335aa592b03824cc9ac28734b6a69ed2288108f0c0b389  (2202 字节) <- tzdata 包里的 America/Iqaluit 复制
+    usr/share/zoneinfo/America/Porto_Acre  sha256 c9b698b68af1f26810fe0f2ebc849d0f6600d82e34bbb302216a59289855428f  (614 字节) <- tzdata 包里的 America/Rio_Branco 复制
+    usr/share/zoneinfo/America/Rainy_River  sha256 4cbeda42e9c21c0e3b8017248071bbd194136350581e3c71ee3312c0f6ddb383  (2566 字节) <- tzdata 包里的 America/Winnipeg 复制
+    usr/share/zoneinfo/America/Santa_Isabel  sha256 8c2e7b321726e6345912da396796bdb3672bfc4bd1a91c65ee58b38e004d4ca5  (2906 字节) <- tzdata 包里的 America/Tijuana 复制
+    usr/share/zoneinfo/America/Shiprock  sha256 32e819c00a43b3c348f539d700d425504f20b8d068c16418d26fa9b693e775c9  (2460 字节) <- tzdata 包里的 America/Denver 复制
+    usr/share/zoneinfo/America/St_Barthelemy  sha256 d7b813d9e39530528917fb32a700cfb9d905c061228eb45f90153e68adc52fad  (148 字节) <- tzdata 包里的 America/Port_of_Spain 复制
+    usr/share/zoneinfo/America/Thunder_Bay  sha256 a587a1a1607439f7bac283e1815f2bdbafb9649a453d18e06c2e44e6996d888f  (3494 字节) <- tzdata 包里的 America/Toronto 复制
+    usr/share/zoneinfo/America/Virgin  sha256 5b1f38380e227d9d815400286437a6fbdd8ef838e724683db5f4655a6f351553  (148 字节) <- tzdata 包里的 America/St_Thomas 复制
+    usr/share/zoneinfo/America/Yellowknife  sha256 b5e3d3820009abc262c82a3ebfa9261dd12fc210f77322ef121067b040866587  (2030 字节) <- tzdata 包里的 America/Edmonton 复制
+    usr/share/zoneinfo/Arctic/Longyearbyen  sha256 51d0844618f5258a71de88e68a5691a32568478a8c035f8f12fea11b09e9b090  (2228 字节) <- tzdata 包里的 Europe/Oslo 复制
+    usr/share/zoneinfo/Asia/Chongqing  sha256 64ffc2e43a94435a043c040d1d3af7e92d031adc78e7737af1861baa4eeef3e6  (561 字节) <- tzdata 包里的 Asia/Shanghai 复制
+    usr/share/zoneinfo/Asia/Harbin  sha256 64ffc2e43a94435a043c040d1d3af7e92d031adc78e7737af1861baa4eeef3e6  (561 字节) <- tzdata 包里的 Asia/Shanghai 复制
+    usr/share/zoneinfo/Asia/Istanbul  sha256 264e308e7743b5afee2d673c5b57567636dabc925bb0be513939996e856718a5  (1933 字节) <- tzdata 包里的 Europe/Istanbul 复制
+    usr/share/zoneinfo/Asia/Kashgar  sha256 17564e759643b151f00c98a792c47e86372a3f3a8e963bddade648585ba52716  (151 字节) <- tzdata 包里的 Asia/Urumqi 复制
+    usr/share/zoneinfo/Asia/Tel_Aviv  sha256 254b964265b94e16b4a498f0eb543968dec25f4cf80fba29b3d38e4a775ae837  (2388 字节) <- tzdata 包里的 Asia/Jerusalem 复制
+    usr/share/zoneinfo/Atlantic/Jan_Mayen  sha256 51d0844618f5258a71de88e68a5691a32568478a8c035f8f12fea11b09e9b090  (2228 字节) <- tzdata 包里的 Europe/Oslo 复制
+    usr/share/zoneinfo/Australia/Canberra  sha256 42c3857585b16db2f8ffd47ba19faa60f473340de8d4fe9320ea7be861605906  (2190 字节) <- tzdata 包里的 Australia/Sydney 复制
+    usr/share/zoneinfo/Australia/Currie  sha256 18b412ce021fb16c4ebe628eae1a5fa1f5aa20d41fea1dfa358cb799caba81c8  (2358 字节) <- tzdata 包里的 Australia/Hobart 复制
+    usr/share/zoneinfo/Australia/Yancowinna  sha256 de4ff79634ef4b91927e8ed787ac3bd54811dda03060f06c9c227e9a51180aa4  (2229 字节) <- tzdata 包里的 Australia/Broken_Hill 复制
+    usr/share/zoneinfo/Etc/GMT+0  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制
+    usr/share/zoneinfo/Etc/GMT-0  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制
+    usr/share/zoneinfo/Etc/GMT0  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制
+    usr/share/zoneinfo/Etc/Greenwich  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制
+    usr/share/zoneinfo/Etc/UCT  sha256 8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2  (114 字节) <- tzdata 包里的 Etc/UTC 复制
+    usr/share/zoneinfo/Etc/Universal  sha256 8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2  (114 字节) <- tzdata 包里的 Etc/UTC 复制
+    usr/share/zoneinfo/Etc/Zulu  sha256 8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2  (114 字节) <- tzdata 包里的 Etc/UTC 复制
+    usr/share/zoneinfo/Europe/Belfast  sha256 c85495070dca42687df6a1c3ee780a27cbcb82f1844750ea6f642833a44d29b4  (3664 字节) <- tzdata 包里的 Europe/London 复制
+    usr/share/zoneinfo/Europe/Bratislava  sha256 1bd7dd8545e6cf1eb9d419f267a57b00e60857d115e5a309326e3878968b2d9c  (2301 字节) <- tzdata 包里的 Europe/Prague 复制
+    usr/share/zoneinfo/Europe/Busingen  sha256 2b9418ed48e3d9551c84a4786e185bd2181d009866c040fbd729170d038629ef  (1909 字节) <- tzdata 包里的 Europe/Zurich 复制
+    usr/share/zoneinfo/Europe/Mariehamn  sha256 184901ecbb158667a0b7b62eb9685e083bc3182edbecdc3d6d3743192f6a9097  (1900 字节) <- tzdata 包里的 Europe/Helsinki 复制
+    usr/share/zoneinfo/Europe/Nicosia  sha256 d149e6d08153ec7c86790ec5def4daffe9257f2b0282bba5a853ba043d699595  (2002 字节) <- tzdata 包里的 Asia/Nicosia 复制
+    usr/share/zoneinfo/Europe/Podgorica  sha256 3a95adb06156044fd2fa662841c0268c2b5af47c1b19000d9d299563d387093a  (1920 字节) <- tzdata 包里的 Europe/Belgrade 复制
+    usr/share/zoneinfo/Europe/San_Marino  sha256 d5ade82cc4a232949b87d43157c84b2c355b66a6ac87cf6250ed6ead80b5018f  (2641 字节) <- tzdata 包里的 Europe/Rome 复制
+    usr/share/zoneinfo/Europe/Tiraspol  sha256 7b4941ae82ed7958f8897d198bf937e7ccf5460065caca2728e2a471cb3e9d93  (2424 字节) <- tzdata 包里的 Europe/Chisinau 复制
+    usr/share/zoneinfo/Europe/Vatican  sha256 d5ade82cc4a232949b87d43157c84b2c355b66a6ac87cf6250ed6ead80b5018f  (2641 字节) <- tzdata 包里的 Europe/Rome 复制
+    usr/share/zoneinfo/GMT  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制
+    usr/share/zoneinfo/Pacific/Johnston  sha256 7f03d1bf5264e7ab023a2ef9b997ddfc8cb6936692407c770762b9c549523f33  (329 字节) <- tzdata 包里的 Pacific/Honolulu 复制
+    usr/share/zoneinfo/Pacific/Samoa  sha256 7c262b62985863aad47f13b0ef5db2e5cc917b5d38002de9a2ea83ddb0883458  (175 字节) <- tzdata 包里的 Pacific/Pago_Pago 复制
+    usr/share/zoneinfo/Pacific/Yap  sha256 1faba48c1b9392bf8daa049689f4d9aa6c0ba3e890ed1db0f5696fb8ce0a1047  (255 字节) <- tzdata 包里的 Pacific/Chuuk 复制
+    usr/share/zoneinfo/UTC  sha256 8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2  (114 字节) <- tzdata 包里的 Etc/UTC 复制
+    usr/share/zoneinfo/Africa/Asmera  sha256 65af76431c1dd400e1ada6687e648e0fba1f80138acccdf7987cd3e1cd01b199  (204 字节) <- tzdata 包里的 Africa/Asmara 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Argentina/ComodRivadavia  sha256 b8c0895d719898d1121d5be3e5160167431cace744d788709b5ee5db9320456d  (1062 字节) <- tzdata 包里的 America/Argentina/Catamarca 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Buenos_Aires  sha256 26653c941c26cb6f6047a3a67b2b6f15d311c7a39b24a9d834798bc8c9975f63  (1062 字节) <- tzdata 包里的 America/Argentina/Buenos_Aires 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Catamarca  sha256 b8c0895d719898d1121d5be3e5160167431cace744d788709b5ee5db9320456d  (1062 字节) <- tzdata 包里的 America/Argentina/Catamarca 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Cordoba  sha256 ba788d8a184c1e7af85cae16a7088f527ac04f460f9afcea07a7f48512ed5ef6  (1062 字节) <- tzdata 包里的 America/Argentina/Cordoba 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Fort_Wayne  sha256 90d2b2f4a8fd202b226187c209b020833300edec5ff86a463ccc685e8707532c  (1682 字节) <- tzdata 包里的 America/Indiana/Indianapolis 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Godthab  sha256 2865eb30df98918a550a02dda5c7f030543bec4b11006b235021b7c8052f55fc  (1889 字节) <- tzdata 包里的 America/Nuuk 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Indianapolis  sha256 90d2b2f4a8fd202b226187c209b020833300edec5ff86a463ccc685e8707532c  (1682 字节) <- tzdata 包里的 America/Indiana/Indianapolis 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Jujuy  sha256 3c69807a1ca90b18f45c27a70925aaca50c83db28b2b40e5af024aff6e03e7dd  (1034 字节) <- tzdata 包里的 America/Argentina/Jujuy 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Knox_IN  sha256 0acbd9e412b0daa55abf7c7f17c094f6d68974393b8d7e3509fb2a9acea35d5f  (2444 字节) <- tzdata 包里的 America/Indiana/Knox 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Louisville  sha256 b4fd3bdb157f9ffbc8423c71709efb0067868fac8bd4a3e99f77f089db3d8355  (2788 字节) <- tzdata 包里的 America/Kentucky/Louisville 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Mendoza  sha256 c5c395b6f47255814053dd32d90630a72421a4c2f2029efe171be4bb89209747  (1062 字节) <- tzdata 包里的 America/Argentina/Mendoza 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/America/Rosario  sha256 ba788d8a184c1e7af85cae16a7088f527ac04f460f9afcea07a7f48512ed5ef6  (1062 字节) <- tzdata 包里的 America/Argentina/Cordoba 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Antarctica/South_Pole  sha256 bfcb3bf057d9b44e1c5fab524e1493c8c05f24fcd78785de5ec9a06e9733a322  (1993 字节) <- tzdata 包里的 Antarctica/McMurdo 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Ashkhabad  sha256 fac7c69d1ba68a8eff06cf30f581f8c510d6823077c01796edcd02e7a42a93ae  (605 字节) <- tzdata 包里的 Asia/Ashgabat 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Calcutta  sha256 e90c341036cb7203200e293cb3b513267e104a39a594f35e195254e6bc0a17cf  (285 字节) <- tzdata 包里的 Asia/Kolkata 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Choibalsan  sha256 a9491746c4dcfeeec1f7427150b4aeef2cca6c6b467ca71f10521ab063c2d9e7  (877 字节) <- tzdata 包里的 Asia/Ulaanbaatar 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Chungking  sha256 64ffc2e43a94435a043c040d1d3af7e92d031adc78e7737af1861baa4eeef3e6  (561 字节) <- tzdata 包里的 Asia/Shanghai 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Dacca  sha256 fb1ba527629586f2a9eab9592ccc9da70ee85d58ab93eae2107fb5f35c4f139e  (323 字节) <- tzdata 包里的 Asia/Dhaka 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Katmandu  sha256 fd1b1f79259b0abf24338611262ed7bfa8401221d6d7820586c5ec7e16cf8e83  (198 字节) <- tzdata 包里的 Asia/Kathmandu 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Macao  sha256 32f02447246cac0dabd39d88b65c85e5b8761617918c8d233f0834b88887d989  (1227 字节) <- tzdata 包里的 Asia/Macau 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Rangoon  sha256 fd81c04aae19e5871420b21d844ce0dbb0862f36ab5073c31ecd438f44203463  (254 字节) <- tzdata 包里的 Asia/Yangon 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Saigon  sha256 2e7bf5be950d017068f2fd1bf5df40429cbe004c8ee506b6220d0fbc3923ae65  (337 字节) <- tzdata 包里的 Asia/Ho_Chi_Minh 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Thimbu  sha256 1b69d341510c98a956b7407be3f7d400beca437600bbffc9e87722898b362325  (189 字节) <- tzdata 包里的 Asia/Thimphu 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Ujung_Pandang  sha256 3a126d0aa493114faee67d28a4154ee41bbec10cdc60fcbd4bfe9a02125780ec  (254 字节) <- tzdata 包里的 Asia/Makassar 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Asia/Ulan_Bator  sha256 a9491746c4dcfeeec1f7427150b4aeef2cca6c6b467ca71f10521ab063c2d9e7  (877 字节) <- tzdata 包里的 Asia/Ulaanbaatar 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Atlantic/Faeroe  sha256 3626dd64f66d6a99d847f9b22199cc753692286b0e04682e8e3d3f4f636f033b  (1815 字节) <- tzdata 包里的 Atlantic/Faroe 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/ACT  sha256 42c3857585b16db2f8ffd47ba19faa60f473340de8d4fe9320ea7be861605906  (2190 字节) <- tzdata 包里的 Australia/Sydney 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/LHI  sha256 a323c5433991a963eb497b7da4d1d09848bf3ef5f5d64d9c9649f388e4bab9df  (1846 字节) <- tzdata 包里的 Australia/Lord_Howe 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/NSW  sha256 42c3857585b16db2f8ffd47ba19faa60f473340de8d4fe9320ea7be861605906  (2190 字节) <- tzdata 包里的 Australia/Sydney 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/North  sha256 7e7d08661216f7c1409f32e283efc606d5b92c0e788da8dd79e533838b421afa  (325 字节) <- tzdata 包里的 Australia/Darwin 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/Queensland  sha256 796e90cf37b6b74faca5e2669afb7524ccdb91269d20a744f385c773b254b467  (419 字节) <- tzdata 包里的 Australia/Brisbane 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/South  sha256 95dd846f153be6856098f7bbd37cfe23a6aa2e0d0a9afeb665c086ce44f9476d  (2208 字节) <- tzdata 包里的 Australia/Adelaide 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/Tasmania  sha256 18b412ce021fb16c4ebe628eae1a5fa1f5aa20d41fea1dfa358cb799caba81c8  (2358 字节) <- tzdata 包里的 Australia/Hobart 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/Victoria  sha256 96fc7f31072e9cc73abb6b2622b97c5f8dbb6cbb17be3920a4249d8d80933413  (2190 字节) <- tzdata 包里的 Australia/Melbourne 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Australia/West  sha256 025d4339487853fa1f3144127959734b20f7c7b4948cff5d72149a0541a67968  (446 字节) <- tzdata 包里的 Australia/Perth 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Brazil/Acre  sha256 c9b698b68af1f26810fe0f2ebc849d0f6600d82e34bbb302216a59289855428f  (614 字节) <- tzdata 包里的 America/Rio_Branco 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Brazil/DeNoronha  sha256 059264e0572701db3b6eb7a7a3539a5506134b245591215d8aa275d8179379f2  (702 字节) <- tzdata 包里的 America/Noronha 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Brazil/East  sha256 20d194f66d88edfb5df2a7d18585063ae146665b7ab2484bd0a6ea9547bbaa68  (1430 字节) <- tzdata 包里的 America/Sao_Paulo 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Brazil/West  sha256 c08edf4aede919b8c9a2e47fbb9f10e2e292c6730f6e6330e9bf9ad0485f00e5  (590 字节) <- tzdata 包里的 America/Manaus 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/CET  sha256 812f55aeb6e8cde9ddf4786e15eb4256b21e82cf5f5d28da1bad17d94570cac0  (2933 字节) <- tzdata 包里的 Europe/Brussels 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/CST6CDT  sha256 feba326ebe88eac20017a718748c46c68469a1e7f5e7716dcb8f1d43a6e6f686  (3592 字节) <- tzdata 包里的 America/Chicago 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Atlantic  sha256 4d9a667393f05a82df4df42843f6f7535ec113689529278d911d07a3c99b4e7f  (3424 字节) <- tzdata 包里的 America/Halifax 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Central  sha256 4cbeda42e9c21c0e3b8017248071bbd194136350581e3c71ee3312c0f6ddb383  (2566 字节) <- tzdata 包里的 America/Winnipeg 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Eastern  sha256 a587a1a1607439f7bac283e1815f2bdbafb9649a453d18e06c2e44e6996d888f  (3494 字节) <- tzdata 包里的 America/Toronto 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Mountain  sha256 b5e3d3820009abc262c82a3ebfa9261dd12fc210f77322ef121067b040866587  (2030 字节) <- tzdata 包里的 America/Edmonton 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Newfoundland  sha256 af5fb5eee2afdbb799dc9b15930fc32d941ba3ac2f8eeb95bbb0b6a43b263a02  (3655 字节) <- tzdata 包里的 America/St_Johns 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Pacific  sha256 e182e20ec67c46a7dd0aedb3d45fb1395edcb14ff2af2ac694a5776b307bed31  (2590 字节) <- tzdata 包里的 America/Vancouver 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Saskatchewan  sha256 ca3a93d3ca476c80987bcdc7f099ad68306f085a91bfb4dfcdedd8f31b97ba4c  (980 字节) <- tzdata 包里的 America/Regina 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Canada/Yukon  sha256 4eb47a3c29d81be9920a504ca21aa53fcaa76215cc52cc9d23e2feaae5c5c723  (1614 字节) <- tzdata 包里的 America/Whitehorse 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Chile/Continental  sha256 d020f0d77742314b28aae32ea68260ba99330143610cae84d2557151103ba2c0  (2515 字节) <- tzdata 包里的 America/Santiago 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Chile/EasterIsland  sha256 41bb9b06cff1425bcac1e027bab8721e320ae238bbec68781bebac5ee97a5d53  (2219 字节) <- tzdata 包里的 Pacific/Easter 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Cuba  sha256 63cfa33a3bee9f32ed51e4b57a9c6db453bfacf842ca4dea9ac1519d8109e9ac  (2388 字节) <- tzdata 包里的 America/Havana 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/EET  sha256 5c363e14151d751c901cdf06c502d9e1ac23b8e956973954763bfb39d5c53730  (2262 字节) <- tzdata 包里的 Europe/Athens 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/EST  sha256 91ac80fe976931c490d058c8ce8b5d71ffa6d4961f6ca13ea9c153f0b0bccea0  (182 字节) <- tzdata 包里的 America/Panama 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/EST5EDT  sha256 e9ed07d7bee0c76a9d442d091ef1f01668fee7c4f26014c0a868b19fe6c18a95  (3552 字节) <- tzdata 包里的 America/New_York 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Egypt  sha256 2dfb7e1822d085a4899bd56a526b041681c84b55617daee91499fd1990a989fb  (2399 字节) <- tzdata 包里的 Africa/Cairo 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Eire  sha256 0676251fa5226d9b79a6967c02b110e59399cdedc423610af2350715f3431684  (3492 字节) <- tzdata 包里的 Europe/Dublin 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Europe/Kiev  sha256 fb0ae91bd8cfb882853f5360055be7c6c3117fd2ff879cf727a4378e3d40c0d3  (2120 字节) <- tzdata 包里的 Europe/Kyiv 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Europe/Uzhgorod  sha256 fb0ae91bd8cfb882853f5360055be7c6c3117fd2ff879cf727a4378e3d40c0d3  (2120 字节) <- tzdata 包里的 Europe/Kyiv 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Europe/Zaporozhye  sha256 fb0ae91bd8cfb882853f5360055be7c6c3117fd2ff879cf727a4378e3d40c0d3  (2120 字节) <- tzdata 包里的 Europe/Kyiv 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/GB  sha256 c85495070dca42687df6a1c3ee780a27cbcb82f1844750ea6f642833a44d29b4  (3664 字节) <- tzdata 包里的 Europe/London 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/GB-Eire  sha256 c85495070dca42687df6a1c3ee780a27cbcb82f1844750ea6f642833a44d29b4  (3664 字节) <- tzdata 包里的 Europe/London 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/GMT+0  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/GMT-0  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/GMT0  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Greenwich  sha256 6d9f378883c079f86c0387a5547a92c449869d806e07de10084ab04f0249018d  (114 字节) <- tzdata 包里的 Etc/GMT 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/HST  sha256 7f03d1bf5264e7ab023a2ef9b997ddfc8cb6936692407c770762b9c549523f33  (329 字节) <- tzdata 包里的 Pacific/Honolulu 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Hongkong  sha256 6a5fcee243e5ab92698242d88c4699ceb7208a22ee97d342d11e41ebd2555a17  (1233 字节) <- tzdata 包里的 Asia/Hong_Kong 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Iceland  sha256 99291a4411992de52b9bcf0478771a5a711ddf95a7f808361b5d07b48dc6d9f8  (1162 字节) <- tzdata 包里的 Atlantic/Reykjavik 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Iran  sha256 30095335232a07c7181a1ced11b253f3912069845b8f43ea5f897d24349cd0ce  (1248 字节) <- tzdata 包里的 Asia/Tehran 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Israel  sha256 254b964265b94e16b4a498f0eb543968dec25f4cf80fba29b3d38e4a775ae837  (2388 字节) <- tzdata 包里的 Asia/Jerusalem 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Jamaica  sha256 c256a089e50f45fe7e6de89efa1ed0b0e35b3738c6b26f2f32cf2e7f6f29c36f  (482 字节) <- tzdata 包里的 America/Jamaica 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Japan  sha256 a02b9e66044dc5c35c5f76467627fdcba4aee1cc958606b85c777095cad82ceb  (309 字节) <- tzdata 包里的 Asia/Tokyo 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Kwajalein  sha256 4e667fd1ffb2490fac6810254575747f8f48b709dee755415e7eab59cad6a874  (302 字节) <- tzdata 包里的 Pacific/Kwajalein 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Libya  sha256 5b5769b460fbd13ee9a46a28d1f733150783888a749ee96d2cd3d5eba3300767  (625 字节) <- tzdata 包里的 Africa/Tripoli 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/MET  sha256 812f55aeb6e8cde9ddf4786e15eb4256b21e82cf5f5d28da1bad17d94570cac0  (2933 字节) <- tzdata 包里的 Europe/Brussels 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/MST  sha256 8a5973d2c62e2cbf2520f2b44e4a2ee9d2f455c93f0f45bfdeb4533af1584664  (360 字节) <- tzdata 包里的 America/Phoenix 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/MST7MDT  sha256 32e819c00a43b3c348f539d700d425504f20b8d068c16418d26fa9b693e775c9  (2460 字节) <- tzdata 包里的 America/Denver 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Mexico/BajaNorte  sha256 8c2e7b321726e6345912da396796bdb3672bfc4bd1a91c65ee58b38e004d4ca5  (2906 字节) <- tzdata 包里的 America/Tijuana 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Mexico/BajaSur  sha256 0561f636a54f0353ecc842cf37fd8117c2a596bb26424aa0d5eba3b10be79f1f  (1060 字节) <- tzdata 包里的 America/Mazatlan 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Mexico/General  sha256 528836f85316cf6a35da347ab0af6f7a625a98b7a8e8e105310477b34c53c647  (1222 字节) <- tzdata 包里的 America/Mexico_City 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/NZ  sha256 8000e3a323e8fd0212414e9426b020707a771c368ca0e151747f9ddb7b814b27  (2437 字节) <- tzdata 包里的 Pacific/Auckland 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/NZ-CHAT  sha256 c617b155ce657c9fea02fd9ddc7ac823a95f452c4a6580408d8db3a58902184f  (2054 字节) <- tzdata 包里的 Pacific/Chatham 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Navajo  sha256 32e819c00a43b3c348f539d700d425504f20b8d068c16418d26fa9b693e775c9  (2460 字节) <- tzdata 包里的 America/Denver 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/PRC  sha256 64ffc2e43a94435a043c040d1d3af7e92d031adc78e7737af1861baa4eeef3e6  (561 字节) <- tzdata 包里的 Asia/Shanghai 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/PST8PDT  sha256 68977bb9ad6d186fefc6c7abd36010a66e30008dcb2d376087a41c49861e7268  (2852 字节) <- tzdata 包里的 America/Los_Angeles 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Pacific/Enderbury  sha256 1cd4c02abb07fd1d96dd046529c98d95de4a71774fd328170a3128bdcd62fba4  (220 字节) <- tzdata 包里的 Pacific/Kanton 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Pacific/Ponape  sha256 394e49033055cfca49245832fe283191982e924f13ac0e3bfb81f97a11f85bf0  (289 字节) <- tzdata 包里的 Pacific/Pohnpei 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Pacific/Truk  sha256 1faba48c1b9392bf8daa049689f4d9aa6c0ba3e890ed1db0f5696fb8ce0a1047  (255 字节) <- tzdata 包里的 Pacific/Chuuk 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Poland  sha256 4e22c33db79517472480b54491a49e0da299f3072d7490ce97f1c4fd6779acab  (2654 字节) <- tzdata 包里的 Europe/Warsaw 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Portugal  sha256 92b07cb24689226bf934308d1f1bd33c306aa4da610c52cd5bce25077960502c  (3527 字节) <- tzdata 包里的 Europe/Lisbon 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/ROC  sha256 0cc990c0ea4faa5db9b9edcd7fcbc028a4f87a6d3a0f567dac76cb222b718b19  (761 字节) <- tzdata 包里的 Asia/Taipei 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/ROK  sha256 2c8f4bb15dd77090b497e2a841ff3323ecbbae4f9dbb9edead2f8dd8fb5d8bb4  (617 字节) <- tzdata 包里的 Asia/Seoul 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Singapore  sha256 5e67952267aa709f212739bb4e302d8b59d6240c5ac0eaaaee32330e71d7da12  (401 字节) <- tzdata 包里的 Asia/Singapore 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Turkey  sha256 264e308e7743b5afee2d673c5b57567636dabc925bb0be513939996e856718a5  (1933 字节) <- tzdata 包里的 Europe/Istanbul 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/UCT  sha256 8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2  (114 字节) <- tzdata 包里的 Etc/UTC 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Alaska  sha256 385fe1232365859f607e890bbc1b37bcac6c2d13932ecf8cee82ed76ee156043  (2371 字节) <- tzdata 包里的 America/Anchorage 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Aleutian  sha256 9d767d4f8dfffee4fdf29e594a8552a41aa77d41cdb4a2e5f7687c94b5699e54  (2356 字节) <- tzdata 包里的 America/Adak 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Arizona  sha256 8a5973d2c62e2cbf2520f2b44e4a2ee9d2f455c93f0f45bfdeb4533af1584664  (360 字节) <- tzdata 包里的 America/Phoenix 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Central  sha256 feba326ebe88eac20017a718748c46c68469a1e7f5e7716dcb8f1d43a6e6f686  (3592 字节) <- tzdata 包里的 America/Chicago 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/East-Indiana  sha256 90d2b2f4a8fd202b226187c209b020833300edec5ff86a463ccc685e8707532c  (1682 字节) <- tzdata 包里的 America/Indiana/Indianapolis 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Eastern  sha256 e9ed07d7bee0c76a9d442d091ef1f01668fee7c4f26014c0a868b19fe6c18a95  (3552 字节) <- tzdata 包里的 America/New_York 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Hawaii  sha256 7f03d1bf5264e7ab023a2ef9b997ddfc8cb6936692407c770762b9c549523f33  (329 字节) <- tzdata 包里的 Pacific/Honolulu 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Indiana-Starke  sha256 0acbd9e412b0daa55abf7c7f17c094f6d68974393b8d7e3509fb2a9acea35d5f  (2444 字节) <- tzdata 包里的 America/Indiana/Knox 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Michigan  sha256 85e733f32a98d828f907ad46de02d9740559bd180af65d0ff7473f80dfae0f98  (2230 字节) <- tzdata 包里的 America/Detroit 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Mountain  sha256 32e819c00a43b3c348f539d700d425504f20b8d068c16418d26fa9b693e775c9  (2460 字节) <- tzdata 包里的 America/Denver 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Pacific  sha256 68977bb9ad6d186fefc6c7abd36010a66e30008dcb2d376087a41c49861e7268  (2852 字节) <- tzdata 包里的 America/Los_Angeles 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/US/Samoa  sha256 7c262b62985863aad47f13b0ef5db2e5cc917b5d38002de9a2ea83ddb0883458  (175 字节) <- tzdata 包里的 Pacific/Pago_Pago 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Universal  sha256 8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2  (114 字节) <- tzdata 包里的 Etc/UTC 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/W-SU  sha256 2a69287d1723e93f0f876f0f242866f09569d77b91bde7fa4d9d06b8fcd4883c  (1535 字节) <- tzdata 包里的 Europe/Moscow 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/WET  sha256 92b07cb24689226bf934308d1f1bd33c306aa4da610c52cd5bce25077960502c  (3527 字节) <- tzdata 包里的 Europe/Lisbon 复制（软链在 tzdata-legacy）
+    usr/share/zoneinfo/Zulu  sha256 8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2  (114 字节) <- tzdata 包里的 Etc/UTC 复制（软链在 tzdata-legacy）
+  没补的软链（164 条）：tzdata: localtime、posixrules（不是时区名（glibc 用的））；tzdata-legacy: 162 条（被 exclude 排除（posix/right 等）；如 right/Africa/Asmera、right/Africa/Timbuktu、right/America/Argentina/ComodRivadavia、right/America/Atka 等）。
+
+包（Debian 13 trixie arm64；主池 / 安全池索引里最高的那个；每个包的来源（主池四家 / 安全池五家）和 php-packages.mjs 的 urls 一致）：
+  php8.4-cli  8.4.29-1~deb13u1  1697712 字节  sha256 42defe6b27dca3857339a037a9c46cd6b37373078e040c8cfc90cc7d9e873a0a
+    file: pool/updates/main/p/php8.4/php8.4-cli_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-cli_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-cli_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-cli_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-cli_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-cli_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/b5f8c16f42dc562bca491ba1eea1e3fae4b49358/php8.4-cli_8.4.29-1~deb13u1_arm64.deb
+  php8.4-common  8.4.29-1~deb13u1  773540 字节  sha256 1b009b13c93f758267adf3936d2367ec36a8f3668250c0ab0fbd4d2a965a13e7
+    file: pool/updates/main/p/php8.4/php8.4-common_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-common_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-common_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-common_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-common_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-common_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/81a2d5a448e68a3974703f80d706f8262a2c28be/php8.4-common_8.4.29-1~deb13u1_arm64.deb
+  php8.4-opcache  8.4.29-1~deb13u1  372232 字节  sha256 8a99a877a4f235df0a71fc8ba04a1129425828b2471c17835f961d41c0c74a4f
+    file: pool/updates/main/p/php8.4/php8.4-opcache_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-opcache_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-opcache_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-opcache_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-opcache_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-opcache_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/b209cf84661a618eb74ef2584739475806c37324/php8.4-opcache_8.4.29-1~deb13u1_arm64.deb
+  php8.4-readline  8.4.29-1~deb13u1  12540 字节  sha256 53e10dcd5e3e8977314ec77b006efe7d5fdc62a9ba176bf06576ab38256a2dcb
+    file: pool/updates/main/p/php8.4/php8.4-readline_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-readline_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-readline_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-readline_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-readline_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-readline_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/9a76d8feafdb65dda499c3cfe3888100a0fdb0a1/php8.4-readline_8.4.29-1~deb13u1_arm64.deb
+  php8.4-mbstring  8.4.29-1~deb13u1  437556 字节  sha256 cedec8870943b5c70ba4d457041cb445a1bb680ef2227c3c3a3e4dbb257a48f0
+    file: pool/updates/main/p/php8.4/php8.4-mbstring_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-mbstring_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-mbstring_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-mbstring_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-mbstring_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-mbstring_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/5d508415b79f370adf8c067084eb68faec2d7948/php8.4-mbstring_8.4.29-1~deb13u1_arm64.deb
+  php8.4-xml  8.4.29-1~deb13u1  556168 字节  sha256 ec47b2a510b7e8a77631cc94787473a2a7e1addd50dc25206a6b1fe34a165e83
+    file: pool/updates/main/p/php8.4/php8.4-xml_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-xml_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-xml_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-xml_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-xml_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-xml_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/fd35e45b3338f72fab128558c566d512671646b7/php8.4-xml_8.4.29-1~deb13u1_arm64.deb
+  php8.4-curl  8.4.29-1~deb13u1  37676 字节  sha256 887a2f162249da23ddc2ec8fd5604a9a9a3c54730d4887b6dd23b6272583aff2
+    file: pool/updates/main/p/php8.4/php8.4-curl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-curl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-curl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-curl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-curl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-curl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/25d92e384bc09bde8d896bbb80b035fc8f613e94/php8.4-curl_8.4.29-1~deb13u1_arm64.deb
+  php8.4-sqlite3  8.4.29-1~deb13u1  33216 字节  sha256 e6314b1d59505fd40107bc7e6a04f13e27832e988f45f5a56131964f77184a29
+    file: pool/updates/main/p/php8.4/php8.4-sqlite3_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-sqlite3_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-sqlite3_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-sqlite3_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-sqlite3_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-sqlite3_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/bc6e31612882e83641cab54ee437d50bf0b38c58/php8.4-sqlite3_8.4.29-1~deb13u1_arm64.deb
+  php8.4-zip  8.4.29-1~deb13u1  27788 字节  sha256 2f8c52e9cfbbcdf050855fc8b75cf20582cada76842fe5a28a336bbac003d513
+    file: pool/updates/main/p/php8.4/php8.4-zip_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-zip_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-zip_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-zip_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-zip_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-zip_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/302d6c9ab20cd6c71e8f21d1c5cd8fde20d098f3/php8.4-zip_8.4.29-1~deb13u1_arm64.deb
+  php8.4-bcmath  8.4.29-1~deb13u1  24364 字节  sha256 221b335bc6a0256e91bb917fd379d825e48dd374ce02d6eae4dec3234d3d5666
+    file: pool/updates/main/p/php8.4/php8.4-bcmath_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-bcmath_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-bcmath_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-bcmath_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-bcmath_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-bcmath_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/fe6861cf1d674c0991e5ab4d85645319efdfdcee/php8.4-bcmath_8.4.29-1~deb13u1_arm64.deb
+  php8.4-bz2  8.4.29-1~deb13u1  10824 字节  sha256 02aaaebbd9d37b2ecab1fabf814655314a637bb2e09d58c70de41d64ff5cb0be
+    file: pool/updates/main/p/php8.4/php8.4-bz2_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-bz2_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-bz2_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-bz2_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-bz2_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-bz2_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/fe4e425dbe6afe6c90c24c8ef6232aedc2d6ea83/php8.4-bz2_8.4.29-1~deb13u1_arm64.deb
+  php8.4-intl  8.4.29-1~deb13u1  142576 字节  sha256 ee2ff9e5a0852b121f9e7870e8955c129f6f0fed906bc6b7510c1b2b76b64c02
+    file: pool/updates/main/p/php8.4/php8.4-intl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-intl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-intl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-intl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-intl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-intl_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/f9f029179a7bdfb00e336c61e8fcd3cd41c4d39e/php8.4-intl_8.4.29-1~deb13u1_arm64.deb
+  php8.4-gd  8.4.29-1~deb13u1  32776 字节  sha256 4322c90ec16a2d33bdee7c5b4aadd6316cabb04ff3929b4ae65e6173d88894c1
+    file: pool/updates/main/p/php8.4/php8.4-gd_8.4.29-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-gd_8.4.29-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/p/php8.4/php8.4-gd_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/php8.4/php8.4-gd_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/php8.4/php8.4-gd_8.4.29-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/php8.4/php8.4-gd_8.4.29-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/0b1a7ff0eeb6e2ac5a09563f9e6610e1a1593de4/php8.4-gd_8.4.29-1~deb13u1_arm64.deb
+  gcc-14-base  14.2.0-19  49444 字节  sha256 34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594
+    file: pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://snapshot.debian.org/file/87c09e6876e5e1f88c9ed4a8bb7d1bbaaf2b77f8/gcc-14-base_14.2.0-19_arm64.deb
+  libabsl20240722  20240722.0-4  452500 字节  sha256 eb6648c73cd69c577a2bc18c8d66d44de897c0207a734ffdb55f91945404d0ac
+    file: pool/main/a/abseil/libabsl20240722_20240722.0-4_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/a/abseil/libabsl20240722_20240722.0-4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/a/abseil/libabsl20240722_20240722.0-4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/a/abseil/libabsl20240722_20240722.0-4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/abseil/libabsl20240722_20240722.0-4_arm64.deb
+    url:  https://snapshot.debian.org/file/5d2479b3bcedb7edb2ae86964c2c4627b1f8148f/libabsl20240722_20240722.0-4_arm64.deb
+  libaom3  3.12.1-1+deb13u1  1670644 字节  sha256 552e2bd21772a39713a0c63e814039f558b355d048f0d0bfc4009658253cc1e9
+    file: pool/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/2df3419f1ff8be8ce001e80a7a987b7c4a605c71/libaom3_3.12.1-1+deb13u1_arm64.deb
+  libargon2-1  0~20190702+dfsg-4+b2  21076 字节  sha256 318fa693b30b3a4a2a0264916bee3541b72ad9878b50bc549c80045040302c3e
+    file: pool/main/a/argon2/libargon2-1_0~20190702+dfsg-4+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/a/argon2/libargon2-1_0~20190702+dfsg-4+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/a/argon2/libargon2-1_0~20190702+dfsg-4+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/a/argon2/libargon2-1_0~20190702+dfsg-4+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/argon2/libargon2-1_0~20190702+dfsg-4+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/8c8723a121de46281fd71e07e823e69de88899c5/libargon2-1_0~20190702+dfsg-4+b2_arm64.deb
+  libavif16  1.2.1-1.2  125176 字节  sha256 1435e95c019f54b062b5526119664121dbb05d2b76f50f6733f90abc2ef700bc
+    file: pool/main/liba/libavif/libavif16_1.2.1-1.2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/liba/libavif/libavif16_1.2.1-1.2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/liba/libavif/libavif16_1.2.1-1.2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/liba/libavif/libavif16_1.2.1-1.2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/liba/libavif/libavif16_1.2.1-1.2_arm64.deb
+    url:  https://snapshot.debian.org/file/4e27be989e083e4461691089881c798b1d75e5dd/libavif16_1.2.1-1.2_arm64.deb
+  libbrotli1  1.1.0-2+deb13u1  293896 字节  sha256 a8caceeddd3a407888234ef488e0a773299e05fac703c8695166a0a9bc86587f
+    file: pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/67c1797ab7da58ed6a2cd694ba8c250a53fd382a/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+  libbsd0  0.12.2-2  128944 字节  sha256 6827c1b3ad8dcbf3478803f9150359433e3376a3bde01c4503888a22eb3924e3
+    file: pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    url:  https://snapshot.debian.org/file/bf9e11cc725cba043e9bc68835837aa9deaf746c/libbsd0_0.12.2-2_arm64.deb
+  libcom-err2  1.47.2-3+b12  24932 字节  sha256 1acba7e14a17a3f4b8008454e1a75840a5cdff4259d3c1d369092d82089ea0d8
+    file: pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://snapshot.debian.org/file/2e84eee074d761fce690376c1cf7e052fca6c3e6/libcom-err2_1.47.2-3+b12_arm64.deb
+  libcurl4t64  8.14.1-2+deb13u7  361184 字节  sha256 264718feb6d2466fff82da4dd783a1f221ae73031fbda7a9e398cc5861fd2303
+    file: pool/main/c/curl/libcurl4t64_8.14.1-2+deb13u7_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/c/curl/libcurl4t64_8.14.1-2+deb13u7_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/c/curl/libcurl4t64_8.14.1-2+deb13u7_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/c/curl/libcurl4t64_8.14.1-2+deb13u7_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/c/curl/libcurl4t64_8.14.1-2+deb13u7_arm64.deb
+    url:  https://snapshot.debian.org/file/9f2369f563565bb853e9eaa45e618e78e7d8639e/libcurl4t64_8.14.1-2+deb13u7_arm64.deb
+  libdav1d7  1.5.1-1  252128 字节  sha256 bcb430fa4c5f05bc3fa4dd9f18b7b0498ec9701c23e83bf57a29996216c3a245
+    file: pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/b46997f4cabaf874dcf80ce7de7bab255523283e/libdav1d7_1.5.1-1_arm64.deb
+  libdeflate0  1.23-2  42376 字节  sha256 ddd23094f9608f2ff9ea2256df2e917e315524371a6a82cb9daa921557c5a595
+    file: pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://snapshot.debian.org/file/7eec5cb1cd0acb9f0f4743a5de7c736b17570baf/libdeflate0_1.23-2_arm64.deb
+  libedit2  3.1-20250104-1  89296 字节  sha256 496c31df89fac9cb7e98102fcc21daf887376dcd9914f6322c86dd5bd4360ff1
+    file: pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    url:  https://snapshot.debian.org/file/15b1682c4cc74efa277bd7f8793a26f17ed48f24/libedit2_3.1-20250104-1_arm64.deb
+  libffi8  3.4.8-2  21260 字节  sha256 d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01
+    file: pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://snapshot.debian.org/file/4c9a0dae1e87367e6794583e71d9bac024e71ac7/libffi8_3.4.8-2_arm64.deb
+  libfontconfig1  2.15.0-2.3  387092 字节  sha256 872781cf62926b68c34a4302a3caae334ff8d4d83a2b2477f8fb454460aadc99
+    file: pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://snapshot.debian.org/file/7c9ab3453844b67002474d221073824a504a7e9c/libfontconfig1_2.15.0-2.3_arm64.deb
+  libfreetype6  2.13.3+dfsg-1+deb13u2  422360 字节  sha256 e743a5b04183fcc2fc8347abadcecb30c82528012bd446f8168195bd1552721a
+    file: pool/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/06f8b8be3b088ce5186f20f28aeb7c2aa171fca7/libfreetype6_2.13.3+dfsg-1+deb13u2_arm64.deb
+  libgav1-1  0.19.0-3+b1  490940 字节  sha256 441bdfa9e19df94067968de72aafa71d7b09877fa14153f456f828e140f8e3ff
+    file: pool/main/libg/libgav1/libgav1-1_0.19.0-3+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libg/libgav1/libgav1-1_0.19.0-3+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libg/libgav1/libgav1-1_0.19.0-3+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libg/libgav1/libgav1-1_0.19.0-3+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libg/libgav1/libgav1-1_0.19.0-3+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/418e457ffa79e726f99df426e57b3bb28b66c243/libgav1-1_0.19.0-3+b1_arm64.deb
+  libgcrypt20  1.11.0-7+deb13u1  741128 字节  sha256 243a42b879c6675348279a3f9a40e535d57185af00dbfd51b7481e777f163da6
+    file: pool/main/libg/libgcrypt20/libgcrypt20_1.11.0-7+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libg/libgcrypt20/libgcrypt20_1.11.0-7+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libg/libgcrypt20/libgcrypt20_1.11.0-7+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libg/libgcrypt20/libgcrypt20_1.11.0-7+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libg/libgcrypt20/libgcrypt20_1.11.0-7+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/f5012f4a719bed6887f57d133758be7805428c25/libgcrypt20_1.11.0-7+deb13u1_arm64.deb
+  libgd3  2.3.3-14~deb13u3  115604 字节  sha256 1747fbbae88276ce6b2f1a1bcd6139a5bf0f0a1ccb231b26f15e4de248736bb2
+    file: pool/updates/main/libg/libgd2/libgd3_2.3.3-14~deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libg/libgd2/libgd3_2.3.3-14~deb13u3_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/libg/libgd2/libgd3_2.3.3-14~deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libg/libgd2/libgd3_2.3.3-14~deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libg/libgd2/libgd3_2.3.3-14~deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libg/libgd2/libgd3_2.3.3-14~deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/b531fdacb2973856eba4a86bb6cb5a16988056bc/libgd3_2.3.3-14~deb13u3_arm64.deb
+  libgmp10  2:6.3.0+dfsg-3  535088 字节  sha256 a27bbc27f119161ea9702c8dd66f54131cdf0d2ca73000f50ea91ef2fdfef0fb
+    file: pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://snapshot.debian.org/file/a83ac683df04ef61869b581222c88731009d2028/libgmp10_6.3.0+dfsg-3_arm64.deb
+  libgnutls30t64  3.8.9-3+deb13u4  1378804 字节  sha256 337ef41ab360015d051d6a07f85f8aa6706b35712e3dea23157eba9c902196e2
+    file: pool/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://snapshot.debian.org/file/cd179066d4266a1c6c26038dcc8c1133186a9a07/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+  libgomp1  14.2.0-19  123520 字节  sha256 43e84cb7971d8a4d8870cab6204e998ea4f23ee1339bb0ff556dd881bac82d25
+    file: pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://snapshot.debian.org/file/a4c77962e01764215646ae523d4b1d4dde544e4a/libgomp1_14.2.0-19_arm64.deb
+  libgpg-error0  1.51-4  78544 字节  sha256 f9a8ee3f325360dbbb1c98331c60c7aa454a054a8a4564bc36b3e52fb53e019e
+    file: pool/main/libg/libgpg-error/libgpg-error0_1.51-4_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libg/libgpg-error/libgpg-error0_1.51-4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libg/libgpg-error/libgpg-error0_1.51-4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libg/libgpg-error/libgpg-error0_1.51-4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libg/libgpg-error/libgpg-error0_1.51-4_arm64.deb
+    url:  https://snapshot.debian.org/file/9610bcd5aa0df7f5cbc28456fff7efb37a4f48a4/libgpg-error0_1.51-4_arm64.deb
+  libgssapi-krb5-2  1.21.3-5+deb13u2  127872 字节  sha256 10eed2ae453ec56135bf23fbf8b2b19cc6536017a3fe7702814c2bc6e185bf8c
+    file: pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/8a0e3be94ba0d3290d0f6111fa5df5539e0ebfe7/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+  libheif1  1.23.7-2~deb13u1  725108 字节  sha256 54db852bffb83fe74e2b554f78ce0e0979d9db1def2593cb8ecaa8422bcdeeb5
+    file: pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/5a1fe7a8de7d52dfcc7f20d91fb03320d7359616/libheif1_1.23.7-2~deb13u1_arm64.deb
+  libhogweed6t64  3.10.1-1  331628 字节  sha256 cb92d5a51c4fd6c7b7cbb62aaa60c7af830d0bea5b410fb1f47ee685e26944d1
+    file: pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/e6f5e29df343af123b6c0c1cffe57858d2c4cd0c/libhogweed6t64_3.10.1-1_arm64.deb
+  libicu76  76.1-4  9523672 字节  sha256 62eb15577c881b7d02aa861e3eb860902335630cc8174daf525b48c2fa39298f
+    file: pool/main/i/icu/libicu76_76.1-4_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/i/icu/libicu76_76.1-4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/i/icu/libicu76_76.1-4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/i/icu/libicu76_76.1-4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/i/icu/libicu76_76.1-4_arm64.deb
+    url:  https://snapshot.debian.org/file/8bfd53ff793d1cb46b0fe3905bb123634e1c5830/libicu76_76.1-4_arm64.deb
+  libidn2-0  2.3.8-2  107232 字节  sha256 d2e5cef812f15db1eeb35f0a193158ee102a9e94284036c0e293521f2761d2d7
+    file: pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://snapshot.debian.org/file/9ee3325aae6efd56bd85e55eb6d8968e8fcda1bc/libidn2-0_2.3.8-2_arm64.deb
+  libimagequant0  2.18.0-1+b2  34596 字节  sha256 cac78241d9022f4107c9e167aa9e3fe68878eb8b0c6388b780b99ea1ad7eb628
+    file: pool/main/libi/libimagequant/libimagequant0_2.18.0-1+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libi/libimagequant/libimagequant0_2.18.0-1+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libi/libimagequant/libimagequant0_2.18.0-1+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libi/libimagequant/libimagequant0_2.18.0-1+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libi/libimagequant/libimagequant0_2.18.0-1+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/4dd5f959745fde6c4baabf66ad0bd39460692f54/libimagequant0_2.18.0-1+b2_arm64.deb
+  libjbig0  2.1-6.1+b2  30360 字节  sha256 dbecef09dbafd82ff6444aa1cb45053b6331985b20ab2590eff052d7d6b1bb18
+    file: pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/67848c5723c8af1efc7e651164fc5f95a36d6961/libjbig0_2.1-6.1+b2_arm64.deb
+  libjpeg62-turbo  1:2.1.5-4  172784 字节  sha256 e4989073bb0bac8a6ec043c7adb80e1dfe601d8552233da48bb24ab45d1a1d4a
+    file: pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://snapshot.debian.org/file/f1b51df93dc6344f4cb30d3cb7e0984aedbb2b36/libjpeg62-turbo_2.1.5-4_arm64.deb
+  libk5crypto3  1.21.3-5+deb13u2  82180 字节  sha256 1982449c930a9b52de8f976cb53af9e8aafb4382e63d7f619659a1e408a2cc5c
+    file: pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/e4b7c6786c1285ac1262516b5a845ae6116de16f/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+  libkeyutils1  1.6.3-6  9716 字节  sha256 5e680f317a6613161986417fb3ed63007c9228343f5ac2348551b103cc7fd7b4
+    file: pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://snapshot.debian.org/file/bcb2ef3b92a9a8dd5652b73efa8b1beeb5e07d0a/libkeyutils1_1.6.3-6_arm64.deb
+  libkrb5-3  1.21.3-5+deb13u2  309152 字节  sha256 613608b23bf38abc0ddbf167e6498e443e3cfb3d48e397f01a1af4d3497779f7
+    file: pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/2e27d7c6b55403a792128be0c84c50eb91bccd7b/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+  libkrb5support0  1.21.3-5+deb13u2  33236 字节  sha256 637bc4633e83c7d46c08aa00e1680440bd63a1329e5e552955dab59579ddf1d4
+    file: pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/f76e7a513ea86ece4a7db62d43fc26356af383aa/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+  libldap2  2.6.10+dfsg-1  179312 字节  sha256 38fae6af20d41e4b0a8ea1b96d0b81a7a5551a61595bc866c9af870eadfdf1bd
+    file: pool/main/o/openldap/libldap2_2.6.10+dfsg-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/o/openldap/libldap2_2.6.10+dfsg-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/o/openldap/libldap2_2.6.10+dfsg-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/o/openldap/libldap2_2.6.10+dfsg-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/o/openldap/libldap2_2.6.10+dfsg-1_arm64.deb
+    url:  https://snapshot.debian.org/file/429adcc30fcd80af242e094a7c35387fe9dfea94/libldap2_2.6.10+dfsg-1_arm64.deb
+  liblerc4  4.0.0+ds-5  146184 字节  sha256 db015dc1888371e490594f8aaaaa55356313478d744fa69e242e034e4c2a0019
+    file: pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://snapshot.debian.org/file/13f6bbea5eb49960b69f605fc29e7a479015d6f8/liblerc4_4.0.0+ds-5_arm64.deb
+  libmd0  1.1.0-2+b1  33664 字节  sha256 772e86842fd3fa1816a0cfee4833a73996aaa550461491543b886b9c8f999052
+    file: pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/8116ea5ad4527d00e5555b62a35aae2869ebd51c/libmd0_1.1.0-2+b1_arm64.deb
+  libnettle8t64  3.10.1-1  310548 字节  sha256 16107ce5a7b522da021fa8aba42d42af9c5e90ddabfcda3710aff6ea95808ee0
+    file: pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/4cfc08ba3e0c52f6c4e89a8cbc9b9298e5d04a49/libnettle8t64_3.10.1-1_arm64.deb
+  libnghttp2-14  1.64.0-1.1+deb13u2  71608 字节  sha256 968f022ccb34f89c7ac4df0567b4d916f05f9235ad39fe2cf1ab6a12bacf5d80
+    file: pool/main/n/nghttp2/libnghttp2-14_1.64.0-1.1+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/nghttp2/libnghttp2-14_1.64.0-1.1+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/nghttp2/libnghttp2-14_1.64.0-1.1+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/nghttp2/libnghttp2-14_1.64.0-1.1+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/nghttp2/libnghttp2-14_1.64.0-1.1+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/6c529ea056238024520bfaeb480bb3e67398e9d7/libnghttp2-14_1.64.0-1.1+deb13u2_arm64.deb
+  libnghttp3-9  1.8.0-1  63232 字节  sha256 26bfb8d1bead043f57d95663bab02f7611e7078fb7cf71383fa480c4b4c24d81
+    file: pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_arm64.deb
+    url:  https://snapshot.debian.org/file/49fc3e3b40589d073a3ff868bb451efd40b45562/libnghttp3-9_1.8.0-1_arm64.deb
+  libonig5  6.9.9-1+b1  180512 字节  sha256 137e708575c0622d347815d19cb471a107546b16e9602805ee27afad7bba107f
+    file: pool/main/libo/libonig/libonig5_6.9.9-1+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libo/libonig/libonig5_6.9.9-1+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libo/libonig/libonig5_6.9.9-1+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libo/libonig/libonig5_6.9.9-1+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libo/libonig/libonig5_6.9.9-1+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/113662b38ef8e746107870fcfd4e2cf5141981a1/libonig5_6.9.9-1+b1_arm64.deb
+  libp11-kit0  0.25.5-3  409108 字节  sha256 78bfc746e68a5217e845f488f69100ed89d10c8886fbd3ffce937acb6a7d88fb
+    file: pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://snapshot.debian.org/file/004d7654aee74c5b3f4944cd8996657bbd4487ec/libp11-kit0_0.25.5-3_arm64.deb
+  libpcre2-8-0  10.46-1~deb13u3  262648 字节  sha256 1a02b7129990690ea095fd35d7ace6853742923d158019e1fb4ef27efd2c51a7
+    file: pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/278de97d430c18fce681d027ecd0b3b13fb667ef/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+  libpng16-16t64  1.6.48-1+deb13u6  275220 字节  sha256 57177299a638e30032a7191cc32a1b25fe4de7565164d770685d6d7f56771317
+    file: pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://snapshot.debian.org/file/8dd9e06ee1100a26770a77ef9cbd6ed27d67d221/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+  libpsl5t64  0.21.2-1.1+b1  57076 字节  sha256 7ea03d8a7d16edce7b1b1e94980c058c0f1fb3c595eb9154b0e8590d0e7f75af
+    file: pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/e2dd263921705bcc2d84ddd13e6c719223630a4b/libpsl5t64_0.21.2-1.1+b1_arm64.deb
+  librav1e0.7  0.7.1-9+b2  661792 字节  sha256 1b81b3c3494033bb32573442ce49f253dc76e262de8b28d4bfa3f433cd9783d4
+    file: pool/main/r/rust-rav1e/librav1e0.7_0.7.1-9+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/r/rust-rav1e/librav1e0.7_0.7.1-9+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/r/rust-rav1e/librav1e0.7_0.7.1-9+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/r/rust-rav1e/librav1e0.7_0.7.1-9+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/r/rust-rav1e/librav1e0.7_0.7.1-9+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/da45bb0633bcab08213dc5ddab0ef41e983c3860/librav1e0.7_0.7.1-9+b2_arm64.deb
+  librtmp1  2.4+20151223.gitfa8646d.1-2+b5  56840 字节  sha256 20d52d20c4834158e956ae8e1d42a61d22330062052116d5422daa2d3b1d433b
+    file: pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb
+    url:  https://snapshot.debian.org/file/52c73625cf9757cab13603cb176c76e5822c42b2/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_arm64.deb
+  libsasl2-2  2.1.28+dfsg1-9  55628 字节  sha256 6431628c62524c8397255c1c4a7c7ef63661b801f3be9a59ad41e7a2e46e6210
+    file: pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-9_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-9_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-9_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-9_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-9_arm64.deb
+    url:  https://snapshot.debian.org/file/f4d51b39388744bebe4397b78f9e2f1f9f9827fc/libsasl2-2_2.1.28+dfsg1-9_arm64.deb
+  libsharpyuv0  1.5.0-0.1  114456 字节  sha256 5a37f40f806df4b67a2bdaa750add7a9ff29abd3119a8ceac773b886cbf3d9f9
+    file: pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://snapshot.debian.org/file/07d6d6a041b734251cedf017131bd89b7c73c468/libsharpyuv0_1.5.0-0.1_arm64.deb
+  libsodium23  1.0.18-1+deb13u1  120444 字节  sha256 d94fc46204b65a965e356ebc19f9f88aeb20a9c777cb9a6569e75f75d0ae5523
+    file: pool/main/libs/libsodium/libsodium23_1.0.18-1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libs/libsodium/libsodium23_1.0.18-1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libs/libsodium/libsodium23_1.0.18-1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libs/libsodium/libsodium23_1.0.18-1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libs/libsodium/libsodium23_1.0.18-1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/283449abed3611000399635e3d5dc333b29c4c08/libsodium23_1.0.18-1+deb13u1_arm64.deb
+  libsqlite3-0  3.46.1-7+deb13u2  854152 字节  sha256 5b09efca71cb7a16d67f5453af3989ae1a84fe6b68c6dd3913de527cb0ca23aa
+    file: pool/main/s/sqlite3/libsqlite3-0_3.46.1-7+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/03fff34863ff04ed2c95c454bef9950ce5509d16/libsqlite3-0_3.46.1-7+deb13u2_arm64.deb
+  libssh2-1t64  1.11.1-1+deb13u2  236268 字节  sha256 245565f4ce5493d67a3c54e26bc3d9cf28b1b70eeb912de7cda61af52268017d
+    file: pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/cab9e9d683b356819226c760882fc18b5b639a93/libssh2-1t64_1.11.1-1+deb13u2_arm64.deb
+  libssl3t64  3.5.10-1~deb13u1  2781672 字节  sha256 4b4eaf64e5c5eccbbd561f30620f4e37e66b32de0cde5f90c7c44f5c2a42fc56
+    file: pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    url:  https://security.debian.org/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/4862f730fdc245eacb70aee01d24e0ab3525a176/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+  libsvtav1enc2  2.3.0+dfsg-1  1557884 字节  sha256 9b7de4fcdaba3fdc0fe8eed956cd5ce270158c858493db901bfcb9bd4a432fb6
+    file: pool/main/s/svt-av1/libsvtav1enc2_2.3.0+dfsg-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/s/svt-av1/libsvtav1enc2_2.3.0+dfsg-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/s/svt-av1/libsvtav1enc2_2.3.0+dfsg-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/s/svt-av1/libsvtav1enc2_2.3.0+dfsg-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/s/svt-av1/libsvtav1enc2_2.3.0+dfsg-1_arm64.deb
+    url:  https://snapshot.debian.org/file/2fe5e8a3ffde4f1d24e5c6318a5e72758469cbc4/libsvtav1enc2_2.3.0+dfsg-1_arm64.deb
+  libtasn1-6  4.20.0-2+deb13u1  47304 字节  sha256 e421da949cd26245f24c594265d6a01900b5e060e80793f68b977f7bfaa009ef
+    file: pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/2cb2efefcc23a14be23a188f9f31e172c60ce261/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+  libtiff6  4.7.0-3+deb13u3  325232 字节  sha256 208e9fdc14ed88a30f31fdfb993d1e8ab19f9ab29f3cd8546ffb4ea3f74f5a3f
+    file: pool/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/5e4fec5c53e730725b92a01b3e6663878562fa79/libtiff6_4.7.0-3+deb13u3_arm64.deb
+  libtinfo6  6.5+20250216-2  341360 字节  sha256 2a747f7fff3c2347c357387a7133df997410f07ba1b1df1a1461a97bd7fbc2fc
+    file: pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    url:  https://snapshot.debian.org/file/50dda313e588973a1657f81fce4cbb1d3b000055/libtinfo6_6.5+20250216-2_arm64.deb
+  libunistring5  1.3-2  452856 字节  sha256 4847467a0e47039837895e88f5a99a4a86a3d8266be40c3c896fc7c10d552dc7
+    file: pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://snapshot.debian.org/file/1fa10cb479bb203c4e004130ddfdfd8fa3258724/libunistring5_1.3-2_arm64.deb
+  libwebp7  1.5.0-0.1  271148 字节  sha256 d5ebdb920770ee135c4e319babb2bcef61e9f37283a37a8cb4e673769dd0d676
+    file: pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://snapshot.debian.org/file/77d229cc2065a218bc9860ff1cac67f9bb1ba993/libwebp7_1.5.0-0.1_arm64.deb
+  libx11-6  2:1.8.12-1  794952 字节  sha256 646f2d3f2165c8eebceb7f4aaca31e97a818bb11a045964833a9f764b738bac2
+    file: pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://snapshot.debian.org/file/4195307cb11c46508bd19548a650565d5aa70177/libx11-6_1.8.12-1_arm64.deb
+  libxau6  1:1.0.11-1  20576 字节  sha256 ac1061728670f4626adaa1288953a0e6fb801c9cae72ee1c3231e63e2609d23a
+    file: pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://snapshot.debian.org/file/51c8766644614fccde2eca41745aa0a6ca1272c7/libxau6_1.0.11-1_arm64.deb
+  libxcb1  1.17.0-2+b1  143168 字节  sha256 d0178198e80ed4cacdececabe2c112ec88c7a9258cc11a55b8e267ab14a90d82
+    file: pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/e966957e4699677442fcae8914b375b653164f02/libxcb1_1.17.0-2+b1_arm64.deb
+  libxdmcp6  1:1.1.5-1  27752 字节  sha256 e10bbb0802181992ecf091e9425171850eee16068729c109214ba4924f81fb52
+    file: pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://snapshot.debian.org/file/c9ad9b7de45a31b874b5d81f43a1788090a1371e/libxdmcp6_1.1.5-1_arm64.deb
+  libxml2  2.12.7+dfsg+really2.9.14-2.1+deb13u3  631428 字节  sha256 a66b9c960acef8ed9653223cbd00b155a92ebb758ea13a788c41609246c23bc7
+    file: pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/2134e5dafdd15479196fd07e3362c3d3424832da/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_arm64.deb
+  libxpm4  1:3.5.17-1+deb13u1  52884 字节  sha256 7af00645e130ee865951795dee7b504e82f59e871ec1c6e255904edcb8ed266f
+    file: pool/main/libx/libxpm/libxpm4_3.5.17-1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxpm/libxpm4_3.5.17-1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxpm/libxpm4_3.5.17-1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxpm/libxpm4_3.5.17-1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxpm/libxpm4_3.5.17-1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/5d4bf77d10b9254a69f0921429d33ca2df851fc4/libxpm4_3.5.17-1+deb13u1_arm64.deb
+  libxslt1.1  1.1.35-1.2+deb13u3  222332 字节  sha256 590a5d177dcfa2bf432f0d7db80b936ac7afadfebdb7f077d0c3305da20d1897
+    file: pool/main/libx/libxslt/libxslt1.1_1.1.35-1.2+deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxslt/libxslt1.1_1.1.35-1.2+deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxslt/libxslt1.1_1.1.35-1.2+deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxslt/libxslt1.1_1.1.35-1.2+deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxslt/libxslt1.1_1.1.35-1.2+deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/a49066e3efb5a329e5558c5fe3b62d5970257644/libxslt1.1_1.1.35-1.2+deb13u3_arm64.deb
+  libyuv0  0.0.1904.20250204-1  136900 字节  sha256 46d8d7bf6e333b460aaeac9cec0a410ed8f1988a47cb481c191ddc689c02215a
+    file: pool/main/liby/libyuv/libyuv0_0.0.1904.20250204-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/liby/libyuv/libyuv0_0.0.1904.20250204-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/liby/libyuv/libyuv0_0.0.1904.20250204-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/liby/libyuv/libyuv0_0.0.1904.20250204-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/liby/libyuv/libyuv0_0.0.1904.20250204-1_arm64.deb
+    url:  https://snapshot.debian.org/file/b95fc45a5d48a3c907dd9e244b772e9997abac58/libyuv0_0.0.1904.20250204-1_arm64.deb
+  libzip5  1.11.3-2  59424 字节  sha256 35a46f58b02f7b5a843a89f937863a2e487845fadac99a444af0ad898199c376
+    file: pool/main/libz/libzip/libzip5_1.11.3-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libz/libzip/libzip5_1.11.3-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libz/libzip/libzip5_1.11.3-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libz/libzip/libzip5_1.11.3-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libz/libzip/libzip5_1.11.3-2_arm64.deb
+    url:  https://snapshot.debian.org/file/0c90a4ac697a07b722336c26a5c5c77aa07134de/libzip5_1.11.3-2_arm64.deb
+  tzdata  2026f-0+deb13u1  267528 字节  sha256 2c1c561091402883430d0d47c57a3c0aa00b44afc8a6239265065a87211a5c11
+    file: pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb
+    url:  https://deb.debian.org/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb
+    url:  https://snapshot.debian.org/file/9b8f6cc58caf882d3013519edabc88e1794239b6/tzdata_2026f-0+deb13u1_all.deb
+  tzdata-legacy  2026f-0+deb13u1  186704 字节  sha256 92bb8f5ee8f87e6ee641ec3b24876d2d83b64dd1d7fe864b1cceac4cea7f1549
+    file: pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb
+    url:  https://deb.debian.org/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb
+    url:  https://snapshot.debian.org/file/bbad2d917ab03167dd99ca2cf986b97c99b4fa1a/tzdata-legacy_2026f-0+deb13u1_all.deb
+
+由 engine/glibc241/ 那套提供、不在清单里的包：libatomic1、libbz2-1.0、libc6、libexpat1、libgcc-s1、liblzma5、libstdc++6、libzstd1、zlib1g。
+没取的扩展：php8.4-common 里的 ffi、shmop、sysvmsg、sysvsem、sysvshm（System V IPC / 共享内存 / FFI 在手机上用不了或不开）。
+依赖闭包里没有 NEEDED ELF、因而没进清单的包（安装时不下也不落盘；生成时为了核 NEEDED 会下到本机缓存）：debconf、fontconfig-config、fonts-dejavu-core、fonts-dejavu-mono、init-system-helpers、libcap2、libcrypt1、libdb5.3t64、libde265-0、libheif-plugin-dav1d、libheif-plugin-libde265、libncursesw6、libproc2-0、libsasl2-modules-db、libsystemd0、libtext-charwidth-perl、libtext-wrapi18n-perl、libx11-data、media-types、openssl-provider-legacy、perl-base、php-common、procps、psmisc、sensible-utils、ucf。
+
+许可证
+  PHP 与各扩展：PHP-3.01（附带的组件许可见 LICENSES/php8.4-common_copyright 和各库的 copyright）。
+  依赖库：各自许可见 LICENSES/<包>_copyright（Debian 的 php8.4-* 包 usr/share/doc 是软链，共用 php8.4-common 的那一份）。
+  CA 证书包：MPL-2.0（https://curl.se/ca/cacert.pem）。

@@ -38,7 +38,7 @@ description: 在这台手机上处理图片、视频、音频和字幕：看底�
 | `image_edit` 往大放（`resize`）、拼接出来的整张图、做视频的每一帧 | 都**不超过 2400 万像素** |
 
 缩过的图，返回的 `note` 里写着「原图 X 万像素，已按 Y 万像素处理」——**如实转告用户**，不要当原尺寸交货。`crop` 的坐标也是按缩小后的图算的。
-用户坚持要原尺寸：JPEG / PNG 可以改用 `python_run` + Pillow（它按原尺寸解码，很吃内存）；别的格式没有别的路，如实说。
+用户坚持要原尺寸：JPEG / PNG 可以改用 `python_run` + Pillow（它按原尺寸解码，很吃内存）；别的格式或更大的图，用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 试试（预留 512 MB、运行期看门狗 1.5 GB），没装就如实说。
 
 ## 图片
 
@@ -55,8 +55,8 @@ description: 在这台手机上处理图片、视频、音频和字幕：看底�
   给了 `paths` 就是拼接，上面那些改图的参数不起作用。一次最多 60 张；长图、横排的统一宽度（高度）最多 1080，
   整张不超过 2400 万像素，超了会自动再缩小。
 - `image_frames`：动图（GIF / 动图 WebP）**只能取到第一帧**，存成一张静态图，**图随结果发给你**；`palette: true` 不存图，只回 8 个主色。
-  要逐帧用 `python_run` + Pillow 拆（安卓没有逐帧解 GIF 的接口）。
-- 需要更细的像素处理（合成、滤镜链、批量）用 `python_run` + Pillow。
+  要逐帧用 `python_run` + Pillow 拆（安卓没有逐帧解 GIF 的接口）；用户装了外置 ImageMagick 时也可按 `cli-imagemagick` 拆帧。
+- 需要更细的像素处理（合成、滤镜链）用 `python_run` + Pillow；批量或 TIFF / PSD / 相机 RAW / SVG 等内置做不到的格式 / 能力，用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 走（见最后一段）。
 
 ## 视频
 
@@ -187,7 +187,9 @@ description: 在这台手机上处理图片、视频、音频和字幕：看底�
 - MP4 不带字幕轨；不做卡拉 OK 逐字变色。
 - 不生成配音、不做听写。
 - 出不了 MP3，也出不了 GIF；视频只出 H.264 的 MP4。
-- 动图（GIF / 动图 WebP）取不到第二帧以后：要逐帧用 `python_run` + Pillow。
-- TIFF、JPEG-2000、SVG 系统解不了，Pillow 也解不了。
+- 动图（GIF / 动图 WebP）取不到第二帧以后：要逐帧用 `python_run` + Pillow；用户装了外置 ImageMagick 时也可按 `cli-imagemagick` 拆帧。
+- TIFF、JPEG-2000、SVG 系统解不了，Pillow 也解不了（用户装了外置 ImageMagick 时按下面一段补位）。
 
 **外置 `ffmpeg` 补位指路**：上面这些内置媒体工具做不到的音视频能力（如无损快剪 / 换封装、MP3 / GIF / MKV / WebM / H.265、MP4 / MKV 软字幕轨、4K 输出、超 2 GB / 30 分钟输入、不变调变速、画中画 / 抠像 / 转场 / HDR → SDR），如果用户已经在「设置 → CLI」里装了并打开外置 `ffmpeg`，会出现 `cli-ffmpeg` 随行技能，按里面的分工规则由 `ffmpeg` 补位（配音和听写 `ffmpeg` 同样不做）；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开 `ffmpeg` 看介绍并安装（你没有安装工具），内置够用时不要主动劝装。
+
+**外置 ImageMagick 补位指路**：上面内置图像工具和 Pillow 做不到的格式 / 能力（TIFF / PSD / ICO / TGA / DDS / 相机 RAW、SVG 转 PNG、动图逐帧 / 合帧、透明通道 / 蒙版 / 多图合成、一次改一整个目录、montage 拼图 / 联系表、文字排版、精细滤镜、ICC 色彩管理、AVIF 输出、读 PDF / PS / EPS），如果用户已经在「设置 → CLI」里装了并打开「ImageMagick（外置）」，会出现 `cli-imagemagick` 随行技能，按里面的分工和两档规则由它补位（单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置；视频 / 音频仍走 `media` 或外置 `ffmpeg`）；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「ImageMagick（外置）」看介绍并安装（你没有安装工具），内置够用时不要主动劝装。

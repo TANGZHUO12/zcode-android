@@ -100,7 +100,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 ### 三条硬规矩
 
 1. **内置环境不装东西**：不能 `npm` / `pip` 装任意包（也没有 `bun`），也不能联网下字体；项目级包组用 `zc_dep_ensure`
-   装（`py-data` 画图、`py-pdf` 处理 PDF、`py-office` 改已有的 Word / PPT）。用户已经在「设置 → CLI」里装了并打开「Python（外置）」的话，缺的库按 `cli-python` 技能里的分工去装；没装就不要主动劝装。
+   装（`py-data` 画图、`py-pdf` 处理 PDF、`py-office` 改已有的 Word / PPT）。用户已经在「设置 → CLI」里装了并打开「Python（外置）」的话，缺的库按 `cli-python` 技能里的分工去装；装了并打开「PHP（外置）」的话，需要 Composer 包按 `cli-php` 技能里的分工去装；没装就不要主动劝装。
 2. **字体只用白名单里的名字**：中文写 `宋体`、`黑体`、`仿宋`、`楷体`、`微软雅黑`、`等线`、`华文小标宋`、`方正小标宋`、`思源宋体`、`思源黑体`。
    **代码里也写中文名**（`font: { eastAsia: "宋体" }`、PPT 的 `fontFace: "黑体"`）——`docx_lint` / `pptx_lint` 的字体自检只认
    白名单里的名字，写 `SimSun`、`Microsoft YaHei` 这类内部名会被当成「多数电脑上没有的字体」报出来；`苹方` 不在白名单里。
@@ -205,7 +205,7 @@ Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` /
 （1048576 KB），stdout / stderr 各留 100 KB；不能起子进程、不能用 `ctypes`，`multiprocessing` 能 import 但起不了进程。
 **不写 `cwd` 时，当前目录是 App 的主目录、不是工作区**（和 `python-run` 技能里说的一样）。读写工作区里的文件就带上 `cwd`，填工作区的绝对路径（就是跑 Bash 命令时的当前目录，`echo $ZCODE_PROJECT_DIR` 能看到）；不带的话 `wb.save("汇总.xlsx")` 会存到主目录去，后面的 `xlsx_lint` / `read_document` 在工作区里找不到它。
 
-视频 / 音频 / 字幕不在这份技能里：看 `media` 技能（先探测再动手；合成、剪辑、提换音轨、生成 SRT、烧字幕；长任务用 jobId 查进度）。HEIC / AVIF 的图这里的工具也不认，先用 `media` 的 `image_convert` 转成 JPEG 再读。
+视频 / 音频 / 字幕不在这份技能里：看 `media` 技能（先探测再动手；合成、剪辑、提换音轨、生成 SRT、烧字幕；长任务用 jobId 查进度）。图片格式转换 / 批量改图也先看 `media`（单张转格式 / 压缩 / 裁剪 / 加水印用 `image_convert` / `image_edit`）；这里的工具只认 png / jpg / jpeg / webp / gif / bmp，HEIC / AVIF 先用 `image_convert` 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置图像工具也做不到的格式，用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 技能转换后再读（没装就如实告诉用户）；需要把 PDF 页面或 PS / EPS 转成图片时，装了并打开「ImageMagick（外置）」就按 `cli-imagemagick` 技能（它带的 Ghostscript）转成 PNG / JPEG（没装就如实告诉用户）。
 
 调用 `python_run` 时带上 `cwd="<工作区>"`，下面的相对路径才落在工作区里：
 

@@ -37,7 +37,7 @@ sources_of() {
     zcgitremote) SOURCES=("$src/gitremote.c") ;;
     zccli) SOURCES=("$src/ldlaunch.c" "$src/cli-policy.h" "$src/mem-budget.h") ;;
     zcguard31) SOURCES=("$src/guard.c" "$src/cli-policy.h" "$src/next-symbol.h") ;;
-    zcshim) SOURCES=("$src/glibc-shim.c" "$src/next-symbol.h") ;;
+    zcshim) SOURCES=("$src/glibc-shim.c" "$src/next-symbol.h" "$src/path-redirect.h") ;;
     *) echo "sources_of：没有 $1" >&2; return 1 ;;
   esac
 }
@@ -104,7 +104,9 @@ glibc_flags=(-O2 -Wall -Wextra -std=gnu11 -fPIC -fvisibility=hidden -fno-stack-p
   # glibc 的头文件把参数标成 nonnull，我们的判空是防御性的，这两类警告没有意义。
   -Wno-pointer-bool-conversion -Wno-ignored-attributes)
 "$compiler" "${glibc_flags[@]}" "$(stamp zcguard31)" -DZC_GLIBC "$src/guard.c" -o "$out/libzcguard31.so"
-"$compiler" "${glibc_flags[@]}" "$(stamp zcshim)" "$src/glibc-shim.c" -o "$out/libzcshim.so"
+# __NO_INLINE__：Debian 11 的头文件在 -O2 下把 stat / lstat / fstatat 写成 extern inline（调 __xstat 那套）；
+# 不关掉的话我们在垫片里定义的包装会跟着头文件变成隐藏的局部符号、导不出去（-fvisibility=hidden），PHP 的 stat 就走不到重定向。
+"$compiler" "${glibc_flags[@]}" -D__NO_INLINE__ "$(stamp zcshim)" "$src/glibc-shim.c" -o "$out/libzcshim.so"
 chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzcguard31.so "$out"/libzcshim.so
 ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzcguard31.so "$out"/libzcshim.so | awk '{print $5, $9}'
 # 校验清单（android/prebuilts/jniLibs/SHA256SUMS.txt）：编出来的文件变了，清单跟着重算。清单只有一份、只有一个地方写。

@@ -15,6 +15,7 @@ import com.tangzhuo.zcode.ui.settings.cliInstallConfirmDialog
 import com.tangzhuo.zcode.ui.settings.cliInstalledDate
 import com.tangzhuo.zcode.ui.settings.cliInstallProgressText
 import com.tangzhuo.zcode.ui.settings.cliInstalledMetaLine
+import com.tangzhuo.zcode.ui.settings.cliJobBanner
 import com.tangzhuo.zcode.ui.settings.cliRemoveConfirmDialog
 import com.tangzhuo.zcode.ui.settings.cliToolDetail
 import org.junit.After
@@ -115,6 +116,32 @@ class StringsSettingsEnglishTest {
             "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python.",
             CliStore.defaultSummary("octave"),
         )
+        // PHP 的显示名照引擎英文表（catalog.php.displayName）；简介和 catalog.php.description 逐字一样。
+        assertEquals("PHP (external)", CliStore.defaultDisplayName("php", null))
+        assertEquals(
+            "PHP 8.4 (official Debian 13 package, CLI php): run PHP scripts, use SQLite, process images (gd), make HTTPS requests, and manage dependencies with Composer; no fpm / apache / pear / mysqli, and mail(), System V IPC and FFI are unavailable. About 35 MB download, about 111 MB installed.",
+            CliStore.defaultSummary("php"),
+        )
+        // ImageMagick 的显示名和简介照引擎英文表（catalog.imagemagick.*），有两档自己的短说明。
+        assertEquals("ImageMagick (external)", CliStore.defaultDisplayName("imagemagick", null))
+        assertEquals(
+            "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): covers what the built-in image tools can't do — formats such as TIFF / PSD / camera RAW / SVG / PDF, transparency, compositing, animation frames, batch processing, fine-grained filters and text layout. About 52 MB download, about 147 MB installed.",
+            CliStore.defaultSummary("imagemagick"),
+        )
+        assertEquals(
+            "Use the built-in image tools by default and fall back to ImageMagick only when they can't do the job.",
+            CliStore.defaultModeShortDesc("imagemagick", CliStore.MODE_NECESSARY),
+        )
+        assertEquals(
+            "Batch work, very large images and multi-step processing go straight to ImageMagick; routine small jobs still use the built-in image tools.",
+            CliStore.defaultModeShortDesc("imagemagick", CliStore.MODE_HEAVY),
+        )
+        // C# 的显示名和简介照引擎英文表（catalog.dotnet.*），不配两档。
+        assertEquals("C# (external)", CliStore.defaultDisplayName("dotnet", null))
+        assertEquals(
+            "Official Microsoft .NET 10 SDK (long-term support): create, build, run, test and publish C# projects, ASP.NET Core included; downloads come only from Microsoft's own servers. About 237 MB download, about 689 MB installed.",
+            CliStore.defaultSummary("dotnet"),
+        )
     }
 
     @Test
@@ -182,6 +209,134 @@ class StringsSettingsEnglishTest {
         val remove = cliRemoveConfirmDialog(CliStore.Tool("octave", "Scientific Computing", "6.2.0", true, null, emptyList(), false, 0L, 1000L, null))
         assertEquals("Delete “Scientific Computing”?", remove.title)
         assertEquals(StringsSettings.CLI_REMOVE_DESC_OCTAVE, remove.description)
+    }
+
+    @Test
+    fun `the php cards and dialogs are english and say extensions no modes`() {
+        AppLanguage.current = AppLanguage.EN_US
+        // 引擎只报了名字和版本：显示名、简介、大小都从离线默认表补，跟着界面语言走。
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"php","version":"8.4.29","hasAuth":false}]}""").available.single()
+        assertEquals("About 35 MB download · About 111 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("PHP (external)", detail.title)
+        assertEquals("v8.4.29 · Official Linux build · PHP-3.01", detail.subtitle)
+        // 清单的 memoryNote 已填（建议 8 GB），引擎没给时走离线兜底：有 Recommended device memory 那一节。
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("PHP 8.4.29") && body.contains("Debian 13"))
+        assertTrue(body, body.contains("29 extensions") && body.contains("composer.phar") && body.contains("HTTPS certificate verification works"))
+        assertTrue(body, body.contains("php script.php") && body.contains("php -r") && body.contains("php-fpm"))
+        assertTrue(body, body.contains("mail()") && body.contains("System V IPC") && body.contains("FFI") && body.contains("mysqli"))
+        assertEquals(
+            "Recommended for phones with 8 GB of RAM or more.",
+            detail.sections.first { it.heading == "Recommended device memory" }.paragraphs.single(),
+        )
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “PHP (external)”?", install.title)
+        assertTrue(
+            install.description,
+            install.description.startsWith("Downloads about 35 MB over the network and takes about 111 MB once installed (the download is deleted automatically afterwards). Recommended for phones with 8 GB of RAM or more. It works as soon as it's installed"),
+        )
+        assertTrue(install.description, install.description.contains("no modes"))
+        assertFalse(install.description, install.description.contains("As needed"))
+        assertFalse(install.description, install.description.contains("  ")) // 句子之间只有一个空格
+
+        // 引擎给了 memoryNote 时照引擎给的那句显示，不重复加空格。
+        val withAdvice = item.copy(memoryNote = "Recommended for phones with 8 GB of RAM or more.")
+        val adviceInstall = cliInstallConfirmDialog(withAdvice)
+        assertTrue(
+            adviceInstall.description,
+            adviceInstall.description.contains("Recommended for phones with 8 GB of RAM or more. It works as soon as it's installed"),
+        )
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("php", "PHP (external)", "8.4.29", true, null, emptyList(), false, 0L, 1000L, null))
+        assertEquals("Delete “PHP (external)”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_PHP, remove.description)
+    }
+
+    @Test
+    fun `the imagemagick cards and dialogs are english and explain two modes`() {
+        AppLanguage.current = AppLanguage.EN_US
+        // 引擎只报了名字和版本：显示名、简介、大小都从离线默认表补，跟着界面语言走。
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"imagemagick","version":"7.1.1","hasAuth":false}]}""").available.single()
+        assertEquals("About 52 MB download · About 147 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("ImageMagick (external)", detail.title)
+        assertEquals("v7.1.1 · Official Linux build · ImageMagick License", detail.subtitle)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("ImageMagick 7.1.1") && body.contains("Debian 13"))
+        assertTrue(body, body.contains("TIFF / PSD / camera RAW / SVG / PDF") && body.contains("Ghostscript"))
+        assertTrue(body, body.contains("mogrify") && body.contains("montage") && body.contains("magick convert in.png out.jpg"))
+        assertTrue(body, body.contains("identify") && body.contains("stream"))
+        assertTrue(body, body.contains("7 usable mapped entry points") && body.contains("conjure") && body.contains("disabled by the security policy"))
+        assertTrue(body, body.contains("network fetches (HTTPS and the like), pipes and @ files"))
+        assertTrue(body, body.contains("dependency licenses in LICENSES/ in the install directory"))
+        assertTrue(body, body.contains("As needed") && body.contains("Heavy jobs first"))
+        assertTrue(body, body.contains("only decide whether the model uses the built-in tools or ImageMagick first"))
+        assertTrue(body, body.contains("the installed files are the same either way"))
+        assertEquals(
+            "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+                .replace("{dlMb}", "52").replace("{instMb}", "147"),
+            detail.sections.first { it.heading == "Disk space" }.paragraphs.single(),
+        )
+        assertEquals(
+            "Recommended for phones with 8 GB of RAM or more.",
+            detail.sections.first { it.heading == "Recommended device memory" }.paragraphs.single(),
+        )
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “ImageMagick (external)”?", install.title)
+        assertTrue(
+            install.description,
+            install.description.startsWith("Downloads about 52 MB over the network and takes about 147 MB once installed (the download is deleted automatically afterwards). " + StringsSettings.CLI_MEMORY_ADVICE_IMAGEMAGICK + " It works as soon as it's installed"),
+        )
+        assertTrue(install.description, install.description.contains("defaults to “As needed”") && install.description.contains("“Heavy jobs first”"))
+        assertFalse(install.description, install.description.contains("no modes"))
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("imagemagick", "ImageMagick (external)", "7.1.1", true, "necessary", emptyList(), false, 0L, 1000L, null))
+        assertEquals("Delete “ImageMagick (external)”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_IMAGEMAGICK, remove.description)
+    }
+
+    @Test
+    fun `the dotnet cards and dialogs are english and say switch only microsoft source`() {
+        AppLanguage.current = AppLanguage.EN_US
+        // 引擎只报了名字和版本：显示名、简介、大小都从离线默认表补，跟着界面语言走。
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"dotnet","version":"10.0.405","hasAuth":false}]}""").available.single()
+        assertEquals("About 237 MB download · About 689 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("C# (external)", detail.title)
+        assertEquals("v10.0.405 · Official Linux build · MIT", detail.subtitle)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains(".NET 10 SDK") && body.contains("long-term support") && body.contains("November 2028"))
+        assertTrue(body, body.contains("ASP.NET Core") && body.contains("ICU"))
+        assertTrue(body, body.contains("OpenSSL and ICU licenses are in LICENSES/ in the install directory"))
+        assertTrue(body, body.contains("dotnet new") && body.contains("dotnet build") && body.contains("dotnet test") && body.contains("dotnet publish"))
+        assertTrue(body, body.contains("It compiles") && body.contains("run directly in the current workspace"))
+        assertTrue(body, body.contains("NuGet") && body.contains("Huawei Cloud"))
+        assertTrue(body, body.contains("single entry point, dotnet") && body.contains("dotnet <subcommand>"))
+        assertTrue(body, body.contains("only from Microsoft's own servers") && body.contains("no mirror in China"))
+        assertTrue(body, body.contains("no “As needed” / “Heavy jobs first” modes"))
+        assertEquals(
+            "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+                .replace("{dlMb}", "237").replace("{instMb}", "689"),
+            detail.sections.first { it.heading == "Disk space" }.paragraphs.single(),
+        )
+        assertEquals(
+            "Recommended for phones with 12 GB of RAM or more.",
+            detail.sections.first { it.heading == "Recommended device memory" }.paragraphs.single(),
+        )
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “C# (external)”?", install.title)
+        assertTrue(
+            install.description,
+            install.description.startsWith("Downloads about 237 MB over the network and takes about 689 MB once installed (the download is deleted automatically afterwards). " + StringsSettings.CLI_MEMORY_ADVICE_DOTNET),
+        )
+        assertTrue(install.description, install.description.contains("Downloads come only from Microsoft's own servers, with no mirror in China"))
+        assertTrue(install.description, install.description.contains("no modes"))
+        assertFalse(install.description, install.description.contains("As needed"))
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("dotnet", "C# (external)", "10.0.405", true, null, emptyList(), false, 0L, 1000L, null))
+        assertEquals("Delete “C# (external)”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_DOTNET, remove.description)
     }
 
     @Test
@@ -352,6 +507,15 @@ class StringsSettingsEnglishTest {
         assertEquals(
             "“ffmpeg” is being installed. Wait for it to finish; only one install can run at a time.",
             cliBusyInstallConflictText(downloading, listOf(CliStore.Available("ffmpeg", "ffmpeg", "9.1", "", 0L, 0L, false, null, null, null)), emptyList()),
+        )
+        // 下载总时限：dotnet 20 分钟，其它工具 10 分钟。
+        assertEquals(
+            "Large packages may take up to 20 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed.",
+            cliJobBanner(CliStore.InstallJob("dotnet", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
+        )
+        assertEquals(
+            "Large packages may take up to 10 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed.",
+            cliJobBanner(CliStore.InstallJob("php", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
         )
     }
 

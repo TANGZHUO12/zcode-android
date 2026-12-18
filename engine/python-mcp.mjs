@@ -21,7 +21,7 @@ const TOOL = {
   name: "python_run",
   description:
     "在手机上真的跑一段 Python 3.13 脚本，回标准输出、标准错误和退出码。" +
-    "能用的第三方库：numpy、pandas（数据分析）、openpyxl（Excel）、python-dateutil、Pillow（处理图片；不支持 WebP）、requests（联网）、PyYAML、black（格式化）、isort（整理 import）、pyflakes / pycodestyle（检查），" +
+    "能用的第三方库：numpy、pandas（数据分析）、openpyxl（Excel）、python-dateutil、Pillow（处理图片；不支持 WebP / HEIC / AVIF / TIFF / SVG）、requests（联网）、PyYAML、black（格式化）、isort（整理 import）、pyflakes / pycodestyle（检查），" +
     "以及 matplotlib 3.8.4（画图；第一次用先运行 `zc_dep_ensure py-data` 装这个项目的包，约 9 MB、有进度；之后本项目一直能用）。" +
     "matplotlib 只能用 Agg 后端：不要开交互窗口，用 savefig 存 PNG / SVG / PDF 到工作区（.zcode/artifacts/<会话ID>/）；中文要自己用 font_manager.addfont 登记系统字体；内存上限约 1 GB（1048576 KB），图不要太大。" +
     "处理 PDF（合并、拆分、旋转、加密）可以用 pypdf，先 `zc_dep_ensure py-pdf`。" +
@@ -31,7 +31,8 @@ const TOOL = {
     "默认 60 秒超时（最多 300 秒），超时或内存超过约 1 GB 会结束 Python 进程、下次调用自动重启。" +
     "asyncio 可以用（1.6.5 修好了：TaskGroup、超时、回环 socket 都行）。" +
     // 内置 / 外置的分工（用户 2026-12-14 定：分工规则要写进模型总能看到的工具说明）。写死的一句，不带开关状态——这个进程读不到清单。
-    "这是内置 Python；需要 pip、内置没有的库、子进程时才用外置（见 `cli-python` 技能，用户装了才有）。",
+    "这是内置 Python；需要 pip、内置没有的库、子进程时才用外置（见 `cli-python` 技能，用户装了才有）。" +
+    "另有几条路（都要用户装了才有）：用户点名 R、给的是 R 脚本或 `.rds` / `.RData` 走 `cli-r`（「R工程」）；MATLAB 风格 `.m` 脚本、点名 MATLAB / Octave、矩阵 / 线性方程 / FFT / 数值积分走 `cli-octave`（「科学计算」，GNU Octave，不是 MATLAB；只算不画，图回到这里用 matplotlib 画）；用户点名 PHP、给的是 `.php` 脚本、`composer.json` 项目或 PHP 网页 / 接口走 `cli-php`（「PHP（外置）」）；用户给的是 `.csproj` / `.sln` 工程、点名 C# / .NET 或 ASP.NET Core 走 `cli-dotnet`（「C#（外置）」）；图片格式 / 批量处理（内置图像工具和 Pillow 做不到的）走 `cli-imagemagick`（「ImageMagick（外置）」，单张常规仍先用内置 `image_convert` / `image_edit`）。这些随行技能没出现就是没装，如实说、不要主动劝装。",
   inputSchema: {
     type: "object",
     properties: {

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  外置 ImageMagick 7.1.1 + Ghostscript 10.05（都是 Debian 13 官方包）给手机用的策略文件——调研建议稿，没有上过真机。
+  放进附件目录 engine/cli/imagemagick-support/etc/ImageMagick-7/policy.xml.tmpl，安装器展开 {tool} / {home}；
+  原装包里那份 policy.xml 不落盘（和 Octave 的 PKG_ADD 一个做法）。
+  Debian 原装的那份是给台式机的：内存 1 GiB、映射 2 GiB、2.56 亿像素、磁盘 2 GiB，还留着 67 条代理命令（gs / curl -k / ffmpeg …）。
+  下面每一组上面写了为什么；具体的数值（内存、宽高、线程）都是起步值，等真机量过再调。
+  用户定的：护栏（原生护栏和它的规则）不动——加固只落在这个文件里。
+  带上 Ghostscript（为了读 PDF / PS）时，「不调任何外部程序」那一组要换成「先全禁、再按名单放行 gs 的几条」，
+  而且 7.1.1 是不是这个语义（后条盖前条）要真机验；附件里还要有一份把 gs 写成绝对路径（{tool}/bin/gs）的 delegates.xml。
+-->
+<policymap>
+  <!-- ── 资源：按手机收紧 ─────────────────────────────────────────────── -->
+  <policy domain="resource" name="temporary-path" value="{home}/tmp"/>
+  <policy domain="resource" name="memory" value="256MiB"/>
+  <policy domain="resource" name="map" value="512MiB"/>
+  <policy domain="resource" name="disk" value="1GiB"/>
+  <policy domain="resource" name="width" value="64KP"/>
+  <policy domain="resource" name="height" value="64KP"/>
+  <policy domain="resource" name="thread" value="4"/>
+  <policy domain="resource" name="time" value="540"/>
+  <!-- ── 外部程序：只放行 Ghostscript（读 PDF / PS / EPS），其余一律不调 ─────────────────── -->
+  <!-- 先全禁，再只放行 Ghostscript。匹配规则（2026-12-18 读 7.1.1-43 的 MagickCore/policy.c、delegate.c 核实的，pad 上验过）：
+       策略里的模式去匹配「代理命令的第一个词」，也就是要执行的那个程序的完整路径；同一个域里后一条匹配上的盖前一条。
+       所以放行要写 gs 的绝对路径（{tool} 在安装时展开），不是代理的 decode/encode 标签——调研草稿里按标签写，pad 上读 PDF 报 NotAuthorized。
+       附件 delegates.xml 里 10 条代理的命令都以 {tool}/bin/gs 开头，都落在这一条上；原装的其余 57 条代理（curl、ffmpeg、display、lpr……）都落在「全禁」上。 -->
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="delegate" rights="all" pattern="{tool}/bin/gs"/>
+  <!-- ── 不从网络取、不走管道、不跑脚本、不开窗口、不打印 ──────────────── -->
+  <policy domain="pipe" rights="none" pattern="*"/>
+  <policy domain="coder" rights="none" pattern="{URL,HTTP,HTTPS,FTP,FTPS,MSL,EPHEMERAL,FD,SHOW,WIN,PRINT,CLIPBOARD,SCREENSHOT,X,VIDEO,DOT,HTML,XTRN}"/>
+  <!-- PS / EPS / PDF 由 Ghostscript 读和写，不在这里禁；PCL / XPS 要的别的程序没带，照旧禁 -->
+  <policy domain="coder" rights="none" pattern="{PCL,XPS}"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+</policymap>

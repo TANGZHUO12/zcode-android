@@ -1,7 +1,7 @@
 // CLI 工具的 shell 函数（1.6.6）。引擎启动时由 main.mjs 调用：写 ~/.zcode/cli-tools.sh，
 // 再在 ~/.bashrc 里放一段带标记的引用（和 pnpm、zc、sqlite3 那几个函数同一个做法）。
 //
-// 为什么是函数：安卓不让执行 App 数据目录里的程序，glibc 程序还要经安装库目录里的启动器（libzccli.so）+ glibc 加载器。
+// 为什么是函数：安卓不让执行 App 数据目录里的程序，glibc 程序还要经安装库目录里的启动器（libzccli.so）+ 对应版本的 glibc 加载器（默认 2.31；PHP / ImageMagick / C# 用 2.41）。
 // 函数把这一串环境变量拼好、交给启动器。写进脚本文件时函数就不在了，脚本里要用完整路径（技能里写明）。
 //
 // 给每个清单里的工具生成一个同名函数（libtv、python、ffmpeg……）；清单里给了多个入口的工具（Rust 的 rustc / cargo、
@@ -73,7 +73,7 @@ function shellFunctions() {
     "# 由涂鸦zcode 生成（引擎每次启动都会覆盖）。在这台手机上跑已装的命令行工具。",
     "#",
     "# 为什么是函数、不是 PATH 里的命令：这些是官方 Linux 版（glibc）的程序，安卓不能直接执行数据目录里的文件，",
-    "# 要经安装库目录里的 libzccli.so + glibc 2.31 的加载器跑，还要带上 glibc 版护栏和垫片。函数把这一串拼好。",
+    "# 要经安装库目录里的 libzccli.so + 对应版本的 glibc 加载器跑（默认 2.31；PHP / ImageMagick / C# 用 2.41），还要带上 glibc 版护栏和垫片。函数把这一串拼好。",
     "# 写进脚本文件时函数就不在了，脚本里要用完整写法（变量都是 $ 开头的，照着展开）：",
     '#   ZCODE_CLI_GLIBC="$ZCODE_ENGINE_DIR/glibc" ZCODE_CLI_TOOLS="$ZCODE_P26_APP_DIR/files/cli" \\',
     '#     ZCODE_CLI_HOME="$ZCODE_P26_APP_DIR/files/cli-home/<名字>" ZCODE_GUARD_RULES="$ZCODE_P26_APP_DIR/files/run/guard-rules.json" \\',

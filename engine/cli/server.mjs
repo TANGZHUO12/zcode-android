@@ -48,6 +48,11 @@ const MODE_RULES = {
     necessary: "平时用现有项目级 JDK 17（java / javac）和 zc build；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod / jshell 等）或 JDK 21 的新语法",
     heavy: "大工程、需要完整版工具链时直接用外置 JDK；日常小编译仍用项目级 JDK 17",
   },
+  // ImageMagick（1.7.2）：档位只管「模型平时先用内置还是先用外置」，装的内容不分档（用户 2026-12-18 定）。
+  imagemagick: {
+    necessary: "平时用内置 image_convert / image_edit（更细的像素处理用 python_run + Pillow）；内置做不到的（TIFF / PSD / 相机 RAW / SVG / ICO 这类格式、透明通道和多图合成、动图逐帧、一次改一整个目录、montage 拼图、精细滤镜和文字排版）才用外置 ImageMagick",
+    heavy: "成批的图、大尺寸的图、多步处理直接用外置 ImageMagick；单张的转格式 / 压缩 / 裁剪 / 加水印仍用内置",
+  },
 };
 
 export function modeRule(name, mode) {
@@ -91,7 +96,10 @@ export function toolDefinitions(appDir) {
         "有的工具有好几个入口（比如 Rust 的 rustc 和 cargo），用 program 选，名字见 cli_list 里那一项的 programs；只有一个入口的不用给。" +
         "外置 JDK（jdk）的主入口直接当 java 用（jdk -version、jdk Hello）；javac / jar / javap / javadoc / jmod / jlink / keytool / jshell 用 program 选 jdk-javac 等入口，" +
         "jdk javac … 这种写法不可用（首参会被 java 当成类名）。" +
-        `外置 Python、ffmpeg 和 JDK 各自和内置工具分工：按下面的档位说明选。\n${status}`,
+        "ImageMagick（imagemagick）的主入口 magick 直接跟子命令（magick convert in.png out.jpg）；convert / identify / mogrify 等也能用 program 选，等价于 magick 后面跟同名子命令。" +
+        "C#（dotnet）只有一个入口，子命令跟在后面（dotnet --info、dotnet build 工程）；dotnet run 起的网站、dotnet watch 这类常驻进程不要用 cli_run 跑（最长 600 秒）。" +
+        "PHP（php）只有一个入口，子命令跟在后面（php 脚本.php、php -r '…'）；没有档位，用法见 cli-php 技能。" +
+        `外置 Python、ffmpeg、JDK 和 ImageMagick 各自和内置工具分工：按下面的档位说明选。\n${status}`,
       inputSchema: {
         type: "object",
         properties: {

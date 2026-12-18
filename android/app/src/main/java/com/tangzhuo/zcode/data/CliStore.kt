@@ -719,6 +719,9 @@ class CliStore {
                 "dart" -> StringsSettings.CLI_NAME_DART
                 "r" -> StringsSettings.CLI_NAME_R
                 "octave" -> StringsSettings.CLI_NAME_OCTAVE
+                "php" -> StringsSettings.CLI_NAME_PHP
+                "imagemagick" -> StringsSettings.CLI_NAME_IMAGEMAGICK
+                "dotnet" -> StringsSettings.CLI_NAME_DOTNET
                 else -> name
             }
 
@@ -761,6 +764,12 @@ class CliStore {
                 else -> ""
             }
 
+            "imagemagick" -> when (id) {
+                MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_IMAGEMAGICK_NECESSARY
+                MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_IMAGEMAGICK_HEAVY
+                else -> ""
+            }
+
             else -> when (id) {
                 MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_NECESSARY
                 MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_HEAVY
@@ -778,6 +787,9 @@ class CliStore {
             "dart" -> StringsSettings.CLI_SUMMARY_DART
             "r" -> StringsSettings.CLI_SUMMARY_R
             "octave" -> StringsSettings.CLI_SUMMARY_OCTAVE
+            "php" -> StringsSettings.CLI_SUMMARY_PHP
+            "imagemagick" -> StringsSettings.CLI_SUMMARY_IMAGEMAGICK
+            "dotnet" -> StringsSettings.CLI_SUMMARY_DOTNET
             else -> ""
         }
 
@@ -794,6 +806,12 @@ class CliStore {
             "r" -> 89_226_950L
             // octave 的两个数在清单里是生成器算出来的常量（engine/cli/octave-packages.mjs 的 OCTAVE_DOWNLOAD_BYTES / OCTAVE_INSTALLED_BYTES）。
             "octave" -> 41_898_946L
+            // php 的两个数同样是生成器算出来的常量（engine/cli/php-packages.mjs 的 PHP_DOWNLOAD_BYTES / PHP_INSTALLED_BYTES）。
+            "php" -> 35_862_236L
+            // imagemagick 的两个数也是生成器算出来的常量（engine/cli/imagemagick-packages.mjs 的 IMAGEMAGICK_DOWNLOAD_BYTES / IMAGEMAGICK_INSTALLED_BYTES）。
+            "imagemagick" -> 53_730_088L
+            // dotnet 的下载字节在清单里是 DOTNET_BYTES + DOTNET_EXTRA_BYTES（主包 235,455,556 + 两个附加 .deb）。
+            "dotnet" -> 247_754_596L
             else -> 0L
         }
 
@@ -807,6 +825,9 @@ class CliStore {
             "dart" -> 675_146_306L
             "r" -> 152_279_441L
             "octave" -> 116_549_412L
+            "php" -> 115_845_805L
+            "imagemagick" -> 153_526_362L
+            "dotnet" -> 722_463_382L
             else -> 0L
         }
 
@@ -814,7 +835,7 @@ class CliStore {
             val ver = if (tool.version.isNotBlank()) StringsSettings.CLI_VERSION_SUFFIX.replace("{version}", tool.version) else ""
             return when {
                 tool.hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
-                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" || tool.name == "jdk" ->
+                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" || tool.name == "jdk" || tool.name == "imagemagick" ->
                     StringsSettings.CLI_INSTALLED_NOTICE_MODES
                 else -> StringsSettings.CLI_INSTALLED_NOTICE
             }.withName(tool.displayName).replace("{version}", ver)
@@ -827,7 +848,7 @@ class CliStore {
             val hasAuth = available?.hasAuth ?: (name == "libtv")
             return when {
                 hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
-                name == "python" || name == "ffmpeg" || name == "jdk" -> StringsSettings.CLI_INSTALLED_NOTICE_MODES
+                name == "python" || name == "ffmpeg" || name == "jdk" || name == "imagemagick" -> StringsSettings.CLI_INSTALLED_NOTICE_MODES
                 else -> StringsSettings.CLI_INSTALLED_NOTICE
             }.withName(displayName).replace("{version}", ver)
         }

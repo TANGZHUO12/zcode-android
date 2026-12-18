@@ -1,6 +1,6 @@
 ---
 name: python-run
-description: 在手机上跑 Python 3.13 脚本（读 CSV/JSON、用 numpy / pandas 算数据、处理 Excel、处理图片、查 SQLite 和远程数据库、格式化代码）时用。能用的库、不能做的事、超时和内存的上限都写在这里；要跑脚本、算一下、批量处理文件、做数据分析、写 SQL 查数据库时看这一份。R 脚本 / `.rds` / `.RData` 或点名 R 走 R工程（cli-r），MATLAB 风格的 `.m` 脚本走 科学计算（cli-octave，只算不画）。
+description: 在手机上跑 Python 3.13 脚本（CSV/JSON、numpy/pandas、Excel、图片、SQLite/远程数据库、格式化代码）时用。库、限制、超时和内存都写在这里。R 脚本 / `.rds` / `.RData` 走 cli-r，`.m` 脚本走 cli-octave（只算不画），`.php` / Composer 走 cli-php，图片格式 / 批量走 cli-imagemagick，`.csproj` / `.sln` / C# 走 cli-dotnet。
 ---
 
 # 跑 Python
@@ -35,8 +35,8 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
   **前提是原生护栏开着**（设置 → 权限 → 命令行增强保护，默认开）：lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒——
   这是有意的（「文件访问范围」选「整个存储」时这一层也不装，lxml 同样用不了）。lxml 的依赖库（libxml2 / libxslt）已在 1.6.5
   换成 16 KB 对齐的版本；16 KB 内存页的手机上如果仍失败，如实说，不要硬试。
-- **内置环境没有 `pip`**：内置 `python_run` 不跑 pip、也不做依赖解析，能加的包只有 App 清单里钉死的那四个项目级包组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度），`scipy` 这类不在清单里的内置没有。如果用户已经在「设置 → CLI」里装了并打开「Python（外置）」，会出现 `cli-python` 随行技能，需要 pip 装清单外库或起子进程时按 `cli-python` 里的分工规则改用外置 Python；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「Python（外置）」看介绍（你没有安装工具），内置够用时不要主动劝装。**另有两条路**：用户点名 R、给的是 R 脚本或 `.rds` / `.RData`、要只在 R 里才有的模型 → 随行技能 `cli-r`（「R工程」，只有 base 和 15 个推荐包）；MATLAB 风格的 `.m` 脚本、点名 MATLAB / Octave，或以矩阵 / 线性方程 / FFT / 数值积分为主的计算 → 随行技能 `cli-octave`（「科学计算」，GNU Octave，不是 MATLAB；只算不画：结果存成 CSV，回到本技能用 matplotlib 画图）。这两份随行技能没出现就是没装，如实说、不要主动劝装。
-- **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP；HEIC / AVIF / TIFF / SVG 也打不开。WebP / HEIC / AVIF 先用 `media` 技能里的 `image_convert`（系统解码）转成 JPEG / PNG 再交给 Python；TIFF / SVG 那边也解不了，如实告诉用户。要小体积就用 JPEG 调质量，或者 PNG；要 WebP 就先存 PNG，再用 `image_convert` 转。动图（GIF）要逐帧也从这里走：`media` 那边只能取到第一帧，这里用 Pillow 一帧一帧读出来存成 PNG（别都留在内存里）。
+- **内置环境没有 `pip`**：内置 `python_run` 不跑 pip、也不做依赖解析，能加的包只有 App 清单里钉死的那四个项目级包组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度），`scipy` 这类不在清单里的内置没有。如果用户已经在「设置 → CLI」里装了并打开「Python（外置）」，会出现 `cli-python` 随行技能，需要 pip 装清单外库或起子进程时按 `cli-python` 里的分工规则改用外置 Python；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「Python（外置）」看介绍（你没有安装工具），内置够用时不要主动劝装。**另有几条路**：用户点名 R、给的是 R 脚本或 `.rds` / `.RData`、要只在 R 里才有的模型 → 随行技能 `cli-r`（「R工程」，只有 base 和 15 个推荐包）；MATLAB 风格的 `.m` 脚本、点名 MATLAB / Octave，或以矩阵 / 线性方程 / FFT / 数值积分为主的计算 → 随行技能 `cli-octave`（「科学计算」，GNU Octave，不是 MATLAB；只算不画：结果存成 CSV，回到本技能用 matplotlib 画图）；用户点名 PHP、给的是 `.php` 脚本、`composer.json` 项目，或要跑 PHP 写的网页 / 接口 → 随行技能 `cli-php`（「PHP（外置）」，PHP 8，带 curl / sqlite3 / gd 等常用扩展；没有 fpm / apache / mysqli，不能用 `mail()`、System V IPC 和 FFI）；用户给的是 `.csproj` / `.sln` 工程、点名 C# / .NET，或要 ASP.NET Core / 单元测试 → 随行技能 `cli-dotnet`（「C#（外置）」，微软官方 .NET 10 SDK，下载源只有微软官方服务器，会编译）；图片格式 / 批量处理（内置图像工具和 Pillow 做不到的）→ 随行技能 `cli-imagemagick`（「ImageMagick（外置）」，补 TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 批量等；单张常规操作仍先用 `media` 的 `image_convert` / `image_edit`）。这几份随行技能没出现就是没装，如实说、不要主动劝装。
+- **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP；HEIC / AVIF / TIFF / SVG 也打不开。WebP / HEIC / AVIF 先用 `media` 技能里的 `image_convert`（系统解码）转成 JPEG / PNG 再交给 Python；TIFF / SVG / PSD / ICO / 相机 RAW 这些内置 `image_convert` 也解不了：用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 技能先转成 JPEG / PNG 再交给 Python，没装就如实告诉用户。要小体积就用 JPEG 调质量，或者 PNG；要 WebP 就先存 PNG，再用 `image_convert` 转。动图（GIF）要逐帧也从这里走：`media` 那边只能取到第一帧，这里用 Pillow 一帧一帧读出来存成 PNG（别都留在内存里）；用户装了 ImageMagick 也可以按 `cli-imagemagick` 拆帧。
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
 - **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
 - **multiprocessing 用不了**：`import multiprocessing` 能过，但起不了进程（这个 Python 没带 `_multiprocessing`）。要并行就分成几次跑，或者交给 Node 那边（装了外置 Python 的话按 `cli-python` 开几个独立进程）。
@@ -202,4 +202,4 @@ if names:
   告诉用户你想碰哪里、为什么，由用户决定要不要到「设置 → 权限 → 文件访问范围」里放宽。说「这个环境里不能 import …」
   「不能起别的进程」「不能用 ctypes」的，和设置无关，是这个环境真做不了——如实说，换写法。
 - **`ModuleNotFoundError`**：那个包不在随 App 带的清单里。先看是不是四个项目级包组没装（`zc_dep_ensure py-data` /
-  `py-pdf` / `py-db` / `py-office`，见上面各节）；都不是就先看能否用标准库或已有库替代；确实需要该第三方库时，如果用户已装并开启外置 Python 则按 `cli-python` 技能走外置，没装则提示用户去「设置 → CLI」看「Python（外置）」介绍（内置够用就不要主动劝装）；要的函数在 R 的 base / 推荐包里有的（`mgcv`、`nlme`、`survival`、`MASS`、`lattice`、`cluster`、`nnet`、`rpart`），且用户装了 R工程，按 `cli-r` 走。
+  `py-pdf` / `py-db` / `py-office`，见上面各节）；都不是就先看能否用标准库或已有库替代；确实需要该第三方库时，如果用户已装并开启外置 Python 则按 `cli-python` 技能走外置，没装则提示用户去「设置 → CLI」看「Python（外置）」介绍（内置够用就不要主动劝装）；要的函数在 R 的 base / 推荐包里有的（`mgcv`、`nlme`、`survival`、`MASS`、`lattice`、`cluster`、`nnet`、`rpart`），且用户装了 R工程，按 `cli-r` 走。要的是 PHP 的扩展或 Composer 包、且用户装了 PHP（外置），按 `cli-php` 走。要编译 / 运行 C# / .NET 工程、且用户装了 C#（外置），按 `cli-dotnet` 走；要处理 Pillow / 内置图像工具打不开的图片格式、且用户装了 ImageMagick（外置），按 `cli-imagemagick` 走。

@@ -8,6 +8,7 @@
 //   1.6.2 加的：git（tools/build-git.py 从源码编的最小版，只依赖系统自带的库）
 //   1.6.6 加的：CLI 环境的四个件——glibc 的加载器 libld231.so（tools/fetch-glibc.py）、CLI 的启动器 libzccli.so、
 //                 glibc 版的护栏 libzcguard31.so 和垫片 libzcshim.so（tools/build-native.sh）
+//   1.7.x 加的：多套更新的 glibc 的加载器 libld<编号>.so（tools/fetch-glibc-sets.py），检查项和 libld231.so 一样
 // 另外查几件只对这些工具成立的事：make 的默认 shell 已经改成系统的（写死的 Termux 路径在这台手机上不存在）、
 // bash 是动态链接的（静态版它自己做的重定向护栏接不到）、护栏和启动器把门口的包装导出了（编出来的程序要绑到它们上）、
 // 7zz 的 libc++ 依赖名已经改成 libzcxx.so（和 App 自带的那份重名但 ABI 不同）。
@@ -26,6 +27,9 @@ const path = require('node:path')
 
 const root = path.resolve(__dirname, '..')
 const jni = path.join(root, 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')
+// 多套 glibc 的编号表（和 tools/native/cli-policy.h 同一组）：每个加载器都要在包里、对齐、无 RUNPATH。
+const { GLIBC_SET_IDS } = require(path.join(root, 'engine', 'guard-rules.cjs'))
+const glibcLoaders = GLIBC_SET_IDS.map((id) => `libld${id}.so`)
 const installer = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'EngineInstaller.kt'), 'utf8')
 // GCC（1.6.0）：链接表在 GccToolchain.kt，由 EngineInstaller 调用（老包没有 libzcgcc.so 时它直接返回）。
 const gccToolchain = fs.readFileSync(path.join(root, 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'engine', 'GccToolchain.kt'), 'utf8')
@@ -260,11 +264,13 @@ try {
   // CLI 环境（1.6.6）：glibc 的加载器、CLI 的启动器、glibc 版的护栏和垫片，都要在安装库目录里。
   // 加载器必须由内核直接执行（安卓不让执行数据目录里的程序），所以它只能在安装库目录里，名字还得 lib 开头、.so 结尾，
   // 系统才把它当原生库装进去——2026-12-13 上午那一版只把它留在引擎目录里，工具根本起不来（见 tools/fetch-glibc.py 的文件头）。
-  // RUNPATH：这四个要么只依赖系统自带的库（启动器只要 libc、libdl），要么自带符号、一个依赖都没有（glibc 版的两个，
+  // 1.7.x 起有多套更新的 glibc，它们的加载器 libld<编号>.so 在同一个目录里，检查项一样。
+  // RUNPATH：这几个要么只依赖系统自带的库（启动器只要 libc、libdl），要么自带符号、一个依赖都没有（glibc 版的两个，
   // 符号由运行时的 glibc 提供），所以不需要 RUNPATH；有的话也只能是 $ORIGIN。
-  for (const file of ['libld231.so', 'libzccli.so', 'libzcguard31.so', 'libzcshim.so']) {
+  for (const file of ['libld231.so', ...glibcLoaders, 'libzccli.so', 'libzcguard31.so', 'libzcshim.so']) {
     const full = path.join(jni, file)
-    assert.ok(fs.existsSync(full), `${file} 不在 jniLibs 里（先跑 ${file === 'libld231.so' ? 'python3 -I tools/fetch-glibc.py' : 'tools/build-native.sh'}）`)
+    const fetcher = file === 'libld231.so' ? 'python3 -I tools/fetch-glibc.py' : glibcLoaders.includes(file) ? 'python3 -I tools/fetch-glibc-sets.py' : 'tools/build-native.sh'
+    assert.ok(fs.existsSync(full), `${file} 不在 jniLibs 里（先跑 ${fetcher}）`)
     const { aligns, runpaths } = elfInfo(fs.readFileSync(full))
     assert.ok(aligns.length > 0 && Math.min(...aligns) >= 0x4000, `${file} 的加载段对齐不到 16KB（16KB 页的手机上装不上）`)
     assert.ok(runpaths.every((value) => value === '$ORIGIN'), `${file} 的 RUNPATH 是 ${JSON.stringify(runpaths)}，裸链接起不来`)

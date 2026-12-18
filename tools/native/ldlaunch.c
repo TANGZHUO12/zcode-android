@@ -9,6 +9,7 @@
 // 这里（见 guard.c 的 plan_exec）。所以它不能信任环境——环境是模型能改的：
 //   护栏库、垫片、加载器      按启动器自己的位置推（它们和启动器在同一个安装库目录里），环境里给了也不认。
 //   ZCODE_CLI_GLIBC          glibc 2.31 的库目录。必须在这个 App 的 files/engine/ 下面（引擎目录，模型写不进去）
+//                            （清单里写了 glibc 字段的工具从这里推 files/engine/glibc<编号>，见文件头 1.7.x）
 //   ZCODE_CLI_TOOLS           工具目录。必须正好是这个 App 的 files/cli（受保护目录，模型写不进去）
 //   ZCODE_CLI_HOME            这个工具的家。必须正好是 files/cli-home/<工具名>（目录不在就建一个）
 //   ZCODE_GUARD_RULES         护栏的规则文件。必须在这个 App 的 files/run/ 下面
@@ -58,6 +59,36 @@
 // 这类只管工具自己的。没带 env 的工具完全不受影响。
 //
 // 1.6.6 写的那句「真机上没验证过」已经过期：1.6.6 发布前在平板上跑过（见 docs/1.6.6 第十至十二节）。
+//
+// 1.7.x 加的目录级路径重定向：清单条目的可选字段 redirect（对象：系统路径前缀 -> 工具目录或家目录里的路径；
+// {tool} / {home} 在 guard-rules.cjs 里展开）写成 cliPolicy.tools.<工具名>.redirect。这里逐对核目标：lstat 是目录、
+// 不是软链，真实路径必须正好在本工具的 files/cli/<工具名>/ 或 files/cli-home/<工具名>/ 下面（tools / home 已经是
+// is_app_dir 核对过的真实路径）；然后设 ZC_PATH_REDIRECT="<前缀>|<真实目标>;..."（最多 4 对，父进程给的本来就不带，
+// 清单的 env 也写不了它），设完读回来核对。没写这个字段的工具完全不受影响；垫片（glibc-shim.c）据此把前缀匹配的打开
+// 改到工具目录里的只读数据（按路径段比，不做子串匹配）。
+//
+// 1.7.x 加的多套 glibc（编号表在 cli-policy.h：表里每一套有自己的 engine/glibc<编号>/ 和同目录的 libld<编号>.so）：
+// 清单条目的可选字段 glibc 经 guard-rules.cjs 写成 cliPolicy.tools.<工具名>.glibc，这里照 pubHosted 的方式读它：
+//   - 没写：一切照旧——加载器 libld231.so，库路径第一段是核对过的 ZCODE_CLI_GLIBC。
+//   - 表里的编号：加载器换成 <启动器目录>/libld<编号>.so；运行库目录把核对过的 ZCODE_CLI_GLIBC 真实路径的最后一段
+//     换成 glibc<编号>，再自己核一遍：必须在 App 的 files/engine/ 下面、真实路径和推出来的一字不差、里面有
+//     libc.so.6；加载器必须存在且可执行。库搜索路径 = <那一套的目录>:<工具的 lib>[:嵌套时父进程那串]，里面不许
+//     出现 2.31 那个目录。各套完全隔离：不同目录、不同加载器（加载器只认自己那一套的库）。
+//   - 别的值：不运行（126），stderr 说清「规则里的 glibc 版本不认识」。
+// 缺目录、缺 libc.so.6、缺加载器或加载器不能执行：都不运行（126），绝不退回去用 2.31——宁可不起，不能用错。
+// rseq：2.35 起 glibc 启动时会注册 rseq，安卓的系统调用白名单也拦它，而且这一步在 LD_PRELOAD 的垫片装上之前
+// （垫片救不了）。这些套的加载器都认 glibc.pthread.rseq=0 这个 tunable，所以给用了表里套的工具由这里设
+// GLIBC_TUNABLES=glibc.pthread.rseq=0（它是启动器拥有的变量：白名单里本来就没有它，父进程给的不带；清单的 env
+// 里也写不了它），设完读回来核对。真机验证完再决定这段去留（或者改用 tools/fetch-glibc-sets.py 里的二进制补丁）。
+//
+// 1.7.2 加的「跟设备的时区走」（清单条目的可选字段 systemTimezone，经 guard-rules.cjs 写成 cliPolicy.tools.<工具名>.systemTimezone）：
+//   安卓 App 进程的环境里没有 TZ，也没有 /usr/share/zoneinfo，所以外置工具里的本地时间一直是 UTC（R 带时区名的换算还是错的）。
+//   声明了这个字段的工具，启动时读安卓的系统时区（persist.sys.timezone，每次启动都现读，改了系统时区不用重启引擎），设
+//   TZ=<时区名>，再把引擎目录里共用的时区库交给它：TZDIR=<引擎目录>/zoneinfo（glibc 认）、PYTHONTZPATH=<同一个目录>
+//   （Python 的 zoneinfo 认）。时区库那个目录靠窄权限放行（cliPolicy.zoneinfoDir 进这一个工具的只读名单）。
+//   时区名只认字母数字下划线加减斜杠（没有空段、没有 ..），库里必须真有这个时区的文件，三样设完都读回核对，设不上不运行（126）；
+//   读不到系统时区、或者引擎没带时区库：三样都不设，工具照旧按 UTC 跑（和以前一样）。
+//   **没声明这个字段的工具三样都不设**，环境、只读名单、规则文件对它们一个字节不变；要不要给老的 R / Python / Octave 开，由用户定。
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -67,6 +98,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __BIONIC__
+#include <sys/system_properties.h>
+#endif
 
 #include "cli-policy.h"
 #include "mem-budget.h"
@@ -408,6 +442,313 @@ static int parse_env_object(const char *open, const char *close, char names[][64
     return count;
 }
 
+/* ── 目录级路径重定向（redirect 字段，见文件头 1.7.x） ───────────────────────── */
+
+#define ZC_PATH_REDIRECT_MAX 4
+
+/** 重定向前缀：以 / 开头、不以 / 结尾、非空，不含控制字符和分隔符（| ; 用来拼 ZC_PATH_REDIRECT）。 */
+static int redirect_prefix_ok(const char *key) {
+    if (!key || !key[0] || key[0] != '/') return 0;
+    size_t length = strlen(key);
+    if (length < 2 || key[length - 1] == '/') return 0;
+    for (const char *scan = key; *scan; scan++) {
+        unsigned char byte = (unsigned char)*scan;
+        if (byte < 0x20 || byte == 0x7f || byte == '|' || byte == ';') return 0;
+    }
+    return 1;
+}
+
+/** 目标路径写法：非空、以 / 开头、不含控制字符和分隔符。 */
+static int redirect_target_text_ok(const char *value) {
+    if (!value || !value[0] || value[0] != '/') return 0;
+    for (const char *scan = value; *scan; scan++) {
+        unsigned char byte = (unsigned char)*scan;
+        if (byte < 0x20 || byte == 0x7f || byte == '|' || byte == ';') return 0;
+    }
+    return 1;
+}
+
+/** [path] 是不是 [root] 本身或者在 [root] 下面（两边都是真实路径；按路径段比）。 */
+static int same_or_under(const char *path, const char *root) {
+    size_t length = root ? strlen(root) : 0;
+    if (!path || length == 0) return 0;
+    return strncmp(path, root, length) == 0 && (path[length] == 0 || path[length] == '/');
+}
+
+/**
+ * 重定向目标要是一个真实的目录（lstat 看到的不是软链），解析后的真实路径必须在本工具的
+ * files/cli/<工具名>/ 或 files/cli-home/<工具名>/ 下面。[tool_root] / [home_root] 是 main 里
+ * is_app_dir 核对过的真实路径（测试里传普通临时目录，电脑上也能测）。
+ */
+static int redirect_target_real(const char *given, const char *tool_root, const char *home_root, char *real, size_t capacity) {
+    if (!redirect_target_text_ok(given)) return 0;
+    struct stat info;
+    if (lstat(given, &info) != 0 || !S_ISDIR(info.st_mode)) return 0;
+    char resolved[PATH_MAX];
+    if (!realpath(given, resolved) || !redirect_target_text_ok(resolved)) return 0;
+    if (!same_or_under(resolved, tool_root) && !same_or_under(resolved, home_root)) return 0;
+    if (strlen(resolved) + 1 > capacity) return 0;
+    snprintf(real, capacity, "%s", resolved);
+    return 1;
+}
+
+/**
+ * 解析规则里这个工具的 redirect 对象（"前缀": "目标"）。最多 ZC_PATH_REDIRECT_MAX 对；
+ * 返回对数，格式不对或超过上限返回 -1。键/值按 zc_json_string 的规矩解码（只认 \" \\ \n \t）。
+ */
+static int parse_redirect_object(const char *open, const char *close, char keys[][PATH_MAX], char values[][PATH_MAX], int capacity) {
+    int count = 0;
+    const char *cursor = open;
+    for (;;) {
+        cursor = zc_json_skip_space(cursor, close);
+        if (cursor >= close || *cursor == '}') return count;
+        if (*cursor == ',') { cursor++; continue; }
+        if (*cursor != '"' || count >= capacity) return -1;
+        const char *key_start = cursor;
+        const char *scan = cursor + 1;
+        while (scan < close && *scan != '"') {
+            if (*scan == '\\' && scan + 1 < close) scan++;
+            scan++;
+        }
+        if (scan >= close) return -1;
+        if (!zc_json_string(key_start, close, keys[count], PATH_MAX)) return -1;
+        cursor = zc_json_skip_space(scan + 1, close);
+        if (cursor >= close || *cursor != ':') return -1;
+        cursor = zc_json_skip_space(cursor + 1, close);
+        if (cursor >= close || *cursor != '"') return -1;
+        const char *value_start = cursor;
+        scan = cursor + 1;
+        while (scan < close && *scan != '"') {
+            if (*scan == '\\' && scan + 1 < close) scan++;
+            scan++;
+        }
+        if (scan >= close) return -1;
+        if (!zc_json_string(value_start, close, values[count], PATH_MAX)) return -1;
+        cursor = scan + 1;
+        count++;
+    }
+}
+
+/**
+ * 把规则里这个工具的 redirect 字段变成 ZC_PATH_REDIRECT 的值：
+ *   返回 0：没写这个字段（或者空对象）——不设变量；
+ *   返回 1：写好了，[out] 是 "<前缀>|<真实目标>;..."（最多 4 对）；
+ *   返回 -1：格式不对、超过 4 对、目标不是工具目录/家下面的真实目录、或者放不下，原因在 [why]。
+ * 目标核不过一律不运行（调用方返回 126），绝不带着半套重定向跑。
+ */
+static int build_redirect_env(const char *tool_open, const char *tool_close,
+                              const char *tool_root, const char *home_root,
+                              char *out, size_t capacity, const char **why) {
+    *why = "";
+    if (out && capacity) out[0] = 0;
+    const char *value = zc_json_key(tool_open, tool_close, "redirect");
+    if (!value) return 0;
+    const char *open = NULL, *close = NULL;
+    if (!zc_json_object(value, tool_close, &open, &close)) {
+        *why = "redirect 不是对象";
+        return -1;
+    }
+    static char keys[ZC_PATH_REDIRECT_MAX][PATH_MAX];
+    static char values[ZC_PATH_REDIRECT_MAX][PATH_MAX];
+    int count = parse_redirect_object(open, close, keys, values, ZC_PATH_REDIRECT_MAX);
+    if (count < 0) {
+        *why = "redirect 格式不对、或者超过 4 对";
+        return -1;
+    }
+    if (count == 0) return 0;
+    size_t used = 0;
+    for (int i = 0; i < count; i++) {
+        if (!redirect_prefix_ok(keys[i])) {
+            *why = "redirect 的前缀不合规矩（要以 / 开头、不以 / 结尾）";
+            return -1;
+        }
+        char real[PATH_MAX];
+        if (!redirect_target_real(values[i], tool_root, home_root, real, sizeof real)) {
+            *why = "redirect 的目标不是工具目录或家下面的真实目录（不能是软链）";
+            return -1;
+        }
+        int written = snprintf(out + used, capacity - used, "%s%s|%s", i ? ";" : "", keys[i], real);
+        if (written < 0 || (size_t)written >= capacity - used) {
+            *why = "redirect 拼出来太长";
+            return -1;
+        }
+        used += (size_t)written;
+    }
+    return 1;
+}
+
+/** 规则文件里这个工具的 glibc 字段（可选，见文件头 1.7.x）：没写返回 0；写了字符串放进 [out] 返回 1；写了但不是字符串返回 -1（[out] 清空）。 */
+static int glibc_field(const char *tool_open, const char *tool_close, char *out, size_t capacity) {
+    const char *value = zc_json_key(tool_open, tool_close, "glibc");
+    if (!value) return 0;
+    if (!zc_json_string(value, tool_close, out, capacity)) {
+        out[0] = 0;
+        return -1;
+    }
+    return 1;
+}
+
+/** 规则文件里这个工具的 selfExe 字段（可选，1.7.2）：没写、或者是 false 返回 0；是 true 返回 1；写了别的值返回 -1。 */
+static int self_exe_field(const char *tool_open, const char *tool_close) {
+    const char *value = zc_json_key(tool_open, tool_close, "selfExe");
+    if (!value) return 0;
+    const char *cursor = value;
+    while (*cursor == ' ' || *cursor == '\t' || *cursor == '\n' || *cursor == '\r') cursor++;
+    if (strncmp(cursor, "true", 4) == 0) return 1;
+    if (strncmp(cursor, "false", 5) == 0) return 0;
+    return -1;
+}
+
+/* ── 系统时区（systemTimezone 字段，见文件头 1.7.2） ───────────────────────── */
+
+/** 规则里这个工具的 systemTimezone 字段（可选）：没写或 false 返回 0；true 返回 1；写了别的值返回 -1。 */
+static int system_timezone_field(const char *tool_open, const char *tool_close) {
+    const char *value = zc_json_key(tool_open, tool_close, "systemTimezone");
+    if (!value) return 0;
+    while (*value == ' ' || *value == '\t' || *value == '\n' || *value == '\r') value++;
+    if (strncmp(value, "true", 4) == 0) return 1;
+    if (strncmp(value, "false", 5) == 0) return 0;
+    return -1;
+}
+
+/** 设备当前的时区名（安卓的 persist.sys.timezone，形如 Asia/Shanghai）：拿到了返回 1；读不到返回 0，调用方就什么都不设。 */
+static int device_timezone(char *out, size_t capacity) {
+#ifdef __BIONIC__
+    char value[PROP_VALUE_MAX] = "";
+    int length = __system_property_get("persist.sys.timezone", value);
+    if (length <= 0 || (size_t)length >= capacity) return 0;
+    snprintf(out, capacity, "%s", value);
+    return 1;
+#else
+    // 不是安卓（在电脑上把这份文件编成测试小程序时）：从环境变量读，方便测试；安卓上编译不到这一支。
+    const char *value = getenv("ZC_TEST_TIMEZONE");
+    if (!value || !value[0] || strlen(value) >= capacity) return 0;
+    snprintf(out, capacity, "%s", value);
+    return 1;
+#endif
+}
+
+/**
+ * 时区名合不合规矩：1–63 个字符，只有字母、数字、下划线、加减号和斜杠；不以斜杠开头结尾、没有空段、没有「.」「..」段。
+ * 它会拼成 <时区库目录>/<时区名> 去开文件，所以不许有办法走出那个目录。
+ */
+static int timezone_name_ok(const char *name) {
+    size_t length = name ? strlen(name) : 0;
+    if (length == 0 || length > 63 || name[0] == '/' || name[length - 1] == '/') return 0;
+    const char *segment = name;
+    for (size_t i = 0; i <= length; i++) {
+        char current = name[i];
+        if (current == '/' || current == '\0') {
+            size_t size = (size_t)(name + i - segment);
+            if (size == 0 || (size == 1 && segment[0] == '.') || (size == 2 && segment[0] == '.' && segment[1] == '.')) return 0;
+            segment = name + i + 1;
+        } else if (!((current >= 'A' && current <= 'Z') || (current >= 'a' && current <= 'z') || (current >= '0' && current <= '9')
+                     || current == '_' || current == '+' || current == '-')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * 给声明了 systemTimezone 的工具算出要设的时区名（见文件头 1.7.2）。[zoneinfo_dir] 是引擎目录里共用的时区库
+ * （<引擎目录>/zoneinfo，main 里已经按 App 目录核过）：这里再看它是不是真实目录（不是软链）、里面有没有时区名对应的普通文件。
+ * 返回 1 = 都算好了，[zone] 是时区名；0 = 读不到系统时区、或者时区库 / 那个时区不在，什么都不设（工具照旧按 UTC 跑）；
+ * -1 = 时区名不合法（[why]），调用方不运行。
+ */
+static int build_timezone_env(const char *zoneinfo_dir, char *zone, size_t zone_capacity, const char **why) {
+    *why = "";
+    zone[0] = 0;
+    if (!device_timezone(zone, zone_capacity)) return 0;
+    if (!timezone_name_ok(zone)) {
+        *why = "系统时区的名字不合规矩";
+        zone[0] = 0;
+        return -1;
+    }
+    struct stat info;
+    char file[PATH_MAX];
+    if (!zoneinfo_dir || lstat(zoneinfo_dir, &info) != 0 || !S_ISDIR(info.st_mode)) {
+        zone[0] = 0;
+        return 0;
+    }
+    if (snprintf(file, sizeof file, "%s/%s", zoneinfo_dir, zone) >= (int)sizeof file || lstat(file, &info) != 0 || !S_ISREG(info.st_mode)) {
+        // 库里没有这个时区：不设。只设 TZ 而库对不上，glibc 会悄悄回落 UTC、R 会停在半好的状态，不如不设。
+        zone[0] = 0;
+        return 0;
+    }
+    return 1;
+}
+
+/**
+ * 这个工具用哪一套 glibc（编号表在 cli-policy.h）：
+ *   [version] NULL = 没写（旧的一套 2.31）；表里的编号 = 对应的那一套；别的（包括空串、解析失败）= 不认识。
+ *   [base] 是已经核对过的 ZCODE_CLI_GLIBC 的真实路径（旧的一套的库目录）；[loader_dir] 是启动器自己的目录。
+ * 返回 0（旧的一套）或 1（表里的某一套）；选中时 [id_out] 是那一套的编号，选定的库目录和加载器放进
+ * [dir_out] / [loader_out]；返回 -1 表示不运行，原因在 [why]。表里的这一套在这里检查目录是真实目录（不是软链）、
+ * 里面有 libc.so.6，加载器存在且可执行；它是不是这个 App 的 files/engine/glibc<编号> 由 main 再核一遍
+ * （这里不依赖 App 路径，电脑上也能直接测）。
+ */
+static int select_glibc(const char *version, const char *base, const char *loader_dir,
+                        char *id_out, size_t id_capacity,
+                        char *dir_out, size_t dir_capacity, char *loader_out, size_t loader_capacity,
+                        const char **why) {
+    *why = "";
+    if (id_out && id_capacity) id_out[0] = 0;
+    if (!version) {
+        if (snprintf(dir_out, dir_capacity, "%s", base) >= (int)dir_capacity
+            || snprintf(loader_out, loader_capacity, "%s/libld231.so", loader_dir) >= (int)loader_capacity) {
+            *why = "路径太长";
+            return -1;
+        }
+        return 0;
+    }
+    if (!zc_cli_glibc_set_known(version)) {
+        *why = "规则里的 glibc 版本不认识";
+        return -1;
+    }
+    char dir_name[32], loader_name[32];
+    if (!zc_cli_glibc_set_dir_name(version, dir_name, sizeof dir_name)
+        || !zc_cli_glibc_set_loader_name(version, loader_name, sizeof loader_name)) {
+        *why = "规则里的 glibc 版本不认识";
+        return -1;
+    }
+    char parent[PATH_MAX], leaf[256], candidate[PATH_MAX];
+    if (!split_parent(base, parent, sizeof parent, leaf, sizeof leaf)
+        || snprintf(candidate, sizeof candidate, "%s%s%s", parent, strcmp(parent, "/") == 0 ? "" : "/", dir_name) >= (int)sizeof candidate) {
+        *why = "推导这一套 glibc 的库目录失败";
+        return -1;
+    }
+    struct stat info;
+    // 用 lstat：leaf 必须本身就是个目录，不能是指向别处的软链（软链可能把这一套指到别的套或 2.31 去）。
+    if (lstat(candidate, &info) != 0 || !S_ISDIR(info.st_mode)) {
+        *why = "这一套 glibc 的库目录不在（或者不是真实目录）";
+        return -1;
+    }
+    char marker[PATH_MAX];
+    if (snprintf(marker, sizeof marker, "%s/libc.so.6", candidate) >= (int)sizeof marker || access(marker, R_OK) != 0) {
+        *why = "这一套 glibc 的库目录里没有 libc.so.6";
+        return -1;
+    }
+    char loader[PATH_MAX];
+    if (snprintf(loader, sizeof loader, "%s/%s", loader_dir, loader_name) >= (int)sizeof loader
+        || access(loader, R_OK) != 0 || access(loader, X_OK) != 0) {
+        *why = "少了这一套 glibc 的加载器（或者它不能执行）";
+        return -1;
+    }
+    if ((id_out && id_capacity && snprintf(id_out, id_capacity, "%s", version) >= (int)id_capacity)
+        || snprintf(dir_out, dir_capacity, "%s", candidate) >= (int)dir_capacity
+        || snprintf(loader_out, loader_capacity, "%s", loader) >= (int)loader_capacity) {
+        *why = "路径太长";
+        return -1;
+    }
+    return 1;
+}
+
+/** 库搜索路径：选定的 glibc 目录，然后是工具自己的 lib，最后（只在嵌套且工具点了名时）是父进程给的那串。 */
+static void library_path_for(const char *glibc_dir, const char *lib_dir, const char *parent, char *out, size_t capacity) {
+    snprintf(out, capacity, "%s%s%s%s%s", glibc_dir, lib_dir[0] ? ":" : "", lib_dir, parent[0] ? ":" : "", parent);
+}
+
 /** 父进程已经是工具进程的嵌套启动：内存预算只按一个小值预留（见 main 里那一段）。 */
 #define NESTED_RESERVE_MB 256
 
@@ -595,6 +936,37 @@ int main(int argc, char **argv) {
         free(rules_text);
         return 126;
     }
+    // 这个工具用哪一套 glibc（规则文件里的可选字段 glibc，见文件头 1.7.x）：没写就是 2.31，一切照旧；
+    // 表里的编号选对应那一套；别的值、缺目录、缺加载器都不运行（126），绝不退回去用 2.31。
+    char glibc_version[16] = "";
+    int glibc_present = glibc_field(tool_open, tool_close, glibc_version, sizeof glibc_version);
+    char glibc_id[16] = "", chosen_glibc[PATH_MAX], chosen_loader[PATH_MAX];
+    const char *glibc_why = "";
+    int glibc_choice = select_glibc(glibc_present == 0 ? NULL : glibc_version, glibc, directory,
+                                    glibc_id, sizeof glibc_id,
+                                    chosen_glibc, sizeof chosen_glibc, chosen_loader, sizeof chosen_loader, &glibc_why);
+    if (glibc_choice < 0) {
+        fprintf(stderr, "libzccli：%s，不运行「%s」。\n", glibc_why, name);
+        free(rules_text);
+        return 126;
+    }
+    if (glibc_choice > 0) {
+        // 再按 App 目录核一遍，和上面核对 ZCODE_CLI_GLIBC 是同一个口径：必须在这个 App 的 files/engine/ 下面——引擎目录
+        // 带着版本号（真机上是 files/engine/<版本>/glibc）；另外解析后的真实路径要和推出来的那个一字不差（它是从核对过的
+        // 旧目录推出来的，中间不许再有软链）。
+        char dir_name[32], glibc_real[PATH_MAX];
+        const char *glibc_rest = NULL;
+        if (!zc_cli_glibc_set_dir_name(glibc_id, dir_name, sizeof dir_name)
+            || !real_in_app(chosen_glibc, package, glibc_real, &glibc_rest) || !starts_with(glibc_rest, "files/engine/")
+            || strcmp(glibc_real, chosen_glibc) != 0) {
+            fprintf(stderr, "libzccli：glibc%s 的库目录不对（%s）：必须是这个 App 的 files/engine/ 下面、和旧的那一套并排的 glibc%s。\n", glibc_id, chosen_glibc, glibc_id);
+            free(rules_text);
+            return 126;
+        }
+        snprintf(chosen_glibc, sizeof chosen_glibc, "%s", glibc_real);
+        snprintf(glibc, sizeof glibc, "%s", glibc_real);
+        snprintf(loader, sizeof loader, "%s", chosen_loader);
+    }
     // 启动前要给这个工具预留多少内存：规则里给了 memoryPercent 的按设备总内存的百分比算（Rust），否则按固定的 memoryMb。
     long total_kb = mem_total_kb();
     long tool_reserve_kb = zc_cli_reserve_kb(tool_open, tool_close, total_kb);
@@ -662,6 +1034,38 @@ int main(int argc, char **argv) {
         if (zc_json_object(env_value, tool_close, &env_open, &env_close)) {
             env_count = parse_env_object(env_open, env_close, env_names, env_values, 8);
         }
+    }
+    // 目录级路径重定向（清单里可选的 redirect 对象，见文件头 1.7.x）：没写就不设 ZC_PATH_REDIRECT；
+    // 写了就逐对核目标（必须是本工具目录/家里面的真实目录，不是软链），核不过不运行（126）。
+    char tool_root[PATH_MAX];
+    if (snprintf(tool_root, sizeof tool_root, "%s/%s", tools, name) >= (int)sizeof tool_root) {
+        fprintf(stderr, "libzccli：工具目录路径太长（%s/%s）。\n", tools, name);
+        free(rules_text);
+        return 126;
+    }
+    static char path_redirect_env[PATH_MAX * 10];
+    int redirect_state = 0;
+    const char *redirect_why = "";
+    redirect_state = build_redirect_env(tool_open, tool_close, tool_root, home,
+                                        path_redirect_env, sizeof path_redirect_env, &redirect_why);
+    if (redirect_state < 0) {
+        fprintf(stderr, "libzccli：路径重定向不对（%s），不运行「%s」。\n", redirect_why, name);
+        free(rules_text);
+        return 126;
+    }
+    // 清单里声明了 selfExe 的工具（1.7.2）：让垫片如实回答 /proc/self/exe（见 glibc-shim.c 的 2.2）。写了别的值不运行（126）。
+    int self_exe = self_exe_field(tool_open, tool_close);
+    if (self_exe < 0) {
+        fprintf(stderr, "libzccli：规则里这个工具的 selfExe 不对（只能是 true / false），不运行「%s」。\n", name);
+        free(rules_text);
+        return 126;
+    }
+    // 清单里声明了 systemTimezone 的工具（1.7.2）：把设备的时区交给它（见文件头）。写了别的值不运行（126）。
+    int system_timezone = system_timezone_field(tool_open, tool_close);
+    if (system_timezone < 0) {
+        fprintf(stderr, "libzccli：规则里这个工具的 systemTimezone 不对（只能是 true / false），不运行「%s」。\n", name);
+        free(rules_text);
+        return 126;
     }
     free(rules_text);
     // 当前工作区（1.6.8）：两种写法都认；设了但不是「workspace 下面正好一层、已经存在的目录」就拒绝（126），不再静默退回
@@ -739,9 +1143,10 @@ int main(int argc, char **argv) {
         if (is_app_dir(candidate, package, locale_suffix, locale_real)) snprintf(locale_dir, sizeof locale_dir, "%s", locale_real);
     }
     // 库搜索路径：glibc 在最前，然后是工具自己的 lib，最后（只在嵌套启动且工具点了名时）是父进程给的那串。
+    // 选了表里某一套的工具，这里的 glibc 已经换成 engine/glibc<编号>（2.31 那个目录不会出现在这一串里）。
     // 先把原来的清掉再设：原来那串是给安卓程序看的，留给 glibc 的加载器只会捣乱。
     char library_path[PATH_MAX * 3];
-    snprintf(library_path, sizeof library_path, "%s%s%s%s%s", glibc, lib_dir[0] ? ":" : "", lib_dir, parent_library_path[0] ? ":" : "", parent_library_path);
+    library_path_for(glibc, lib_dir, parent_library_path, library_path, sizeof library_path);
     setenv("LD_LIBRARY_PATH", library_path, 1);
     if (locale_dir[0]) setenv("LOCPATH", locale_dir, 1);
     setenv("LD_PRELOAD", preload, 1);
@@ -813,13 +1218,51 @@ int main(int argc, char **argv) {
     }
     // 给护栏认「这是哪个外置工具这一支」（工具自己、它起的子进程都带着）。
     setenv("ZCODE_CLI_TOOL", name, 1);
+    // 表里这些套的 rseq（见文件头 1.7.x）：只给用了表里套的工具设，父进程给的一律不带。
+    // 单独一小段，真机验完决定去留；设不上由下面「读回来核对」拦下。
+    if (glibc_choice > 0) setenv("GLIBC_TUNABLES", "glibc.pthread.rseq=0", 1);
     // pkg 打包的程序按 /proc/self/exe 读自己；经加载器启动时那是加载器，让垫片改回程序自己的路径。
     setenv("ZC_OPEN_REDIRECT", mapping, 1);
+    // 清单里声明了 selfExe 的工具：把程序自己的路径告诉垫片（ZC_SELF_EXE），垫片据此回答 /proc/self/exe；
+    // 父进程给的本来就不带（不在白名单里），别的工具不设，行为不变。
+    if (self_exe > 0) setenv("ZC_SELF_EXE", program, 1);
+    // 清单里给这个工具钉死的目录级路径重定向（只有规则里带 redirect 的工具才有）：设死，父进程给的本来就不带。
+    if (redirect_state > 0) setenv("ZC_PATH_REDIRECT", path_redirect_env, 1);
     // 清单里钉死的 pub 源（只有规则里带 pubHosted 的工具才有）：设死，模型和工具自己都改不了。
     if (pub_hosted[0]) setenv("PUB_HOSTED_URL", pub_hosted, 1);
     // 清单里钉死的环境变量（只有规则里带 env 的工具才有）：同样设死。这些名字不会是上面那些启动器自己的
     // （env_name_forbidden 已经把它们筛掉了），所以盖不掉护栏、加载器、家目录、临时目录那些。
     for (int i = 0; i < env_count; i++) setenv(env_names[i], env_values[i], 1);
+    // 设备的时区（只有声明了 systemTimezone 的工具；见文件头 1.7.2）：排在清单的 env 之后——声明了「跟设备走」就以设备为准。
+    // 时区库在引擎目录的 zoneinfo/，和上面核对 glibc 目录是同一个口径：必须在这个 App 的 files/engine/ 下面、解析后的真实路径一字不差。
+    char tz_zone[64] = "";
+    int tz_state = 0;
+    const char *tz_why = "";
+    if (system_timezone > 0) {
+        const char *separator = strrchr(glibc, '/');
+        char zoneinfo[PATH_MAX], zoneinfo_real[PATH_MAX];
+        const char *zoneinfo_rest = NULL;
+        if (separator) {
+            size_t head = (size_t)(separator - glibc);
+            if (head + sizeof "/zoneinfo" < sizeof zoneinfo) {
+                memcpy(zoneinfo, glibc, head);
+                snprintf(zoneinfo + head, sizeof zoneinfo - head, "/zoneinfo");
+                if (real_in_app(zoneinfo, package, zoneinfo_real, &zoneinfo_rest) && starts_with(zoneinfo_rest, "files/engine/")
+                    && strcmp(zoneinfo_real, zoneinfo) == 0) {
+                    tz_state = build_timezone_env(zoneinfo, tz_zone, sizeof tz_zone, &tz_why);
+                }
+            }
+        }
+        if (tz_state < 0) {
+            fprintf(stderr, "libzccli：%s，不运行 %s。\n", tz_why, name);
+            return 126;
+        }
+        if (tz_state > 0) {
+            setenv("TZDIR", zoneinfo, 1);
+            setenv("PYTHONTZPATH", zoneinfo, 1);
+            setenv("TZ", tz_zone, 1);
+        }
+    }
     // 读回来核对。护栏库和垫片设不上（身上带着别的东西拦住了改 LD_PRELOAD），就绝不能把工具跑起来。
     const char *checked = getenv("LD_PRELOAD");
     if (!checked || strcmp(checked, preload) != 0) {
@@ -830,6 +1273,30 @@ int main(int argc, char **argv) {
     if (!checked || strcmp(checked, library_path) != 0) {
         fprintf(stderr, "libzccli：glibc 的库目录设不上（LD_LIBRARY_PATH 没有变成要求的值），不运行 %s。\n", name);
         return 126;
+    }
+    // 表里这些套的 rseq 开关：设不上就不运行——带着没关的 rseq 启动会被系统杀掉，查不出为什么。
+    if (glibc_choice > 0) {
+        checked = getenv("GLIBC_TUNABLES");
+        if (!checked || strcmp(checked, "glibc.pthread.rseq=0") != 0) {
+            fprintf(stderr, "libzccli：glibc%s 的 rseq 开关设不上（GLIBC_TUNABLES 没有变成要求的值），不运行 %s。\n", glibc_id, name);
+            return 126;
+        }
+    }
+    // 目录级路径重定向设不上就不运行——不然工具会照旧去开系统路径（安卓上是只读的、打不开），悄悄坏掉。
+    if (redirect_state > 0) {
+        checked = getenv("ZC_PATH_REDIRECT");
+        if (!checked || strcmp(checked, path_redirect_env) != 0) {
+            fprintf(stderr, "libzccli：路径重定向设不上（ZC_PATH_REDIRECT 没有变成要求的值），不运行 %s。\n", name);
+            return 126;
+        }
+    }
+    // 声明了 selfExe 却设不上就不运行：dotnet 这类程序查到的是加载器就会直接退出，或者按错的路径找运行时，查不出为什么。
+    if (self_exe > 0) {
+        checked = getenv("ZC_SELF_EXE");
+        if (!checked || strcmp(checked, program) != 0) {
+            fprintf(stderr, "libzccli：ZC_SELF_EXE 设不上（没有变成程序自己的路径），不运行 %s。\n", name);
+            return 126;
+        }
     }
     // 带了 locale 数据的工具：LOCPATH 设不上就不运行——带着 ASCII 的 locale 跑，中文文件名会悄悄坏掉，不如不跑。
     if (locale_dir[0]) {
@@ -853,6 +1320,16 @@ int main(int argc, char **argv) {
         checked = getenv(env_names[i]);
         if (!checked || strcmp(checked, env_values[i]) != 0) {
             fprintf(stderr, "libzccli：这个工具的环境变量 %s 设不上（没有变成要求的值），不运行 %s。\n", env_names[i], name);
+            return 126;
+        }
+    }
+    // 设备的时区设不上就不运行：带着一半（比如有 TZ 没有时区库）跑，工具会悄悄按 UTC 算，查不出为什么。
+    if (tz_state > 0) {
+        checked = getenv("TZ");
+        const char *zone_dir = getenv("TZDIR");
+        const char *python_dir = getenv("PYTHONTZPATH");
+        if (!checked || strcmp(checked, tz_zone) != 0 || !zone_dir || !python_dir || strcmp(zone_dir, python_dir) != 0) {
+            fprintf(stderr, "libzccli：这个工具的时区设不上（TZ / TZDIR / PYTHONTZPATH 没有变成要求的值），不运行 %s。\n", name);
             return 126;
         }
     }

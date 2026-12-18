@@ -112,6 +112,18 @@ const messages = {
   "catalog.octave.description": "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。",
   "catalog.octave.license": "GPL-3.0-or-later",
   "catalog.octave.memoryNote": "建议 8 GB 内存及以上的手机使用。",
+  "catalog.php.displayName": "PHP（外置）",
+  "catalog.php.description": "PHP 8.4（Debian 13 官方包，命令行 php）：跑 PHP 脚本、连 SQLite、处理图片（gd）、发 HTTPS 请求、用 Composer 管依赖；没有 fpm / apache / pear / mysqli，不能用 mail()、System V IPC、FFI。下载约 35 MB、装好约 111 MB。",
+  "catalog.php.license": "PHP-3.01",
+  "catalog.php.memoryNote": "建议 8 GB 内存及以上的手机使用。",
+  "catalog.imagemagick.displayName": "ImageMagick（外置）",
+  "catalog.imagemagick.description": "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+  "catalog.imagemagick.license": "ImageMagick License（类 Apache-2.0）+ 各依赖库许可见 LICENSES/",
+  "catalog.imagemagick.memoryNote": "建议 8 GB 内存及以上的手机使用。",
+  "catalog.dotnet.displayName": "C#（外置）",
+  "catalog.dotnet.description": "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。",
+  "catalog.dotnet.license": "MIT（.NET SDK）；OpenSSL、ICU 的许可见 LICENSES/",
+  "catalog.dotnet.memoryNote": "建议 12 GB 内存及以上的手机使用。",
 
   // —— 解包时的安全检查（cli/tar.mjs）。包都是先按 sha256 核对过才解的，正常用户碰不到；碰到了是包的结构变了。
   "tar.sizeOutOfRange": "压缩包里有超出范围的文件大小",

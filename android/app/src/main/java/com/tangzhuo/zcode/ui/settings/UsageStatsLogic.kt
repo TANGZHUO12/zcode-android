@@ -217,8 +217,8 @@ fun buildHeatmap(weeks: List<JsonObject>, mode: HeatmapMode): UsageHeatmap? {
 /** 额度卡的四项，顺序固定。 */
 enum class QuotaKind { FiveHour, Weekly, ToolCalls, ZCodeMcp }
 
-/** [remaining] 是卡片上的大字（比如「37%」）；[remainingRatio] 是同一个数的 0–1 写法，画进度条用。 */
-class QuotaCard(val kind: QuotaKind, val label: String, val remaining: String, val remainingRatio: Float?, val usedText: String, val resetAt: Long?)
+/** [remaining] 是卡片上的大字（比如「37%」）；[remainingRatio] 是同一个数的 0–1 写法，画进度条用；[remainingText] 是右上角「剩余 X / Y」那行小字。 */
+class QuotaCard(val kind: QuotaKind, val label: String, val remaining: String, val remainingRatio: Float?, val remainingText: String, val resetAt: Long?)
 
 /**
  * 从权益快照和用量快照里挑出四张额度卡的数据。5 小时和每周的额度优先用权益快照里的，其次用量快照里的；
@@ -233,7 +233,7 @@ fun buildQuotaCards(entitlement: JsonObject?, usage: JsonObject?): List<QuotaCar
     val mcp = entitlement?.sub("mcpQuota")?.sub("aggregate")
     fun card(kind: QuotaKind, label: String, limit: JsonObject?) = limit?.let {
         val used = it.num("percentage")
-        QuotaCard(kind, label, remainingPercent(it) ?: "", used?.let { ((100 - it) / 100).toFloat().coerceIn(0f, 1f) }, usedText(it), it.long("nextResetTime"))
+        QuotaCard(kind, label, remainingPercent(it) ?: "", used?.let { ((100 - it) / 100).toFloat().coerceIn(0f, 1f) }, remainingText(it), it.long("nextResetTime"))
     }
     return listOfNotNull(
         card(QuotaKind.FiveHour, Zh.SETTINGS_USAGE_ENTITLEMENT_FIVE_HOUR_USAGE, fiveHour),
@@ -244,25 +244,26 @@ fun buildQuotaCards(entitlement: JsonObject?, usage: JsonObject?): List<QuotaCar
 }
 
 /**
- * 额度卡上「已用」和「总额度」两个数；接口里一个数都没给就返回 null。
+ * 额度卡上「已用」和「总额度」两个数；接口里一个数都没给、或者只有 `usage` 连 `remaining` 都没有（总额未知）时返回 null。
  *
  * 套餐额度接口每一条的字段（2026-12-17 从真机上取下来的原样）：`usage` 是**总额度**、`currentValue` 是**已用**、`remaining`
  * 是还剩、`percentage` 是已用的百分比（5 小时那条：usage 28000、currentValue 27、remaining 27972、percentage 1）。
  * 1.7.0 之前把 `usage` 当成了「已用」，卡片上写成「2.8万 / 5.6万」——其实已用 27、总共 2.8万；百分比走的是 `percentage`，所以只有
  * 这两个数不对。现在有 `currentValue` 的以它为已用、总额度取 `currentValue + remaining` 和 `usage` 里大的那个（`currentValue` 和
  * `remaining` 各自取整，加起来可能比 `usage` 少 1：57406 + 82593 = 139999，实际是 140000）；没有 `currentValue` 的（别的接口、
- * 旧写法）照旧把 `usage` 当已用、`usage + remaining` 当总额度。
+ * 旧写法）照旧把 `usage` 当已用、`usage + remaining` 当总额度（`remaining` 是 0 也算存在）；两样都没有时总额未知，不能当成
+ * 上限就是已用、显示成「剩余 0」。
  */
 fun quotaUsageNumbers(limit: JsonObject): Pair<Double, Double>? {
     val current = limit.num("currentValue")
     val remaining = limit.num("remaining")
     val usage = limit.num("usage")
     val used = current ?: usage ?: return null
+    if (current == null && remaining == null) return null
     val total = when {
         current != null && remaining != null -> max(current + remaining, usage ?: 0.0)
         current != null -> max(current, usage ?: 0.0)
-        usage != null && remaining != null -> usage + remaining
-        else -> (usage ?: 0.0) + (remaining ?: 0.0)
+        else -> usage!! + remaining!!
     }
     return used to total
 }
@@ -282,15 +283,28 @@ fun quotaUnit(type: String?): String = when (type) {
 }
 
 /**
- * 「已用 N / 共 M 单位」：两个数见 [quotaUsageNumbers]；接口没给数就只写「已用」那一个。
- * 积分这种不到一千万的写完整的整数（已用 27 就是 27，不是「不到 0.1万」）；token 动辄上亿，总额度到了一千万就用紧凑记法
- * （「100万 / 1.2亿」「1M / 124M」）。
+ * 额度卡右上角那行「剩余 {numbers} {unit}」（中文如「剩余 27,973 / 28,000 积分」，英文如「27,973 / 28,000 credits left」）：
+ * 已用和总额见 [quotaUsageNumbers]，剩余用总额减已用（不用接口自己的 `remaining`，它和总额、已用可能差 1）；接口没给数
+ * （或只有 usage、总额未知）就不写，算不出总额（总额不大于已用）时只写剩余那一个数。
+ * 积分这种不到一千万的写完整的整数（剩余 27 就是 27，不是「不到 0.1万」）；token 动辄上亿，总额度到了一千万就用紧凑记法
+ * （「剩余 100万 / 1.2亿」「116.2M / 120M tokens left」）；紧凑记法把剩余和总额写成了同一个字符串时，两个数都改用带千分位的
+ * 完整整数（「剩余 123,074,000 / 124,074,000 tokens」），免得看不出用掉了。
  */
-internal fun usedText(limit: JsonObject): String {
+internal fun remainingText(limit: JsonObject): String {
     val (used, total) = quotaUsageNumbers(limit) ?: return ""
-    val show: (Double) -> String = if (total >= QUOTA_COMPACT_ABOVE) { value -> compactNumber(value) } else { value -> quotaInteger(value) }
-    val numbers = if (total > used) "${show(used)} / ${show(total)}" else show(used)
-    return "$numbers ${quotaUnit(limit.str("type"))}"
+    val remaining = (total - used).coerceAtLeast(0.0)
+    val compact = total >= QUOTA_COMPACT_ABOVE
+    val show: (Double) -> String = if (compact) { value -> compactNumber(value) } else { value -> quotaInteger(value) }
+    val numbers = if (total > used) {
+        if (compact && remaining != total && show(remaining) == show(total)) {
+            "${quotaInteger(remaining)} / ${quotaInteger(total)}"
+        } else {
+            "${show(remaining)} / ${show(total)}"
+        }
+    } else {
+        show(remaining)
+    }
+    return StringsSettings.USAGE_QUOTA_REMAINING.replace("{numbers}", numbers).replace("{unit}", quotaUnit(limit.str("type")))
 }
 
 /** 明细用哪种数：有积分数据时才有「积分消耗」可选。 */

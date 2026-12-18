@@ -20,6 +20,7 @@
 「引擎自己的脚本 import 的文件都在拷贝清单里」由 tools/test-engine-package.mjs 静态查，这里只管打进 APK 的结果。
 """
 import hashlib
+import json
 import sys
 import zipfile
 from pathlib import Path
@@ -27,6 +28,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
 
+
+def glibc_sets():
+    """engine/glibc<编号>/ 里现有的每一套：目录名、编号、加载器文件名（从它自己的 manifest.json 找 ld-*.so）。
+    编号表不在这里另抄一份：目录在、manifest 在就算一套。"""
+    found = []
+    for directory in sorted((ROOT / "engine").glob("glibc[0-9]*")):
+        manifest = directory / "manifest.json"
+        if not directory.is_dir() or not manifest.is_file():
+            continue
+        try:
+            recorded = json.loads(manifest.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 —— 读不了的留给 fetch-glibc-sets.py --check 报
+            continue
+        loaders = sorted(name for name in recorded if name.startswith("ld-") and name.endswith(".so"))
+        if loaders:
+            found.append({"id": directory.name[len("glibc"):], "dir": directory.name, "loader": loaders[0]})
+    return found
+
+
+SET_DIRS = glibc_sets()
 ENGINE_FILES = [
     "main.mjs", "file-guard.cjs", "hardline.cjs", "guard-rules.cjs", "allowlist.mjs", "zcode-config.mjs",
     "media-bridge.mjs", "media-mcp.mjs", "media-paths.mjs", "cli-tools.mjs",
@@ -34,8 +55,16 @@ ENGINE_FILES = [
     "cli/server.mjs", "cli/http.mjs", "cli/agent-server.mjs", "cli/skills.mjs", "cli/workspace.mjs",
     "cli-certs/cacert.pem",
     "glibc/ld-2.31.so", "glibc/libc.so.6", "glibc/libpthread.so.0",
+    # 1.7.2 新加的三个工具的生成物和附件（少了安装就装不出来）、共用的时区库（声明了 systemTimezone 的工具要读）。
+    "cli/php-packages.mjs", "cli/php-support/etc/php/conf.d/zz-zcode.ini.tmpl",
+    "cli/imagemagick-packages.mjs", "cli/imagemagick-support/etc/ImageMagick-7/policy.xml.tmpl",
+    "cli/dotnet-support/SOURCES.txt", "cli/dotnet-home-support/.nuget/NuGet/NuGet.Config",
+    "cli/skills/cli-php/SKILL.md", "cli/skills/cli-imagemagick/SKILL.md", "cli/skills/cli-dotnet/SKILL.md",
+    "zoneinfo/manifest.json", "zoneinfo/zone.tab", "zoneinfo/UTC", "zoneinfo/Asia/Shanghai",
 ]
-NATIVE_LIBS = ["libld231.so", "libzccli.so", "libzcguard31.so", "libzcshim.so", "libzcguard.so", "libzcrun.so"]
+for _set in SET_DIRS:
+    ENGINE_FILES += [f"{_set['dir']}/{_set['loader']}", f"{_set['dir']}/libc.so.6"]
+NATIVE_LIBS = ["libld231.so", *[f"libld{item['id']}.so" for item in SET_DIRS], "libzccli.so", "libzcguard31.so", "libzcshim.so", "libzcguard.so", "libzcrun.so"]
 
 
 def sha256(data):
@@ -94,14 +123,23 @@ def main():
                 problems.append(f"引擎包里多出随行技能 {name}（engine/cli/skills 下已经没有它了）")
             cli_skills = len(cli_on_disk & cli_in_zip)
             glibc = len([n for n in engine_names if n.startswith("glibc/") and n.rsplit("/", 1)[-1] not in ("SOURCES.txt", "manifest.json")])
+            glibc_set_counts = []
+            for _set in SET_DIRS:
+                prefix = _set["dir"] + "/"
+                glibc_set_counts.append((_set["dir"], len([
+                    n for n in engine_names if n.startswith(prefix)
+                    and n.rsplit("/", 1)[-1] not in ("SOURCES.txt", "manifest.json")
+                ])))
 
     if problems:
         print("APK 里的引擎或原生库对不上，不出包：", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         return 1
+    glibc_summary = "、".join([f"2.31 有 {glibc} 个", *[f"{name} 有 {count} 个" for name, count in glibc_set_counts]])
     print(f"ok：APK 里的引擎包就是刚打的那份（sha256 {expected[:16]}…，{len(engine_bytes)} 字节，"
-          f"{skills} 份内置技能、{cli_skills} 份随行技能、{glibc} 个 glibc 运行库）；安装库里 CLI 的 {len(NATIVE_LIBS)} 个原生文件都在")
+          f"{skills} 份内置技能、{cli_skills} 份随行技能、glibc 运行库（{glibc_summary}））；"
+          f"安装库里 CLI 的 {len(NATIVE_LIBS)} 个原生文件都在")
     return 0
 
 

@@ -13,9 +13,16 @@
 //      setuid / setgid / setgroups 返回 0，程序以为自己降了权限；shmget 返回 0，程序拿着 0 当共享内存的 id 往下走；
 //      mount / chroot / swapon 返回 0，程序以为真挂上了。所以宁可让调用失败，程序自己的出错分支会处理。
 //      （unshare、ptrace、personality 在这台机器上不在白名单外，返回的是内核的真实结果，不受影响。）
-//   2. 路径重定向：pkg 打包的程序（libtv 就是）按 /proc/self/exe 读自己的代码，经加载器启动时那个路径指向加载器。
-//      启动器用 ZC_OPEN_REDIRECT="<加载器路径>|<程序路径>" 告诉这里，open 到那个路径时改成打开程序自己。
-//      只认完全相等的路径（不做前缀匹配，免得误伤）。
+//   2. 路径重定向：
+//      - 精确映射：pkg 打包的程序（libtv 就是）按 /proc/self/exe 读自己的代码，经加载器启动时那个路径指向加载器。
+//        启动器用 ZC_OPEN_REDIRECT="<加载器路径>|<程序路径>" 告诉这里，open 到那个路径时改成打开程序自己。
+//        只认完全相等的路径（不做前缀匹配，免得误伤）。
+//      - 目录级映射（1.7.x）：启动器按清单/规则里工具的 redirect 字段设 ZC_PATH_REDIRECT="<前缀>|<工具目录里的真实路径>;..."
+//        （最多 4 对）。这里把按路径段匹配前缀的打开改到工具目录里（比如 PHP 写死的 /usr/share/zoneinfo/...）；
+//        前缀后面必须是 / 或者路径正好结束，不做子串匹配；没设这个变量时和以前完全一样。
+//      - 如实回答「自己在哪」（1.7.2）：经加载器启动的程序问 /proc/self/exe，内核给的是加载器。启动器给**清单里声明了
+//        selfExe 的工具**设 ZC_SELF_EXE="<程序自己的路径>"，问 /proc/self/exe 这一类路径时就按它回答（微软官方的 dotnet
+//        一启动就要查，查到加载器就直接退出）。没设这个变量的工具原样转给真函数，和以前一字不差。
 //   3. getaddrinfo：安卓没有 /etc/resolv.conf，glibc 解析不了域名。这里自己发 UDP DNS 查询（只做 IPv4 的 A 记录，
 //      CNAME 跟着走），DNS 服务器从 ZC_DNS 来（引擎从系统网络里取；没给就用下面的缺省）。没给主机名的时候按 hints 里的
 //      AI_PASSIVE 给通配地址或回环地址（1.6.9 加；之前一律回「不认识的名字」，外置 Python 起不了监听服务）。
@@ -39,8 +46,10 @@
 
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <signal.h>
@@ -50,6 +59,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <time.h>
@@ -59,6 +69,7 @@
 /* 这个库只给 glibc 的程序用，所以直接要 next_symbol。 */
 #define ZC_NEXT_SYMBOL 1
 #include "next-symbol.h"
+#include "path-redirect.h"
 
 #ifndef ZC_SOURCE_FP
 #define ZC_SOURCE_FP "unknown"
@@ -89,6 +100,22 @@ DEFINE_REAL(int, openat, (int, const char *, int, ...));
 DEFINE_REAL(int, __open_2, (const char *, int));
 DEFINE_REAL(int, __openat_2, (int, const char *, int));
 DEFINE_REAL(FILE *, fopen, (const char *, const char *));
+DEFINE_REAL(DIR *, opendir, (const char *));
+DEFINE_REAL(int, stat, (const char *, struct stat *));
+DEFINE_REAL(int, lstat, (const char *, struct stat *));
+DEFINE_REAL(int, fstatat, (int, const char *, struct stat *, int));
+DEFINE_REAL(int, __xstat, (int, const char *, struct stat *));
+DEFINE_REAL(int, __lxstat, (int, const char *, struct stat *));
+DEFINE_REAL(int, __fxstatat, (int, int, const char *, struct stat *, int));
+DEFINE_REAL(int, scandir, (const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **)));
+DEFINE_REAL(int, scandirat, (int, const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **)));
+DEFINE_REAL(int, access, (const char *, int));
+DEFINE_REAL(int, faccessat, (int, const char *, int, int));
+DEFINE_REAL(ssize_t, readlink, (const char *, char *, size_t));
+DEFINE_REAL(ssize_t, readlinkat, (int, const char *, char *, size_t));
+DEFINE_REAL(char *, realpath, (const char *, char *));
+DEFINE_REAL(ssize_t, __readlinkat_chk, (int, const char *, char *, size_t, size_t));
+DEFINE_REAL(char *, __realpath_chk, (const char *, char *, size_t));
 
 /* ── 1. SIGSYS ───────────────────────────────────────────────────────────── */
 
@@ -138,9 +165,21 @@ static int redirect_path(const char *path, char *out, size_t capacity) {
     return 1;
 }
 
-/** 要重定向的绝对路径换成程序自己的路径。返回 1 表示换了。相对路径不改：重定向只针对那个绝对路径。 */
+/** 目录级路径重定向（ZC_PATH_REDIRECT）：按路径段匹配前缀，改到工具目录里那一份。没设变量时直接返回 0。 */
+static int path_redirect(const char *path, char *out, size_t capacity) {
+    const char *rules = getenv("ZC_PATH_REDIRECT");
+    if (!rules || !rules[0]) return 0;
+    return zc_path_redirect_map(rules, path, out, capacity);
+}
+
+/**
+ * 要重定向的绝对路径换成程序自己的路径（先看 ZC_OPEN_REDIRECT 的完全相等映射，再看 ZC_PATH_REDIRECT 的前缀映射）。
+ * 返回 1 表示换了。相对路径不改：重定向只针对绝对路径。
+ */
 static int redirected(const char *path, char *out, size_t capacity) {
-    return path && path[0] == '/' && redirect_path(path, out, capacity);
+    if (!path || path[0] != '/') return 0;
+    if (redirect_path(path, out, capacity)) return 1;
+    return path_redirect(path, out, capacity);
 }
 
 /** 变参里的第三个参数（创建文件时的权限位）。没有就是 0。 */
@@ -217,6 +256,171 @@ EXPORT FILE *fopen(const char *path, const char *mode) {
 }
 
 EXPORT FILE *fopen64(const char *path, const char *mode) { return fopen(path, mode); }
+
+/* ── 2.1 目录 / 属性 / 问在不在 / 读链接 这一族也走 ZC_PATH_REDIRECT ────────
+ * PHP 读时区数据库会扫目录、stat 每个文件（opendir / scandir / stat / lstat / access / readlink / realpath…），
+ * 这些入口原来没有垫片包装（glibc 的 opendir / scandir 在 libc 内部自己开目录，不走 PLT 的 open，覆盖不到）。
+ * 这里和 open 那几个不一样：**只换路径再交给真函数，不自己发系统调用**——护栏（排在垫片前面）已经按原始路径
+ * 判过读/写，放行之后才轮到垫片把路径换到工具目录。没设 ZC_PATH_REDIRECT、或者路径不落在前缀下：原样转给
+ * 真函数，和以前完全一样（这里的精确映射 ZC_OPEN_REDIRECT 不参与，免得改变旧行为）。 */
+
+/** 只有 ZC_PATH_REDIRECT 的前缀映射（不含 ZC_OPEN_REDIRECT 的完全相等映射）。 */
+static const char *replace_path(const char *path, char *buffer, size_t capacity) {
+    if (!path || path[0] != '/' || !path_redirect(path, buffer, capacity)) return path;
+    return buffer;
+}
+
+/** 真正的 stat / lstat / fstatat：glibc 2.31 只导出 __xstat / __lxstat / __fxstatat，2.33 起才导出新的三个名字。 */
+static int real_stat(const char *path, struct stat *info) {
+    if (REAL(stat)) return REAL(stat)(path, info);
+    if (REAL(__xstat)) return REAL(__xstat)(_STAT_VER, path, info);
+    errno = ENOSYS;
+    return -1;
+}
+
+static int real_lstat(const char *path, struct stat *info) {
+    if (REAL(lstat)) return REAL(lstat)(path, info);
+    if (REAL(__lxstat)) return REAL(__lxstat)(_STAT_VER, path, info);
+    errno = ENOSYS;
+    return -1;
+}
+
+static int real_fstatat(int dirfd, const char *path, struct stat *info, int flags) {
+    if (REAL(fstatat)) return REAL(fstatat)(dirfd, path, info, flags);
+    if (REAL(__fxstatat)) return REAL(__fxstatat)(_STAT_VER, dirfd, path, info, flags);
+    errno = ENOSYS;
+    return -1;
+}
+
+EXPORT DIR *opendir(const char *path) {
+    char mapped[4096];
+    return REAL(opendir)(replace_path(path, mapped, sizeof mapped));
+}
+
+EXPORT int stat(const char *path, struct stat *info) {
+    char mapped[4096];
+    return real_stat(replace_path(path, mapped, sizeof mapped), info);
+}
+
+EXPORT int lstat(const char *path, struct stat *info) {
+    char mapped[4096];
+    return real_lstat(replace_path(path, mapped, sizeof mapped), info);
+}
+
+EXPORT int fstatat(int dirfd, const char *path, struct stat *info, int flags) {
+    char mapped[4096];
+    return real_fstatat(dirfd, replace_path(path, mapped, sizeof mapped), info, flags);
+}
+
+EXPORT int scandir(const char *path, struct dirent ***list, int (*filter)(const struct dirent *), int (*compare)(const struct dirent **, const struct dirent **)) {
+    char mapped[4096];
+    return REAL(scandir)(replace_path(path, mapped, sizeof mapped), list, filter, compare);
+}
+
+EXPORT int scandirat(int dirfd, const char *path, struct dirent ***list, int (*filter)(const struct dirent *), int (*compare)(const struct dirent **, const struct dirent **)) {
+    char mapped[4096];
+    return REAL(scandirat)(dirfd, replace_path(path, mapped, sizeof mapped), list, filter, compare);
+}
+
+EXPORT int access(const char *path, int mode) {
+    char mapped[4096];
+    return REAL(access)(replace_path(path, mapped, sizeof mapped), mode);
+}
+
+EXPORT int faccessat(int dirfd, const char *path, int mode, int flags) {
+    char mapped[4096];
+    return REAL(faccessat)(dirfd, replace_path(path, mapped, sizeof mapped), mode, flags);
+}
+
+/* ── 2.2 问「自己这个进程的可执行文件在哪」时如实回答（ZC_SELF_EXE，见文件头第 2 件事）────────────────────────
+ * 有的程序靠 /proc/self/exe 找自己：微软官方的 dotnet 一启动就 realpath("/proc/self/exe")，接着要求文件名正好是 dotnet，
+ * 否则报「cannot execute dotnet when renamed …」退出；编出来的 apphost 也按自己的路径找旁边的 dll。
+ * 只有启动器设了 ZC_SELF_EXE 的工具（清单里声明了 selfExe）才走这里；别的工具和以前完全一样。 */
+
+/** 问的是不是「自己这个进程的可执行文件」：/proc/self/exe、/proc/thread-self/exe、/proc/<自己的 pid>/exe。
+ *  是就返回该回答的路径（ZC_SELF_EXE），不是返回 NULL。 */
+static const char *self_exe_answer(const char *path) {
+    const char *program = getenv("ZC_SELF_EXE");
+    if (!program || !program[0] || !path) return NULL;
+    if (strcmp(path, "/proc/self/exe") == 0 || strcmp(path, "/proc/thread-self/exe") == 0) return program;
+    if (strncmp(path, "/proc/", 6) != 0) return NULL;
+    const char *digits = path + 6, *scan = digits;
+    while (*scan >= '0' && *scan <= '9') scan++;
+    if (scan == digits || strcmp(scan, "/exe") != 0) return NULL;
+    return (pid_t)strtoll(digits, NULL, 10) == getpid() ? program : NULL;
+}
+
+/** 按 readlink 的规矩回答：最多写 capacity 字节、不补结尾的 0，返回写了几字节（capacity 是 0 时和内核一样报 EINVAL）。 */
+static ssize_t answer_link(const char *text, char *buffer, size_t capacity) {
+    if (capacity == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t length = strlen(text);
+    size_t written = length < capacity ? length : capacity;
+    memcpy(buffer, text, written);
+    return (ssize_t)written;
+}
+
+/** realpath 的两种写法：resolved 是 NULL 就返回新分配的一串，否则拷进调用方给的缓冲（调用方按 PATH_MAX 给的空间）。 */
+static char *answer_real(const char *text, char *resolved) {
+    if (strlen(text) >= PATH_MAX) {
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    if (resolved) {
+        strcpy(resolved, text);
+        return resolved;
+    }
+    char *copy = strdup(text);
+    if (!copy) errno = ENOMEM;
+    return copy;
+}
+
+EXPORT ssize_t readlink(const char *path, char *buffer, size_t capacity) {
+    const char *self = self_exe_answer(path);
+    if (self) return answer_link(self, buffer, capacity);
+    char mapped[4096];
+    return REAL(readlink)(replace_path(path, mapped, sizeof mapped), buffer, capacity);
+}
+
+EXPORT ssize_t readlinkat(int dirfd, const char *path, char *buffer, size_t capacity) {
+    // /proc/self/exe 是绝对路径，dirfd 不参与。
+    const char *self = self_exe_answer(path);
+    if (self) return answer_link(self, buffer, capacity);
+    char mapped[4096];
+    return REAL(readlinkat)(dirfd, replace_path(path, mapped, sizeof mapped), buffer, capacity);
+}
+
+EXPORT char *realpath(const char *path, char *resolved) {
+    const char *self = self_exe_answer(path);
+    if (self) return answer_real(self, resolved);
+    char mapped[4096];
+    return REAL(realpath)(replace_path(path, mapped, sizeof mapped), resolved);
+}
+
+/* 加固版（编译器开着 _FORTIFY_SOURCE 时程序调的是这两个；aarch64 的 glibc 只有 __readlinkat_chk 和 __realpath_chk，
+ * readlink 自己直接就是 readlinkat 那条路）。和上面三个同一套回答；不是问自己的就原样交给真函数。 */
+EXPORT ssize_t __readlinkat_chk(int dirfd, const char *path, char *buffer, size_t capacity, size_t real_capacity) {
+    const char *self = self_exe_answer(path);
+    if (self) return answer_link(self, buffer, capacity);
+    char mapped[4096];
+    return REAL(__readlinkat_chk)(dirfd, replace_path(path, mapped, sizeof mapped), buffer, capacity, real_capacity);
+}
+
+EXPORT char *__realpath_chk(const char *path, char *resolved, size_t size) {
+    const char *self = self_exe_answer(path);
+    if (self) {
+        // 加固版的规矩：调用方给的缓冲放不下就报错，不许越界。
+        if (resolved && strlen(self) >= size) {
+            errno = ENAMETOOLONG;
+            return NULL;
+        }
+        return answer_real(self, resolved);
+    }
+    char mapped[4096];
+    return REAL(__realpath_chk)(replace_path(path, mapped, sizeof mapped), resolved, size);
+}
 
 /* ── 3. getaddrinfo：自己发 UDP DNS（只做 A 记录） ───────────────────────── */
 

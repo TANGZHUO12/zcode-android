@@ -86,7 +86,7 @@ dart compile exe hello.dart -o hello
 - **启动前预留 512 MB**：过 45% 后台内存预算，不够直接拒（退出码 126，stderr 里有「内存不够，不启动」的人话提示）。
 - **Dart 自己不设内存上限**：一般程序 130–180 MB，程序申请多少就涨多少（实测申请 2 GB 也跑得动）。所以「能用多少」由看门狗说了算，不由 Dart 说了算。
 - **经 `cli_run` 跑有 1.5 GB 的运行期看门狗**：进程组内存超过 1.5 GB 就整组停掉，退出码 **125**。要跑大数据、大工程的程序得拆小、分批；这是有意的闸，不要想法子绕。命令行直跑没有这个看门狗，内存吃爆可能被安卓系统直接杀掉。
-- **一次只跑一个大活**：`dart compile` / `dart analyze` 大工程 / 大批量 `pub get`，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart 的大编译、外置 Python / R / Octave 的大计算同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
+- **一次只跑一个大活**：`dart compile` / `dart analyze` 大工程 / 大批量 `pub get`，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart / C# 的大编译、外置 Python / R / Octave 的大计算、外置 ImageMagick 的批量大图处理同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
 
 ---
 

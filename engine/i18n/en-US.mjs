@@ -111,6 +111,18 @@ const messages = {
   "catalog.octave.description": "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python.",
   "catalog.octave.license": "GPL-3.0-or-later",
   "catalog.octave.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
+  "catalog.php.displayName": "PHP (external)",
+  "catalog.php.description": "PHP 8.4 (official Debian 13 package, CLI php): run PHP scripts, use SQLite, process images (gd), make HTTPS requests, and manage dependencies with Composer; no fpm / apache / pear / mysqli, and mail(), System V IPC and FFI are unavailable. About 35 MB download, about 111 MB installed.",
+  "catalog.php.license": "PHP-3.01",
+  "catalog.php.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
+  "catalog.imagemagick.displayName": "ImageMagick (external)",
+  "catalog.imagemagick.description": "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): covers what the built-in image tools can't do — formats such as TIFF / PSD / camera RAW / SVG / PDF, transparency, compositing, animation frames, batch processing, fine-grained filters and text layout. About 52 MB download, about 147 MB installed.",
+  "catalog.imagemagick.license": "ImageMagick License (Apache-2.0-like) + dependency licenses in LICENSES/",
+  "catalog.imagemagick.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
+  "catalog.dotnet.displayName": "C# (external)",
+  "catalog.dotnet.description": "Official Microsoft .NET 10 SDK (long-term support): create, build, run, test and publish C# projects, ASP.NET Core included; downloads come only from Microsoft's own servers. About 237 MB download, about 689 MB installed.",
+  "catalog.dotnet.license": "MIT (.NET SDK); OpenSSL and ICU licenses in LICENSES/",
+  "catalog.dotnet.memoryNote": "Recommended for phones with 12 GB of RAM or more.",
 
   // —— 解包时的安全检查（cli/tar.mjs）
   "tar.sizeOutOfRange": "The archive contains a file size out of range",

@@ -1,0 +1,1185 @@
+外置 ImageMagick 7.1.1（「设置 → CLI」里的「ImageMagick（外置）」，清单名 imagemagick，files/cli/imagemagick/）自带的附件，
+随引擎包带；装 ImageMagick 时由安装器（engine/cli/install.mjs 的 copySupport）叠进 files/cli/imagemagick/ 下同样相对的位置
+（*.tmpl 去掉后缀并展开 {tool} / {home}；其余原样拷）。
+由 tools/build-imagemagick-packages.py 生成（和 engine/cli/imagemagick-packages.mjs 同一个生成器），不要手改：
+python3 -I tools/build-imagemagick-packages.py --check 会逐字节核。
+
+模板（装的时候 {tool} 换成工具目录、{home} 换成工具的家）：
+  etc/ImageMagick-7/policy.xml.tmpl   3372 字节   sha256 7b353357e52b752aeac1fe77eee07121c2d3944c659d885b6e8e6bc99d95fd57
+    加固过的策略（照调研草案；本项目的文件）
+  etc/ImageMagick-7/delegates.xml.tmpl   4074 字节   sha256 4b71959858c7878327b2aa453dfac0b766eaf2c3462ad5134e21a3eb6f10d921
+    只留 gs 的 10 条代理，命令写成 {tool}/bin/gs（照调研草案；本项目的文件）
+  etc/ImageMagick-7/type.xml.tmpl   11647 字节   sha256 0b6006c5cbc095c25172b186625966f84e981e813014f84fe2b21c340af78f91
+    字体表：DejaVu、文泉驿、gs 的 35 个 Type1 字体，路径都指向 {tool} 工具目录（生成器产出）
+  etc/fonts/fonts.conf.tmpl   5995 字节   sha256 3a4895beba90a78a6cfae56bdf162132ed2ed8eb5707f9de4d80590bf1750540
+    fontconfig 配置：{tool}/share/fonts、{home}/.cache/fontconfig、字体别名（照 r-support 的写法）
+
+locale/C.UTF-8/  （12 个文件，共 1869963 字节）
+  glibc 的 C.UTF-8 locale 数据，从 engine/cli/jdk-support/locale/C.UTF-8/ 逐字节拷过来的（来源和理由见那边的 SOURCES.txt：
+  Debian 11 libc-bin 2.31-13+deb11u11，LGPL-2.1-or-later；不另处下载、不重编）。每个文件的 sha256（和 jdk-support 里的完全一样）：
+    e56fdac7f4d70bdb7517a9a3c98bbfefef52fcfb082d3a49c26eec93fd8f9d9d  locale/C.UTF-8/LC_ADDRESS  (131 字节)
+    ac9ba9a7212536aa34e772cfe2666c55e14a1c057062c8e152bd8493569f6645  locale/C.UTF-8/LC_COLLATE  (1519554 字节)
+    e19b13d271385be968316e97e08ef7a33d7702b8c370e93dbd9e7470933411c7  locale/C.UTF-8/LC_CTYPE  (346132 字节)
+    a18e79a14c660aa2eb90d2e145e79c23a20915552797403eed8732c6a75b6500  locale/C.UTF-8/LC_IDENTIFICATION  (252 字节)
+    bb14a6f2cbd5092a755e8f272079822d3e842620dd4542a8dfa1e5e72fc6115b  locale/C.UTF-8/LC_MEASUREMENT  (23 字节)
+    f9ad02f1d8eba721d4cbd50c365b5c681c39aec008f90bfc2be2dc80bfbaddcb  locale/C.UTF-8/LC_MESSAGES/SYS_LC_MESSAGES  (48 字节)
+    cafa798824e8125971c72f9491b95f02f0fbeeb2429bcaeb17491fa5ef1a7f49  locale/C.UTF-8/LC_MONETARY  (270 字节)
+    14507aad9f806112e464b9ca94c93b2e4d759ddc612b5f87922d7cac7170697d  locale/C.UTF-8/LC_NAME  (62 字节)
+    f5976e6b3e6b24dfe03caad6a5b98d894d8110d8bd15507e690fd60fd3e04ab2  locale/C.UTF-8/LC_NUMERIC  (50 字节)
+    cde048b81e2a026517cc707c906aebbd50f5ee3957b6f0c1c04699dffcb7c015  locale/C.UTF-8/LC_PAPER  (34 字节)
+    f4caf0d12844219b65ba42edc7ec2f5ac1b2fc36a3c88c28887457275daca1ee  locale/C.UTF-8/LC_TELEPHONE  (47 字节)
+    0910b595d1d5d4e52cc0f415bbb1ff07c015d6860d34aae02505dd9973a63154  locale/C.UTF-8/LC_TIME  (3360 字节)
+
+包（Debian 13 trixie arm64；主池 / 安全池索引里最高的那个；每个包 7 个来源 = 阿里云、华为云、清华、南大、腾讯云、官方 deb.debian.org、
+snapshot.debian.org 兜底；snapshot 的地址是 https://snapshot.debian.org/file/<文件的 SHA1>/<文件名>，这里的 sha1 就是对缓存里的 .deb 现算的）：
+  base-files  13.8+deb13u8  [main]  88320 字节  sha256 893616b7ce203a05a0528652f7d754cc5e3de7e8eff3b396f95383a5b8b1c668  sha1 f67a9f240116999521efd14390709d6589869355
+    file: pool/main/b/base-files/base-files_13.8+deb13u8_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/b/base-files/base-files_13.8+deb13u8_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/b/base-files/base-files_13.8+deb13u8_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/b/base-files/base-files_13.8+deb13u8_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/b/base-files/base-files_13.8+deb13u8_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/b/base-files/base-files_13.8+deb13u8_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/b/base-files/base-files_13.8+deb13u8_arm64.deb
+    url:  https://snapshot.debian.org/file/f67a9f240116999521efd14390709d6589869355/base-files_13.8+deb13u8_arm64.deb
+  fontconfig  2.15.0-2.3  [main]  463008 字节  sha256 f899e800435bc3bd3ecc6139bfcb2b45b3dbd2ffa59c4b9b3cc246e9661052af  sha1 d993b70200df178b4763dc53c7d1fa708bf91517
+    file: pool/main/f/fontconfig/fontconfig_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_arm64.deb
+    url:  https://snapshot.debian.org/file/d993b70200df178b4763dc53c7d1fa708bf91517/fontconfig_2.15.0-2.3_arm64.deb
+  fontconfig-config  2.15.0-2.3  [main]  318304 字节  sha256 10f643f467b51cf25fc18d1945bc61246dd8d8d1fe6bc712a2b1712c74ebc4d6  sha1 eba09ae6af3f9ed7ab2ca567c468dd03360f9a1d
+    file: pool/main/f/fontconfig/fontconfig-config_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fontconfig/fontconfig-config_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fontconfig/fontconfig-config_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fontconfig/fontconfig-config_2.15.0-2.3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fontconfig/fontconfig-config_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fontconfig/fontconfig-config_2.15.0-2.3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fontconfig/fontconfig-config_2.15.0-2.3_arm64.deb
+    url:  https://snapshot.debian.org/file/eba09ae6af3f9ed7ab2ca567c468dd03360f9a1d/fontconfig-config_2.15.0-2.3_arm64.deb
+  fonts-dejavu-core  2.37-8  [main]  840460 字节  sha256 86635b3d25b3655fc11cb3ecc3af59f0bf19643b02b94f2de48bd10253cdba12  sha1 475722decc50725f650e326d52dfdd0c66853a6b
+    file: pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+    url:  https://snapshot.debian.org/file/475722decc50725f650e326d52dfdd0c66853a6b/fonts-dejavu-core_2.37-8_all.deb
+  fonts-dejavu-mono  2.37-8  [main]  488808 字节  sha256 3003e98a5debfdeadc7040a7f715fe9fe6fb67f68deacf6049b54e30f07fc014  sha1 aa243c859895c91f0fb48f4974a9d7b6b67065da
+    file: pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
+    url:  https://snapshot.debian.org/file/aa243c859895c91f0fb48f4974a9d7b6b67065da/fonts-dejavu-mono_2.37-8_all.deb
+  fonts-droid-fallback  1:8.1.0r7-1~1.gbp36536b  [main]  1807416 字节  sha256 7603265fad00f4f2cee75e25a3c1a44c8c751e15fba45714b5c954404c042c7c  sha1 bfbce7a3cf84b2650c5538af46a6617ec6c3ed29
+    file: pool/main/f/fonts-android/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fonts-android/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fonts-android/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fonts-android/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fonts-android/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fonts-android/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fonts-android/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+    url:  https://snapshot.debian.org/file/bfbce7a3cf84b2650c5538af46a6617ec6c3ed29/fonts-droid-fallback_8.1.0r7-1~1.gbp36536b_all.deb
+  fonts-urw-base35  20200910-8  [main]  10802992 字节  sha256 4ac978a355a84024ec94d0249d411de9eb50c89c8e39d292e303e61d1afa3f84  sha1 8f241396425049e55b25631bc2541b67f4230d98
+    file: pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+    url:  https://snapshot.debian.org/file/8f241396425049e55b25631bc2541b67f4230d98/fonts-urw-base35_20200910-8_all.deb
+  fonts-wqy-microhei  0.2.0-beta-4  [main]  1603588 字节  sha256 3fb0ff79033124b863bf9d28af56c62646d5b74774d26be0ce8a5beefe2fed55  sha1 94c35d1a75542ce0fdb4e49e66333b88961e6a5e
+    file: pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fonts-wqy-microhei/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+    url:  https://snapshot.debian.org/file/94c35d1a75542ce0fdb4e49e66333b88961e6a5e/fonts-wqy-microhei_0.2.0-beta-4_all.deb
+  fonts-wqy-zenhei  0.9.45-8  [main]  7478908 字节  sha256 cfed2c29164ff2f133e40ed2046610b172b8618d174840936ac4ec9b6fd668e7  sha1 eaf1d2323f8bc668f4077eb5765041ecb3b3a6cb
+    file: pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb
+    url:  https://snapshot.debian.org/file/eaf1d2323f8bc668f4077eb5765041ecb3b3a6cb/fonts-wqy-zenhei_0.9.45-8_all.deb
+  gcc-14-base  14.2.0-19  [main]  49444 字节  sha256 34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594  sha1 87c09e6876e5e1f88c9ed4a8bb7d1bbaaf2b77f8
+    file: pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+    url:  https://snapshot.debian.org/file/87c09e6876e5e1f88c9ed4a8bb7d1bbaaf2b77f8/gcc-14-base_14.2.0-19_arm64.deb
+  ghostscript  10.05.1~dfsg-1+deb13u3  [security]  50704 字节  sha256 2cad3dde61ab1ddb094d1fedb5dacd71453361c95ae4fb623873edb508411683  sha1 72e518cc159e2e702cef73c0f0bd05ed00f6e5f3
+    file: pool/updates/main/g/ghostscript/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/g/ghostscript/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/g/ghostscript/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/g/ghostscript/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/g/ghostscript/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/g/ghostscript/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/g/ghostscript/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/72e518cc159e2e702cef73c0f0bd05ed00f6e5f3/ghostscript_10.05.1~dfsg-1+deb13u3_arm64.deb
+  imagemagick-7-common  8:7.1.1.43+dfsg1-1+deb13u15  [security]  84344 字节  sha256 92ce51a2ec6cfa4958ceacb6d5c5a249f61c47a5575a007910197fd1d82b452a  sha1 af817dce7e832893846be707ec2527e7142963b3
+    file: pool/updates/main/i/imagemagick/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/i/imagemagick/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/i/imagemagick/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/i/imagemagick/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/i/imagemagick/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/i/imagemagick/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/i/imagemagick/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+    url:  https://snapshot.debian.org/file/af817dce7e832893846be707ec2527e7142963b3/imagemagick-7-common_7.1.1.43+dfsg1-1+deb13u15_all.deb
+  imagemagick-7.q16  8:7.1.1.43+dfsg1-1+deb13u15  [security]  743124 字节  sha256 7295ef097edc80d2445365eeb5930e0c4303878e8b4e848fa4ea7ff6e832df1e  sha1 bb895b03e6f7c145b9dc3856da0f9465d1ebac6b
+    file: pool/updates/main/i/imagemagick/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/i/imagemagick/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/i/imagemagick/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/i/imagemagick/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/i/imagemagick/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/i/imagemagick/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/i/imagemagick/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://snapshot.debian.org/file/bb895b03e6f7c145b9dc3856da0f9465d1ebac6b/imagemagick-7.q16_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+  libaom3  3.12.1-1+deb13u1  [security]  1670644 字节  sha256 552e2bd21772a39713a0c63e814039f558b355d048f0d0bfc4009658253cc1e9  sha1 2df3419f1ff8be8ce001e80a7a987b7c4a605c71
+    file: pool/updates/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/a/aom/libaom3_3.12.1-1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/2df3419f1ff8be8ce001e80a7a987b7c4a605c71/libaom3_3.12.1-1+deb13u1_arm64.deb
+  libavahi-client3  0.8-16  [main]  46740 字节  sha256 aad7c1a4f0e8b9131881ebdd61150bb9e15f11534aafe4877e61fefc266f1586  sha1 19d4a0d2fc8f831d4fb3de8170f27d04262ea3d2
+    file: pool/main/a/avahi/libavahi-client3_0.8-16_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/a/avahi/libavahi-client3_0.8-16_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/a/avahi/libavahi-client3_0.8-16_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/avahi/libavahi-client3_0.8-16_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/a/avahi/libavahi-client3_0.8-16_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/a/avahi/libavahi-client3_0.8-16_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/a/avahi/libavahi-client3_0.8-16_arm64.deb
+    url:  https://snapshot.debian.org/file/19d4a0d2fc8f831d4fb3de8170f27d04262ea3d2/libavahi-client3_0.8-16_arm64.deb
+  libavahi-common3  0.8-16  [main]  43340 字节  sha256 495d3502dbaed9e71c54cd0030fd135d62140b7c780620cc14a0a8a615adda14  sha1 4634099f51491d9077f6a95fbde33c3af466e533
+    file: pool/main/a/avahi/libavahi-common3_0.8-16_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/a/avahi/libavahi-common3_0.8-16_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/a/avahi/libavahi-common3_0.8-16_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/avahi/libavahi-common3_0.8-16_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/a/avahi/libavahi-common3_0.8-16_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/a/avahi/libavahi-common3_0.8-16_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/a/avahi/libavahi-common3_0.8-16_arm64.deb
+    url:  https://snapshot.debian.org/file/4634099f51491d9077f6a95fbde33c3af466e533/libavahi-common3_0.8-16_arm64.deb
+  libblkid1  2.41.5-0+deb13u1  [security]  166472 字节  sha256 d7d122b4c7a0a8ae6135a1687c9c4ce80a88f9e498c01998f634dd32caab9016  sha1 9f696b0017a347f60e6fad4e19865012a4219e94
+    file: pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/9f696b0017a347f60e6fad4e19865012a4219e94/libblkid1_2.41.5-0+deb13u1_arm64.deb
+  libbrotli1  1.1.0-2+deb13u1  [security]  293896 字节  sha256 a8caceeddd3a407888234ef488e0a773299e05fac703c8695166a0a9bc86587f  sha1 67c1797ab7da58ed6a2cd694ba8c250a53fd382a
+    file: pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/67c1797ab7da58ed6a2cd694ba8c250a53fd382a/libbrotli1_1.1.0-2+deb13u1_arm64.deb
+  libcairo2  1.18.4-1+b1  [main]  483084 字节  sha256 de0e190f4566b51942387fb84fe85f064d23da896b8e2080930d53879a11630d  sha1 cfe1aa671eecc7e39d6505819286de0de37b8c8d
+    file: pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/cfe1aa671eecc7e39d6505819286de0de37b8c8d/libcairo2_1.18.4-1+b1_arm64.deb
+  libcap2  1:2.75-10+deb13u1+b3  [main]  28568 字节  sha256 863aa5b9cdf6f80010b48982d4639126b09a89eeef2c0c5c7be226297c811581  sha1 2f11f716354a7ab401a65d0779de2579965dca5d
+    file: pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    url:  https://snapshot.debian.org/file/2f11f716354a7ab401a65d0779de2579965dca5d/libcap2_2.75-10+deb13u1+b3_arm64.deb
+  libcom-err2  1.47.2-3+b12  [main]  24932 字节  sha256 1acba7e14a17a3f4b8008454e1a75840a5cdff4259d3c1d369092d82089ea0d8  sha1 2e84eee074d761fce690376c1cf7e052fca6c3e6
+    file: pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    url:  https://snapshot.debian.org/file/2e84eee074d761fce690376c1cf7e052fca6c3e6/libcom-err2_1.47.2-3+b12_arm64.deb
+  libcups2t64  2.4.10-3+deb13u1  [security]  235612 字节  sha256 db60b136533c89cda258785465f0db2d6e69241cca7fd3117c33e519843bd75e  sha1 8dbae968fdef329347ccfb3bcb1d22d396322ef3
+    file: pool/updates/main/c/cups/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/c/cups/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/c/cups/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/c/cups/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/c/cups/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/c/cups/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/c/cups/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/8dbae968fdef329347ccfb3bcb1d22d396322ef3/libcups2t64_2.4.10-3+deb13u1_arm64.deb
+  libdatrie1  0.2.13-3+b1  [main]  37596 字节  sha256 d513d0602836c4df782c15dc9472c17ab5a815343aabc9ebe7dc9604c0acfaa0  sha1 9a90c350d5833791cf328acb183be02a40702b5c
+    file: pool/main/libd/libdatrie/libdatrie1_0.2.13-3+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libd/libdatrie/libdatrie1_0.2.13-3+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libd/libdatrie/libdatrie1_0.2.13-3+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libd/libdatrie/libdatrie1_0.2.13-3+b1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libd/libdatrie/libdatrie1_0.2.13-3+b1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libd/libdatrie/libdatrie1_0.2.13-3+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libd/libdatrie/libdatrie1_0.2.13-3+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/9a90c350d5833791cf328acb183be02a40702b5c/libdatrie1_0.2.13-3+b1_arm64.deb
+  libdav1d7  1.5.1-1  [main]  252128 字节  sha256 bcb430fa4c5f05bc3fa4dd9f18b7b0498ec9701c23e83bf57a29996216c3a245  sha1 b46997f4cabaf874dcf80ce7de7bab255523283e
+    file: pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/b46997f4cabaf874dcf80ce7de7bab255523283e/libdav1d7_1.5.1-1_arm64.deb
+  libdbus-1-3  1.16.6-0+deb13u1  [security]  172340 字节  sha256 7d13d05db22254e52543a80774e1218ac0acb1a8cb95a492090467d60263c489  sha1 e0b3ef66d2cbbff49ba916e82263870c247e9598
+    file: pool/updates/main/d/dbus/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/d/dbus/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/d/dbus/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/d/dbus/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/d/dbus/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/d/dbus/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/d/dbus/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/e0b3ef66d2cbbff49ba916e82263870c247e9598/libdbus-1-3_1.16.6-0+deb13u1_arm64.deb
+  libde265-0  1.1.3-0+deb13u1  [security]  153604 字节  sha256 ae0dfd9166a2e6b9c6d795d6ec547eb9b9f56f9295b1ba0b87a350fcb1a7fa0c  sha1 6033bd9b1b23093d726cfd855177f5bd287388f9
+    file: pool/updates/main/libd/libde265/libde265-0_1.1.3-0+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libd/libde265/libde265-0_1.1.3-0+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libd/libde265/libde265-0_1.1.3-0+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libd/libde265/libde265-0_1.1.3-0+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libd/libde265/libde265-0_1.1.3-0+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libd/libde265/libde265-0_1.1.3-0+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libd/libde265/libde265-0_1.1.3-0+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/6033bd9b1b23093d726cfd855177f5bd287388f9/libde265-0_1.1.3-0+deb13u1_arm64.deb
+  libdeflate0  1.23-2  [main]  42376 字节  sha256 ddd23094f9608f2ff9ea2256df2e917e315524371a6a82cb9daa921557c5a595  sha1 7eec5cb1cd0acb9f0f4743a5de7c736b17570baf
+    file: pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libd/libdeflate/libdeflate0_1.23-2_arm64.deb
+    url:  https://snapshot.debian.org/file/7eec5cb1cd0acb9f0f4743a5de7c736b17570baf/libdeflate0_1.23-2_arm64.deb
+  libdjvulibre21  3.5.28-2.2  [main]  538400 字节  sha256 85934a20ca3c5df2ebcdceddde4d861ccfdfb8aa9abc2f61c5f676e19603938c  sha1 b2e0e5e8c0b6bee03489bbc50386d2bfb5411b87
+    file: pool/main/d/djvulibre/libdjvulibre21_3.5.28-2.2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/d/djvulibre/libdjvulibre21_3.5.28-2.2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/d/djvulibre/libdjvulibre21_3.5.28-2.2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/d/djvulibre/libdjvulibre21_3.5.28-2.2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/d/djvulibre/libdjvulibre21_3.5.28-2.2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/d/djvulibre/libdjvulibre21_3.5.28-2.2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/d/djvulibre/libdjvulibre21_3.5.28-2.2_arm64.deb
+    url:  https://snapshot.debian.org/file/b2e0e5e8c0b6bee03489bbc50386d2bfb5411b87/libdjvulibre21_3.5.28-2.2_arm64.deb
+  libffi8  3.4.8-2  [main]  21260 字节  sha256 d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01  sha1 4c9a0dae1e87367e6794583e71d9bac024e71ac7
+    file: pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb
+    url:  https://snapshot.debian.org/file/4c9a0dae1e87367e6794583e71d9bac024e71ac7/libffi8_3.4.8-2_arm64.deb
+  libfftw3-double3  3.3.10-2+b1  [main]  336668 字节  sha256 afdec5b3cdc381b1c9e80892ba12a054dbf6e529e8a8a518a8611064fdafaa0e  sha1 e8f968d0510c08b6a0918dfc633e6024efe71fd1
+    file: pool/main/f/fftw3/libfftw3-double3_3.3.10-2+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fftw3/libfftw3-double3_3.3.10-2+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fftw3/libfftw3-double3_3.3.10-2+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fftw3/libfftw3-double3_3.3.10-2+b1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fftw3/libfftw3-double3_3.3.10-2+b1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fftw3/libfftw3-double3_3.3.10-2+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fftw3/libfftw3-double3_3.3.10-2+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/e8f968d0510c08b6a0918dfc633e6024efe71fd1/libfftw3-double3_3.3.10-2+b1_arm64.deb
+  libfontconfig1  2.15.0-2.3  [main]  387092 字节  sha256 872781cf62926b68c34a4302a3caae334ff8d4d83a2b2477f8fb454460aadc99  sha1 7c9ab3453844b67002474d221073824a504a7e9c
+    file: pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_arm64.deb
+    url:  https://snapshot.debian.org/file/7c9ab3453844b67002474d221073824a504a7e9c/libfontconfig1_2.15.0-2.3_arm64.deb
+  libfreetype6  2.13.3+dfsg-1+deb13u1  [security]  422284 字节  sha256 0c426e83f1af816b9a4df9056fd2238463d1cd07969ee640965da9fb6ecaf107  sha1 218fd3daa2391ba367cdd38ff4f8f79f6b3757e1
+    file: pool/updates/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/218fd3daa2391ba367cdd38ff4f8f79f6b3757e1/libfreetype6_2.13.3+dfsg-1+deb13u1_arm64.deb
+  libfribidi0  1.0.16-1  [main]  26460 字节  sha256 5f5bfdf6ef126b0a38f8ebb8751cbbb845fe2cd4e1dd5258d241be243e09897f  sha1 859b302ab5fde6d681e47510aced93ce59de4778
+    file: pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb
+    url:  https://snapshot.debian.org/file/859b302ab5fde6d681e47510aced93ce59de4778/libfribidi0_1.0.16-1_arm64.deb
+  libglib2.0-0t64  2.84.4-3~deb13u5  [main]  1428508 字节  sha256 d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481  sha1 f03f8c72728bd9bb77e96e90d7171e695ea079f1
+    file: pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+    url:  https://snapshot.debian.org/file/f03f8c72728bd9bb77e96e90d7171e695ea079f1/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb
+  libgmp10  2:6.3.0+dfsg-3  [main]  535088 字节  sha256 a27bbc27f119161ea9702c8dd66f54131cdf0d2ca73000f50ea91ef2fdfef0fb  sha1 a83ac683df04ef61869b581222c88731009d2028
+    file: pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+    url:  https://snapshot.debian.org/file/a83ac683df04ef61869b581222c88731009d2028/libgmp10_6.3.0+dfsg-3_arm64.deb
+  libgnutls30t64  3.8.9-3+deb13u4  [security]  1378804 字节  sha256 337ef41ab360015d051d6a07f85f8aa6706b35712e3dea23157eba9c902196e2  sha1 cd179066d4266a1c6c26038dcc8c1133186a9a07
+    file: pool/updates/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+    url:  https://snapshot.debian.org/file/cd179066d4266a1c6c26038dcc8c1133186a9a07/libgnutls30t64_3.8.9-3+deb13u4_arm64.deb
+  libgomp1  14.2.0-19  [main]  123520 字节  sha256 43e84cb7971d8a4d8870cab6204e998ea4f23ee1339bb0ff556dd881bac82d25  sha1 a4c77962e01764215646ae523d4b1d4dde544e4a
+    file: pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb
+    url:  https://snapshot.debian.org/file/a4c77962e01764215646ae523d4b1d4dde544e4a/libgomp1_14.2.0-19_arm64.deb
+  libgraphite2-3  1.3.14-2+deb13u1  [main]  70348 字节  sha256 b0c3414b113de62be1dc28fa2c899ac0856256e2f094d92c36c3275a5053311a  sha1 eac497eeb31c895ce4c509da482bda2c8ac81e3b
+    file: pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/eac497eeb31c895ce4c509da482bda2c8ac81e3b/libgraphite2-3_1.3.14-2+deb13u1_arm64.deb
+  libgs-common  10.05.1~dfsg-1+deb13u3  [security]  148352 字节  sha256 345d3eba04c00f652903e2aac59c5347ea74054e53fcf5d0dbc7500ea5e93a48  sha1 7cc863b908124012078accbfde065faef0100c8a
+    file: pool/updates/main/g/ghostscript/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/g/ghostscript/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/g/ghostscript/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/g/ghostscript/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/g/ghostscript/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/g/ghostscript/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/g/ghostscript/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://snapshot.debian.org/file/7cc863b908124012078accbfde065faef0100c8a/libgs-common_10.05.1~dfsg-1+deb13u3_all.deb
+  libgs10  10.05.1~dfsg-1+deb13u3  [security]  2357324 字节  sha256 8361ebee8f50378e00e3ba668979a683b872126c03db9d5e1862a6cce2ccd91e  sha1 5113f0e064fb0ae7ec1ffb24f00b70d2aeeeea70
+    file: pool/updates/main/g/ghostscript/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/g/ghostscript/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/g/ghostscript/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/g/ghostscript/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/g/ghostscript/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/g/ghostscript/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/g/ghostscript/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/5113f0e064fb0ae7ec1ffb24f00b70d2aeeeea70/libgs10_10.05.1~dfsg-1+deb13u3_arm64.deb
+  libgs10-common  10.05.1~dfsg-1+deb13u3  [security]  479360 字节  sha256 d068356a8e7285cf8e74d2c66b3c198822570120704becf7211beed2f05c094f  sha1 4d210db366083ea95488a8f1b647d6b7db01388b
+    file: pool/updates/main/g/ghostscript/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/g/ghostscript/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/g/ghostscript/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/g/ghostscript/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/g/ghostscript/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/g/ghostscript/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/g/ghostscript/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+    url:  https://snapshot.debian.org/file/4d210db366083ea95488a8f1b647d6b7db01388b/libgs10-common_10.05.1~dfsg-1+deb13u3_all.deb
+  libgssapi-krb5-2  1.21.3-5+deb13u2  [security]  127872 字节  sha256 10eed2ae453ec56135bf23fbf8b2b19cc6536017a3fe7702814c2bc6e185bf8c  sha1 8a0e3be94ba0d3290d0f6111fa5df5539e0ebfe7
+    file: pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/8a0e3be94ba0d3290d0f6111fa5df5539e0ebfe7/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+  libharfbuzz0b  10.2.0-1+deb13u1  [main]  441932 字节  sha256 3ff928f981b54b491ee12e4cf68558cc5d61c652bdab276cd4c4c3fbbcee16ca  sha1 ff64e910d0a569088c9b8f817c9772f216923e77
+    file: pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/ff64e910d0a569088c9b8f817c9772f216923e77/libharfbuzz0b_10.2.0-1+deb13u1_arm64.deb
+  libheif-plugin-aomdec  1.23.7-2~deb13u1  [security]  16876 字节  sha256 bd8e02b0f8ae6c185c414de5d82c1d3d4f786ab5be914f6572828c358859bfe7  sha1 31352a6b2ae8074492963a0e90223ecbbe3994eb
+    file: pool/updates/main/libh/libheif/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/31352a6b2ae8074492963a0e90223ecbbe3994eb/libheif-plugin-aomdec_1.23.7-2~deb13u1_arm64.deb
+  libheif-plugin-aomenc  1.23.7-2~deb13u1  [security]  30484 字节  sha256 bd3f3079f4beb775a40f50eb550cdd48f5d291cb5cecd8c3dc1e467c530619ae  sha1 d92257c4d9d44e149f0cc270367fb473792c285d
+    file: pool/updates/main/libh/libheif/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/d92257c4d9d44e149f0cc270367fb473792c285d/libheif-plugin-aomenc_1.23.7-2~deb13u1_arm64.deb
+  libheif-plugin-dav1d  1.23.7-2~deb13u1  [security]  22904 字节  sha256 126d68c9da8566a7eaaa5d870c6ef20bd897f858245b750583b966f53798926a  sha1 8e115dd37ee030be2f4d33a0b42e1ca3c5ad7b45
+    file: pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/8e115dd37ee030be2f4d33a0b42e1ca3c5ad7b45/libheif-plugin-dav1d_1.23.7-2~deb13u1_arm64.deb
+  libheif-plugin-jpegdec  1.23.7-2~deb13u1  [security]  16140 字节  sha256 92994a82da49b238dad8c36bb8ff9c19e72c366a11fd8abae2e8f1284c8aa4ad  sha1 eafe2d646f11e301e84a32a972bb540be4fc23ca
+    file: pool/updates/main/libh/libheif/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/eafe2d646f11e301e84a32a972bb540be4fc23ca/libheif-plugin-jpegdec_1.23.7-2~deb13u1_arm64.deb
+  libheif-plugin-jpegenc  1.23.7-2~deb13u1  [security]  15952 字节  sha256 53bbbea8ea842b7a5a66025b9d15b762d19128c7153568721748c45dbc06593a  sha1 52ce2572a2077e8d77205d2d4d1f7cbcc63a13b3
+    file: pool/updates/main/libh/libheif/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/52ce2572a2077e8d77205d2d4d1f7cbcc63a13b3/libheif-plugin-jpegenc_1.23.7-2~deb13u1_arm64.deb
+  libheif-plugin-libde265  1.23.7-2~deb13u1  [security]  21116 字节  sha256 d5a4bbd092497225849e05e46f6506b67603f69ad06e97a9662a92cefafe6092  sha1 b82058da3065ff7428d27162e6501ba490d11fab
+    file: pool/updates/main/libh/libheif/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/b82058da3065ff7428d27162e6501ba490d11fab/libheif-plugin-libde265_1.23.7-2~deb13u1_arm64.deb
+  libheif-plugin-x265  1.23.7-2~deb13u1  [security]  27732 字节  sha256 b66da01f3ebbfb73d2ee6d3a2ca8c115ead6a47cebc1b46144c0db0c0ff22736  sha1 33b720363fee8da49032bf6fb53d1675501d3a24
+    file: pool/updates/main/libh/libheif/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/33b720363fee8da49032bf6fb53d1675501d3a24/libheif-plugin-x265_1.23.7-2~deb13u1_arm64.deb
+  libheif1  1.23.7-2~deb13u1  [security]  725108 字节  sha256 54db852bffb83fe74e2b554f78ce0e0979d9db1def2593cb8ecaa8422bcdeeb5  sha1 5a1fe7a8de7d52dfcc7f20d91fb03320d7359616
+    file: pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libh/libheif/libheif1_1.23.7-2~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/5a1fe7a8de7d52dfcc7f20d91fb03320d7359616/libheif1_1.23.7-2~deb13u1_arm64.deb
+  libhogweed6t64  3.10.1-1  [main]  331628 字节  sha256 cb92d5a51c4fd6c7b7cbb62aaa60c7af830d0bea5b410fb1f47ee685e26944d1  sha1 e6f5e29df343af123b6c0c1cffe57858d2c4cd0c
+    file: pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/e6f5e29df343af123b6c0c1cffe57858d2c4cd0c/libhogweed6t64_3.10.1-1_arm64.deb
+  libice6  2:1.1.1-1  [main]  62148 字节  sha256 048874f2296660a5e925844635f4d050cb054e7d3459cb15b4c30afb113fbecb  sha1 2c32ba01093f5bd889f96d3a0902566b6c033bfb
+    file: pool/main/libi/libice/libice6_1.1.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libi/libice/libice6_1.1.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libi/libice/libice6_1.1.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libi/libice/libice6_1.1.1-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libi/libice/libice6_1.1.1-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libi/libice/libice6_1.1.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libi/libice/libice6_1.1.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/2c32ba01093f5bd889f96d3a0902566b6c033bfb/libice6_1.1.1-1_arm64.deb
+  libidn12  1.43-1  [main]  47180 字节  sha256 064baf9620ae19823c1fec373dddde0b68f70754e434a2ad367f50b3649dcc48  sha1 8da700618ddbfb095254217c6418b19abe7813c6
+    file: pool/main/libi/libidn/libidn12_1.43-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libi/libidn/libidn12_1.43-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libi/libidn/libidn12_1.43-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libi/libidn/libidn12_1.43-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libi/libidn/libidn12_1.43-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libi/libidn/libidn12_1.43-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libi/libidn/libidn12_1.43-1_arm64.deb
+    url:  https://snapshot.debian.org/file/8da700618ddbfb095254217c6418b19abe7813c6/libidn12_1.43-1_arm64.deb
+  libidn2-0  2.3.8-2  [main]  107232 字节  sha256 d2e5cef812f15db1eeb35f0a193158ee102a9e94284036c0e293521f2761d2d7  sha1 9ee3325aae6efd56bd85e55eb6d8968e8fcda1bc
+    file: pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_arm64.deb
+    url:  https://snapshot.debian.org/file/9ee3325aae6efd56bd85e55eb6d8968e8fcda1bc/libidn2-0_2.3.8-2_arm64.deb
+  libijs-0.35  0.35-15.2  [main]  14564 字节  sha256 5c420438efd19cef98634f43dca4fd9166e9768503090d2af2c4f72bedd846b9  sha1 fb9038d20a4cc41302797b7652cb8f4103959243
+    file: pool/main/i/ijs/libijs-0.35_0.35-15.2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/i/ijs/libijs-0.35_0.35-15.2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/i/ijs/libijs-0.35_0.35-15.2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/i/ijs/libijs-0.35_0.35-15.2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/i/ijs/libijs-0.35_0.35-15.2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/i/ijs/libijs-0.35_0.35-15.2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/i/ijs/libijs-0.35_0.35-15.2_arm64.deb
+    url:  https://snapshot.debian.org/file/fb9038d20a4cc41302797b7652cb8f4103959243/libijs-0.35_0.35-15.2_arm64.deb
+  libimath-3-1-29t64  3.1.12-1+b3  [main]  37972 字节  sha256 924d8126ef2360ca4ea8d56bbf75553803d72b7b49c8dd5f992e65026de69d80  sha1 7d9775582b3f7b7db94591c85ca2526d5759c8bb
+    file: pool/main/i/imath/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/i/imath/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/i/imath/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/i/imath/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/i/imath/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/i/imath/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/i/imath/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+    url:  https://snapshot.debian.org/file/7d9775582b3f7b7db94591c85ca2526d5759c8bb/libimath-3-1-29t64_3.1.12-1+b3_arm64.deb
+  libjbig0  2.1-6.1+b2  [main]  30360 字节  sha256 dbecef09dbafd82ff6444aa1cb45053b6331985b20ab2590eff052d7d6b1bb18  sha1 67848c5723c8af1efc7e651164fc5f95a36d6961
+    file: pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/67848c5723c8af1efc7e651164fc5f95a36d6961/libjbig0_2.1-6.1+b2_arm64.deb
+  libjbig2dec0  0.20-1+deb13u1  [security]  59880 字节  sha256 9dce9b15737e5f76595b698482881e90a38369d18e1589587eab5f255513514a  sha1 0bb5332829a2a3669e58e93b900c698cbd4f08f9
+    file: pool/updates/main/j/jbig2dec/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/j/jbig2dec/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/j/jbig2dec/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/j/jbig2dec/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/j/jbig2dec/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/j/jbig2dec/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/j/jbig2dec/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/0bb5332829a2a3669e58e93b900c698cbd4f08f9/libjbig2dec0_0.20-1+deb13u1_arm64.deb
+  libjpeg62-turbo  1:2.1.5-4  [main]  172784 字节  sha256 e4989073bb0bac8a6ec043c7adb80e1dfe601d8552233da48bb24ab45d1a1d4a  sha1 f1b51df93dc6344f4cb30d3cb7e0984aedbb2b36
+    file: pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_arm64.deb
+    url:  https://snapshot.debian.org/file/f1b51df93dc6344f4cb30d3cb7e0984aedbb2b36/libjpeg62-turbo_2.1.5-4_arm64.deb
+  libk5crypto3  1.21.3-5+deb13u2  [security]  82180 字节  sha256 1982449c930a9b52de8f976cb53af9e8aafb4382e63d7f619659a1e408a2cc5c  sha1 e4b7c6786c1285ac1262516b5a845ae6116de16f
+    file: pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/e4b7c6786c1285ac1262516b5a845ae6116de16f/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+  libkeyutils1  1.6.3-6  [main]  9716 字节  sha256 5e680f317a6613161986417fb3ed63007c9228343f5ac2348551b103cc7fd7b4  sha1 bcb2ef3b92a9a8dd5652b73efa8b1beeb5e07d0a
+    file: pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    url:  https://snapshot.debian.org/file/bcb2ef3b92a9a8dd5652b73efa8b1beeb5e07d0a/libkeyutils1_1.6.3-6_arm64.deb
+  libkrb5-3  1.21.3-5+deb13u2  [security]  309152 字节  sha256 613608b23bf38abc0ddbf167e6498e443e3cfb3d48e397f01a1af4d3497779f7  sha1 2e27d7c6b55403a792128be0c84c50eb91bccd7b
+    file: pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/2e27d7c6b55403a792128be0c84c50eb91bccd7b/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+  libkrb5support0  1.21.3-5+deb13u2  [security]  33236 字节  sha256 637bc4633e83c7d46c08aa00e1680440bd63a1329e5e552955dab59579ddf1d4  sha1 f76e7a513ea86ece4a7db62d43fc26356af383aa
+    file: pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/f76e7a513ea86ece4a7db62d43fc26356af383aa/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+  liblcms2-2  2.16-2+deb13u2  [security]  151540 字节  sha256 6636997fc488327a8d0951a038df6e5178a52b3f5e5cc2386d42655621f5672d  sha1 9f15dfc3e0cff9948bb6598f793cc42931095a46
+    file: pool/updates/main/l/lcms2/liblcms2-2_2.16-2+deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/l/lcms2/liblcms2-2_2.16-2+deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/l/lcms2/liblcms2-2_2.16-2+deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/l/lcms2/liblcms2-2_2.16-2+deb13u2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/l/lcms2/liblcms2-2_2.16-2+deb13u2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/l/lcms2/liblcms2-2_2.16-2+deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/l/lcms2/liblcms2-2_2.16-2+deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/9f15dfc3e0cff9948bb6598f793cc42931095a46/liblcms2-2_2.16-2+deb13u2_arm64.deb
+  liblerc4  4.0.0+ds-5  [main]  146184 字节  sha256 db015dc1888371e490594f8aaaaa55356313478d744fa69e242e034e4c2a0019  sha1 13f6bbea5eb49960b69f605fc29e7a479015d6f8
+    file: pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-5_arm64.deb
+    url:  https://snapshot.debian.org/file/13f6bbea5eb49960b69f605fc29e7a479015d6f8/liblerc4_4.0.0+ds-5_arm64.deb
+  liblqr-1-0  0.4.2-2.1+b2  [main]  26984 字节  sha256 5d09916f6af1096bfd4d23b092c4072eb29dfc020c821bf1e073118bdbc4d4dd  sha1 1aca20e75c972c7165469e6741b36870e81f55fe
+    file: pool/main/libl/liblqr/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libl/liblqr/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libl/liblqr/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libl/liblqr/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libl/liblqr/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libl/liblqr/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libl/liblqr/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/1aca20e75c972c7165469e6741b36870e81f55fe/liblqr-1-0_0.4.2-2.1+b2_arm64.deb
+  libltdl7  2.5.4-4  [main]  414952 字节  sha256 f8877edda0d64026421de4e73c306903be05cf291721c6d0b9dee01af2445180  sha1 58133ff8c1c1686c00d8d48ad4100026831555c8
+    file: pool/main/libt/libtool/libltdl7_2.5.4-4_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libt/libtool/libltdl7_2.5.4-4_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libt/libtool/libltdl7_2.5.4-4_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libt/libtool/libltdl7_2.5.4-4_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libt/libtool/libltdl7_2.5.4-4_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libt/libtool/libltdl7_2.5.4-4_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libt/libtool/libltdl7_2.5.4-4_arm64.deb
+    url:  https://snapshot.debian.org/file/58133ff8c1c1686c00d8d48ad4100026831555c8/libltdl7_2.5.4-4_arm64.deb
+  libmagickcore-7.q16-10  8:7.1.1.43+dfsg1-1+deb13u15  [security]  1677488 字节  sha256 be0838ded71160f5734ef3916476a6f15c81347962964410f8f9916de85138e4  sha1 140f418da634ebd11bd0c534b7417f119b9097f1
+    file: pool/updates/main/i/imagemagick/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://snapshot.debian.org/file/140f418da634ebd11bd0c534b7417f119b9097f1/libmagickcore-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+  libmagickcore-7.q16-10-extra  8:7.1.1.43+dfsg1-1+deb13u15  [security]  85952 字节  sha256 684df413d6148cf54a1de76fa2053f7fd39b300ee48563e6a6915e500b379b9c  sha1 df47ace5d39e737a5a511207e63038239534e02e
+    file: pool/updates/main/i/imagemagick/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/i/imagemagick/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://snapshot.debian.org/file/df47ace5d39e737a5a511207e63038239534e02e/libmagickcore-7.q16-10-extra_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+  libmagickwand-7.q16-10  8:7.1.1.43+dfsg1-1+deb13u15  [security]  286344 字节  sha256 100515c858274dfa79efcac6721747dc7f691ca569573a5468ba50b126baec3d  sha1 4878ee1fc64fb33fc97b05ead45ba0fa6c6aa8b4
+    file: pool/updates/main/i/imagemagick/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/i/imagemagick/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/i/imagemagick/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/i/imagemagick/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/i/imagemagick/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/i/imagemagick/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/i/imagemagick/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+    url:  https://snapshot.debian.org/file/4878ee1fc64fb33fc97b05ead45ba0fa6c6aa8b4/libmagickwand-7.q16-10_7.1.1.43+dfsg1-1+deb13u15_arm64.deb
+  libmount1  2.41.5-0+deb13u1  [security]  200668 字节  sha256 14e2d555459f3c0b1442bb49dd2d266ea202a003198c86f65508a1dbfaa18732  sha1 be681b8a439475a222cf782d1ad6e8ba88adc0d7
+    file: pool/updates/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/be681b8a439475a222cf782d1ad6e8ba88adc0d7/libmount1_2.41.5-0+deb13u1_arm64.deb
+  libnettle8t64  3.10.1-1  [main]  310548 字节  sha256 16107ce5a7b522da021fa8aba42d42af9c5e90ddabfcda3710aff6ea95808ee0  sha1 4cfc08ba3e0c52f6c4e89a8cbc9b9298e5d04a49
+    file: pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/4cfc08ba3e0c52f6c4e89a8cbc9b9298e5d04a49/libnettle8t64_3.10.1-1_arm64.deb
+  libnuma1  2.0.19-1  [main]  21612 字节  sha256 23bd0d4ecdc8cb44438791c10aab969bc9eb11a4b635aae573376c4e23994ff5  sha1 7dbd3f22d035491b4512c40a2e8f04ffa51b405a
+    file: pool/main/n/numactl/libnuma1_2.0.19-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/n/numactl/libnuma1_2.0.19-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/n/numactl/libnuma1_2.0.19-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/numactl/libnuma1_2.0.19-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/n/numactl/libnuma1_2.0.19-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/n/numactl/libnuma1_2.0.19-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/n/numactl/libnuma1_2.0.19-1_arm64.deb
+    url:  https://snapshot.debian.org/file/7dbd3f22d035491b4512c40a2e8f04ffa51b405a/libnuma1_2.0.19-1_arm64.deb
+  libopenexr-3-1-30  3.2.12-1~deb13u2  [security]  913380 字节  sha256 907a9deccec424d9f381d740bf30cdd7f4c7577f7b3b16541a8cd9b06cbb77e2  sha1 09887e9e278055210e82815467c5ec23eea79a94
+    file: pool/updates/main/o/openexr/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/o/openexr/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/o/openexr/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/o/openexr/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/o/openexr/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/o/openexr/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/o/openexr/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/09887e9e278055210e82815467c5ec23eea79a94/libopenexr-3-1-30_3.2.12-1~deb13u2_arm64.deb
+  libopenjp2-7  2.5.3-2.1~deb13u2  [security]  189464 字节  sha256 e27f4d03d4b5836473be3210b16567aa9435a337f8c4537868773a123f9c9e57  sha1 6aed8fdf5c8fcd01c112e73a8e1a9fc1760358de
+    file: pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+    url:  https://snapshot.debian.org/file/6aed8fdf5c8fcd01c112e73a8e1a9fc1760358de/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb
+  libp11-kit0  0.25.5-3  [main]  409108 字节  sha256 78bfc746e68a5217e845f488f69100ed89d10c8886fbd3ffce937acb6a7d88fb  sha1 004d7654aee74c5b3f4944cd8996657bbd4487ec
+    file: pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_arm64.deb
+    url:  https://snapshot.debian.org/file/004d7654aee74c5b3f4944cd8996657bbd4487ec/libp11-kit0_0.25.5-3_arm64.deb
+  libpango-1.0-0  1.56.3-1  [main]  212956 字节  sha256 5c5c6061afdff84a76418c9c2cf8bd4f3b6174aa7bf39ddf58bfa7702a59d3f2  sha1 26548692f07ae5fa7c5ae1d33e61110e919668fe
+    file: pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb
+    url:  https://snapshot.debian.org/file/26548692f07ae5fa7c5ae1d33e61110e919668fe/libpango-1.0-0_1.56.3-1_arm64.deb
+  libpangocairo-1.0-0  1.56.3-1  [main]  33676 字节  sha256 1bb68c8dfa0f829cf9834a2dec4af49f82a8dd211e3a9c1fa0446b3f32fa6991  sha1 50bdd7eba1bdcbff2836a9e71f18d24d69b2d834
+    file: pool/main/p/pango1.0/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/pango1.0/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/pango1.0/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/pango1.0/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/p/pango1.0/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/p/pango1.0/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/p/pango1.0/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+    url:  https://snapshot.debian.org/file/50bdd7eba1bdcbff2836a9e71f18d24d69b2d834/libpangocairo-1.0-0_1.56.3-1_arm64.deb
+  libpangoft2-1.0-0  1.56.3-1  [main]  52940 字节  sha256 f0e32d579c7b40dee0ed43355dd832857cf5d477cfb50b0bda56097eca8a81c0  sha1 968afdd0724d684ee99c014db39ecf7312706a99
+    file: pool/main/p/pango1.0/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/pango1.0/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/pango1.0/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/pango1.0/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/p/pango1.0/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/p/pango1.0/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/p/pango1.0/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+    url:  https://snapshot.debian.org/file/968afdd0724d684ee99c014db39ecf7312706a99/libpangoft2-1.0-0_1.56.3-1_arm64.deb
+  libpaper2  2.2.5-0.3+b2  [main]  16640 字节  sha256 a5fbafa769017b5b2e0b4f967ca1fd33d3dc72228e7a1626df7c7f4d6acc56a7  sha1 9231a64a302be2c00270a964340e407c23650415
+    file: pool/main/libp/libpaper/libpaper2_2.2.5-0.3+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libp/libpaper/libpaper2_2.2.5-0.3+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libp/libpaper/libpaper2_2.2.5-0.3+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libp/libpaper/libpaper2_2.2.5-0.3+b2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libp/libpaper/libpaper2_2.2.5-0.3+b2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libp/libpaper/libpaper2_2.2.5-0.3+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libp/libpaper/libpaper2_2.2.5-0.3+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/9231a64a302be2c00270a964340e407c23650415/libpaper2_2.2.5-0.3+b2_arm64.deb
+  libpcre2-8-0  10.46-1~deb13u3  [security]  262648 字节  sha256 1a02b7129990690ea095fd35d7ace6853742923d158019e1fb4ef27efd2c51a7  sha1 278de97d430c18fce681d027ecd0b3b13fb667ef
+    file: pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/278de97d430c18fce681d027ecd0b3b13fb667ef/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+  libpixman-1-0  0.44.0-3  [main]  168440 字节  sha256 b502cd8b1ece222f42b44c42c33a300d84152c20089660167b9422ad2ebb6132  sha1 27ea3a1ea6b1e8a07714747bb0a984f1bf72e478
+    file: pool/main/p/pixman/libpixman-1-0_0.44.0-3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/pixman/libpixman-1-0_0.44.0-3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/pixman/libpixman-1-0_0.44.0-3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/pixman/libpixman-1-0_0.44.0-3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/p/pixman/libpixman-1-0_0.44.0-3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/p/pixman/libpixman-1-0_0.44.0-3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/p/pixman/libpixman-1-0_0.44.0-3_arm64.deb
+    url:  https://snapshot.debian.org/file/27ea3a1ea6b1e8a07714747bb0a984f1bf72e478/libpixman-1-0_0.44.0-3_arm64.deb
+  libpng16-16t64  1.6.48-1+deb13u6  [security]  275220 字节  sha256 57177299a638e30032a7191cc32a1b25fe4de7565164d770685d6d7f56771317  sha1 8dd9e06ee1100a26770a77ef9cbd6ed27d67d221
+    file: pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+    url:  https://snapshot.debian.org/file/8dd9e06ee1100a26770a77ef9cbd6ed27d67d221/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb
+  libraw23t64  0.21.4-2+deb13u1  [main]  371216 字节  sha256 4f66673dc192d1bc0d555e463b7ba78aeb608854e0568a79670fd32a5b279f3b  sha1 833b81eb1798a24cf99f2ca887fec5a9ded2b5a9
+    file: pool/main/libr/libraw/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libr/libraw/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libr/libraw/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libr/libraw/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libr/libraw/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libr/libraw/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libr/libraw/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/833b81eb1798a24cf99f2ca887fec5a9ded2b5a9/libraw23t64_0.21.4-2+deb13u1_arm64.deb
+  libselinux1  3.8.1-1  [main]  79352 字节  sha256 fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f  sha1 fb4a4673feba6e9418143e9bf3f43743f94bb494
+    file: pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    url:  https://snapshot.debian.org/file/fb4a4673feba6e9418143e9bf3f43743f94bb494/libselinux1_3.8.1-1_arm64.deb
+  libsharpyuv0  1.5.0-0.1  [main]  114456 字节  sha256 5a37f40f806df4b67a2bdaa750add7a9ff29abd3119a8ceac773b886cbf3d9f9  sha1 07d6d6a041b734251cedf017131bd89b7c73c468
+    file: pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libw/libwebp/libsharpyuv0_1.5.0-0.1_arm64.deb
+    url:  https://snapshot.debian.org/file/07d6d6a041b734251cedf017131bd89b7c73c468/libsharpyuv0_1.5.0-0.1_arm64.deb
+  libsm6  2:1.2.6-1  [main]  36364 字节  sha256 4906619bbec923da6808cb7e4e817a7667d13cd43bc7d98c77702a03bb103f42  sha1 82dd5d4608ec93b25819550c7583df5b2d1b1484
+    file: pool/main/libs/libsm/libsm6_1.2.6-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libs/libsm/libsm6_1.2.6-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libs/libsm/libsm6_1.2.6-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libs/libsm/libsm6_1.2.6-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libs/libsm/libsm6_1.2.6-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libs/libsm/libsm6_1.2.6-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libs/libsm/libsm6_1.2.6-1_arm64.deb
+    url:  https://snapshot.debian.org/file/82dd5d4608ec93b25819550c7583df5b2d1b1484/libsm6_1.2.6-1_arm64.deb
+  libsystemd0  257.13-1~deb13u1  [main]  422500 字节  sha256 d2f63c408549c29eaefb6f4c948393edce99f45ee8e43c991391bef63fb7d54b  sha1 12182690ab7a5cafb5bfe829891b8e145e85910c
+    file: pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/12182690ab7a5cafb5bfe829891b8e145e85910c/libsystemd0_257.13-1~deb13u1_arm64.deb
+  libtasn1-6  4.20.0-2+deb13u1  [main]  47304 字节  sha256 e421da949cd26245f24c594265d6a01900b5e060e80793f68b977f7bfaa009ef  sha1 2cb2efefcc23a14be23a188f9f31e172c60ce261
+    file: pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/2cb2efefcc23a14be23a188f9f31e172c60ce261/libtasn1-6_4.20.0-2+deb13u1_arm64.deb
+  libthai0  0.1.29-2+b1  [main]  48440 字节  sha256 4ea5b9d09449023a30e4d5237b8a69e19d6b3e576e36570818c87a093e2b5eec  sha1 3f532d9e26f6a509fe9f1c594019523e96d364e2
+    file: pool/main/libt/libthai/libthai0_0.1.29-2+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libt/libthai/libthai0_0.1.29-2+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libt/libthai/libthai0_0.1.29-2+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libt/libthai/libthai0_0.1.29-2+b1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libt/libthai/libthai0_0.1.29-2+b1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libt/libthai/libthai0_0.1.29-2+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libt/libthai/libthai0_0.1.29-2+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/3f532d9e26f6a509fe9f1c594019523e96d364e2/libthai0_0.1.29-2+b1_arm64.deb
+  libtiff6  4.7.0-3+deb13u3  [security]  325232 字节  sha256 208e9fdc14ed88a30f31fdfb993d1e8ab19f9ab29f3cd8546ffb4ea3f74f5a3f  sha1 5e4fec5c53e730725b92a01b3e6663878562fa79
+    file: pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_arm64.deb
+    url:  https://snapshot.debian.org/file/5e4fec5c53e730725b92a01b3e6663878562fa79/libtiff6_4.7.0-3+deb13u3_arm64.deb
+  libunistring5  1.3-2  [main]  452856 字节  sha256 4847467a0e47039837895e88f5a99a4a86a3d8266be40c3c896fc7c10d552dc7  sha1 1fa10cb479bb203c4e004130ddfdfd8fa3258724
+    file: pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libu/libunistring/libunistring5_1.3-2_arm64.deb
+    url:  https://snapshot.debian.org/file/1fa10cb479bb203c4e004130ddfdfd8fa3258724/libunistring5_1.3-2_arm64.deb
+  libuuid1  2.41.5-0+deb13u1  [security]  37648 字节  sha256 448ad6b190184dbff24508ef2eda88bd737a5ffc0f9750eb779fcf9885292bea  sha1 1ad299a5af2ee4ca4fbfafaf32cc83b09bf937c7
+    file: pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/1ad299a5af2ee4ca4fbfafaf32cc83b09bf937c7/libuuid1_2.41.5-0+deb13u1_arm64.deb
+  libwebp7  1.5.0-0.1  [main]  271148 字节  sha256 d5ebdb920770ee135c4e319babb2bcef61e9f37283a37a8cb4e673769dd0d676  sha1 77d229cc2065a218bc9860ff1cac67f9bb1ba993
+    file: pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_arm64.deb
+    url:  https://snapshot.debian.org/file/77d229cc2065a218bc9860ff1cac67f9bb1ba993/libwebp7_1.5.0-0.1_arm64.deb
+  libwebpdemux2  1.5.0-0.1  [main]  113008 字节  sha256 3ce742d0420c9b4c7f875a150eebed63e2e2fb1c7191edb0bdd482c28cc52f51  sha1 ed610b83b22b340a751a53b87f7fcf804e48c0d7
+    file: pool/main/libw/libwebp/libwebpdemux2_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libw/libwebp/libwebpdemux2_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libw/libwebp/libwebpdemux2_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libw/libwebp/libwebpdemux2_1.5.0-0.1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libw/libwebp/libwebpdemux2_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libw/libwebp/libwebpdemux2_1.5.0-0.1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libw/libwebp/libwebpdemux2_1.5.0-0.1_arm64.deb
+    url:  https://snapshot.debian.org/file/ed610b83b22b340a751a53b87f7fcf804e48c0d7/libwebpdemux2_1.5.0-0.1_arm64.deb
+  libwebpmux3  1.5.0-0.1  [main]  124504 字节  sha256 84a98af076003c5a502afb95b2a1412e14dbe029e10272ddcdf2ac6f75d8c0d1  sha1 54127f2cdf7899ff6d414ed0412ad74a4fcdb945
+    file: pool/main/libw/libwebp/libwebpmux3_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libw/libwebp/libwebpmux3_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libw/libwebp/libwebpmux3_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libw/libwebp/libwebpmux3_1.5.0-0.1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libw/libwebp/libwebpmux3_1.5.0-0.1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libw/libwebp/libwebpmux3_1.5.0-0.1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libw/libwebp/libwebpmux3_1.5.0-0.1_arm64.deb
+    url:  https://snapshot.debian.org/file/54127f2cdf7899ff6d414ed0412ad74a4fcdb945/libwebpmux3_1.5.0-0.1_arm64.deb
+  libwmflite-0.2-7  0.2.13-1.1+b3  [main]  71980 字节  sha256 9e1e53c57ce99b132d9b6d159dcad600b45389503dd183a874c6b8636a514202  sha1 1752f45320da3dd924ddf1085b3651b655872f11
+    file: pool/main/libw/libwmf/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libw/libwmf/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libw/libwmf/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libw/libwmf/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libw/libwmf/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libw/libwmf/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libw/libwmf/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+    url:  https://snapshot.debian.org/file/1752f45320da3dd924ddf1085b3651b655872f11/libwmflite-0.2-7_0.2.13-1.1+b3_arm64.deb
+  libx11-6  2:1.8.12-1  [main]  794952 字节  sha256 646f2d3f2165c8eebceb7f4aaca31e97a818bb11a045964833a9f764b738bac2  sha1 4195307cb11c46508bd19548a650565d5aa70177
+    file: pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_arm64.deb
+    url:  https://snapshot.debian.org/file/4195307cb11c46508bd19548a650565d5aa70177/libx11-6_1.8.12-1_arm64.deb
+  libx11-data  2:1.8.12-1  [main]  343072 字节  sha256 c54f87069888f80ba4da586da6147d74c7598ccdd8b90906dbc4271fa414c738  sha1 7791f7c6ff038c7fad4677f8ce9be34d80f25284
+    file: pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb
+    url:  https://snapshot.debian.org/file/7791f7c6ff038c7fad4677f8ce9be34d80f25284/libx11-data_1.8.12-1_all.deb
+  libx265-215  4.1-2  [main]  1856972 字节  sha256 c786ffe37393781b39fa99100aaa93891436dc0d8e0a4a5209cc1102679ebe22  sha1 3216747749acba082e75bde90eae0235232bb78c
+    file: pool/main/x/x265/libx265-215_4.1-2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/x/x265/libx265-215_4.1-2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/x/x265/libx265-215_4.1-2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/x/x265/libx265-215_4.1-2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/x/x265/libx265-215_4.1-2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/x/x265/libx265-215_4.1-2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/x/x265/libx265-215_4.1-2_arm64.deb
+    url:  https://snapshot.debian.org/file/3216747749acba082e75bde90eae0235232bb78c/libx265-215_4.1-2_arm64.deb
+  libxau6  1:1.0.11-1  [main]  20576 字节  sha256 ac1061728670f4626adaa1288953a0e6fb801c9cae72ee1c3231e63e2609d23a  sha1 51c8766644614fccde2eca41745aa0a6ca1272c7
+    file: pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxau/libxau6_1.0.11-1_arm64.deb
+    url:  https://snapshot.debian.org/file/51c8766644614fccde2eca41745aa0a6ca1272c7/libxau6_1.0.11-1_arm64.deb
+  libxcb-render0  1.17.0-2+b1  [main]  114896 字节  sha256 7d6faf0afad0b27a047bbf320bf80999e94b7e6a0f73e42069e8b08958910466  sha1 676542e987e4de116e1088ea6472a26a3a5e5717
+    file: pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/676542e987e4de116e1088ea6472a26a3a5e5717/libxcb-render0_1.17.0-2+b1_arm64.deb
+  libxcb-shm0  1.17.0-2+b1  [main]  105480 字节  sha256 e9e871dc5d2f9265eb5d3028f0d0545cb6f8b748a68997b4c43f5a9416c7ead7  sha1 e1b950f41398e3d562a13ff456b19065c2581589
+    file: pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/e1b950f41398e3d562a13ff456b19065c2581589/libxcb-shm0_1.17.0-2+b1_arm64.deb
+  libxcb1  1.17.0-2+b1  [main]  143168 字节  sha256 d0178198e80ed4cacdececabe2c112ec88c7a9258cc11a55b8e267ab14a90d82  sha1 e966957e4699677442fcae8914b375b653164f02
+    file: pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_arm64.deb
+    url:  https://snapshot.debian.org/file/e966957e4699677442fcae8914b375b653164f02/libxcb1_1.17.0-2+b1_arm64.deb
+  libxdmcp6  1:1.1.5-1  [main]  27752 字节  sha256 e10bbb0802181992ecf091e9425171850eee16068729c109214ba4924f81fb52  sha1 c9ad9b7de45a31b874b5d81f43a1788090a1371e
+    file: pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_arm64.deb
+    url:  https://snapshot.debian.org/file/c9ad9b7de45a31b874b5d81f43a1788090a1371e/libxdmcp6_1.1.5-1_arm64.deb
+  libxext6  2:1.3.4-1+b3  [main]  49244 字节  sha256 27cf208c6d2924b22ed3b9ceff304b992e1f07ef7b0ef00239585595581dac99  sha1 50fcb7a2147f0adaef17b4ac06560dafe4db4bf2
+    file: pool/main/libx/libxext/libxext6_1.3.4-1+b3_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxext/libxext6_1.3.4-1+b3_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxext/libxext6_1.3.4-1+b3_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxext/libxext6_1.3.4-1+b3_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxext/libxext6_1.3.4-1+b3_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxext/libxext6_1.3.4-1+b3_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxext/libxext6_1.3.4-1+b3_arm64.deb
+    url:  https://snapshot.debian.org/file/50fcb7a2147f0adaef17b4ac06560dafe4db4bf2/libxext6_1.3.4-1+b3_arm64.deb
+  libxml2  2.12.7+dfsg+really2.9.14-2.1+deb13u1  [security]  631164 字节  sha256 32baac0386190ff9d0a3994dcb6c18048dff90b69fb0c10861add5efc6c7c8f5  sha1 0e19b12ad8685aabdd6c26baff8bed0cc5b5580a
+    file: pool/updates/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian-security/pool/updates/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian-security/pool/updates/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian-security/pool/updates/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian-security/pool/updates/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+    url:  https://deb.debian.org/debian-security/pool/updates/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+    url:  https://snapshot.debian.org/file/0e19b12ad8685aabdd6c26baff8bed0cc5b5580a/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u1_arm64.deb
+  libxrender1  1:0.9.12-1  [main]  27024 字节  sha256 28396c96e460288d5851913121b053609f7ff34f996d78d7a38c1d2b6ab9f006  sha1 550f124ce116dca504d2e3894963e5a1350fceed
+    file: pool/main/libx/libxrender/libxrender1_0.9.12-1_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxrender/libxrender1_0.9.12-1_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxrender/libxrender1_0.9.12-1_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxrender/libxrender1_0.9.12-1_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxrender/libxrender1_0.9.12-1_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxrender/libxrender1_0.9.12-1_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxrender/libxrender1_0.9.12-1_arm64.deb
+    url:  https://snapshot.debian.org/file/550f124ce116dca504d2e3894963e5a1350fceed/libxrender1_0.9.12-1_arm64.deb
+  libxt6t64  1:1.2.1-1.2+b2  [main]  173304 字节  sha256 5890026a20d10d0e3c031b93d0b831d398b38f66f15f351035c802beaa6d726a  sha1 a19d784bea1124d90c421e5af297618722273719
+    file: pool/main/libx/libxt/libxt6t64_1.2.1-1.2+b2_arm64.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/libx/libxt/libxt6t64_1.2.1-1.2+b2_arm64.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/libx/libxt/libxt6t64_1.2.1-1.2+b2_arm64.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libx/libxt/libxt6t64_1.2.1-1.2+b2_arm64.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/libx/libxt/libxt6t64_1.2.1-1.2+b2_arm64.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/libx/libxt/libxt6t64_1.2.1-1.2+b2_arm64.deb
+    url:  https://deb.debian.org/debian/pool/main/libx/libxt/libxt6t64_1.2.1-1.2+b2_arm64.deb
+    url:  https://snapshot.debian.org/file/a19d784bea1124d90c421e5af297618722273719/libxt6t64_1.2.1-1.2+b2_arm64.deb
+  poppler-data  0.4.12-1  [main]  1601364 字节  sha256 7951512a24fc4ea05c246a0f9891dd1ec9844a886de6550ebd8c50e57db5441d  sha1 bd1f74fba824e8172dbc4ef93106e660016ba57d
+    file: pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb
+    url:  https://mirrors.aliyun.com/debian/pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb
+    url:  https://mirrors.huaweicloud.com/debian/pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb
+    url:  https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb
+    url:  https://mirror.nju.edu.cn/debian/pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb
+    url:  https://mirrors.cloud.tencent.com/debian/pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb
+    url:  https://deb.debian.org/debian/pool/main/p/poppler-data/poppler-data_0.4.12-1_all.deb
+    url:  https://snapshot.debian.org/file/bd1f74fba824e8172dbc4ef93106e660016ba57d/poppler-data_0.4.12-1_all.deb
+
+依赖闭包里没有取到文件、因而没进清单的包（不下也不落盘）：hicolor-icon-theme、imagemagick、libavahi-common-data、libdjvulibre-text、libfontenc1、libssl3t64、libthai-data、openssl-provider-legacy、x11-common、xfonts-encodings、xfonts-utils。
+由 engine/glibc241/ 那套提供、不在清单里的包：libatomic1、libbz2-1.0、libc6、libexpat1、libgcc-s1、liblzma5、libstdc++6、libzstd1、zlib1g。
+libmvec.so.1：由 glibc241 提供（engine/glibc241/ 里已经有 libmvec.so.1 了——主会话已加进第二套运行库；生成器不取 libc6 的这份、
+  也不往 engine/glibc241 放任何文件）。写 HEIC 的 libx265.so.215 的 NEEDED 和 verneed 要它（GLIBC_2.39 / GLIBC_2.38），
+  生成器已按 glibc241 的 verdef 核过。
+待补的 glibc241 库：（无）。
+
+ghostscript 的落盘说明：
+  · Resource/Font/ 下的 35 个 PostScript 字体在 Debian 包里是指向 fonts-urw-base35 的 usr/share/fonts/type1/urw-base35/*.t1 的软链，
+    解包器不落软链：清单按软链的名字把目标字体作为真文件落到 share/ghostscript/10.05.1/Resource/Font/<链接名>；
+    fonts-urw-base35 的另外两份拷贝（X11/Type1、opentype）不取。
+  · Resource/CIDFSubst/DroidSansFallback.ttf 是指向 fonts-droid-fallback 的 usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf 的
+    软链：按链接名放成真文件；fonts-droid-fallback 的 usr/share/fonts/truetype/droid/ 不再单独落盘。
+  · Resource/CMap 在 Debian 里是指向 /var/lib/ghostscript/CMap 的软链：poppler-data 的 usr/share/poppler/cMap/** 直接落到
+    share/ghostscript/10.05.1/Resource/CMap/**；poppler 其余数据落 share/poppler/**。
+  · 包里原装的 etc/ImageMagick-7/policy.xml、delegates.xml、type.xml 和 etc/fonts/fonts.conf 不取，换成附件里的四份模板展开；
+    copySupport 遇到同名文件会报错。
+
+许可证（进工具目录的 LICENSES/，不是附件目录）：
+  每个被取到文件的包的 usr/share/doc/<包>/copyright 落到 LICENSES/<包>_copyright；libgomp1 的 doc 目录是指向 gcc-14-base 的软链，
+  共用 gcc-14-base 的那一份（gcc-14-base 因此进清单，只取 copyright）。copyright 里引用到的 /usr/share/common-licenses/<名字> 全文
+  从 base-files 取到 LICENSES/<名字>（base-files 因此进清单，只取这些许可全文）：
+  LICENSES/Apache-2.0   11358 字节  sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  ← base-files：usr/share/common-licenses/Apache-2.0
+  LICENSES/Artistic   6321 字节  sha256 dd90d4f42e4dcadf5a7c09eea0189d93c7b37ae560c91f0f6d5233ed3b9292a2  ← base-files：usr/share/common-licenses/Artistic
+  LICENSES/CC0-1.0   7048 字节  sha256 a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499  ← base-files：usr/share/common-licenses/CC0-1.0
+  LICENSES/GFDL-1.2   20394 字节  sha256 2652c22ba086f92e55ae4a9f9c890ad4766ffd7814a73d318e22a597edf857a4  ← base-files：usr/share/common-licenses/GFDL-1.2
+  LICENSES/GFDL-1.3   22955 字节  sha256 110535522396708cea37c72a802c5e7e81391139f5f7985631c93ef242b206a4  ← base-files：usr/share/common-licenses/GFDL-1.3
+  LICENSES/GPL-1   12527 字节  sha256 49c007bafb5ad6dd9f9d4dae4d3ac0461975498150c05d684c551f0914ab486c  ← base-files：usr/share/common-licenses/GPL-1
+  LICENSES/GPL-2   17984 字节  sha256 edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6  ← base-files：usr/share/common-licenses/GPL-2
+  LICENSES/GPL-3   35149 字节  sha256 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  ← base-files：usr/share/common-licenses/GPL-3
+  LICENSES/LGPL-2   25270 字节  sha256 cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24  ← base-files：usr/share/common-licenses/LGPL-2
+  LICENSES/LGPL-2.1   26419 字节  sha256 20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95  ← base-files：usr/share/common-licenses/LGPL-2.1
+  LICENSES/LGPL-3   7652 字节  sha256 e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118  ← base-files：usr/share/common-licenses/LGPL-3
+  LICENSES/MPL-1.1   25755 字节  sha256 f849fc26a7a99981611a3a370e83078deb617d12a45776d6c4cada4d338be469  ← base-files：usr/share/common-licenses/MPL-1.1
+  旧名字（base-files 里是软链，指向真文件）：GPL -> GPL-3（9 个包引用）、LGPL -> LGPL-3（9 个包引用）。
+  各 copyright 原文：
+  LICENSES/fontconfig_copyright  ← fontconfig：usr/share/doc/fontconfig/copyright
+  LICENSES/fontconfig-config_copyright  ← fontconfig-config：usr/share/doc/fontconfig-config/copyright
+  LICENSES/fonts-dejavu-core_copyright  ← fonts-dejavu-core：usr/share/doc/fonts-dejavu-core/copyright
+  LICENSES/fonts-dejavu-mono_copyright  ← fonts-dejavu-mono：usr/share/doc/fonts-dejavu-mono/copyright
+  LICENSES/fonts-droid-fallback_copyright  ← fonts-droid-fallback：usr/share/doc/fonts-droid-fallback/copyright
+  LICENSES/fonts-urw-base35_copyright  ← fonts-urw-base35：usr/share/doc/fonts-urw-base35/copyright
+  LICENSES/fonts-wqy-microhei_copyright  ← fonts-wqy-microhei：usr/share/doc/fonts-wqy-microhei/copyright
+  LICENSES/fonts-wqy-zenhei_copyright  ← fonts-wqy-zenhei：usr/share/doc/fonts-wqy-zenhei/copyright
+  LICENSES/gcc-14-base_copyright  ← gcc-14-base：usr/share/doc/gcc-14-base/copyright
+  LICENSES/ghostscript_copyright  ← ghostscript：usr/share/doc/ghostscript/copyright
+  LICENSES/imagemagick-7-common_copyright  ← imagemagick-7-common：usr/share/doc/imagemagick-7-common/copyright
+  LICENSES/imagemagick-7.q16_copyright  ← imagemagick-7.q16：usr/share/doc/imagemagick-7.q16/copyright
+  LICENSES/libaom3_copyright  ← libaom3：usr/share/doc/libaom3/copyright
+  LICENSES/libavahi-client3_copyright  ← libavahi-client3：usr/share/doc/libavahi-client3/copyright
+  LICENSES/libavahi-common3_copyright  ← libavahi-common3：usr/share/doc/libavahi-common3/copyright
+  LICENSES/libblkid1_copyright  ← libblkid1：usr/share/doc/libblkid1/copyright
+  LICENSES/libbrotli1_copyright  ← libbrotli1：usr/share/doc/libbrotli1/copyright
+  LICENSES/libcairo2_copyright  ← libcairo2：usr/share/doc/libcairo2/copyright
+  LICENSES/libcap2_copyright  ← libcap2：usr/share/doc/libcap2/copyright
+  LICENSES/libcom-err2_copyright  ← libcom-err2：usr/share/doc/libcom-err2/copyright
+  LICENSES/libcups2t64_copyright  ← libcups2t64：usr/share/doc/libcups2t64/copyright
+  LICENSES/libdatrie1_copyright  ← libdatrie1：usr/share/doc/libdatrie1/copyright
+  LICENSES/libdav1d7_copyright  ← libdav1d7：usr/share/doc/libdav1d7/copyright
+  LICENSES/libdbus-1-3_copyright  ← libdbus-1-3：usr/share/doc/libdbus-1-3/copyright
+  LICENSES/libde265-0_copyright  ← libde265-0：usr/share/doc/libde265-0/copyright
+  LICENSES/libdeflate0_copyright  ← libdeflate0：usr/share/doc/libdeflate0/copyright
+  LICENSES/libdjvulibre21_copyright  ← libdjvulibre21：usr/share/doc/libdjvulibre21/copyright
+  LICENSES/libffi8_copyright  ← libffi8：usr/share/doc/libffi8/copyright
+  LICENSES/libfftw3-double3_copyright  ← libfftw3-double3：usr/share/doc/libfftw3-double3/copyright
+  LICENSES/libfontconfig1_copyright  ← libfontconfig1：usr/share/doc/libfontconfig1/copyright
+  LICENSES/libfreetype6_copyright  ← libfreetype6：usr/share/doc/libfreetype6/copyright
+  LICENSES/libfribidi0_copyright  ← libfribidi0：usr/share/doc/libfribidi0/copyright
+  LICENSES/libglib2.0-0t64_copyright  ← libglib2.0-0t64：usr/share/doc/libglib2.0-0t64/copyright
+  LICENSES/libgmp10_copyright  ← libgmp10：usr/share/doc/libgmp10/copyright
+  LICENSES/libgnutls30t64_copyright  ← libgnutls30t64：usr/share/doc/libgnutls30t64/copyright
+  LICENSES/libgraphite2-3_copyright  ← libgraphite2-3：usr/share/doc/libgraphite2-3/copyright
+  LICENSES/libgs-common_copyright  ← libgs-common：usr/share/doc/libgs-common/copyright
+  LICENSES/libgs10_copyright  ← libgs10：usr/share/doc/libgs10/copyright
+  LICENSES/libgs10-common_copyright  ← libgs10-common：usr/share/doc/libgs10-common/copyright
+  LICENSES/libgssapi-krb5-2_copyright  ← libgssapi-krb5-2：usr/share/doc/libgssapi-krb5-2/copyright
+  LICENSES/libharfbuzz0b_copyright  ← libharfbuzz0b：usr/share/doc/libharfbuzz0b/copyright
+  LICENSES/libheif-plugin-aomdec_copyright  ← libheif-plugin-aomdec：usr/share/doc/libheif-plugin-aomdec/copyright
+  LICENSES/libheif-plugin-aomenc_copyright  ← libheif-plugin-aomenc：usr/share/doc/libheif-plugin-aomenc/copyright
+  LICENSES/libheif-plugin-dav1d_copyright  ← libheif-plugin-dav1d：usr/share/doc/libheif-plugin-dav1d/copyright
+  LICENSES/libheif-plugin-jpegdec_copyright  ← libheif-plugin-jpegdec：usr/share/doc/libheif-plugin-jpegdec/copyright
+  LICENSES/libheif-plugin-jpegenc_copyright  ← libheif-plugin-jpegenc：usr/share/doc/libheif-plugin-jpegenc/copyright
+  LICENSES/libheif-plugin-libde265_copyright  ← libheif-plugin-libde265：usr/share/doc/libheif-plugin-libde265/copyright
+  LICENSES/libheif-plugin-x265_copyright  ← libheif-plugin-x265：usr/share/doc/libheif-plugin-x265/copyright
+  LICENSES/libheif1_copyright  ← libheif1：usr/share/doc/libheif1/copyright
+  LICENSES/libhogweed6t64_copyright  ← libhogweed6t64：usr/share/doc/libhogweed6t64/copyright
+  LICENSES/libice6_copyright  ← libice6：usr/share/doc/libice6/copyright
+  LICENSES/libidn12_copyright  ← libidn12：usr/share/doc/libidn12/copyright
+  LICENSES/libidn2-0_copyright  ← libidn2-0：usr/share/doc/libidn2-0/copyright
+  LICENSES/libijs-0.35_copyright  ← libijs-0.35：usr/share/doc/libijs-0.35/copyright
+  LICENSES/libimath-3-1-29t64_copyright  ← libimath-3-1-29t64：usr/share/doc/libimath-3-1-29t64/copyright
+  LICENSES/libjbig0_copyright  ← libjbig0：usr/share/doc/libjbig0/copyright
+  LICENSES/libjbig2dec0_copyright  ← libjbig2dec0：usr/share/doc/libjbig2dec0/copyright
+  LICENSES/libjpeg62-turbo_copyright  ← libjpeg62-turbo：usr/share/doc/libjpeg62-turbo/copyright
+  LICENSES/libk5crypto3_copyright  ← libk5crypto3：usr/share/doc/libk5crypto3/copyright
+  LICENSES/libkeyutils1_copyright  ← libkeyutils1：usr/share/doc/libkeyutils1/copyright
+  LICENSES/libkrb5-3_copyright  ← libkrb5-3：usr/share/doc/libkrb5-3/copyright
+  LICENSES/libkrb5support0_copyright  ← libkrb5support0：usr/share/doc/libkrb5support0/copyright
+  LICENSES/liblcms2-2_copyright  ← liblcms2-2：usr/share/doc/liblcms2-2/copyright
+  LICENSES/liblerc4_copyright  ← liblerc4：usr/share/doc/liblerc4/copyright
+  LICENSES/liblqr-1-0_copyright  ← liblqr-1-0：usr/share/doc/liblqr-1-0/copyright
+  LICENSES/libltdl7_copyright  ← libltdl7：usr/share/doc/libltdl7/copyright
+  LICENSES/libmagickcore-7.q16-10_copyright  ← libmagickcore-7.q16-10：usr/share/doc/libmagickcore-7.q16-10/copyright
+  LICENSES/libmagickcore-7.q16-10-extra_copyright  ← libmagickcore-7.q16-10-extra：usr/share/doc/libmagickcore-7.q16-10-extra/copyright
+  LICENSES/libmagickwand-7.q16-10_copyright  ← libmagickwand-7.q16-10：usr/share/doc/libmagickwand-7.q16-10/copyright
+  LICENSES/libmount1_copyright  ← libmount1：usr/share/doc/libmount1/copyright
+  LICENSES/libnettle8t64_copyright  ← libnettle8t64：usr/share/doc/libnettle8t64/copyright
+  LICENSES/libnuma1_copyright  ← libnuma1：usr/share/doc/libnuma1/copyright
+  LICENSES/libopenexr-3-1-30_copyright  ← libopenexr-3-1-30：usr/share/doc/libopenexr-3-1-30/copyright
+  LICENSES/libopenjp2-7_copyright  ← libopenjp2-7：usr/share/doc/libopenjp2-7/copyright
+  LICENSES/libp11-kit0_copyright  ← libp11-kit0：usr/share/doc/libp11-kit0/copyright
+  LICENSES/libpango-1.0-0_copyright  ← libpango-1.0-0：usr/share/doc/libpango-1.0-0/copyright
+  LICENSES/libpangocairo-1.0-0_copyright  ← libpangocairo-1.0-0：usr/share/doc/libpangocairo-1.0-0/copyright
+  LICENSES/libpangoft2-1.0-0_copyright  ← libpangoft2-1.0-0：usr/share/doc/libpangoft2-1.0-0/copyright
+  LICENSES/libpaper2_copyright  ← libpaper2：usr/share/doc/libpaper2/copyright
+  LICENSES/libpcre2-8-0_copyright  ← libpcre2-8-0：usr/share/doc/libpcre2-8-0/copyright
+  LICENSES/libpixman-1-0_copyright  ← libpixman-1-0：usr/share/doc/libpixman-1-0/copyright
+  LICENSES/libpng16-16t64_copyright  ← libpng16-16t64：usr/share/doc/libpng16-16t64/copyright
+  LICENSES/libraw23t64_copyright  ← libraw23t64：usr/share/doc/libraw23t64/copyright
+  LICENSES/libselinux1_copyright  ← libselinux1：usr/share/doc/libselinux1/copyright
+  LICENSES/libsharpyuv0_copyright  ← libsharpyuv0：usr/share/doc/libsharpyuv0/copyright
+  LICENSES/libsm6_copyright  ← libsm6：usr/share/doc/libsm6/copyright
+  LICENSES/libsystemd0_copyright  ← libsystemd0：usr/share/doc/libsystemd0/copyright
+  LICENSES/libtasn1-6_copyright  ← libtasn1-6：usr/share/doc/libtasn1-6/copyright
+  LICENSES/libthai0_copyright  ← libthai0：usr/share/doc/libthai0/copyright
+  LICENSES/libtiff6_copyright  ← libtiff6：usr/share/doc/libtiff6/copyright
+  LICENSES/libunistring5_copyright  ← libunistring5：usr/share/doc/libunistring5/copyright
+  LICENSES/libuuid1_copyright  ← libuuid1：usr/share/doc/libuuid1/copyright
+  LICENSES/libwebp7_copyright  ← libwebp7：usr/share/doc/libwebp7/copyright
+  LICENSES/libwebpdemux2_copyright  ← libwebpdemux2：usr/share/doc/libwebpdemux2/copyright
+  LICENSES/libwebpmux3_copyright  ← libwebpmux3：usr/share/doc/libwebpmux3/copyright
+  LICENSES/libwmflite-0.2-7_copyright  ← libwmflite-0.2-7：usr/share/doc/libwmflite-0.2-7/copyright
+  LICENSES/libx11-6_copyright  ← libx11-6：usr/share/doc/libx11-6/copyright
+  LICENSES/libx11-data_copyright  ← libx11-data：usr/share/doc/libx11-data/copyright
+  LICENSES/libx265-215_copyright  ← libx265-215：usr/share/doc/libx265-215/copyright
+  LICENSES/libxau6_copyright  ← libxau6：usr/share/doc/libxau6/copyright
+  LICENSES/libxcb-render0_copyright  ← libxcb-render0：usr/share/doc/libxcb-render0/copyright
+  LICENSES/libxcb-shm0_copyright  ← libxcb-shm0：usr/share/doc/libxcb-shm0/copyright
+  LICENSES/libxcb1_copyright  ← libxcb1：usr/share/doc/libxcb1/copyright
+  LICENSES/libxdmcp6_copyright  ← libxdmcp6：usr/share/doc/libxdmcp6/copyright
+  LICENSES/libxext6_copyright  ← libxext6：usr/share/doc/libxext6/copyright
+  LICENSES/libxml2_copyright  ← libxml2：usr/share/doc/libxml2/copyright
+  LICENSES/libxrender1_copyright  ← libxrender1：usr/share/doc/libxrender1/copyright
+  LICENSES/libxt6t64_copyright  ← libxt6t64：usr/share/doc/libxt6t64/copyright
+  LICENSES/poppler-data_copyright  ← poppler-data：usr/share/doc/poppler-data/copyright
+
+调研实测的来源情况（2026-12-18，127 个包的闭包，含本清单的 109 个功能包）：
+  阿里云 / 清华 TUNA / 南大 / 腾讯云 / 官方 deb.debian.org：127/127 全 200 且字节数一致；
+  华为云：125/127（imagemagick-7-common、libcups2t64 两个瞬时超时；上一轮 83 个包全通）；
+  snapshot.debian.org：127/127 全在且字节数一致。
+  gcc-14-base 在上面这 127 个里；base-files 是新增的许可全文来源包（不在 127 个里），同样按 7 个来源写。

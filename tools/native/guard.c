@@ -79,8 +79,8 @@ __attribute__((used)) static const char zc_source_fp[] = "zc-native-fp: " ZC_SOU
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
-#ifdef ZC_GLIBC
 #include "cli-policy.h"
+#ifdef ZC_GLIBC
 #include "next-symbol.h"
 #endif
 
@@ -106,8 +106,7 @@ static char g_lib[PATH_MAX];
 static char g_runner[PATH_MAX];
 /** CLI 的启动器（glibc 程序只能经它跑：它核对程序在已装的工具目录里，并带上 glibc 版护栏和垫片；见 ldlaunch.c）。 */
 static char g_cli_launcher[PATH_MAX];
-/** glibc 的加载器（安装库目录里的 libld231.so）。它自己谁都能直接执行，所以「直接执行加载器」也归到启动器那里去（见 execve）。 */
-static char g_glibc_loader[PATH_MAX];
+/** glibc 的加载器（安装库目录里的 libld231.so 和表里每一套的 libld<编号>.so）。它们自己谁都能直接执行，所以「直接执行加载器」也归到启动器那里去（见 execve）。 */
 /** 安卓版护栏（和这一份在同一个目录）。glibc 版起安卓程序时，子进程要带的是它。 */
 static char g_android_guard[PATH_MAX];
 /** CLI 的垫片（libzcshim.so，和这一份在同一个目录）。它是给 glibc 程序用的：起安卓程序时不能留在预加载串里。 */
@@ -404,12 +403,41 @@ static int is_remembered(int dirfd, const char *path, int known, dev_t device, i
     return known && path && path[0] && syscall(SYS_newfstatat, dirfd, path, &info, 0) == 0 && info.st_dev == device && info.st_ino == inode;
 }
 
-/** glibc 的加载器（libld231.so）和 CLI 的启动器（libzccli.so）：安装包里有没有、是哪两个文件。 */
-static dev_t g_loader_device, g_cli_device;
-static ino_t g_loader_inode, g_cli_inode;
-static int g_loader_known, g_cli_known;
+/** glibc 的全部加载器（libld231.so + 表里每一套的 libld<编号>.so，定长数组）和 CLI 的启动器（libzccli.so）。 */
+static dev_t g_glibc_loader_device[ZC_GLIBC_LOADER_MAX], g_cli_device;
+static ino_t g_glibc_loader_inode[ZC_GLIBC_LOADER_MAX], g_cli_inode;
+static int g_glibc_loader_count;
+static int g_loader_known, g_cli_known;  /* g_loader_known：至少认得一个加载器 */
 
-#define IS_GLIBC_LOADER(dirfd, path) is_remembered(dirfd, path, g_loader_known, g_loader_device, g_loader_inode)
+/** 记下一个加载器（存在才记）；最多 ZC_GLIBC_LOADER_MAX 个（表里的套数 + 2.31 那一个够用）。 */
+static void remember_loader(const char *path) {
+    if (g_glibc_loader_count >= ZC_GLIBC_LOADER_MAX) return;
+    dev_t device;
+    ino_t inode;
+    if (!remember_file(path, &device, &inode)) return;
+    g_glibc_loader_device[g_glibc_loader_count] = device;
+    g_glibc_loader_inode[g_glibc_loader_count] = inode;
+    g_glibc_loader_count++;
+}
+
+/** 这个文件（相对 [dirfd]）是不是表里任何一个 glibc 加载器。 */
+/* 各处的日志记的都是被执行或被查的路径本身（libld231.so 或 libld<编号>.so），所以能看出是哪一个。 */
+static int is_glibc_loader(int dirfd, const char *path) {
+    for (int i = 0; i < g_glibc_loader_count; i++) {
+        if (is_remembered(dirfd, path, 1, g_glibc_loader_device[i], g_glibc_loader_inode[i])) return 1;
+    }
+    return 0;
+}
+
+/** 已经 stat 过的这个文件（fexecve 只有描述符）是不是表里任何一个 glibc 加载器。 */
+static int is_glibc_loader_stat(const struct stat *info) {
+    for (int i = 0; i < g_glibc_loader_count; i++) {
+        if (info->st_dev == g_glibc_loader_device[i] && info->st_ino == g_glibc_loader_inode[i]) return 1;
+    }
+    return 0;
+}
+
+#define IS_GLIBC_LOADER(dirfd, path) is_glibc_loader(dirfd, path)
 #define IS_CLI_LAUNCHER(dirfd, path) is_remembered(dirfd, path, g_cli_known, g_cli_device, g_cli_inode)
 
 /**
@@ -1427,7 +1455,7 @@ static int launched_by_cli_launcher(void) {
 }
 
 /**
- * `libld231.so [--library-path 目录] [别的选项] 程序 参数…`：「程序」是第几个参数。看不出来返回 -1。
+ * `libld231.so / libld<编号>.so [--library-path 目录] [别的选项] 程序 参数…`：「程序」是第几个参数。看不出来返回 -1。
  * 加载器的选项里带参数的只有 --library-path、--audit、--preload、--argv0；`--` 之后的第一个就是程序。
  */
 static int loader_program_index(char *const argv[]) {
@@ -1707,7 +1735,7 @@ VIS int fexecve(int fd, char *const argv[], char *const environment[]) {
     if (refused && g_mode == MODE_ENFORCE) { logf("DENY fexecve %s (命令底线：%s)", target, refused); DENY(EACCES); }
     // 按描述符起进程没法改参数转交：glibc 的程序和加载器只能走 execve 那条路（会被交给 CLI 启动器带着护栏跑）。
     // 这一条不看「只记录」的开关：放过去就是一个没有护栏的进程。
-    int is_loader = g_loader_known && info.st_dev == g_loader_device && info.st_ino == g_loader_inode;
+    int is_loader = is_glibc_loader_stat(&info);
     int probe = (int)syscall(SYS_openat, AT_FDCWD, link, O_RDONLY | O_CLOEXEC);
     int guest = probe >= 0 ? glibc_program_on_fd(probe) : -1;
     if (probe >= 0) syscall(SYS_close, probe);
@@ -1858,7 +1886,7 @@ VIS int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions
 
 VIS int posix_spawnp(pid_t *pid, const char *file, const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attributes, char *const argv[], char *const environment[]) {
     // 不带斜杠的名字：真的 posix_spawnp 会到 PATH 里去找那个文件，可到了 plan_exec 那里只剩一个名字，认不出它其实是 glibc 的
-    // 加载器——把安装库目录放进 PATH，再 posix_spawnp("libld231.so", …)，加载器就直接被执行了（2026-12-13 查到）。
+    // 加载器——把安装库目录放进 PATH，再 posix_spawnp("libld231.so", …)，加载器就直接被执行了（2026-12-13 查到；表里每一套同理）。
     // 所以先照它的规矩在 PATH 里找到那个文件（find_on_path），再按带路径的 posix_spawn 走同一套检查：命令底线、glibc 的转交、环境。
     // 名字里带斜杠的、名字是空的、或者自己内部在用的，照旧交给真的 posix_spawnp；PATH 里一个都找不到也交给它，让它照常报错。
     if (t_inside || !file || !file[0] || strchr(file, '/')) return spawn_checked(REAL(posix_spawnp), pid, file, actions, attributes, argv, environment);
@@ -2230,14 +2258,23 @@ static void locate_self(void) {
     int used = (int)(slash - g_lib);
     snprintf(g_runner, sizeof g_runner, "%.*s/libzcrun.so", used, g_lib);
     snprintf(g_cli_launcher, sizeof g_cli_launcher, "%.*s/libzccli.so", used, g_lib);
-    snprintf(g_glibc_loader, sizeof g_glibc_loader, "%.*s/libld231.so", used, g_lib);
     snprintf(g_android_guard, sizeof g_android_guard, "%.*s/libzcguard.so", used, g_lib);
     snprintf(g_shim, sizeof g_shim, "%.*s/libzcshim.so", used, g_lib);
     // 文件不在（这一版安装包没带）就当没有：对应的转交不做，别留着一个指向不存在文件的路径。
     g_cli_known = remember_file(g_cli_launcher, &g_cli_device, &g_cli_inode);
-    g_loader_known = remember_file(g_glibc_loader, &g_loader_device, &g_loader_inode);
     if (!g_cli_known) g_cli_launcher[0] = 0;
-    if (!g_loader_known) g_glibc_loader[0] = 0;
+    // 加载器按表全部记住：原来那套的 libld231.so，加上表里每一套的 libld<编号>.so。
+    g_glibc_loader_count = 0;
+    {
+        char loader[PATH_MAX];
+        if (snprintf(loader, sizeof loader, "%.*s/libld231.so", used, g_lib) < (int)sizeof loader) remember_loader(loader);
+        for (int i = 0; i < ZC_CLI_GLIBC_SET_COUNT; i++) {
+            char loader_name[32];
+            if (!zc_cli_glibc_set_loader_name(zc_cli_glibc_set_ids[i], loader_name, sizeof loader_name)) continue;
+            if (snprintf(loader, sizeof loader, "%.*s/%s", used, g_lib, loader_name) < (int)sizeof loader) remember_loader(loader);
+        }
+    }
+    g_loader_known = g_glibc_loader_count > 0;
 }
 
 __attribute__((constructor)) static void guard_start(void) {

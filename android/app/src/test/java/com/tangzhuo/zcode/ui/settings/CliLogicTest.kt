@@ -398,6 +398,16 @@ class CliLogicTest {
             cliBusyInstallConflictText(downloading, available, emptyList()),
         )
 
+        // 下载总时限：dotnet 在清单里放宽到 20 分钟，其它工具照旧 10 分钟。
+        assertEquals(
+            "大包最多允许下载 20 分钟；核对校验值并装好后会自动删掉下载包。",
+            cliJobBanner(CliStore.InstallJob("dotnet", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
+        )
+        assertEquals(
+            "大包最多允许下载 10 分钟；核对校验值并装好后会自动删掉下载包。",
+            cliJobBanner(CliStore.InstallJob("php", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
+        )
+
         // /cli/list 里已经 done 或 failed 的旧任务不挂进度横幅
         val doneList = """{"ok":true,"installed":[],"available":[],"job":{"name":"ffmpeg","phase":"done","received":1,"total":1}}"""
         assertNull(parseCliListToPageModel(doneList).jobBanner)
@@ -643,7 +653,7 @@ class CliLogicTest {
             .firstOrNull { it.isFile } ?: error("找不到 engine/cli/state.mjs（工作目录是 ${File(".").absolutePath}）")
         val manifest = manifestFile.readText()
         val names = Regex("""^    name: "([a-z0-9-]+)",?$""", RegexOption.MULTILINE).findAll(manifest).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave"), names)
+        assertEquals(listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet"), names)
         for (name in names) {
             val entry = manifest.entry(name)
             assertEquals(
@@ -963,6 +973,355 @@ class CliLogicTest {
         assertTrue(remove.description.contains("工作区里的文件不受影响"))
     }
 
+    @Test
+    fun `php offline defaults match the manifest and finalized copy`() {
+        // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 php 条目的 description 逐字一样）、下载与装好字节数。
+        // php 不配两档；界面上就叫「PHP（外置）」。
+        assertEquals("PHP（外置）", CliStore.defaultDisplayName("php", null))
+        assertEquals(
+            "PHP 8.4（Debian 13 官方包，命令行 php）：跑 PHP 脚本、连 SQLite、处理图片（gd）、发 HTTPS 请求、用 Composer 管依赖；没有 fpm / apache / pear / mysqli，不能用 mail()、System V IPC、FFI。下载约 35 MB、装好约 111 MB。",
+            CliStore.defaultSummary("php"),
+        )
+        assertEquals(35_862_236L, CliStore.defaultDownloadBytes("php"))
+        assertEquals(115_845_805L, CliStore.defaultInstalledBytes("php"))
+
+        // 服务器只报了名字和版本（没有大小、简介、modes）：卡片按离线默认表补齐。向上取整是 35,862,236 → 35 MB、115,845,805 → 111 MB；
+        // 已装卡片那一行四舍五入是 110 MB（口径的差别见上面 r 那条的注释）。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "php", "version": "8.4.29", "enabled": true, "modes": null, "hasAuth": false, "homeBytes": 0, "installedBytes": 115845805 }
+              ],
+              "available": [ { "name": "php", "version": "8.4.29", "hasAuth": false } ]
+            }
+        """.trimIndent()
+        val page = parseCliListToPageModel(json)
+        val card = page.installedCards.single()
+        assertEquals("PHP（外置）", card.displayName)
+        assertEquals("v8.4.29", card.versionLabel)
+        assertFalse(card.showModeSelector) // 不配两档，卡片上没有「使用方式」
+        assertFalse(card.showClearLogin)
+        assertEquals("共 110 MB", card.metaLine)
+        assertNull(card.disabledHint)
+        assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
+
+        val phpAvail = page.availableCards.single()
+        assertEquals("PHP（外置）", phpAvail.displayName)
+        assertEquals(CliStore.defaultSummary("php"), phpAvail.summary)
+        assertEquals("下载约 35 MB · 装好约 111 MB · 不用登录 · 点开看介绍", phpAvail.footerLine)
+
+        // 装好 / 删掉的提示：php 和 r / octave 一样没有两档，走「其它」那两条。
+        assertEquals(
+            "已装好「PHP（外置）」（v8.4.29），对应的使用技能也已出现。现在就能用。",
+            CliStore.installSuccessNotice(card.tool),
+        )
+        assertEquals(CliStore.installSuccessNotice(card.tool), CliStore.installSuccessNoticeFallback("php", phpAvail.item))
+        assertEquals(
+            "已删除「PHP（外置）」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("php", "PHP（外置）", broken = false),
+        )
+    }
+
+    @Test
+    fun `php detail and confirm dialogs explain extensions limits and switch only`() {
+        val php = CliStore.Available(
+            "php",
+            "PHP（外置）",
+            "8.4.29",
+            "PHP 8.4（Debian 13 官方包，命令行 php）：跑 PHP 脚本、连 SQLite、处理图片（gd）、发 HTTPS 请求、用 Composer 管依赖；没有 fpm / apache / pear / mysqli，不能用 mail()、System V IPC、FFI。下载约 35 MB、装好约 111 MB。",
+            35_862_236L,
+            115_845_805L,
+            false,
+            "PHP-3.01",
+            "https://www.php.net/",
+            "建议 8 GB 内存及以上的手机使用。",
+        )
+
+        val detail = cliToolDetail(php)
+        assertEquals("PHP（外置）", detail.title)
+        assertEquals("v8.4.29 · 官方 Linux 版 · PHP-3.01", detail.subtitle)
+        // 和 r / octave 一样没有「和内置工具什么关系」那一节（App 里没有内置 PHP）；清单的 memoryNote 已填，有「设备内存建议」一节。
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("PHP 8.4.29") && body.contains("Debian 13")) // 是什么、哪来的包
+        assertTrue(body.contains("不随 App 包分发")) // 由用户自己下载安装
+        assertTrue(body.contains("29 个扩展") && body.contains("gd") && body.contains("sqlite3 / pdo_sqlite") && body.contains("curl")) // 扩展
+        assertTrue(body.contains("HTTPS 证书校验有效") && body.contains("composer.phar")) // HTTPS 证书校验、Composer
+        assertTrue(body.contains("php 脚本.php") && body.contains("php -r") && body.contains("php-fpm")) // 入口
+        assertTrue(body.contains("mail()") && body.contains("System V IPC") && body.contains("FFI") && body.contains("mysqli")) // 用不了的
+        assertTrue(body.contains("只有开关")) // 不配两档
+        assertFalse(body.contains("项目级 JDK")) // 不带 JDK 那套分工说明
+        assertEquals("下载约 35 MB，装好约占 111 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        assertEquals("建议 8 GB 内存及以上的手机使用。", detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single())
+        assertTrue(detail.sections.first { it.heading == "要不要登录" }.paragraphs.single().contains("不需要登录"))
+
+        // 安装确认框：大小、内存建议和「只有开关、不分两档」都要说清。
+        val install = cliInstallConfirmDialog(php)
+        assertFalse(install.danger)
+        assertEquals("安装「PHP（外置）」？", install.title)
+        assertEquals("安装", install.confirmLabel)
+        assertTrue(install.description.contains("35 MB") && install.description.contains("111 MB"))
+        assertTrue(install.description.contains("只有开关、不分两档"))
+        assertTrue(install.description.contains("建议 8 GB 内存及以上的手机使用。装完当场能用"))
+        assertFalse(install.description.contains("默认「省着用」"))
+
+        // 引擎没给 memoryNote 时走 CLI_MEMORY_ADVICE_PHP 兜底：详情照旧有那一节，确认框也插进同一句。
+        val fallback = php.copy(memoryNote = "")
+        val fallbackDetail = cliToolDetail(fallback)
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), fallbackDetail.sections.map { it.heading })
+        assertEquals("建议 8 GB 内存及以上的手机使用。", fallbackDetail.sections.first { it.heading == "设备内存建议" }.paragraphs.single())
+        val fallbackInstall = cliInstallConfirmDialog(fallback)
+        assertTrue(fallbackInstall.description.contains("建议 8 GB 内存及以上的手机使用。装完当场能用"))
+
+        // 卸载确认框：工作区里的文件不受影响。
+        val phpTool = CliStore.Tool("php", "PHP（外置）", "8.4.29", true, null, emptyList(), false, 0L, 115_845_805L, null)
+        val remove = cliRemoveConfirmDialog(phpTool)
+        assertEquals("删除「PHP（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("外置 PHP"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    @Test
+    fun `imagemagick offline defaults match the manifest and finalized copy`() {
+        // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 imagemagick 条目的 description 逐字一样）、下载与装好字节数、两档短说明。
+        assertEquals("ImageMagick（外置）", CliStore.defaultDisplayName("imagemagick", null))
+        assertEquals(
+            "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+            CliStore.defaultSummary("imagemagick"),
+        )
+        assertEquals(53_730_088L, CliStore.defaultDownloadBytes("imagemagick"))
+        assertEquals(153_526_362L, CliStore.defaultInstalledBytes("imagemagick"))
+        assertEquals(
+            "平时用内置图像工具，做不了再找 ImageMagick。",
+            CliStore.defaultModeShortDesc("imagemagick", CliStore.MODE_NECESSARY),
+        )
+        assertEquals(
+            "成批、大图、多步处理直接走 ImageMagick，常规小活仍用内置图像工具。",
+            CliStore.defaultModeShortDesc("imagemagick", CliStore.MODE_HEAVY),
+        )
+        assertEquals("", CliStore.defaultModeShortDesc("imagemagick", "unknown"))
+
+        // 服务器只报了名字和版本：能装卡片按离线默认表补齐（53,730,088 → 52 MB；153,526,362 → 147 MB）。
+        // 已装卡片那一行四舍五入是 146 MB（口径的差别见上面 r 那条的注释）。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "imagemagick", "version": "7.1.1", "enabled": true, "mode": "necessary",
+                  "modes": ["necessary", "heavy"], "hasAuth": false, "homeBytes": 0, "installedBytes": 153526362 }
+              ],
+              "available": [ { "name": "imagemagick", "version": "7.1.1", "hasAuth": false } ]
+            }
+        """.trimIndent()
+        val page = parseCliListToPageModel(json)
+        val card = page.installedCards.single()
+        assertEquals("ImageMagick（外置）", card.displayName)
+        assertEquals("v7.1.1", card.versionLabel)
+        assertTrue(card.showModeSelector) // 有两档
+        assertFalse(card.showClearLogin)
+        assertEquals("共 146 MB", card.metaLine)
+        assertEquals(
+            listOf(
+                "省着用：平时用内置图像工具，做不了再找 ImageMagick。",
+                "大活优先：成批、大图、多步处理直接走 ImageMagick，常规小活仍用内置图像工具。",
+            ),
+            card.modeLines,
+        )
+        assertNull(card.disabledHint)
+        assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
+
+        val imagemagickAvail = page.availableCards.single()
+        assertEquals("ImageMagick（外置）", imagemagickAvail.displayName)
+        assertEquals(CliStore.defaultSummary("imagemagick"), imagemagickAvail.summary)
+        assertEquals("下载约 52 MB · 装好约 147 MB · 不用登录 · 点开看介绍", imagemagickAvail.footerLine)
+
+        // 有两档的工具：装好提示说「默认省着用」，删掉提示走通用那条。
+        assertEquals(
+            "已装好「ImageMagick（外置）」（v7.1.1），对应的使用技能也已出现。默认「省着用」，现在就能用。",
+            CliStore.installSuccessNotice(card.tool),
+        )
+        assertEquals(
+            CliStore.installSuccessNotice(card.tool),
+            CliStore.installSuccessNoticeFallback("imagemagick", imagemagickAvail.item),
+        )
+        assertEquals(
+            "已删除「ImageMagick（外置）」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("imagemagick", "ImageMagick（外置）", broken = false),
+        )
+    }
+
+    @Test
+    fun `imagemagick detail and confirm dialogs explain formats two modes and no login`() {
+        val imagemagick = CliStore.Available(
+            "imagemagick",
+            "ImageMagick（外置）",
+            "7.1.1",
+            "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+            53_730_088L,
+            153_526_362L,
+            false,
+            "ImageMagick License（类 Apache-2.0）+ 各依赖库许可见 LICENSES/",
+            "https://imagemagick.org/",
+            "建议 8 GB 内存及以上的手机使用。",
+        )
+
+        val detail = cliToolDetail(imagemagick)
+        assertEquals("ImageMagick（外置）", detail.title)
+        assertEquals("v7.1.1 · 官方 Linux 版 · ImageMagick License（类 Apache-2.0）+ 各依赖库许可见 LICENSES/", detail.subtitle)
+        // 和 r / octave / php 一样没有「和内置工具什么关系」那一节，五节结构。
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("ImageMagick 7.1.1") && body.contains("Debian 13") && body.contains("111 个包"))
+        assertTrue(body.contains("Ghostscript") && body.contains("文泉驿微米黑、正黑"))
+        assertTrue(body.contains("不随 App 包分发")) // 由用户自己下载安装
+        assertTrue(body.contains("TIFF / PSD / 相机 RAW / SVG / PDF") && body.contains("透明通道") && body.contains("多图合成") && body.contains("动图逐帧"))
+        assertTrue(body.contains("mogrify") && body.contains("montage") && body.contains("文字排版"))
+        assertTrue(body.contains("magick convert in.png out.jpg"))
+        assertTrue(body.contains("7 个可用的映射入口 convert / identify / mogrify / composite / montage / compare / stream"))
+        assertTrue(body.contains("conjure 靠 MSL，被安全策略禁用"))
+        assertTrue(body.contains("读 PDF / PS / EPS 靠一起装的 Ghostscript") && body.contains("禁用了 MSL"))
+        assertTrue(body.contains("联网取图（HTTPS 等）、管道和 @ 文件"))
+        assertTrue(body.contains("各依赖库许可见安装目录 LICENSES/"))
+        // 两档只是模型平时先用内置还是先用外置，装的内容不分档。
+        assertTrue(body.contains("默认「省着用」") && body.contains("大活优先"))
+        assertTrue(body.contains("只管模型平时先用内置还是先用外置") && body.contains("装的内容不分档"))
+        assertFalse(body.contains("项目级 JDK"))
+        assertEquals("下载约 52 MB，装好约占 147 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        val memory = detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single()
+        assertTrue(memory.contains("8 GB"))
+        // 内存预留 / 看门狗还没真机量过，界面文案里不写这两个数。
+        assertFalse(memory.contains("512 MB") || memory.contains("1.5 GB"))
+
+        // 安装确认框：大小、内存建议、两档说明都要说清。
+        val install = cliInstallConfirmDialog(imagemagick)
+        assertFalse(install.danger)
+        assertEquals("安装「ImageMagick（外置）」？", install.title)
+        assertEquals("安装", install.confirmLabel)
+        assertTrue(install.description.contains("52 MB") && install.description.contains("147 MB"))
+        assertTrue(install.description.contains("8 GB"))
+        assertTrue(install.description.contains("建议 8 GB 内存及以上的手机使用。装完当场能用"))
+        assertTrue(install.description.contains("默认「省着用」") && install.description.contains("大活优先"))
+        assertFalse(install.description.contains("只有开关、不分两档"))
+
+        // 卸载确认框：工作区里的文件不受影响。
+        val imagemagickTool = CliStore.Tool("imagemagick", "ImageMagick（外置）", "7.1.1", true, "necessary", emptyList(), false, 0L, 153_526_362L, null)
+        val remove = cliRemoveConfirmDialog(imagemagickTool)
+        assertEquals("删除「ImageMagick（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("外置 ImageMagick"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    @Test
+    fun `dotnet offline defaults match the manifest and finalized copy`() {
+        // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 dotnet 条目的 description 逐字一样）、下载与装好字节数。
+        // dotnet 不配两档，没有两档的短说明。
+        assertEquals("C#（外置）", CliStore.defaultDisplayName("dotnet", null))
+        assertEquals(
+            "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。",
+            CliStore.defaultSummary("dotnet"),
+        )
+        assertEquals(247_754_596L, CliStore.defaultDownloadBytes("dotnet"))
+        assertEquals(722_463_382L, CliStore.defaultInstalledBytes("dotnet"))
+
+        // 服务器只报了名字和版本：能装卡片按离线默认表补齐（247,754,596 → 237 MB；722,463,382 → 689 MB）。
+        // 已装卡片那一行走 formatBytes 四舍五入是 689 MB（口径的差别见上面 r 那条的注释）。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "dotnet", "version": "10.0.405", "enabled": true, "modes": null, "hasAuth": false, "homeBytes": 0, "installedBytes": 722463382 }
+              ],
+              "available": [ { "name": "dotnet", "version": "10.0.405", "hasAuth": false } ]
+            }
+        """.trimIndent()
+        val page = parseCliListToPageModel(json)
+        val card = page.installedCards.single()
+        assertEquals("C#（外置）", card.displayName)
+        assertEquals("v10.0.405", card.versionLabel)
+        assertFalse(card.showModeSelector) // 不配两档，卡片上没有「使用方式」
+        assertFalse(card.showClearLogin)
+        assertEquals("共 689 MB", card.metaLine)
+        assertNull(card.disabledHint)
+        assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
+
+        val dotnetAvail = page.availableCards.single()
+        assertEquals("C#（外置）", dotnetAvail.displayName)
+        assertEquals(CliStore.defaultSummary("dotnet"), dotnetAvail.summary)
+        assertEquals("下载约 237 MB · 装好约 689 MB · 不用登录 · 点开看介绍", dotnetAvail.footerLine)
+
+        // 装好 / 删掉的提示：dotnet 没有两档，走「其它」那两条。
+        assertEquals(
+            "已装好「C#（外置）」（v10.0.405），对应的使用技能也已出现。现在就能用。",
+            CliStore.installSuccessNotice(card.tool),
+        )
+        assertEquals(CliStore.installSuccessNotice(card.tool), CliStore.installSuccessNoticeFallback("dotnet", dotnetAvail.item))
+        assertEquals(
+            "已删除「C#（外置）」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("dotnet", "C#（外置）", broken = false),
+        )
+    }
+
+    @Test
+    fun `dotnet detail and confirm dialogs explain compilation nuget and microsoft-only download`() {
+        val dotnet = CliStore.Available(
+            "dotnet",
+            "C#（外置）",
+            "10.0.405",
+            "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。",
+            247_754_596L,
+            722_463_382L,
+            false,
+            "MIT（.NET SDK）；OpenSSL、ICU 的许可见 LICENSES/",
+            "https://dotnet.microsoft.com/",
+            "建议 12 GB 内存及以上的手机使用。",
+        )
+
+        val detail = cliToolDetail(dotnet)
+        assertEquals("C#（外置）", detail.title)
+        assertEquals("v10.0.405 · 官方 Linux 版 · MIT（.NET SDK）；OpenSSL、ICU 的许可见 LICENSES/", detail.subtitle)
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("微软官方 .NET 10 SDK") && body.contains("长期支持版") && body.contains("2028 年 11 月"))
+        assertTrue(body.contains("ASP.NET Core") && body.contains("ICU"))
+        assertTrue(body.contains("不随 App 包分发") && body.contains("MIT"))
+        assertTrue(body.contains("OpenSSL、ICU 的许可见安装目录 LICENSES/"))
+        assertTrue(body.contains("C# 工程") && body.contains("dotnet new") && body.contains("dotnet build") && body.contains("dotnet test") && body.contains("dotnet publish"))
+        assertTrue(body.contains("会编译") && body.contains("当前工作区里直接运行")) // 编出来的程序在工作区里直接跑
+        assertTrue(body.contains("NuGet") && body.contains("官方 + 华为云"))
+        assertTrue(body.contains("入口只有 dotnet 一个") && body.contains("dotnet <子命令>"))
+        assertTrue(body.contains("下载源只有微软官方服务器") && body.contains("国内没有镜像"))
+        assertTrue(body.contains("只有开关") && body.contains("不分「省着用 / 大活优先」两档"))
+        assertFalse(body.contains("项目级 JDK"))
+        assertEquals("下载约 237 MB，装好约占 689 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        val memory = detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single()
+        assertTrue(memory.contains("12 GB"))
+        // 内存预留 / 看门狗也是估计值，界面文案里不写这两个数（别被「12 GB」里的「2 GB」骗到）。
+        assertFalse(memory.contains("768 MB") || Regex("""(?<!\d)2 GB""").containsMatchIn(memory))
+
+        // 安装确认框：大小、内存建议、只有微软一个源、只有开关不分两档都要说清。
+        val install = cliInstallConfirmDialog(dotnet)
+        assertFalse(install.danger)
+        assertEquals("安装「C#（外置）」？", install.title)
+        assertEquals("安装", install.confirmLabel)
+        assertTrue(install.description.contains("237 MB") && install.description.contains("689 MB"))
+        assertTrue(install.description.contains("12 GB"))
+        assertTrue(install.description.contains("建议 12 GB 内存及以上的手机使用。下载源只有微软官方服务器，国内没有镜像"))
+        assertTrue(install.description.contains("只有开关、不分两档"))
+        assertFalse(install.description.contains("默认「省着用」"))
+
+        // 卸载确认框：工作区里的文件不受影响。
+        val dotnetTool = CliStore.Tool("dotnet", "C#（外置）", "10.0.405", true, null, emptyList(), false, 0L, 722_463_382L, null)
+        val remove = cliRemoveConfirmDialog(dotnetTool)
+        assertEquals("删除「C#（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("外置 C#"))
+        assertTrue(remove.description.contains("NuGet 配置"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
     /** 清单里 [name] 那一个条目的正文：从 `name: "x",` 这一行到这一个条目收尾的 `  },` 为止（条目里嵌套的对象缩进都更深，不会撞上）。 */
     private fun String.entry(name: String): String {
         val start = indexOf("\n    name: \"$name\",")
@@ -973,21 +1332,40 @@ class CliLogicTest {
     }
 
     /**
-     * 条目里这个字段的字节数：`字段: 数字` 或者 `字段: 数字 * MB`（清单顶上的 MB 是 1024 * 1024），也可以是 `字段: 常量名`。
-     * 常量先在清单自己里找定义，找不到就照 import 它的那一行去同目录的文件里找（octave 的两个数是生成器算出来的常量，
-     * 定义在 engine/cli/octave-packages.mjs 里）。找不到定义就报错，不悄悄跳过这一项。
+     * 条目里这个字段的字节数：`字段: 数字` 或者 `字段: 数字 * MB`（清单顶上的 MB 是 1024 * 1024），也可以是 `字段: 常量名`，
+     * 或者几项加起来（dotnet 的 downloadBytes 是 DOTNET_BYTES + DOTNET_EXTRA_BYTES）。
+     * 常量先在清单自己里找定义，找不到就照 import 它的那一行去同目录的文件里找（octave / php / imagemagick 的数是生成器算出来的常量，
+     * 分别定义在 engine/cli/octave-packages.mjs、php-packages.mjs、imagemagick-packages.mjs 里）；数组求和的常量（DOTNET_EXTRA_BYTES）
+     * 就把数组里各项的 bytes 加起来。找不到定义就报错，不悄悄跳过这一项。
      */
     private fun String.bytes(field: String, manifestFile: File): Long {
         val value = Regex("""^    $field: (.+),$""", RegexOption.MULTILINE).find(this)?.groupValues?.get(1)?.trim()
             ?: error("条目里没有 $field：$this")
+        return value.resolveBytes(manifestFile)
+    }
+
+    private fun String.resolveBytes(manifestFile: File): Long {
+        val value = trim()
+        if (value.contains("+")) return value.split("+").sumOf { it.trim().resolveBytes(manifestFile) }
         Regex("""^([\d_]+)( \* MB)?$""").find(value)?.let { match ->
             val number = match.groupValues[1].replace("_", "").toLong()
             return if (match.groupValues[2].isEmpty()) number else number * 1024L * 1024L
         }
-        val constant = Regex("""^([A-Za-z_][A-Za-z0-9_]*)$""").find(value)?.groupValues?.get(1) ?: error("清单里认不出 $field 的值：$value")
+        val constant = Regex("""^([A-Za-z_][A-Za-z0-9_]*)$""").find(value)?.groupValues?.get(1) ?: error("清单里认不出字节数的值：$value")
         val definition = Regex("""^(?:export )?const $constant = ([\d_]+);?$""", RegexOption.MULTILINE)
         val manifest = manifestFile.readText()
         definition.find(manifest)?.let { return it.groupValues[1].replace("_", "").toLong() }
+        // 数组求和（dotnet 的 DOTNET_EXTRA_BYTES = DOTNET_EXTRA_PACKAGES.reduce((sum, pkg) => sum + pkg.bytes, 0)）：把数组里各项的 bytes 加起来。
+        val reduce = Regex(
+            """^(?:export )?const $constant = ([A-Za-z_][A-Za-z0-9_]*)\.reduce\(\(sum, \w+\) => sum \+ \w+\.bytes, 0\);?$""",
+            RegexOption.MULTILINE,
+        ).find(manifest)
+        if (reduce != null) {
+            val array = reduce.groupValues[1]
+            val arrayBody = Regex("""^(?:export )?const $array = \[(.*?)^\];""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL)).find(manifest)
+                ?.groupValues?.get(1) ?: error("清单里没有数组 $array 的定义")
+            return Regex("""\bbytes: ([\d_]+),""").findAll(arrayBody).sumOf { it.groupValues[1].replace("_", "").toLong() }
+        }
         val importedFrom = Regex("""import \{[^}]*\b$constant\b[^}]*\} from "\./([^"]+)";""").find(manifest)
             ?: error("清单里没有常量 $constant 的定义，也没有 import 它的语句")
         val source = File(manifestFile.parentFile, importedFrom.groupValues[1])

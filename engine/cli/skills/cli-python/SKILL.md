@@ -36,7 +36,7 @@ when_to_use: "手机上已安装并开启外置 Python，且任务涉及 Python 
    - 按 `requirements.txt` 装依赖、跑完整 Python 项目或第三方包自带的命令行入口；
    - 需要在 shell 管道、批处理脚本里直接串 `python`；
    - 需要内置禁掉的能力（子进程调用等）。
-4. **不只两套**：用户点名 R、给的是 R 脚本或 `.rds` / `.RData` 走 `cli-r`；`.m` 脚本、点名 MATLAB / Octave 走 `cli-octave`（只算不画，图回到 matplotlib）。这两份技能没出现就是没装，如实说，不要拿 Python 硬凑，也不要主动劝装。
+4. **不只两套**：用户点名 R、给的是 R 脚本或 `.rds` / `.RData` 走 `cli-r`；`.m` 脚本、点名 MATLAB / Octave 走 `cli-octave`（只算不画，图回到 matplotlib）；用户点名 PHP、给的是 `.php` 脚本或 `composer.json` 项目走 `cli-php`；`.csproj` / `.sln` / 点名 C# 走 `cli-dotnet`；图片的格式 / 批量处理（内置图像工具和 Pillow 做不到的）走 `cli-imagemagick`。这些技能没出现就是没装，如实说，不要拿 Python 硬凑，也不要主动劝装。
 
 ### 两档的区别（只在「内置勉强能做但偏重的活」上分叉）
 
@@ -120,12 +120,16 @@ python script.py
   1. 读输入：你先用正常文件操作把输入拷进当前工作区，再交给外置 Python 处理；
   2. 交产物：外置 Python 先把产物写进当前工作区（如 `.zcode/artifacts/<会话ID>/` 或项目目录），你把路径写进回话做成产物卡片（用户可以直接点「存到下载文件夹」）；只有用户明确要求你放进下载文件夹时，再由你单独把成品搬过去。
 
-### 2. 内存保护与注意
+### 2. 时区
+
+- **时区**：1.7.2 起跟设备时区走（启动器设了 `TZ`、`TZDIR`、`PYTHONTZPATH`）；`time.tzname`、`time.localtime()`、`datetime.now()` 是本地时间，`zoneinfo.ZoneInfo("Asia/Shanghai")` 可用（已真机验证）。不再需要按 UTC 处理或自己加偏移。
+
+### 3. 内存保护与注意
 
 - **设备建议**：适合 **12 GB 内存及以上的手机**；内存小的手机跑大表或重科学计算容易吃紧。
 - **已有保护**：启动前会过 **45% 后台内存预算检查**（按 256 MB 预估留量，不够会拒启，退出码 126）；通过 `cli_run` 执行时有每秒看 `VmRSS` 的看门狗，超过 **1 GB** 硬上限会自动停止进程组并返回中文提示。注意：直接在终端/命令行里跑没有 `cli_run` 看门狗，一次把超大表全载入内存仍可能被安卓系统直接杀掉甚至连累引擎进程。
 - **真机实测常驻内存参考**：空载约 **12.5 MB**、`import numpy` 约 **30.6 MB**、`import pandas` 约 **69.6 MB**、`import matplotlib` 并出图约 **70.2 MB**、`import scipy` 约 **92.1 MB**。
-- **规矩**：大文件分块读（`chunksize`）、大图画完立刻 `plt.close(fig)`；**一次只跑一个大活**：外置 Python 的大计算，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart 的大编译、外置 Python / R / Octave 的大计算同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
+- **规矩**：大文件分块读（`chunksize`）、大图画完立刻 `plt.close(fig)`；**一次只跑一个大活**：外置 Python 的大计算，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart / C# 的大编译、外置 Python / R / Octave 的大计算、外置 ImageMagick 的批量大图处理同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
 
 ---
 

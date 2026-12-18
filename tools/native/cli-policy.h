@@ -1,5 +1,5 @@
-// 外置 CLI 工具的共用小件（1.6.7）：规则文件里 cliPolicy 的读取、工作区校验、项目依赖目录的哈希。
-// 被启动器（ldlaunch.c）和 glibc 版护栏（guard.c，ZC_GLIBC）包含。两边用同一份实现，规矩不会各走各的。
+// 外置 CLI 工具的共用小件（1.6.7）：规则文件里 cliPolicy 的读取、工作区校验、项目依赖目录的哈希、多套 glibc 的编号表。
+// 被启动器（ldlaunch.c）和护栏（guard.c，两种版本都包含：Android 版和 glibc 版）包含。两边用同一份实现，规矩不会各走各的。
 // 都是 static inline：哪个文件没用到的，不报「没用到」。
 #ifndef ZC_CLI_POLICY_H
 #define ZC_CLI_POLICY_H
@@ -10,6 +10,36 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+
+/* ── 已知的 glibc 套：编号只有这一张表（启动器和护栏共用这一份；engine/guard-rules.cjs 有一份同样的 JS 列表，
+ *    测试钉着两边一样）。加一套/删一套就改这里，目录名和加载器名都按编号拼；2.31 是原来那套（engine/glibc +
+ *    libld231.so），不在这张表里（没写 glibc 字段的工具用的就是它）。 ── */
+#define ZC_CLI_GLIBC_SET_COUNT ((int)(sizeof zc_cli_glibc_set_ids / sizeof zc_cli_glibc_set_ids[0]))
+#define ZC_GLIBC_LOADER_MAX 8
+static const char *const zc_cli_glibc_set_ids[] = {"241"};
+
+/** 编号认不认得（表里的才算）。 */
+static inline int zc_cli_glibc_set_known(const char *id) {
+    if (!id || !id[0]) return 0;
+    for (int i = 0; i < ZC_CLI_GLIBC_SET_COUNT; i++) {
+        if (strcmp(zc_cli_glibc_set_ids[i], id) == 0) return 1;
+    }
+    return 0;
+}
+
+/** 某一套的目录名（glibc<编号>）；编号不认得返回 0。 */
+static inline int zc_cli_glibc_set_dir_name(const char *id, char *out, size_t capacity) {
+    if (!zc_cli_glibc_set_known(id)) return 0;
+    int length = snprintf(out, capacity, "glibc%s", id);
+    return length > 0 && (size_t)length < capacity;
+}
+
+/** 某一套的加载器名（libld<编号>.so）；编号不认得返回 0。 */
+static inline int zc_cli_glibc_set_loader_name(const char *id, char *out, size_t capacity) {
+    if (!zc_cli_glibc_set_known(id)) return 0;
+    int length = snprintf(out, capacity, "libld%s.so", id);
+    return length > 0 && (size_t)length < capacity;
+}
 
 /* ── JSON：按范围找键 ─────────────────────────────────────────────────────
  * 规则文件是引擎用 JSON.stringify 写的一行（没有多余空白）。这里只认「键 : 值」这一种形状，
@@ -101,6 +131,42 @@ static inline int zc_json_string_array(const char *value, const char *end, char 
         cursor = zc_json_skip_space(scan + 1, end);
         if (cursor < end && *cursor == ',') cursor++;
         else if (cursor >= end || *cursor != ']') return 0;
+    }
+}
+
+/**
+ * [value] 是一个对象：把每个键解进 [keys]（每项 [width] 字节），返回键数；不是对象、格式不对或者键数超过
+ * [capacity] 返回 -1。只用来拿工具 redirect 的路径前缀（值是不是合法由启动器/护栏另外核；这里只要键）。
+ */
+static inline int zc_json_object_keys(const char *value, const char *end, char keys[][PATH_MAX], int capacity) {
+    const char *open = NULL, *close = NULL;
+    if (!zc_json_object(value, end, &open, &close)) return -1;
+    int count = 0;
+    const char *cursor = open;
+    for (;;) {
+        cursor = zc_json_skip_space(cursor, close);
+        if (cursor >= close || *cursor == '}') return count;
+        if (*cursor == ',') { cursor++; continue; }
+        if (*cursor != '"' || count >= capacity) return -1;
+        const char *key_start = cursor;
+        const char *scan = cursor + 1;
+        while (scan < close && *scan != '"') {
+            if (*scan == '\\' && scan + 1 < close) scan++;
+            scan++;
+        }
+        if (scan >= close || !zc_json_string(key_start, close, keys[count], PATH_MAX)) return -1;
+        count++;
+        cursor = zc_json_skip_space(scan + 1, close);
+        if (cursor >= close || *cursor != ':') return -1;
+        cursor = zc_json_skip_space(cursor + 1, close);
+        if (cursor >= close || *cursor != '"') return -1;
+        scan = cursor + 1;
+        while (scan < close && *scan != '"') {
+            if (*scan == '\\' && scan + 1 < close) scan++;
+            scan++;
+        }
+        if (scan >= close) return -1;
+        cursor = scan + 1;
     }
 }
 
@@ -299,7 +365,8 @@ static inline void zc_plan_add(char list[][PATH_MAX], int *count, int capacity, 
  * 算出外置工具 [tool] 这一支的窄权限（成功返回 1，失败返回 0 并在 [why] 里说原因——调用方失败时要全拒）。
  *   读写：当前工作区（[project_raw] 解析后必须落在 cliPolicy.workspaceRoot 下面正好一层，否则用 defaultWorkspace）、/dev、
  *         本项目依赖目录里属于它的子目录（工作区合法且 cliPolicy 给这个工具声明了 deps 才有）。
- *   只读：自己的程序目录、glibc 运行库、CA 证书目录，以及原来只读名单里不在 App 目录下面的那些（/system、/proc、/data/app……）。
+ *   只读：自己的程序目录、glibc 运行库、CA 证书目录、redirect 的每个系统路径前缀（见下），以及原来只读名单里
+ *         不在 App 目录下面的那些（/system、/proc、/data/app……）。
  *   别的（下载文件夹、别的项目、App 的配置和凭据、引擎、日志、别的工具的家）都不在名单里，护栏照常拒绝。
  * [resolve] 把路径解析成真实路径（启动器传 realpath，护栏传它自己那个和内核一个语义的解析）。
  */
@@ -331,6 +398,62 @@ static inline int zc_cli_narrow_plan(const char *json, const char *tool, const c
     char deps_subdir[64];
     deps_subdir[0] = 0;
     zc_policy_string(tool_open, tool_close, "deps", deps_subdir, sizeof deps_subdir);
+    // 这个工具用哪一套 glibc（多套，见 ldlaunch.c 文件头 1.7.x）：没写就是原来那一套（glibcDir），一个字节不变；
+    // 写了编号的，只读名单里把原来那一套换成它自己的 glibc<编号>Dir——各套隔离，各自只读得到自己用的那一套。
+    // 编号不认识、或者规则里没有它那一套的目录（glibc<编号>Dir），都不运行（宁可不起，不能用错）。
+    const char *glibc_value = zc_json_key(tool_open, tool_close, "glibc");
+    if (glibc_value) {
+        char tool_glibc[16];
+        tool_glibc[0] = 0;
+        if (!zc_json_string(glibc_value, tool_close, tool_glibc, sizeof tool_glibc) || !zc_cli_glibc_set_known(tool_glibc)) {
+            *why = "规则里这个工具的 glibc 编号不认识";
+            return 0;
+        }
+        char dir_name[32], key[48], set_dir[PATH_MAX];
+        if (!zc_cli_glibc_set_dir_name(tool_glibc, dir_name, sizeof dir_name)
+            || snprintf(key, sizeof key, "%sDir", dir_name) >= (int)sizeof key
+            || !zc_policy_string(open, close, key, set_dir, sizeof set_dir)) {
+            *why = "规则里这个工具的 glibc 一项不对（规则里没有它那一套的 glibc<编号>Dir）";
+            return 0;
+        }
+        snprintf(glibc_dir, sizeof glibc_dir, "%s", set_dir);
+    }
+    // 目录级路径重定向（1.7.x）：规则里这个工具的 redirect 的每个键（系统路径前缀）进只读名单。
+    // 护栏按原始路径判：读 /usr/share/zoneinfo/... 放行（实际打开由垫片换到工具目录里的只读数据，
+    // 系统里那个路径在手机上空着）；写照旧拒（只读名单不放写）。没写 redirect 的工具一个字节不变。
+    char redirect_prefixes[4][PATH_MAX];
+    int redirect_count = 0;
+    const char *redirect_value = zc_json_key(tool_open, tool_close, "redirect");
+    if (redirect_value) {
+        int count = zc_json_object_keys(redirect_value, tool_close, redirect_prefixes, 4);
+        if (count < 0) { *why = "规则里这个工具的 redirect 不合规矩（最多 4 对）"; return 0; }
+        for (int i = 0; i < count; i++) {
+            const char *prefix = redirect_prefixes[i];
+            size_t length = strlen(prefix);
+            int good = length >= 2 && prefix[0] == '/' && prefix[length - 1] != '/';
+            for (size_t j = 0; good && j < length; j++) {
+                unsigned char byte = (unsigned char)prefix[j];
+                if (byte < 0x20 || byte == 0x7f || byte == '|' || byte == ';') good = 0;
+            }
+            if (!good) { *why = "规则里这个工具的 redirect 前缀不合规矩"; return 0; }
+        }
+        redirect_count = count;
+    }
+    // 系统时区（1.7.2）：声明了 systemTimezone 的工具，只读名单里加上引擎目录里共用的时区库（cliPolicy.zoneinfoDir）；
+    // 规则里没有这一项就不运行（宁可不起——启动器设了 TZ 而工具读不到库，会悄悄按 UTC 算）。没声明的工具不变。
+    char zoneinfo_dir[PATH_MAX];
+    int use_timezone = 0;
+    const char *timezone_value = zc_json_key(tool_open, tool_close, "systemTimezone");
+    if (timezone_value) {
+        while (*timezone_value == ' ' || *timezone_value == '\t' || *timezone_value == '\n' || *timezone_value == '\r') timezone_value++;
+        if (strncmp(timezone_value, "true", 4) == 0) {
+            if (!zc_policy_string(open, close, "zoneinfoDir", zoneinfo_dir, sizeof zoneinfo_dir)) {
+                *why = "规则里这个工具要跟设备的时区走，但没有共用的时区库目录（zoneinfoDir）";
+                return 0;
+            }
+            use_timezone = 1;
+        }
+    }
 
     int workspace_ok = zc_workspace_real(project_raw, workspace_root, plan->workspace, sizeof plan->workspace, resolve);
     if (!workspace_ok) snprintf(plan->workspace, sizeof plan->workspace, "%s", default_workspace);
@@ -351,6 +474,10 @@ static inline int zc_cli_narrow_plan(const char *json, const char *tool, const c
     for (int i = 0; i < base_nro; i++) {
         if (base_ro[i] && !zc_under(base_ro[i], app_dir)) zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, base_ro[i]);
     }
+    // 重定向前缀排在现有的只读项后面（只读名单只放读；写仍按可写名单拒）。
+    for (int i = 0; i < redirect_count; i++) zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, redirect_prefixes[i]);
+    // 共用的时区库（只读；只有声明了 systemTimezone 的工具有这一项）。
+    if (use_timezone) zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, zoneinfo_dir);
     if (cli_home && cli_home[0]) snprintf(plan->tmp, sizeof plan->tmp, "%s/%s/tmp", cli_home, tool);
     snprintf(plan->tool, sizeof plan->tool, "%s", tool);
     return 1;

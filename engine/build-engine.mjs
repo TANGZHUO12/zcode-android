@@ -36,7 +36,8 @@
 //   cli/                           外置 CLI 工具：管理接口（http.mjs）、共用逻辑、stdio 的工具服务（agent-server.mjs）、随行技能（cli/skills/）
 //   cli-tools.mjs                  模型命令里的 libtv / python / ffmpeg / zc_cli shell 函数
 //   cli-certs/cacert.pem           外置工具做 HTTPS 证书校验用的公共 CA 根证书包（tools/fetch-ca-bundle.mjs）
-//   glibc/                         glibc 2.31 的运行库（官方 Linux 版的命令行工具靠它跑，tools/fetch-glibc.py）
+//   glibc/ + glibc<编号>/           glibc 2.31 和多套更新的运行库（官方 Linux 版的命令行工具按清单的 glibc 字段选一套，
+//                                  tools/fetch-glibc.py + tools/fetch-glibc-sets.py）
 //   skills/<名字>/SKILL.md         内置技能的正文，十二份（见 builtin-skills.mjs）
 //
 // 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
@@ -52,6 +53,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { chmod, cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import assert from "node:assert";
 import { join, relative, resolve } from "node:path";
@@ -61,6 +63,9 @@ import { verifyEsbuildBinary } from "../tools/fetch-esbuild.mjs";
 import { verifyCaBundle } from "../tools/fetch-ca-bundle.mjs";
 
 const engineDir = resolve(import.meta.dirname);
+// 已知的 glibc 套编号表只有 guard-rules.cjs 里那一份（和 tools/native/cli-policy.h 同一组，测试钉着一样）：
+// 出包时按它把每一套 engine/glibc<编号> 都拷进去；删掉表里一项就不用再拷它。
+const { GLIBC_SET_IDS } = createRequire(import.meta.url)("./guard-rules.cjs");
 const projectRoot = resolve(engineDir, "..");
 const upstream = join(projectRoot, "upstream", "ZCode");
 const outDir = join(engineDir, "out");
@@ -291,6 +296,16 @@ async function main() {
   await cp(join(engineDir, "cli-certs"), join(stageDir, "cli-certs"), { recursive: true });
   // glibc 2.31 的运行时和加载器（1.6.6 起）：官方 Linux 版的 CLI 工具靠它跑（tools/fetch-glibc.py 生成，出包前 --check）。
   await cp(join(engineDir, "glibc"), join(stageDir, "glibc"), { recursive: true });
+  // 多套更新的 glibc（1.7.x 起）：清单里写了 glibc 字段的工具用对应那一套（tools/fetch-glibc-sets.py 生成，出包前 --check）。
+  // 用变量名传路径：tools/test-engine-package.mjs 的拷贝清单只认字符串字面量的 cp（它把带条件/变量的拷贝当成「可能不在包里」），
+  // 这里按表逐套拷，删掉表里一项就不再拷它。
+  const glibcSetDirs = GLIBC_SET_IDS.map((id) => `glibc${id}`);
+  for (const dirName of glibcSetDirs) {
+    await cp(join(engineDir, dirName), join(stageDir, dirName), { recursive: true });
+  }
+  // 共用的时区库（1.7.2）：清单里声明了 systemTimezone 的工具，启动器把 TZDIR / PYTHONTZPATH 指到这里
+  // （tools/build-zoneinfo.py 生成，出包前 --check）。
+  await cp(join(engineDir, "zoneinfo"), join(stageDir, "zoneinfo"), { recursive: true });
   await cp(join(engineDir, "diag.mjs"), join(stageDir, "diag.mjs"));
   await cp(join(engineDir, "builtin-skills.mjs"), join(stageDir, "builtin-skills.mjs"));
   await cp(join(engineDir, "build-tools.mjs"), join(stageDir, "build-tools.mjs"));

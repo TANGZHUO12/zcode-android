@@ -418,6 +418,97 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
             ),
         )
 
+        // 外置 PHP（1.7.x）：App 里没有内置 PHP，照 R / Octave 的结构来。
+        // 「能干什么」下面四条：能干的 + 扩展、入口、用不了的、只有开关不分两档；清单的 memoryNote 已填（建议 8 GB），
+        // 详情页固定有「设备内存建议」一节，引擎没给时用 CLI_MEMORY_ADVICE_PHP 兜底。
+        "php" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                // 兜底的许可照清单里 php 条目的 license 抄（引擎没报的时候才用）。
+                item.license ?: "PHP-3.01",
+            ).joinToString(" · "),
+            sections = buildList {
+                add(CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_PHP_WHAT)))
+                add(
+                    CliDetailSection(
+                        StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                        listOf(
+                            StringsSettings.CLI_DETAIL_PHP_CAN_DO,
+                            StringsSettings.CLI_DETAIL_PHP_ENTRY,
+                            StringsSettings.CLI_DETAIL_PHP_LIMITS,
+                            StringsSettings.CLI_DETAIL_PHP_SWITCH,
+                        ),
+                    ),
+                )
+                add(CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_PHP_SIZE.withSizes(dlMb, instMb))))
+                add(
+                    CliDetailSection(
+                        StringsSettings.CLI_DETAIL_MEMORY,
+                        listOf(item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_PHP),
+                    ),
+                )
+                add(CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)))
+            },
+        )
+
+        // 外置 ImageMagick（1.7.x）：有两档，只管模型平时先用内置还是先用外置，装的内容不分档。
+        // 「能干什么」下面四条：能力、入口、Ghostscript 与安全加固、两档说明。
+        "imagemagick" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                // 兜底的许可照清单里 imagemagick 条目的 license 抄（引擎没报的时候才用）。
+                item.license ?: "ImageMagick License",
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_IMAGEMAGICK_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_IMAGEMAGICK_CAN_DO,
+                        StringsSettings.CLI_DETAIL_IMAGEMAGICK_ENTRY,
+                        StringsSettings.CLI_DETAIL_IMAGEMAGICK_LIMITS,
+                        StringsSettings.CLI_DETAIL_IMAGEMAGICK_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_IMAGEMAGICK_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE_IMAGEMAGICK)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
+        // 外置 C# / .NET SDK（1.7.x）：App 里没有内置 .NET，只有开关；会编译，编出来的程序在工作区里直接跑。
+        // 「能干什么」下面六条：能力、会编译、NuGet 源、入口、下载源只有微软、只有开关不分两档。
+        "dotnet" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                // 兜底的许可照清单里 dotnet 条目的 license 抄（引擎没报的时候才用）。
+                item.license ?: "MIT",
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_DOTNET_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_DOTNET_CAN_DO,
+                        StringsSettings.CLI_DETAIL_DOTNET_COMPILE,
+                        StringsSettings.CLI_DETAIL_DOTNET_NUGET,
+                        StringsSettings.CLI_DETAIL_DOTNET_ENTRY,
+                        StringsSettings.CLI_DETAIL_DOTNET_LIMITS,
+                        StringsSettings.CLI_DETAIL_DOTNET_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_DOTNET_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(StringsSettings.CLI_DETAIL_MEMORY, listOf(StringsSettings.CLI_MEMORY_ADVICE_DOTNET)),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
         // 外置 GNU Octave（1.7.0，界面上叫「科学计算」）：App 里没有内置 Octave，照 R 的结构来。
         // 「能干什么」下面五条：数值计算、只能算不能画图（要图存成 CSV 交给内置 Python 画）、入口、用不了的、只有开关不分两档。
         "octave" -> CliToolDetail(
@@ -496,6 +587,16 @@ fun cliInstallConfirmDialog(item: CliStore.Available): CliConfirmDialog {
 
         "octave" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_OCTAVE, StringsSettings.CLI_MEMORY_ADVICE_OCTAVE)
 
+        // 清单的 memoryNote 已填（建议 8 GB）；引擎没给时用 CLI_MEMORY_ADVICE_PHP 兜底，和 R / Octave 一样固定出现。
+        "php" -> withAdvice(
+            StringsSettings.CLI_INSTALL_DESC_PHP,
+            item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_PHP,
+        )
+
+        "imagemagick" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_IMAGEMAGICK, StringsSettings.CLI_MEMORY_ADVICE_IMAGEMAGICK)
+
+        "dotnet" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_DOTNET, StringsSettings.CLI_MEMORY_ADVICE_DOTNET)
+
         else -> StringsSettings.CLI_INSTALL_SIZE_DEFAULT.withSizes(dlMb, instMb) +
             (item.memoryNote ?: "") +
             StringsSettings.CLI_INSTALL_TAIL_DEFAULT
@@ -527,6 +628,12 @@ fun cliRemoveConfirmDialog(tool: CliStore.Tool): CliConfirmDialog {
 
         "octave" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_OCTAVE, confirmLabel = confirmLabel, danger = true)
 
+        "php" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_PHP, confirmLabel = confirmLabel, danger = true)
+
+        "imagemagick" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_IMAGEMAGICK, confirmLabel = confirmLabel, danger = true)
+
+        "dotnet" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_DOTNET, confirmLabel = confirmLabel, danger = true)
+
         else -> CliConfirmDialog(
             title = title,
             description = if (tool.hasAuth) {
@@ -556,6 +663,9 @@ fun cliClearLoginConfirmDialog(tool: CliStore.Tool): CliConfirmDialog = CliConfi
     danger = true,
 )
 
+/** 下载总时限（分钟）：dotnet 单源 225 MB 在清单里放宽到 20 分钟，其它工具照旧 10 分钟。 */
+private fun cliDownloadTimeoutMinutes(name: String): Int = if (name == "dotnet") 20 else 10
+
 /** 安装进度横幅模型。 */
 fun cliJobBanner(
     job: CliStore.InstallJob,
@@ -569,7 +679,7 @@ fun cliJobBanner(
         title = StringsSettings.CLI_INSTALLING_TITLE,
         progressText = cliInstallProgressText(job, displayName),
         progressFraction = cliInstallProgressFraction(job),
-        hintText = StringsSettings.CLI_INSTALLING_HINT,
+        hintText = StringsSettings.CLI_INSTALLING_HINT.replace("{minutes}", cliDownloadTimeoutMinutes(job.name).toString()),
     )
 }
 

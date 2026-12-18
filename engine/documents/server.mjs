@@ -29,6 +29,7 @@ const READ_TOOL = {
     "读普通文本用 Read；要读这些格式、或 Read 读出来是乱码时用这个。" +
     "大文档先 mode=outline 看结构，再用 pages / sheet / slide / range 分页读。" +
     "图片文件（png / jpg / jpeg / webp / gif / bmp）：小的把图随结果一起发给你；太大的会提示改用 document_screenshot。" +
+    "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / 相机 RAW / PS / EPS 等）：HEIC / AVIF 先用 media 的 image_convert 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置做不到的，用户装了外置 ImageMagick 时按 cli-imagemagick 技能转换后再读，没装就如实说明；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
     "PDF 里没有文字层的页（扫描页、纯图片）会在第一行列出页码：那些页读不出字（这里没有 OCR），能看图的模型用 document_screenshot 的 page 参数逐页看。",
   inputSchema: {
     type: "object",

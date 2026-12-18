@@ -1,0 +1,32 @@
+C#（外置）（「设置 → CLI」里的「C#（外置）」，清单名 dotnet，files/cli/dotnet/）的附件和来源。2026-12-18 从本机逐个核对过。
+
+主包：微软官方 .NET SDK 10.0.405（linux-arm64，tar.gz，整棵树、没有最外层目录；运行时 10.0.16；LTS，支持到 2028-11-14）
+  https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz
+  备用（也是微软自己的存储）：https://dotnetcli.blob.core.windows.net/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz
+  235,455,556 字节；sha256 3b0d8c79e3d1344218bc998a5e6bef2024a6d033826d246911a23d810097af69
+  sha512 edd11c67120c01ca567547f5eaf018fbff6dad7f3bf09b2528b81f4e52c99aec931be3a486552578b988937ef3fabf7a097e9d9fdc91473c79503ae3cee8d7bb
+    （和微软的发布元数据 https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json 一致）
+  用户定了：下载源只留微软自己的服务器（国内镜像站都没有这个包；华为云的同名地址给的是网页首页，安装器按字节数和 sha256 会拒掉）。
+  包里自带 LICENSE.txt（MIT）和 ThirdPartyNotices.txt，装完在工具目录的根上；包很干净：4,907 个文件、0 个软链、没有设备文件。
+
+附加的 .deb（安装器的 extraPackages，解到同一个工具目录的 lib/ 下；.NET 运行时要、而 App 的运行库里没有的库）
+  libssl3t64 3.5.9-1~deb13u1（Debian 13 官方包）——OpenSSL 3.5.9：.NET 的加密（SHA、AES、随机数）和 HTTPS 全靠它，SDK 一启动就要用
+    pool/main/o/openssl/libssl3t64_3.5.9-1~deb13u1_arm64.deb  2,775,368 字节
+    sha256 18edc2b123e8e81efcc14ea5502454b4505285aa9d3325c22315e9304acb25ca
+    来源：华为云、清华 TUNA、南大、deb.debian.org（都是 https://<站点>/debian/ 前缀）；兜底
+          https://snapshot.debian.org/file/a4864524fcbe219fa7f98f99ff3965677c28a3c7/libssl3t64_3.5.9-1~deb13u1_arm64.deb
+    取：libssl.so.3、libcrypto.so.3、copyright → LICENSES/libssl3t64_copyright
+  libicu76 76.1-4（Debian 13 官方包）——ICU 76.1：完整的语言、文字排序、时区数据（用户定了必须带）
+    pool/main/i/icu/libicu76_76.1-4_arm64.deb  9,523,672 字节
+    sha256 62eb15577c881b7d02aa861e3eb860902335630cc8174daf525b48c2fa39298f
+    来源：同上；兜底 https://snapshot.debian.org/file/8bfd53ff793d1cb46b0fe3905bb123634e1c5830/libicu76_76.1-4_arm64.deb
+    取：libicudata.so.76、libicui18n.so.76、libicuuc.so.76（.NET 按带版本的名字找）、copyright → LICENSES/libicu76_copyright
+  这两个包的校验值 2026-12-18 从华为云下载后和调研给的对过，一字不差。
+
+家里的附件（engine/cli/dotnet-home-support/，安装器的 homeSupport：装完往 <工具的家>/.nuget/NuGet/NuGet.Config 补缺的，不覆盖已有的；
+  这个位置是 pad 上实测定的——这版 NuGet 只读 ~/.nuget/NuGet/，不读 ~/.config/NuGet/）
+  NuGet 的源两个：华为云 https://repo.huaweicloud.com/repository/nuget/v3/index.json（国内镜像）+ 官方 https://api.nuget.org/v3/index.json。
+  用户定了：预置好、多配几个保证下得下来，用户一键安装、不手动配。2026-12-18 实测两个源都能取到索引、都能下到
+  Newtonsoft.Json 13.0.3，两家的包 sha256 相同。国内其它家的 NuGet v3 路径都是 404；nuget.cdn.azure.cn 连不上。
+
+许可：.NET SDK 是 MIT；OpenSSL 是 Apache-2.0；ICU 是 Unicode License v3（全文都在装好的工具目录的 LICENSES/ 和包自带的 LICENSE.txt 里）。

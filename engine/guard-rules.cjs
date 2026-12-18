@@ -10,8 +10,37 @@
 //
 //   writeGuardRules({ env, engineDir, log })  → 规则文件的路径；算不出来时 null（原生那一层就不判文件访问，
 //                                                只做命令底线和系统调用底线，日志里会说明）。
+//
+// 1.7.x 加的多套 glibc：清单条目的可选字段 glibc 写进 cliPolicy.tools.<名字>.glibc；没写这个字段的工具不写
+// 这一项（规则文件对老工具一个字节不变）。合法编号只有 GLIBC_SET_IDS 里的那些（和 tools/native/cli-policy.h 的表
+// 是同一组，测试钉着两边一样）；值不认识的在这里直接抛错——清单写错了要在电脑上就炸，不要带到手机上变成启动器
+// 里一个「不认识」。每个用到的套写一项 glibc<编号>Dir（窄权限按工具自己的 glibc 一项选哪套只读目录）。
+//
+// 1.7.x 加的目录级路径重定向：清单条目的可选字段 redirect（对象：系统路径前缀 -> 工具目录或家目录里的路径），
+// 写进 cliPolicy.tools.<名字>.redirect；{tool} / {home} 展开成真实路径；没写这个字段的工具不写这一项。
+// 最多 4 对；键必须是以 / 开头、不以 / 结尾的绝对路径；值展开后必须落在工具目录或家目录的真实路径下面。
+// 写错的清单直接抛错（和 glibc 字段一个规矩），不带进规则文件。
 const fs = require("node:fs");
 const path = require("node:path");
+
+/** 已知的 glibc 套编号（和 tools/native/cli-policy.h 的 zc_cli_glibc_set_ids 是同一组）。 */
+const GLIBC_SET_IDS = ["241"];
+
+/** 清单本身写错了（比如 glibc 字段不认识）：writeGuardRules 要把它抛出去，不能当成「规则文件算不出来」吞掉。 */
+class CatalogError extends Error {}
+
+/**
+ * 安装器新加的那几个可选字段的校验（engine/cli/install.mjs）：规则文件和安装器用同一个函数。
+ * **用到时才加载**：这份文件还被终端网关、Go 运行器和不少测试单独拷到别的目录里用（旁边没有 cli/），加载期去引用安装器
+ * 会让它们整个起不来（2026-12-18 全量离线测试抓到的）。加载不到就返回一个什么都不校验的函数——安装器自己装的时候照样校验。
+ */
+function catalogFieldsValidator() {
+  try {
+    return require("./cli/install.mjs").validateCatalogEntryFields;
+  } catch {
+    return () => {};
+  }
+}
 
 /** 只借 file-guard.cjs 的判定函数，不把护栏装进这个进程（服务端自己不受限）。 */
 function borrowRuleFunction(engineDir, env) {
@@ -131,14 +160,81 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         }
         if (Object.keys(env).length) item.env = env;
       }
+      // 多套 glibc：可选字段 glibc，只认表里的编号；不写的工具不写这一项。
+      if (entry.glibc !== undefined) {
+        if (typeof entry.glibc !== "string" || !GLIBC_SET_IDS.includes(entry.glibc)) {
+          throw new CatalogError(`清单里「${entry.name}」的 glibc 只能是 ${GLIBC_SET_IDS.map((id) => `"${id}"`).join(" / ")}，现在是 ${JSON.stringify(entry.glibc)}`);
+        }
+        item.glibc = entry.glibc;
+      }
+      // 1.7.2：selfExe（可选，只能是布尔）。为 true 时启动器给这个工具设 ZC_SELF_EXE=<程序自己的路径>，垫片据此如实回答
+      // /proc/self/exe（微软官方的 dotnet 一启动就要查，查到的是加载器就直接退出）。不写或 false 的工具不写这一项，行为不变。
+      if (entry.selfExe !== undefined) {
+        if (typeof entry.selfExe !== "boolean") {
+          throw new CatalogError(`清单里「${entry.name}」的 selfExe 只能是 true / false，现在是 ${JSON.stringify(entry.selfExe)}`);
+        }
+        if (entry.selfExe) item.selfExe = true;
+      }
+      // 1.7.2：systemTimezone（可选，只能是布尔）。为 true 时启动器读设备的时区，给工具设 TZ，并把引擎目录里共用的时区库
+      // （engine/zoneinfo，下面的 zoneinfoDir）交给它（TZDIR / PYTHONTZPATH）；窄权限给这一个工具放行那个目录（只读）。
+      // 不写或 false 的工具不写这一项，环境、只读名单、规则文件对它们一个字节不变。
+      if (entry.systemTimezone !== undefined) {
+        if (typeof entry.systemTimezone !== "boolean") {
+          throw new CatalogError(`清单里「${entry.name}」的 systemTimezone 只能是 true / false，现在是 ${JSON.stringify(entry.systemTimezone)}`);
+        }
+        if (entry.systemTimezone) item.systemTimezone = true;
+      }
+      // 1.7.2：安装器新加的可选字段（maxTotalBytes / maxEntries / extraPackages / homeSupport / downloadTimeoutMs）的清单校验，
+      // 和安装器用的是同一个函数（engine/cli/install.mjs）：写错的清单在电脑上就抛错，不带进规则文件。
+      catalogFieldsValidator()(entry, (message) => new CatalogError(message));
+      // 1.7.x：目录级路径重定向（redirect：系统路径前缀 -> 工具目录/家目录里的路径；例如 PHP 的 /usr/share/zoneinfo）。
+      // 最多 4 对；键必须是以 / 开头、不以 / 结尾的绝对路径，不含控制字符和分隔符（| ; 用来拼 ZC_PATH_REDIRECT）；
+      // 值展开 {tool} / {home} 后必须在工具目录或家目录的真实路径下面（路径段边界，且不许有 ..）。写错直接抛错。
+      if (entry.redirect !== undefined) {
+        if (!entry.redirect || typeof entry.redirect !== "object" || Array.isArray(entry.redirect)) {
+          throw new CatalogError(`清单里「${entry.name}」的 redirect 必须是一个对象`);
+        }
+        const pairs = Object.entries(entry.redirect);
+        if (pairs.length > 4) throw new CatalogError(`清单里「${entry.name}」的 redirect 最多 4 对，现在是 ${pairs.length} 对`);
+        const toolDir = resolved(rules.appDir, "files", "cli", entry.name);
+        const toolHome = resolved(rules.appDir, "files", "cli-home", entry.name);
+        const under = (target, root) => target === root || target.startsWith(`${root}/`);
+        const redirect = {};
+        for (const [key, value] of pairs) {
+          if (typeof key !== "string" || key.length < 2 || !key.startsWith("/") || key.endsWith("/") || /[\u0000-\u001f\u007f|;]/.test(key)) {
+            throw new CatalogError(`清单里「${entry.name}」的 redirect 前缀不合规矩：${JSON.stringify(key)}`);
+          }
+          if (typeof value !== "string" || value.length === 0 || /[\u0000-\u001f\u007f|;]/.test(value)) {
+            throw new CatalogError(`清单里「${entry.name}」的 redirect 目标不合规矩：${JSON.stringify(value)}`);
+          }
+          const expanded = value.replaceAll("{tool}", toolDir).replaceAll("{home}", toolHome);
+          if (!expanded.startsWith("/") || /(^|\/)\.\.(\/|$)/.test(expanded)) {
+            throw new CatalogError(`清单里「${entry.name}」的 redirect 目标必须是干净的绝对路径：${JSON.stringify(value)}`);
+          }
+          if (!under(expanded, toolDir) && !under(expanded, toolHome)) {
+            throw new CatalogError(`清单里「${entry.name}」的 redirect 目标必须在这个工具的目录或家目录下面：${JSON.stringify(value)}`);
+          }
+          redirect[key] = expanded;
+        }
+        item.redirect = redirect;
+      }
       tools[entry.name] = item;
     }
+    // 每一套的库目录：只有清单里有工具用这一套时才写进规则文件（没有工具用它时，规则文件和以前一个字节不变）。
+    // 窄权限（tools/native/cli-policy.h）按每个工具自己的 glibc 一项，把只读名单里的 glibcDir 换成 glibc<编号>Dir：各套隔离。
+    const glibcDirs = {};
+    for (const id of GLIBC_SET_IDS) {
+      if (Object.values(tools).some((item) => item.glibc === id)) glibcDirs[`glibc${id}Dir`] = resolved(engineDir, `glibc${id}`);
+    }
+    // 共用的时区库目录：只有清单里有工具声明了 systemTimezone 时才写（没有工具用它时，规则文件和以前一个字节不变）。
+    if (Object.values(tools).some((item) => item.systemTimezone === true)) glibcDirs.zoneinfoDir = resolved(engineDir, "zoneinfo");
     const cliPolicy = {
       appDir: resolved(rules.appDir),
       workspaceRoot: resolved(rules.appDir, "files", "home", ".zcode", "workspace"),
       defaultWorkspace: resolved(rules.appDir, "files", "home", ".zcode", "workspace", "default"),
       projectsRoot: resolved(rules.appDir, "files", "home", ".zcode", "projects"),
       glibcDir: resolved(engineDir, "glibc"),
+      ...glibcDirs,
       certsDir: resolved(engineDir, "cli-certs"),
       tools,
     };
@@ -167,9 +263,10 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
     log(`native guard rules: ${payload.rw.length} writable, ${payload.ro.length} read-only, ${payload.protected.length} protected roots (scope ${scope})`);
     return file;
   } catch (error) {
+    if (error instanceof CatalogError) throw error;
     log(`native guard rules unavailable: ${error && error.message}`);
     return null;
   }
 }
 
-module.exports = { writeGuardRules, borrowRuleFunction };
+module.exports = { writeGuardRules, borrowRuleFunction, GLIBC_SET_IDS };

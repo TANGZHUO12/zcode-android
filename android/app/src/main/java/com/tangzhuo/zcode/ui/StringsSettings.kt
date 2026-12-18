@@ -24,7 +24,7 @@ package com.tangzhuo.zcode.ui
 
 /** 设置页文案的中文原文。 */
 object StringsSettingsTable {
-    // ---- 设置 → 使用统计：额度卡上「已用 / 共」后面的单位（UsageStatsLogic.kt 的 usedText）----
+    // ---- 设置 → 使用统计：额度卡右上角「剩余 {numbers} {unit}」的单位和模板（UsageStatsLogic.kt 的 remainingText）----
 
     /** 额度的计量单位：按量的积分（智谱按积分计的套餐，接口里是 CREDIT_LIMIT）。 */
     const val USAGE_QUOTA_UNIT_CREDITS = "积分"
@@ -32,6 +32,8 @@ object StringsSettingsTable {
     const val USAGE_QUOTA_UNIT_TOKENS = "tokens"
     /** 额度的计量单位：次数（每月的工具调用、MCP 额度）。 */
     const val USAGE_QUOTA_UNIT_CALLS = "次"
+    /** 额度卡右上角那行「剩余 X / Y 单位」（模板 剩余 {numbers} {unit}；英文是「X / Y credits left」）：{numbers} 是数字，{unit} 是上面的单位。 */
+    const val USAGE_QUOTA_REMAINING = "剩余 {numbers} {unit}"
 
     // ---- 设置 → 通用：更新卡片下面的「问题反馈」（GeneralSection.kt 的 FeedbackCard；用户 2026-12-17 定，只说明、不做按钮）----
 
@@ -61,15 +63,20 @@ object StringsSettingsTable {
     const val CLI_MODE_SECTION_TITLE = "使用方式"
     const val CLI_INSTALLING_TITLE = "正在下载并安装…"
     const val CLI_INSTALLING_BUTTON_TEXT = "正在下载安装…"
-    const val CLI_INSTALLING_HINT = "大包最多允许下载 10 分钟；核对校验值并装好后会自动删掉下载包。"
-    // 设备内存建议：写了专门介绍的工具各一句（ffmpeg、外置 Python、外置 JDK、外置 Dart、外置 R、外置 Octave）。Python 的那句 1.6.8 以前和 ffmpeg 共用一句，Python 的介绍和确认框里
-    // 就带着「ffmpeg 做 4K 软编」——那是别的工具的事；JDK 和 Dart 的那句口径同 Rust 的「建议 12 GB 内存及以上」，前面先说运行时占用的量级；R 和 Octave 占得少，建议的是 8 GB。
+    const val CLI_INSTALLING_HINT = "大包最多允许下载 {minutes} 分钟；核对校验值并装好后会自动删掉下载包。"
+    // 设备内存建议：写了专门介绍的工具各一句（ffmpeg、外置 Python、外置 JDK、外置 Dart、外置 R、外置 Octave、外置 PHP、外置 ImageMagick、外置 C#）。Python 的那句 1.6.8 以前和 ffmpeg 共用一句，Python 的介绍和确认框里
+    // 就带着「ffmpeg 做 4K 软编」——那是别的工具的事；JDK 和 Dart 的那句口径同 Rust 的「建议 12 GB 内存及以上」，前面先说运行时占用的量级；R、Octave、PHP 和 ImageMagick 建议的是 8 GB，C# 会编译建议的是 12 GB。
+    // ImageMagick 和 C# 的内存上限（预留 / 看门狗）还是估计值，界面文案里不写具体数字，等真机量过再对齐。
     const val CLI_MEMORY_ADVICE = "适合 12 GB 内存及以上的手机；内存小的手机可能带不动（ffmpeg 做 4K 软编时尤其吃内存）。"
     const val CLI_MEMORY_ADVICE_PYTHON = "适合 12 GB 内存及以上的手机；内存小的手机跑大表或重计算时可能带不动。"
     const val CLI_MEMORY_ADVICE_JDK = "运行时占内存不少（堆上限 1024 MB，Gradle 大工程峰值约 1.7 GB），建议 12 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_DART = "运行时一般占 130–180 MB 内存，大程序占得更多，建议 12 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_R = "运行时一般占 50–300 MB 内存（写大的 CSV、做大的回归时更多），建议 8 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_OCTAVE = "运行时基线约 40 MB，内存全看矩阵多大（解 2000 阶的方程组要 700 MB 以上），建议 8 GB 内存及以上的手机使用。"
+    // 和清单里 php / imagemagick / dotnet 条目的 memoryNote 逐字一样；详情页和确认框在引擎没给 memoryNote 时用它兜底。
+    const val CLI_MEMORY_ADVICE_PHP = "建议 8 GB 内存及以上的手机使用。"
+    const val CLI_MEMORY_ADVICE_IMAGEMAGICK = "建议 8 GB 内存及以上的手机使用。"
+    const val CLI_MEMORY_ADVICE_DOTNET = "建议 12 GB 内存及以上的手机使用。"
     const val CLI_INSTALL = "安装"
     const val CLI_CLEAR_LOGIN = "清除登录"
     /** 已装卡片的「删除」按钮在删除进行中的字样；其它动作进行中都是「处理中…」。 */
@@ -98,13 +105,15 @@ object StringsSettingsTable {
     /** 两档的名字。引擎的清单只给档位的 id（necessary / heavy），名字是这里给的。 */
     const val CLI_MODE_NECESSARY_NAME = "省着用"
     const val CLI_MODE_HEAVY_NAME = "大活优先"
-    // 两档的一句话说明（引擎没报 shortDesc 时用）：Python、ffmpeg、JDK 各一套，其它工具用最后那套通用的。
+    // 两档的一句话说明（引擎没报 shortDesc 时用）：Python、ffmpeg、JDK、ImageMagick 各一套，其它工具用最后那套通用的。
     const val CLI_MODE_DESC_PYTHON_NECESSARY = "平时用内置 Python，做不了再找外置。"
     const val CLI_MODE_DESC_PYTHON_HEAVY = "装包、跑几分钟的数据处理和长脚本直接走外置，小活仍走内置。"
     const val CLI_MODE_DESC_FFMPEG_NECESSARY = "平时用内置媒体工具，做不了再找 ffmpeg。"
     const val CLI_MODE_DESC_FFMPEG_HEAVY = "长视频、批量处理和复杂滤镜直接走 ffmpeg，看帧和常规小活仍走内置。"
     const val CLI_MODE_DESC_JDK_NECESSARY = "平时用项目级 JDK 17（java / javac）；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod…）或新版本语法。"
     const val CLI_MODE_DESC_JDK_HEAVY = "大工程、需要完整版工具链时直接用外置 JDK。"
+    const val CLI_MODE_DESC_IMAGEMAGICK_NECESSARY = "平时用内置图像工具，做不了再找 ImageMagick。"
+    const val CLI_MODE_DESC_IMAGEMAGICK_HEAVY = "成批、大图、多步处理直接走 ImageMagick，常规小活仍用内置图像工具。"
     const val CLI_MODE_DESC_NECESSARY = "平时用内置工具，做不了再找外置。"
     const val CLI_MODE_DESC_HEAVY = "重活和批量处理优先走外置，常规小活仍走内置。"
 
@@ -124,6 +133,11 @@ object StringsSettingsTable {
     const val CLI_NAME_R = "R工程"
     // Octave 在界面上也不叫本名，叫「科学计算」（engine/i18n 的 catalog.octave.displayName），英文是 Scientific Computing。
     const val CLI_NAME_OCTAVE = "科学计算"
+    // PHP 的显示名照引擎清单里的叫法（engine/i18n 的 catalog.php.displayName），英文是 PHP (external)。
+    const val CLI_NAME_PHP = "PHP（外置）"
+    // ImageMagick 和 C# 的显示名同样照引擎清单（catalog.imagemagick.displayName / catalog.dotnet.displayName）。
+    const val CLI_NAME_IMAGEMAGICK = "ImageMagick（外置）"
+    const val CLI_NAME_DOTNET = "C#（外置）"
     const val CLI_SUMMARY_LIBTV = "LibTV 命令行：操作画布、生成图片和视频、下载产物。"
     const val CLI_SUMMARY_PYTHON = "独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。"
     const val CLI_SUMMARY_FFMPEG = "专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。"
@@ -136,6 +150,12 @@ object StringsSettingsTable {
     const val CLI_SUMMARY_R = "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。"
     // 同上，和 catalog.octave.description 逐字一样。
     const val CLI_SUMMARY_OCTAVE = "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。"
+    // 同上，和 catalog.php.description 逐字一样。
+    const val CLI_SUMMARY_PHP = "PHP 8.4（Debian 13 官方包，命令行 php）：跑 PHP 脚本、连 SQLite、处理图片（gd）、发 HTTPS 请求、用 Composer 管依赖；没有 fpm / apache / pear / mysqli，不能用 mail()、System V IPC、FFI。下载约 35 MB、装好约 111 MB。"
+    // 同上，和 catalog.imagemagick.description 逐字一样。
+    const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。"
+    // 同上，和 catalog.dotnet.description 逐字一样。
+    const val CLI_SUMMARY_DOTNET = "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。"
     /** 装好的提示里跟在名字后面的版本号（「已装好「libtv」（v1.2.0），…」）；没有版本号就不带。 */
     const val CLI_VERSION_SUFFIX = "（v{version}）"
 
@@ -205,6 +225,30 @@ object StringsSettingsTable {
     const val CLI_DETAIL_OCTAVE_LIMITS = "• 用不了这些：Octave 的扩展包（statistics / signal / optim 这些）装不了；Octave 6.2 自己没有 linprog，线性规划用 glpk；音频读写和界面工具包那几个模块没带；没有 Simulink，也没有 MATLAB 的工具箱。"
     const val CLI_DETAIL_OCTAVE_SWITCH = "• App 里没有内置的 Octave，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
     const val CLI_DETAIL_OCTAVE_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 外置 PHP（1.7.x）：App 里没有内置 PHP，照 R / Octave 的结构来；「能干什么」下面四条：能干的 + 扩展、入口、用不了的、只有开关不分两档。
+    // 清单的 memoryNote 已经填了（建议 8 GB），详情页有「设备内存建议」一节，安装确认框里也会出现那一句。
+    const val CLI_DETAIL_PHP_WHAT = "PHP 8.4.29，用的是 Debian 13 的官方包（只有命令行 php，不带网页服务器）。来源是 Debian 官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 PHP-3.01。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_PHP_CAN_DO = "• 跑 PHP 脚本、连 SQLite、处理图片、发 HTTPS 请求都用它：带 29 个扩展（curl、gd、intl、mbstring、xml 一族、sqlite3 / pdo_sqlite、zip、bcmath、bz2、opcache、readline 等），HTTPS 证书校验有效；Composer 不随工具带，要用就把官方 composer.phar 下到当前工作区，用 php composer.phar 调。"
+    const val CLI_DETAIL_PHP_ENTRY = "• 入口只有 php 一个。跑脚本写 php 脚本.php（后面可以跟参数），跑一段代码写 php -r \"…\"；没有 php-fpm、apache、phpdbg 这些别的入口。"
+    const val CLI_DETAIL_PHP_LIMITS = "• 用不了这些：没有 fpm / apache / pear / mysqli，没有编译器、装不了扩展，也不能连 MySQL / PostgreSQL；不能用 mail()（安卓上没有 sendmail）、System V IPC 那几个扩展和 FFI。"
+    const val CLI_DETAIL_PHP_SWITCH = "• App 里没有内置的 PHP，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_PHP_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 外置 ImageMagick（1.7.x）：有两档，只管模型平时先用内置还是先用外置，装的内容不分档；「能干什么」下面四条：能力、入口、Ghostscript 与加固、两档说明。
+    const val CLI_DETAIL_IMAGEMAGICK_WHAT = "ImageMagick 7.1.1，用的是 Debian 13 的官方包（111 个包），带 Ghostscript 10.05 和文泉驿微米黑、正黑两个中文字体。来源是 Debian 官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 ImageMagick License（类 Apache-2.0），各依赖库许可见安装目录 LICENSES/。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_IMAGEMAGICK_CAN_DO = "• 补足内置图像工具做不到的：TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理（mogrify）、拼图（montage）、精细滤镜和文字排版。"
+    const val CLI_DETAIL_IMAGEMAGICK_ENTRY = "• 主入口只有 magick 一个，子命令直接跟在后面（如 magick convert in.png out.jpg）；另有 7 个可用的映射入口 convert / identify / mogrify / composite / montage / compare / stream，等于 magick 后面跟同名子命令（第 8 个 conjure 靠 MSL，被安全策略禁用）。"
+    const val CLI_DETAIL_IMAGEMAGICK_LIMITS = "• 读 PDF / PS / EPS 靠一起装的 Ghostscript；安全策略在它自己的配置里，禁用了 MSL（所以 conjure 不能用）、联网取图（HTTPS 等）、管道和 @ 文件。"
+    const val CLI_DETAIL_IMAGEMAGICK_SWITCH = "• 装好后两套共存，默认「省着用」（内置图像工具够用就用内置，内置做不到的才用它），也可以切到「大活优先」（成批、大图、多步处理直接用它）；两档只管模型平时先用内置还是先用外置，装的内容不分档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_IMAGEMAGICK_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 外置 C# / .NET SDK（1.7.x）：App 里没有内置 .NET，只有开关；会编译，编出来的程序能在当前工作区里直接跑。
+    const val CLI_DETAIL_DOTNET_WHAT = "微软官方 .NET 10 SDK（长期支持版，支持到 2028 年 11 月），自带 ASP.NET Core 和完整的语言、时区数据（ICU）。来源只有微软官方服务器（国内没有镜像），由你在这里自己下载安装，不随 App 包分发，许可为 MIT（.NET SDK），OpenSSL、ICU 的许可见安装目录 LICENSES/。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_DOTNET_CAN_DO = "• 新建、编译、运行、测试、发布 C# 工程都用它：dotnet new 新建，dotnet build 编译，dotnet run 直接跑，dotnet test 跑测试，dotnet publish 发布；自带 ASP.NET Core 和完整的语言、时区数据（ICU）。"
+    const val CLI_DETAIL_DOTNET_COMPILE = "• 会编译：编出来的程序可以在当前工作区里直接运行（和 JDK / Rust / Dart 一样）。"
+    const val CLI_DETAIL_DOTNET_NUGET = "• 下第三方零件包（NuGet）的源安装时就配好了（官方 + 华为云），不用自己配。"
+    const val CLI_DETAIL_DOTNET_ENTRY = "• 入口只有 dotnet 一个，子命令写成 dotnet <子命令>。"
+    const val CLI_DETAIL_DOTNET_LIMITS = "• 下载源只有微软官方服务器，国内没有镜像，网络慢时下载会比较久。"
+    const val CLI_DETAIL_DOTNET_SWITCH = "• App 里没有内置的 .NET，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_DOTNET_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     // 清单里有、没写专门介绍的工具：「占多大地方」一节是两段（下载、装好）用逗号拼起来再接一句。
     const val CLI_DETAIL_DOWNLOAD = "下载约 {dlMb} MB"
     const val CLI_DETAIL_INSTALLED_SIZE = "装好约占 {instMb} MB"
@@ -222,11 +266,14 @@ object StringsSettingsTable {
     const val CLI_INSTALL_DESC_DART = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 Dart，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_INSTALL_DESC_R = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 R，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_INSTALL_DESC_OCTAVE = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 Octave，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_PHP = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 PHP，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_IMAGEMAGICK = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；默认「省着用」（内置图像工具够用就用内置，内置做不到的才用它），也可以切到「大活优先」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_DOTNET = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}下载源只有微软官方服务器，国内没有镜像，网络慢时下载会比较久。装完当场能用，不用重启引擎；App 里没有内置的 .NET，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     // 没写专门介绍的工具：第一段，然后引擎给的内存建议（可能没有），最后一段。
     const val CLI_INSTALL_SIZE_DEFAULT = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     const val CLI_INSTALL_TAIL_DEFAULT = "装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_REMOVE_TITLE = "删除「{name}」？"
-    // 卸载确认框的正文：libtv / 要登录的工具、Python、ffmpeg、JDK、Dart、R、Octave 各一条，其它工具一条。都收在「工作区里的文件不受影响」上。
+    // 卸载确认框的正文：libtv / 要登录的工具、Python、ffmpeg、JDK、Dart、R、Octave、PHP、ImageMagick、C# 各一条，其它工具一条。都收在「工作区里的文件不受影响」上。
     const val CLI_REMOVE_DESC_LIBTV = "会把它的程序、登录凭据、缓存，以及「技能」里对应的那份使用说明一起删掉，删了以后要用得在这里重新装、重新登录。工作区里的文件不受影响。"
     const val CLI_REMOVE_DESC_PYTHON = "会把外置 Python 程序、它自己目录里的数据，以及「技能」里对应的那份使用规划一起删掉。App 自带的内置 Python 和工作区里的文件不受影响；各项目之前装过的第三方包留在「项目管理 → 项目依赖」里，按需要单独清理。"
     const val CLI_REMOVE_DESC_FFMPEG = "会把 ffmpeg 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。App 自带的 15 个内置媒体工具和工作区里的文件都不受影响。"
@@ -234,6 +281,9 @@ object StringsSettingsTable {
     const val CLI_REMOVE_DESC_DART = "会把外置 Dart SDK 程序、它自己目录里的数据（包括 dart pub 下载的包缓存），以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_R = "会把外置 R 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_OCTAVE = "会把外置 Octave 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_PHP = "会把外置 PHP 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_IMAGEMAGICK = "会把外置 ImageMagick 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_DOTNET = "会把外置 C#（.NET SDK）程序、它自己目录里的数据（包括 NuGet 配置），以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_OTHER = "会把「{name}」程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响。"
     const val CLI_CLEAR_RECORD_TITLE = "清除「{name}」的记录？"
     const val CLI_CLEAR_RECORD_DESC = "程序文件本来就不在了，只会清掉这条失效记录以及残留的缓存和技能。工作区里的文件不受影响。"
@@ -459,11 +509,12 @@ object StringsSettingsTable {
 
 /** 设置页文案的英文。 */
 object StringsSettingsEn {
-    // ---- 设置 → 使用统计：额度卡上「已用 / 共」后面的单位（UsageStatsLogic.kt 的 usedText）----
+    // ---- 设置 → 使用统计：额度卡右上角「剩余 {numbers} {unit}」的单位和模板（UsageStatsLogic.kt 的 remainingText）----
 
     const val USAGE_QUOTA_UNIT_CREDITS = "credits"
     const val USAGE_QUOTA_UNIT_TOKENS = "tokens"
     const val USAGE_QUOTA_UNIT_CALLS = "calls"
+    const val USAGE_QUOTA_REMAINING = "{numbers} {unit} left"
 
     // ---- 设置 → 通用：更新卡片下面的「问题反馈」（GeneralSection.kt 的 FeedbackCard）----
 
@@ -490,13 +541,17 @@ object StringsSettingsEn {
     const val CLI_MODE_SECTION_TITLE = "Usage"
     const val CLI_INSTALLING_TITLE = "Downloading and installing…"
     const val CLI_INSTALLING_BUTTON_TEXT = "Downloading and installing…"
-    const val CLI_INSTALLING_HINT = "Large packages may take up to 10 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed."
+    const val CLI_INSTALLING_HINT = "Large packages may take up to {minutes} minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed."
     const val CLI_MEMORY_ADVICE = "Suited to phones with 12 GB of RAM or more; phones with less memory may struggle (ffmpeg's 4K software encoding is especially memory-hungry)."
     const val CLI_MEMORY_ADVICE_PYTHON = "Suited to phones with 12 GB of RAM or more; phones with less memory may struggle with large spreadsheets or heavy computation."
     const val CLI_MEMORY_ADVICE_JDK = "It uses a fair amount of memory at runtime (heap limit 1024 MB; Gradle peaks at about 1.7 GB on large projects), so a phone with 12 GB of RAM or more is recommended."
     const val CLI_MEMORY_ADVICE_DART = "It normally uses 130–180 MB of RAM at runtime, and more for large programs, so a phone with 12 GB of RAM or more is recommended."
     const val CLI_MEMORY_ADVICE_R = "It normally uses 50–300 MB of RAM at runtime (more when writing large CSV files or fitting large regressions), so a phone with 8 GB of RAM or more is recommended."
     const val CLI_MEMORY_ADVICE_OCTAVE = "It uses about 40 MB of RAM as a baseline at runtime, and the rest depends entirely on how big the matrices are (solving a 2000×2000 system of equations takes over 700 MB), so a phone with 8 GB of RAM or more is recommended."
+    // PHP / ImageMagick / C# 的那句和清单里对应条目的 memoryNote 逐字一样；引擎没给 memoryNote 时用它兜底。
+    const val CLI_MEMORY_ADVICE_PHP = "Recommended for phones with 8 GB of RAM or more."
+    const val CLI_MEMORY_ADVICE_IMAGEMAGICK = "Recommended for phones with 8 GB of RAM or more."
+    const val CLI_MEMORY_ADVICE_DOTNET = "Recommended for phones with 12 GB of RAM or more."
     const val CLI_INSTALL = "Install"
     const val CLI_CLEAR_LOGIN = "Clear login"
     const val CLI_DELETING = "Deleting…"
@@ -526,6 +581,8 @@ object StringsSettingsEn {
     const val CLI_MODE_DESC_FFMPEG_HEAVY = "Long videos, batch processing and complex filters go straight to ffmpeg; frame extraction and routine small jobs still use the built-in tools."
     const val CLI_MODE_DESC_JDK_NECESSARY = "Use the project-level JDK 17 (java / javac) by default; the external JDK is only for the full tools it lacks (javap / javadoc / jlink / jmod…) or newer language features."
     const val CLI_MODE_DESC_JDK_HEAVY = "Large projects and anything that needs the full toolset go straight to the external JDK."
+    const val CLI_MODE_DESC_IMAGEMAGICK_NECESSARY = "Use the built-in image tools by default and fall back to ImageMagick only when they can't do the job."
+    const val CLI_MODE_DESC_IMAGEMAGICK_HEAVY = "Batch work, very large images and multi-step processing go straight to ImageMagick; routine small jobs still use the built-in image tools."
     const val CLI_MODE_DESC_NECESSARY = "Use the built-in tools by default and fall back to the external one only when they can't do the job."
     const val CLI_MODE_DESC_HEAVY = "Heavy jobs and batch processing prefer the external one; routine small jobs still use the built-in one."
 
@@ -544,6 +601,11 @@ object StringsSettingsEn {
     const val CLI_NAME_R = "R Projects"
     // Octave 在界面上叫「科学计算」，英文照引擎英文表里的 catalog.octave.displayName。
     const val CLI_NAME_OCTAVE = "Scientific Computing"
+    // PHP 的英文名照引擎英文表里的 catalog.php.displayName。
+    const val CLI_NAME_PHP = "PHP (external)"
+    // ImageMagick 和 C# 的英文名照引擎英文表里的 catalog.imagemagick.displayName / catalog.dotnet.displayName。
+    const val CLI_NAME_IMAGEMAGICK = "ImageMagick (external)"
+    const val CLI_NAME_DOTNET = "C# (external)"
     const val CLI_SUMMARY_LIBTV = "LibTV command line: work with canvases, generate images and videos, and download the results."
     const val CLI_SUMMARY_PYTHON = "A standalone command-line Python 3.13 with pip; install third-party packages per project."
     const val CLI_SUMMARY_FFMPEG = "A professional audio/video command-line tool: lossless trimming, MP3, GIF, soft subtitles, 4K and batch processing."
@@ -553,6 +615,9 @@ object StringsSettingsEn {
     const val CLI_SUMMARY_DART = "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace."
     const val CLI_SUMMARY_R = "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler)."
     const val CLI_SUMMARY_OCTAVE = "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python."
+    const val CLI_SUMMARY_PHP = "PHP 8.4 (official Debian 13 package, CLI php): run PHP scripts, use SQLite, process images (gd), make HTTPS requests, and manage dependencies with Composer; no fpm / apache / pear / mysqli, and mail(), System V IPC and FFI are unavailable. About 35 MB download, about 111 MB installed."
+    const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): covers what the built-in image tools can't do — formats such as TIFF / PSD / camera RAW / SVG / PDF, transparency, compositing, animation frames, batch processing, fine-grained filters and text layout. About 52 MB download, about 147 MB installed."
+    const val CLI_SUMMARY_DOTNET = "Official Microsoft .NET 10 SDK (long-term support): create, build, run, test and publish C# projects, ASP.NET Core included; downloads come only from Microsoft's own servers. About 237 MB download, about 689 MB installed."
     const val CLI_VERSION_SUFFIX = " (v{version})"
 
     // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
@@ -619,6 +684,29 @@ object StringsSettingsEn {
     const val CLI_DETAIL_OCTAVE_LIMITS = "• What doesn't work: Octave packages (statistics / signal / optim and the like) can't be installed; Octave 6.2 has no linprog of its own, so use glpk for linear programming; the audio I/O and the GUI toolkit modules aren't included; there is no Simulink and no MATLAB toolboxes."
     const val CLI_DETAIL_OCTAVE_SWITCH = "• There's no built-in Octave in the app, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
     const val CLI_DETAIL_OCTAVE_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 外置 PHP（1.7.x）
+    const val CLI_DETAIL_PHP_WHAT = "PHP 8.4.29, from the official Debian 13 package (command-line php only, no web server). It comes from the official Debian archive plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under PHP-3.01. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_PHP_CAN_DO = "• Use it to run PHP scripts, use SQLite, process images and make HTTPS requests: it comes with 29 extensions (curl, gd, intl, mbstring, the xml family, sqlite3 / pdo_sqlite, zip, bcmath, bz2, opcache, readline and more), and HTTPS certificate verification works. Composer isn't bundled: to use it, download the official composer.phar into the current workspace and run php composer.phar."
+    const val CLI_DETAIL_PHP_ENTRY = "• There is a single entry point, php. To run a script, write php script.php (arguments can follow); to run a snippet, write php -r \"…\". There are no other entry points such as php-fpm, apache or phpdbg."
+    const val CLI_DETAIL_PHP_LIMITS = "• What doesn't work: there's no fpm / apache / pear / mysqli, no compiler and no way to install extensions, and it can't connect to MySQL / PostgreSQL; mail() (there is no sendmail on Android), the System V IPC extensions and FFI are unavailable."
+    const val CLI_DETAIL_PHP_SWITCH = "• There's no built-in PHP in the app, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_PHP_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 外置 ImageMagick（1.7.x）
+    const val CLI_DETAIL_IMAGEMAGICK_WHAT = "ImageMagick 7.1.1, from the official Debian 13 package (111 packages), with Ghostscript 10.05 and two Chinese fonts (WenQuanYi Micro Hei and Zen Hei). It comes from the official Debian archive plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under the ImageMagick License (Apache-2.0-like), with dependency licenses in LICENSES/ in the install directory. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_IMAGEMAGICK_CAN_DO = "• Covers what the built-in image tools can't do: TIFF / PSD / camera RAW / SVG / PDF and other formats, transparency, compositing several images, animation frames, batch processing (mogrify), montages (montage), fine-grained filters and text layout."
+    const val CLI_DETAIL_IMAGEMAGICK_ENTRY = "• The main entry point is magick, with subcommands right after it (such as magick convert in.png out.jpg); there are also 7 usable mapped entry points convert / identify / mogrify / composite / montage / compare / stream, each equivalent to magick followed by the same subcommand (the eighth, conjure, relies on MSL and is disabled by the security policy)."
+    const val CLI_DETAIL_IMAGEMAGICK_LIMITS = "• Reading PDF / PS / EPS relies on the bundled Ghostscript; the security policy in its own configuration disables MSL (so conjure can't be used), network fetches (HTTPS and the like), pipes and @ files."
+    const val CLI_DETAIL_IMAGEMAGICK_SWITCH = "• Once installed the two coexist, defaulting to “As needed” (use the built-in image tools when they can do the job, and ImageMagick only when they can't); you can switch to “Heavy jobs first” (batch work, very large images and multi-step processing go straight to it). The two modes only decide whether the model uses the built-in tools or ImageMagick first — the installed files are the same either way. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_IMAGEMAGICK_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 外置 C# / .NET SDK（1.7.x）
+    const val CLI_DETAIL_DOTNET_WHAT = "Microsoft's official .NET 10 SDK (long-term support, supported until November 2028), with ASP.NET Core and complete language and time-zone data (ICU). It comes only from Microsoft's own servers (there is no mirror in China), downloaded and installed by you here rather than shipped with the app, and is licensed under MIT (.NET SDK); OpenSSL and ICU licenses are in LICENSES/ in the install directory. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_DOTNET_CAN_DO = "• Use it to create, build, run, test and publish C# projects: dotnet new creates a project, dotnet build compiles, dotnet run runs it, dotnet test runs tests and dotnet publish publishes; ASP.NET Core and complete language and time-zone data (ICU) are included."
+    const val CLI_DETAIL_DOTNET_COMPILE = "• It compiles: the programs it builds can run directly in the current workspace (like JDK / Rust / Dart)."
+    const val CLI_DETAIL_DOTNET_NUGET = "• NuGet package sources are configured at install time (official plus Huawei Cloud), so there's nothing to set up by hand."
+    const val CLI_DETAIL_DOTNET_ENTRY = "• There is a single entry point, dotnet; subcommands are written as dotnet <subcommand>."
+    const val CLI_DETAIL_DOTNET_LIMITS = "• Downloads come only from Microsoft's own servers, with no mirror in China, so a slow network makes the download take a while."
+    const val CLI_DETAIL_DOTNET_SWITCH = "• There's no built-in .NET in the app, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_DOTNET_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
     const val CLI_DETAIL_DOWNLOAD = "About {dlMb} MB download"
     const val CLI_DETAIL_INSTALLED_SIZE = "About {instMb} MB installed"
     const val CLI_DETAIL_SIZE_LINE = "{parts} (the download is deleted automatically afterwards)."
@@ -634,6 +722,9 @@ object StringsSettingsEn {
     const val CLI_INSTALL_DESC_DART = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in Dart in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_DESC_R = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in R in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_DESC_OCTAVE = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in Octave in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_PHP = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in PHP in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_IMAGEMAGICK = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it defaults to “As needed” (use the built-in image tools when they can do the job, and ImageMagick when they can't), and you can switch to “Heavy jobs first”; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_DOTNET = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} Downloads come only from Microsoft's own servers, with no mirror in China, so it can take a while on a slow network. It works as soon as it's installed, with no engine restart; there's no built-in .NET in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_SIZE_DEFAULT = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards)."
     // 中文是直接接在前一句后面的（内存建议可能没有，所以不并进上一条）；英文句子之间要空一格，空格写在这一条开头。
     const val CLI_INSTALL_TAIL_DEFAULT = " It works as soon as it's installed, with no engine restart; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
@@ -645,6 +736,9 @@ object StringsSettingsEn {
     const val CLI_REMOVE_DESC_DART = "This deletes the external Dart SDK program, the data in its own directory (including the package cache downloaded by dart pub), and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_R = "This deletes the external R program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_OCTAVE = "This deletes the external Octave program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_PHP = "This deletes the external PHP program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_IMAGEMAGICK = "This deletes the external ImageMagick program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_DOTNET = "This deletes the external C# (.NET SDK) program, the data in its own directory (including the NuGet configuration), and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_OTHER = "This deletes the “{name}” program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected."
     const val CLI_CLEAR_RECORD_TITLE = "Clear the record for “{name}”?"
     const val CLI_CLEAR_RECORD_DESC = "The program files are already gone; this only clears the stale record along with any leftover cache and skill. Files in the workspace are not affected."
@@ -840,11 +934,12 @@ object StringsSettingsEn {
 
 /** 设置页文案入口：调用点一律从这里取，切语言不用改调用点。 */
 object StringsSettings {
-    // ---- 设置 → 使用统计：额度卡上「已用 / 共」后面的单位（UsageStatsLogic.kt 的 usedText）----
+    // ---- 设置 → 使用统计：额度卡右上角「剩余 {numbers} {unit}」的单位和模板（UsageStatsLogic.kt 的 remainingText）----
 
     val USAGE_QUOTA_UNIT_CREDITS get() = uiText(StringsSettingsTable.USAGE_QUOTA_UNIT_CREDITS, StringsSettingsEn.USAGE_QUOTA_UNIT_CREDITS)
     val USAGE_QUOTA_UNIT_TOKENS get() = uiText(StringsSettingsTable.USAGE_QUOTA_UNIT_TOKENS, StringsSettingsEn.USAGE_QUOTA_UNIT_TOKENS)
     val USAGE_QUOTA_UNIT_CALLS get() = uiText(StringsSettingsTable.USAGE_QUOTA_UNIT_CALLS, StringsSettingsEn.USAGE_QUOTA_UNIT_CALLS)
+    val USAGE_QUOTA_REMAINING get() = uiText(StringsSettingsTable.USAGE_QUOTA_REMAINING, StringsSettingsEn.USAGE_QUOTA_REMAINING)
 
     // ---- 设置 → 通用：更新卡片下面的「问题反馈」----
 
@@ -877,6 +972,9 @@ object StringsSettings {
     val CLI_MEMORY_ADVICE_DART get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_DART, StringsSettingsEn.CLI_MEMORY_ADVICE_DART)
     val CLI_MEMORY_ADVICE_R get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_R, StringsSettingsEn.CLI_MEMORY_ADVICE_R)
     val CLI_MEMORY_ADVICE_OCTAVE get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_OCTAVE, StringsSettingsEn.CLI_MEMORY_ADVICE_OCTAVE)
+    val CLI_MEMORY_ADVICE_PHP get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_PHP, StringsSettingsEn.CLI_MEMORY_ADVICE_PHP)
+    val CLI_MEMORY_ADVICE_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_IMAGEMAGICK, StringsSettingsEn.CLI_MEMORY_ADVICE_IMAGEMAGICK)
+    val CLI_MEMORY_ADVICE_DOTNET get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_DOTNET, StringsSettingsEn.CLI_MEMORY_ADVICE_DOTNET)
     val CLI_INSTALL get() = uiText(StringsSettingsTable.CLI_INSTALL, StringsSettingsEn.CLI_INSTALL)
     val CLI_CLEAR_LOGIN get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN, StringsSettingsEn.CLI_CLEAR_LOGIN)
     val CLI_DELETING get() = uiText(StringsSettingsTable.CLI_DELETING, StringsSettingsEn.CLI_DELETING)
@@ -905,6 +1003,8 @@ object StringsSettings {
     val CLI_MODE_DESC_FFMPEG_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_FFMPEG_HEAVY, StringsSettingsEn.CLI_MODE_DESC_FFMPEG_HEAVY)
     val CLI_MODE_DESC_JDK_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_JDK_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_JDK_NECESSARY)
     val CLI_MODE_DESC_JDK_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_JDK_HEAVY, StringsSettingsEn.CLI_MODE_DESC_JDK_HEAVY)
+    val CLI_MODE_DESC_IMAGEMAGICK_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_IMAGEMAGICK_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_IMAGEMAGICK_NECESSARY)
+    val CLI_MODE_DESC_IMAGEMAGICK_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_IMAGEMAGICK_HEAVY, StringsSettingsEn.CLI_MODE_DESC_IMAGEMAGICK_HEAVY)
     val CLI_MODE_DESC_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_NECESSARY)
     val CLI_MODE_DESC_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_HEAVY, StringsSettingsEn.CLI_MODE_DESC_HEAVY)
 
@@ -920,6 +1020,9 @@ object StringsSettings {
     val CLI_NAME_DART get() = uiText(StringsSettingsTable.CLI_NAME_DART, StringsSettingsEn.CLI_NAME_DART)
     val CLI_NAME_R get() = uiText(StringsSettingsTable.CLI_NAME_R, StringsSettingsEn.CLI_NAME_R)
     val CLI_NAME_OCTAVE get() = uiText(StringsSettingsTable.CLI_NAME_OCTAVE, StringsSettingsEn.CLI_NAME_OCTAVE)
+    val CLI_NAME_PHP get() = uiText(StringsSettingsTable.CLI_NAME_PHP, StringsSettingsEn.CLI_NAME_PHP)
+    val CLI_NAME_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_NAME_IMAGEMAGICK, StringsSettingsEn.CLI_NAME_IMAGEMAGICK)
+    val CLI_NAME_DOTNET get() = uiText(StringsSettingsTable.CLI_NAME_DOTNET, StringsSettingsEn.CLI_NAME_DOTNET)
     val CLI_SUMMARY_LIBTV get() = uiText(StringsSettingsTable.CLI_SUMMARY_LIBTV, StringsSettingsEn.CLI_SUMMARY_LIBTV)
     val CLI_SUMMARY_PYTHON get() = uiText(StringsSettingsTable.CLI_SUMMARY_PYTHON, StringsSettingsEn.CLI_SUMMARY_PYTHON)
     val CLI_SUMMARY_FFMPEG get() = uiText(StringsSettingsTable.CLI_SUMMARY_FFMPEG, StringsSettingsEn.CLI_SUMMARY_FFMPEG)
@@ -929,6 +1032,9 @@ object StringsSettings {
     val CLI_SUMMARY_DART get() = uiText(StringsSettingsTable.CLI_SUMMARY_DART, StringsSettingsEn.CLI_SUMMARY_DART)
     val CLI_SUMMARY_R get() = uiText(StringsSettingsTable.CLI_SUMMARY_R, StringsSettingsEn.CLI_SUMMARY_R)
     val CLI_SUMMARY_OCTAVE get() = uiText(StringsSettingsTable.CLI_SUMMARY_OCTAVE, StringsSettingsEn.CLI_SUMMARY_OCTAVE)
+    val CLI_SUMMARY_PHP get() = uiText(StringsSettingsTable.CLI_SUMMARY_PHP, StringsSettingsEn.CLI_SUMMARY_PHP)
+    val CLI_SUMMARY_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_SUMMARY_IMAGEMAGICK, StringsSettingsEn.CLI_SUMMARY_IMAGEMAGICK)
+    val CLI_SUMMARY_DOTNET get() = uiText(StringsSettingsTable.CLI_SUMMARY_DOTNET, StringsSettingsEn.CLI_SUMMARY_DOTNET)
     val CLI_VERSION_SUFFIX get() = uiText(StringsSettingsTable.CLI_VERSION_SUFFIX, StringsSettingsEn.CLI_VERSION_SUFFIX)
 
     // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
@@ -986,6 +1092,26 @@ object StringsSettings {
     val CLI_DETAIL_OCTAVE_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_LIMITS, StringsSettingsEn.CLI_DETAIL_OCTAVE_LIMITS)
     val CLI_DETAIL_OCTAVE_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_SWITCH, StringsSettingsEn.CLI_DETAIL_OCTAVE_SWITCH)
     val CLI_DETAIL_OCTAVE_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_OCTAVE_SIZE, StringsSettingsEn.CLI_DETAIL_OCTAVE_SIZE)
+    val CLI_DETAIL_PHP_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_PHP_WHAT, StringsSettingsEn.CLI_DETAIL_PHP_WHAT)
+    val CLI_DETAIL_PHP_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_PHP_CAN_DO, StringsSettingsEn.CLI_DETAIL_PHP_CAN_DO)
+    val CLI_DETAIL_PHP_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_PHP_ENTRY, StringsSettingsEn.CLI_DETAIL_PHP_ENTRY)
+    val CLI_DETAIL_PHP_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_PHP_LIMITS, StringsSettingsEn.CLI_DETAIL_PHP_LIMITS)
+    val CLI_DETAIL_PHP_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_PHP_SWITCH, StringsSettingsEn.CLI_DETAIL_PHP_SWITCH)
+    val CLI_DETAIL_PHP_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_PHP_SIZE, StringsSettingsEn.CLI_DETAIL_PHP_SIZE)
+    val CLI_DETAIL_IMAGEMAGICK_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_IMAGEMAGICK_WHAT, StringsSettingsEn.CLI_DETAIL_IMAGEMAGICK_WHAT)
+    val CLI_DETAIL_IMAGEMAGICK_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_IMAGEMAGICK_CAN_DO, StringsSettingsEn.CLI_DETAIL_IMAGEMAGICK_CAN_DO)
+    val CLI_DETAIL_IMAGEMAGICK_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_IMAGEMAGICK_ENTRY, StringsSettingsEn.CLI_DETAIL_IMAGEMAGICK_ENTRY)
+    val CLI_DETAIL_IMAGEMAGICK_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_IMAGEMAGICK_LIMITS, StringsSettingsEn.CLI_DETAIL_IMAGEMAGICK_LIMITS)
+    val CLI_DETAIL_IMAGEMAGICK_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_IMAGEMAGICK_SWITCH, StringsSettingsEn.CLI_DETAIL_IMAGEMAGICK_SWITCH)
+    val CLI_DETAIL_IMAGEMAGICK_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_IMAGEMAGICK_SIZE, StringsSettingsEn.CLI_DETAIL_IMAGEMAGICK_SIZE)
+    val CLI_DETAIL_DOTNET_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_WHAT, StringsSettingsEn.CLI_DETAIL_DOTNET_WHAT)
+    val CLI_DETAIL_DOTNET_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_CAN_DO, StringsSettingsEn.CLI_DETAIL_DOTNET_CAN_DO)
+    val CLI_DETAIL_DOTNET_COMPILE get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_COMPILE, StringsSettingsEn.CLI_DETAIL_DOTNET_COMPILE)
+    val CLI_DETAIL_DOTNET_NUGET get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_NUGET, StringsSettingsEn.CLI_DETAIL_DOTNET_NUGET)
+    val CLI_DETAIL_DOTNET_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_ENTRY, StringsSettingsEn.CLI_DETAIL_DOTNET_ENTRY)
+    val CLI_DETAIL_DOTNET_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_LIMITS, StringsSettingsEn.CLI_DETAIL_DOTNET_LIMITS)
+    val CLI_DETAIL_DOTNET_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_SWITCH, StringsSettingsEn.CLI_DETAIL_DOTNET_SWITCH)
+    val CLI_DETAIL_DOTNET_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_SIZE, StringsSettingsEn.CLI_DETAIL_DOTNET_SIZE)
     val CLI_DETAIL_DOWNLOAD get() = uiText(StringsSettingsTable.CLI_DETAIL_DOWNLOAD, StringsSettingsEn.CLI_DETAIL_DOWNLOAD)
     val CLI_DETAIL_INSTALLED_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_INSTALLED_SIZE, StringsSettingsEn.CLI_DETAIL_INSTALLED_SIZE)
     val CLI_DETAIL_SIZE_LINE get() = uiText(StringsSettingsTable.CLI_DETAIL_SIZE_LINE, StringsSettingsEn.CLI_DETAIL_SIZE_LINE)
@@ -1001,6 +1127,9 @@ object StringsSettings {
     val CLI_INSTALL_DESC_DART get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_DART, StringsSettingsEn.CLI_INSTALL_DESC_DART)
     val CLI_INSTALL_DESC_R get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_R, StringsSettingsEn.CLI_INSTALL_DESC_R)
     val CLI_INSTALL_DESC_OCTAVE get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_OCTAVE, StringsSettingsEn.CLI_INSTALL_DESC_OCTAVE)
+    val CLI_INSTALL_DESC_PHP get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_PHP, StringsSettingsEn.CLI_INSTALL_DESC_PHP)
+    val CLI_INSTALL_DESC_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_IMAGEMAGICK, StringsSettingsEn.CLI_INSTALL_DESC_IMAGEMAGICK)
+    val CLI_INSTALL_DESC_DOTNET get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_DOTNET, StringsSettingsEn.CLI_INSTALL_DESC_DOTNET)
     val CLI_INSTALL_SIZE_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_SIZE_DEFAULT, StringsSettingsEn.CLI_INSTALL_SIZE_DEFAULT)
     val CLI_INSTALL_TAIL_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_TAIL_DEFAULT, StringsSettingsEn.CLI_INSTALL_TAIL_DEFAULT)
     val CLI_REMOVE_TITLE get() = uiText(StringsSettingsTable.CLI_REMOVE_TITLE, StringsSettingsEn.CLI_REMOVE_TITLE)
@@ -1011,6 +1140,9 @@ object StringsSettings {
     val CLI_REMOVE_DESC_DART get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_DART, StringsSettingsEn.CLI_REMOVE_DESC_DART)
     val CLI_REMOVE_DESC_R get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_R, StringsSettingsEn.CLI_REMOVE_DESC_R)
     val CLI_REMOVE_DESC_OCTAVE get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_OCTAVE, StringsSettingsEn.CLI_REMOVE_DESC_OCTAVE)
+    val CLI_REMOVE_DESC_PHP get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_PHP, StringsSettingsEn.CLI_REMOVE_DESC_PHP)
+    val CLI_REMOVE_DESC_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_IMAGEMAGICK, StringsSettingsEn.CLI_REMOVE_DESC_IMAGEMAGICK)
+    val CLI_REMOVE_DESC_DOTNET get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_DOTNET, StringsSettingsEn.CLI_REMOVE_DESC_DOTNET)
     val CLI_REMOVE_DESC_OTHER get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_OTHER, StringsSettingsEn.CLI_REMOVE_DESC_OTHER)
     val CLI_CLEAR_RECORD_TITLE get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_TITLE, StringsSettingsEn.CLI_CLEAR_RECORD_TITLE)
     val CLI_CLEAR_RECORD_DESC get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_DESC, StringsSettingsEn.CLI_CLEAR_RECORD_DESC)

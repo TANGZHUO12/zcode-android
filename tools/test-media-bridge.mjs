@@ -413,6 +413,9 @@ try {
     assert.ok(Object.hasOwn(props("audio_edit"), "offsetMs"));
     assert.match(props("audio_edit").normalize.description, /按峰值/);
     assert.match(tools.audio_edit.description, /线性插值/);
+    // 1.7.2：内置图像工具做不到的格式 / 能力指路外置 ImageMagick；音频重采样指路外置 ffmpeg 的 soxr。
+    for (const name of ["image_convert", "image_edit", "image_frames"]) assert.ok(tools[name].description.includes("ImageMagick"), `${name} 的说明里要有外置 ImageMagick 的指路`);
+    assert.ok(tools.audio_edit.description.includes("soxr"), "audio_edit 的说明里要有外置 ffmpeg 高质量重采样的指路");
     // subtitle_build：srtFile、shiftMs、durationMs；断句和读速的规矩。
     for (const field of ["srtFile", "shiftMs", "durationMs", "vtt"]) assert.ok(Object.hasOwn(props("subtitle_build"), field), `subtitle_build 缺 ${field}`);
     for (const words of ["4.5 字/秒", "12 字符/秒", "0.8–7 秒", "0.2 秒", "16 个汉字宽", "不超过 10", "标点处断行"]) {

@@ -32,7 +32,7 @@ const { safeRemoveDirectory, syncDirectory } = await import(
   join(engineDir, "builtin-skills.mjs")
 );
 
-const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-ffmpeg", "cli-jdk", "cli-libtv", "cli-octave", "cli-python", "cli-r", "cli-rust"];
+const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-dotnet", "cli-ffmpeg", "cli-imagemagick", "cli-jdk", "cli-libtv", "cli-octave", "cli-php", "cli-python", "cli-r", "cli-rust"];
 const root = realpathSync(mkdtempSync(join(tmpdir(), "zcode-cli-skills-")));
 let passed = 0;
 
@@ -106,9 +106,9 @@ function readConfig(home) {
 }
 
 try {
-  // ── 1. 八份随行技能静态规范与正文要点 ────────────────────────────────────
+  // ── 1. 十二份随行技能静态规范与正文要点 ──────────────────────────────────
 
-  test("八份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
+  test("十二份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
     const dirs = readdirSync(cliSkillsRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
@@ -137,7 +137,7 @@ try {
     }
 
     const mdFiles = walkFiles(cliSkillsRoot).filter((rel) => rel.endsWith(".md"));
-    assert.ok(mdFiles.length >= 10, "应当至少有 8 份 SKILL.md + 2 份 references");
+    assert.ok(mdFiles.length >= 14, "应当至少有 12 份 SKILL.md + 2 份 references");
     for (const rel of mdFiles) {
       const text = readFileSync(join(cliSkillsRoot, rel), "utf8");
       const count = text.split("\n").length;
@@ -191,6 +191,12 @@ try {
       "Download",
       "设置 → CLI",
       "换路子",
+      "cli-php",
+      "composer.json",
+      "cli-dotnet",
+      "cli-imagemagick",
+      "UTC",
+      "zoneinfo",
     ]) {
       assert.ok(text.includes(needed), `cli-python 缺少「${needed}」`);
     }
@@ -224,6 +230,7 @@ try {
       "Download",
       "设置 → CLI",
       "换路子",
+      "cli-imagemagick",
     ]) {
       assert.ok(text.includes(needed), `cli-ffmpeg 缺少「${needed}」`);
     }
@@ -298,7 +305,7 @@ try {
     ]) {
       assert.ok(text.includes(needed), `cli-rust 缺少「${needed}」`);
     }
-    for (const stale of ["落地前", "落地后", "尚未落地", "CHECK_REVOKE", "-j 2", "112 MB"]) {
+    for (const stale of ["落地前", "落地后", "尚未落地", "CHECK_REVOKE", "-j 2", "112 MB", "是现有外置工具里最大的"]) {
       assert.ok(!text.includes(stale), `cli-rust 里还有草稿旧说法：「${stale}」`);
     }
   });
@@ -428,6 +435,8 @@ try {
       "换路子",
       "「科学计算」",
       "8 GB",
+      "UTC",
+      "时区",
     ]) {
       assert.ok(text.includes(needed), `cli-octave 缺少「${needed}」`);
     }
@@ -496,6 +505,8 @@ try {
       // 第四节的标题说的是实话：system() 能用，只是子进程只有整机护栏（2026-12-17 真机实测）。
       "外部命令只调系统自带的，PSOCK 集群用不了",
       "整机护栏",
+      "UTC",
+      "时区",
       "退出码",
       "126",
       "127",
@@ -506,6 +517,198 @@ try {
     // R 没有档位、不编译、也没有 passthrough：这些别的工具的词不该出现在它那份里；旧界面名和旧的内存数字不许留。
     for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "R（外置）", "12 GB", "调不了外部命令"]) {
       assert.ok(!text.includes(stale), `cli-r 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("cli-php：Debian 13 官方包 / PHP 8.4.29、体积、gd 已带、只有一个入口 php、Composer 用官方 phar、没有项目依赖目录、只有开关、窄权限、证书与 DNS、时区默认 UTC、exec 走 /bin/sh、不可用的功能和退出码、内存数字、清除别的工具的词和旧说法", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-php", "SKILL.md"), "utf8");
+    for (const needed of [
+      "PHP 8.4",
+      "8.4.29",
+      "Debian 13",
+      "第二套 glibc",
+      "glibc 2.41",
+      "下载约 35 MB、装好约 111 MB",
+      "`gd`",
+      "`php`",
+      "php -m",
+      "php composer.phar",
+      "没有项目依赖目录",
+      "只有开关、没有档位",
+      "PHP（外置）",
+      "窄权限",
+      "PHP_INI_SCAN_DIR",
+      "LC_ALL=C.UTF-8",
+      "openssl.cafile",
+      "curl.cainfo",
+      "`mail()`",
+      "System V IPC",
+      "FFI 没开",
+      "`memory_limit`",
+      "120 秒",
+      "600 秒",
+      "200 KB",
+      "126",
+      "125",
+      "一次只跑一个大活",
+      "时区数据库",
+      "默认时区是 UTC",
+      "date_default_timezone_set",
+      "`exec()`",
+      "`shell_exec()`",
+      "/bin/sh",
+      "256 MB",
+      "1 GB",
+      "128M",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+    ]) {
+      assert.ok(text.includes(needed), `cli-php 缺少「${needed}」`);
+    }
+    // 没有档位、不编译、没有 passthrough：这些别的工具的词不该出现在它那份里；
+    // 旧草稿里的「gd 没带」说法不许留（gd 已经收了）。
+    // 底座和体积已定稿（Debian 13 / PHP 8.4.29 / glibc 2.41 / 下载约 35 MB、装好约 111 MB），上面 needed 已经钉住。
+    for (const stale of [
+      "省着用",
+      "大活优先",
+      "两档",
+      "待填",
+      "passthrough",
+      "cli_install",
+      "/Users/",
+      "gd 没带",
+      "不能用 gd",
+      "没有 `gd`",
+      "ext-gd",
+      "待对齐",
+      "待真机核",
+      "待定稿",
+      "下载约 22 MB",
+      "装好约 76 MB",
+      "PHP 8.2",
+      "Debian 12",
+      "让它跟启动器传下来的 `TZ` 走",
+    ]) {
+      assert.ok(!text.includes(stale), `cli-php 里不该出现：「${stale}」`);
+    }
+    // 内存数字 2026-12-18 已和用户对齐（256 MB / 1 GB / memory_limit 默认 128M），上面 needed 里已经钉住。
+  });
+
+  test("cli-imagemagick：ImageMagick 7.1.1 / 入口 magick 与 8 个映射 / 和内置分工与两档 / 能补的格式与能力 / Ghostscript 与安全加固 / 8 GB / 窄权限与退出码，并排除别的工具的词", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-imagemagick", "SKILL.md"), "utf8");
+    for (const needed of [
+      "ImageMagick 7.1.1",
+      "7.1.1",
+      "Debian 13",
+      "133 个格式模块",
+      "Ghostscript",
+      "magick",
+      "convert",
+      "identify",
+      "mogrify",
+      "composite",
+      "montage",
+      "compare",
+      "conjure",
+      "stream",
+      "内置",
+      "image_convert",
+      "image_edit",
+      "python_run",
+      "Pillow",
+      "省着用",
+      "大活优先",
+      "两档",
+      "TIFF",
+      "PSD",
+      "ICO",
+      "RAW",
+      "SVG",
+      "HEIC",
+      "AVIF",
+      "PDF",
+      "透明通道",
+      "蒙版",
+      "一次只跑一个大活",
+      "8 GB",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      "第二套 glibc",
+      "没有项目依赖目录",
+      "不会编译",
+      "126",
+      "127",
+      "124 / 125",
+      "512 MB",
+      "1.5 GB",
+      "真机验证过",
+    ]) {
+      assert.ok(text.includes(needed), `cli-imagemagick 缺少「${needed}」`);
+    }
+    // 这是图像工具，不是数值计算；没有档位的数值工具词、别的工具的内部字段、旧的 ImageMagick 6 说法都不该出现。
+    // 预留 512 MB / 看门狗 1.5 GB 已在上面 needed 里钉住；「约 X MB」这里不断言。
+    for (const stale of ["科学计算", "12 GB", "6.9.11", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/"]) {
+      assert.ok(!text.includes(stale), `cli-imagemagick 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("cli-dotnet：微软官方 .NET 10 SDK 10.0.405 / 只有微软下载源 / NuGet 源已配好 / 常用流程 / 能做什么和做不到什么 / 12 GB / 只有开关", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-dotnet", "SKILL.md"), "utf8");
+    for (const needed of [
+      ".NET 10",
+      "10.0.405",
+      "10.0.16",
+      "2028 年 11 月",
+      "dotnet",
+      "dotnet <子命令>",
+      "只有微软",
+      "NuGet",
+      "nuget.org",
+      "华为云",
+      "NuGet.Config",
+      "dotnet nuget list source",
+      "dotnet new",
+      "dotnet build",
+      "dotnet run",
+      "dotnet test",
+      "dotnet publish",
+      "ASP.NET Core",
+      "xUnit",
+      "NUnit",
+      "MSTest",
+      "WinForms",
+      "WPF",
+      "MAUI",
+      "Blazor",
+      "NativeAOT",
+      "dotnet watch",
+      "600 秒",
+      "12 GB",
+      "只有开关",
+      "没有档位",
+      "没有项目依赖目录",
+      "会编译",
+      "当前工作区里直接跑",
+      "第二套 glibc",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      "126",
+      "127",
+      "124 / 125",
+      "一次只跑一个大活",
+      "768 MB",
+      "2 GB",
+      "真机验证过的",
+    ]) {
+      assert.ok(text.includes(needed), `cli-dotnet 缺少「${needed}」`);
+    }
+    // 没有两档、没有项目依赖目录、没有 passthrough：别的工具的词和内部字段名不该出现在这份里；
+    // 预留 768 MB / 看门狗 2 GB 已在上面 needed 里钉住；「约 X MB」这里不断言。
+    for (const stale of ["省着用", "大活优先", "两档", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/"]) {
+      assert.ok(!text.includes(stale), `cli-dotnet 里不该出现：「${stale}」`);
     }
   });
 

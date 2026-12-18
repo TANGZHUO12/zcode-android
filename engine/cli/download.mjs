@@ -18,7 +18,14 @@ import { t } from "../i18n/index.mjs";
 export const DEFAULT_TOTAL_TIMEOUT_MS = 600_000;
 export const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
 export const DEFAULT_SPEEDTEST_TIMEOUT_MS = 5_000;
-const SPEEDTEST_PROBE_BYTES = 128 * 1024;
+// 测速探针取多大一段。2026-12-18 从 128 KB 加到 512 KB：128 KB 的探针噪声太大——pad 上同一个工具（ImageMagick，111 个包）
+// 装两次，一次 22 秒、一次 231 秒：慢的那次把 0.2 MB/s 的源排到了最前，后面的包全从它那下。探针大了，慢的源在测速里就露出来了。
+const SPEEDTEST_PROBE_BYTES = 512 * 1024;
+// 装的过程中再看一眼：某个源整包下载的平均速度不到这个数、又不到测速最快那家的 15%，后面的包就不再先用它（noteThroughput）。
+// 测速只是开头一小段，有的源开头快、后面慢（真机上 pad 量到阿里云 0.3 MB/s、清华 3 MB/s，测速却可能把阿里云排前面）。
+const SLOW_SOURCE_BPS = 300 * 1024;
+// 比这小的包不拿来判断一个源快不快：延迟占大头，算出来的速度不作数。
+const SLOW_SOURCE_MIN_BYTES = 256 * 1024;
 
 function durationText(ms) {
   return ms >= 1_000 ? t("cli.seconds", { n: Math.round(ms / 1_000) }) : t("cli.millis", { ms });
@@ -58,6 +65,9 @@ export async function rankUrls(urls, { fetchImpl = fetch, speedtestTimeoutMs = D
   if (urls.length <= 1) return urls.slice();
   // 同一组源（host 序列一样）测过一次就不再测：按上次排好的 host 顺序排这一组的地址，换源的兜底不依赖它。
   const cacheKey = [...new Set(urls.map(hostOf))].sort().join("\u0000");  // 和顺序无关：同一组 host 就是一个 key
+  // 这一次安装里已经露出来慢的源（noteThroughput 记的）：排在最后，别的源都失败了才轮到它。
+  const demoted = cache && cache.slowHosts instanceof Set ? cache.slowHosts : null;
+  const demoteKey = (url) => (demoted && demoted.has(hostOf(url)) ? 1 : 0);
   if (cache && cache.has(cacheKey)) {
     const preferred = cache.get(cacheKey);
     log(`测速：这组源测过了，沿用上次的顺序（${preferred.join(" > ")}）`);
@@ -65,7 +75,7 @@ export async function rankUrls(urls, { fetchImpl = fetch, speedtestTimeoutMs = D
       const at = preferred.indexOf(hostOf(url));
       return at < 0 ? Number.MAX_SAFE_INTEGER : at;
     };
-    return urls.slice().sort((a, b) => orderOf(a) - orderOf(b));
+    return urls.slice().sort((a, b) => demoteKey(a) - demoteKey(b) || orderOf(a) - orderOf(b));
   }
   const measured = await Promise.all(
     urls.map(async (url, index) => {
@@ -109,10 +119,33 @@ export async function rankUrls(urls, { fetchImpl = fetch, speedtestTimeoutMs = D
   }
   const ordered = measured
     .slice()
-    .sort((a, b) => Number(b.ok) - Number(a.ok) || b.bps - a.bps || a.index - b.index)
+    .sort((a, b) => demoteKey(a.url) - demoteKey(b.url) || Number(b.ok) - Number(a.ok) || b.bps - a.bps || a.index - b.index)
     .map((item) => item.url);
-  if (cache) cache.set(cacheKey, ordered.map(hostOf));
+  if (cache) {
+    cache.set(cacheKey, ordered.map(hostOf));
+    // 这一组里测出来的最快速度：后面按整包下载的速度判断谁慢时拿它当参照。
+    cache.bestBps = Math.max(cache.bestBps || 0, ...measured.filter((item) => item.ok).map((item) => item.bps));
+  }
   return ordered;
+}
+
+/**
+ * 一个包从 [host] 下完了，按整包的平均速度看这个源慢不慢：慢就记到这一次安装的缓存里（cache.slowHosts），
+ * 后面同一组源的包不再先用它（rankUrls 把它排到最后）。返回这次是不是把它记成了慢的。
+ * 只看 256 KB 以上的包；慢的标准是「不到 300 KB/s，而且不到测速最快那家的 15%」——测速只是开头一小段，
+ * 真机上量到过开头快、整包慢的源（2026-12-18，pad）。
+ */
+export function noteThroughput(cache, host, bytes, seconds, log = () => {}) {
+  if (!cache || typeof host !== "string" || !(bytes >= SLOW_SOURCE_MIN_BYTES) || !(seconds > 0)) return false;
+  const bps = bytes / seconds;
+  if (bps >= SLOW_SOURCE_BPS) return false;
+  const best = cache.bestBps || 0;
+  if (best > 0 && bps >= best * 0.15) return false;
+  if (!(cache.slowHosts instanceof Set)) cache.slowHosts = new Set();
+  if (cache.slowHosts.has(host)) return true;
+  cache.slowHosts.add(host);
+  log(`测速：${host} 整包下载只有 ${(bps / 1024 / 1024).toFixed(2)} MB/s，后面的包不再先用它`);
+  return true;
 }
 
 /**
@@ -276,6 +309,7 @@ export async function downloadWithMirrors({
       throw new Error(t("cli.downloadTimeout", { duration: durationText(totalTimeoutMs) }));
     }
     log(`正在从 ${hostOf(url)} 下载（${i + 1}/${ordered.length}）`);
+    const startedAt = Date.now();
     try {
       const result = await downloadOnce(url, dest, {
         expectedBytes,
@@ -287,6 +321,8 @@ export async function downloadWithMirrors({
         fetchImpl,
       });
       log(`下载并校验完成：${result.bytes} 字节（来源：${hostOf(url)}）`);
+      // 这个包从这个源下得慢：记下来，后面的包不再先用它（noteThroughput）。
+      noteThroughput(speedtestCache, hostOf(url), result.bytes, (Date.now() - startedAt) / 1000, log);
       return result;
     } catch (error) {
       lastError = error;

@@ -5,10 +5,18 @@
 //   1. 幂等 / 不降级判断（同版本直接返回 already；清单更旧不降级；更新保留家目录和用户的 enabled / mode）
 //   2. 空间预检（fs.statfsSync：剩余空间必须 >= 压缩包 + 解压后目标 + 100 MB）
 //   3. 多源流式下载 + 边下边算 sha256 + 字节数和校验值核对（download.mjs）
-//   4. 按 archive 类型解包：zip-single / zip-tree / tar-gz-tree / tar-xz-pick / deb-pick（多包，tar.mjs）
+//   4. 按 archive 类型解包：zip-single / zip-tree / tar-gz-tree / tar-xz-pick / deb-pick（多包，tar.mjs）；
+//      可选的 extraPackages（一组附加 .deb）在主包之后逐个下载、校验，用 extractDebPick 解到同一个 staging，解完立刻删包
 //   5. 核对入口存在
 //   6. 原子切换：旧目录改名 .old-<名字> → staging 改名到位 → 写注册表并读回核对 → 才删 .old-
-//   7. 家目录只在没有的时候建（升级不动）
+//   7. 家目录只在没有的时候建（升级不动）；可选的 homeSupport 往家里补缺的文件（不覆盖已存在的，写失败只记日志）
+//
+// 清单条目可选字段（1.7.x，给 C# / .NET SDK 这类工具加；老条目不写就完全照旧）：
+//   maxTotalBytes / maxEntries   整树解包（tar-gz-tree）的总字节 / 条目上限（默认 512 MiB / 30000）
+//   extraPackages                主包之外的一组 .deb（形状同 deb-pick 的 packages）
+//   homeSupport                  在 engine/cli/ 下的目录名：装完后往工具的家预置缺的文件
+//   downloadTimeoutMs            这一个工具的下载总时限（默认 10 分钟）
+// 这几个字段的清单校验在 validateCatalogEntryFields（清单预检，装之前一定先过它）。
 //   8. finally：无论成功或失败，立刻删下载包和 staging
 //
 // 删的过程：只删这个工具自己的程序目录、家目录、.disabled 标记和注册表那一条，并核对真的没了。
@@ -19,6 +27,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -48,6 +57,145 @@ import {
 import { extractDebPick, extractTarGzTree, extractTarXzPick, extractZipTree, sanitizeEntryPath } from "./tar.mjs";
 
 const EXTRA_FREE_BYTES = 100 * 1024 * 1024; // 100 MB 缓冲
+
+const MB = 1024 * 1024;
+const MIN_MAX_TOTAL_BYTES = 512 * MB;
+const MAX_MAX_TOTAL_BYTES = 2 * 1024 * MB;
+const MIN_MAX_ENTRIES = 10_000;
+const MAX_MAX_ENTRIES = 100_000;
+const MIN_DOWNLOAD_TIMEOUT_MS = 60_000;
+const MAX_DOWNLOAD_TIMEOUT_MS = 60 * 60_000;
+const HOME_DIR_MODE = 0o700;
+const HOME_FILE_MODE = 0o600;
+
+/** 校验出错时显示的值（BigInt 之类 JSON.stringify 会抛的也能显示）。 */
+function describeValue(value) {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * 清单条目新加的可选字段（1.7.x）的校验：maxTotalBytes / maxEntries / extraPackages / homeSupport / downloadTimeoutMs。
+ * 不写（undefined）全部合法；写了就得合规矩，否则抛错（默认 Error；调用方要自己的错误类型就传 makeError）。
+ * 用安装器装的时候 installTool 一定先调用它；state.mjs / guard-rules.cjs 的清单校验也可以直接接这一行：
+ *   validateCatalogEntryFields(entry, (message) => new CatalogError(message));
+ */
+export function validateCatalogEntryFields(entry, makeError = (message) => new Error(message)) {
+  if (!entry || typeof entry !== "object") return;
+  const name = entry.name;
+  const fail = (field, requirement, value) => {
+    throw makeError(`清单里「${name}」的 ${field} ${requirement}，现在是 ${describeValue(value)}`);
+  };
+
+  if (entry.maxTotalBytes !== undefined) {
+    const value = entry.maxTotalBytes;
+    if (!Number.isSafeInteger(value) || value < MIN_MAX_TOTAL_BYTES || value > MAX_MAX_TOTAL_BYTES) {
+      fail(
+        "maxTotalBytes",
+        `必须是 ${MIN_MAX_TOTAL_BYTES / MB} MiB 到 ${MAX_MAX_TOTAL_BYTES / MB / 1024} GiB 之间的整数`,
+        value,
+      );
+    }
+  }
+  if (entry.maxEntries !== undefined) {
+    const value = entry.maxEntries;
+    if (!Number.isSafeInteger(value) || value < MIN_MAX_ENTRIES || value > MAX_MAX_ENTRIES) {
+      fail("maxEntries", `必须是 ${MIN_MAX_ENTRIES} 到 ${MAX_MAX_ENTRIES} 之间的整数`, value);
+    }
+  }
+  if (entry.extraPackages !== undefined) {
+    if (!Array.isArray(entry.extraPackages)) {
+      fail("extraPackages", "必须是数组", entry.extraPackages);
+    }
+    entry.extraPackages.forEach((pkg, index) => {
+      const at = `extraPackages[${index}]`;
+      if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) fail(at, "必须是一个对象", pkg);
+      if (typeof pkg.file !== "string" || pkg.file.length === 0) {
+        fail(`${at}.file`, "必须是非空字符串", pkg.file);
+      }
+      if (
+        !Array.isArray(pkg.urls) ||
+        pkg.urls.length === 0 ||
+        pkg.urls.some((url) => typeof url !== "string" || url.length === 0)
+      ) {
+        fail(`${at}.urls`, "必须是非空字符串数组", pkg.urls);
+      }
+      if (!Number.isSafeInteger(pkg.bytes) || pkg.bytes <= 0) {
+        fail(`${at}.bytes`, "必须是正整数", pkg.bytes);
+      }
+      if (typeof pkg.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(pkg.sha256)) {
+        fail(`${at}.sha256`, "必须是 64 位小写十六进制校验值", pkg.sha256);
+      }
+      if (!Array.isArray(pkg.pick) || pkg.pick.length === 0) {
+        fail(`${at}.pick`, "必须是非空数组", pkg.pick);
+      }
+      pkg.pick.forEach((rule, ruleIndex) => {
+        const ruleAt = `${at}.pick[${ruleIndex}]`;
+        if (!rule || typeof rule !== "object" || Array.isArray(rule)) fail(ruleAt, "必须是一个对象", rule);
+        const hasExact = rule.exact !== undefined;
+        const hasSubtree = rule.subtree !== undefined;
+        if (hasExact === hasSubtree) {
+          fail(ruleAt, "必须且只能写 exact 或 subtree 其中一种规则", rule);
+        }
+        if (hasExact) {
+          if (typeof rule.exact !== "string" || rule.exact.length === 0) {
+            fail(`${ruleAt}.exact`, "必须是非空字符串", rule.exact);
+          }
+          if (typeof rule.dest !== "string" || rule.dest.length === 0) {
+            fail(`${ruleAt}.dest`, "必须是非空字符串", rule.dest);
+          }
+        } else {
+          if (typeof rule.subtree !== "string" || rule.subtree.length === 0) {
+            fail(`${ruleAt}.subtree`, "必须是非空字符串", rule.subtree);
+          }
+          if (rule.dest !== undefined && typeof rule.dest !== "string") {
+            fail(`${ruleAt}.dest`, "必须是字符串", rule.dest);
+          }
+          if (
+            rule.exclude !== undefined &&
+            (!Array.isArray(rule.exclude) || rule.exclude.some((pattern) => typeof pattern !== "string" || pattern.length === 0))
+          ) {
+            fail(`${ruleAt}.exclude`, "必须是非空 glob 字符串数组", rule.exclude);
+          }
+        }
+        if (rule.mode !== undefined && (!Number.isSafeInteger(rule.mode) || rule.mode < 0 || rule.mode > 0o777)) {
+          fail(`${ruleAt}.mode`, "必须是 0 到 0777 之间的整数", rule.mode);
+        }
+      });
+    });
+  }
+  if (entry.homeSupport !== undefined) {
+    const value = entry.homeSupport;
+    if (
+      typeof value !== "string" ||
+      value.length === 0 ||
+      value.length > 255 ||
+      value === "." ||
+      value === ".." ||
+      /[\/\\\u0000-\u001f\u007f]/.test(value)
+    ) {
+      fail("homeSupport", "必须是 engine/cli 下的一个目录名（不含路径分隔符，不是 . 或 ..）", value);
+    }
+  }
+  if (entry.downloadTimeoutMs !== undefined) {
+    const value = entry.downloadTimeoutMs;
+    if (!Number.isSafeInteger(value) || value < MIN_DOWNLOAD_TIMEOUT_MS || value > MAX_DOWNLOAD_TIMEOUT_MS) {
+      fail(
+        "downloadTimeoutMs",
+        `必须是 ${MIN_DOWNLOAD_TIMEOUT_MS} 到 ${MAX_DOWNLOAD_TIMEOUT_MS} 之间的整数（1 到 60 分钟）`,
+        value,
+      );
+    }
+  }
+}
+
+/** 这一次安装的下载总时限：选项优先，其次清单里的 downloadTimeoutMs，没给就是默认 10 分钟。 */
+export function resolveDownloadTimeoutMs(entry, overrideMs) {
+  return overrideMs ?? entry?.downloadTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS;
+}
 
 /** 正在装的那个工具的名字；同一时刻只装一个。 */
 let installing = null;
@@ -164,10 +312,39 @@ function mbText(bytes) {
   return `${Math.ceil(bytes / (1024 * 1024))} MB`;
 }
 
-/** 空间预检：剩余空间不够「压缩包 + 解压后目标 + 100 MB」就人话拒绝。 */
+/** 主包之外可选的附加 .deb 列表；没有就 null。 */
+function extraPackageList(entry) {
+  return Array.isArray(entry.extraPackages) && entry.extraPackages.length > 0 ? entry.extraPackages : null;
+}
+
+function extraPackageBytes(entry) {
+  const extras = extraPackageList(entry);
+  if (!extras) return 0;
+  return extras.reduce((sum, pkg) => sum + (Number.isSafeInteger(pkg?.bytes) ? pkg.bytes : 0), 0);
+}
+
+/** 这一次安装要下载的总字节数：主包 + 附加包（外加包按清单逐个核字节数，真实下载量就是这些之和）。 */
+function entryDownloadBytes(entry) {
+  const extraBytes = extraPackageBytes(entry);
+  if (extraBytes > 0) {
+    const mainBytes = Number.isSafeInteger(entry.bytes) ? entry.bytes : (entry.downloadBytes ?? 0);
+    return mainBytes + extraBytes;
+  }
+  return entry.downloadBytes ?? entry.bytes ?? 0;
+}
+
+/** 进度上报用的总字节：老工具照旧是 entry.bytes；带附加包的是主包 + 所有附加包的实际下载字节。 */
+function entryProgressTotal(entry) {
+  if (extraPackageList(entry)) {
+    return (entry.bytes ?? 0) + extraPackageBytes(entry);
+  }
+  return entry.bytes ?? 0;
+}
+
+/** 空间预检：剩余空间不够「压缩包 + 解压后目标 + 100 MB」就人话拒绝。附加包的下载字节也算进去。 */
 function checkFreeSpace(targetDir, entry, statfsImpl) {
   mkdirSync(targetDir, { recursive: true });
-  const downloadBytes = entry.downloadBytes ?? entry.bytes ?? 0;
+  const downloadBytes = entryDownloadBytes(entry);
   const installedBytes = entry.installedBytes ?? downloadBytes * 3;
   const requiredBytes = downloadBytes + installedBytes + EXTRA_FREE_BYTES;
   let stats;
@@ -264,6 +441,96 @@ function copySupport(from, staging, name, places = {}) {
   }
 }
 
+/**
+ * 往工具的家预置文件（1.7.x，清单条目的 homeSupport）。家目录不在 staging 里，原子切换之后才做。
+ * 规矩：只补缺的文件，已经存在的一律不动（家是用户的地盘）；新建目录 0700、文件 0600；
+ * *.tmpl 是模板（去掉后缀、展开 {tool} / {home}）；不跟软链；任何写失败只记日志、不让安装失败。
+ * 返回是否找到了源目录（测试/日志用）。
+ */
+function copyHomeSupport(from, home, places, log) {
+  if (!existsSync(from)) {
+    log(`往工具的家预置文件：引擎包里没有这个目录（${from}），跳过`);
+    return false;
+  }
+  /** 在 home 下面逐级确认 dirSegments 都是真目录（缺的按 0700 建）；经过软链或同名文件就跳过。 */
+  const ensureHomeDirs = (dirSegments) => {
+    let current = home;
+    for (const segment of dirSegments) {
+      current = join(current, segment);
+      let stats = null;
+      try {
+        stats = lstatSync(current);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      if (stats === null) {
+        mkdirSync(current, { mode: HOME_DIR_MODE });
+        chmodSync(current, HOME_DIR_MODE);
+      } else if (stats.isSymbolicLink()) {
+        log(`往工具的家预置文件：路径经过了软链，跳过（${current}）`);
+        return false;
+      } else if (!stats.isDirectory()) {
+        log(`往工具的家预置文件：要建目录但同名的不是目录，跳过（${current}）`);
+        return false;
+      }
+    }
+    return true;
+  };
+  const walk = (srcDir, relDir) => {
+    let items;
+    try {
+      items = readdirSync(srcDir, { withFileTypes: true });
+    } catch (error) {
+      log(`往工具的家预置文件失败（读不了 ${srcDir}）：${error.message}`);
+      return;
+    }
+    for (const item of items) {
+      const source = join(srcDir, item.name);
+      if (item.isSymbolicLink()) {
+        log(`往工具的家预置文件：附件里有软链，跳过（${source}）`);
+        continue;
+      }
+      const isTemplate = !item.isDirectory() && item.name.endsWith(".tmpl");
+      const targetName = isTemplate ? item.name.slice(0, -".tmpl".length) : item.name;
+      const rel = relDir ? `${relDir}/${targetName}` : targetName;
+      const segments = rel.split("/");
+      try {
+        if (!ensureHomeDirs(segments.slice(0, -1))) continue;
+        if (item.isDirectory()) {
+          if (!ensureHomeDirs(segments)) continue;
+          walk(source, rel);
+          continue;
+        }
+        const target = join(home, rel);
+        let exists = false;
+        try {
+          lstatSync(target);
+          exists = true;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+        if (exists) {
+          log(`往工具的家预置文件：已经存在，保留不动（${rel}）`);
+          continue;
+        }
+        if (isTemplate) {
+          const content = readFileSync(source, "utf8")
+            .replaceAll("{tool}", places.tool ?? "{tool}")
+            .replaceAll("{home}", places.home ?? "{home}");
+          writeFileSync(target, content, { mode: HOME_FILE_MODE });
+        } else {
+          copyFileSync(source, target);
+        }
+        chmodSync(target, HOME_FILE_MODE);
+      } catch (error) {
+        log(`往工具的家预置文件失败（${rel}）：${error.message}`);
+      }
+    }
+  };
+  walk(from, "");
+  return true;
+}
+
 /** zip-single 取文件时给读取器的上限（它按这个防 zip 炸弹）。 */
 const ZIP_LIMITS = { maxEntries: 64, maxEntryBytes: 256 * 1024 * 1024, maxTotalBytes: 256 * 1024 * 1024 };
 
@@ -325,6 +592,9 @@ async function unpackArchive(entry, archivePath, staging) {
   if (archiveType === "tar-gz-tree") {
     await extractTarGzTree(archivePath, staging, {
       stripPrefix: entry.stripPrefix ?? "",
+      // 清单可以按工具调高上限（SDK 这种装好几百 MB 的）；没写就是 extractTarGzTree 的默认 512 MiB / 30000 条。
+      maxTotalBytes: entry.maxTotalBytes ?? undefined,
+      maxEntries: entry.maxEntries ?? undefined,
     });
     return;
   }
@@ -369,6 +639,8 @@ export async function installTool(
   if (installing) {
     throw new Error(t("cli.anotherInstalling", { name: installing }));
   }
+  // 清单里这几个可选字段不合规矩就在装之前拒绝（和清单校验同一个函数；非法值不带进安装流程）。
+  validateCatalogEntryFields(entry);
   installing = entry.name;
   try {
     return await installOne(entry, {
@@ -376,7 +648,7 @@ export async function installTool(
       cacheDir,
       log,
       onProgress,
-      totalTimeoutMs: downloadTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS,
+      totalTimeoutMs: resolveDownloadTimeoutMs(entry, downloadTimeoutMs),
       idleTimeoutMs: idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS,
       speedtestTimeoutMs,
       statfsImpl,
@@ -400,17 +672,18 @@ async function installOne(
   const registry = readRegistry(appDir);
   const existingRecord = registry[entry.name];
   const installed = Boolean(existingRecord && existingRecord.executable && existsSync(join(dir, existingRecord.executable)));
+  const progressTotal = entryProgressTotal(entry);
 
   // 已装版本与清单版本比较：同版本幂等返回，清单更旧不降级，清单更新走升级。
   if (installed) {
     const order = existingRecord.version ? compareVersions(entry.version, existingRecord.version) : 1;
     if (order === 0) {
-      onProgress?.({ phase: "done", received: entry.bytes, total: entry.bytes });
+      onProgress?.({ phase: "done", received: progressTotal, total: progressTotal });
       return { ok: true, name: entry.name, version: entry.version, already: true };
     }
     if (order < 0) {
       log(`清单里是 ${entry.version}，已装的是 ${existingRecord.version}，不降级`);
-      onProgress?.({ phase: "done", received: entry.bytes, total: entry.bytes });
+      onProgress?.({ phase: "done", received: progressTotal, total: progressTotal });
       return {
         ok: true,
         name: entry.name,
@@ -430,37 +703,50 @@ async function installOne(
   const staging = join(cliRoot, `.staging-${entry.name}-${process.pid}`);
   const ext = archiveExtension(entry.archive ?? "zip-single");
   const packages = packageList(entry);
+  const extraPackages = extraPackageList(entry) ?? [];
   const archive = packages ? null : join(cacheDir, "cli", `${entry.name}-${entry.version}.${ext}.part`);
   const archives = packages
     ? packages.map((_, index) => join(cacheDir, "cli", `${entry.name}-${entry.version}-${index}.deb.part`))
     : [];
+  const extraArchives = extraPackages.map((_, index) =>
+    join(cacheDir, "cli", `${entry.name}-${entry.version}-extra-${index}.deb.part`),
+  );
   removeDirectory(staging);
   mkdirSync(staging, { recursive: true });
   if (archive) rmSync(archive, { force: true });
   for (const file of archives) rmSync(file, { force: true });
+  for (const file of extraArchives) rmSync(file, { force: true });
 
   try {
     // 1–2 多源下载并边下边算 sha256 校验
-    onProgress?.({ phase: "download", received: 0, total: entry.bytes });
+    onProgress?.({ phase: "download", received: 0, total: progressTotal });
     log(`下载 ${entry.name} ${entry.version}`);
     let downloadedBytes = 0;
     let sourceUrl = "";
+    // 整次安装（主包 + 多包 + 附加包）共用同一个截止时间。
+    const deadline = Date.now() + totalTimeoutMs;
+    const timeoutError = () =>
+      new Error(
+        t("cli.downloadTimeout", {
+          duration:
+            totalTimeoutMs >= 1000
+              ? t("cli.seconds", { n: Math.round(totalTimeoutMs / 1000) })
+              : t("cli.millis", { ms: totalTimeoutMs }),
+        }),
+      );
     if (packages) {
       // 多包（deb-pick）：每个包各自一组多源地址、各自的字节数和 sha256，逐个下载校验；总时限是整次安装的。
-      const deadline = Date.now() + totalTimeoutMs;
       for (let index = 0; index < packages.length; index += 1) {
         const pkg = packages[index];
         const remainingMs = deadline - Date.now();
-        if (remainingMs <= 0) {
-          throw new Error(t("cli.downloadTimeout", { duration: t("cli.seconds", { n: Math.round(totalTimeoutMs / 1000) }) }));
-        }
+        if (remainingMs <= 0) throw timeoutError();
         const done = downloadedBytes;
         const got = await downloadWithMirrors({
           urls: pkg.urls,
           dest: archives[index],
           expectedBytes: pkg.bytes,
           expectedSha256: pkg.sha256,
-          onProgress: ({ received }) => onProgress?.({ phase: "download", received: done + received, total: entry.bytes }),
+          onProgress: ({ received }) => onProgress?.({ phase: "download", received: done + received, total: progressTotal }),
           log,
           totalTimeoutMs: remainingMs,
           idleTimeoutMs,
@@ -471,20 +757,22 @@ async function installOne(
         downloadedBytes += got.bytes;
         sourceUrl = got.url;
       }
-      onProgress?.({ phase: "verify", received: downloadedBytes, total: entry.bytes });
-      onProgress?.({ phase: "unpack", received: downloadedBytes, total: entry.bytes });
+      onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
+      onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
       for (let index = 0; index < packages.length; index += 1) {
         await extractDebPick(archives[index], staging, packages[index].pick);
       }
     } else {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) throw timeoutError();
       const downloaded = await downloadWithMirrors({
         urls: entryUrls(entry),
         dest: archive,
         expectedBytes: entry.bytes,
         expectedSha256: entry.sha256,
-        onProgress: ({ received, total }) => onProgress?.({ phase: "download", received, total }),
+        onProgress: ({ received }) => onProgress?.({ phase: "download", received, total: progressTotal }),
         log,
-        totalTimeoutMs,
+        totalTimeoutMs: remainingMs,
         idleTimeoutMs,
         speedtestTimeoutMs,
         fetchImpl,
@@ -492,11 +780,42 @@ async function installOne(
       });
       downloadedBytes = downloaded.bytes;
       sourceUrl = downloaded.url;
-      onProgress?.({ phase: "verify", received: downloadedBytes, total: entry.bytes });
+      onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
 
       // 3 解包
-      onProgress?.({ phase: "unpack", received: downloadedBytes, total: entry.bytes });
+      onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
       await unpackArchive(entry, archive, staging);
+    }
+
+    // 3.2 主包之外附加的 .deb（1.7.x，.NET SDK 的语言包 / OpenSSL）：用同一个多源下载、同一个测速缓存、同一个截止时间，
+    // 逐个核字节数和 sha256；解到同一个 staging（安全检查原样生效），解完立刻删包。任何一步失败都往外抛，走原来的回滚。
+    for (let index = 0; index < extraPackages.length; index += 1) {
+      const pkg = extraPackages[index];
+      const extraArchive = extraArchives[index];
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) throw timeoutError();
+      const done = downloadedBytes;
+      const got = await downloadWithMirrors({
+        urls: pkg.urls,
+        dest: extraArchive,
+        expectedBytes: pkg.bytes,
+        expectedSha256: pkg.sha256,
+        onProgress: ({ received }) => onProgress?.({ phase: "download", received: done + received, total: progressTotal }),
+        log,
+        totalTimeoutMs: remainingMs,
+        idleTimeoutMs,
+        speedtestTimeoutMs,
+        fetchImpl,
+        speedtestCache,
+      });
+      downloadedBytes += got.bytes;
+      onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
+      onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
+      try {
+        await extractDebPick(extraArchive, staging, pkg.pick);
+      } finally {
+        rmSync(extraArchive, { force: true });
+      }
     }
 
     // 3.5 工具自带的附件（1.6.8；Rust：三个包装程序 + 最小 glibc 链接环境；外置 R：locale 数据 + R 的 etc 配置 + fontconfig 配置模板）：叠到 staging 上。
@@ -517,7 +836,7 @@ async function installOne(
     }
 
     // 5 原子切换 + 6 注册表写后读回核对
-    onProgress?.({ phase: "swap", received: downloadedBytes, total: entry.bytes });
+    onProgress?.({ phase: "swap", received: downloadedBytes, total: progressTotal });
     mkdirSync(cliRoot, { recursive: true });
     const oldDir = join(cliRoot, `.old-${entry.name}`);
     removeDirectory(oldDir);
@@ -566,9 +885,34 @@ async function installOne(
       log(`旧的 ${oldDir} 没删掉：${error.message}`);
     }
 
-    // 家目录只在没有的时候建：更新时一律不动（保留登录凭据）。
-    mkdirSync(home, { recursive: true });
-    onProgress?.({ phase: "done", received: downloadedBytes, total: entry.bytes });
+    // 家目录只在没有的时候建：更新时一律不动（保留登录凭据）。新建的是 0700；已经存在的家连权限也不动
+    // （老工具升级时行为和以前一样，主会话审的时候收窄的）。
+    if (!existsSync(home)) {
+      mkdirSync(home, { recursive: true, mode: HOME_DIR_MODE });
+      try {
+        chmodSync(home, HOME_DIR_MODE);
+      } catch (error) {
+        log(`工具的家目录权限没改成 0700：${error.message}`);
+      }
+    }
+    // 7.5 往工具的家预置缺的文件（1.7.x，清单的 homeSupport；例如 NuGet 的源配置）。放在原子切换之后：
+    // 家不在 staging 里；只补缺、不覆盖已存在的（家是用户的地盘）；写失败只记日志，不让安装失败。
+    if (entry.homeSupport) {
+      try {
+        copyHomeSupport(
+          join(import.meta.dirname, entry.homeSupport),
+          home,
+          {
+            tool: join(realOrGiven(cliRoot), entry.name),
+            home: join(realOrGiven(appDir), "files", "cli-home", entry.name),
+          },
+          log,
+        );
+      } catch (error) {
+        log(`往工具的家预置文件失败：${error.message}`);
+      }
+    }
+    onProgress?.({ phase: "done", received: downloadedBytes, total: progressTotal });
     log(
       previousVersion
         ? `更新好了：${entry.name} ${previousVersion} → ${entry.version}`
@@ -590,6 +934,7 @@ async function installOne(
     // 无论成功或失败，立刻删下载包和 staging，手机不留垃圾
     if (archive) rmSync(archive, { force: true });
     for (const file of archives) rmSync(file, { force: true });
+    for (const file of extraArchives) rmSync(file, { force: true });
     removeDirectory(staging);
   }
 }

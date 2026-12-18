@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -311,7 +312,11 @@ private fun QuotaCardView(card: QuotaCard, barColor: Color) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(card.label, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(card.usedText, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
+            Text(
+                card.remainingText, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f, fill = false),
+            )
         }
         Text(
             card.remaining.ifEmpty { "--" }, style = ZCodeType.uiBase.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),

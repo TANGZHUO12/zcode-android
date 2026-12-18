@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CLI 工具服务：一个 stdio 的 MCP 服务器（1.6.7）。跑在智能体进程里（和浏览器、Python、媒体那几个一样）。
 //
-//   智能体 → 这里 → 安装库目录里的 libzccli.so（启动器）→ glibc 2.31 的加载器 → 工具
+//   智能体 → 这里 → 安装库目录里的 libzccli.so（启动器）→ 对应版本的 glibc 加载器（默认 2.31；PHP / ImageMagick / C# 用 2.41）→ 工具
 //
 // 只有两个工具：cli_list、cli_run。装、删、开关、换档不在这里——那些只有「设置 → CLI」经引擎里的管理接口能做。
 //

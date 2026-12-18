@@ -34,7 +34,7 @@ when_to_use: "手机上已安装并开启外置 ffmpeg，且任务涉及音视�
 1. **用户点名听用户的**：用户明确说用 `ffmpeg` 或用内置媒体工具，照办；若 `ffmpeg` 开关在会话中途被用户关掉了，按第五节如实告知去「设置 → CLI」打开开关，**不要擅自换路子**。
 2. **看底子、抽帧看画面、质检、常规单图处理永远走内置**：
    - 看信息用 `media_info` / `video_probe`；看画面/挑封面用 `video_frames`（直接回联系表图）；成片质检用 `video_verify`；
-   - 单张图片转格式/改图（尤其是 HEIC / AVIF / WebP）用 `image_convert` / `image_edit`。
+   - 单张图片转格式/改图（尤其是 HEIC / AVIF / WebP）用 `image_convert` / `image_edit`；内置做不到的图片格式 / 批量 / 合成等，用户装了外置 ImageMagick 时按 `cli-imagemagick` 走（本技能只管音视频）。
 3. **内置明确做不到的，两档都用 `ffmpeg`**：
    - 无损快剪、无损拼接、换封装（`-c copy`）；
    - 输出 MP3、高质量 GIF（`palettegen` + `paletteuse`）、MKV、WebM、H.265 / AV1；
@@ -93,7 +93,7 @@ when_to_use: "手机上已安装并开启外置 ffmpeg，且任务涉及音视�
 - 所有涉及视频软编或复杂滤镜的命令，**默认加 `-threads 2`**（最多 `-threads 4`），绝不用默认满核 `-threads 0`。
 - 能 `-c copy` 绝不重编码；不需要 4K 时优先缩放至 1080p。
 - **4K 软编高内存预警**：如果用户明确要 4K 重编码，先提醒内存占 1 GB 以上（建议 12 GB 及以上内存手机）、耗时较长且可能发热，同时加上 `-preset veryfast -x264-params rc-lookahead=10 -filter_threads 1 -threads 2` 压低帧缓冲，避免撞到 1.5 GB 硬上限或被系统 LMK 杀掉。
-- **一次只跑一个大活**：`ffmpeg` 软编 / 长视频处理，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart 的大编译、外置 Python / R / Octave 的大计算同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
+- **一次只跑一个大活**：`ffmpeg` 软编 / 长视频处理，不要和内置 `python_run` / `:media` 的重活、外置 `ffmpeg` 软编、外置 Rust / JDK / Dart / C# 的大编译、外置 Python / R / Octave 的大计算、外置 ImageMagick 的批量大图处理同时跑——它们共用 45% 的后台内存预算，撞上了是被拒启（126）或被看门狗停掉（125）。
 
 ### 2. 联网与 HTTPS 证书校验
 

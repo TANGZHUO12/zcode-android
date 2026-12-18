@@ -201,25 +201,36 @@ class UsageStatsLogicTest {
         // 百分比照旧（接口的 percentage 是已用，反过来是剩余）。
         assertEquals("99%", cards.getValue(QuotaKind.FiveHour).remaining)
         assertEquals("59%", cards.getValue(QuotaKind.Weekly).remaining)
-        // 1.7.0 修之前把 usage 当成了已用，这两张卡写的是「2.8万 / 5.6万」「14万 / 28万」。
-        assertEquals("27 / 28,000 积分", cards.getValue(QuotaKind.FiveHour).usedText)
-        assertEquals("57,406 / 140,000 积分", cards.getValue(QuotaKind.Weekly).usedText)
-        assertEquals("0 / 1,000 次", cards.getValue(QuotaKind.ZCodeMcp).usedText)
+        // 卡片右上角跟大字、进度条一致，写剩余：剩余 = 总额 - 已用，不用接口自己的 remaining。
+        // 5 小时那条接口给 remaining 27972，但总额 28000 - 已用 27 = 27973；每周那条总额 140000 - 已用 57406 = 82594。
+        assertEquals("剩余 27,973 / 28,000 积分", cards.getValue(QuotaKind.FiveHour).remainingText)
+        assertEquals("剩余 82,594 / 140,000 积分", cards.getValue(QuotaKind.Weekly).remainingText)
+        assertEquals("剩余 1,000 / 1,000 次", cards.getValue(QuotaKind.ZCodeMcp).remainingText)
         assertEquals(27.0 to 28000.0, quotaUsageNumbers(json("""{"usage": 28000, "currentValue": 27, "remaining": 27972}""")))
         // 没有 currentValue 的（别的接口、旧写法）照旧：usage 当已用、usage + remaining 当总额度。
         assertEquals(40.0 to 100.0, quotaUsageNumbers(json("""{"usage": 40, "remaining": 60}""")))
-        assertEquals("40 / 100 积分", usedText(json("""{"type": "CREDIT_LIMIT", "usage": 40, "remaining": 60}""")))
+        assertEquals("剩余 60 / 100 积分", remainingText(json("""{"type": "CREDIT_LIMIT", "usage": 40, "remaining": 60}""")))
         // 一个数都没有：不写。
-        assertEquals("", usedText(json("""{"type": "CREDIT_LIMIT", "percentage": 40}""")))
-        // 不到一千万写完整整数；总额度到了一千万，一张卡上的两个数都用紧凑记法。
+        assertEquals("", remainingText(json("""{"type": "CREDIT_LIMIT", "percentage": 40}""")))
+        // 只有 usage、没有 currentValue 也没有 remaining：总额未知，不显示（不能当成剩余 0）。
+        assertEquals("", remainingText(json("""{"type": "CREDIT_LIMIT", "usage": 40}""")))
+        assertNull(quotaUsageNumbers(json("""{"type": "CREDIT_LIMIT", "usage": 40}""")))
+        // remaining 为 0 但存在时照旧算（不返回 null），显示剩余 0。
+        assertEquals(40.0 to 40.0, quotaUsageNumbers(json("""{"usage": 40, "remaining": 0}""")))
+        assertEquals("剩余 0 积分", remainingText(json("""{"type": "CREDIT_LIMIT", "usage": 40, "remaining": 0}""")))
+        // 不到一千万写完整整数；总额度到了一千万，一张卡上的两个数都用紧凑记法；紧凑记法撞车（1.2亿 / 1.2亿）时改用完整整数。
         assertEquals("9,999,999", quotaInteger(9_999_999.0))
-        assertEquals("100万 / 1.2亿 tokens", usedText(json("""{"type": "TOKENS_LIMIT", "usage": 124074000, "currentValue": 1000000, "remaining": 123074000}""")))
-        // 英文界面：单位换英文，大数用英文的紧凑记法。
+        assertEquals("剩余 123,074,000 / 124,074,000 tokens", remainingText(json("""{"type": "TOKENS_LIMIT", "usage": 124074000, "currentValue": 1000000, "remaining": 123074000}""")))
+        // 紧凑记法不撞车时照旧紧凑（剩余 1亿、总额 1.2亿）。
+        assertEquals("剩余 1亿 / 1.2亿 tokens", remainingText(json("""{"type": "TOKENS_LIMIT", "usage": 120000000, "currentValue": 20000000, "remaining": 100000000}""")))
+        // 英文界面：单位换英文，「left」放在单位后面，大数用英文的紧凑记法。
         AppLanguage.current = AppLanguage.EN_US
         try {
-            assertEquals("27 / 28,000 credits", usedText(json("""{"type": "CREDIT_LIMIT", "usage": 28000, "currentValue": 27, "remaining": 27972}""")))
-            assertEquals("3.8M / 120M tokens", usedText(json("""{"type": "TOKENS_LIMIT", "usage": 120000000, "currentValue": 3800000, "remaining": 116200000}""")))
-            assertEquals("5 / 95 calls", usedText(json("""{"type": "TIME_LIMIT", "usage": 5, "remaining": 90, "currentValue": 5}""")))
+            assertEquals("27,973 / 28,000 credits left", remainingText(json("""{"type": "CREDIT_LIMIT", "usage": 28000, "currentValue": 27, "remaining": 27972}""")))
+            assertEquals("116.2M / 120M tokens left", remainingText(json("""{"type": "TOKENS_LIMIT", "usage": 120000000, "currentValue": 3800000, "remaining": 116200000}""")))
+            assertEquals("90 / 95 calls left", remainingText(json("""{"type": "TIME_LIMIT", "usage": 5, "remaining": 90, "currentValue": 5}""")))
+            assertEquals("", remainingText(json("""{"type": "CREDIT_LIMIT", "usage": 40}""")))
+            assertEquals("0 credits left", remainingText(json("""{"type": "CREDIT_LIMIT", "usage": 40, "remaining": 0}""")))
             assertEquals("9,999,999", quotaInteger(9_999_999.0))
         } finally {
             AppLanguage.current = AppLanguage.ZH_CN

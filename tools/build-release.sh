@@ -38,6 +38,12 @@ bash tools/build-native.sh --check
 # glibc 2.31 的运行库和加载器：引擎目录里那份校验值对得上、libpthread 的补丁打过、加载段 64KB 对齐，安装库目录里的
 # libld231.so 和引擎目录里的是同一份。少了它、或者被换过，CLI 的工具就起不来，对不上就不出包（见 tools/fetch-glibc.py）。
 python3 -I tools/fetch-glibc.py --check
+# 多套更新的 glibc：每一套的校验值、set_robust_list 的补丁、加载段对齐（libc 和加载器 64KB），以及安装库目录里的
+# libld<编号>.so 和 engine/glibc<编号>/ld-2.x.so 是同一份（见 tools/fetch-glibc-sets.py；不带 --set 就把每一套都核）。
+python3 -I tools/fetch-glibc-sets.py --check
+# 共用的时区库（engine/zoneinfo/，1.7.2）：每个文件的校验值和 manifest.json 对得上、关键时区在、都是时区文件；
+# 声明了 systemTimezone 的工具靠它拿本地时区，缺了那些工具读不到时区（见 tools/build-zoneinfo.py）。
+python3 -I tools/build-zoneinfo.py --check
 # 外置 Rust 自带的三个包装程序和最小 glibc 链接环境（engine/cli/rust-support/，随引擎包分发）：清单和二进制对得上才出包。
 bash tools/rust-support/build.sh --check
 # numpy / pandas 依赖的 libgfortran：仓库里那一份是从 GCC 4.9.4 源码重编的 16KB 版（上游原版在 16KB 页的手机上

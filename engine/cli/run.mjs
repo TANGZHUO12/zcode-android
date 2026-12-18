@@ -3,7 +3,7 @@
 // 这一版只支持官方 Linux 版（glibc）的工具：清单条目的 kind 不是 "glibc" 的一律不跑。
 //
 // 怎么跑：交给安装库目录里的 libzccli.so（启动器）。它按自己的位置推加载器、glibc 版护栏和垫片，设好
-// LD_LIBRARY_PATH / LD_PRELOAD / HOME 再 exec glibc 2.31 的加载器；它还会核停用标记、过 45% 内存预算、
+// LD_LIBRARY_PATH / LD_PRELOAD / HOME 再 exec 对应版本的 glibc 加载器（默认 2.31；PHP / ImageMagick / C# 用 2.41）；它还会核停用标记、过 45% 内存预算、
 // 把 ZCODE_PROJECT_DIR 核成合法的工作区、设好 CA 证书和项目依赖目录。加载器、护栏库、垫片**不从环境里给**：
 // 环境变量模型能改，启动器给了也不认。
 //
@@ -17,8 +17,9 @@
 // 超时：工具和它起的子进程一起杀。spawn 时 detached: true 让它自己一个进程组，超时用 process.kill(-pid, SIGKILL)
 // 把整组带走；它退出后再确认一次进程组真的没了，等不到就如实写进返回。
 //
-// 内存看门狗：清单里给了 rssLimitKb 的工具（外置 Python 1 GB、ffmpeg 1.5 GB），每秒把进程组的 VmRSS 加起来看一次，
-// 超了就杀整组并说清楚。命令行直跑（shell 函数那条路）没有这个看门狗，只有启动器里的 45% 预算检查。
+// 内存看门狗：清单里给了 rssLimitKb 的工具（外置 Python 1 GB、ffmpeg 1.5 GB、Rust / JDK 3 GB、Dart / R / Octave 1.5 GB、PHP 1 GB，
+// 以及 ImageMagick / C# 的估计值），每秒把进程组的 VmRSS 加起来看一次，超了就杀整组并说清楚。
+// 命令行直跑（shell 函数那条路）没有这个看门狗，只有启动器里的 45% 预算检查。
 //
 // 退出码：工具自己的退出码原样返回；超时 124；内存超限 125；被信号杀死 128+信号号（并写明是哪个信号——
 // 1.6.6 把「被信号杀死」静默折成 126，和「工具已停用」混在一起，这次分开）。

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE typemap [
+  <!ELEMENT typemap (type)+>
+  <!ATTLIST typemap xmlns CDATA #FIXED ''>
+  <!ELEMENT type EMPTY>
+  <!ATTLIST type xmlns CDATA #FIXED '' encoding NMTOKEN #IMPLIED
+    family CDATA #REQUIRED format NMTOKEN #REQUIRED foundry NMTOKEN #REQUIRED
+    fullname CDATA #REQUIRED glyphs CDATA #REQUIRED metrics CDATA #REQUIRED
+    name NMTOKEN #REQUIRED stretch NMTOKEN #REQUIRED style NMTOKEN #REQUIRED
+    version CDATA #IMPLIED weight CDATA #REQUIRED>
+]>
+<!--
+  外置 ImageMagick 7.1.1 的字体表（附件 etc/ImageMagick-7/type.xml.tmpl，安装器把 {tool} 换成工具目录）。
+  路径都指向工具目录里的字体：DejaVu（share/fonts/truetype/dejavu/）、文泉驿微米黑 / 正黑（share/fonts/truetype/wqy/）、
+  gs 的 35 个 PostScript 字体（share/ghostscript/10.05.1/Resource/Font/）。原装包里那份 type.xml 不落盘。
+-->
+<typemap>
+  <type name="DejaVu-Sans-Bold" fullname="DejaVu Sans Bold" family="DejaVu Sans" foundry="DejaVu" weight="700" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"/>
+  <type name="DejaVu-Sans" fullname="DejaVu Sans" family="DejaVu Sans" foundry="DejaVu" weight="400" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSans.ttf"/>
+  <type name="DejaVu-Sans-Mono-Bold" fullname="DejaVu Sans Mono Bold" family="DejaVu Sans Mono" foundry="DejaVu" weight="700" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"/>
+  <type name="DejaVu-Sans-Mono-BoldOblique" fullname="DejaVu Sans Mono BoldOblique" family="DejaVu Sans Mono" foundry="DejaVu" weight="700" style="oblique" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSansMono-BoldOblique.ttf"/>
+  <type name="DejaVu-Sans-Mono-Oblique" fullname="DejaVu Sans Mono Oblique" family="DejaVu Sans Mono" foundry="DejaVu" weight="400" style="oblique" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf"/>
+  <type name="DejaVu-Sans-Mono" fullname="DejaVu Sans Mono" family="DejaVu Sans Mono" foundry="DejaVu" weight="400" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"/>
+  <type name="DejaVu-Serif-Bold" fullname="DejaVu Serif Bold" family="DejaVu Serif" foundry="DejaVu" weight="700" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"/>
+  <type name="DejaVu-Serif" fullname="DejaVu Serif" family="DejaVu Serif" foundry="DejaVu" weight="400" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/dejavu/DejaVuSerif.ttf"/>
+  <type name="WenQuanYi-Micro-Hei" fullname="WenQuanYi Micro Hei" family="WenQuanYi Micro Hei" foundry="WenQuanYi" weight="400" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/wqy/wqy-microhei.ttc"/>
+  <type name="WenQuanYi-Zen-Hei" fullname="WenQuanYi Zen Hei" family="WenQuanYi Zen Hei" foundry="WenQuanYi" weight="400" style="normal" stretch="normal" format="truetype" glyphs="{tool}/share/fonts/truetype/wqy/wqy-zenhei.ttc"/>
+  <type name="C059-BdIta" fullname="C059-BdIta" family="C059-BdIta" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/C059-BdIta"/>
+  <type name="C059-Bold" fullname="C059-Bold" family="C059-Bold" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/C059-Bold"/>
+  <type name="C059-Italic" fullname="C059-Italic" family="C059-Italic" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/C059-Italic"/>
+  <type name="C059-Roman" fullname="C059-Roman" family="C059-Roman" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/C059-Roman"/>
+  <type name="D050000L" fullname="D050000L" family="D050000L" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/D050000L"/>
+  <type name="NimbusMonoPS-Bold" fullname="NimbusMonoPS-Bold" family="NimbusMonoPS-Bold" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusMonoPS-Bold"/>
+  <type name="NimbusMonoPS-BoldItalic" fullname="NimbusMonoPS-BoldItalic" family="NimbusMonoPS-BoldItalic" foundry="URW" weight="700" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusMonoPS-BoldItalic"/>
+  <type name="NimbusMonoPS-Italic" fullname="NimbusMonoPS-Italic" family="NimbusMonoPS-Italic" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusMonoPS-Italic"/>
+  <type name="NimbusMonoPS-Regular" fullname="NimbusMonoPS-Regular" family="NimbusMonoPS-Regular" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusMonoPS-Regular"/>
+  <type name="NimbusRoman-Bold" fullname="NimbusRoman-Bold" family="NimbusRoman-Bold" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusRoman-Bold"/>
+  <type name="NimbusRoman-BoldItalic" fullname="NimbusRoman-BoldItalic" family="NimbusRoman-BoldItalic" foundry="URW" weight="700" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusRoman-BoldItalic"/>
+  <type name="NimbusRoman-Italic" fullname="NimbusRoman-Italic" family="NimbusRoman-Italic" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusRoman-Italic"/>
+  <type name="NimbusRoman-Regular" fullname="NimbusRoman-Regular" family="NimbusRoman-Regular" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusRoman-Regular"/>
+  <type name="NimbusSans-Bold" fullname="NimbusSans-Bold" family="NimbusSans-Bold" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSans-Bold"/>
+  <type name="NimbusSans-BoldItalic" fullname="NimbusSans-BoldItalic" family="NimbusSans-BoldItalic" foundry="URW" weight="700" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSans-BoldItalic"/>
+  <type name="NimbusSans-Italic" fullname="NimbusSans-Italic" family="NimbusSans-Italic" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSans-Italic"/>
+  <type name="NimbusSans-Regular" fullname="NimbusSans-Regular" family="NimbusSans-Regular" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSans-Regular"/>
+  <type name="NimbusSansNarrow-Bold" fullname="NimbusSansNarrow-Bold" family="NimbusSansNarrow-Bold" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSansNarrow-Bold"/>
+  <type name="NimbusSansNarrow-BoldOblique" fullname="NimbusSansNarrow-BoldOblique" family="NimbusSansNarrow-BoldOblique" foundry="URW" weight="700" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSansNarrow-BoldOblique"/>
+  <type name="NimbusSansNarrow-Oblique" fullname="NimbusSansNarrow-Oblique" family="NimbusSansNarrow-Oblique" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSansNarrow-Oblique"/>
+  <type name="NimbusSansNarrow-Regular" fullname="NimbusSansNarrow-Regular" family="NimbusSansNarrow-Regular" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/NimbusSansNarrow-Regular"/>
+  <type name="P052-Bold" fullname="P052-Bold" family="P052-Bold" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/P052-Bold"/>
+  <type name="P052-BoldItalic" fullname="P052-BoldItalic" family="P052-BoldItalic" foundry="URW" weight="700" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/P052-BoldItalic"/>
+  <type name="P052-Italic" fullname="P052-Italic" family="P052-Italic" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/P052-Italic"/>
+  <type name="P052-Roman" fullname="P052-Roman" family="P052-Roman" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/P052-Roman"/>
+  <type name="StandardSymbolsPS" fullname="StandardSymbolsPS" family="StandardSymbolsPS" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/StandardSymbolsPS"/>
+  <type name="URWBookman-Demi" fullname="URWBookman-Demi" family="URWBookman-Demi" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWBookman-Demi"/>
+  <type name="URWBookman-DemiItalic" fullname="URWBookman-DemiItalic" family="URWBookman-DemiItalic" foundry="URW" weight="700" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWBookman-DemiItalic"/>
+  <type name="URWBookman-Light" fullname="URWBookman-Light" family="URWBookman-Light" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWBookman-Light"/>
+  <type name="URWBookman-LightItalic" fullname="URWBookman-LightItalic" family="URWBookman-LightItalic" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWBookman-LightItalic"/>
+  <type name="URWGothic-Book" fullname="URWGothic-Book" family="URWGothic-Book" foundry="URW" weight="400" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWGothic-Book"/>
+  <type name="URWGothic-BookOblique" fullname="URWGothic-BookOblique" family="URWGothic-BookOblique" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWGothic-BookOblique"/>
+  <type name="URWGothic-Demi" fullname="URWGothic-Demi" family="URWGothic-Demi" foundry="URW" weight="700" style="normal" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWGothic-Demi"/>
+  <type name="URWGothic-DemiOblique" fullname="URWGothic-DemiOblique" family="URWGothic-DemiOblique" foundry="URW" weight="700" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/URWGothic-DemiOblique"/>
+  <type name="Z003-MediumItalic" fullname="Z003-MediumItalic" family="Z003-MediumItalic" foundry="URW" weight="400" style="italic" stretch="normal" format="type1" glyphs="{tool}/share/ghostscript/10.05.1/Resource/Font/Z003-MediumItalic"/>
+</typemap>

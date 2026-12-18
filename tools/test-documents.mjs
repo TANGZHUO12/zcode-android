@@ -991,8 +991,9 @@ await testAsync("MCP：initialize、tools/list、read_document、三个自检", 
     const pictured = await io.request("tools/call", { name: "read_document", arguments: { path: files.png } });
     assert.equal(pictured.result.isError, false);
     assert.deepEqual(pictured.result.content, [{ type: "image", data: TINY_PNG.toString("base64"), mimeType: "image/png" }, { type: "text", text: "[png] tiny.png，70 字节，1×1\n\n（图随这条结果一起发给你了。）" }]);
-    // 工具的说明里要教模型：扫描页和图片怎么办。
+    // 工具的说明里要教模型：扫描页和图片怎么办；内置不认的图片格式指路 media / 外置 ImageMagick。
     assert.match(listed.result.tools[0].description, /document_screenshot 的 page 参数逐页看/);
+    assert.match(listed.result.tools[0].description, /cli-imagemagick/);
     // 1.6.8：read_document 读带缓存值的公式格，给的是缓存值（回归，走的是真正的工具）。
     const formulas = await io.call("read_document", { path: files.formulas });
     assert.equal(formulas.text.split("\n")[6], "| 999 | 30 | #DIV/0! | TRUE | FALSE | 10-x |");
