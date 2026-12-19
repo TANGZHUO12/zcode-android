@@ -2,22 +2,32 @@
 //
 // 这一版只支持官方 Linux 版（glibc）的工具：清单条目的 kind 不是 "glibc" 的一律不跑。
 //
-// 怎么跑：交给安装库目录里的 libzccli.so（启动器）。它按自己的位置推加载器、glibc 版护栏和垫片，设好
-// LD_LIBRARY_PATH / LD_PRELOAD / HOME 再 exec 对应版本的 glibc 加载器（默认 2.31；PHP / ImageMagick / C# 用 2.41）；它还会核停用标记、过 45% 内存预算、
+// 借运行时工具的工具（清单条目的 runtime，1.7.4；SQLLine 借外置 JDK 的 bin/java）：程序 = <运行时工具的目录>/<launch.program>，
+// 用 program 选入口时是 <运行时工具的目录>/<programs[key].program>。自己目录里的标记文件（安装记录的 executable）不在 → 127；
+// 运行时工具没装（注册表没有或入口不在）或被停用 → 126。参数顺序：JVM 通用参数 → launch.jvm → -cp <自己的类路径> → 主类
+// → 默认参数（用户没给的）→ 用户参数（定义在 runtime-launch.mjs，shell 函数共用）。
+// 统一入口按「相对工具目录的 --program」交给启动器；借运行时的工具把运行时目录里的相对路径（bin/java）交给入口，
+// 由入口按规则文件的 runtime 解析（见 tools/native/zctool.c）。
+//
+// 怎么跑：交给安装库目录里的统一入口 libzctool.so：
+//   libzctool.so run --program <相对入口> <工具名> [JVM 补参 / 前置参数 / 用户参数…]
+// 入口自己凑齐启动器（libzccli.so）要的环境（glibc 目录、工具目录、这个工具的家、规则文件），再 execv 启动器。
+// 启动器按自己的位置推加载器、glibc 版护栏和垫片，设好 LD_LIBRARY_PATH / LD_PRELOAD / HOME 再 exec 对应版本的
+// glibc 加载器（默认 2.31；PHP / ImageMagick / C# 用 2.41）；它还会核停用标记、过 45% 内存预算、
 // 把 ZCODE_PROJECT_DIR 核成合法的工作区、设好 CA 证书和项目依赖目录。加载器、护栏库、垫片**不从环境里给**：
 // 环境变量模型能改，启动器给了也不认。
 //
-// 环境变量只给白名单里的这些（引擎或智能体的全部环境变量不能透给第三方工具，里面有 API 密钥之类的）。
-// PATH 只留系统目录；HOME 是这个工具自己的家（files/cli-home/<名字>，模型读不到）；代理和 DNS 继承。
-// ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR 是启动器和 shell 函数认路用的；
-// ZCODE_PROJECT_DIR 是当前工作区（启动器会再核一遍，不合法就改成默认工作区）。
+// 环境变量只给入口会从调用方继承的那几样白名单（引擎或智能体的全部环境变量不能透给第三方工具，里面有 API 密钥之类的）：
+// 语言 / 时区 / 终端 / 代理 / DNS / 系统目录、ZCODE_PROJECT_DIR 和 JVM 的 LC_ALL。PATH / HOME / TMPDIR /
+// ZCODE_CLI_* / ZCODE_GUARD_RULES / ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR 都由入口自己重算。
+// ZCODE_PROJECT_DIR 是当前工作区（原样传；启动器会再核一遍，不合法就拒绝）。
 //
 // 工作目录：工具的 cwd 就是当前工作区（不是引擎或智能体进程的目录）；相对路径按它解析。
 //
 // 超时：工具和它起的子进程一起杀。spawn 时 detached: true 让它自己一个进程组，超时用 process.kill(-pid, SIGKILL)
 // 把整组带走；它退出后再确认一次进程组真的没了，等不到就如实写进返回。
 //
-// 内存看门狗：清单里给了 rssLimitKb 的工具（外置 Python 1 GB、ffmpeg 1.5 GB、Rust / JDK 3 GB、Dart / R / Octave 1.5 GB、PHP 1 GB，
+// 内存看门狗：清单里给了 rssLimitKb 的工具（外置 Python 1 GB、ffmpeg 1.5 GB、Rust / JDK 3 GB、Dart / R / Octave 1.5 GB、PHP / SQLLine 1 GB，
 // 以及 ImageMagick / C# 的估计值），每秒把进程组的 VmRSS 加起来看一次，超了就杀整组并说清楚。
 // 命令行直跑（shell 函数那条路）没有这个看门狗，只有启动器里的 45% 预算检查。
 //
@@ -30,6 +40,7 @@ import { constants as osConstants } from "node:os";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { jdkLaunchArgs, JDK_LOCALE, JDK_TMP_SUBDIR } from "./jdk-launch.mjs";
+import { runtimeLaunchArgs } from "./runtime-launch.mjs";
 import { catalogEntry, homeDir, isDisabled, normalizeRecord, programEntry, readRegistry, toolDir } from "./state.mjs";
 import { workspaceOrDefault } from "./workspace.mjs";
 
@@ -44,15 +55,16 @@ const WATCHDOG_INTERVAL_MS = 1_000;
 
 /**
  * 从引擎（或智能体）环境里继承的变量：只有这些（值是进程启动时拿到的那个）。
- * 路径类的三项在没给的时候回落到本进程拿到的目录，免得 shell 函数找不到路。
+ * 和 tools/native/zctool.c 的 inherit_env 白名单是同一组；入口只认这些，别的给了也不带。
  */
 const INHERITED_ENV = [
-  "TMPDIR",
   "LANG",
   "TZ",
   "TERM",
   "SHELL",
   "USER",
+  "LOGNAME",
+  "PWD",
   "HTTP_PROXY",
   "HTTPS_PROXY",
   "NO_PROXY",
@@ -62,9 +74,10 @@ const INHERITED_ENV = [
   "no_proxy",
   "all_proxy",
   "ZC_DNS",
-  "ZCODE_P26_APP_DIR",
-  "ZCODE_ENGINE_DIR",
-  "ZCODE_NATIVE_DIR",
+  "ANDROID_ROOT",
+  "ANDROID_DATA",
+  "ZCODE_PROTOC",
+  "ZCODE_PROTOC_INCLUDE",
 ];
 
 /** 护栏的规则文件：引擎启动时写好的那一份（engine/guard-rules.cjs 写的）。 */
@@ -73,32 +86,22 @@ export function guardRulesFile(appDir) {
 }
 
 /**
- * 跑一次的工具环境（给 libzccli 用）。只给白名单，不透本进程的全部变量。
- * 规则文件的位置按固定地方找，不从环境里继承：它在哪儿是定死的（引擎启动时写的那一份），跟着环境走没有好处，
+ * 交给统一入口（libzctool.so）的环境：只给入口会从调用方继承的那几样（代理 / DNS / 语言 / 终端 / 系统目录），
+ * 加上当前工作区（原样传）和 JVM 的 LC_ALL。
+ * PATH / HOME / TMPDIR / ZCODE_CLI_* / ZCODE_GUARD_RULES / ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR
+ * 都由入口按自己的安装位置、App 目录和规则文件重算，这里不再给——给了入口也不认。
+ * 规则文件按固定地方找，不从环境里继承：它在哪儿是定死的（引擎启动时写的那一份），跟着环境走没有好处，
  * 还要防着被指到别处。文件不在就不跑（见下面 runTool）。
  */
-export function toolEnvironment({ appDir, engineDir, nativeDir, name, base = {}, workspaceRaw }) {
-  const env = {
-    PATH: "/system/bin:/system/xbin",
-    // 工具自己的家：凭据、缓存都写在这里（护栏对这个工具的进程放行，模型读不到）
-    HOME: homeDir(appDir, name),
-  };
+export function toolEnvironment({ name, base = {}, workspaceRaw }) {
+  const env = {};
   for (const key of INHERITED_ENV) {
     if (base[key] !== undefined) env[key] = base[key];
   }
-  if (!env.TMPDIR) env.TMPDIR = join(appDir, "cache");
   // JVM 工具（外置 JDK）：App 的 glibc 2.31 没有内置 UTF-8 locale，用白名单放行的 LC_ALL 指到随工具带的 C.UTF-8
   // （locale 数据在工具目录的 locale/，由启动器指过去）。
   if (catalogEntry(name)?.jvm) env.LC_ALL = JDK_LOCALE;
-  env.ZCODE_P26_APP_DIR = env.ZCODE_P26_APP_DIR || appDir;
-  env.ZCODE_ENGINE_DIR = env.ZCODE_ENGINE_DIR || engineDir;
-  env.ZCODE_NATIVE_DIR = env.ZCODE_NATIVE_DIR || nativeDir;
-  // 启动器只认这四个：glibc 目录、工具目录、这个工具的家、护栏的规则文件。加载器 / 护栏 / 垫片的路径它自己按位置推。
-  env.ZCODE_CLI_GLIBC = join(engineDir, "glibc");
-  env.ZCODE_CLI_TOOLS = join(appDir, "files", "cli");
-  env.ZCODE_CLI_HOME = homeDir(appDir, name);
-  env.ZCODE_GUARD_RULES = guardRulesFile(appDir);
-  // 当前工作区（启动器会核它是不是 <App>/files/home/.zcode/workspace/ 下面正好一层、已经存在的目录；不是就拒绝运行）。
+  // 当前工作区（原样传；启动器会核它是不是 <App>/files/home/.zcode/workspace/ 下面正好一层、已经存在的目录）。
   if (workspaceRaw) env.ZCODE_PROJECT_DIR = workspaceRaw;
   return env;
 }
@@ -196,6 +199,7 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
   // 路径不能是绝对路径、不能带 ..（清单是引擎自己的，但这里再挡一道）。
   let executable = record.executable;
   let prepend = [];
+  let selectedProgram = null;
   if (wanted !== undefined && wanted !== null && String(wanted).trim() !== "") {
     const programs = entry?.programs && typeof entry.programs === "object" ? entry.programs : null;
     const key = String(wanted).trim();
@@ -211,8 +215,42 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
     }
     executable = spec.program;
     prepend = spec.prepend;
+    selectedProgram = spec.program;
   }
-  const program = join(dir, executable);
+  const runtimeName = typeof entry?.runtime === "string" && entry.runtime ? entry.runtime : null;
+  let program;
+  let entryProgram;
+  if (runtimeName) {
+    // 自己目录里的标记文件（安装记录的 executable）不在：127。
+    const markerPath = join(dir, record.executable);
+    if (!existsSync(markerPath)) {
+      return refused(127, `「${name}」的程序标记文件不见了（${markerPath}）。请到「设置 → CLI」里删掉再装一次。`);
+    }
+    // 运行时工具（JDK）：注册表里要有、它的入口文件要在，而且没被停用；否则 126。
+    const runtimeEntry = catalogEntry(runtimeName);
+    const runtimeRecord = readRegistry(appDir)[runtimeName];
+    const runtimeDir = toolDir(appDir, runtimeName);
+    const runtimeLabel = runtimeEntry?.displayName || runtimeName;
+    const runtimeNormalized = runtimeRecord ? normalizeRecord(runtimeEntry, runtimeRecord) : null;
+    const runtimeInstalled = Boolean(runtimeNormalized && runtimeNormalized.executable && existsSync(join(runtimeDir, runtimeNormalized.executable)));
+    if (!runtimeInstalled) {
+      return refused(126, `「${name}」要先在「设置 → CLI」里装好并打开「${runtimeLabel}」才能运行（现在还找不到「${runtimeLabel}」的程序）。`);
+    }
+    const runtimeDisabled = isDisabled(appDir, runtimeName) || runtimeNormalized.enabled === false;
+    if (runtimeDisabled) {
+      return refused(126, `「${name}」要先在「设置 → CLI」里装好并打开「${runtimeLabel}」才能运行（「${runtimeLabel}」现在被停用了）。`);
+    }
+    const launch = entry?.launch;
+    const relative = selectedProgram ?? launch?.program;
+    if (!launch || typeof relative !== "string" || !relative || relative.startsWith("/") || relative.split("/").includes("..")) {
+      return refused(127, `「${name}」的启动配置不对（缺少 launch 或程序路径）。请到「设置 → CLI」里删掉再装一次。`);
+    }
+    program = join(runtimeDir, relative);
+    entryProgram = relative;
+  } else {
+    program = join(dir, executable);
+    entryProgram = executable;
+  }
   if (!existsSync(program)) {
     return refused(127, `「${name}」的程序文件不见了（${program}）。请到「设置 → CLI」里删掉再装一次。`);
   }
@@ -243,13 +281,16 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
   }
   const limit = Math.min(Math.max(Number(timeoutMs) || DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
   const where = workspace ?? workspaceOrDefault(appDir, (base ?? process.env).ZCODE_PROJECT_DIR);
-  const environment = toolEnvironment({ appDir, engineDir, nativeDir, name, base: base ?? process.env, workspaceRaw: where.raw });
-  const command = join(nativeDir, "libzccli.so");
+  const environment = toolEnvironment({ name, base: base ?? process.env, workspaceRaw: where.raw });
+  const command = join(nativeDir, "libzctool.so");
   // JVM 工具（外置 JDK）：JVM 必需的参数只能拼进命令行（JDK_JAVA_OPTIONS 会被启动器的环境白名单丢掉）。
   // 顺序是「JVM 补参 → 前置参数 → 用户参数」：-m <模块>/<主类> 之后的全部是传给主类的程序参数，-D、-Xmx 这些
   // JVM 选项必须排在 -m 前面（反过来的话 javac 会把 -Xmx1024m 当成自己的参数，报「无效的标志」）。
-  // 参数清单和 shell 函数共用 jdk-launch.mjs 这一份定义。
-  const fixed = [...(entry?.jvm ? jdkLaunchArgs(environment.ZCODE_CLI_HOME, args) : []), ...prepend];
+  // 借运行时工具的工具（SQLLine）：JVM 通用参数 → launch.jvm → -cp <自己的类路径> → 主类 → 默认参数（用户没给的）→ 用户参数。
+  // 参数清单和 shell 函数共用 jdk-launch.mjs / runtime-launch.mjs 这一份定义。
+  const fixed = runtimeName
+    ? [...runtimeLaunchArgs(entry, { tool: dir, home: homeDir(appDir, name), userArgs: args }), ...prepend]
+    : [...(entry?.jvm ? jdkLaunchArgs(homeDir(appDir, name), args, entry.heap) : []), ...prepend];
   const shown = [wanted ? `${name} ${String(wanted).trim()}` : name, ...args].join(" ");
   log(`cli run: ${shown}（glibc，cwd ${where.dir}）`);
   return new Promise((resolve) => {
@@ -259,7 +300,7 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
     let timedOut = false;
     let overLimit = false;
     // detached：工具和它起的子进程自己一组，超时能整组杀掉（不然只杀工具自己，子进程留着）。
-    const child = spawn(command, [program, ...fixed, ...args], { env: environment, cwd: where.dir, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn(command, ["run", "--program", entryProgram, name, ...fixed, ...args], { env: environment, cwd: where.dir, stdio: ["ignore", "pipe", "pipe"], detached: true });
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child.pid);

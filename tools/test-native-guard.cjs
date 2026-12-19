@@ -89,7 +89,7 @@ try {
     // 秘密目录：受保护里头的这几处连读都拦（偏好、数据库、无线调试私钥、签名、证书、命令行工具的家）。
     // files/cli-home（1.6.6）原来只在秘密名单里：三层护栏对它都是「拦读不拦写」，往里塞一个配置或凭据文件工具下次就照它行事。
     assert.deepEqual(written.secret.map(item => item.slice(appDir.length + 1)),
-      ['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs', 'files/cli-home'])
+      ['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs', 'files/cli-home', 'files/run/private', 'files/vault'])
     for (const item of written.secret) assert.ok(written.protected.includes(item), `${item} 应当在受保护名单里`)
     assert.equal(written.scope, 'downloads')
     assert.equal(written.log, path.join(appDir, 'files', 'logs', 'zcguard.log'))
@@ -165,6 +165,10 @@ try {
       // 多套 glibc：清单里写了 glibc 的工具才有这一项、值相等；没写的不写。
       if (entry.glibc !== undefined) assert.equal(item.glibc, entry.glibc, `${entry.name} 的 glibc 和清单不一致`)
       else assert.equal('glibc' in item, false, `${entry.name} 没写 glibc，不该凭空写出来`)
+      // 1.7.4 passwd：只有清单里写了 passwd: true 的工具才写进规则文件（SSH 需要它让垫片回答 getpwuid / getpwnam）。
+      if (entry.passwd === true) assert.equal(item.passwd, true, `${entry.name} 的 passwd 该写出来`)
+      else assert.equal('passwd' in item, false, `${entry.name} 没写 passwd（或是 false），不该凭空写出来`)
+      if (entry.name === 'ssh') assert.equal(item.passwd, true, 'SSH 的规则里要有 passwd: true（不然 ssh 启动即 255）')
     }
     // 每一套的目录只在清单里有工具用它时才写；php 选的是已知的套之一（具体编号还没定稿）。
     for (const id of GLIBC_SET_IDS) {
@@ -706,6 +710,89 @@ try {
     const ghost = ask(unknownFile, 'ghost')
     assert.equal(ghost.ok, '0')
     assert.match(ghost.why, /glibc/)
+
+    // 借运行时（1.7.4）：清单里写了 runtime 的工具（SQLLine 借外置 JDK 的 java），运行时工具的目录进只读名单、不进可写名单；
+    // 没写 runtime 的工具一个都不多。清单里暂时没有工具用 runtime 时也照样能测这一段（下面造一个）。
+    const cliRoot = path.join(appDir, 'files', 'cli')
+    const jdkDir = path.join(cliRoot, 'jdk')
+    const borrowed = Object.entries(baseRules.cliPolicy.tools).filter(([, item]) => item.runtime !== undefined)
+    assert.deepEqual(borrowed.map(([name]) => name), ['sqlline'], `清单里只有 sqlline 借运行时：${borrowed.map(([name]) => name).join('、')}`)
+    assert.equal(borrowed[0][1].runtime, 'jdk')
+    const sqlline = ask(rulesFile, 'sqlline')
+    assert.equal(sqlline.ok, '1', sqlline.why)
+    assert.ok(sqlline.ro.includes(jdkDir), `sqlline 的只读名单里该有运行时工具 jdk 的目录：${sqlline.ro.join(', ')}`)
+    assert.ok(sqlline.ro.includes(path.join(cliRoot, 'sqlline')), `sqlline 的只读名单里该有它自己的目录：${sqlline.ro.join(', ')}`)
+    assert.equal(sqlline.rw.includes(jdkDir), false, '运行时工具的目录只读，不进可写名单')
+    assert.equal(sqlline.rw.includes(path.join(cliRoot, 'sqlline')), false, '自己的目录也只读，不进可写名单')
+    for (const [name, plan] of [['libtv', libtv], ['php', php]]) {
+      assert.equal(plan.ro.includes(jdkDir), false, `${name} 没写 runtime，只读名单里不该有 jdk 的目录`)
+      assert.equal(plan.ro.includes(path.join(cliRoot, 'sqlline')), false, `${name} 没写 runtime，只读名单里不该有 sqlline 的目录`)
+    }
+    // 坏的 runtime：就是它自己、带斜杠、..、空串——都不运行（宁可不起）。
+    for (const [label, value] of [['self', 'rtprobe'], ['slash', 'a/b'], ['dotdot', '..'], ['dot', '.'], ['empty', '']]) {
+      const raw = JSON.parse(JSON.stringify(baseRules))
+      raw.cliPolicy.tools.rtprobe = { memoryMb: 1, runtime: value }
+      const file = path.join(root, `narrow-plan-runtime-${label}.json`)
+      fs.writeFileSync(file, JSON.stringify(raw))
+      const bad = ask(file, 'rtprobe')
+      assert.equal(bad.ok, '0', `runtime=${JSON.stringify(value)} 不该运行`)
+      assert.match(bad.why, /runtime/)
+    }
+    // 造一个好的：只读名单里有运行时工具的目录和它自己的目录，都不在可写名单里。
+    {
+      const raw = JSON.parse(JSON.stringify(baseRules))
+      raw.cliPolicy.tools.rtprobe = { memoryMb: 1, runtime: 'jdk' }
+      const file = path.join(root, 'narrow-plan-runtime-good.json')
+      fs.writeFileSync(file, JSON.stringify(raw))
+      const plan = ask(file, 'rtprobe')
+      assert.equal(plan.ok, '1', plan.why)
+      assert.ok(plan.ro.includes(jdkDir) && plan.ro.includes(path.join(cliRoot, 'rtprobe')), plan.ro.join(', '))
+      assert.equal(plan.rw.includes(jdkDir), false)
+    }
+  })
+
+  test('规则文件里的 runtime（1.7.4）：写了才有；只能是清单里另一个 glibc 工具、glibc 同一套，写错抛错；护栏的规则不变（rw/ro/protected/secret 不因 runtime 变）', () => {
+    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const { CATALOG } = require(path.join(engineDir, 'cli', 'state.mjs'))
+    const env = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    const read = () => JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8'))
+    const baseline = read()
+    assert.equal(baseline.cliPolicy.tools.sqlline.runtime, 'jdk')
+    const probe = { name: 'runtimeprobe', memoryMb: 1, runtime: 'jdk' }
+    CATALOG.push(probe)
+    try {
+      const after = read()
+      assert.equal(after.cliPolicy.tools.runtimeprobe.runtime, 'jdk')
+      for (const entry of CATALOG) {
+        if (entry.runtime === undefined) {
+          assert.equal('runtime' in after.cliPolicy.tools[entry.name], false, `${entry.name} 没写 runtime，不该凭空写出来`)
+        } else {
+          assert.equal(after.cliPolicy.tools[entry.name].runtime, entry.runtime, `${entry.name} 的 runtime 该原样写进规则`)
+        }
+      }
+      // runtime 只是启动器和窄权限方案读的一项：护栏的规则（哪些目录可写/只读/受保护/秘密）一个都不变。
+      assert.deepEqual(after.rw, baseline.rw)
+      assert.deepEqual(after.ro, baseline.ro)
+      assert.deepEqual(after.protected, baseline.protected)
+      assert.deepEqual(after.secret, baseline.secret)
+      const badValues = [
+        'runtimeprobe',            // 就是它自己
+        'no-such-tool',            // 不在清单里
+        'php',                     // 在清单里，但用的是另一套 glibc（php 是 2.41，启动器却按这个工具自己的条目选 2.31）
+        'a/b', '', '..', 'a b', 123, null, true, ['jdk'],
+      ]
+      for (const bad of badValues) {
+        probe.runtime = bad
+        assert.throws(() => writeGuardRules({ env, log: () => {} }), /runtime|glibc/, `清单里 runtime=${JSON.stringify(bad)} 该抛错`)
+      }
+      // 和运行时工具用同一套 glibc 的才过（借 php 的程序就得自己也用 2.41）。
+      probe.runtime = 'php'
+      probe.glibc = '241'
+      assert.equal(read().cliPolicy.tools.runtimeprobe.runtime, 'php')
+    } finally {
+      const at = CATALOG.indexOf(probe)
+      if (at >= 0) CATALOG.splice(at, 1)
+    }
   })
 
   test('规则文件里的 redirect（1.7.x）：写了才有、{tool}/{home} 已展开、写错抛错；护栏的规则和判定不变（不认 ZC_PATH_REDIRECT，rw/ro/protected/secret 不因 redirect 变）', () => {
@@ -760,6 +847,280 @@ try {
     // 护栏本身不认 ZC_PATH_REDIRECT：路径重定向只由启动器设环境、垫片做映射。
     const guardSource = fs.readFileSync(path.resolve(__dirname, 'native', 'guard.c'), 'utf8')
     assert.equal(guardSource.includes('ZC_PATH_REDIRECT'), false, '护栏不该认 ZC_PATH_REDIRECT：它按原始路径判，重定向只影响垫片')
+  })
+
+  test('cc 规则（1.7.4）：cliPolicy.cc 和 tools 平级——glibcIncludes 两套头目录、targets 按清单展开 {tool}/{engine} 且不越界、octave/php 带 unavailable；不写 tools 键；头目录不存在不抛错；写错清单抛错', () => {
+    const { writeGuardRules, GLIBC_SET_IDS } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const { CATALOG } = require(path.join(engineDir, 'cli', 'state.mjs'))
+    const env = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    const real = (target) => { try { return fs.realpathSync(target) } catch { return target } }
+    // 头目录和工具目录都还没建（设备端解压还没实现）：规则照样写得出来，不抛错，路径按解析后的 App 目录往下拼。
+    const written = JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8'))
+    const policy = written.cliPolicy
+    const cc = policy.cc
+    assert.ok(cc, '规则里没有 cliPolicy.cc')
+    assert.deepEqual(Object.keys(cc).sort(), ['glibcIncludes', 'targets'])
+    assert.equal('tools' in cc, false, 'cliPolicy.cc 里不许有 tools 键（原生 zc_json_key 会找错对象）')
+    // cliPolicy 里只能有一个 "tools" 键：原生 zc_json_key 在 cliPolicy 范围里找第一个 "tools"，多一个就会取错对象。
+    assert.equal(JSON.stringify(policy).split('"tools"').length - 1, 1, 'cliPolicy 里只能有一个 "tools" 键')
+    const appReal = real(appDir)
+    const engineReal = real(path.join(appDir, 'files', 'engine'))
+    const includeReal = path.join(engineReal, 'glibc-include')
+    const rInclude = path.join(engineReal, 'cli', 'r-include')
+    const headerSets = ['231', ...GLIBC_SET_IDS].sort()
+    assert.deepEqual(Object.keys(cc.glibcIncludes).sort(), headerSets, 'glibcIncludes 要带上 2.31 和表里每一套')
+    for (const id of headerSets) {
+      const root = path.join(includeReal, id)
+      assert.deepEqual(cc.glibcIncludes[id], { root, multiarch: path.join(root, 'aarch64-linux-gnu') }, `glibcIncludes.${id} 不对`)
+    }
+    // 当前 12 个工具都声明了 cc；targets 的键和清单一致。
+    for (const entry of CATALOG) assert.ok(entry.cc && typeof entry.cc === 'object', `${entry.name} 的清单条目缺 cc`)
+    assert.deepEqual(Object.keys(cc.targets).sort(), CATALOG.map((entry) => entry.name).sort())
+    const expectedHeaders = (entry) => entry.cc.headers.map((template) => template
+      .replaceAll('{tool}', real(path.join(appReal, 'files', 'cli', entry.name)))
+      .replaceAll('{engine}', engineReal))
+    for (const entry of CATALOG) {
+      const target = cc.targets[entry.name]
+      assert.equal(target.glibc, entry.glibc ?? '231', `${entry.name} 的 glibc 和清单不一致`)
+      assert.deepEqual(target.headers, expectedHeaders(entry), `${entry.name} 的 headers 展开后和清单不一致`)
+      if (entry.cc.unavailable) assert.equal(target.unavailable, entry.cc.unavailable, `${entry.name} 的 unavailable 和清单不一致`)
+      else assert.equal('unavailable' in target, false, `${entry.name} 没写 unavailable，不该凭空写出来`)
+      // 展开后的每个头目录都落在允许的根下面：这个工具自己的目录、engine/glibc-include、engine/cli/r-include。
+      const roots = [path.join(appReal, 'files', 'cli', entry.name), includeReal, rInclude]
+      for (const header of target.headers) {
+        assert.ok(header.startsWith('/'), `${entry.name} 的头目录不是绝对路径：${header}`)
+        assert.ok(roots.some((root) => header === root || header.startsWith(`${root}/`)), `${entry.name} 的头目录越界了：${header}`)
+      }
+      assert.equal(/\{(tool|engine)\}/.test(JSON.stringify(target.headers)), false, `${entry.name} 的 headers 还有没展开的占位符`)
+    }
+    // 具体几只：jdk 自带 jni.h / linux/jni_md.h；R 指向引擎目录的 cli/r-include；python / dart 指向工具自己的 include；
+    // 不带开发头的六只 headers 为空；octave / php 带中文 unavailable。
+    assert.deepEqual(cc.targets.jdk.headers, [
+      path.join(appReal, 'files', 'cli', 'jdk', 'include'),
+      path.join(appReal, 'files', 'cli', 'jdk', 'include', 'linux'),
+    ])
+    assert.deepEqual(cc.targets.r.headers, [rInclude])
+    assert.deepEqual(cc.targets.python.headers, [path.join(appReal, 'files', 'cli', 'python', 'include', 'python3.13')])
+    assert.deepEqual(cc.targets.dart.headers, [path.join(appReal, 'files', 'cli', 'dart', 'include')])
+    for (const name of ['libtv', 'ffmpeg', 'curl', 'rust', 'imagemagick', 'dotnet']) {
+      assert.deepEqual(cc.targets[name], { glibc: name === 'imagemagick' || name === 'dotnet' ? '241' : '231', headers: [] }, `${name} 不带开发头，headers 该为空`)
+    }
+    assert.equal(cc.targets.octave.glibc, '231')
+    assert.match(cc.targets.octave.unavailable, /Octave/)
+    assert.match(cc.targets.octave.unavailable, /mkoctfile/)
+    assert.deepEqual(cc.targets.octave.headers, [])
+    assert.equal(cc.targets.php.glibc, '241')
+    assert.match(cc.targets.php.unavailable, /PHP/)
+    assert.match(cc.targets.php.unavailable, /phpize/)
+    assert.deepEqual(cc.targets.php.headers, [])
+
+    // 头目录存在之后（有软链也照 realpath 解析）：{engine} 和 glibcIncludes 都解析到真实路径，规则照常写。
+    const ccRoot = path.join(root, 'cc-rules-tree')
+    const ccApp = path.join(ccRoot, 'app')
+    const ccReal = path.join(ccRoot, 'real-engine')
+    const ccTool = path.join(ccRoot, 'real-jdk')
+    for (const dir of [
+      path.join(ccApp, 'files', 'run'), path.join(ccApp, 'files', 'logs'), path.join(ccApp, 'files', 'engine'),
+      path.join(ccApp, 'files', 'home', '.zcode', 'workspace'),
+      path.join(ccReal, 'glibc-include', '231', 'aarch64-linux-gnu'), path.join(ccReal, 'glibc-include', '241'),
+      path.join(ccReal, 'cli', 'r-include'), path.join(ccTool, 'include', 'linux'),
+    ]) fs.mkdirSync(dir, { recursive: true })
+    fs.copyFileSync(path.join(engineDir, 'file-guard.cjs'), path.join(ccApp, 'files', 'engine', 'file-guard.cjs'))
+    fs.copyFileSync(path.join(engineDir, 'hardline.cjs'), path.join(ccApp, 'files', 'engine', 'hardline.cjs'))
+    fs.symlinkSync(path.join(ccReal, 'glibc-include'), path.join(ccApp, 'files', 'engine', 'glibc-include'))
+    fs.symlinkSync(path.join(ccReal, 'cli'), path.join(ccApp, 'files', 'engine', 'cli'))
+    fs.mkdirSync(path.join(ccApp, 'files', 'cli'), { recursive: true })
+    fs.symlinkSync(ccTool, path.join(ccApp, 'files', 'cli', 'jdk'))
+    const linked = JSON.parse(fs.readFileSync(writeGuardRules({
+      env: { ZCODE_P26_APP_DIR: ccApp, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: path.join(ccApp, 'files', 'home'), TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(ccApp, 'files', 'engine') },
+      log: () => {},
+    }), 'utf8')).cliPolicy.cc
+    assert.equal(linked.glibcIncludes['231'].root, path.join(ccReal, 'glibc-include', '231'))
+    assert.equal(linked.glibcIncludes['231'].multiarch, path.join(ccReal, 'glibc-include', '231', 'aarch64-linux-gnu'))
+    assert.equal(linked.glibcIncludes['241'].root, path.join(ccReal, 'glibc-include', '241'))
+    assert.deepEqual(linked.targets.r.headers, [path.join(ccReal, 'cli', 'r-include')])
+    assert.deepEqual(linked.targets.jdk.headers, [path.join(ccTool, 'include'), path.join(ccTool, 'include', 'linux')])
+
+    // 清单探测器：合法值写进 targets，没写 cc 的不进；写错在电脑上就抛 CatalogError（不能当成规则算不出来吞成 null）。
+    const probe = { name: 'ccprobe', memoryMb: 1 }
+    CATALOG.push(probe)
+    try {
+      probe.cc = { headers: ['{tool}/include', '{engine}/cli/r-include', '{engine}/glibc-include/231'] }
+      let after = JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8')).cliPolicy
+      assert.deepEqual(after.cc.targets.ccprobe, { glibc: '231', headers: [
+        path.join(appReal, 'files', 'cli', 'ccprobe', 'include'),
+        rInclude,
+        path.join(includeReal, '231'),
+      ] })
+      probe.glibc = GLIBC_SET_IDS[0]
+      after = JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8')).cliPolicy
+      assert.equal(after.cc.targets.ccprobe.glibc, GLIBC_SET_IDS[0])
+      delete probe.glibc
+      probe.cc = { headers: [], unavailable: '没有开发包' }
+      after = JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8')).cliPolicy
+      assert.deepEqual(after.cc.targets.ccprobe, { glibc: '231', headers: [], unavailable: '没有开发包' })
+      delete probe.cc
+      after = JSON.parse(fs.readFileSync(writeGuardRules({ env, log: () => {} }), 'utf8')).cliPolicy
+      assert.equal('ccprobe' in after.cc.targets, false, '没写 cc 的工具不该进 targets')
+      const badValues = [
+        null, 'x', [], 123,
+        { headers: 'x' },
+        { headers: [123] },
+        { headers: [''] },
+        { headers: ['/etc/include'] },
+        { headers: [path.join(includeReal, '231')] },
+        { headers: ['{tool}/../outside'] },
+        { headers: ['{tool}/include/../../outside'] },
+        { headers: ['{engine}/../outside'] },
+        { headers: ['{engine}/glibc'] },
+        { headers: ['{engine}/glibc-include/../cli'] },
+        { headers: ['{home}/include'] },
+        { headers: ['{tool}/include/{home}'] },
+        { headers: ['include'] },
+        { headers: ['{tool}{tool}'] },
+        { headers: ['{tool}/include\n'] },
+        { headers: [], unavailable: '' },
+        { headers: [], unavailable: 42 },
+        { headers: [], unavailable: 'a'.repeat(1024) },
+        { headers: [], unavailable: 'a\u0000b' },
+        { headers: [], unavailable: '带{花括号}' },
+        { headers: [], extra: true },
+      ]
+      for (const bad of badValues) {
+        probe.cc = bad
+        assert.throws(() => writeGuardRules({ env, log: () => {} }), /cc/, `清单里 cc=${JSON.stringify(bad)} 该抛错`)
+      }
+    } finally {
+      const at = CATALOG.indexOf(probe)
+      if (at >= 0) CATALOG.splice(at, 1)
+    }
+  })
+
+  test('cc 规则（1.7.4）：原生 cli-policy.h 的 zc_cli_policy_tool 在 cliPolicy.cc 存在（哪怕排在 tools 前面）时仍取到正确的 tools 对象；cc 不改窄权限结果', () => {
+    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const env = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine') }
+    const rulesFile = writeGuardRules({ env, log: () => {} })
+    const original = JSON.parse(fs.readFileSync(rulesFile, 'utf8'))
+    const policy = original.cliPolicy
+    assert.ok(policy.cc && policy.tools, '规则里缺 cliPolicy.cc 或 cliPolicy.tools')
+    assert.equal('tools' in policy.cc, false, 'cliPolicy.cc 里不许有 tools 键')
+    const native = path.resolve(__dirname, 'native')
+    const source = path.join(root, 'cc-policy-probe.c')
+    const program = path.join(root, 'cc-policy-probe')
+    fs.writeFileSync(source, [
+      '/* 由 tools/test-native-guard.cjs 生成。电脑上问原生规则解析（tools/native/cli-policy.h）：带 cliPolicy.cc 时 zc_cli_policy_tool 取到的还是 tools 对象，窄权限结果不变。 */',
+      '#include "cli-policy.h"',
+      'static int host_resolve(const char *path, char *out, size_t capacity) {',
+      '    char *resolved = realpath(path, out);',
+      '    return resolved != NULL && strlen(resolved) < capacity;',
+      '}',
+      'static char *slurp(const char *path) {',
+      '    FILE *file = fopen(path, "rb");',
+      '    if (!file) return NULL;',
+      '    fseek(file, 0, SEEK_END);',
+      '    long size = ftell(file);',
+      '    fseek(file, 0, SEEK_SET);',
+      '    char *text = malloc((size_t)size + 1);',
+      '    size_t got = fread(text, 1, (size_t)size, file);',
+      '    fclose(file);',
+      '    text[got] = 0;',
+      '    return text;',
+      '}',
+      'int main(int argc, char **argv) {',
+      '    if (argc < 4) return 64;',
+      '    char *json = slurp(argv[2]);',
+      '    if (!json) return 66;',
+      '    if (strcmp(argv[1], "tool") == 0) {',
+      '        const char *open = NULL, *close = NULL;',
+      '        int found = zc_cli_policy_tool(json, argv[3], &open, &close);',
+      '        printf("found=%d\\n", found);',
+      '        if (found) {',
+      '            long memory = -1;',
+      '            const char *value = zc_json_key(open, close, "memoryMb");',
+      '            if (value) zc_json_long(value, close, &memory);',
+      '            char glibc[16] = "";',
+      '            const char *glibc_value = zc_json_key(open, close, "glibc");',
+      '            if (glibc_value) zc_json_string(glibc_value, close, glibc, sizeof glibc);',
+      '            printf("memoryMb=%ld\\nglibc=%s\\n", memory, glibc);',
+      '        }',
+      '        free(json);',
+      '        return 0;',
+      '    }',
+      '    if (strcmp(argv[1], "plan") == 0) {',
+      '        if (argc < 7) return 64;',
+      '        static zc_cli_plan plan;',
+      '        const char *why = "";',
+      '        char *base_ro[] = { "/system", "/proc" };',
+      '        int ok = zc_cli_narrow_plan(json, argv[3], argv[4][0] ? argv[4] : NULL, argv[5], argv[6], base_ro, 2, host_resolve, &plan, &why);',
+      '        printf("ok=%d\\nwhy=%s\\n", ok, why);',
+      '        if (ok) {',
+      '            for (int i = 0; i < plan.nrw; i++) printf("rw=%s\\n", plan.rw[i]);',
+      '            for (int i = 0; i < plan.nro; i++) printf("ro=%s\\n", plan.ro[i]);',
+      '        }',
+      '        free(json);',
+      '        return 0;',
+      '    }',
+      '    return 65;',
+      '}',
+      '',
+    ].join('\n'))
+    const built = spawnSync('cc', ['-std=gnu11', '-O2', '-Wall', '-Wextra', `-I${native}`, source, '-o', program], { encoding: 'utf8' })
+    if (built.error) throw new Error(`找不到 C 编译器 cc，编不出 cc 规则解析测试：${built.error.message}`)
+    assert.equal(built.status, 0, `编不出 cc 规则解析测试：\n${built.stderr}`)
+    assert.equal(built.stderr, '', `编 cc 规则解析测试有警告：\n${built.stderr}`)
+    const parse = (stdout) => {
+      const out = {}
+      for (const line of stdout.split('\n')) {
+        const at = line.indexOf('=')
+        if (at >= 0) out[line.slice(0, at)] = line.slice(at + 1)
+      }
+      return out
+    }
+    const askTool = (file, name) => {
+      const result = spawnSync(program, ['tool', file, name], { encoding: 'utf8' })
+      assert.equal(result.status, 0, `问原生规则解析没答上来：${result.stderr}`)
+      return parse(result.stdout)
+    }
+    const askPlan = (file, name) => {
+      const result = spawnSync(program, ['plan', file, name, workspace, path.join(appDir, 'files', 'cli'), path.join(appDir, 'files', 'cli-home')], { encoding: 'utf8' })
+      assert.equal(result.status, 0, `问窄权限方案没答上来：${result.stderr}`)
+      return result.stdout
+    }
+    // 规则文件里有 cliPolicy.cc：zc_cli_policy_tool 取到的还是 tools 里那一份（内存预估、glibc 都对）。
+    assert.deepEqual(askTool(rulesFile, 'php'), { found: '1', memoryMb: '256', glibc: '241' })
+    assert.deepEqual(askTool(rulesFile, 'libtv'), { found: '1', memoryMb: '128', glibc: '' })
+    assert.deepEqual(askTool(rulesFile, 'r'), { found: '1', memoryMb: '512', glibc: '' })
+    assert.deepEqual(askTool(rulesFile, 'jdk'), { found: '1', memoryMb: '1024', glibc: '' })
+
+    // 把 cc 故意挪到 tools 前面（以后改字段顺序也会这样）：zc_json_key 找第一个 "tools" 时还是外层那个。
+    const reordered = { cliPolicy: {
+      ...Object.fromEntries(Object.entries(policy).filter(([key]) => key !== 'tools' && key !== 'cc')),
+      cc: policy.cc,
+      tools: policy.tools,
+    } }
+    const reorderedFile = path.join(root, 'cc-policy-cc-first.json')
+    fs.writeFileSync(reorderedFile, JSON.stringify(reordered))
+    assert.deepEqual(askTool(reorderedFile, 'php'), { found: '1', memoryMb: '256', glibc: '241' })
+    assert.deepEqual(askTool(reorderedFile, 'libtv'), { found: '1', memoryMb: '128', glibc: '' })
+
+    // cc.targets 里有 php、tools 里没有：必须取不到（要是新对象也叫 tools，这里就会把 cc 里的 php 当窄权限对象取出来）。
+    const targetsOnly = { cliPolicy: { cc: policy.cc, tools: { probe: { memoryMb: 77 } } } }
+    const targetsOnlyFile = path.join(root, 'cc-policy-targets-only.json')
+    fs.writeFileSync(targetsOnlyFile, JSON.stringify(targetsOnly))
+    assert.deepEqual(askTool(targetsOnlyFile, 'php'), { found: '0' })
+    assert.deepEqual(askTool(targetsOnlyFile, 'probe'), { found: '1', memoryMb: '77', glibc: '' })
+
+    // 窄权限结果不变：同一份规则去掉 cc 再问一遍，每个工具的输出一字不差；cc 排在 tools 前面的那份也一样。
+    const withoutCc = JSON.parse(fs.readFileSync(rulesFile, 'utf8'))
+    delete withoutCc.cliPolicy.cc
+    const withoutFile = path.join(root, 'cc-policy-without.json')
+    fs.writeFileSync(withoutFile, JSON.stringify(withoutCc))
+    for (const name of ['php', 'libtv', 'r', 'jdk', 'octave', 'python']) {
+      const withCc = askPlan(rulesFile, name)
+      assert.match(withCc, /^ok=1$/m, `${name} 带 cc 的规则里窄权限该成功：${withCc}`)
+      assert.equal(withCc, askPlan(withoutFile, name), `${name} 的窄权限结果不该因为 cliPolicy.cc 变`)
+      assert.equal(withCc, askPlan(reorderedFile, name), `${name} 的窄权限结果不该因为 cc 排在前面变`)
+    }
   })
 
   test('垫片目录级重定向（path-redirect.h）：按路径段匹配 / 不匹配 / 精确命中 / 坏规则跳过 / 没设变量不改路径', () => {
@@ -819,6 +1180,85 @@ try {
     assert.match(shimSource, /if \(redirect_path\(path, out, capacity\)\) return 1;\s*\n\s*return path_redirect\(path, out, capacity\);/)
   })
 
+  test('嵌套启动的判定（1.7.4）：看父进程内核可见的 /proc/<ppid>/exe，不看继承来的 ZCODE_CLI_TOOL', () => {
+    const native = path.resolve(__dirname, 'native')
+    // 启动器不该再读继承来的 ZCODE_CLI_TOOL 做判定；它自己最后设的那一份要留着（工具子进程和护栏认这一支要用）。
+    const launcherSource = fs.readFileSync(path.join(native, 'ldlaunch.c'), 'utf8')
+    assert.equal(launcherSource.includes('getenv("ZCODE_CLI_TOOL")'), false, '嵌套判定不该再读继承来的 ZCODE_CLI_TOOL')
+    assert.ok(launcherSource.includes('setenv("ZCODE_CLI_TOOL", name, 1)'), '启动器自己设的 ZCODE_CLI_TOOL 要留着')
+    const source = path.join(root, 'nested-parent.c')
+    const program = path.join(root, 'nested-parent')
+    fs.writeFileSync(source, [
+      '/* 由 tools/test-native-guard.cjs 生成。电脑上问启动器判定嵌套启动的那一段 C（ldlaunch.c），不跑启动器的 main。 */',
+      '#define main launcher_main',
+      '#include "ldlaunch.c"',
+      '#undef main',
+      'int main(int argc, char **argv) {',
+      '    if (argc < 2) return 64;',
+      '    if (strcmp(argv[1], "exe") == 0) {',
+      '        if (argc < 5) return 64;',
+      '        printf("nested=%d\\n", parent_exe_means_nested(argv[2], argv[3], argv[4]));',
+      '        return 0;',
+      '    }',
+      '    if (strcmp(argv[1], "live") == 0) {',
+      '        if (argc < 4) return 64;',
+      '        printf("nested=%d\\n", parent_is_tool_process(argv[2], argv[3]));',
+      '        return 0;',
+      '    }',
+      '    return 65;',
+      '}',
+      '',
+    ].join('\n'))
+    const built = spawnSync('cc', ['-std=gnu11', '-O2', '-Wall', '-Wextra', `-I${native}`, source, '-o', program], { encoding: 'utf8' })
+    if (built.error) throw new Error(`找不到 C 编译器 cc，编不出嵌套启动判定测试：${built.error.message}`)
+    assert.equal(built.status, 0, `编不出嵌套启动判定测试：\n${built.stderr}`)
+    assert.equal(built.stderr, '', `编嵌套启动判定测试有警告：\n${built.stderr}`)
+    const tree = path.join(root, 'nested-tree')
+    const libDir = path.join(tree, 'install-lib')
+    const toolsDir = path.join(tree, 'files', 'cli')
+    const toolBin = path.join(toolsDir, 'rust', 'bin')
+    fs.mkdirSync(libDir, { recursive: true })
+    fs.mkdirSync(toolBin, { recursive: true })
+    fs.writeFileSync(path.join(toolBin, 'cargo'), 'not really cargo\n')
+    const alias = path.join(tree, 'alias-to-cli')
+    fs.symlinkSync(toolsDir, alias)
+    const ask = (exe, extraEnv = {}) => {
+      const result = spawnSync(program, ['exe', exe, libDir, toolsDir], { encoding: 'utf8', env: { ...process.env, ...extraEnv } })
+      assert.equal(result.status, 0, `问嵌套判定没答上来：${result.stderr}`)
+      const at = result.stdout.indexOf('=')
+      return result.stdout.slice(at + 1).trim()
+    }
+    const { GLIBC_SET_IDS } = require(path.join(engineDir, 'guard-rules.cjs'))
+    // 本 App 的 glibc 加载器（2.31 和表里每一套）以及启动器自己：算嵌套。
+    assert.equal(ask(path.join(libDir, 'libld231.so')), '1', 'libld231.so 父进程该算嵌套')
+    for (const id of GLIBC_SET_IDS) assert.equal(ask(path.join(libDir, `libld${id}.so`)), '1', `libld${id}.so 父进程该算嵌套`)
+    assert.equal(ask(path.join(libDir, 'libzccli.so')), '1', '启动器自己当父进程该算嵌套')
+    assert.equal(ask(`${path.join(libDir, 'libld231.so')} (deleted)`), '1', '被删掉/替换的加载器路径（带 (deleted)）也该算嵌套')
+    // files/cli/<工具>/ 下面的程序：算嵌套；经符号链接指到 files/cli 下面的路径也算（解析后比）。
+    assert.equal(ask(path.join(toolBin, 'cargo')), '1', 'files/cli/<工具>/ 下的程序当父进程该算嵌套')
+    assert.equal(ask(path.join(alias, 'rust', 'bin', 'cargo')), '1', '经符号链接指到 files/cli/<工具>/ 的父进程该算嵌套')
+    // 父进程不是工具那一支的（bash / sh / node / 终端 / 别的 App / 同名但不在安装库目录或 files/cli 下面的文件）：都不算。
+    const notNested = [
+      '/system/bin/bash', '/system/bin/sh', '/system/bin/node', '/system/bin/linker64',
+      path.join(libDir, 'libdshnode'), path.join(libDir, 'libld999.so'), path.join(libDir, 'not-a-loader'),
+      path.join(tree, 'workspace', 'rustc'),
+      path.join(toolsDir, '..', 'cli-home', 'rust', 'tmp', 'x'),
+      toolsDir,
+      path.join(tree, 'other-app', 'lib', 'arm64', 'libld231.so'),
+      path.join(tree, 'other-install', 'lib', 'arm64', 'libzccli.so'),
+    ]
+    for (const exe of notNested) assert.equal(ask(exe), '0', `${exe} 当父进程不该算嵌套`)
+    // 继承来的 ZCODE_CLI_TOOL 再怎么写都不影响判定：bash / sh 里带着它，该不嵌套还是不嵌套；加载器父进程照算。
+    assert.equal(ask('/system/bin/bash', { ZCODE_CLI_TOOL: 'rust' }), '0', 'bash 里带 ZCODE_CLI_TOOL=rust 不该被当成嵌套')
+    assert.equal(ask('/system/bin/sh', { ZCODE_CLI_TOOL: 'rust' }), '0', 'sh 里带 ZCODE_CLI_TOOL=rust 不该被当成嵌套')
+    assert.equal(ask(path.join(libDir, 'libld231.so'), { ZCODE_CLI_TOOL: '' }), '1', '没有 ZCODE_CLI_TOOL 的加载器父进程照样算嵌套')
+    // 空路径 / 读不到 /proc（电脑上没有 /proc）：按不嵌套处理（更严）。
+    assert.equal(ask(''), '0', '空父进程路径该按不嵌套处理')
+    const live = spawnSync(program, ['live', libDir, toolsDir], { encoding: 'utf8' })
+    assert.equal(live.status, 0, `问真实父进程判定没答上来：${live.stderr}`)
+    assert.equal(live.stdout.trim(), 'nested=0', '电脑上的父进程（node 或读不到 /proc）不该算嵌套')
+  })
+
   test('借判定函数不会把护栏装进本进程', () => {
     // 上面那一步如果走错了路（把 file-guard.cjs 当普通模块加载了），这个进程的 fs 和 child_process 就已经被包装过。
     assert.equal(globalThis[Symbol.for('zcode.p26.fileGuard')], undefined, 'writeGuardRules 不该把护栏装进调用它的进程')
@@ -857,7 +1297,7 @@ try {
     for (const name of [
       'open', 'open64', 'openat', 'openat64', '__open_2', '__openat_2', 'fopen', 'fopen64', 'getaddrinfo',
       'opendir', 'stat', 'lstat', 'fstatat', 'scandir', 'scandirat', 'access', 'faccessat', 'readlink', 'readlinkat', 'realpath',
-      '__readlinkat_chk', '__realpath_chk',
+      '__readlinkat_chk', '__realpath_chk', 'getpwuid', 'getpwnam',
     ]) {
       assert.ok(shim.has(name), `libzcshim.so 没有导出 ${name}`)
     }
@@ -898,6 +1338,16 @@ try {
     }
     // 护栏不认 ZC_SELF_EXE：它认进程身份走的是裸系统调用，不受垫片如实回答的影响。
     assert.equal(fs.readFileSync(path.resolve(__dirname, 'native', 'guard.c'), 'utf8').includes('ZC_SELF_EXE'), false, '护栏不该认 ZC_SELF_EXE')
+    // 1.7.4：passwd 如实回答（ZC_PASSWD，见 glibc-shim.c 第 5 节）：只认这个变量；没有就转给真函数；护栏不认它。
+    assert.match(shimSource, /getenv\("ZC_PASSWD"\)/, 'glibc-shim.c 里没有 ZC_PASSWD 的读取')
+    assert.match(shimSource, /EXPORT struct passwd \*getpwuid\(uid_t uid\) \{[\s\S]*?REAL\(getpwuid\)\(uid\)/, 'getpwuid 包装没有转给真函数')
+    assert.match(shimSource, /EXPORT struct passwd \*getpwnam\(const char \*name\) \{[\s\S]*?REAL\(getpwnam\)\(name\)/, 'getpwnam 包装没有转给真函数')
+    assert.equal(fs.readFileSync(path.resolve(__dirname, 'native', 'guard.c'), 'utf8').includes('ZC_PASSWD'), false, '护栏不该认 ZC_PASSWD')
+    // 启动器：规则里的 passwd 字段读法 + 设 ZC_PASSWD 并读回核对。
+    const launcherSource = fs.readFileSync(path.resolve(__dirname, 'native', 'ldlaunch.c'), 'utf8')
+    assert.match(launcherSource, /static int passwd_field\(const char \*tool_open, const char \*tool_close\)/, 'ldlaunch.c 里没有 passwd_field')
+    assert.match(launcherSource, /setenv\("ZC_PASSWD", passwd_expected, 1\)/, 'ldlaunch.c 没有设 ZC_PASSWD')
+    assert.match(launcherSource, /getenv\("ZC_PASSWD"\)[\s\S]*?strcmp\(checked, passwd_expected\)/, 'ldlaunch.c 没有读回核对 ZC_PASSWD')
     // glibc 版护栏起安卓程序时要把垫片从预加载串里去掉：它得知道垫片叫什么（和自己同一个目录下的 libzcshim.so）。
     for (const file of ['libzcguard.so', 'libzcguard31.so']) assert.ok(fs.readFileSync(path.join(jni, file)).includes(Buffer.from('/libzcshim.so')), `${file} 里没有垫片的名字`)
   })
@@ -1081,6 +1531,167 @@ try {
     const check = spawnSync('bash', [path.resolve(__dirname, 'build-native.sh'), '--check'], { encoding: 'utf8' })
     assert.equal(check.status, 0, check.stderr || check.stdout)
     assert.match(check.stdout, /都和源码对得上/)
+  })
+
+  test('builtin 规则（1.7.4）：cliPolicy.builtin 和 tools / cc 平级，十个命令各有 { env }、占位符展开且无危险名；原生 C 解析器忽略它（窄权限结果不变）', () => {
+    const { writeGuardRules } = require(path.join(engineDir, 'guard-rules.cjs'))
+    const env = { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: 'downloads', HOME: home, TMPDIR: path.join(root, 'tmp'), ZCODE_ENGINE_DIR: path.join(appDir, 'files', 'engine'), ZCODE_NATIVE_DIR: nativeDir }
+    const rulesFile = writeGuardRules({ env, log: () => {} })
+    const written = JSON.parse(fs.readFileSync(rulesFile, 'utf8'))
+    const policy = written.cliPolicy
+    const real = (target) => { try { return fs.realpathSync(target) } catch { return target } }
+    // 1.7.4 runtimeLaunch（借运行时工具的工具，SQLLine）：和 tools / cc / builtin 平级，不带 tools 键；
+    // 下面把全部非 tools 字段（含 runtimeLaunch）挪到 tools 前面的 reordered 用例同时验证原生解析不受影响。
+    assert.ok(policy.runtimeLaunch && typeof policy.runtimeLaunch === 'object', '规则里没有 cliPolicy.runtimeLaunch')
+    assert.deepEqual(Object.keys(policy.runtimeLaunch), ['sqlline'])
+    assert.deepEqual(Object.keys(policy.runtimeLaunch.sqlline), ['jvm', 'classpath', 'main', 'defaults', 'locale'])
+    assert.equal('tools' in policy.runtimeLaunch, false, 'cliPolicy.runtimeLaunch 里不许有 tools 键')
+    assert.equal(JSON.stringify(policy).split('"tools"').length - 1, 1, 'cliPolicy 里只能有一个 "tools" 键')
+    // 形状：和 tools / cc 平级；十个命令，每个条目只有 env；cliPolicy 里只有一个 "tools" 键。
+    assert.ok(policy.builtin, '规则里没有 cliPolicy.builtin')
+    assert.deepEqual(Object.keys(policy.builtin), ['make', 'git', 'node', 'jq', 'rg', 'tree', 'patch', 'zip', 'xz', '7zz'])
+    assert.equal('tools' in policy.builtin, false, 'cliPolicy.builtin 里不许有 tools 键')
+    assert.equal(JSON.stringify(policy).split('"tools"').length - 1, 1, 'cliPolicy 里只能有一个 "tools" 键')
+    const appReal = real(appDir)
+    const engineReal = real(path.join(appDir, 'files', 'engine'))
+    const nativeReal = real(nativeDir)
+    const binPath = `${appReal}/files/bin:/system/bin:/system/xbin`
+    const forbidden = ['LD_PRELOAD', 'LD_LIBRARY_PATH', 'GCONV_PATH', 'LOCPATH', 'NLSPATH', 'HOSTALIASES', 'GLIBC_TUNABLES', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'BASH_ENV', 'ENV', 'PYTHONPATH', 'PIP_INDEX_URL', 'SSL_CERT_FILE', 'ZCODE_GUARD_MODE', 'ZC_DNS']
+    for (const [name, entry] of Object.entries(policy.builtin)) {
+      assert.deepEqual(Object.keys(entry), ['env'], `${name} 的条目形状该是 { env }`)
+      for (const [key, value] of Object.entries(entry.env)) {
+        assert.equal(typeof value, 'string');
+        assert.ok(value.length > 0, `${name} 的 ${key} 是空值`);
+        assert.equal(/[\u0000-\u001f\u007f]/.test(value), false, `${name} 的 ${key} 有控制字符`);
+        assert.equal(/[{]/.test(value), false, `${name} 的 ${key} 还有没展开的占位符：${value}`);
+        assert.equal(forbidden.includes(key) || key.startsWith('LD_') || key.startsWith('ZC_') || key.startsWith('ZCODE_GUARD_') || key.startsWith('PYTHON') || key.startsWith('PIP_') || key.startsWith('SSL_CERT_'), false, `${name} 里出现了危险变量名 ${key}`);
+      }
+      assert.equal(entry.env.PATH, binPath, `${name} 的 PATH 不对`);
+    }
+    assert.deepEqual(policy.builtin.make.env, {
+      PATH: binPath,
+      HOME: `${appReal}/cache/builtin/make/home`,
+      TMPDIR: `${appReal}/cache/builtin/make/tmp`,
+    }, '这个 App 没有 GCC 数据：make 不该写 ZCODE_GCC_FLAGS');
+    assert.equal(policy.builtin.git.env.HOME, `${appReal}/cache/builtin/git/home`);
+    assert.equal(policy.builtin.git.env.TMPDIR, `${appReal}/cache/builtin/git/tmp`);
+    assert.equal(policy.builtin.git.env.GIT_EXEC_PATH, `${appReal}/files/bin`);
+    assert.equal(policy.builtin.git.env.GIT_TEMPLATE_DIR, `${engineReal}/git-core/templates`);
+    assert.equal(policy.builtin.git.env.ZCODE_NODE_BIN, `${nativeReal}/libdshnode.so`);
+    assert.equal(policy.builtin.git.env.ZCODE_ENGINE_DIR, engineReal);
+    assert.equal(policy.builtin.git.env.GIT_CONFIG_VALUE_0, `${engineReal}/git-core/no-hooks`);
+    assert.equal(policy.builtin.git.env.GIT_CONFIG_GLOBAL, '/dev/null');
+    assert.equal(policy.builtin.git.env.GIT_AUTHOR_NAME, '涂鸦zcode');
+    assert.equal(policy.builtin.git.env.GIT_AUTHOR_EMAIL, 'zcode@localhost');
+    assert.deepEqual(policy.builtin.node.env, {
+      PATH: binPath,
+      HOME: `${appReal}/cache/builtin/node/home`,
+      TMPDIR: `${appReal}/cache/builtin/node/tmp`,
+    });
+    for (const name of ['jq', 'rg', 'tree']) assert.deepEqual(policy.builtin[name].env, { PATH: binPath });
+    for (const name of ['patch', 'zip', 'xz']) assert.deepEqual(policy.builtin[name].env, { PATH: binPath, TMPDIR: `${appReal}/cache/builtin/${name}/tmp` });
+    assert.deepEqual(policy.builtin['7zz'].env, { PATH: binPath, TMPDIR: `${appReal}/cache/builtin/7zz/tmp`, HOME: `${appReal}/cache/builtin/7zz/home` });
+    // 原有的 tools 没被改：几个 deepEqual 照旧。
+    assert.deepEqual(policy.tools.libtv, { memoryMb: 128, systemTimezone: true });
+    assert.deepEqual(policy.tools.python, { memoryMb: 256, deps: 'py-ext', userBase: true, systemTimezone: true });
+
+    // 原生 C 解析器（tools/native/cli-policy.h）忽略 cliPolicy.builtin：zc_cli_policy_tool 取到的还是 tools；
+    // 把 builtin 挪到 tools 前面也一样；窄权限方案（zc_cli_narrow_plan）的结果和没有 builtin 时一字不差。
+    const native = path.resolve(__dirname, 'native')
+    const source = path.join(root, 'builtin-policy-probe.c')
+    const program = path.join(root, 'builtin-policy-probe')
+    fs.writeFileSync(source, [
+      '/* 由 tools/test-native-guard.cjs 生成。带 cliPolicy.builtin 时问原生规则解析（cli-policy.h）：tools / 窄权限都不受影响。 */',
+      '#include "cli-policy.h"',
+      'static int host_resolve(const char *path, char *out, size_t capacity) {',
+      '    char *resolved = realpath(path, out);',
+      '    return resolved != NULL && strlen(resolved) < capacity;',
+      '}',
+      'static char *slurp(const char *path) {',
+      '    FILE *file = fopen(path, "rb");',
+      '    if (!file) return NULL;',
+      '    fseek(file, 0, SEEK_END);',
+      '    long size = ftell(file);',
+      '    fseek(file, 0, SEEK_SET);',
+      '    char *text = malloc((size_t)size + 1);',
+      '    size_t got = fread(text, 1, (size_t)size, file);',
+      '    fclose(file);',
+      '    text[got] = 0;',
+      '    return text;',
+      '}',
+      'int main(int argc, char **argv) {',
+      '    if (argc < 4) return 64;',
+      '    char *json = slurp(argv[1]);',
+      '    if (!json) return 66;',
+      '    if (strcmp(argv[2], "tool") == 0) {',
+      '        const char *open = NULL, *close = NULL;',
+      '        int found = zc_cli_policy_tool(json, argv[3], &open, &close);',
+      '        printf("found=%d\\n", found);',
+      '        if (found) {',
+      '            long memory = -1;',
+      '            const char *value = zc_json_key(open, close, "memoryMb");',
+      '            if (value) zc_json_long(value, close, &memory);',
+      '            printf("memoryMb=%ld\\n", memory);',
+      '        }',
+      '        free(json);',
+      '        return 0;',
+      '    }',
+      '    if (strcmp(argv[2], "plan") == 0) {',
+      '        if (argc < 6) return 64;',
+      '        static zc_cli_plan plan;',
+      '        const char *why = "";',
+      '        char *base_ro[] = { "/system", "/proc" };',
+      '        int ok = zc_cli_narrow_plan(json, argv[3], NULL, argv[4], argv[5], base_ro, 2, host_resolve, &plan, &why);',
+      '        printf("ok=%d\\n", ok);',
+      '        if (ok) {',
+      '            for (int i = 0; i < plan.nrw; i++) printf("rw=%s\\n", plan.rw[i]);',
+      '            for (int i = 0; i < plan.nro; i++) printf("ro=%s\\n", plan.ro[i]);',
+      '        }',
+      '        free(json);',
+      '        return 0;',
+      '    }',
+      '    return 65;',
+      '}',
+      '',
+    ].join('\n'))
+    const built = spawnSync('cc', ['-std=gnu11', '-O2', '-Wall', '-Wextra', `-I${native}`, source, '-o', program], { encoding: 'utf8' })
+    if (built.error) throw new Error(`找不到 C 编译器 cc，编不出 builtin 规则解析测试：${built.error.message}`)
+    assert.equal(built.status, 0, `编不出 builtin 规则解析测试：\n${built.stderr}`)
+    assert.equal(built.stderr, '', `编 builtin 规则解析测试有警告：\n${built.stderr}`)
+    const ask = (args) => {
+      const result = spawnSync(program, args, { encoding: 'utf8' })
+      assert.equal(result.status, 0, `问原生规则解析没答上来：${result.stderr}`)
+      const out = {}
+      for (const line of result.stdout.split('\n')) {
+        const at = line.indexOf('=')
+        if (at >= 0) out[line.slice(0, at)] = line.slice(at + 1)
+      }
+      return out
+    }
+    assert.deepEqual(ask([rulesFile, 'tool', 'php']), { found: '1', memoryMb: '256' })
+    assert.deepEqual(ask([rulesFile, 'tool', 'libtv']), { found: '1', memoryMb: '128' })
+    const cliHome = path.join(appDir, 'files', 'cli-home')
+    const cliRoot = path.join(appDir, 'files', 'cli')
+    for (const name of ['php', 'libtv']) {
+      const withBuiltin = ask([rulesFile, 'plan', name, cliRoot, cliHome])
+      const without = JSON.parse(fs.readFileSync(rulesFile, 'utf8'))
+      delete without.cliPolicy.builtin
+      const withoutFile = path.join(root, `builtin-policy-without-${name}.json`)
+      fs.writeFileSync(withoutFile, JSON.stringify(without))
+      assert.equal(withBuiltin.ok, '1', `${name} 的窄权限该成功`)
+      assert.deepEqual(withBuiltin, ask([withoutFile, 'plan', name, cliRoot, cliHome]), `${name} 的窄权限结果不该因为 cliPolicy.builtin 变`)
+    }
+    // builtin 排在 tools 前面：zc_json_key 找第一个 "tools" 时还是外层 tools 那个对象。
+    const reordered = { cliPolicy: {} }
+    for (const [key, value] of Object.entries(policy)) {
+      if (key === 'tools') continue
+      reordered.cliPolicy[key] = value
+    }
+    reordered.cliPolicy.tools = policy.tools
+    const reorderedFile = path.join(root, 'builtin-policy-first.json')
+    fs.writeFileSync(reorderedFile, JSON.stringify(reordered))
+    assert.deepEqual(ask([reorderedFile, 'tool', 'php']), { found: '1', memoryMb: '256' })
+    assert.deepEqual(ask([reorderedFile, 'plan', 'php', cliRoot, cliHome]), ask([rulesFile, 'plan', 'php', cliRoot, cliHome]))
   })
 
   console.log(`ok：${passed} 组检查全部通过（规则文件和判定函数一致、CLI 的两个目录是解析后的真实路径、不把护栏装进本进程、起子进程时按开关带上）`)

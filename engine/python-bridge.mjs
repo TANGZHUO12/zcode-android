@@ -248,7 +248,7 @@ export function startPythonBridge({ home, nodeBin, engineDir, log, startTimeoutM
     server.listen(0, HOST, () => {
       const { port } = server.address();
       log(`python bridge listening on ${HOST}:${port}`);
-      // 再写一份到 HOME 下：files/run/engine-status.json 在护栏的受保护目录里，调试用的脚本读不到。
+      // 再写一份到 HOME 下：files/run/private/engine-status.json 在护栏的秘密目录里（模型读不到），调试用的脚本另读这份。
       try {
         writeJson(join(home, ".zcode", "python-bridge.json"), { port, token });
       } catch (error) {

@@ -38,7 +38,7 @@ import java.util.Locale
 class EngineService : Service() {
     /**
      * 给界面进程绑定用：除了感知 `:engine` 进程存活，也支持在界面进程被系统回收重启后
-     * 从仍在跑的 `:engine` 内存里取回同一把 CLI 管理令牌（全程不写盘，且校验同 UID）。
+     * 从仍在跑的 `:engine` 内存里取回同一把 CLI 管理令牌（令牌只在 `:engine` 进程内存里，且校验同 UID）。
      */
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -59,7 +59,10 @@ class EngineService : Service() {
     @Volatile
     private var started = false
 
-    /** 这次引擎启动时由界面进程经 Intent 传进来的 CLI 管理令牌（只留内存，绝不写盘、不记日志）。 */
+    /**
+     * 这次引擎启动时由界面进程经 Intent 传进来的 CLI 管理令牌（不记日志）。启动 Node 之前写进秘密目录的
+     * files/run/private/cli-admin-token 交给引擎读一次（引擎读完即删），这里留一份在内存里供界面进程回查。
+     */
     @Volatile
     private var cliAdminToken: String = ""
 
@@ -140,7 +143,11 @@ class EngineService : Service() {
         val began = SystemClock.elapsedRealtime()
         runCatching {
             val engineDir = EngineInstaller.install(this)
+            // 1.7.4：状态文件在 files/run/private（秘密目录）；删的是新位置，旧位置的残留由 main.mjs 启动时清掉。
             EnginePaths.statusFile(this).delete()
+            // CLI 管理令牌不走环境变量（会在 /proc/<引擎进程>/environ 里留痕），每次启动写进秘密目录的临时文件；
+            // 引擎启动时读一次就删。令牌为空时这一步会删掉可能残留的旧文件，引擎按空令牌处理。
+            EngineEnv.writeCliAdminToken(this, cliAdminToken)
             val jitless = EnginePrefs.jitless(this)
             // 引擎的堆上限按这台设备的内存算（内存的 15%，见 EngineEnv.heapMbFor）。
             val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
@@ -151,7 +158,7 @@ class EngineService : Service() {
             keyVault = runCatching { AdbwKeyVault.Server(EnginePaths.adbwKeyVaultName(this)) }
                 .onFailure { Log.w(TAG, "adbw keyvault unavailable; wireless debugging will stay off", it) }
                 .getOrNull()
-            val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb, cliAdminToken)
+            val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb)
             keyVault?.let { Os.setenv("ZCODE_ADBW_KEYVAULT", it.name, true) }
             val log = rotateLogs()
             val logFd = ParcelFileDescriptor.open(
@@ -269,7 +276,7 @@ class EngineService : Service() {
         /** 界面进程用它告诉引擎「现在有没有任务在跑」（见 [EXTRA_RUNNING]），引擎据此拿放唤醒锁。 */
         const val ACTION_KEEP_AWAKE = "com.tangzhuo.zcode.engine.KEEP_AWAKE"
         const val EXTRA_RUNNING = "running"
-        /** CLI 管理令牌（1.6.7）：由界面进程经 Intent 带进 `:engine`，放进环境变量 `ZCODE_CLI_ADMIN_TOKEN`，不写盘。 */
+        /** CLI 管理令牌（1.6.7）：由界面进程经 Intent 带进 `:engine`，经 files/run/private/cli-admin-token 交给引擎读一次即删，不进环境变量。 */
         const val EXTRA_CLI_ADMIN_TOKEN = "cliAdminToken"
         internal const val BINDER_DESCRIPTOR = "com.tangzhuo.zcode.engine.EngineService"
         internal const val TRANSACTION_GET_CLI_ADMIN_TOKEN = IBinder.FIRST_CALL_TRANSACTION + 1

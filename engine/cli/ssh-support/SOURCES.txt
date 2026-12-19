@@ -1,0 +1,249 @@
+外置 SSH（OpenSSH 客户端）的来源说明（engine/cli/ssh-support/SOURCES.txt）——由 tools/build-ssh-packages.py 生成。
+
+OpenSSH 客户端：Debian 13（trixie）官方包 openssh-client 1:10.0p1-7+deb13u4（linux/arm64，glibc 2.38 符号上限，
+由引擎已有的 engine/glibc241 提供 libc / 加载器 / libz 等；安装时在设备上从 Debian 官方和公开镜像下载，
+逐包核对字节数和 sha256，不自己托管，不用任何私有存储）。
+
+全部可执行文件都装（做法 A：只当普通工具、给模型用；要生成密钥、传文件、端口转发）：
+  bin/ssh、bin/scp、bin/sftp、bin/ssh-keygen、bin/ssh-keyscan、bin/ssh-add、bin/ssh-agent
+  bin/ssh-argv0、bin/ssh-copy-id（shell 脚本，经启动器跑不了，只落盘）
+  lib/openssh/ssh-keysign、lib/openssh/ssh-pkcs11-helper、lib/openssh/ssh-sk-helper（helper 只落盘）
+  etc/ssh/ssh_config、LICENSES/openssh-client_copyright
+17 个运行时库包各取一个 .so 落到 lib/<NEEDED 名> + copyright 到 LICENSES/。
+
+每个包（顺序和 ssh-packages.mjs 的 SSH_PACKAGES 一致）：
+
+  包名 | 版本 | 归档路径 | 字节 | sha256 | 来源数 | 取的件数
+  ----------------------------------------------------------------------------------------------------
+  openssh-client | 1:10.0p1-7+deb13u4 | pool/main/o/openssh/openssh-client_10.0p1-7+deb13u4_arm64.deb | 926832 | e900c13c9a5267714fc2c2c1f369fe4a667c7dd4031266b1480250320f0bfcfb | 7 | 14
+  libbsd0 | 0.12.2-2 | pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb | 128944 | 6827c1b3ad8dcbf3478803f9150359433e3376a3bde01c4503888a22eb3924e3 | 7 | 2
+  libcap2 | 1:2.75-10+deb13u1+b3 | pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb | 28568 | 863aa5b9cdf6f80010b48982d4639126b09a89eeef2c0c5c7be226297c811581 | 7 | 2
+  libcbor0.10 | 0.10.2-2 | pool/main/libc/libcbor/libcbor0.10_0.10.2-2_arm64.deb | 27372 | 5e129095192ff766884e5ed13260644e510d20ed6b4facc47809bf2cb630117d | 7 | 2
+  libcom-err2 | 1.47.2-3+b12 | pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb | 24932 | 1acba7e14a17a3f4b8008454e1a75840a5cdff4259d3c1d369092d82089ea0d8 | 7 | 2
+  libedit2 | 3.1-20250104-1 | pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb | 89296 | 496c31df89fac9cb7e98102fcc21daf887376dcd9914f6322c86dd5bd4360ff1 | 7 | 2
+  libfido2-1 | 1.15.0-1+b1 | pool/main/libf/libfido2/libfido2-1_1.15.0-1+b1_arm64.deb | 74348 | 510f81957f2905c57d3d8681c3ed9bf68a17bfb254d721a578c88edd8158477c | 7 | 2
+  libgssapi-krb5-2 | 1.21.3-5+deb13u2 | pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb | 127872 | 10eed2ae453ec56135bf23fbf8b2b19cc6536017a3fe7702814c2bc6e185bf8c | 6 | 2
+  libk5crypto3 | 1.21.3-5+deb13u2 | pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb | 82180 | 1982449c930a9b52de8f976cb53af9e8aafb4382e63d7f619659a1e408a2cc5c | 6 | 2
+  libkeyutils1 | 1.6.3-6 | pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb | 9716 | 5e680f317a6613161986417fb3ed63007c9228343f5ac2348551b103cc7fd7b4 | 7 | 2
+  libkrb5-3 | 1.21.3-5+deb13u2 | pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb | 309152 | 613608b23bf38abc0ddbf167e6498e443e3cfb3d48e397f01a1af4d3497779f7 | 6 | 2
+  libkrb5support0 | 1.21.3-5+deb13u2 | pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb | 33236 | 637bc4633e83c7d46c08aa00e1680440bd63a1329e5e552955dab59579ddf1d4 | 6 | 2
+  libmd0 | 1.1.0-2+b1 | pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb | 33664 | 772e86842fd3fa1816a0cfee4833a73996aaa550461491543b886b9c8f999052 | 7 | 2
+  libpcre2-8-0 | 10.46-1~deb13u3 | pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb | 262648 | 1a02b7129990690ea095fd35d7ace6853742923d158019e1fb4ef27efd2c51a7 | 7 | 2
+  libselinux1 | 3.8.1-1 | pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb | 79352 | fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f | 7 | 2
+  libssl3t64 | 3.5.10-1~deb13u1 | pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb | 2781672 | 4b4eaf64e5c5eccbbd561f30620f4e37e66b32de0cde5f90c7c44f5c2a42fc56 | 6 | 2
+  libtinfo6 | 6.5+20250216-2 | pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb | 341360 | 2a747f7fff3c2347c357387a7133df997410f07ba1b1df1a1461a97bd7fbc2fc | 7 | 2
+  libudev1 | 257.13-1~deb13u1 | pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb | 144536 | 459b1c9c17cc3c586e90d13d2a991715d498c6eed6c046cabf321021167bc380 | 7 | 2
+
+每个包的下载地址（任何一处下回来的字节都要按上面的字节和 sha256 核对）：
+  openssh-client:
+    https://deb.debian.org/debian/pool/main/o/openssh/openssh-client_10.0p1-7+deb13u4_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/o/openssh/openssh-client_10.0p1-7+deb13u4_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/o/openssh/openssh-client_10.0p1-7+deb13u4_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/o/openssh/openssh-client_10.0p1-7+deb13u4_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/o/openssh/openssh-client_10.0p1-7+deb13u4_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/o/openssh/openssh-client_10.0p1-7+deb13u4_arm64.deb
+    https://snapshot.debian.org/file/a11a3a99492a69b6cfa862dfb1197334ca08bce3/openssh-client_10.0p1-7+deb13u4_arm64.deb
+  libbsd0:
+    https://deb.debian.org/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb
+    https://snapshot.debian.org/file/bf9e11cc725cba043e9bc68835837aa9deaf746c/libbsd0_0.12.2-2_arm64.deb
+  libcap2:
+    https://deb.debian.org/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+    https://snapshot.debian.org/file/2f11f716354a7ab401a65d0779de2579965dca5d/libcap2_2.75-10+deb13u1+b3_arm64.deb
+  libcbor0.10:
+    https://deb.debian.org/debian/pool/main/libc/libcbor/libcbor0.10_0.10.2-2_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/libc/libcbor/libcbor0.10_0.10.2-2_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/libc/libcbor/libcbor0.10_0.10.2-2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libc/libcbor/libcbor0.10_0.10.2-2_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libc/libcbor/libcbor0.10_0.10.2-2_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/libc/libcbor/libcbor0.10_0.10.2-2_arm64.deb
+    https://snapshot.debian.org/file/b6fc2eed791c948b334e765a9fcad32e7a116c62/libcbor0.10_0.10.2-2_arm64.deb
+  libcom-err2:
+    https://deb.debian.org/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb
+    https://snapshot.debian.org/file/2e84eee074d761fce690376c1cf7e052fca6c3e6/libcom-err2_1.47.2-3+b12_arm64.deb
+  libedit2:
+    https://deb.debian.org/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb
+    https://snapshot.debian.org/file/15b1682c4cc74efa277bd7f8793a26f17ed48f24/libedit2_3.1-20250104-1_arm64.deb
+  libfido2-1:
+    https://deb.debian.org/debian/pool/main/libf/libfido2/libfido2-1_1.15.0-1+b1_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/libf/libfido2/libfido2-1_1.15.0-1+b1_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/libf/libfido2/libfido2-1_1.15.0-1+b1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libf/libfido2/libfido2-1_1.15.0-1+b1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libf/libfido2/libfido2-1_1.15.0-1+b1_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/libf/libfido2/libfido2-1_1.15.0-1+b1_arm64.deb
+    https://snapshot.debian.org/file/4a4636c1cc85f2426b588fb9a0ac77c7daac9b33/libfido2-1_1.15.0-1+b1_arm64.deb
+  libgssapi-krb5-2:
+    https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    https://security.debian.org/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+    https://snapshot.debian.org/file/8a0e3be94ba0d3290d0f6111fa5df5539e0ebfe7/libgssapi-krb5-2_1.21.3-5+deb13u2_arm64.deb
+  libk5crypto3:
+    https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    https://security.debian.org/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+    https://snapshot.debian.org/file/e4b7c6786c1285ac1262516b5a845ae6116de16f/libk5crypto3_1.21.3-5+deb13u2_arm64.deb
+  libkeyutils1:
+    https://deb.debian.org/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_arm64.deb
+    https://snapshot.debian.org/file/bcb2ef3b92a9a8dd5652b73efa8b1beeb5e07d0a/libkeyutils1_1.6.3-6_arm64.deb
+  libkrb5-3:
+    https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    https://security.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+    https://snapshot.debian.org/file/2e27d7c6b55403a792128be0c84c50eb91bccd7b/libkrb5-3_1.21.3-5+deb13u2_arm64.deb
+  libkrb5support0:
+    https://deb.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    https://security.debian.org/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.aliyun.com/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.huaweicloud.com/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+    https://snapshot.debian.org/file/f76e7a513ea86ece4a7db62d43fc26356af383aa/libkrb5support0_1.21.3-5+deb13u2_arm64.deb
+  libmd0:
+    https://deb.debian.org/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb
+    https://snapshot.debian.org/file/8116ea5ad4527d00e5555b62a35aae2869ebd51c/libmd0_1.1.0-2+b1_arm64.deb
+  libpcre2-8-0:
+    https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+    https://snapshot.debian.org/file/278de97d430c18fce681d027ecd0b3b13fb667ef/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+  libselinux1:
+    https://deb.debian.org/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+    https://snapshot.debian.org/file/fb4a4673feba6e9418143e9bf3f43743f94bb494/libselinux1_3.8.1-1_arm64.deb
+  libssl3t64:
+    https://deb.debian.org/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    https://security.debian.org/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    https://mirrors.aliyun.com/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    https://mirrors.huaweicloud.com/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+    https://snapshot.debian.org/file/4862f730fdc245eacb70aee01d24e0ab3525a176/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+  libtinfo6:
+    https://deb.debian.org/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_arm64.deb
+    https://snapshot.debian.org/file/50dda313e588973a1657f81fce4cbb1d3b000055/libtinfo6_6.5+20250216-2_arm64.deb
+  libudev1:
+    https://deb.debian.org/debian/pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb
+    https://mirrors.aliyun.com/debian/pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb
+    https://mirrors.huaweicloud.com/debian/pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb
+    https://mirrors.tencent.com/debian/pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb
+    https://snapshot.debian.org/file/8cd4ebb59c350a4214d6e45398cbe3b558940ab2/libudev1_257.13-1~deb13u1_arm64.deb
+
+取哪些文件（pick；和 engine/cli/tar.mjs 的 extractDebPick 同口径，软链不落盘）：
+  openssh-client:
+    usr/bin/scp -> bin/scp (mode 0755)
+    usr/bin/sftp -> bin/sftp (mode 0755)
+    usr/bin/ssh -> bin/ssh (mode 0755)
+    usr/bin/ssh-add -> bin/ssh-add (mode 0755)
+    usr/bin/ssh-agent -> bin/ssh-agent (mode 0755)
+    usr/bin/ssh-argv0 -> bin/ssh-argv0 (mode 0755)
+    usr/bin/ssh-copy-id -> bin/ssh-copy-id (mode 0755)
+    usr/bin/ssh-keygen -> bin/ssh-keygen (mode 0755)
+    usr/bin/ssh-keyscan -> bin/ssh-keyscan (mode 0755)
+    usr/lib/openssh/ssh-keysign -> lib/openssh/ssh-keysign (mode 0755)
+    usr/lib/openssh/ssh-pkcs11-helper -> lib/openssh/ssh-pkcs11-helper (mode 0755)
+    usr/lib/openssh/ssh-sk-helper -> lib/openssh/ssh-sk-helper (mode 0755)
+    etc/ssh/ssh_config -> etc/ssh/ssh_config (mode 0644)
+    usr/share/doc/openssh-client/copyright -> LICENSES/openssh-client_copyright (mode 0644)
+  libbsd0:
+    usr/lib/aarch64-linux-gnu/libbsd.so.0.12.2 -> lib/libbsd.so.0 (mode 0755)
+    usr/share/doc/libbsd0/copyright -> LICENSES/libbsd0_copyright (mode 0644)
+  libcap2:
+    usr/lib/aarch64-linux-gnu/libcap.so.2.75 -> lib/libcap.so.2 (mode 0755)
+    usr/share/doc/libcap2/copyright -> LICENSES/libcap2_copyright (mode 0644)
+  libcbor0.10:
+    usr/lib/aarch64-linux-gnu/libcbor.so.0.10.2 -> lib/libcbor.so.0.10 (mode 0755)
+    usr/share/doc/libcbor0.10/copyright -> LICENSES/libcbor0.10_copyright (mode 0644)
+  libcom-err2:
+    usr/lib/aarch64-linux-gnu/libcom_err.so.2.1 -> lib/libcom_err.so.2 (mode 0755)
+    usr/share/doc/libcom-err2/copyright -> LICENSES/libcom-err2_copyright (mode 0644)
+  libedit2:
+    usr/lib/aarch64-linux-gnu/libedit.so.2.0.75 -> lib/libedit.so.2 (mode 0755)
+    usr/share/doc/libedit2/copyright -> LICENSES/libedit2_copyright (mode 0644)
+  libfido2-1:
+    usr/lib/aarch64-linux-gnu/libfido2.so.1.15.0 -> lib/libfido2.so.1 (mode 0755)
+    usr/share/doc/libfido2-1/copyright -> LICENSES/libfido2-1_copyright (mode 0644)
+  libgssapi-krb5-2:
+    usr/lib/aarch64-linux-gnu/libgssapi_krb5.so.2.2 -> lib/libgssapi_krb5.so.2 (mode 0755)
+    usr/share/doc/libgssapi-krb5-2/copyright -> LICENSES/libgssapi-krb5-2_copyright (mode 0644)
+  libk5crypto3:
+    usr/lib/aarch64-linux-gnu/libk5crypto.so.3.1 -> lib/libk5crypto.so.3 (mode 0755)
+    usr/share/doc/libk5crypto3/copyright -> LICENSES/libk5crypto3_copyright (mode 0644)
+  libkeyutils1:
+    usr/lib/aarch64-linux-gnu/libkeyutils.so.1.10 -> lib/libkeyutils.so.1 (mode 0755)
+    usr/share/doc/libkeyutils1/copyright -> LICENSES/libkeyutils1_copyright (mode 0644)
+  libkrb5-3:
+    usr/lib/aarch64-linux-gnu/libkrb5.so.3.3 -> lib/libkrb5.so.3 (mode 0755)
+    usr/share/doc/libkrb5-3/copyright -> LICENSES/libkrb5-3_copyright (mode 0644)
+  libkrb5support0:
+    usr/lib/aarch64-linux-gnu/libkrb5support.so.0.1 -> lib/libkrb5support.so.0 (mode 0755)
+    usr/share/doc/libkrb5support0/copyright -> LICENSES/libkrb5support0_copyright (mode 0644)
+  libmd0:
+    usr/lib/aarch64-linux-gnu/libmd.so.0.1.0 -> lib/libmd.so.0 (mode 0755)
+    usr/share/doc/libmd0/copyright -> LICENSES/libmd0_copyright (mode 0644)
+  libpcre2-8-0:
+    usr/lib/aarch64-linux-gnu/libpcre2-8.so.0.14.0 -> lib/libpcre2-8.so.0 (mode 0755)
+    usr/share/doc/libpcre2-8-0/copyright -> LICENSES/libpcre2-8-0_copyright (mode 0644)
+  libselinux1:
+    usr/lib/aarch64-linux-gnu/libselinux.so.1 -> lib/libselinux.so.1 (mode 0755)
+    usr/share/doc/libselinux1/copyright -> LICENSES/libselinux1_copyright (mode 0644)
+  libssl3t64:
+    usr/lib/aarch64-linux-gnu/libcrypto.so.3 -> lib/libcrypto.so.3 (mode 0755)
+    usr/share/doc/libssl3t64/copyright -> LICENSES/libssl3t64_copyright (mode 0644)
+  libtinfo6:
+    usr/lib/aarch64-linux-gnu/libtinfo.so.6.5 -> lib/libtinfo.so.6 (mode 0755)
+    usr/share/doc/libtinfo6/copyright -> LICENSES/libtinfo6_copyright (mode 0644)
+  libudev1:
+    usr/lib/aarch64-linux-gnu/libudev.so.1.7.10 -> lib/libudev.so.1 (mode 0755)
+    usr/share/doc/libudev1/copyright -> LICENSES/libudev1_copyright (mode 0644)
+
+许可：
+  OpenSSH 项目：BSD 式许可（见 LICENSES/openssh-client_copyright）；
+  各依赖库的许可原文都在 LICENSES/<包名>_copyright（取自 Debian 官方包的 usr/share/doc/<包>/copyright）。
+

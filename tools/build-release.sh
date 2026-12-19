@@ -41,9 +41,18 @@ python3 -I tools/fetch-glibc.py --check
 # 多套更新的 glibc：每一套的校验值、set_robust_list 的补丁、加载段对齐（libc 和加载器 64KB），以及安装库目录里的
 # libld<编号>.so 和 engine/glibc<编号>/ld-2.x.so 是同一份（见 tools/fetch-glibc-sets.py；不带 --set 就把每一套都核）。
 python3 -I tools/fetch-glibc-sets.py --check
+# glibc / R 头文件（engine/glibc-include/ 两套 tar.xz + engine/cli/r-include/，1.7.4）：产物和 manifest.json /
+# SOURCES.txt 对得上、大小写冲突仍按 tar.xz 打包、2.41 的 38 条 aarch64 asm 软链已解引用，对不上就不出包（见 tools/build-glibc-include.py）。
+python3 -I tools/build-glibc-include.py --check
 # 共用的时区库（engine/zoneinfo/，1.7.2）：每个文件的校验值和 manifest.json 对得上、关键时区在、都是时区文件；
 # 声明了 systemTimezone 的工具靠它拿本地时区，缺了那些工具读不到时区（见 tools/build-zoneinfo.py）。
 python3 -I tools/build-zoneinfo.py --check
+# 外置 SQLLine 的包清单和附件（engine/cli/sqlline-packages.mjs + engine/cli/sqlline-support/）：缓存里的文件和清单、
+# 原生库、许可全文的字节数和 sha256 对得上，生成物和生成器现在算出来的一字不差；对不上就不出包（见 tools/build-sqlline-packages.py）。
+python3 -I tools/build-sqlline-packages.py --check
+# 外置 SSH 的包清单和附件（engine/cli/ssh-packages.mjs + engine/cli/ssh-support/）：缓存里的 18 个 .deb 和清单的字节数、
+# sha256 对得上，pick 的文件都在，生成物和生成器现在算出来的一字不差；对不上就不出包（见 tools/build-ssh-packages.py）。
+python3 -I tools/build-ssh-packages.py --check
 # 外置 Rust 自带的三个包装程序和最小 glibc 链接环境（engine/cli/rust-support/，随引擎包分发）：清单和二进制对得上才出包。
 bash tools/rust-support/build.sh --check
 # numpy / pandas 依赖的 libgfortran：仓库里那一份是从 GCC 4.9.4 源码重编的 16KB 版（上游原版在 16KB 页的手机上

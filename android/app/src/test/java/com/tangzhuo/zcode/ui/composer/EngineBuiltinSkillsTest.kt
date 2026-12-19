@@ -6,11 +6,12 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * 安装包自带的内置技能（engine/skills 下那十二份）在界面上的英文介绍（EngineBuiltinSkills，1.6.9）：介绍是从 SKILL.md 读来的中文，
+ * 安装包自带的内置技能（engine/skills 下那十四份）在界面上的英文介绍（EngineBuiltinSkills，1.6.9）：介绍是从 SKILL.md 读来的中文，
  * 英文界面下换成表里的英文（设置 → 技能的列表行和详情、/、$、@ 面板里的技能）；中文界面下、不在表里的技能都照旧用服务端给的。
  */
 class EngineBuiltinSkillsTest {
@@ -20,8 +21,8 @@ class EngineBuiltinSkillsTest {
         AppLanguage.current = AppLanguage.ZH_CN
     }
 
-    /** 引擎目录里现有的十二份内置技能，也就是表里的键（名单以 tools/test-builtin-skills.cjs 为准）。 */
-    private val names = listOf("c-go-projects", "cli", "documents", "dynamic-workflows", "git", "java-projects", "media", "nas", "npm-packages", "python-run", "zcode-browser", "涂鸦zcode使用引导")
+    /** 引擎目录里现有的十四份内置技能，也就是表里的键（名单以 tools/test-builtin-skills.cjs 为准）。 */
+    private val names = listOf("c-go-projects", "cli", "documents", "dynamic-workflows", "git", "java-projects", "media", "nas", "npm-packages", "protobuf", "python-run", "vault", "zcode-browser", "涂鸦zcode使用引导")
 
     /** engine/skills/ 下带着 SKILL.md 的目录（测试的工作目录是 android/app，从别处跑时再往上一级找一次）。 */
     private val engineSkills: Set<String> =
@@ -36,7 +37,7 @@ class EngineBuiltinSkillsTest {
         jsonObj("id" to "u:$folder", "name" to folder.substringAfter('/'), "description" to description, "path" to "$home/.zcode/skills/$folder/SKILL.md", "scope" to scope)
 
     @Test
-    fun `the twelve builtin skills each have an english description`() {
+    fun `the fourteen builtin skills each have an english description`() {
         // 名单先和引擎目录对上：引擎加了一份内置技能、这里没跟着补，先红在这条。
         assertEquals(names.toSet(), engineSkills)
         assertEquals(names, EngineBuiltinSkills.descriptionsEn.keys.toList())
@@ -79,6 +80,49 @@ class EngineBuiltinSkillsTest {
         // @ 面板（技能那一组）和 $ 面板（斜杠命令那一组）用的是同一份英文；用户自己建的照旧。
         assertEquals(listOf("User · $git", "User · 审查代码"), MentionSources.skillItems(skills).map { it.description })
         assertEquals(listOf("User · $git", "User · 审查代码"), MentionSources.skillSuggestions(skills).map { it.description })
+    }
+
+    @Test
+    fun `the three routing descriptions mention SQLLine SSH and the fourteen tools`() {
+        for (name in listOf("cli", "python-run", "涂鸦zcode使用引导")) {
+            val text = EngineBuiltinSkills.descriptionsEn.getValue(name)
+            assertTrue("$name 的英文介绍里应该提到 SQLLine (external)：$text", text.contains("SQLLine (external)"))
+            assertTrue("$name 的英文介绍里应该提到 SSH (external)：$text", text.contains("SSH (external)"))
+        }
+        val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
+        assertTrue(guide, guide.contains("fourteen command-line extension tools"))
+        assertFalse(guide, guide.contains("thirteen"))
+        assertTrue(EngineBuiltinSkills.descriptionsEn.getValue("python-run").contains("cli-sqlline"))
+        assertTrue(EngineBuiltinSkills.descriptionsEn.getValue("python-run").contains("cli-ssh"))
+        assertTrue(EngineBuiltinSkills.descriptionsEn.getValue("git").contains("cli-ssh"))
+    }
+
+    @Test
+    fun `the vault description covers the three tools and the no-read rule`() {
+        val text = EngineBuiltinSkills.descriptionsEn.getValue("vault")
+        for (needle in listOf("vault_save", "vault_list", "vault_delete", "never read", "dialog", "files, memory or git config", "no vault_use")) {
+            assertTrue("$needle missing from vault description: $text", text.contains(needle))
+        }
+    }
+
+    @Test
+    fun `the 1_7_4 descriptions mention the unified entry relay browser tools and workspace handoff`() {
+        val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
+        for (needle in listOf("zc-tool", "builtin", "cc", "cli_serve", "model relay", "workspace", "narrow permission")) {
+            assertTrue("$needle missing from cli description: $cli", cli.contains(needle))
+        }
+        val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
+        assertTrue(guide, guide.contains("zc-tool"))
+        assertTrue(guide, guide.contains("workspace"))
+        val git = EngineBuiltinSkills.descriptionsEn.getValue("git")
+        assertTrue(git, git.contains("GIT_SSH_COMMAND"))
+        assertTrue(git, git.contains("vault"))
+        val browser = EngineBuiltinSkills.descriptionsEn.getValue("zcode-browser")
+        assertTrue(browser, browser.contains("17 tools"))
+        assertTrue(browser, browser.contains("cli_serve"))
+        val media = EngineBuiltinSkills.descriptionsEn.getValue("media")
+        assertTrue(media, media.contains("no bridge"))
+        assertTrue(media, media.contains("workspace"))
     }
 
     private companion object {

@@ -21,7 +21,7 @@
 // 后连的顶掉先连的。命令一般 30 秒没有回音就按超时回给 MCP（转 PDF、截图比较慢，单独放宽），不让模型那边干等。
 
 import { createServer } from "node:net";
-import { allowTools } from "./allowlist.mjs";
+import { allowTools, disallowTools } from "./allowlist.mjs";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
@@ -40,11 +40,21 @@ export const BROWSER_TOOLS = [
   "browser_screenshot",
   // 1.5.8：后退前进刷新、等页面里的元素、标签页（用户 2026-12-08 提的「总是重复加载、会被占用」）。
   "browser_navigate", "browser_wait", "browser_tabs",
+  // 1.7.4 调试三件套（只读，脱敏 / 上限在 App 里强制做）+ 执行页面 JS（每次审批）：见下面 BROWSER_CONFIRM_TOOLS。
+  "browser_console", "browser_network", "browser_dom", "browser_eval",
   // 1.5.9：把一份文档（PDF、Word、Excel、PPT）的某一页画成图给模型看（1.6.0 起能指定页，也能看图片文件）。借这条桥，但不碰网页和标签页。
   "document_screenshot",
   // 1.6.1：把一份文档（PDF / Word / Excel / PPT）或图片转成 PDF 文件（实现在 DocumentPdfExport.kt）。同样不碰网页和标签页。
   "document_pdf",
 ];
+/**
+ * 每次都要用户确认的浏览器工具：绝不进 `permission.allowedTools`（免确认清单）。
+ * `browser_eval` 能读页面 cookie / localStorage、能改页面状态、能带着登录态发同源请求，必须逐次审批；
+ * 注册时还会显式把它从旧配置的清单里拿掉（disallowTools），防止之前被写进去过。
+ */
+export const BROWSER_CONFIRM_TOOLS = ["browser_eval"];
+/** 免确认的浏览器工具：全部工具里去掉要确认的那几个。只有这部分进 `permission.allowedTools`。 */
+export const BROWSER_APPROVAL_FREE_TOOLS = BROWSER_TOOLS.filter((tool) => !BROWSER_CONFIRM_TOOLS.includes(tool));
 /** ZCode 调这个 MCP 服务器的工具时最多等多久：要大于上面最慢的那个，否则 ZCode 那边先放弃，白等一场。 */
 export const MCP_SERVER_TIMEOUT_MS = 190_000;
 
@@ -53,9 +63,22 @@ export function commandTimeoutMs(tool) {
   return COMMAND_TIMEOUT_MS[tool] ?? DEFAULT_COMMAND_TIMEOUT_MS;
 }
 
-/** 这些工具在 ZCode 里的全名（权限规则里要写全名）。 */
-export function browserToolNames(prefix = "mcp__zcode_browser__") {
+/** 全部浏览器工具在 ZCode 里的全名（含要确认的 `browser_eval`；tools/list 里就是这一组）。 */
+export function browserAllToolNames(prefix = "mcp__zcode_browser__") {
   return BROWSER_TOOLS.map((tool) => `${prefix}${tool}`);
+}
+
+/** 免确认清单里的全名（只含只读工具；`browser_eval` 不在里面，每次都要用户确认）。 */
+export function browserApprovalFreeToolNames(prefix = "mcp__zcode_browser__") {
+  return BROWSER_APPROVAL_FREE_TOOLS.map((tool) => `${prefix}${tool}`);
+}
+
+/**
+ * 历史上登记进 `permission.allowedTools` 的那一组（权限规则里要写全名）——默认就是免确认的只读工具，
+ * 不含每次要确认的 `browser_eval`；要全部工具用 [browserAllToolNames]。
+ */
+export function browserToolNames(prefix = "mcp__zcode_browser__") {
+  return browserApprovalFreeToolNames(prefix);
 }
 
 function sameToken(a, b) {
@@ -86,10 +109,14 @@ function registerMcpServer({ home, nodeBin, engineDir, port, token, enabled, log
     enabled,
     timeoutMs: MCP_SERVER_TIMEOUT_MS,
   };
-  allowTools(config, browserToolNames());
+  const allTools = browserAllToolNames();
+  const freeTools = browserApprovalFreeToolNames();
+  allowTools(config, freeTools);
+  // browser_eval（以及其他要确认的工具）显式从免确认清单里拿掉：以后改表、或者旧配置里本来有，都不会放行。
+  disallowTools(config, allTools.filter((name) => !freeTools.includes(name)));
   try {
     writeZcodeConfig(home, config);
-    log(`browser tools ${enabled ? "registered" : "registered but disabled"} (${browserToolNames().length} tools)`);
+    log(`browser tools ${enabled ? "registered" : "registered but disabled"} (${allTools.length} tools; ${freeTools.length} approval-free, ${allTools.length - freeTools.length} needs confirmation)`);
   } catch (error) {
     log(`cannot write the ZCode config; the browser tools are not registered: ${error.message}`);
   }

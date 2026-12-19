@@ -21,6 +21,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -81,6 +82,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
@@ -366,6 +369,12 @@ class BrowserController(
     /** 截图、录屏、转 PDF（实现在 BrowserCapture），跟着当前的 WebView 走。 */
     private var capture: BrowserCapture = newCapture()
 
+    /**
+     * 调试三件套（1.7.4）的原生控制台环形缓冲：只放内存，导航 / 重建 / 销毁时清空。
+     * 页面脚本那边的缓冲也在 WebView 自己里面（新文档自动清空）；两边的合并和脱敏在 [BrowserDiagnostics] 里做。
+     */
+    private val nativeConsole = NativeConsoleBuffer()
+
     private fun newCapture(): BrowserCapture = BrowserCapture(webView.context, webView, scope, evaluate = { script -> evaluate(script) }, sessionTarget = sessionTarget)
 
     private fun buildWebView(): WebView = WebView(appContext).apply {
@@ -394,12 +403,17 @@ class BrowserController(
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 this@BrowserController.url = url
                 this@BrowserController.lastError = null
+                // 换了页面：上一页的控制台缓冲清掉（只放内存）；脚本状态随新文档自动重置，这里尽早注入一次。
+                nativeConsole.clear()
+                injectDebugScript()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 this@BrowserController.url = url
                 loaded?.complete(Unit)
                 loaded = null
+                // onPageStarted 那一次可能落在旧文档上（或者还没准备好）：结束时再兜底装一次（脚本自己幂等）。
+                injectDebugScript()
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -449,12 +463,35 @@ class BrowserController(
                 result.confirm()
                 return true
             }
+
+            /**
+             * 控制台 / JS 报错的基线（1.7.4）：不受页面改写，回调可能很频繁、也可能不在主线程——
+             * [NativeConsoleBuffer.add] 自己加锁，只做脱敏 / 截断 / 环形追加，不碰 View 和 Compose 状态。
+             * 返回 true 表示由我们处理（不再往 logcat 打）。
+             */
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                val level = when (consoleMessage.messageLevel()) {
+                    ConsoleMessage.MessageLevel.ERROR -> "error"
+                    ConsoleMessage.MessageLevel.WARNING -> "warn"
+                    ConsoleMessage.MessageLevel.DEBUG -> "debug"
+                    ConsoleMessage.MessageLevel.LOG, ConsoleMessage.MessageLevel.TIP -> "log"
+                    else -> "log"
+                }
+                nativeConsole.add(
+                    level = level,
+                    message = consoleMessage.message().orEmpty(),
+                    source = consoleMessage.sourceId().orEmpty(),
+                    line = consoleMessage.lineNumber(),
+                )
+                return true
+            }
         }
     }
 
     /** 界面没了的时候放掉 WebView（面板关掉不放，模型还能接着用）。 */
     fun destroy() {
         recordingHandle?.stop()
+        nativeConsole.clear()
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.destroy()
@@ -471,6 +508,7 @@ class BrowserController(
         runCatching { old.stopLoading(); old.destroy() }
         webView = buildWebView()
         capture = newCapture()
+        nativeConsole.clear()
         title = null
         favicon = null
         if (!address.isNullOrBlank() && address != "about:blank") load(address)
@@ -677,6 +715,148 @@ class BrowserController(
         }
     }
 
+    // ── 调试三件套 + browser_eval（1.7.4）────────────────────────────────────────
+
+    private fun requirePageUrl(): String {
+        val current = webView.url
+        if (current.isNullOrBlank() || current == "about:blank") {
+            throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "no page has been opened yet: call browser_open first")
+        }
+        return current
+    }
+
+    /**
+     * 确认页面里装好了捕获脚本。注入时机是 onPageStarted / onPageFinished；这里兜底再装一次，
+     * 并回读确认（evaluateJavascript 不回传脚本语法错误，只能看 API 在不在）。
+     */
+    private suspend fun ensureDebugScript(): Boolean {
+        val probe = try {
+            evaluate(BrowserDebugScripts.installedProbe())
+        } catch (_: BrowserFailure) {
+            return false
+        }
+        if (probe?.get("ready")?.isJsonTrue() == true) return true
+        val injected = try {
+            evaluate(BrowserDebugScripts.capture())
+            true
+        } catch (_: BrowserFailure) {
+            false
+        }
+        if (!injected) return false
+        val again = try {
+            evaluate(BrowserDebugScripts.installedProbe())
+        } catch (_: BrowserFailure) {
+            return false
+        }
+        return again?.get("ready")?.isJsonTrue() == true
+    }
+
+    /** 在 onPageStarted / onPageFinished 里尽早装捕获脚本（已经装过就不重复注入 39 KB 的脚本）。 */
+    private fun injectDebugScript() {
+        val view = webView
+        runCatching {
+            view.evaluateJavascript(BrowserDebugScripts.installedBoolean()) { raw ->
+                if (raw != "true" && raw != "\"true\"" && view === webView) {
+                    runCatching { view.evaluateJavascript(BrowserDebugScripts.capture(), null) }
+                }
+            }
+        }
+    }
+
+    /**
+     * `browser_console`：原生 onConsoleMessage（基线，不受页面改写）+ 注入脚本的 console / error / unhandledrejection。
+     * 脚本装不上或页面卡住时至少把原生缓冲回给模型；`clear` 先返回当前内容再清空（响应里带 cleared: true）。
+     */
+    internal suspend fun console(limit: Int, level: String, clear: Boolean): JsonObject {
+        val url = requirePageUrl()
+        val script = if (ensureDebugScript()) {
+            runCatching { evaluate(BrowserDebugScripts.consoleDataCall()) }.getOrNull() ?: jsonObj()
+        } else {
+            jsonObj()
+        }
+        val report = BrowserDiagnostics.buildConsoleReport(
+            url = url,
+            native = nativeConsole.snapshot(),
+            nativeDropped = nativeConsole.dropped(),
+            script = script,
+            limit = limit,
+            level = level,
+        )
+        if (clear) {
+            nativeConsole.clear()
+            runCatching { evaluate(BrowserDebugScripts.clearSectionCall("console")) }
+        }
+        return if (clear) JsonObject(report + ("cleared" to JsonPrimitive(true))) else report
+    }
+
+    /**
+     * `browser_network`：fetch / XHR 包装 + Resource Timing。只采请求级元数据（脱敏头、状态、耗时、大小），
+     * 不采请求体 / 响应体（WebView 的 shouldInterceptRequest 没有响应回调），也绝不自己重发请求。
+     */
+    internal suspend fun network(limit: Int, filter: String, clear: Boolean): JsonObject {
+        val url = requirePageUrl()
+        if (!ensureDebugScript()) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the debug capture script could not be installed in this page")
+        }
+        val script = evaluate(BrowserDebugScripts.networkDataCall()) ?: jsonObj()
+        val report = BrowserDiagnostics.buildNetworkReport(url, script, limit, filter)
+        if (clear) runCatching { evaluate(BrowserDebugScripts.clearSectionCall("network")) }
+        return if (clear) JsonObject(report + ("cleared" to JsonPrimitive(true))) else report
+    }
+
+    /**
+     * `browser_dom`：不给 selector 回页面摘要；给了就回元素信息（selector 可以直接给 browser_read 的 ref，如 e3）。
+     * `highlight` 会在页面里画一个临时的固定高亮框（下次调用 / 导航清掉）；离屏截图的页面是重新加载的，高亮带不过去。
+     */
+    internal suspend fun dom(selector: String?, maxChars: Int, highlight: Boolean): JsonObject {
+        val url = requirePageUrl()
+        if (!ensureDebugScript()) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the debug capture script could not be installed in this page")
+        }
+        val chosen = selector?.takeIf { it.isNotBlank() }
+        val cap = maxChars.coerceIn(DiagnosticLimits.MIN_HTML, DiagnosticLimits.MAX_HTML)
+        val page = if (chosen == null) {
+            evaluate(BrowserDebugScripts.domSummaryCall(cap))
+        } else {
+            val ref = chosen.takeIf { REF_PATTERN.matches(it) }
+            val query = BrowserScripts.query(ref, chosen) ?: chosen
+            evaluate(BrowserDebugScripts.describeElementCall(query, cap, highlight))
+        }
+        if (page == null) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the page did not answer")
+        return BrowserDiagnostics.sanitizeDomResult(page, url, chosen)
+    }
+
+    /**
+     * `browser_eval`：在页面主框架里执行任意 JS（函数体，用 return 返回）。**每次都要用户确认**（不进免确认清单，见
+     * engine/browser-bridge.mjs）。同步跑，不 await Promise；代码最多 8000 字；内部走 evaluate 的 20 秒超时。
+     * 异常不回成桥错误，而是 `{ok:false, error}`（错误信息脱敏 / 截断）。
+     */
+    internal suspend fun eval(code: String, maxChars: Int): JsonObject {
+        val url = requirePageUrl()
+        if (code.isBlank()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "code is required")
+        if (code.length > DiagnosticLimits.MAX_EVAL_CODE) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "code is too long (${code.length} characters; max ${DiagnosticLimits.MAX_EVAL_CODE})")
+        }
+        if (!ensureDebugScript()) {
+            throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the debug capture script could not be installed in this page")
+        }
+        val cap = maxChars.coerceIn(1, DiagnosticLimits.MAX_EVAL_CHARS)
+        val page = evaluate(BrowserDebugScripts.evalCall(code, cap))
+            ?: jsonObj("ok" to false, "value" to JsonNull, "truncated" to false, "error" to "the page did not answer (the code may have a syntax error, or the page is stuck)")
+        val ok = page["ok"]?.isJsonTrue() == true
+        val error = page.str("error")?.takeIf { it.isNotBlank() && it != "null" }?.let {
+            DiagnosticRedaction.truncate(DiagnosticRedaction.redactText(it, false), 2000)
+        }
+        val value: JsonElement = page["value"] ?: JsonNull
+        val map = LinkedHashMap<String, JsonElement>()
+        map["url"] = JsonPrimitive(DiagnosticRedaction.redactUrl(url))
+        map["ok"] = JsonPrimitive(ok)
+        map["value"] = value
+        map["truncated"] = JsonPrimitive(page["truncated"]?.isJsonTrue() == true)
+        map["error"] = error?.let { JsonPrimitive(it) } ?: JsonNull
+        return JsonObject(map)
+    }
+
     internal fun state(): JsonObject = jsonObj(
         "url" to webView.url,
         "title" to (title ?: webView.title),
@@ -750,5 +930,7 @@ class BrowserController(
         const val NAVIGATE_TIMEOUT_MS = 15_000L
         /** 等页面里的元素 / 文字最多等多久。 */
         const val WAIT_MAX_MS = 60_000L
+        /** browser_dom 里把 browser_read 的 ref（e0、e1…）当成选择器时的形状。 */
+        val REF_PATTERN = Regex("^e\\d+$")
     }
 }

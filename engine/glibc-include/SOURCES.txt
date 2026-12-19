@@ -1,0 +1,76 @@
+glibc / R 头文件（外置工具「zc-tool cc」给 glibc 程序编纯 C 库用）。由 tools/build-glibc-include.py 生成，不要手改。
+用途：按工具用的 glibc 选一套头（2.31 或 2.41），入口加两个 -isystem：<头>/ 和 <头>/aarch64-linux-gnu/；R 的头供编 R 扩展用。
+三份头都在引擎目录里（不放进任何工具的目录，已装工具不用重装）。
+
+生成与核对：
+  python3 -I tools/build-glibc-include.py              从 Debian / CRAN 官方包重新生成（缓存：~/.zcode-android/deps-cache/glibc-include/）
+  python3 -I tools/build-glibc-include.py --check      只核对、不联网、不要缓存、不写：产物和清单一字不差
+  python3 -I tools/build-glibc-include.py --full-check  核对，另外从缓存里的包重新生成一遍逐字节比对（不联网）
+
+大小写冲突与打包方式：
+  linux-libc-dev 的 usr/include/linux/netfilter* 下有 8 对只差大小写、内容不同的头文件（例如 linux/netfilter/xt_CONNMARK.h 与
+  linux/netfilter/xt_connmark.h；完整名单见 manifest.json 的 case_collisions）。macOS 的 APFS 默认不区分大小写，两套 glibc 头放不进
+  普通目录，所以各打成一个确定性 tar.xz（PAX 格式、固定 mtime / uid / gid / 顺序，无硬链接、无符号链接）；设备上解压成
+  engine/glibc-include/<编号>/（入口用 -isystem <头> 和 -isystem <头>/aarch64-linux-gnu）。R 的头没有大小写冲突，直接按目录入库。
+  每个文件的 sha256 见 manifest.json 的 members；tree_sha256 是「sha256  相对路径」清单的 sha256。
+
+产物：
+
+glibc 2.31（Debian 11 bullseye）
+  产物：engine/glibc-include/231.tar.xz
+  文件数：1355；字节数：7039256（解压后普通文件）
+  tar.xz：1327440 字节，sha256 6e136aa5c3b77e61982cab8c3ae45d433bb965e06153960fda8c9c8adb7d5625
+  tree_sha256：50cc8af461735f66adf25321f9aecd8b142d439a866d4259ba09131fc710f881（members 见 manifest.json）
+  大小写冲突（8 组）：linux/netfilter/xt_CONNMARK.h ↔ linux/netfilter/xt_connmark.h；linux/netfilter/xt_DSCP.h ↔ linux/netfilter/xt_dscp.h；linux/netfilter/xt_MARK.h ↔ linux/netfilter/xt_mark.h；linux/netfilter/xt_RATEEST.h ↔ linux/netfilter/xt_rateest.h；linux/netfilter/xt_TCPMSS.h ↔ linux/netfilter/xt_tcpmss.h；linux/netfilter_ipv4/ipt_ECN.h ↔ linux/netfilter_ipv4/ipt_ecn.h；linux/netfilter_ipv4/ipt_TTL.h ↔ linux/netfilter_ipv4/ipt_ttl.h；linux/netfilter_ipv6/ip6t_HL.h ↔ linux/netfilter_ipv6/ip6t_hl.h
+  内容：libc6-dev 的 usr/include（485 个文件）与 linux-libc-dev 的 usr/include（870 个文件）合并成 1355 个；路径相对 usr/include，保留 aarch64-linux-gnu/ 这一层。
+  来源包：
+    libc6-dev 2.31-13+deb11u11（arm64） pool/main/g/glibc/libc6-dev_2.31-13+deb11u11_arm64.deb
+      2029884 字节  sha256 28d478134722dcd4b0bd2045a199301d18713bf95947b9fce66634e7aeacab2e
+      https://archive.debian.org/debian/pool/main/g/glibc/libc6-dev_2.31-13+deb11u11_arm64.deb
+      https://mirrors.aliyun.com/debian-archive/debian/pool/main/g/glibc/libc6-dev_2.31-13+deb11u11_arm64.deb
+      https://mirrors.huaweicloud.com/debian-archive/debian/pool/main/g/glibc/libc6-dev_2.31-13+deb11u11_arm64.deb
+    linux-libc-dev 5.10.223-1（arm64） pool/main/l/linux/linux-libc-dev_5.10.223-1_arm64.deb
+      1735984 字节  sha256 8b6374a64412d33eac61d74f77b8f932da4b8a707ea8a614791e2a35b8917618
+      https://archive.debian.org/debian/pool/main/l/linux/linux-libc-dev_5.10.223-1_arm64.deb
+      https://mirrors.aliyun.com/debian-archive/debian/pool/main/l/linux/linux-libc-dev_5.10.223-1_arm64.deb
+      https://mirrors.huaweicloud.com/debian-archive/debian/pool/main/l/linux/linux-libc-dev_5.10.223-1_arm64.deb
+  许可：glibc 头文件 LGPL-2.1-or-later；linux-libc-dev（内核 UAPI 头）GPL-2.0 WITH Linux-syscall-note。各包的 Debian copyright 全文在对应 .deb 的 usr/share/doc/<包>/copyright。
+  对应源码：Debian 源码包 glibc（2.31-13+deb11u11）与 linux（5.10.223-1），在 Debian 归档 / 镜像按包名和版本取。
+
+glibc 2.41（Debian 13 trixie）
+  产物：engine/glibc-include/241.tar.xz
+  文件数：1444；字节数：8958207（解压后普通文件）
+  tar.xz：1682660 字节，sha256 3cd872d9c55343372ece0fdda61fe6cce9c717bc15471bbda847454a08397d28
+  tree_sha256：94173b2de116f47f7176148fab75586003c29ffb57e7872df94aae2f4b83b730（members 见 manifest.json）
+  大小写冲突（8 组）：linux/netfilter/xt_CONNMARK.h ↔ linux/netfilter/xt_connmark.h；linux/netfilter/xt_DSCP.h ↔ linux/netfilter/xt_dscp.h；linux/netfilter/xt_MARK.h ↔ linux/netfilter/xt_mark.h；linux/netfilter/xt_RATEEST.h ↔ linux/netfilter/xt_rateest.h；linux/netfilter/xt_TCPMSS.h ↔ linux/netfilter/xt_tcpmss.h；linux/netfilter_ipv4/ipt_ECN.h ↔ linux/netfilter_ipv4/ipt_ecn.h；linux/netfilter_ipv4/ipt_TTL.h ↔ linux/netfilter_ipv4/ipt_ttl.h；linux/netfilter_ipv6/ip6t_HL.h ↔ linux/netfilter_ipv6/ip6t_hl.h
+  解引用的 aarch64-linux-gnu/asm/*.h 软链 38 条（名单见 manifest.json 的 dereferenced_symlinks）
+  内容：libc6-dev 的 usr/include（472 个文件）与 linux-libc-dev 的 usr/include（934 个常规文件）合并成 1406 个；再把 linux-libc-dev 的 aarch64-linux-gnu/asm/*.h 38 条软链（指向包内 usr/lib/linux/uapi/arm64/asm/*.h）解引用成普通文件，共 1444 个。其余架构的 asm 软链不取；产物里没有符号链接。
+  来源包：
+    libc6-dev 2.41-12+deb13u5（arm64） pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_arm64.deb
+      1626676 字节  sha256 ff13ef61799ef4a9526a9e9568a8b91311f25f4211ea2ab1dd63028c000b0451
+      https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_arm64.deb
+      https://mirrors.aliyun.com/debian/pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_arm64.deb
+      https://mirrors.huaweicloud.com/debian/pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_arm64.deb
+      https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_arm64.deb
+    linux-libc-dev 6.12.117-1（all） pool/main/l/linux/linux-libc-dev_6.12.117-1_all.deb
+      3085840 字节  sha256 8b4848725a2705e5b1612f2135c44300716690ba762368ab87df127e9a5ed416
+      https://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_6.12.117-1_all.deb
+      https://mirrors.aliyun.com/debian/pool/main/l/linux/linux-libc-dev_6.12.117-1_all.deb
+      https://mirrors.huaweicloud.com/debian/pool/main/l/linux/linux-libc-dev_6.12.117-1_all.deb
+      https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/l/linux/linux-libc-dev_6.12.117-1_all.deb
+  许可：glibc 头文件 LGPL-2.1-or-later；linux-libc-dev（内核 UAPI 头）GPL-2.0 WITH Linux-syscall-note。各包的 Debian copyright 全文在对应 .deb 的 usr/share/doc/<包>/copyright。
+  对应源码：Debian 源码包 glibc（2.41-12+deb13u5）与 linux（6.12.117-1），在 Debian 归档 / 镜像按包名和版本取。
+
+R 4.5.1 的 usr/share/R/include（R 头文件）
+  产物：engine/cli/r-include/
+  文件数：42；字节数：420260
+  tree_sha256：1b9888e56c4a3f2969403273dc81a21791514c4888efa9bf8d5cea9877847b87（members 见 manifest.json）
+  内容：r-base-core 包内 usr/share/R/include 下全部 42 个文件，原样拷贝（字节未改，无软链）。
+  来源包：
+    r-base-core 4.5.1-1~bullseyecran.0（arm64） bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+      28537588 字节  sha256 0279ffb21203bc37828e7816b832e1ba910ff7d268710acc132800d9af57e995
+      https://cloud.r-project.org/bin/linux/debian/bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+      https://mirrors.tuna.tsinghua.edu.cn/CRAN/bin/linux/debian/bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+      https://mirrors.ustc.edu.cn/CRAN/bin/linux/debian/bullseye-cran40/r-base-core_4.5.1-1~bullseyecran.0_arm64.deb
+  许可：R 以 GPL-2.0-or-later / GPL-3.0 分发；头文件随 r-base-core 以同样许可分发（copyright 全文在包内 usr/share/doc/r-base-core/copyright）。
+  对应源码：R 4.5.1 源码 https://cran.r-project.org/src/base/R-4/R-4.5.1.tar.gz 。

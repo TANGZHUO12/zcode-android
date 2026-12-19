@@ -375,6 +375,21 @@ const findCachedPackage = (dirName, fileName) => {
   const file = join(PHP_DEB_CACHE_ROOT, dirName, fileName);
   return existsSync(file) ? file : null;
 };
+// SSH 的真实安装用例用本机缓存里的 18 个 .deb（不联网）：~/.zcode-android/deps-cache/ssh-trixie/<文件名>。
+const SSH_CACHE_ROOT = join(PHP_DEB_CACHE_ROOT, "ssh-trixie");
+const findSshDeb = (name) => {
+  if (typeof name !== "string" || !/^[\w.~+-]+$/.test(name)) return null;
+  const file = join(SSH_CACHE_ROOT, name);
+  return existsSync(file) ? file : null;
+};
+// SQLLine 的真实安装用例用本机缓存里的四个 jar（不联网）：~/.zcode-android/deps-cache/sqlline-maven/<pkg.file>。
+const SQLLINE_CACHE_ROOT = join(PHP_DEB_CACHE_ROOT, "sqlline-maven");
+const findSqllineCache = (relative) => {
+  if (typeof relative !== "string" || relative.length === 0 || relative.startsWith("/") || relative.includes("\0")) return null;
+  if (relative.split("/").some((part) => part === "" || part === "." || part === ".." || part.includes("\\"))) return null;
+  const file = join(SQLLINE_CACHE_ROOT, relative);
+  return existsSync(file) ? file : null;
+};
 mkdirSync(join(appDir, "files", "cli"), { recursive: true });
 
 // 造测试样本包
@@ -678,10 +693,36 @@ const server = createServer((req, res) => {
     res.end(rMassDeb);
     return;
   }
+  if (req.url.startsWith("/sqlline-cache/")) {
+    // SQLLine 的四个真实 jar 从本机缓存读（/sqlline-cache/<pkg.file>；只读，不经网络）；缺文件就 404。
+    const file = findSqllineCache(req.url.slice("/sqlline-cache/".length));
+    if (!file) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const body = readFileSync(file);
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
+    return;
+  }
   if (req.url.startsWith("/deps-cache/")) {
     // ImageMagick / C# 的真实包从本机缓存读（/deps-cache/<目录名>/<文件名>；只读，不经网络）；缺文件就 404。
     const [, , dirName, ...rest] = req.url.split("/");
     const file = findCachedPackage(dirName, rest.join("/"));
+    if (!file) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const body = readFileSync(file);
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
+    return;
+  }
+  if (req.url.startsWith("/ssh-cache/")) {
+    // 外置 SSH 的真实 .deb 从本机缓存读（只读，不经网络）；缺文件就 404。
+    const file = findSshDeb(basename(req.url));
     if (!file) {
       res.writeHead(404);
       res.end();
@@ -778,24 +819,35 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 try {
   // 1. 清单与归一化
-  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave / php / imagemagick / dotnet 十二个工具，字段完整", () => {
+  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave / php / imagemagick / dotnet / sqlline / ssh 十四个工具，字段完整", () => {
     const names = CATALOG.map((e) => e.name);
-    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet"]);
+    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
     for (const name of names) {
       const e = catalogEntry(name);
-      assert.ok(e.displayName && e.version && e.sha256 && e.bytes > 0);
-      if (e.packages) {
-        assert.equal(e.archive, "deb-pick");
-        assert.ok(e.packages.length > 0);
+      assert.ok(e.displayName && e.version);
+      if (e.archive === "files") {
+        assert.equal(e.sha256, undefined, "files 格式没有单个包的 sha256");
+        assert.ok(e.packages.length > 0 && e.downloadBytes > 0 && e.installedBytes > 0);
         for (const pkg of e.packages) {
-          assert.ok(Array.isArray(pkg.urls) && pkg.urls.length >= 2, `${pkg.file} 的来源太少`);
+          assert.ok(pkg.urls.length >= 2 && pkg.urls.every((url) => url.startsWith("https://")), `${pkg.file} 的来源不对`);
           assert.ok(pkg.bytes > 0 && /^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 缺字节数或校验值`);
-          assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+          assert.match(pkg.dest, /^lib\//, `${pkg.file} 的 dest`);
         }
       } else {
-        assert.ok(Array.isArray(e.urls) && e.urls.length >= 1);
-        assert.ok(Array.isArray(e.mirrors));
-        assert.equal(e.urls[0], e.url);
+        assert.ok(e.sha256 && e.bytes > 0);
+        if (e.packages) {
+          assert.equal(e.archive, "deb-pick");
+          assert.ok(e.packages.length > 0);
+          for (const pkg of e.packages) {
+            assert.ok(Array.isArray(pkg.urls) && pkg.urls.length >= 2, `${pkg.file} 的来源太少`);
+            assert.ok(pkg.bytes > 0 && /^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 缺字节数或校验值`);
+            assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+          }
+        } else {
+          assert.ok(Array.isArray(e.urls) && e.urls.length >= 1);
+          assert.ok(Array.isArray(e.mirrors));
+          assert.equal(e.urls[0], e.url);
+        }
       }
     }
     assert.equal(catalogEntry("libtv").modes, null);
@@ -912,6 +964,36 @@ try {
     assert.deepEqual(Object.keys(php.env).sort(), ["LC_ALL", "PHP_INI_SCAN_DIR"]);
     // 内存预留 256 MB、看门狗 1 GB 已定稿（这里只断言正数）。
     assert.ok(php.memoryMb > 0 && php.rssLimitKb > 0);
+    // ssh（1.7.4 外置 SSH）：Debian 13 的 18 个 .deb 走 deb-pick；全部可执行文件都装；passwd: true；glibc 2.41；七个入口；只有开关。
+    const ssh = catalogEntry("ssh");
+    assert.equal(ssh.displayName, "SSH（外置）");
+    assert.equal(ssh.archive, "deb-pick");
+    assert.equal(ssh.packages.length, 18);
+    assert.equal(ssh.bytes, ssh.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是 18 个包的下载字节之和");
+    assert.equal(ssh.bytes, 5505680);
+    assert.equal(ssh.downloadBytes, 5505680);
+    assert.equal(ssh.installedBytes, 15933391);
+    for (const pkg of ssh.packages) {
+      assert.ok(pkg.urls.length >= 6, `${pkg.file} 的来源太少`);
+      assert.ok(pkg.urls.every((url) => url.startsWith("https://")), `${pkg.file} 的来源要是 https`);
+      assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+    }
+    assert.equal(ssh.executable, "bin/ssh");
+    assert.deepEqual(ssh.programs, {
+      scp: "bin/scp", sftp: "bin/sftp", "ssh-keygen": "bin/ssh-keygen", "ssh-keyscan": "bin/ssh-keyscan", "ssh-add": "bin/ssh-add", "ssh-agent": "bin/ssh-agent",
+    });
+    assert.equal(ssh.support, "ssh-support");
+    assert.equal(ssh.skill, "cli-ssh");
+    assert.deepEqual(ssh.modes, null);
+    assert.equal(ssh.defaultMode, null);
+    assert.equal(ssh.builds, false);
+    assert.equal(ssh.glibc, "241");
+    assert.equal(ssh.passwd, true);
+    assert.equal(ssh.memoryMb, 64);
+    assert.equal(ssh.rssLimitKb, null);
+    assert.equal("env" in ssh, false);
+    assert.equal("systemTimezone" in ssh, false);
+    assert.ok(/^[0-9a-f]{64}$/.test(ssh.sha256));
   });
 
   await test("注册表归一化：1.6.6 老用户 libtv 缺字段默认开着、无档位、随行技能 cli-libtv，且不重写注册表", () => {
@@ -2535,6 +2617,7 @@ try {
     mkdirSync(cliCache, { recursive: true });
     writeFileSync(join(cliCache, "tzip-1.0.0.zip.part"), "half");
     writeFileSync(join(cliCache, "curl-7.74.0-3.deb.part"), "half");
+    writeFileSync(join(cliCache, "sqlline-1.12.0-0.files.part"), "half");
     writeFileSync(join(cliCache, "user-note.txt"), "keep-me");
     mkdirSync(join(appDir, "cache", "tmp", "zc-deb-stale"), { recursive: true });
     writeFileSync(join(appDir, "cache", "tmp", "zc-deb-stale", "data.tar"), "x");
@@ -2546,6 +2629,7 @@ try {
     assert.equal(existsSync(join(cliRoot, ".old-tzip")), false);
     assert.equal(existsSync(join(cliCache, "tzip-1.0.0.zip.part")), false);
     assert.equal(existsSync(join(cliCache, "curl-7.74.0-3.deb.part")), false);
+    assert.equal(existsSync(join(cliCache, "sqlline-1.12.0-0.files.part")), false);
     assert.equal(existsSync(join(cliCache, "user-note.txt")), true, "不是我们放的文件不该被删");
   });
 
@@ -2854,6 +2938,100 @@ try {
     assert.equal(existsSync(homeDir(phpApp, "tphp")), false);
     assert.equal(readRegistry(phpApp).tphp, undefined);
     assert.equal(readFileSync(join(phpApp, "files", "cli", "other-tool", "bin", "keep"), "utf8"), "keep", "别的工具不该被动");
+  });
+
+  // 外置 SSH 的真实安装用例：用本机缓存 ~/.zcode-android/deps-cache/ssh-trixie/ 里的 18 个真实 .deb（不联网）。
+  // 全部 18 个包按真实清单装：48 个文件落到工具目录 + 附件 SOURCES.txt；入口和 7 个程序入口、helper、ssh_config、17 个库、许可都在。
+  const sshCatalog = catalogEntry("ssh");
+  const sshPackages = sshCatalog.packages.map((pkg) => ({ ...pkg, urls: [`${base}/ssh-cache/${basename(pkg.file)}`] }));
+  const tSsh = {
+    name: "tssh",
+    displayName: "测试SSH",
+    kind: "glibc",
+    version: sshCatalog.version,
+    description: "测试",
+    archive: "deb-pick",
+    packages: sshPackages,
+    sha256: "e".repeat(64),
+    bytes: sshPackages.reduce((sum, pkg) => sum + pkg.bytes, 0),
+    downloadBytes: sshPackages.reduce((sum, pkg) => sum + pkg.bytes, 0),
+    installedBytes: sshCatalog.installedBytes,
+    executable: sshCatalog.executable,
+    programs: { ...sshCatalog.programs },
+    support: sshCatalog.support,
+    passwd: true,
+    hasAuth: false,
+    skill: "cli-tssh",
+    modes: null,
+    defaultMode: null,
+    memoryMb: 1,
+    builds: false,
+    glibc: sshCatalog.glibc,
+  };
+  const sshCacheReady = sshPackages.every((pkg) => findSshDeb(basename(pkg.file)));
+  CATALOG.push(tSsh);
+
+  await test("安装：SSH（外置）用全部 18 个真实 .deb（本机缓存，不联网）——按 pick 取 48 个文件、入口和执行位、helper、ssh_config、17 个库、许可、附件、不留下载包、卸载干净", async () => {
+    if (!sshCacheReady) {
+      console.log("  跳过：本机缓存里没有 SSH 的 18 个 .deb");
+      return;
+    }
+    const sshApp = join(root, "app-ssh");
+    const sshCache = join(root, "cache-ssh");
+    mkdirSync(join(sshApp, "files", "cli"), { recursive: true });
+    mkdirSync(join(sshApp, "files", "cli", "other-tool", "bin"), { recursive: true });
+    writeFileSync(join(sshApp, "files", "cli", "other-tool", "bin", "keep"), "keep");
+    const res = await installTool("tssh", { appDir: sshApp, cacheDir: sshCache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(sshApp, "tssh");
+    const entry = join(dir, "bin", "ssh");
+    assert.ok(existsSync(entry), "缺 bin/ssh");
+    assert.ok(statSync(entry).size > 1_000_000, "bin/ssh 应该是一份真的 OpenSSH 二进制");
+    assert.equal(statSync(entry).mode & 0o111, 0o111, "bin/ssh 该可执行");
+    for (const bin of ["scp", "sftp", "ssh-keygen", "ssh-keyscan", "ssh-add", "ssh-agent", "ssh-argv0", "ssh-copy-id"]) {
+      assert.ok(existsSync(join(dir, "bin", bin)), `缺 bin/${bin}`);
+      assert.equal(statSync(join(dir, "bin", bin)).mode & 0o111, 0o111, `bin/${bin} 该可执行`);
+    }
+    for (const helper of ["ssh-keysign", "ssh-pkcs11-helper", "ssh-sk-helper"]) {
+      assert.ok(existsSync(join(dir, "lib", "openssh", helper)), `缺 helper lib/openssh/${helper}`);
+    }
+    assert.ok(existsSync(join(dir, "etc", "ssh", "ssh_config")), "缺 etc/ssh/ssh_config");
+    assert.ok(existsSync(join(dir, "lib", "libcrypto.so.3")), "缺 lib/libcrypto.so.3");
+    assert.ok(existsSync(join(dir, "lib", "libcbor.so.0.10")), "缺 lib/libcbor.so.0.10（按 NEEDED 名落盘）");
+    assert.equal(statSync(join(dir, "lib", "libcrypto.so.3")).mode & 0o111, 0o111, "库该可执行");
+    // 每个 pick 的 dest 都在，没选的不落盘（包里的 man / doc / usr 树不留）。
+    for (const pkg of sshPackages) {
+      for (const rule of pkg.pick) assert.ok(existsSync(join(dir, rule.dest)), `缺 ${rule.dest}`);
+    }
+    assert.equal(existsSync(join(dir, "usr")), false, "没选的 usr/ 树不该落盘");
+    assert.ok(existsSync(join(dir, "SOURCES.txt")), "缺附件 SOURCES.txt");
+    assert.equal(existsSync(join(dir, "etc", "ssh", "ssh_config.tmpl")), false, "模板本身不该落盘");
+    // 落盘文件数：清单的 48 个 + SOURCES.txt = 49（不多不少）。
+    const walk = (at, prefix = "") => readdirSync(at, { withFileTypes: true }).flatMap((item) =>
+      item.isDirectory() ? walk(join(at, item.name), `${prefix}${item.name}/`) : [`${prefix}${item.name}`]);
+    const landed = walk(dir);
+    assert.equal(landed.length, 49, `落盘文件数不对：${landed.length}\n${landed.sort().join("\n")}`);
+    assert.ok(landed.includes("LICENSES/openssh-client_copyright"));
+    assert.equal(landed.filter((rel) => rel.startsWith("LICENSES/")).length, 18, "18 个包的许可都要在");
+    // 注册表：版本、入口、passwd、随行技能。
+    const record = readRegistry(sshApp).tssh;
+    assert.equal(record.version, sshCatalog.version);
+    assert.equal(record.kind, "glibc");
+    assert.equal(record.executable, "bin/ssh");
+    assert.equal(record.enabled, true);
+    assert.equal(record.mode, null);
+    assert.equal(record.skill, "cli-tssh");
+    // 幂等；不留下载包和 staging。
+    const again = await installTool("tssh", { appDir: sshApp, cacheDir: sshCache });
+    assert.equal(again.already, true);
+    assert.deepEqual(readdirSync(join(sshCache, "cli")), [], "装完不该留下载包");
+    assert.deepEqual(readdirSync(join(sshApp, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")), [], "装完不该留 staging 或 old");
+    // 卸载隔离。
+    removeTool("tssh", { appDir: sshApp });
+    assert.equal(existsSync(dir), false);
+    assert.equal(existsSync(homeDir(sshApp, "tssh")), false);
+    assert.equal(readRegistry(sshApp).tssh, undefined);
+    assert.equal(readFileSync(join(sshApp, "files", "cli", "other-tool", "bin", "keep"), "utf8"), "keep", "别的工具不该被动");
   });
 
   // ── 1.7.x 新加的四个通用能力：2.2 上限 / 2.3 附加 .deb / 2.4 家里预置 / 2.6 下载总时限 ────────────────
@@ -3556,6 +3734,446 @@ try {
     assert.equal(readFileSync(homeConfig, "utf8"), custom, "升级不该覆盖家里已有的文件");
     noStagingOrOld(app);
     noCachedPackages(cache);
+  });
+
+  // ── SQLLine（1.7.4）：files 格式 + extract + requires + 卸载保护 ─────────────────────────────────────
+  // 真实安装用本机缓存 ~/.zcode-android/deps-cache/sqlline-maven/ 里的四个 jar（不联网）：
+  // 清单的 https 地址经 fetchImpl 转到本地 HTTP 服务器的 /sqlline-cache/<pkg.file>（只读缓存，缺文件就 404）。
+  // 缓存里没有就跳过真实安装那几条；requires / 卸载保护 / 清单校验不依赖缓存。
+  const sqllineCatalog = catalogEntry("sqlline");
+  const sqllineCached = sqllineCatalog.packages.every((pkg) => findSqllineCache(pkg.file));
+  const localFetch = (input, init) => {
+    const url = new URL(String(input));
+    return fetch(`${base}${url.pathname}${url.search}`, init);
+  };
+  const sqllineTestEntry = (name, overrides = {}) => ({
+    ...sqllineCatalog,
+    name,
+    displayName: `测试${name}`,
+    skill: `cli-${name}`,
+    memoryMb: 1,
+    packages: sqllineCatalog.packages.map((pkg) => ({
+      ...pkg,
+      urls: [`https://test.local/sqlline-cache/${pkg.file}`],
+    })),
+    ...overrides,
+  });
+  const installFakeJdkRecord = (app, { enabled = true, marker = false } = {}) => {
+    const dir = toolDir(app, "jdk");
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    writeFileSync(join(dir, "bin", "java"), "#!/bin/sh\n", { mode: 0o755 });
+    const registry = readRegistry(app);
+    registry.jdk = {
+      name: "jdk",
+      version: "21.0.13.1",
+      kind: "glibc",
+      installedAt: "2026-12-18T00:00:00Z",
+      executable: "bin/java",
+      sha256: "1".repeat(64),
+      enabled,
+      mode: "necessary",
+      skill: "cli-jdk",
+    };
+    writeRegistry(app, registry);
+    if (marker) setDisabled(app, "jdk", true);
+  };
+
+  await test("清单校验（1.7.4）：requires / runtime / launch / archive files / extract / heap 的坏取值都抛错，sqlline 的取值放行", () => {
+    const baseEntry = { name: "x", kind: "glibc" };
+    assert.doesNotThrow(() => validateCatalogEntryFields(baseEntry));
+    assert.doesNotThrow(() => validateCatalogEntryFields({ ...baseEntry, requires: "jdk" }));
+    assert.doesNotThrow(() => validateCatalogEntryFields({ ...baseEntry, runtime: "jdk" }));
+    assert.doesNotThrow(() => validateCatalogEntryFields(sqllineCatalog));
+    for (const field of ["requires", "runtime"]) {
+      for (const bad of ["ghost", "", 123, null]) {
+        assert.throws(() => validateCatalogEntryFields({ ...baseEntry, [field]: bad }), new RegExp(field), `${field}=${JSON.stringify(bad)}`);
+      }
+      assert.throws(() => validateCatalogEntryFields({ name: "jdk", kind: "glibc", [field]: "jdk" }), new RegExp(field), `${field} 不能指向自己`);
+    }
+    const launch = sqllineCatalog.launch;
+    assert.doesNotThrow(() => validateCatalogEntryFields({ ...baseEntry, launch }));
+    const badLaunches = [
+      ["不是对象", "nope", /launch/],
+      ["program 绝对路径", { ...launch, program: "/bin/java" }, /launch\.program/],
+      ["program 带 ..", { ...launch, program: "../bin/java" }, /launch\.program/],
+      ["program 带空字节", { ...launch, program: "bin/\0java" }, /launch\.program/],
+      ["jvm 不是数组", { ...launch, jvm: "-Dfoo=1" }, /launch\.jvm/],
+      ["jvm 不是 -D 开头", { ...launch, jvm: ["-Xmx256m"] }, /launch\.jvm\[0\]/],
+      ["jvm 带空格", { ...launch, jvm: ["-Dfoo=1 2"] }, /launch\.jvm\[0\]/],
+      ["classpath 空", { ...launch, classpath: "" }, /launch\.classpath/],
+      ["classpath 有 ..", { ...launch, classpath: "lib/a.jar:../b.jar" }, /launch\.classpath/],
+      ["classpath 有 *", { ...launch, classpath: "lib/*.jar" }, /launch\.classpath/],
+      ["classpath 有空格", { ...launch, classpath: "lib/a b.jar" }, /launch\.classpath/],
+      ["classpath 有绝对路径", { ...launch, classpath: "lib/a.jar:/abs.jar" }, /launch\.classpath/],
+      ["classpath 空段", { ...launch, classpath: "lib/a.jar::lib/b.jar" }, /launch\.classpath/],
+      ["main 不像类名", { ...launch, main: "SqlLine" }, /launch\.main/],
+      ["main 多一个点", { ...launch, main: "a..b" }, /launch\.main/],
+      ["defaults 不是数组", { ...launch, defaults: "maxWidth=200" }, /launch\.defaults/],
+      ["defaults 一项不是两项", { ...launch, defaults: [["maxWidth"]] }, /launch\.defaults\[0\]/],
+      ["defaults 名字带数字", { ...launch, defaults: [["maxWidth1", "200"]] }, /launch\.defaults\[0\]\[0\]/],
+      ["defaults 名字带连字符", { ...launch, defaults: [["max-width", "200"]] }, /launch\.defaults\[0\]\[0\]/],
+      ["defaults 值不是字符串", { ...launch, defaults: [["maxWidth", 200]] }, /launch\.defaults\[0\]\[1\]/],
+      ["defaults 值为空", { ...launch, defaults: [["maxWidth", ""]] }, /launch\.defaults\[0\]\[1\]/],
+    ];
+    for (const [label, bad, pattern] of badLaunches) {
+      assert.throws(() => validateCatalogEntryFields({ ...baseEntry, launch: bad }), pattern, label);
+    }
+    for (const bad of ["256", "-Xmx256m", "0m", "", "256MB", 256, null]) {
+      assert.throws(() => validateCatalogEntryFields({ ...baseEntry, heap: bad }), /heap/, `heap=${JSON.stringify(bad)}`);
+    }
+    assert.doesNotThrow(() => validateCatalogEntryFields({ ...baseEntry, heap: "256m" }));
+    const fileEntry = sqllineTestEntry("tvalidfiles");
+    assert.doesNotThrow(() => validateCatalogEntryFields(fileEntry));
+    const pkgBadCases = [
+      ["packages 不是数组", { ...fileEntry, packages: "x" }, /packages/],
+      ["packages 空", { ...fileEntry, packages: [] }, /packages/],
+      ["packages 一项不是对象", { ...fileEntry, packages: ["x"] }, /packages\[0\]/],
+      ["file 空", { ...fileEntry, packages: [{ ...fileEntry.packages[0], file: "" }] }, /packages\[0\]\.file/],
+      ["urls 不是数组", { ...fileEntry, packages: [{ ...fileEntry.packages[0], urls: "https://x/y" }] }, /packages\[0\]\.urls/],
+      ["urls 空", { ...fileEntry, packages: [{ ...fileEntry.packages[0], urls: [] }] }, /packages\[0\]\.urls/],
+      ["urls 不是 https", { ...fileEntry, packages: [{ ...fileEntry.packages[0], urls: ["http://x/y"] }] }, /packages\[0\]\.urls/],
+      ["urls 有一项不是字符串", { ...fileEntry, packages: [{ ...fileEntry.packages[0], urls: ["https://x/y", 1] }] }, /packages\[0\]\.urls/],
+      ["bytes 0", { ...fileEntry, packages: [{ ...fileEntry.packages[0], bytes: 0 }] }, /packages\[0\]\.bytes/],
+      ["bytes 小数", { ...fileEntry, packages: [{ ...fileEntry.packages[0], bytes: 1.5 }] }, /packages\[0\]\.bytes/],
+      ["sha256 不对", { ...fileEntry, packages: [{ ...fileEntry.packages[0], sha256: "xyz" }] }, /packages\[0\]\.sha256/],
+      ["dest 绝对路径", { ...fileEntry, packages: [{ ...fileEntry.packages[0], dest: "/lib/a.jar" }] }, /packages\[0\]\.dest/],
+      ["dest 带 ..", { ...fileEntry, packages: [{ ...fileEntry.packages[0], dest: "../a.jar" }] }, /packages\[0\]\.dest/],
+      ["dest 带空字节", { ...fileEntry, packages: [{ ...fileEntry.packages[0], dest: "lib/a\0.jar" }] }, /packages\[0\]\.dest/],
+    ];
+    for (const [label, bad, pattern] of pkgBadCases) {
+      assert.throws(() => validateCatalogEntryFields(bad), pattern, label);
+    }
+    const ext = sqllineCatalog.extract[0];
+    const extractCases = [
+      ["extract 不是数组", { ...fileEntry, extract: "x" }, /extract/],
+      ["jar 不在 packages", { ...fileEntry, extract: [{ ...ext, jar: "lib/other.jar" }] }, /extract\[0\]\.jar/],
+      ["entry 绝对路径", { ...fileEntry, extract: [{ ...ext, entry: "/org/sqlite/x.so" }] }, /extract\[0\]\.entry/],
+      ["entry 带 ..", { ...fileEntry, extract: [{ ...ext, entry: "../x.so" }] }, /extract\[0\]\.entry/],
+      ["entry 带空字节", { ...fileEntry, extract: [{ ...ext, entry: "org/\0x.so" }] }, /extract\[0\]\.entry/],
+      ["dest 绝对路径", { ...fileEntry, extract: [{ ...ext, dest: "/lib/native/x.so" }] }, /extract\[0\]\.dest/],
+      ["dest 带 ..", { ...fileEntry, extract: [{ ...ext, dest: "lib/../x.so" }] }, /extract\[0\]\.dest/],
+      ["dest 带空字节", { ...fileEntry, extract: [{ ...ext, dest: "lib/n\0x.so" }] }, /extract\[0\]\.dest/],
+      ["bytes 不对", { ...fileEntry, extract: [{ ...ext, bytes: 0 }] }, /extract\[0\]\.bytes/],
+      ["sha256 不对", { ...fileEntry, extract: [{ ...ext, sha256: "xyz" }] }, /extract\[0\]\.sha256/],
+    ];
+    for (const [label, bad, pattern] of extractCases) {
+      assert.throws(() => validateCatalogEntryFields(bad), pattern, label);
+    }
+  });
+
+  await test("安装（1.7.4）：requires——JDK 没装 / 被停用都报中文原因且什么都不动；JDK 正常时能装", async () => {
+    const tReq = {
+      name: "trequires",
+      displayName: "测试依赖",
+      kind: "glibc",
+      version: "1.0.0",
+      description: "测试",
+      archive: "files",
+      packages: [
+        {
+          file: "zip-v1.zip",
+          urls: ["https://test.local/zip-v1.zip"],
+          sha256: sha(zipPkg),
+          bytes: zipPkg.length,
+          dest: "lib/x.jar",
+        },
+      ],
+      downloadBytes: zipPkg.length,
+      installedBytes: zipPkg.length,
+      executable: "lib/x.jar",
+      requires: "jdk",
+      hasAuth: false,
+      skill: "cli-trequires",
+      modes: null,
+      defaultMode: null,
+      memoryMb: 1,
+      builds: false,
+    };
+    CATALOG.push(tReq);
+    try {
+      const expectRequiresError = (error) =>
+        /装「测试依赖」之前，要先在「设置 → CLI」里装好并打开「JDK（外置）」/.test(error.message);
+      // JDK 没装。
+      let { app, cache } = freshAppCache("requires-missing");
+      await assert.rejects(
+        () => installTool("trequires", { appDir: app, cacheDir: cache, fetchImpl: localFetch }),
+        (error) => expectRequiresError(error) && /还没装好/.test(error.message),
+      );
+      assert.equal(existsSync(toolDir(app, "trequires")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      assert.deepEqual(readRegistry(app), {});
+      // JDK 装了但被停用（.disabled 标记）。
+      ({ app, cache } = freshAppCache("requires-disabled-marker"));
+      installFakeJdkRecord(app, { marker: true });
+      const beforeMarker = readRegistry(app);
+      await assert.rejects(
+        () => installTool("trequires", { appDir: app, cacheDir: cache, fetchImpl: localFetch }),
+        (error) => expectRequiresError(error) && /停用了/.test(error.message),
+      );
+      assert.equal(existsSync(toolDir(app, "trequires")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      assert.deepEqual(readRegistry(app), beforeMarker);
+      // JDK 装了但注册表 enabled=false（没有标记文件）。
+      ({ app, cache } = freshAppCache("requires-disabled-registry"));
+      installFakeJdkRecord(app, { enabled: false });
+      const beforeRegistry = readRegistry(app);
+      await assert.rejects(
+        () => installTool("trequires", { appDir: app, cacheDir: cache, fetchImpl: localFetch }),
+        (error) => expectRequiresError(error) && /停用了/.test(error.message),
+      );
+      assert.equal(existsSync(toolDir(app, "trequires")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      assert.deepEqual(readRegistry(app), beforeRegistry);
+      // JDK 正常：能装，文件 0644、注册表记录对、不留下载包和 staging。
+      ({ app, cache } = freshAppCache("requires-ok"));
+      installFakeJdkRecord(app);
+      const res = await installTool("trequires", { appDir: app, cacheDir: cache, fetchImpl: localFetch });
+      assert.equal(res.ok, true, JSON.stringify(res));
+      const installedFile = join(toolDir(app, "trequires"), "lib", "x.jar");
+      assert.equal(existsSync(installedFile), true);
+      assert.equal(readFileSync(installedFile).equals(zipPkg), true);
+      assert.equal(statSync(installedFile).mode & 0o777, 0o644);
+      assert.equal(readRegistry(app).trequires.executable, "lib/x.jar");
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+    } finally {
+      const at = CATALOG.indexOf(tReq);
+      if (at >= 0) CATALOG.splice(at, 1);
+    }
+  });
+
+  await test("卸载保护（1.7.4）：sqlline 装着时卸 jdk 被拒并说清先卸谁；卸掉 sqlline 后能卸", () => {
+    const { app } = freshAppCache("remove-guard");
+    installFakeJdkRecord(app);
+    const sqDir = toolDir(app, "sqlline");
+    mkdirSync(join(sqDir, "lib"), { recursive: true });
+    writeFileSync(join(sqDir, sqllineCatalog.executable), "jar");
+    const registry = readRegistry(app);
+    registry.sqlline = {
+      name: "sqlline",
+      version: sqllineCatalog.version,
+      kind: "glibc",
+      installedAt: "2026-12-18T00:00:00Z",
+      executable: sqllineCatalog.executable,
+      sha256: null,
+      enabled: true,
+      mode: "necessary",
+      skill: "cli-sqlline",
+    };
+    writeRegistry(app, registry);
+    assert.throws(
+      () => removeTool("jdk", { appDir: app }),
+      (error) => /先.*卸载/.test(error.message) && /SQLLine（外置）/.test(error.message) && /JDK（外置）/.test(error.message),
+    );
+    assert.equal(existsSync(toolDir(app, "jdk")), true, "拒绝后 jdk 目录要完好");
+    assert.equal(existsSync(sqDir), true, "拒绝后 sqlline 目录要完好");
+    assert.equal("jdk" in readRegistry(app), true, "拒绝后 jdk 的注册表条目要还在");
+    // 停用 jdk 不拦（setDisabled 不是卸载）。
+    assert.equal(isDisabled(app, "jdk"), false);
+    removeTool("sqlline", { appDir: app });
+    const removed = removeTool("jdk", { appDir: app });
+    assert.equal(removed.ok, true);
+    assert.equal(existsSync(toolDir(app, "jdk")), false);
+    assert.equal(readRegistry(app).jdk, undefined);
+  });
+
+  await test("安装（1.7.4）：sqlline 的空间预检按清单算——下载 19276275 + 装好 20569863 + 100 MB 缓冲，差一个字节都不放行", async () => {
+    const { app, cache } = freshAppCache("sqlline-space");
+    installFakeJdkRecord(app);
+    const need = sqllineCatalog.downloadBytes + sqllineCatalog.installedBytes + 100 * 1024 * 1024;
+    await assert.rejects(
+      () =>
+        installTool("sqlline", {
+          appDir: app,
+          cacheDir: cache,
+          statfsImpl: () => ({ bavail: Math.ceil(need / 4096) - 1, bsize: 4096 }),
+        }),
+      (error) => /存储空间不够/.test(error.message) && error.message.includes(`安装「SQLLine（外置）」至少需要 ${Math.ceil(need / (1024 * 1024))} MB`),
+    );
+    assert.equal(existsSync(toolDir(app, "sqlline")), false, "空间不够时不该动工具目录");
+    noStagingOrOld(app);
+    noCachedPackages(cache);
+  });
+
+  await test("安装（1.7.4）：SQLLine（files 格式 + extract + 附件）用真实 jar（本机缓存，不联网）——四个 jar、原生库、许可、注册表、幂等、不降级、卸载干净", async () => {
+    if (!sqllineCached) {
+      console.log("  跳过：本机缓存里没有 SQLLine 的四个 jar");
+      return;
+    }
+    const tSqlline = sqllineTestEntry("tsqlline");
+    CATALOG.push(tSqlline);
+    try {
+      const { app, cache } = freshAppCache("sqlline-real");
+      installFakeJdkRecord(app);
+      const events = [];
+      const res = await installTool("tsqlline", {
+        appDir: app,
+        cacheDir: cache,
+        fetchImpl: localFetch,
+        onProgress: (event) => events.push(event),
+      });
+      assert.equal(res.ok, true, JSON.stringify(res));
+      const dir = toolDir(app, "tsqlline");
+      for (const pkg of sqllineCatalog.packages) {
+        const file = join(dir, pkg.dest);
+        assert.ok(existsSync(file), `缺 ${pkg.dest}`);
+        const bytes = readFileSync(file);
+        assert.equal(bytes.length, pkg.bytes, `${pkg.dest} 字节数不对`);
+        assert.equal(sha(bytes), pkg.sha256, `${pkg.dest} sha256 不对`);
+        assert.equal(statSync(file).mode & 0o777, 0o644, `${pkg.dest} 应当是 0644`);
+      }
+      const extract = sqllineCatalog.extract[0];
+      const nativeFile = join(dir, extract.dest);
+      assert.ok(existsSync(nativeFile), `缺 ${extract.dest}`);
+      const nativeBytes = readFileSync(nativeFile);
+      assert.equal(nativeBytes.length, extract.bytes, "原生库字节数不对");
+      assert.equal(sha(nativeBytes), extract.sha256, "原生库 sha256 不对");
+      assert.equal(statSync(nativeFile).mode & 0o777, 0o644, "原生库应当是 0644");
+      for (const rel of [
+        "SOURCES.txt",
+        "LICENSES/sqlline-LICENSE",
+        "LICENSES/sqlline-NOTICE",
+        "LICENSES/jline-LICENSE.txt",
+        "LICENSES/jna-LICENSE",
+        "LICENSES/jna-AL2.0",
+        "LICENSES/jna-LGPL2.1",
+        "LICENSES/jansi-LICENSE",
+        "LICENSES/sqlite-jdbc-LICENSE",
+        "LICENSES/sqlite-jdbc-LICENSE.zentus",
+        "LICENSES/mysql-connector-j-LICENSE",
+        "LICENSES/postgresql-LICENSE",
+        "LICENSES/postgresql-LICENSE-ongres-scram-client-3.2",
+        "LICENSES/postgresql-LICENSE-ongres-scram-common-3.2",
+        "LICENSES/postgresql-LICENSE-ongres-saslprep-2.2",
+        "LICENSES/postgresql-LICENSE-ongres-stringprep-2.2",
+      ]) {
+        assert.ok(existsSync(join(dir, rel)), `缺附件 ${rel}`);
+      }
+      const files = listFiles(dir);
+      assert.equal(files.length, 21, `装好的文件数该是 21（4 个 jar + 原生库 + 16 个附件），实际 ${files.length}`);
+      const totalBytes = files.reduce((sum, rel) => sum + statSync(join(dir, rel)).size, 0);
+      assert.equal(totalBytes, sqllineCatalog.installedBytes, "装好的字节数和清单的 installedBytes 对不上");
+      assert.equal(totalBytes, sqllineTestEntry("x").installedBytes);
+      // 注册表：executable 是标记文件；版本、kind、开关、档位、技能都对。
+      const record = readRegistry(app).tsqlline;
+      assert.equal(record.version, sqllineCatalog.version);
+      assert.equal(record.kind, "glibc");
+      assert.equal(record.executable, sqllineCatalog.executable);
+      assert.equal(record.enabled, true);
+      assert.equal(record.mode, "necessary");
+      assert.equal(record.skill, "cli-tsqlline");
+      // 进度上报：total 是各文件的下载字节之和（= SQLLINE_DOWNLOAD_BYTES）。
+      const totalDownload = sqllineCatalog.packages.reduce((sum, pkg) => sum + pkg.bytes, 0);
+      assert.equal(totalDownload, sqllineCatalog.downloadBytes);
+      const downloads = events.filter((event) => event.phase === "download");
+      assert.ok(downloads.length >= 4, `下载进度事件太少：${downloads.length}`);
+      assert.ok(downloads.every((event) => event.total === totalDownload), "下载进度的 total 不对");
+      assert.equal(downloads[downloads.length - 1].received, totalDownload);
+      const last = events[events.length - 1];
+      assert.equal(last.phase, "done");
+      assert.equal(last.received, totalDownload);
+      assert.equal(last.total, totalDownload);
+      // 幂等；不留下载包和 staging。
+      const again = await installTool("tsqlline", { appDir: app, cacheDir: cache, fetchImpl: localFetch });
+      assert.equal(again.already, true);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      // 升级（清单版本变新）：原子换新、注册表记新版本；清单变旧不降级。
+      const savedVersion = tSqlline.version;
+      try {
+        tSqlline.version = "1.12.0.1";
+        const upgraded = await installTool("tsqlline", { appDir: app, cacheDir: cache, fetchImpl: localFetch });
+        assert.equal(upgraded.updated, true);
+        assert.equal(upgraded.from, savedVersion);
+        assert.equal(upgraded.to, "1.12.0.1");
+        assert.equal(readRegistry(app).tsqlline.version, "1.12.0.1");
+        assert.equal(existsSync(join(dir, sqllineCatalog.executable)), true, "升级后标记文件还在");
+        noStagingOrOld(app);
+        noCachedPackages(cache);
+        tSqlline.version = savedVersion;
+        const older = await installTool("tsqlline", { appDir: app, cacheDir: cache, fetchImpl: localFetch });
+        assert.equal(older.catalogOlder, true);
+        assert.equal(readRegistry(app).tsqlline.version, "1.12.0.1");
+      } finally {
+        tSqlline.version = savedVersion;
+      }
+      // 卸载保护 + 卸载干净（只删 sqlline 自己的目录、家、注册表条目，jdk 不动）。
+      assert.throws(() => removeTool("jdk", { appDir: app }), /先.*卸载/);
+      removeTool("tsqlline", { appDir: app });
+      assert.equal(existsSync(dir), false);
+      assert.equal(existsSync(homeDir(app, "tsqlline")), false);
+      assert.equal(readRegistry(app).tsqlline, undefined);
+      assert.equal(existsSync(toolDir(app, "jdk")), true, "卸 sqlline 不该动 jdk");
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+    } finally {
+      const at = CATALOG.indexOf(tSqlline);
+      if (at >= 0) CATALOG.splice(at, 1);
+    }
+  });
+
+  await test("安装（1.7.4）：files 格式某个文件 sha256 不对时整次失败回滚；extract 的条目不存在 / 校验值不对时失败回滚", async () => {
+    if (!sqllineCached) {
+      console.log("  跳过：本机缓存里没有 SQLLine 的四个 jar");
+      return;
+    }
+    const tBadSha = sqllineTestEntry("tsqllinebadsha", {
+      packages: sqllineCatalog.packages.map((pkg, index) => ({
+        ...pkg,
+        urls: [`https://test.local/sqlline-cache/${pkg.file}`],
+        ...(index === sqllineCatalog.packages.length - 1 ? { sha256: "0".repeat(64) } : {}),
+      })),
+    });
+    const tBadExtract = sqllineTestEntry("tsqllinebadextract", {
+      extract: [{ ...sqllineCatalog.extract[0], entry: "org/sqlite/native/Linux/aarch64/not-here.so" }],
+    });
+    const tBadExtractSha = sqllineTestEntry("tsqllinebadextractsha", {
+      extract: [{ ...sqllineCatalog.extract[0], sha256: "0".repeat(64) }],
+    });
+    CATALOG.push(tBadSha, tBadExtract, tBadExtractSha);
+    try {
+      let { app, cache } = freshAppCache("sqlline-bad-sha");
+      installFakeJdkRecord(app);
+      const beforeSha = readRegistry(app);
+      await assert.rejects(
+        () => installTool("tsqllinebadsha", { appDir: app, cacheDir: cache, fetchImpl: localFetch }),
+        /校验值对不上/,
+      );
+      assert.equal(existsSync(toolDir(app, "tsqllinebadsha")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      assert.deepEqual(readRegistry(app), beforeSha);
+      ({ app, cache } = freshAppCache("sqlline-bad-extract"));
+      installFakeJdkRecord(app);
+      const beforeExtract = readRegistry(app);
+      await assert.rejects(
+        () => installTool("tsqllinebadextract", { appDir: app, cacheDir: cache, fetchImpl: localFetch }),
+        /安装包「lib\/sqlite-jdbc-3.55.0.0.jar」里没有 org\/sqlite\/native\/Linux\/aarch64\/not-here\.so/,
+      );
+      assert.equal(existsSync(toolDir(app, "tsqllinebadextract")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      assert.deepEqual(readRegistry(app), beforeExtract);
+      ({ app, cache } = freshAppCache("sqlline-bad-extract-sha"));
+      installFakeJdkRecord(app);
+      const beforeExtractSha = readRegistry(app);
+      await assert.rejects(
+        () => installTool("tsqllinebadextractsha", { appDir: app, cacheDir: cache, fetchImpl: localFetch }),
+        /取出的 org\/sqlite\/native\/Linux\/aarch64\/libsqlitejdbc\.so 校验值对不上/,
+      );
+      assert.equal(existsSync(toolDir(app, "tsqllinebadextractsha")), false);
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+      assert.deepEqual(readRegistry(app), beforeExtractSha);
+    } finally {
+      for (const entry of [tBadSha, tBadExtract, tBadExtractSha]) {
+        const at = CATALOG.indexOf(entry);
+        if (at >= 0) CATALOG.splice(at, 1);
+      }
+    }
   });
 } finally {
   server.close();

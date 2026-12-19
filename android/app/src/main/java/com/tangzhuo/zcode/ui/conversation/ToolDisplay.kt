@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.conversation
 
+import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.ConversationRow
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.StringsChat
@@ -33,6 +34,7 @@ internal object ToolDisplay {
         // MCP 工具的写法是 mcp__<服务>__<工具>：服务名就是它的种类（文档、浏览器、Python、NAS…）。
         // 内置的几个服务都有名字，名单和 data/BuiltinMcp.kt 的 SERVER_NAMES 对齐（1.6.8 补上 zcode_adbw、zcode_cli、zcode_media：
         // 1.6.5、1.6.6 加服务时都漏了这里，对话里显示成「调用 zcode_adbw」这种；单测钉着以后新加服务漏不了）。
+        // 1.7.4 补上 zcode_vault（密码箱）：StringsChat.kt 不在这一版的改动范围里，这里按当前界面语言直接给一句。
         // zcode_git 是 1.6.1 及之前的版本管理工具，1.6.2 起换成了真的 git 命令；这一行留着是为了旧对话还能照原样显示。
         if (name.startsWith("mcp__")) {
             val server = name.removePrefix("mcp__").substringBefore("__")
@@ -44,6 +46,7 @@ internal object ToolDisplay {
                 server == "zcode_adbw" -> Texts.ADBW
                 server == "zcode_media" -> StringsChat.TOOL_KIND_MEDIA
                 server == "zcode_cli" -> StringsChat.TOOL_KIND_CLI
+                server == "zcode_vault" -> if (AppLanguage.current == AppLanguage.EN_US) "Password vault" else "密码箱"
                 server == "nas" -> "NAS"
                 server.isEmpty() -> StringsChat.TOOL_KIND_FALLBACK
                 else -> StringsChat.TOOL_KIND_CALL_SERVER.replace("{server}", server)
@@ -75,6 +78,10 @@ internal object ToolDisplay {
      */
     fun intent(row: ConversationRow): String? {
         val input = inputOf(row)
+        // 密码箱存密码的调用：行尾只显示条目名字（secret 永远不进对话行；别的多余字段也不显示）。
+        if (row.toolName == "mcp__zcode_vault__vault_save" || row.toolName == "vault_save") {
+            return field(input, "name")?.let { clip(it) }
+        }
         // 模型写的意图：工具说明里要求它是「平实的话」，不是命令。
         field(input, "description")?.let { return clip(it) }
         // 子智能体：它自己就要求 description（3-5 个词说明派它去干什么）。

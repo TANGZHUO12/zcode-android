@@ -48,7 +48,23 @@ data class CliInstalledCard(
     val clearLoginEnabled: Boolean,
     val deleteLabel: String,
     val busy: Boolean,
+    /** 挂在这张卡片底下的可选子项（目前只有 JDK 卡片的 SQLLine）；没有就是 null。 */
+    val subOption: CliSubOption? = null,
 )
+
+/**
+ * 依赖另一个工具的子项（目前只有「JDK（外置）」底下的 SQLLine）：
+ * 已装给 [installed]（开关、档位、卸载和普通已装卡片同形），没装给 [available]（安装入口、详情和「能装的」卡片同形）。
+ * [hint] 只在它依赖的工具装着但被关掉时有（「需要先打开 JDK（外置）才能使用」）。
+ */
+data class CliSubOption(
+    val installed: CliInstalledCard? = null,
+    val available: CliAvailableCard? = null,
+    val hint: String? = null,
+) {
+    val tool: CliStore.Tool? get() = installed?.tool
+    val item: CliStore.Available? get() = available?.item
+}
 
 data class CliBrokenCard(
     val broken: CliStore.BrokenTool,
@@ -121,34 +137,78 @@ fun parseCliListToPageModel(jsonText: String): CliPageModel {
     )
 }
 
+/** 依赖外置 JDK 的子项工具名（它不出现在「能装的」和顶层「已装」里，只在 JDK 卡片底下出现）。 */
+private const val SQLINE_TOOL = "sqlline"
+
+private fun CliStore.Tool.isJdkAddon(): Boolean = name == SQLINE_TOOL || requires == "jdk"
+
+private fun CliStore.Available.isJdkAddon(): Boolean = name == SQLINE_TOOL || requires == "jdk"
+
+private fun cliInstalledCardOf(tool: CliStore.Tool, state: CliStore.State): CliInstalledCard {
+    val busyAction = state.busy[tool.name]
+    val busy = busyAction != null
+    val showMode = cliShowModeSelector(tool)
+    return CliInstalledCard(
+        tool = tool,
+        displayName = tool.displayName,
+        versionLabel = cliVersionLabel(tool.version),
+        metaLine = cliInstalledMetaLine(tool),
+        enabled = tool.enabled,
+        disabledHint = if (tool.enabled) null else cliDisabledHint(tool),
+        showModeSelector = showMode,
+        modeLines = if (showMode) cliModeExplanationLines(tool) else emptyList(),
+        modeOptions = if (showMode) tool.modes.map { it.id to it.label } else emptyList(),
+        selectedMode = if (showMode) tool.mode else null,
+        modeNotice = if (showMode) state.modeNotices[tool.name] else null,
+        showClearLogin = cliShowClearLogin(tool),
+        clearLoginEnabled = cliClearLoginEnabled(tool, busy),
+        deleteLabel = when (busyAction) {
+            CliStore.ACTION_REMOVE -> StringsSettings.CLI_DELETING
+            null -> StringsSettings.CLI_DELETE
+            else -> StringsSettings.CLI_WORKING
+        },
+        busy = busy,
+    )
+}
+
+private fun cliAvailableCardOf(item: CliStore.Available, state: CliStore.State, activeJob: CliStore.InstallJob?): CliAvailableCard {
+    val installingThis = activeJob?.name == item.name || state.busy[item.name] == CliStore.ACTION_INSTALL
+    val otherInstalling = activeJob != null && activeJob.name != item.name
+    return CliAvailableCard(
+        item = item,
+        displayName = item.displayName,
+        versionLabel = cliVersionLabel(item.version),
+        // 写了定稿简介的工具（CliStore.defaultSummary）按定稿文案展示摘要，没写的直接展示引擎返回的 description。
+        summary = CliStore.defaultSummary(item.name).ifBlank { item.description },
+        footerLine = cliAvailableFooterLine(item),
+        installingThis = installingThis,
+        otherInstalling = otherInstalling,
+    )
+}
+
 /** 把 [CliStore.State] 转成「设置 → CLI」页的展示模型。 */
 fun buildCliPageModel(state: CliStore.State): CliPageModel {
     val activeJob = state.job?.takeIf { it.active }
-    val installedCards = state.tools.map { tool ->
-        val busyAction = state.busy[tool.name]
-        val busy = busyAction != null
-        val showMode = cliShowModeSelector(tool)
-        CliInstalledCard(
-            tool = tool,
-            displayName = tool.displayName,
-            versionLabel = cliVersionLabel(tool.version),
-            metaLine = cliInstalledMetaLine(tool),
-            enabled = tool.enabled,
-            disabledHint = if (tool.enabled) null else cliDisabledHint(tool),
-            showModeSelector = showMode,
-            modeLines = if (showMode) cliModeExplanationLines(tool) else emptyList(),
-            modeOptions = if (showMode) tool.modes.map { it.id to it.label } else emptyList(),
-            selectedMode = if (showMode) tool.mode else null,
-            modeNotice = if (showMode) state.modeNotices[tool.name] else null,
-            showClearLogin = cliShowClearLogin(tool),
-            clearLoginEnabled = cliClearLoginEnabled(tool, busy),
-            deleteLabel = when (busyAction) {
-                CliStore.ACTION_REMOVE -> StringsSettings.CLI_DELETING
-                null -> StringsSettings.CLI_DELETE
-                else -> StringsSettings.CLI_WORKING
-            },
-            busy = busy,
-        )
+    val jdkTool = state.tools.firstOrNull { it.name == "jdk" }
+
+    // SQLLine 是 JDK（外置）卡片底下的可选子项：JDK 装着才出现，JDK 关着时带提示；JDK 没装时哪儿都不出现。
+    val jdkSubOption: CliSubOption? = if (jdkTool == null) {
+        null
+    } else {
+        val subTool = state.tools.firstOrNull { it.isJdkAddon() }
+        val subAvailable = state.available.firstOrNull { it.isJdkAddon() }
+        val hint = if (jdkTool.enabled) null else StringsSettings.CLI_SUBOPTION_NEEDS_JDK
+        when {
+            subTool != null -> CliSubOption(installed = cliInstalledCardOf(subTool, state), hint = hint)
+            subAvailable != null -> CliSubOption(available = cliAvailableCardOf(subAvailable, state, activeJob), hint = hint)
+            else -> null
+        }
+    }
+
+    // 子项工具不在顶层「已装」里单列：装着时只挂在 JDK 卡片底下。
+    val installedCards = state.tools.filterNot { it.isJdkAddon() }.map { tool ->
+        val card = cliInstalledCardOf(tool, state)
+        if (tool.name == "jdk") card.copy(subOption = jdkSubOption) else card
     }
 
     val brokenCards = state.broken.map { broken ->
@@ -162,19 +222,9 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
         )
     }
 
-    val availableCards = state.available.map { item ->
-        val installingThis = activeJob?.name == item.name || state.busy[item.name] == CliStore.ACTION_INSTALL
-        val otherInstalling = activeJob != null && activeJob.name != item.name
-        CliAvailableCard(
-            item = item,
-            displayName = item.displayName,
-            versionLabel = cliVersionLabel(item.version),
-            // 写了定稿简介的工具（CliStore.defaultSummary）按定稿文案展示摘要，没写的直接展示引擎返回的 description。
-            summary = CliStore.defaultSummary(item.name).ifBlank { item.description },
-            footerLine = cliAvailableFooterLine(item),
-            installingThis = installingThis,
-            otherInstalling = otherInstalling,
-        )
+    // 依赖 JDK 的子项不在「能装的」里出现：JDK 装了时它在上面的子项里，JDK 没装时它哪儿都不出现。
+    val availableCards = state.available.filterNot { it.isJdkAddon() }.map { item ->
+        cliAvailableCardOf(item, state, activeJob)
     }
 
     val loadingInitial = state.loading && state.tools.isEmpty() && state.broken.isEmpty()
@@ -184,7 +234,9 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
         availableCards.size >= 3 -> StringsSettings.CLI_AVAILABLE_SUBTITLE_ALL
         else -> StringsSettings.CLI_AVAILABLE_SUBTITLE_PARTIAL
     }
-    val showAllInstalledNote = !state.loading && availableCards.isEmpty() && state.tools.isNotEmpty()
+    // 「全装了」要连子项也没得装才算：JDK 在、SQLLine 还没装时，它虽然不在「能装的」里，仍然是可装的子项。
+    val hasPendingAddon = jdkSubOption?.available != null || state.available.any { it.isJdkAddon() }
+    val showAllInstalledNote = !state.loading && availableCards.isEmpty() && !hasPendingAddon && state.tools.isNotEmpty()
 
     return CliPageModel(
         loadingInitial = loadingInitial,
@@ -359,6 +411,7 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
                         StringsSettings.CLI_DETAIL_JDK_PROJECT,
                         StringsSettings.CLI_DETAIL_JDK_EXTERNAL,
                         StringsSettings.CLI_DETAIL_JDK_COEXIST,
+                        StringsSettings.CLI_DETAIL_JDK_SQLINE,
                     ),
                 ),
                 CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_JDK_SIZE.withSizes(dlMb, instMb))),
@@ -509,6 +562,68 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
             ),
         )
 
+        // 外置 SQLLine（1.7.4）：JDK（外置）卡片底下的可选子项，借 JDK 的 java 运行；有两档（和内置 Python 的 sqlite3 重叠）。
+        // 照 PHP / C# 的五节结构；「能干什么」下面六条：能力、怎么用（只能非交互）、入口、限制、要先装并打开 JDK、两档说明。
+        "sqlline" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                // 兜底的许可照清单里 sqlline 条目的 license 抄（引擎没报的时候才用）。
+                item.license ?: StringsSettings.CLI_LICENSE_SQLINE,
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_SQLINE_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_SQLINE_CAN_DO,
+                        StringsSettings.CLI_DETAIL_SQLINE_HOW,
+                        StringsSettings.CLI_DETAIL_SQLINE_ENTRY,
+                        StringsSettings.CLI_DETAIL_SQLINE_LIMITS,
+                        StringsSettings.CLI_DETAIL_SQLINE_JDK,
+                        StringsSettings.CLI_DETAIL_SQLINE_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_SQLINE_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_MEMORY,
+                    listOf(item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_SQLINE),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
+        // 外置 SSH（1.7.4）：OpenSSH 客户端，做法 A 只当普通工具；只能密钥认证、没有终端、只能 IPv4；只有开关不分两档。
+        "ssh" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                // 兜底的许可照清单里 ssh 条目的 license 抄（引擎没报的时候才用）。
+                item.license ?: StringsSettings.CLI_LICENSE_SSH,
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_SSH_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_SSH_CAN_DO,
+                        StringsSettings.CLI_DETAIL_SSH_ENTRY,
+                        StringsSettings.CLI_DETAIL_SSH_LIMITS,
+                        StringsSettings.CLI_DETAIL_SSH_RISK,
+                        StringsSettings.CLI_DETAIL_SSH_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_SSH_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_MEMORY,
+                    listOf(item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_SSH),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
         // 外置 GNU Octave（1.7.0，界面上叫「科学计算」）：App 里没有内置 Octave，照 R 的结构来。
         // 「能干什么」下面五条：数值计算、只能算不能画图（要图存成 CSV 交给内置 Python 画）、入口、用不了的、只有开关不分两档。
         "octave" -> CliToolDetail(
@@ -597,6 +712,16 @@ fun cliInstallConfirmDialog(item: CliStore.Available): CliConfirmDialog {
 
         "dotnet" -> withAdvice(StringsSettings.CLI_INSTALL_DESC_DOTNET, StringsSettings.CLI_MEMORY_ADVICE_DOTNET)
 
+        "sqlline" -> withAdvice(
+            StringsSettings.CLI_INSTALL_DESC_SQLINE,
+            item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_SQLINE,
+        )
+
+        "ssh" -> withAdvice(
+            StringsSettings.CLI_INSTALL_DESC_SSH,
+            item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_SSH,
+        )
+
         else -> StringsSettings.CLI_INSTALL_SIZE_DEFAULT.withSizes(dlMb, instMb) +
             (item.memoryNote ?: "") +
             StringsSettings.CLI_INSTALL_TAIL_DEFAULT
@@ -633,6 +758,10 @@ fun cliRemoveConfirmDialog(tool: CliStore.Tool): CliConfirmDialog {
         "imagemagick" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_IMAGEMAGICK, confirmLabel = confirmLabel, danger = true)
 
         "dotnet" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_DOTNET, confirmLabel = confirmLabel, danger = true)
+
+        "sqlline" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_SQLINE, confirmLabel = confirmLabel, danger = true)
+
+        "ssh" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_SSH, confirmLabel = confirmLabel, danger = true)
 
         else -> CliConfirmDialog(
             title = title,

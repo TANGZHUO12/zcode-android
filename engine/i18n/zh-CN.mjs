@@ -41,6 +41,12 @@ const messages = {
   "cli.registryWriteMismatch": "注册表没写进去（写完读回来对不上）",
   "cli.dirNotRemoved": "删不掉：{path} 还在（可能有进程正在用它）",
   "cli.registryEntryNotRemoved": "注册表里的条目没删掉",
+  "cli.requiresMissing": "装「{name}」之前，要先在「设置 → CLI」里装好并打开「{requires}」（它现在还没装好）。",
+  "cli.requiresDisabled": "装「{name}」之前，要先在「设置 → CLI」里装好并打开「{requires}」（它现在被停用了）。",
+  "cli.removeBlocked": "「{name}」正在被「{dependents}」使用：请先到「设置 → CLI」里卸载「{dependents}」，再卸载它。",
+  "cli.extractEntryMissing": "安装包「{jar}」里没有 {entry}",
+  "cli.extractSizeMismatch": "从「{jar}」取出的 {entry} 大小不对（{received} 字节，清单是 {expected} 字节）",
+  "cli.extractChecksumMismatch": "从「{jar}」取出的 {entry} 校验值对不上（{digest}）",
 
   // —— 下载和校验（cli/download.mjs）
   "cli.seconds": "{n} 秒",
@@ -124,6 +130,14 @@ const messages = {
   "catalog.dotnet.description": "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。",
   "catalog.dotnet.license": "MIT（.NET SDK）；OpenSSL、ICU 的许可见 LICENSES/",
   "catalog.dotnet.memoryNote": "建议 12 GB 内存及以上的手机使用。",
+  "catalog.sqlline.displayName": "SQLLine（外置）",
+  "catalog.sqlline.description": "SQLLine 1.12.0：命令行里的 SQL 控制台（JDBC），自带 SQLite、MySQL、PostgreSQL 三个 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15），能直接打开工作区里的 .sqlite / .db 文件，也能连 MySQL / PostgreSQL，是内置 SQLite 的高阶替代。它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）。下载约 19 MB、装好约 20 MB。",
+  "catalog.sqlline.license": "BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）",
+  "catalog.sqlline.memoryNote": "建议 12 GB 内存及以上的手机使用。",
+  "catalog.ssh.displayName": "SSH（外置）",
+  "catalog.ssh.description": "OpenSSH 10.0p2 客户端（Debian 13 官方包）：ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent，能连远程主机执行命令、传文件、做端口转发，也能让 git 走 SSH；只能密钥认证、没有交互终端、只能连 IPv4。下载约 5 MB、装好约 15 MB。",
+  "catalog.ssh.license": "OpenSSH 许可（BSD 式）+ 各依赖库许可见 LICENSES/",
+  "catalog.ssh.memoryNote": "",
 
   // —— 解包时的安全检查（cli/tar.mjs）。包都是先按 sha256 核对过才解的，正常用户碰不到；碰到了是包的结构变了。
   "tar.sizeOutOfRange": "压缩包里有超出范围的文件大小",

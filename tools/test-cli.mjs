@@ -6,8 +6,9 @@
 // 安装器（下载、解包、原子切换、互斥）单独在 tools/test-cli-install.mjs。
 //
 // 钉住的规矩：
-//   - 模型手里只有 cli_list 和 cli_run；没有 cli_install，装、删、开关、换档只在「设置 → CLI」里由用户做
-//   - 清单十二个工具：libtv / curl / rust / dart / r / octave / php / dotnet（只有开关）、python / ffmpeg / jdk / imagemagick（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
+//   - 模型手里只有 cli_list / cli_run / cli_serve / cli_stop / cli_services；没有 cli_install，装、删、开关、换档只在「设置 → CLI」里由用户做
+//   - 免确认只有 cli_list 和 cli_services；cli_run / cli_serve / cli_stop 要用户确认；常驻 serve 的纯逻辑在 tools/test-cli-serve.mjs
+//   - 清单十三个工具：libtv / curl / rust / dart / r / octave / php / dotnet（只有开关）、python / ffmpeg / jdk / imagemagick / sqlline（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
 //   - 老用户 1.6.6 的 libtv（注册表里没有 enabled / mode / skill）升级后照样开着、随行技能自动补上
 //   - 停用是三层硬拦：cli_run、shell 函数、启动器（files/cli/.disabled/<名字> 存在就拦，退出码 126）
 //   - 随行技能跟着「已装且开着」走：装好/打开 → 同步；停用/卸载 → 删掉并清 skillOverrides
@@ -24,12 +25,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installShellFunctions } from "../engine/cli-tools.mjs";
+import { BUILTIN_COMMANDS, BUILTIN_ENV } from "../engine/cli/builtin-tools.mjs";
 import { respond } from "../engine/cli/http.mjs";
-import { jdkLaunchArgs, JDK_TMP_SUBDIR } from "../engine/cli/jdk-launch.mjs";
+import { jdkLaunchArgs, JDK_LOCALE, JDK_TMP_SUBDIR } from "../engine/cli/jdk-launch.mjs";
+import { launchJvmArgs, launchClasspath, missingDefaults, runtimeLaunchArgs } from "../engine/cli/runtime-launch.mjs";
 import { runTool, toolEnvironment, EXIT_TIMEOUT } from "../engine/cli/run.mjs";
 import {
   callTool,
   CLI_TOOLS,
+  gitSshCommandFor,
   listView,
   modeRule,
   registerCliServer,
@@ -40,13 +44,14 @@ import {
   settingsSetMode,
   settingsView,
   statusLine,
+  syncGitSshEnvironment,
   toolDefinitions,
 } from "../engine/cli/server.mjs";
 import { CATALOG, catalogEntry, disabledFile, homeDir, installedTools, isDisabled, programEntry, readRegistry, setDisabled, toolDir, writeRegistry } from "../engine/cli/state.mjs";
 import { resolveWorkspace, workspaceOrDefault } from "../engine/cli/workspace.mjs";
 
 // glibc 套的编号表（和 tools/native/cli-policy.h 同一组，下面拿 C 小程序问出来的表钉着两边一样）。
-const { GLIBC_SET_IDS } = createRequire(import.meta.url)("../engine/guard-rules.cjs");
+const { GLIBC_SET_IDS, writeGuardRules } = createRequire(import.meta.url)("../engine/guard-rules.cjs");
 
 let passed = 0;
 const failures = [];
@@ -110,16 +115,16 @@ function uninstallFake(name) {
 
 /** 每个用例从干净状态开始：一个工具都没装、随行技能和配置都没有。 */
 function resetAll() {
-  for (const name of ["libtv", "python", "ffmpeg", "rust", "jdk", "dart", "demo"]) uninstallFake(name);
+  for (const name of ["libtv", "python", "ffmpeg", "rust", "jdk", "dart", "sqlline", "ssh", "demo"]) uninstallFake(name);
   rmSync(join(home, ".zcode", "skills"), { recursive: true, force: true });
   mkdirSync(join(home, ".zcode", "skills"), { recursive: true });
   rmSync(join(home, ".zcode", "cli", "config.json"), { force: true });
 }
 
-/** 假的启动器：把拿到的程序、参数、当前目录和环境原样打出来。 */
-function fakeLauncher(lines) {
-  writeFileSync(join(nativeDir, "libzccli.so"), ["#!/bin/sh", ...lines, ""].join("\n"));
-  chmodSync(join(nativeDir, "libzccli.so"), 0o755);
+/** 假的统一入口（libzctool.so）：把拿到的参数、当前目录和环境原样打出来。 */
+function fakeEntry(lines) {
+  writeFileSync(join(nativeDir, "libzctool.so"), ["#!/bin/sh", ...lines, ""].join("\n"));
+  chmodSync(join(nativeDir, "libzctool.so"), 0o755);
 }
 
 /**
@@ -234,6 +239,36 @@ function nativeLogic() {
     "        int state = zc_cli_policy_tool(json, argv[3], &open, &close) ? self_exe_field(open, close) : -2;",
     "        printf(\"state=%d\\n\", state);",
     "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "passwd-field") == 0) {',
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        const char *open = NULL, *close = NULL;",
+    "        int state = zc_cli_policy_tool(json, argv[3], &open, &close) ? passwd_field(open, close) : -2;",
+    "        printf(\"state=%d\\n\", state);",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "passwd-env") == 0) {',
+    "        if (argc < 3) return 64;",
+    "        char out[PATH_MAX + 64] = \"\";",
+    "        int ok = build_passwd_env(argv[2], out, sizeof out);",
+    "        printf(\"ok=%d\\nvalue=%s\\n\", ok, ok ? out : \"\");",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "runtime-field") == 0) {',
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        const char *open = NULL, *close = NULL;",
+    "        char runtime[128] = \"\";",
+    "        int state = zc_cli_policy_tool(json, argv[3], &open, &close) ? runtime_field(open, close, runtime, sizeof runtime) : -2;",
+    "        printf(\"state=%d\\nvalue=%s\\n\", state, runtime);",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "program-owned") == 0) {',
+    "        printf(\"owned=%d\\n\", program_owned(argv[2], argv[3], argv[4], strcmp(argv[5], \"-\") == 0 ? \"\" : argv[5]));",
     "        return 0;",
     "    }",
     '    if (strcmp(argv[1], "timezone-name") == 0) {',
@@ -369,6 +404,10 @@ function nativeLogic() {
     policy: (jsonFile, tool) => parse(ask("policy", jsonFile, tool).stdout),
     glibcField: (jsonFile, tool) => parse(ask("glibc-field", jsonFile, tool).stdout),
     selfExeField: (jsonFile, tool) => parse(ask("self-exe-field", jsonFile, tool).stdout).state,
+    passwdField: (jsonFile, tool) => parse(ask("passwd-field", jsonFile, tool).stdout).state,
+    passwdEnv: (home) => parse(ask("passwd-env", home).stdout),
+    runtimeField: (jsonFile, tool) => parse(ask("runtime-field", jsonFile, tool).stdout),
+    owned: (program, tools, name, runtime) => Number(parse(ask("program-owned", program, tools, name, runtime ?? "-").stdout).owned),
     timezoneName: (name) => parse(ask("timezone-name", name).stdout).ok,
     timezoneEnv: (deviceZone, zoneinfoDir) => parse(ask("timezone-env", deviceZone, zoneinfoDir).stdout),
     glibcIds: () => ask("glibc-ids").stdout.split("\n").filter((line) => line.startsWith("id=")).map((line) => line.slice(3)),
@@ -378,6 +417,235 @@ function nativeLogic() {
     redirectEnv: (jsonFile, tool, toolRoot, homeRoot) => parse(ask("redirect-env", jsonFile, tool, toolRoot, homeRoot).stdout),
     cache: (projectsRoot, raw) => parse(ask("cache", projectsRoot, raw).stdout),
     plan: (jsonFile, tool, project, cliRoot, cliHome, baseRo) => parse(ask("plan", jsonFile, tool, project ?? "", cliRoot, cliHome, ...baseRo).stdout),
+  };
+}
+
+/**
+ * 统一入口（tools/native/zctool.c）的纯逻辑——电脑上编成小程序，一条一条地问：
+ * 工具名 / --program 路径的规矩、白名单继承、环境拼装、规则文件里 cliPolicy 的取法、注册表记录的取法。
+ * 它的 main 跑不了（要 /proc/self/exe 在 /data/app 下面），所以把 main 换个名字带着、不调。
+ */
+function zctoolLogic() {
+  const native = fileURLToPath(new URL("../tools/native/", import.meta.url));
+  const source = join(root, "zctool-logic.c");
+  const program = join(root, "zctool-logic");
+  writeFileSync(source, [
+    "/* 由 tools/test-cli.mjs 生成。电脑上验统一入口（zctool.c）的参数校验、环境白名单和规则 / 注册表解析。 */",
+    "#define main zctool_main",
+    '#include "zctool.c"',
+    "#undef main",
+    "#include <stdio.h>",
+    "#include <stdlib.h>",
+    "static char *slurp(const char *path) {",
+    "    FILE *file = fopen(path, \"rb\");",
+    "    if (!file) return NULL;",
+    "    fseek(file, 0, SEEK_END);",
+    "    long size = ftell(file);",
+    "    fseek(file, 0, SEEK_SET);",
+    "    char *text = malloc((size_t)size + 1);",
+    "    size_t got = fread(text, 1, (size_t)size, file);",
+    "    fclose(file);",
+    "    text[got] = 0;",
+    "    return text;",
+    "}",
+    "int main(int argc, char **argv) {",
+    "    if (argc < 2) return 64;",
+    '    if (strcmp(argv[1], "name") == 0) return plain_tool_name(argv[2]) ? 0 : 1;',
+    '    if (strcmp(argv[1], "relprog") == 0) return relative_program_ok(argv[2]) ? 0 : 1;',
+    '    if (strcmp(argv[1], "keep") == 0) return inherit_env(argv[2]) ? 0 : 1;',
+    '    if (strcmp(argv[1], "pkg") == 0) {',
+    "        if (argc < 3) return 64;",
+    "        char pkg[256] = \"\";",
+    "        int ok = app_package_from_self(argv[2], pkg, sizeof pkg);",
+    "        printf(\"ok=%d\\npkg=%s\\n\", ok, pkg);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "env") == 0) {',
+    "        if (argc < 6) return 64;",
+    "        env_list list;",
+    "        int ok = tool_environment(argv[2], argv[3], argv[4], argv[5], argv + 6, &list);",
+    "        printf(\"ok=%d\\n\", ok);",
+    "        if (ok) for (size_t i = 0; i < list.count; i++) printf(\"entry=%s\\n\", list.items[i]);",
+    "        env_list_free(&list);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "rules") == 0) {',
+    "        if (argc < 4) return 64;",
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        char glibc[PATH_MAX] = \"\", engine[PATH_MAX] = \"\";",
+    "        const char *why = \"\";",
+    "        int ok = resolve_cli_policy(json, argv[3], glibc, sizeof glibc, engine, sizeof engine, &why);",
+    "        printf(\"ok=%d\\nwhy=%s\\nglibc=%s\\nengine=%s\\n\", ok, why, ok ? glibc : \"\", ok ? engine : \"\");",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "registry") == 0) {',
+    "        if (argc < 4) return 64;",
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        char exe[PATH_MAX] = \"\";",
+    "        int state = registry_record(json, argv[3], exe, sizeof exe);",
+    "        printf(\"state=%d\\nexe=%s\\n\", state, exe);",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "cc-args") == 0) {',
+    "        if (argc < 4) return 64;",
+    "        char **tokens = NULL;",
+    "        int token_count = 0;",
+    "        char output[PATH_MAX] = \"\";",
+    "        char message[8192] = \"\";",
+    "        int code = cc_parse_args(argc - 4, argv + 4, argv[2], argv[3], &tokens, &token_count, output, sizeof output, message, sizeof message);",
+    "        printf(\"code=%d\\noutput=%s\\nmessage=%s\\n\", code, code == 0 ? output : \"\", message);",
+    "        for (int i = 0; i < token_count; i++) printf(\"token=%s\\n\", tokens[i]);",
+    "        free(tokens);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "cc-output") == 0) {',
+    "        if (argc < 5) return 64;",
+    "        char absolute[PATH_MAX] = \"\";",
+    "        char message[8192] = \"\";",
+    "        int code = cc_output_path(argv[2], argv[3], argv[4], absolute, sizeof absolute, message, sizeof message);",
+    "        printf(\"code=%d\\nabsolute=%s\\nmessage=%s\\n\", code, code == 0 ? absolute : \"\", message);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "cc-plan") == 0) {',
+    "        if (argc < 4) return 64;",
+    "        cc_result result;",
+    "        int code = cc_plan(argv[2], argv[3], argc - 4, argv + 4, &result);",
+    "        printf(\"code=%d\\nmessage=%s\\n\", code, result.message);",
+    "        if (code == 0) {",
+    "            printf(\"exec=%s\\n\", result.executable);",
+    "            for (int i = 0; i < result.argument_count; i++) printf(\"arg=%s\\n\", result.arguments[i]);",
+    "        }",
+    "        cc_result_free(&result);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "builtin-cmd") == 0) {',
+    "        const char *name = argc > 2 ? argv[2] : \"\";",
+    "        printf(\"regex=%d\\nallowed=%d\\nok=%d\\n\", builtin_command_name_ok(name), builtin_command_allowed(name), builtin_command_name_ok(name) && builtin_command_allowed(name));",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "builtin-danger") == 0) {',
+    "        const char *name = argc > 2 ? argv[2] : \"\";",
+    "        printf(\"danger=%d\\n\", builtin_env_name_forbidden(name));",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "builtin-dir") == 0) {',
+    "        if (argc < 5) return 64;",
+    "        char message[8192] = \"\";",
+    "        int ok = builtin_ensure_directory(argv[2], argv[3], argv[4], message, sizeof message);",
+    "        printf(\"ok=%d\\nmessage=%s\\n\", ok, message);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "builtin-plan") == 0) {',
+    "        if (argc < 4) return 64;",
+    "        builtin_result result;",
+    "        int code = builtin_plan(argv[2], argv[3], argc - 4, argv + 4, &result);",
+    "        printf(\"code=%d\\nmessage=%s\\n\", code, result.message);",
+    "        if (code == 0) {",
+    "            printf(\"exec=%s\\n\", result.executable);",
+    "            for (int i = 0; i < result.argument_count; i++) printf(\"arg=%s\\n\", result.arguments[i]);",
+    "            for (size_t i = 0; i < result.environment.count; i++) printf(\"entry=%s\\n\", result.environment.items[i]);",
+    "        }",
+    "        builtin_result_free(&result);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "run-plan") == 0) {',
+    "        if (argc < 5) return 64;",
+    "        char *json = slurp(argv[4]);",
+    "        if (!json) return 66;",
+    "        char program[PATH_MAX] = \"\";",
+    "        char message[8192] = \"\";",
+    "        int code = run_plan(argv[2], argv[3], argc >= 6 ? argv[5] : NULL, json, program, sizeof program, message, sizeof message);",
+    "        printf(\"code=%d\\nprogram=%s\\nmessage=%s\\n\", code, code == 0 ? program : \"\", message);",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "runtime-args") == 0) {',
+    "        if (argc < 4) return 64;",
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        runtime_launch_info plan;",
+    "        char message[8192] = \"\";",
+    "        int code = runtime_launch_plan(json, argv[3], argv + 4, argc - 4, &plan, message, sizeof message);",
+    "        printf(\"code=%d\\npresent=%d\\napply=%d\\nmessage=%s\\nlocale=%s\\n\", code, plan.present, plan.apply, message, code == 0 ? plan.locale : \"\");",
+    "        if (code == 0) {",
+    "            for (int i = 0; i < plan.prefix_count; i++) {",
+    "                printf(\"prefix=%s\\n\", plan.prefix[i]);",
+    "                printf(\"final=%s\\n\", plan.prefix[i]);",
+    "            }",
+    "            for (int i = 4; i < argc; i++) printf(\"final=%s\\n\", argv[i]);",
+    "        }",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "runtime-env") == 0) {',
+    "        if (argc < 7) return 64;",
+    "        char *json = slurp(argv[5]);",
+    "        if (!json) return 66;",
+    "        runtime_launch_info plan;",
+    "        char message[8192] = \"\";",
+    "        int code = runtime_launch_plan(json, argv[6], argv + 7, argc - 7, &plan, message, sizeof message);",
+    "        env_list list;",
+    "        int ok = tool_environment(argv[2], argv[3], argv[4], argv[6], environ, &list);",
+    "        if (ok && code == 0) ok = apply_runtime_launch_env(&list, &plan);",
+    "        printf(\"code=%d\\nok=%d\\napply=%d\\nmessage=%s\\n\", code, ok, plan.apply, message);",
+    "        if (ok) for (size_t i = 0; i < list.count; i++) printf(\"entry=%s\\n\", list.items[i]);",
+    "        env_list_free(&list);",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    "    return 65;",
+    "}",
+    "",
+  ].join("\n"));
+  const built = spawnSync("cc", ["-std=gnu11", "-O2", "-Wall", "-Wextra", `-I${native}`, source, "-o", program], { encoding: "utf8" });
+  if (built.error) throw new Error(`找不到 C 编译器 cc，编不出统一入口的逻辑测试：${built.error.message}`);
+  assert.equal(built.status, 0, `编不出统一入口的逻辑测试：\n${built.stderr}`);
+  assert.equal(built.stderr, "", `编统一入口有警告：\n${built.stderr}`);
+  const ask = (...args) => {
+    const result = spawnSync(program, args.map(String), { encoding: "utf8" });
+    assert.ok(result.status === 0 || result.status === 1, `问统一入口逻辑 ${args.join(" ")} 没答上来：${result.stderr}`);
+    return result;
+  };
+  const askWithEnv = (env, ...args) => {
+    const result = spawnSync(program, args.map(String), { encoding: "utf8", env });
+    assert.ok(result.status === 0 || result.status === 1, `问统一入口逻辑 ${args.join(" ")} 没答上来：${result.stderr}`);
+    return result;
+  };
+  const parse = (stdout) => {
+    const out = {};
+    for (const line of stdout.split("\n")) {
+      const at = line.indexOf("=");
+      if (at < 0) continue;
+      const key = line.slice(0, at), value = line.slice(at + 1);
+      if (key === "entry" || key === "arg" || key === "token" || key === "prefix" || key === "final") (out[key] ||= []).push(value);
+      else out[key] = value;
+    }
+    return out;
+  };
+  return {
+    nameOk: (name) => ask("name", name).status === 0,
+    relprogOk: (path) => ask("relprog", path).status === 0,
+    keeps: (entry) => ask("keep", entry).status === 0,
+    package: (self) => parse(ask("pkg", self).stdout),
+    env: (appDir, engineDir, nativeDir, name, caller) => parse(ask("env", appDir, engineDir, nativeDir, name, ...caller).stdout),
+    rules: (jsonFile, appDir) => parse(ask("rules", jsonFile, appDir).stdout),
+    registry: (jsonFile, name) => parse(ask("registry", jsonFile, name).stdout),
+    ccArgs: (cwd, workspace, ...args) => parse(ask("cc-args", cwd, workspace, ...args).stdout),
+    ccOutput: (cwd, workspace, given) => parse(ask("cc-output", cwd, workspace, given).stdout),
+    ccPlan: (appDir, cwd, ...args) => parse(ask("cc-plan", appDir, cwd, ...args).stdout),
+    builtinCmd: (name) => parse(ask("builtin-cmd", name).stdout),
+    builtinDanger: (name) => parse(ask("builtin-danger", name).stdout).danger === "1",
+    builtinDir: (appDir, command, path) => parse(ask("builtin-dir", appDir, command, path).stdout),
+    builtinPlan: (appDir, nativeDir, args, env = process.env) => parse(askWithEnv(env, "builtin-plan", appDir, nativeDir, ...args).stdout),
+    runPlan: (appDir, name, program, rulesFile) =>
+      parse(ask("run-plan", appDir, name, rulesFile, ...(program === null || program === undefined ? [] : [program])).stdout),
+    runtimeArgs: (rulesFile, tool, ...args) => parse(ask("runtime-args", rulesFile, tool, ...args).stdout),
+    runtimeEnv: (env, appDir, engineDir, nativeDir, rulesFile, tool, ...args) =>
+      parse(askWithEnv(env, "runtime-env", appDir, engineDir, nativeDir, rulesFile, tool, ...args).stdout),
   };
 }
 
@@ -423,13 +691,17 @@ function narrowFixture() {
 
 async function main() {
   let logic;
+  let ztlogic;
 
-  await test("清单：十二个工具，字段齐全；python / ffmpeg / jdk / imagemagick 有两档和内存上限，libtv / curl / rust / dart / r / octave / php / dotnet 只有开关", () => {
-    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet"]);
+  await test("清单：十四个工具，字段齐全；python / ffmpeg / jdk / imagemagick / sqlline 有两档和内存上限，libtv / curl / rust / dart / r / octave / php / dotnet / ssh 只有开关", () => {
+    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
     for (const entry of CATALOG) {
       assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
-      assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
-      assert.ok(entry.bytes > 0 && entry.installedBytes > 0 && (entry.memoryMb > 0 || entry.memoryPercent > 0), `${entry.name} 的体积或内存预留不对`);
+      if (entry.archive !== "files") assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
+      assert.ok(
+        (entry.archive === "files" || entry.bytes > 0) && entry.installedBytes > 0 && (entry.memoryMb > 0 || entry.memoryPercent > 0),
+        `${entry.name} 的体积或内存预留不对`,
+      );
       assert.equal(entry.kind, "glibc");
       const entryUrls = entry.packages ? entry.packages.flatMap((pkg) => pkg.urls) : entry.urls;
       assert.ok(entryUrls.length >= 1 && entryUrls.every((u) => u.startsWith("https://")), `${entry.name} 的下载地址不对`);
@@ -764,7 +1036,7 @@ async function main() {
     for (const entry of CATALOG) {
       if (entry.name === "dotnet") continue;
       assert.equal("selfExe" in entry, false, `${entry.name} 不该有 selfExe`);
-      if (["php", "imagemagick"].includes(entry.name)) assert.equal("systemTimezone" in entry, false, `${entry.name} 不该有 systemTimezone`);
+      if (["php", "imagemagick", "ssh"].includes(entry.name)) assert.equal("systemTimezone" in entry, false, `${entry.name} 不该有 systemTimezone`);
       else assert.equal(entry.systemTimezone, true, `${entry.name} 该打开 systemTimezone（用户定：全部老工具一起开）`);
     }
   });
@@ -781,6 +1053,61 @@ async function main() {
       assert.equal(entry.urls[0], entry.url, `${name} 的第一个来源仍是官方地址`);
     }
     assert.equal(catalogEntry("libtv").urls.length, 1);
+  });
+
+  await test("清单：ssh（外置）——18 个 .deb 走 deb-pick、全部可执行文件都装、passwd: true、glibc 2.41、7 个入口、内存 64 MB", () => {
+    const ssh = catalogEntry("ssh");
+    assert.ok(ssh, "清单里没有 ssh");
+    assert.equal(ssh.displayName, "SSH（外置）");
+    assert.equal(ssh.version, "10.0p2");
+    assert.equal(ssh.displayVersion, "10.0p2");
+    assert.match(ssh.description, /OpenSSH 10\.0p2/);
+    assert.match(ssh.description, /只能密钥认证/);
+    assert.match(ssh.description, /只能连 IPv4/);
+    assert.equal(ssh.archive, "deb-pick");
+    assert.equal(ssh.packages.length, 18);
+    for (const pkg of ssh.packages) {
+      assert.ok(pkg.file.endsWith(".deb"), `${pkg.file} 不是 .deb`);
+      assert.ok(Array.isArray(pkg.urls) && pkg.urls.length >= 6, `${pkg.file} 的来源太少`);
+      assert.ok(pkg.urls.every((url) => url.startsWith("https://") && !/myqcloud\.com/i.test(url)), `${pkg.file} 的来源不对`);
+      assert.ok(pkg.urls.some((url) => url.startsWith("https://snapshot.debian.org/file/")), `${pkg.file} 缺 snapshot 兜底`);
+      assert.ok(pkg.bytes > 0 && /^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 缺字节数或校验值`);
+      assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+    }
+    assert.equal(ssh.bytes, 5505680);
+    assert.equal(ssh.downloadBytes, 5505680);
+    assert.equal(ssh.bytes, ssh.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是 18 个包的下载字节之和");
+    assert.equal(ssh.installedBytes, 15933391);
+    assert.equal(ssh.executable, "bin/ssh");
+    assert.deepEqual(ssh.programs, {
+      scp: "bin/scp",
+      sftp: "bin/sftp",
+      "ssh-keygen": "bin/ssh-keygen",
+      "ssh-keyscan": "bin/ssh-keyscan",
+      "ssh-add": "bin/ssh-add",
+      "ssh-agent": "bin/ssh-agent",
+    });
+    assert.equal(ssh.support, "ssh-support");
+    assert.equal(ssh.skill, "cli-ssh");
+    assert.equal(ssh.modes, null);
+    assert.equal(ssh.defaultMode, null);
+    assert.equal(ssh.glibc, "241");
+    assert.equal(ssh.passwd, true, "SSH 要靠垫片回答 getpwuid / getpwnam，否则启动即 255");
+    assert.equal(ssh.memoryMb, 64);
+    assert.equal(ssh.rssLimitKb, null);
+    assert.equal(ssh.builds, false);
+    assert.equal("systemTimezone" in ssh, false);
+    assert.equal("selfExe" in ssh, false);
+    assert.equal("env" in ssh, false);
+    assert.equal(ssh.hasAuth, false);
+    assert.equal(ssh.license, "OpenSSH 许可（BSD 式）+ 各依赖库许可见 LICENSES/");
+    assert.equal(ssh.upstream, "https://www.openssh.com/");
+    assert.equal(ssh.memoryNote, "");
+    // 模型看到的 cli_run 说明里要提到 SSH（入口、只能密钥 / 没有终端 / IPv4、密钥在工具的家）。
+    const run = toolDefinitions(appDir).find((item) => item.name === "cli_run");
+    assert.match(run.description, /SSH（ssh）/);
+    assert.match(run.description, /scp \/ sftp \/ ssh-keygen/);
+    assert.match(run.description, /只能密钥认证、没有交互终端、只能连 IPv4/);
   });
 
   await test("清单：jdk 的来源是官方 GitHub + 清华三个镜像；programs 两种写法都认，8 个入口的路径和前置参数逐个对", () => {
@@ -875,8 +1202,8 @@ async function main() {
       assert.equal(policy.tools.envprobe.env.R_HOME, join(real(envApp), "files", "cli", "envprobe", "usr/lib/R"));
       assert.equal(policy.tools.envprobe.env.R_LIBS_USER, join(real(envApp), "files", "cli-home", "envprobe", "library"));
       assert.equal(/\{(tool|home)\}/.test(JSON.stringify(policy.tools.envprobe.env)), false, "占位符没换干净");
-      // 整个规则文件里都不该出现那些名字（别的字段里也不会有）。
-      const text = readFileSync(file, "utf8");
+      // 工具清单的 env 里不该出现那些名字（cliPolicy.builtin 是另一张表：PATH / HOME / TMPDIR 是它的合法固定项，不在这里扫）。
+      const text = JSON.stringify(policy.tools);
       for (const name of forbidden.slice(0, 12)) assert.equal(text.includes(`"${name}":`), false, `规则文件里写进了 ${name}`);
       // 真实的 R：六条都是允许的名字，展开后一个占位符不留；别的工具都没有 env。
       assert.deepEqual(Object.keys(policy.tools.r.env), ["R_HOME", "R_SHARE_DIR", "R_LIBS_SITE", "R_LIBS_USER", "FONTCONFIG_PATH", "LC_ALL"]);
@@ -917,25 +1244,39 @@ async function main() {
     assert.equal(catalogEntry("envprobe"), undefined, "探测的条目测完要拿掉");
   });
 
-  await test("模型手里只有 cli_list 和 cli_run：没有 cli_install，说明里带着已装工具的开关和档位", () => {
+  await test("模型手里只有五个 CLI 工具：cli_list / cli_run / cli_serve / cli_stop / cli_services；没有 cli_install，说明里带着已装工具的开关和档位", () => {
     resetAll();
     installFake("libtv");                              // 老用户的记录：没有 enabled / mode / skill
     installFake("python", { mode: "heavy" });
     installFake("ffmpeg", { enabled: false });
-    assert.deepEqual(CLI_TOOLS, ["cli_list", "cli_run"]);
+    assert.deepEqual(CLI_TOOLS, ["cli_list", "cli_run", "cli_serve", "cli_stop", "cli_services"]);
     const tools = toolDefinitions(appDir);
-    assert.deepEqual(tools.map((tool) => tool.name), ["cli_list", "cli_run"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["cli_list", "cli_run", "cli_serve", "cli_stop", "cli_services"]);
     for (const tool of tools) {
       assert.equal(tool._meta["anthropic/alwaysLoad"], true, `${tool.name} 该带 alwaysLoad`);
-      assert.ok(tool.description.includes("【已装工具状态】"), `${tool.name} 的说明里没有已装工具状态`);
       assert.equal(tool.description.includes("cli_install"), false, `${tool.name} 的说明里还在说 cli_install`);
+    }
+    for (const name of ["cli_list", "cli_run", "cli_serve"]) {
+      const tool = tools.find((item) => item.name === name);
+      assert.ok(tool.description.includes("【已装工具状态】"), `${name} 的说明里没有已装工具状态`);
     }
     const status = statusLine(appDir);
     assert.match(status, /libtv：已启用/);
     assert.match(status, /Python（外置）：已启用（当前档位：大活优先/);
     assert.match(status, /ffmpeg：已停用/);
-    assert.match(tools[0].description, /没有安装或删除工具/);
-    assert.match(tools[0].description, /不要主动劝/);
+    const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+    assert.match(byName.cli_list.description, /没有安装或删除工具/);
+    assert.match(byName.cli_list.description, /不要主动劝/);
+    assert.match(byName.cli_serve.description, /php 和 python/);
+    assert.match(byName.cli_serve.description, /127\.0\.0\.1/);
+    assert.match(byName.cli_serve.description, /600 秒/);
+    assert.match(byName.cli_serve.description, /cli-serve\.json/);
+    assert.match(byName.cli_serve.description, /bootId/);
+    assert.match(byName.cli_stop.description, /cli_services/);
+    assert.match(byName.cli_stop.description, /未确认消失/);
+    assert.match(byName.cli_services.description, /工作区/);
+    assert.deepEqual(byName.cli_serve.inputSchema.required, ["name", "port", "args"]);
+    assert.deepEqual(byName.cli_serve.inputSchema.properties.name.enum, ["php", "python"]);
   });
 
   await test("老用户 1.6.6 的 libtv（记录里没有 enabled / mode / skill）升级后照样开着、随行技能是 cli-libtv", () => {
@@ -957,7 +1298,7 @@ async function main() {
     installFake("jdk");
     const view = listView(appDir);
     assert.deepEqual(view.installed.map((tool) => tool.name), ["jdk", "libtv"]);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
     // 对象写法的 programs（jdk）给「入口名 → 工具名」；字符串写法的（rust）保持键名数组。
     assert.deepEqual(view.installed[0].programs, { "jdk-javac": "javac", "jdk-jar": "jar", "jdk-javap": "javap", "jdk-javadoc": "javadoc", "jdk-jmod": "jmod", "jdk-jlink": "jlink", "jdk-keytool": "keytool", "jdk-jshell": "jshell" });
     assert.match(view.hint, /设置 → CLI/);
@@ -982,6 +1323,36 @@ async function main() {
     assert.equal(await callTool("cli_remove", { name: "libtv" }, context()), undefined);
   });
 
+  await test("callTool：三个常驻工具转发给管理器（带上当前工作区，模型不能指定工作区）；管理器没就绪就如实报错", async () => {
+    resetAll();
+    const workspace = { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) };
+    const calls = [];
+    const serve = {
+      async services() { calls.push(["services"]); return [{ id: "srv-1", tool: "php", port: 8000, workspace: defaultWorkspace, state: "running" }]; },
+      async serve(params) { calls.push(["serve", params]); return { id: "srv-2", tool: "php", port: 8081, workspace: defaultWorkspace, log: "/w/log", state: "running" }; },
+      async stop(id) { calls.push(["stop", id]); return { id, stopped: true, pgid: 4242, method: "SIGTERM" }; },
+    };
+    const listed = await callTool("cli_services", {}, { ...context(), workspace, serve });
+    assert.match(listed.content[0].text, /srv-1/);
+    assert.equal(listed.isError, undefined);
+    const started = await callTool("cli_serve", { name: "php", port: 8081, args: ["-S", "127.0.0.1:8081", "-t", "."], workspace: "/evil/outside" }, { ...context(), workspace, serve });
+    assert.match(started.content[0].text, /srv-2/);
+    assert.match(started.content[0].text, /127\.0\.0\.1:8081/);
+    const serveCall = calls.find(([kind]) => kind === "serve")[1];
+    assert.equal(serveCall.workspace, defaultWorkspace, "工作区必须用 callTool 拿到的那一份，不能用模型给的");
+    assert.equal(serveCall.tool, "php");
+    assert.deepEqual(serveCall.args, ["-S", "127.0.0.1:8081", "-t", "."]);
+    const stopped = await callTool("cli_stop", { id: "srv-2" }, { ...context(), workspace, serve });
+    assert.match(stopped.content[0].text, /已停止常驻服务 srv-2/);
+    assert.deepEqual(calls.find(([kind]) => kind === "stop"), ["stop", "srv-2"]);
+    // 管理器没就绪：三个工具都是 isError，而不是假装成功；cli_list / cli_run 照旧。
+    for (const [name, args] of [["cli_services", {}], ["cli_serve", { name: "php", port: 8081, args: [] }], ["cli_stop", { id: "srv-2" }]]) {
+      const result = await callTool(name, args, { ...context(), workspace });
+      assert.equal(result.isError, true, `${name} 在管理器没就绪时应当报错`);
+      assert.match(result.content[0].text, /常驻服务管理器没有就绪/);
+    }
+  });
+
   await test("工作区：必须是 <App>/files/home/.zcode/workspace/ 下面正好一层；files/home、根、更深、软链逃逸都不算", () => {
     const real = (path) => realpathSync(path);
     assert.deepEqual(resolveWorkspace(appDir, defaultWorkspace), { raw: defaultWorkspace, dir: real(defaultWorkspace) });
@@ -999,17 +1370,35 @@ async function main() {
     assert.deepEqual(workspaceOrDefault(appDir, undefined), { raw: defaultWorkspace, dir: real(defaultWorkspace) });
   });
 
-  await test("跑：工作目录是当前工作区，环境只有白名单（不带 NODE_OPTIONS、令牌），ZCODE_PROJECT_DIR 给的是原始写法", async () => {
+  await test("跑：工作目录是当前工作区，交给统一入口的参数和继承环境都是白名单（不带 NODE_OPTIONS、令牌），ZCODE_PROJECT_DIR 给的是原始写法", async () => {
     resetAll();
     installFake("libtv");
-    // PATH 只有 /system/bin（白名单的规矩），测试机上没有；env 和 sort 用绝对路径。
-    fakeLauncher(['echo "pwd=$(pwd)"', 'echo "project=$ZCODE_PROJECT_DIR"', 'echo "program=$1"', 'echo "arg=$2"', "/usr/bin/env | /usr/bin/sort"]);
+    // 假入口收到的是 run --program <相对入口> <工具名> 参数…；env 和 sort 用绝对路径。
+    fakeEntry([
+      'echo "pwd=$(pwd)"',
+      'echo "project=$ZCODE_PROJECT_DIR"',
+      'echo "command=$1"',
+      'echo "flag=$2"',
+      'echo "program=$3"',
+      'echo "name=$4"',
+      "shift 4",
+      'for a in "$@"; do echo "arg=$a"; done',
+      "/usr/bin/env | /usr/bin/sort",
+    ]);
     const base = {
       ...process.env,
+      LANG: "C.UTF-8",
+      TZ: "Asia/Shanghai",
+      TERM: "xterm",
+      ZC_DNS: "1.1.1.1",
+      HTTPS_PROXY: "http://p:1",
       NODE_OPTIONS: "--require /evil.js",
       ZCODE_SERVER_AUTH_TOKEN: "secret-token",
       ZCODE_GUARD_MODE: "observe",
       PYTHONPATH: "/evil",
+      ZCODE_CLI_HOME: "/evil/home",
+      ZCODE_CLI_TOOLS: "/evil/tools",
+      ZCODE_GUARD_RULES: "/evil/rules",
       // 外置 Dart 的 pub 源由启动器按清单设死：这条路（和模型自己在命令里写的）给的都不带。
       PUB_HOSTED_URL: "https://evil.example/",
     };
@@ -1018,23 +1407,32 @@ async function main() {
     const lines = result.stdout.split("\n");
     assert.equal(lines[0], `pwd=${realpathSync(otherWorkspace)}`);
     assert.equal(lines[1], `project=${otherWorkspace}`);
-    assert.equal(lines[2], `program=${join(toolDir(appDir, "libtv"), "bin", "libtv")}`);
-    assert.equal(lines[3], "arg=--version");
-    const env = Object.fromEntries(lines.slice(4).filter(Boolean).map((line) => { const at = line.indexOf("="); return [line.slice(0, at), line.slice(at + 1)]; }));
+    assert.equal(lines[2], "command=run");
+    assert.equal(lines[3], "flag=--program");
+    assert.equal(lines[4], "program=bin/libtv");
+    assert.equal(lines[5], "name=libtv");
+    assert.equal(lines[6], "arg=--version");
+    const env = Object.fromEntries(lines.slice(7).filter(Boolean).map((line) => { const at = line.indexOf("="); return [line.slice(0, at), line.slice(at + 1)]; }));
     assert.equal("NODE_OPTIONS" in env, false);
     assert.equal("ZCODE_SERVER_AUTH_TOKEN" in env, false);
     assert.equal("ZCODE_GUARD_MODE" in env, false);
     assert.equal("PYTHONPATH" in env, false);
     assert.equal("PUB_HOSTED_URL" in env, false, "PUB_HOSTED_URL 不在白名单里：模型给的不能带给工具");
-    assert.equal(env.PATH, "/system/bin:/system/xbin");
-    assert.equal(env.HOME, homeDir(appDir, "libtv"));
-    assert.equal(env.ZCODE_CLI_GLIBC, join(engineDir, "glibc"));
-    assert.equal(env.ZCODE_GUARD_RULES, rulesFile);
-    assert.equal(env.ZCODE_CLI_TOOLS, join(appDir, "files", "cli"));
+    // PATH / HOME / TMPDIR / ZCODE_CLI_* / ZCODE_GUARD_RULES / ZCODE_P26_APP_DIR 由入口自己重算，cli_run 不再给。
+    for (const key of ["PATH", "HOME", "TMPDIR", "ZCODE_CLI_HOME", "ZCODE_CLI_TOOLS", "ZCODE_CLI_GLIBC", "ZCODE_GUARD_RULES", "ZCODE_P26_APP_DIR", "ZCODE_ENGINE_DIR", "ZCODE_NATIVE_DIR"]) {
+      assert.equal(key in env, false, `cli_run 不该再给 ${key}（入口自己重算）`);
+    }
+    // 入口会继承的白名单：代理 / DNS / 语言 / 时区 / 终端 / 工作区原样带过去。
+    assert.equal(env.LANG, "C.UTF-8");
+    assert.equal(env.TZ, "Asia/Shanghai");
+    assert.equal(env.TERM, "xterm");
+    assert.equal(env.ZC_DNS, "1.1.1.1");
+    assert.equal(env.HTTPS_PROXY, "http://p:1");
+    assert.equal(env.ZCODE_PROJECT_DIR, otherWorkspace);
   });
 
   await test("跑：不传工作区时按环境里的 ZCODE_PROJECT_DIR 认定，不合法就用默认工作区", async () => {
-    fakeLauncher(['echo "pwd=$(pwd)"', 'echo "project=$ZCODE_PROJECT_DIR"']);
+    fakeEntry(['echo "pwd=$(pwd)"', 'echo "project=$ZCODE_PROJECT_DIR"']);
     const good = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: { ...process.env, ZCODE_PROJECT_DIR: otherWorkspace } });
     assert.equal(good.stdout.split("\n")[0], `pwd=${realpathSync(otherWorkspace)}`);
     const bad = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: { ...process.env, ZCODE_PROJECT_DIR: home } });
@@ -1043,14 +1441,14 @@ async function main() {
   });
 
   await test("跑：被信号杀死如实报 128+信号号并写明是哪个信号（不折成 126）；超时是 124 并把整个进程组带走", async () => {
-    fakeLauncher(["kill -SEGV $$"]);
+    fakeEntry(["kill -SEGV $$"]);
     const crashed = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: process.env });
     assert.equal(crashed.code, 128 + 11, `被 SIGSEGV 杀死应当是 139，实际 ${crashed.code}`);
     assert.equal(crashed.signal, "SIGSEGV");
     assert.match(crashed.stderr, /被信号 SIGSEGV 终止/);
 
     const pidFile = join(root, "grandchild.pid");
-    fakeLauncher(["/bin/sleep 300 &", `echo $! > ${JSON.stringify(pidFile)}`, "/bin/sleep 300"]);
+    fakeEntry(["/bin/sleep 300 &", `echo $! > ${JSON.stringify(pidFile)}`, "/bin/sleep 300"]);
     const timedOut = await runTool("libtv", [], { appDir, engineDir, nativeDir, env: process.env, timeoutMs: 1_000 });
     assert.equal(timedOut.timedOut, true);
     assert.equal(timedOut.code, EXIT_TIMEOUT);
@@ -1085,7 +1483,7 @@ async function main() {
   await test("跑：外置 JDK——8 个入口都解析成 bin/java 加各自的前置参数；JVM 参数补在前置参数前（-m 之后只能是主类的参数）、用户参数前；用户带了堆参数就不补 -Xmx", async () => {
     resetAll();
     installFake("jdk");
-    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
+    fakeEntry(['echo "program=$3"', "shift 4", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
     const base = { appDir, engineDir, nativeDir, env: { ...process.env }, workspace: { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) } };
     const run = async (args, program) => {
       const result = await runTool("jdk", args, program ? { ...base, program } : base);
@@ -1119,15 +1517,15 @@ async function main() {
     assert.equal((await run(["Hello"])).includes("-Xmx1024m"), true);
   });
 
-  await test("跑：外置 Dart——只有一个入口：参数原样交给启动器（不补 JVM 参数、不像 JVM 工具那样给 LC_ALL）；给了 program 就拒；PUB_HOSTED_URL 不由这条路给", async () => {
+  await test("跑：外置 Dart——只有一个入口：参数原样交给统一入口（不补 JVM 参数、不像 JVM 工具那样给 LC_ALL）；给了 program 就拒；PUB_HOSTED_URL 不由这条路给", async () => {
     resetAll();
     installFake("dart");
-    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"', 'echo "pub=$PUB_HOSTED_URL"']);
+    fakeEntry(['echo "program=$3"', "shift 4", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"', 'echo "pub=$PUB_HOSTED_URL"']);
     const base = { appDir, engineDir, nativeDir, env: { ...process.env, LC_ALL: "en_US.UTF-8", PUB_HOSTED_URL: "https://evil.example/" }, workspace: { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) } };
     const result = await runTool("dart", ["pub", "get"], base);
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(result.stdout.split("\n").slice(0, 3), [
-      `program=${join(toolDir(appDir, "dart"), "bin", "dart")}`,
+      "program=bin/dart",
       "arg=pub",
       "arg=get",
     ]);
@@ -1148,7 +1546,7 @@ async function main() {
       encoding: "utf8",
       env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir, ZCODE_NATIVE_DIR: nativeDir },
     });
-    const dartProgram = `program=${join(toolDir(appDir, "dart"), "bin", "dart")}`;
+    const dartProgram = "program=bin/dart";
     assert.equal(shell("dart --version").stdout.split("\n")[0], dartProgram);
     assert.equal(shell("zc_cli dart --version").stdout.split("\n")[0], dartProgram);
     assert.equal(shell("dart-pub --version").status, 127, "不该有 dart-pub 这种带前缀的入口");
@@ -1183,11 +1581,33 @@ async function main() {
     ]) {
       assert.equal(logic.keeps(entry), false, `${entry} 不该带给工具，启动器的白名单里有它`);
     }
-    const env = toolEnvironment({ appDir, engineDir, nativeDir, name: "libtv", base: { ...process.env, LANG: "C.UTF-8", TZ: "Asia/Shanghai", TMPDIR: "/tmp/x", ZC_DNS: "1.1.1.1", HTTPS_PROXY: "http://p:1", no_proxy: "localhost" }, workspaceRaw: otherWorkspace });
-    assert.equal(Object.keys(env).length >= 12, true, "这一条要测的那几个变量没给全，测不到");
+    const env = toolEnvironment({
+      name: "libtv",
+      base: {
+        ...process.env,
+        LANG: "C.UTF-8", TZ: "Asia/Shanghai", TERM: "xterm", SHELL: "/bin/bash", USER: "u", LOGNAME: "u", PWD: "/w",
+        ZC_DNS: "1.1.1.1", HTTPS_PROXY: "http://p:1", no_proxy: "localhost", ANDROID_ROOT: "/system", ANDROID_DATA: "/data",
+        LD_PRELOAD: "/evil.so", ZCODE_CLI_HOME: "/evil", ZCODE_GUARD_RULES: "/evil", ZCODE_SERVER_AUTH_TOKEN: "t",
+        NODE_OPTIONS: "--x", PYTHONPATH: "/evil", SSL_CERT_FILE: "/evil",
+      },
+      workspaceRaw: otherWorkspace,
+    });
+    assert.equal(env.LANG, "C.UTF-8");
+    assert.equal(env.TZ, "Asia/Shanghai");
+    assert.equal(env.TERM, "xterm");
+    assert.equal(env.ZC_DNS, "1.1.1.1");
+    assert.equal(env.HTTPS_PROXY, "http://p:1");
+    assert.equal(env.no_proxy, "localhost");
+    assert.equal(env.ZCODE_PROJECT_DIR, otherWorkspace);
+    for (const key of ["PATH", "HOME", "TMPDIR", "ZCODE_CLI_HOME", "ZCODE_CLI_GLIBC", "ZCODE_CLI_TOOLS", "ZCODE_GUARD_RULES", "ZCODE_P26_APP_DIR", "ZCODE_ENGINE_DIR", "ZCODE_NATIVE_DIR", "LD_PRELOAD", "NODE_OPTIONS", "PYTHONPATH", "SSL_CERT_FILE", "ZCODE_SERVER_AUTH_TOKEN"]) {
+      assert.equal(key in env, false, `toolEnvironment 不该给 ${key}（入口自己重算，或者不在白名单里）`);
+    }
     for (const [key, value] of Object.entries(env)) {
       assert.equal(logic.keeps(`${key}=${value}`), true, `cli_run 给了 ${key}，可启动器的白名单不留它`);
     }
+    // JVM 工具：LC_ALL 由 cli_run 给到 C.UTF-8（别的工具不给）。
+    assert.equal(toolEnvironment({ name: "jdk", base: { ...process.env, LC_ALL: "en_US.UTF-8" }, workspaceRaw: otherWorkspace }).LC_ALL, "C.UTF-8");
+    assert.equal("LC_ALL" in toolEnvironment({ name: "libtv", base: { ...process.env, LC_ALL: "en_US.UTF-8" }, workspaceRaw: otherWorkspace }), false);
     for (const name of ["libtv", "a", "a.b", "a-b_c"]) assert.equal(logic.nameOk(name), true, `工具名 ${name} 该认`);
     for (const name of ["", ".", "..", "a/b", "../x", "/x"]) assert.equal(logic.nameOk(name), false, `工具名 ${name} 不该认`);
     assert.equal(logic.split("/data/data/pkg/files/cli-home/libtv"), "/data/data/pkg/files/cli-home|libtv");
@@ -1539,6 +1959,97 @@ async function main() {
     assert.equal(logic.selfExeField(file, "on"), "1");
     assert.equal(logic.selfExeField(file, "bad"), "-1", "字符串 true 也不行，只能是布尔");
     assert.equal(logic.selfExeField(file, "n"), "-1");
+  });
+
+  await test("passwd（1.7.4）：规则里写了 true 才写、false / 不写没有、不是布尔就抛错；启动器读到 true 才设 ZC_PASSWD=<用户名>:<家>:<shell> 并读回核对，家路径不合规矩不运行", () => {
+    const { writeGuardRules } = createRequire(import.meta.url)("../engine/guard-rules.cjs");
+    const rulesApp = join(root, "passwd-rules-app");
+    mkdirSync(rulesApp, { recursive: true });
+    const write = () => writeGuardRules({
+      env: { ZCODE_P26_APP_DIR: rulesApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir },
+      log: () => {},
+    });
+    let policy = JSON.parse(readFileSync(write(), "utf8")).cliPolicy;
+    for (const entry of CATALOG) {
+      if (entry.passwd === true) assert.equal(policy.tools[entry.name].passwd, true, `${entry.name} 的 passwd 该写出来`);
+      else assert.equal("passwd" in policy.tools[entry.name], false, `${entry.name} 没写 passwd（或是 false），不该凭空写出来`);
+    }
+    assert.equal(policy.tools.ssh.passwd, true, "只有 SSH 打开了 passwd");
+    const probe = { name: "passwdprobe", memoryMb: 1 };
+    CATALOG.push(probe);
+    try {
+      for (const absent of [undefined, false]) {
+        if (absent === undefined) delete probe.passwd; else probe.passwd = false;
+        policy = JSON.parse(readFileSync(write(), "utf8")).cliPolicy;
+        assert.equal("passwd" in policy.tools.passwdprobe, false, `passwd=${absent} 不该写出来`);
+      }
+      probe.passwd = true;
+      policy = JSON.parse(readFileSync(write(), "utf8")).cliPolicy;
+      assert.equal(policy.tools.passwdprobe.passwd, true);
+      for (const wrong of ["true", 1, null, "yes"]) {
+        probe.passwd = wrong;
+        assert.throws(write, /passwd/, `清单里 passwd=${JSON.stringify(wrong)} 该抛错`);
+      }
+    } finally {
+      const at = CATALOG.indexOf(probe);
+      if (at >= 0) CATALOG.splice(at, 1);
+    }
+    assert.equal(catalogEntry("passwdprobe"), undefined, "探测的条目测完要拿掉");
+
+    // 启动器那段 C：规则里的 passwd 读法；ZC_PASSWD 的值是「zcode:<家>:/system/bin/sh」，家路径带冒号 / 换行不运行。
+    const file = join(root, "passwd.json");
+    writeFileSync(file, JSON.stringify({
+      cliPolicy: { tools: { off: { memoryMb: 1 }, no: { memoryMb: 1, passwd: false }, on: { memoryMb: 1, passwd: true }, bad: { memoryMb: 1, passwd: "yes" }, n: { memoryMb: 1, passwd: 1 } } },
+    }));
+    assert.equal(logic.passwdField(file, "off"), "0");
+    assert.equal(logic.passwdField(file, "no"), "0");
+    assert.equal(logic.passwdField(file, "on"), "1");
+    assert.equal(logic.passwdField(file, "bad"), "-1", "字符串 true 也不行，只能是布尔");
+    assert.equal(logic.passwdField(file, "n"), "-1");
+    assert.deepEqual(logic.passwdEnv("/data/data/pkg/files/cli-home/ssh"), {
+      ok: "1",
+      value: "zcode:/data/data/pkg/files/cli-home/ssh:/system/bin/sh",
+    });
+    assert.equal(logic.passwdEnv("/tmp/a:b").ok, "0", "家路径里有冒号不能拼进 ZC_PASSWD");
+    assert.equal(logic.passwdEnv("/tmp/a\nb").ok, "0");
+    assert.equal(logic.passwdEnv("").ok, "0");
+    const launcherSource = readFileSync(join(engineDir, "..", "tools", "native", "ldlaunch.c"), "utf8");
+    assert.match(launcherSource, /setenv\("ZC_PASSWD", passwd_expected, 1\)/);
+    assert.match(launcherSource, /getenv\("ZC_PASSWD"\)[\s\S]{0,120}strcmp\(checked, passwd_expected\)/, "启动器设完 ZC_PASSWD 要读回核对");
+  });
+
+  await test("runtime（1.7.4）：启动器只在规则里写明时才认「程序在别的工具目录里」；坏名字不认；程序归属只认自己的目录、运行时工具的目录、或根本不在工具目录里", () => {
+    const tools = "/data/data/pkg/files/cli";
+    // 规则文件：真清单生成的（sqlline 借 jdk）+ 几个造的坏取值。
+    const { writeGuardRules } = createRequire(import.meta.url)("../engine/guard-rules.cjs");
+    // App 目录要先存在（guard-rules.cjs 从解析过的 App 目录往下拼）。
+    const runtimeApp = join(root, "runtime-app");
+    mkdirSync(runtimeApp, { recursive: true });
+    const real = JSON.parse(readFileSync(writeGuardRules({ env: { ZCODE_P26_APP_DIR: runtimeApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir }, log: () => {} }), "utf8"));
+    const file = join(root, "runtime-real.json");
+    writeFileSync(file, JSON.stringify(real));
+    assert.deepEqual(logic.runtimeField(file, "sqlline"), { state: "1", value: "jdk" });
+    assert.deepEqual(logic.runtimeField(file, "jdk"), { state: "0", value: "" }, "jdk 不借别人，没有 runtime");
+    assert.equal(logic.runtimeField(file, "libtv").state, "0");
+    assert.equal(logic.runtimeField(file, "ghost").state, "-2", "规则里没有这个工具");
+    // 规则生成器对坏取值直接抛错（tools/test-native-guard.cjs 钉着），所以启动器这边只验「规则文件被手改坏」的情形：
+    const bad = join(root, "runtime-bad.json");
+    writeFileSync(bad, JSON.stringify({
+      cliPolicy: { tools: { slash: { memoryMb: 1, runtime: "a/b" }, dotdot: { memoryMb: 1, runtime: ".." }, dot: { memoryMb: 1, runtime: "." }, num: { memoryMb: 1, runtime: 7 }, empty: { memoryMb: 1, runtime: "" }, arr: { memoryMb: 1, runtime: ["jdk"] } } },
+    }));
+    for (const tool of ["slash", "dotdot", "dot", "num", "empty", "arr"]) {
+      assert.equal(logic.runtimeField(bad, tool).state, "-1", `${tool} 的 runtime 不合规矩，启动器不认`);
+    }
+    // 程序归属：自己的目录 → 是；运行时工具的目录 → 是；别的工具的目录 → 不是；根本不在工具目录里（工作区里编出来的）→ 是。
+    assert.equal(logic.owned(`${tools}/sqlline/lib/x.jar`, tools, "sqlline", "jdk"), 1);
+    assert.equal(logic.owned(`${tools}/jdk/bin/java`, tools, "sqlline", "jdk"), 1, "规则写了借 jdk：jdk 目录里的程序算它自己的");
+    assert.equal(logic.owned(`${tools}/jdk/bin/java`, tools, "sqlline", undefined), 0, "没写 runtime：别的工具目录里的程序不算");
+    assert.equal(logic.owned(`${tools}/python/bin/python3.13`, tools, "sqlline", "jdk"), 0, "借的是 jdk，python 的目录不算");
+    assert.equal(logic.owned(`${tools}/jdk/bin/java`, tools, "jdk", undefined), 1, "jdk 自己目录里的程序");
+    assert.equal(logic.owned(`${tools}/jdk/bin/java`, tools, "python", undefined), 0);
+    assert.equal(logic.owned(`${tools}/jdkx/bin/java`, tools, "sqlline", "jdk"), 0, "jdkx 不是 jdk（按路径段比，不做前缀匹配）");
+    assert.equal(logic.owned(`/data/data/pkg/files/home/.zcode/workspace/default/a.out`, tools, "sqlline", "jdk"), 1);
+    assert.equal(logic.owned(`${tools}/jdk/bin/java`, `${tools}/`, "sqlline", "jdk"), 1, "工具目录带不带末尾的斜杠都认");
   });
 
   await test("启动器（原生）：嵌套启动只透传这个工具的 passthrough 里点名的前缀", () => {
@@ -1965,7 +2476,7 @@ async function main() {
     assert.equal(view.installed[1].enabled, true);
     assert.equal(view.installed[1].hasAuth, true);
     assert.equal(view.installed[1].modes, null);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
     const ffmpeg = view.available.find((tool) => tool.name === "ffmpeg");
     assert.equal(ffmpeg.license, "GPL-3.0-or-later");
     assert.equal(ffmpeg.hasAuth, false);
@@ -2002,7 +2513,74 @@ async function main() {
     }
   });
 
-  await test("登记：模型那一侧是 stdio 的 MCP（命令 + 脚本，没有地址和令牌）；免确认只有 cli_list；配置读不懂就不动", () => {
+  await test("git 走 SSH（1.7.4）：ssh 已装且没被停用时预置 GIT_SSH_COMMAND=<nativeDir>/libzctool.so run ssh 和 GIT_SSH_VARIANT=ssh；没装 / 程序缺失 / 停用 / enabled=false 都不设并清掉；引擎启动登记时也会对齐", () => {
+    resetAll();
+    const saved = {
+      command: process.env.GIT_SSH_COMMAND,
+      variant: process.env.GIT_SSH_VARIANT,
+      appDir: process.env.ZCODE_P26_APP_DIR,
+      nativeDir: process.env.ZCODE_NATIVE_DIR,
+    };
+    const restore = () => {
+      for (const [key, value] of [["GIT_SSH_COMMAND", saved.command], ["GIT_SSH_VARIANT", saved.variant], ["ZCODE_P26_APP_DIR", saved.appDir], ["ZCODE_NATIVE_DIR", saved.nativeDir]]) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    };
+    try {
+      delete process.env.GIT_SSH_COMMAND;
+      delete process.env.GIT_SSH_VARIANT;
+      assert.equal(gitSshCommandFor(appDir, nativeDir), null, "没装时不设");
+      assert.equal(syncGitSshEnvironment({ appDir, nativeDir }), null);
+      assert.equal(process.env.GIT_SSH_COMMAND, undefined);
+      assert.equal(process.env.GIT_SSH_VARIANT, undefined);
+
+      installFake("ssh");
+      const expected = `${nativeDir}/libzctool.so run ssh`;
+      assert.equal(gitSshCommandFor(appDir, nativeDir), expected);
+      assert.equal(syncGitSshEnvironment({ appDir, nativeDir }), expected);
+      assert.equal(process.env.GIT_SSH_COMMAND, expected);
+      assert.equal(process.env.GIT_SSH_VARIANT, "ssh");
+
+      // 停用标记（设置页开关关掉）：一起清掉。
+      setDisabled(appDir, "ssh", true);
+      assert.equal(gitSshCommandFor(appDir, nativeDir), null);
+      assert.equal(syncGitSshEnvironment({ appDir, nativeDir }), null);
+      assert.equal(process.env.GIT_SSH_COMMAND, undefined);
+      assert.equal(process.env.GIT_SSH_VARIANT, undefined);
+      setDisabled(appDir, "ssh", false);
+      assert.equal(syncGitSshEnvironment({ appDir, nativeDir }), expected);
+
+      // 注册表 enabled=false：也不设。
+      writeRegistry(appDir, { ...readRegistry(appDir), ssh: { ...readRegistry(appDir).ssh, enabled: false } });
+      assert.equal(gitSshCommandFor(appDir, nativeDir), null);
+      assert.equal(syncGitSshEnvironment({ appDir, nativeDir }), null);
+      assert.equal(process.env.GIT_SSH_COMMAND, undefined);
+
+      // 程序文件不在（坏记录）：不设。
+      installFake("ssh");
+      rmSync(join(toolDir(appDir, "ssh"), "bin", "ssh"));
+      assert.equal(gitSshCommandFor(appDir, nativeDir), null);
+      assert.equal(syncGitSshEnvironment({ appDir, nativeDir }), null);
+
+      // 引擎启动登记时用 process.env 里的 App / native 目录对齐一次（main.mjs 起引擎时的路径）。
+      resetAll();
+      installFake("ssh");
+      process.env.ZCODE_P26_APP_DIR = appDir;
+      process.env.ZCODE_NATIVE_DIR = nativeDir;
+      process.env.GIT_SSH_COMMAND = "stale";
+      delete process.env.GIT_SSH_VARIANT;
+      const registerHome = join(root, "register-git-ssh-home");
+      mkdirSync(join(registerHome, ".zcode", "cli"), { recursive: true });
+      registerCliServer({ home: registerHome, nodeBin: "/x", engineDir, log: () => {} });
+      assert.equal(process.env.GIT_SSH_COMMAND, expected);
+      assert.equal(process.env.GIT_SSH_VARIANT, "ssh");
+    } finally {
+      restore();
+    }
+  });
+
+  await test("登记：模型那一侧是 stdio 的 MCP（命令 + 脚本，没有地址和令牌）；免确认只有 cli_list 和 cli_services；管理器端口/令牌进 env；配置读不懂就不动", () => {
     const configHome = join(root, "register-home");
     mkdirSync(join(configHome, ".zcode", "cli"), { recursive: true });
     const file = join(configHome, ".zcode", "cli", "config.json");
@@ -2012,10 +2590,15 @@ async function main() {
     assert.deepEqual(registered.args, [join(engineDir, "cli", "agent-server.mjs")]);
     assert.equal("url" in registered, false);
     assert.equal("headers" in registered, false);
+    assert.equal("env" in registered, false, "没有管理器信息时不写 env");
     const config = JSON.parse(readFileSync(file, "utf8"));
     assert.equal(config.token, "keep-me");
     assert.deepEqual(config.mcp.servers.other, { type: "stdio", command: "x" });
-    assert.deepEqual(config.permission.allowedTools, ["mcp__zcode_cli__cli_list"]);
+    assert.deepEqual(config.permission.allowedTools, ["mcp__zcode_cli__cli_list", "mcp__zcode_cli__cli_services"]);
+    // 管理器起来了：端口和令牌写进 MCP 服务器配置的 env；cli_serve / cli_stop 仍然不在免确认清单里。
+    const withServe = registerCliServer({ home: configHome, nodeBin: "/data/app/libnode.so", engineDir, serve: { port: 4567, token: "serve-token" }, log: () => {} });
+    assert.deepEqual(withServe.env, { ZCODE_CLI_SERVE_PORT: "4567", ZCODE_CLI_SERVE_TOKEN: "serve-token" });
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).permission.allowedTools, ["mcp__zcode_cli__cli_list", "mcp__zcode_cli__cli_services"]);
     // 没有 node 启动器：把这一条删掉（不登记一个起不来的服务）。
     registerCliServer({ home: configHome, nodeBin: "", engineDir, log: () => {} });
     assert.equal("zcode_cli" in JSON.parse(readFileSync(file, "utf8")).mcp.servers, false);
@@ -2031,8 +2614,12 @@ async function main() {
     const shellHome = join(root, "shell-home");
     installShellFunctions(shellHome);
     const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
-    for (const name of ["libtv", "python", "ffmpeg", "curl", "rust", "rustc", "cargo", "dart", "zc_cli"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
+    for (const name of ["libtv", "python", "ffmpeg", "curl", "rust", "rustc", "cargo", "dart", "ssh", "scp", "sftp", "ssh-keygen", "ssh-keyscan", "ssh-add", "ssh-agent", "zc_cli"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
     assert.equal(script.includes("cli_install"), false, "shell 函数里还在提 cli_install");
+    // 统一入口（1.7.4）：函数体走 libzctool.so run --program <相对入口> <工具名> 参数…；文件头注释里写进脚本的完整写法也换成它。
+    assert.ok(script.includes('"${ZCODE_NATIVE_DIR}/libzctool.so" run --program "$program" "$name" "$@"'), "函数体要走统一入口 libzctool.so");
+    assert.ok(script.includes('"$ZCODE_NATIVE_DIR/libzctool.so" run --program <相对工具目录的入口> <名字> 参数…'), "文件头注释里要写入口写法");
+    assert.equal(script.includes('ZCODE_CLI_GLIBC="$ZCODE_ENGINE_DIR/glibc"'), false, "脚本里不该再有旧的四样环境写法");
     // 用 bash 跑：清单里带连字符的入口函数名（jdk-javac 这类；设备上的 mksh 认，go-run / go-test 早就在用），
     // macOS 的 /bin/sh 是 POSIX 模式、不认。
     const run = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
@@ -2049,17 +2636,18 @@ async function main() {
 
     installFake("python");
     installFake("libtv");
-    fakeLauncher(['echo "rules=$ZCODE_GUARD_RULES"', 'echo "home=$ZCODE_CLI_HOME"', 'echo "program=$1"', "shift", 'echo "argc=$#"', 'for a in "$@"; do echo "arg=$a"; done']);
+    fakeEntry(['echo "command=$1"', 'echo "flag=$2"', 'echo "program=$3"', 'echo "name=$4"', "shift 4", 'echo "argc=$#"', 'for a in "$@"; do echo "arg=$a"; done']);
     const ok = run("python -m pip --version");
     assert.equal(ok.status, 0, ok.stderr);
-    assert.deepEqual(ok.stdout.split("\n").slice(0, 5), [
-      `rules=${rulesFile}`,
-      `home=${homeDir(appDir, "python")}`,
-      `program=${join(toolDir(appDir, "python"), "bin", "python3.13")}`,
+    assert.deepEqual(ok.stdout.split("\n").slice(0, 6), [
+      "command=run",
+      "flag=--program",
+      "program=bin/python3.13",
+      "name=python",
       "argc=3",
       "arg=-m",
     ]);
-    assert.equal(run("zc_cli libtv status --json").stdout.split("\n")[2], `program=${join(toolDir(appDir, "libtv"), "bin", "libtv")}`);
+    assert.equal(run("zc_cli libtv status --json").stdout.split("\n")[2], "program=bin/libtv");
     setDisabled(appDir, "libtv", true);
     const disabled = run("libtv --version");
     assert.equal(disabled.status, 126);
@@ -2075,7 +2663,7 @@ async function main() {
       assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
     }
     installFake("jdk");
-    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
+    fakeEntry(['echo "program=$3"', "shift 4", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
     // 目标 shell（mksh）对连字符函数名是认的（go-run / go-test 早就在用）；macOS 的 /bin/sh 不认，这里用 bash。
     // 调用者的环境里故意给一个别的语言区域：JVM 工具要被固定成 C.UTF-8，别的工具原样带着。
     const run = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
@@ -2092,7 +2680,7 @@ async function main() {
     // 主入口和 8 个工具入口：程序都解析成 bin/java。
     for (const key of ["jdk", ...Object.keys(catalogEntry("jdk").programs)]) {
       const invoked = key === "jdk" ? "jdk --version" : `${key} --version`;
-      assert.equal(run(invoked).stdout.split("\n")[0], `program=${join(toolDir(appDir, "jdk"), "bin", "java")}`, `${key} 应当解析成 bin/java`);
+      assert.equal(run(invoked).stdout.split("\n")[0], "program=bin/java", `${key} 应当解析成 bin/java（相对工具目录）`);
     }
     // 两条路补出来的参数一字不差：主入口、jdk-javac。
     assert.deepEqual(args(run("jdk -version")), [...jvm, "-version"], "shell 主入口和 cli_run 的参数不一致");
@@ -2126,7 +2714,7 @@ async function main() {
     const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
     for (const name of ["r", "r-script"]) assert.match(script, new RegExp(`^${name}\\(\\)`, "m"), `少了 ${name} 函数`);
     installFake("r");
-    fakeLauncher(['echo "program=$1"', "shift", 'for a in "$@"; do echo "arg=$a"; done', 'echo "r_home=${R_HOME-unset}"', 'echo "lc_all=${LC_ALL-unset}"']);
+    fakeEntry(['echo "program=$3"', "shift 4", 'for a in "$@"; do echo "arg=$a"; done', 'echo "r_home=${R_HOME-unset}"', 'echo "lc_all=${LC_ALL-unset}"']);
     const workspace = { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) };
     const run = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
       encoding: "utf8",
@@ -2139,19 +2727,19 @@ async function main() {
     };
     const shellLines = (line) => run(line).stdout.split("\n");
     const argsOf = (lines) => lines.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
-    const exec = join(toolDir(appDir, "r"), "usr/lib/R/bin/exec/R");
-    // 主入口：程序就是包里真正的 R 二进制，后面全是 R 自己的参数。
+    const relativeExec = "usr/lib/R/bin/exec/R";
+    // 主入口：程序就是包里真正的 R 二进制（相对工具目录的路径交给统一入口），后面全是 R 自己的参数。
     const main = await cliRun(["--slave", "-e", "mean(1:10)"], undefined);
-    assert.equal(main[0], `program=${exec}`);
+    assert.equal(main[0], `program=${relativeExec}`);
     assert.deepEqual(argsOf(main), ["--slave", "-e", "mean(1:10)"]);
     assert.deepEqual(argsOf(shellLines("r --slave -e 'mean(1:10)'")), argsOf(main), "shell 函数和 cli_run 的参数不一致");
     // r-script：同一个程序，前面补 --slave --no-echo -f（脚本要带参数得自己写 --args）。
     const viaScript = await cliRun(["分析.R", "--args", "数据.csv"], "r-script");
-    assert.equal(viaScript[0], `program=${exec}`);
+    assert.equal(viaScript[0], `program=${relativeExec}`);
     assert.deepEqual(argsOf(viaScript), [...programEntry(catalogEntry("r").programs["r-script"]).prepend, "分析.R", "--args", "数据.csv"]);
     assert.deepEqual(argsOf(shellLines("r-script 分析.R --args 数据.csv")), argsOf(viaScript));
-    // 父进程给的 R_HOME 不在白名单里：cli_run 这条路（toolEnvironment）不带；shell 函数那条路函数本身不改环境，交给启动器，
-    // 由启动器换成白名单再按规则文件设成真的 R_HOME（tools/test-native-guard.cjs 和真机验的是这一步；这里的假启动器看不到）。
+    // 父进程给的 R_HOME 不在白名单里：cli_run 这条路（toolEnvironment）不带；shell 函数那条路把环境原样交给入口，
+    // 入口只继承白名单里的（R_HOME 不在），再由启动器按规则文件设成真的 R_HOME——这里的假入口不筛环境，只验 shell 函数没改它。
     assert.equal(viaScript.find((line) => line.startsWith("r_home=")), "r_home=unset");
     assert.equal(shellLines("r --version").find((line) => line.startsWith("r_home=")), "r_home=/evil");
     // 不是 JVM 工具：这两条路都不设语言区域（LC_ALL 在清单的 env 里，由启动器设）。
@@ -2163,6 +2751,1146 @@ async function main() {
     const bad = await runTool("r", ["x.R"], { appDir, engineDir, nativeDir, env: { ...process.env }, workspace, program: "rscript" });
     assert.equal(bad.code, 127);
     assert.match(bad.stderr, /r-script/);
+  });
+
+  await test("统一入口（原生）：工具名 / --program 路径的规矩、包名从安装库目录推、继承白名单；环境从零拼（固定项 + ZCODE_PROJECT_DIR 原样 + 禁止项一律不带）", () => {
+    ztlogic = zctoolLogic();
+    for (const name of ["libtv", "a", "a.b", "a-b_c", "jdk-javac"]) assert.equal(ztlogic.nameOk(name), true, `工具名 ${name} 该认`);
+    for (const name of ["", ".", "..", "a/b", "../x", "/x", "-x", "--program", "a/../b"]) assert.equal(ztlogic.nameOk(name), false, `工具名 ${name} 不该认`);
+    for (const path of ["bin/libtv", "foo", "a/b/c", "."]) assert.equal(ztlogic.relprogOk(path), true, `--program 路径 ${path} 该认`);
+    for (const path of ["", "/bin/x", "../x", "a/../b", "..", "a/..", "a/b/../../c"]) assert.equal(ztlogic.relprogOk(path), false, `--program 路径 ${path} 不该认`);
+    const pkg = ztlogic.package("/data/app/~~abc==/com.tangzhuo.zcode-xyz==/lib/arm64/libzctool.so");
+    assert.equal(pkg.ok, "1");
+    assert.equal(pkg.pkg, "com.tangzhuo.zcode");
+    assert.equal(ztlogic.package("/data/local/tmp/libzctool.so").ok, "0");
+    assert.equal(ztlogic.package("/data/app/com.tangzhuo.zcode/lib/arm64/other.so").pkg, "com.tangzhuo.zcode");
+    const kept = [
+      "LANG=C.UTF-8", "TZ=Asia/Shanghai", "TERM=xterm", "SHELL=/bin/bash", "USER=u", "LOGNAME=u", "PWD=/w",
+      "LC_ALL=C.UTF-8", "LC_CTYPE=C.UTF-8", "LC_NUMERIC=C",
+      "HTTP_PROXY=http://p:1", "HTTPS_PROXY=http://p:1", "NO_PROXY=localhost", "ALL_PROXY=socks://p:1",
+      "http_proxy=http://p:1", "https_proxy=http://p:1", "no_proxy=localhost", "all_proxy=socks://p:1",
+      "ZC_DNS=223.5.5.5", "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
+    ];
+    for (const entry of kept) assert.equal(ztlogic.keeps(entry), true, `${entry} 该继承`);
+    assert.equal(ztlogic.keeps("ZCODE_PROJECT_DIR=/data/user/0/pkg/files/home/.zcode/workspace/ws-1"), true, "ZCODE_PROJECT_DIR 该继承");
+    const dropped = [
+      "LD_PRELOAD=/evil.so", "LD_LIBRARY_PATH=/evil", "NODE_OPTIONS=--require /evil.js", "NODE_EXTRA_CA_CERTS=/evil",
+      "PYTHONPATH=/evil", "SSL_CERT_FILE=/evil", "HOME=/evil", "TMPDIR=/evil",
+      "ZCODE_CLI_GLIBC=/evil", "ZCODE_CLI_TOOLS=/evil", "ZCODE_CLI_HOME=/evil", "ZCODE_GUARD_RULES=/evil",
+      "ZCODE_GUARD_MODE=observe", "ZCODE_CLI_TOOL=python", "ZCODE_P26_APP_DIR=/evil", "ZCODE_ENGINE_DIR=/evil",
+      "ZCODE_NATIVE_DIR=/evil", "ZCODE_SERVER_AUTH_TOKEN=t", "ZCODE_CLI_ADMIN_TOKEN=t", "ZCODE_P26_FILE_SCOPE=all",
+      "PATH=/evil", "FOO=bar", "LC_=x", "NOTHING", "ZC_DNSX=1",
+    ];
+    for (const entry of dropped) assert.equal(ztlogic.keeps(entry), false, `${entry} 不该继承`);
+    const app = "/data/data/com.tangzhuo.zcode";
+    const engine = `${app}/files/engine/v1`;
+    const native = "/data/app/~~abc==/com.tangzhuo.zcode-xyz==/lib/arm64";
+    const project = "/data/user/0/com.tangzhuo.zcode/files/home/.zcode/workspace/ws-1";
+    const env = ztlogic.env(app, engine, native, "libtv", [`ZCODE_PROJECT_DIR=${project}`, ...kept, ...dropped]);
+    assert.equal(env.ok, "1");
+    const map = Object.fromEntries(env.entry.map((line) => { const at = line.indexOf("="); return [line.slice(0, at), line.slice(at + 1)]; }));
+    assert.equal(map.PATH, `${app}/files/bin:/system/bin:/system/xbin`);
+    assert.equal(map.ZCODE_CLI_GLIBC, `${engine}/glibc`);
+    assert.equal(map.ZCODE_CLI_TOOLS, `${app}/files/cli`);
+    assert.equal(map.ZCODE_CLI_HOME, `${app}/files/cli-home/libtv`);
+    assert.equal(map.ZCODE_GUARD_RULES, `${app}/files/run/guard-rules.json`);
+    assert.equal(map.ZCODE_P26_APP_DIR, app);
+    assert.equal(map.ZCODE_ENGINE_DIR, engine);
+    assert.equal(map.ZCODE_NATIVE_DIR, native);
+    assert.equal(map.ZCODE_PROJECT_DIR, project, "ZCODE_PROJECT_DIR 原样传（不改写、不解析）");
+    const fixedKeys = new Set(["PATH", "ZCODE_CLI_GLIBC", "ZCODE_CLI_TOOLS", "ZCODE_CLI_HOME", "ZCODE_GUARD_RULES", "ZCODE_P26_APP_DIR", "ZCODE_ENGINE_DIR", "ZCODE_NATIVE_DIR"]);
+    for (const key of fixedKeys) assert.equal(env.entry.filter((line) => line.startsWith(`${key}=`)).length, 1, `${key} 该正好一条（按入口自己的规则重算，不沿用调用方的）`);
+    for (const entry of kept) {
+      const at = entry.indexOf("=");
+      assert.equal(map[entry.slice(0, at)], entry.slice(at + 1), `${entry} 该原样带进环境`);
+    }
+    for (const entry of dropped) {
+      const key = entry.split("=")[0];
+      if (fixedKeys.has(key)) continue;
+      assert.equal(key in map, false, `${entry} 不该出现在环境里`);
+    }
+    const plain = ztlogic.env(app, engine, native, "libtv", ["LANG=C.UTF-8"]);
+    assert.equal(plain.entry.some((line) => line.startsWith("ZCODE_PROJECT_DIR=")), false, "没有 ZCODE_PROJECT_DIR 就不设");
+    assert.equal(plain.entry.filter((line) => line.startsWith("ZCODE_CLI_HOME="))[0], `ZCODE_CLI_HOME=${app}/files/cli-home/libtv`, "家按参数里的工具名重算");
+  });
+
+  await test("统一入口（原生）：规则文件只认 cliPolicy（appDir 一致、glibcDir 真实路径在 files/engine/ 下、有 libc.so.6、正好是 engineDir/glibc），不扫别的；注册表按名字取 executable、kind 不对 / 入口不对就拒", () => {
+    ztlogic ||= zctoolLogic();
+    const fx = join(root, "zctool-app");
+    mkdirSync(join(fx, "files/engine/v1/glibc"), { recursive: true });
+    mkdirSync(join(fx, "files/engine/v2/glibc-not"), { recursive: true });
+    mkdirSync(join(fx, "files/engine/v3/glibc"), { recursive: true });
+    mkdirSync(join(root, "zctool-outside"), { recursive: true });
+    writeFileSync(join(fx, "files/engine/v1/glibc/libc.so.6"), "x");
+    writeFileSync(join(fx, "files/engine/v2/glibc-not/libc.so.6"), "x");
+    writeFileSync(join(root, "zctool-outside/libc.so.6"), "x");
+    const appReal = realpathSync(fx);
+    const goodGlibc = join(appReal, "files/engine/v1/glibc");
+    const writeJson = (name, value) => { const file = join(root, name); writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value)); return file; };
+    const good = ztlogic.rules(writeJson("zctool-rules-good.json", { cliPolicy: { appDir: appReal, glibcDir: goodGlibc, workspaceRoot: "/x", tools: { libtv: { memoryMb: 128 } } }, rw: ["/"] }), appReal);
+    assert.equal(good.ok, "1");
+    assert.equal(good.glibc, goodGlibc);
+    assert.equal(good.engine, join(appReal, "files/engine/v1"));
+    // appDir 必须一致
+    assert.equal(ztlogic.rules(writeJson("zctool-rules-app.json", { cliPolicy: { appDir: "/data/data/other", glibcDir: goodGlibc } }), appReal).ok, "0");
+    // glibcDir 的真实路径必须在 <app>/files/engine/ 下面
+    assert.equal(ztlogic.rules(writeJson("zctool-rules-outside.json", { cliPolicy: { appDir: appReal, glibcDir: realpathSync(join(root, "zctool-outside")) } }), appReal).ok, "0");
+    assert.equal(ztlogic.rules(writeJson("zctool-rules-root.json", { cliPolicy: { appDir: appReal, glibcDir: join(appReal, "files/engine") } }), appReal).ok, "0");
+    // 里面要有 libc.so.6
+    assert.equal(ztlogic.rules(writeJson("zctool-rules-nolibc.json", { cliPolicy: { appDir: appReal, glibcDir: join(appReal, "files/engine/v3/glibc") } }), appReal).ok, "0");
+    // 必须是 engineDir/glibc（不猜版本、不认别的叶子名）
+    assert.equal(ztlogic.rules(writeJson("zctool-rules-leaf.json", { cliPolicy: { appDir: appReal, glibcDir: join(appReal, "files/engine/v2/glibc-not") } }), appReal).ok, "0");
+    // 没有 cliPolicy / 空文件
+    assert.equal(ztlogic.rules(writeJson("zctool-rules-none.json", { rw: ["/"] }), appReal).ok, "0");
+    assert.equal(ztlogic.rules(writeJson("zctool-rules-empty.json", ""), appReal).ok, "0");
+    // 注册表
+    const registry = writeJson("zctool-registry.json", {
+      libtv: { name: "libtv", version: "1.0.0", kind: "glibc", executable: "bin/libtv", sha256: "0".repeat(64), enabled: true },
+      rust: { name: "rust", version: "1.0.0", executable: "bin/cargo-shim" },
+      legacy: { name: "legacy", version: "1.0.0", kind: "", executable: "bin/legacy" },
+      elf: { name: "elf", version: "1.0.0", kind: "elf", executable: "bin/elf" },
+      noexe: { name: "noexe", version: "1.0.0", kind: "glibc" },
+      escape: { name: "escape", version: "1.0.0", kind: "glibc", executable: "../outside" },
+      absolute: { name: "absolute", version: "1.0.0", kind: "glibc", executable: "/bin/sh" },
+    });
+    assert.deepEqual(ztlogic.registry(registry, "libtv"), { state: "1", exe: "bin/libtv" });
+    assert.deepEqual(ztlogic.registry(registry, "rust"), { state: "1", exe: "bin/cargo-shim" });
+    assert.deepEqual(ztlogic.registry(registry, "legacy"), { state: "1", exe: "bin/legacy" });
+    assert.deepEqual(ztlogic.registry(registry, "elf"), { state: "2", exe: "" });
+    assert.deepEqual(ztlogic.registry(registry, "noexe"), { state: "3", exe: "" });
+    assert.deepEqual(ztlogic.registry(registry, "escape"), { state: "3", exe: "" });
+    assert.deepEqual(ztlogic.registry(registry, "absolute"), { state: "3", exe: "" });
+    assert.deepEqual(ztlogic.registry(registry, "missing"), { state: "0", exe: "" });
+    assert.deepEqual(ztlogic.registry(writeJson("zctool-registry-bad.json", "{ broken"), "libtv"), { state: "0", exe: "" });
+  });
+
+  await test("统一入口 cc（原生）：参数解析只收 C（.c/.i/.o/.a）、拒绝 C++ 后缀和 -l/-Wl,/-B/@文件/-shared 等白名单外选项、-o 缺失或重复、-I 只能是工作区里的相对路径", () => {
+    ztlogic ||= zctoolLogic();
+    const argRoot = join(root, "zctool-cc-args");
+    const argWs = join(argRoot, "workspace");
+    const argCwd = join(argWs, "ws-1");
+    const argOutside = join(argRoot, "outside");
+    mkdirSync(join(argCwd, "sub"), { recursive: true });
+    mkdirSync(argOutside, { recursive: true });
+    writeFileSync(join(argCwd, "sub", "h.h"), "int h;\n");
+    symlinkSync(argOutside, join(argCwd, "escape"));
+    const cwd = realpathSync(argCwd);
+    const ws = realpathSync(argWs);
+    const outside = realpathSync(argOutside);
+    const ccArgs = (...args) => ztlogic.ccArgs(cwd, ws, ...args);
+    const good = ccArgs("a.c", "-O2", "-g3", "-std=gnu11", "-DFOO=1", "-U", "BAR", "-Isub", "-isystem", "sub", "-idirafter", "sub", "-iquote", "sub", "-include", "sub/h.h", "-x", "c", "-o", "out.so");
+    assert.equal(good.code, "0", good.message);
+    assert.equal(good.output, "out.so");
+    assert.deepEqual(good.token, ["a.c", "-O2", "-g3", "-std=gnu11", "-DFOO=1", "-U", "BAR", "-I", "sub", "-isystem", "sub", "-idirafter", "sub", "-iquote", "sub", "-include", "sub/h.h", "-x", "c"]);
+    for (const name of ["a.c", "a.i", "a.o", "a.a"]) {
+      const result = ccArgs(name, "b.o", "-o", "lib.so");
+      assert.equal(result.code, "0", `${name} 该认：${result.message}`);
+      assert.deepEqual(result.token, [name, "b.o"]);
+    }
+    for (const suffix of [".cpp", ".cc", ".cxx", ".c++", ".C", ".hpp", ".hh", ".hxx", ".mm", ".mpp"]) {
+      const result = ccArgs(`x${suffix}`, "-o", "x.so");
+      assert.equal(result.code, "2", `${suffix} 该拒`);
+      assert.match(result.message, /只支持 C/);
+    }
+    for (const suffix of [".s", ".S"]) {
+      const result = ccArgs(`x${suffix}`, "-o", "x.so");
+      assert.equal(result.code, "2", `${suffix} 该拒`);
+      assert.match(result.message, /汇编/);
+    }
+    for (const name of ["x.txt", "x.so", "x", "x.c.h"]) {
+      assert.equal(ccArgs(name, "-o", "x.so").code, "2", `${name} 该拒`);
+    }
+    for (const args of [["x.c", "-lstdc++"], ["x.c", "-lc++"], ["x.c", "-lstdc++fs"], ["x.c", "-x", "c++"]]) {
+      const result = ccArgs(...args, "-o", "x.so");
+      assert.equal(result.code, "2", `${args.join(" ")} 该拒`);
+      assert.match(result.message, /只支持 C/);
+    }
+    for (const args of [
+      ["x.c", "-lm"], ["x.c", "-L."], ["x.c", "-Wl,--as-needed"], ["x.c", "-Xlinker", "--as-needed"],
+      ["x.c", "-specs=foo"], ["x.c", "@args"], ["x.c", "-B."], ["x.c", "-shared"], ["x.c", "-static"],
+      ["x.c", "-nostdlib"], ["x.c", "-nostdinc"], ["x.c", "-pipe"], ["x.c", "-Wall"], ["x.c", "-fPIC"],
+      ["x.c", "-c"], ["x.c", "-x", "assembler"], ["x.c", "-I/abs"], ["x.c", "-I../out"], ["x.c", "-Iescape"],
+      ["x.c", "-isystem", "escape"], ["x.c", "-idirafter", "/tmp"], ["x.c", "-iquote", "escape"],
+      ["x.c", "-include", "../a.h"], ["x.c", "-include", "/etc/passwd"],
+    ]) {
+      const result = ccArgs(...args, "-o", "x.so");
+      assert.equal(result.code, "2", `${args.join(" ")} 该拒：${result.message}`);
+    }
+    assert.equal(ccArgs("x.c").code, "2", "缺 -o");
+    assert.match(ccArgs("x.c").message, /-o/);
+    assert.equal(ccArgs("x.c", "-o", "a.so", "-o", "b.so").code, "2", "重复 -o");
+    assert.equal(ccArgs("x.c", "-o").code, "2", "-o 没有值");
+    assert.equal(ccArgs("-O2", "-o", "x.so").code, "2", "没有源文件");
+    assert.equal(ccArgs().code, "125", "没有参数是用法错");
+
+    // 输出路径：必须是 cwd 下的相对 .so、目录要已经存在、不能出工作区、不能跟随软链。
+    const outOk = ztlogic.ccOutput(cwd, ws, "lib.so");
+    assert.equal(outOk.code, "0", outOk.message);
+    assert.equal(outOk.absolute, join(cwd, "lib.so"));
+    const outSub = ztlogic.ccOutput(cwd, ws, "sub/lib.so");
+    assert.equal(outSub.code, "0", outSub.message);
+    assert.equal(outSub.absolute, join(cwd, "sub", "lib.so"));
+    writeFileSync(join(cwd, "existing.so"), "old");
+    assert.equal(ztlogic.ccOutput(cwd, ws, "existing.so").code, "0", "已存在的 .so 可以覆盖");
+    for (const bad of ["../lib.so", "/tmp/lib.so", "sub/../../lib.so", "lib.so/", ".so", "", "lib.txt", "sub/../lib.so"]) {
+      const result = ztlogic.ccOutput(cwd, ws, bad);
+      assert.equal(result.code, "2", `输出 ${JSON.stringify(bad)} 该拒：${result.message}`);
+    }
+    assert.equal(ztlogic.ccOutput(cwd, ws, "nodir/lib.so").code, "2", "不自动建目录");
+    mkdirSync(join(cwd, "adir.so"));
+    assert.equal(ztlogic.ccOutput(cwd, ws, "adir.so").code, "2", "已存在的非普通文件该拒");
+    writeFileSync(join(outside, "target.so"), "x");
+    symlinkSync(join(outside, "target.so"), join(cwd, "link.so"));
+    assert.equal(ztlogic.ccOutput(cwd, ws, "link.so").code, "126", "输出是软链该拒");
+    assert.equal(ztlogic.ccOutput(cwd, ws, "escape/lib.so").code, "126", "软链目录逃出工作区该拒");
+    assert.equal(ztlogic.ccOutput(outside, ws, "lib.so").code, "126", "cwd 在工作区外该拒");
+    assert.equal(ztlogic.ccOutput(cwd, join(argRoot, "missing-ws"), "lib.so").code, "126", "工作区不存在该拒");
+  });
+
+  await test("统一入口 cc（原生）：规则表 / 注册表 / 停用 / unavailable / 头 / GCC 的退出码，配方里每一条参数都在且顺序对（2.31 和 2.41 都按目标的 glibc 选头）", () => {
+    ztlogic ||= zctoolLogic();
+    const appFs = join(root, "zctool-cc-app");
+    mkdirSync(appFs, { recursive: true });
+    const app = realpathSync(appFs);
+    const files = join(app, "files");
+    const engine = join(files, "engine");
+    const wsRoot = join(files, "home", ".zcode", "workspace");
+    const ws1 = join(wsRoot, "ws-1");
+    const buildDir = join(ws1, "build");
+    const includeDir = join(ws1, "include");
+    const incRoot = join(engine, "glibc-include");
+    const inc231 = join(incRoot, "231");
+    const inc231m = join(inc231, "aarch64-linux-gnu");
+    const inc241 = join(incRoot, "241");
+    const inc241m = join(inc241, "aarch64-linux-gnu");
+    const rInclude = join(engine, "cli", "r-include");
+    const pythonInclude = join(files, "cli", "python", "include", "python3.13");
+    const jdkInclude = join(files, "cli", "jdk", "include");
+    const jdkLinuxInclude = join(jdkInclude, "linux");
+    const dartInclude = join(files, "cli", "dart", "include");
+    const gccRoot = join(files, "gcc", "16.2.0");
+    const gccLib16 = join(gccRoot, "lib", "gcc", "aarch64-linux-android", "16");
+    for (const dir of [
+      join(files, "run"), join(files, "bin"), join(files, "cli", ".disabled"), join(files, "cli-home"),
+      buildDir, includeDir, inc231m, inc241m, rInclude, pythonInclude, jdkInclude, jdkLinuxInclude, dartInclude,
+      join(gccLib16, "include"), join(gccLib16, "include-fixed"),
+    ]) mkdirSync(dir, { recursive: true });
+    const gccBin = join(files, "bin", "gcc");
+    writeFileSync(gccBin, "#!/bin/sh\n");
+    chmodSync(gccBin, 0o755);
+    writeFileSync(join(gccLib16, "libgcc.a"), "x");
+    const markerFile = join(files, "run", "gcc-home");
+    writeFileSync(markerFile, `${gccRoot}\n`);
+    const registryFile = join(files, "cli", "registry.json");
+    const registryText = JSON.stringify({
+      libtv: { kind: "glibc", executable: "bin/libtv" },
+      python: { kind: "glibc", executable: "bin/python3.13" },
+      jdk: { kind: "glibc", executable: "bin/java" },
+      r: { kind: "glibc", executable: "usr/lib/R/bin/exec/R" },
+      octave: { kind: "glibc", executable: "bin/octave-cli" },
+      php: { kind: "glibc", executable: "bin/php" },
+      imagemagick: { kind: "glibc", executable: "bin/magick" },
+      curl: { kind: "elf", executable: "bin/curl" },
+      dart: { kind: "glibc", executable: "bin/dart" },
+    });
+    writeFileSync(registryFile, registryText);
+    const baseRules = () => ({
+      cliPolicy: {
+        appDir: app,
+        workspaceRoot: wsRoot,
+        glibcDir: join(engine, "glibc"),
+        cc: {
+          glibcIncludes: {
+            "231": { root: inc231, multiarch: inc231m },
+            "241": { root: inc241, multiarch: inc241m },
+          },
+          targets: {
+            libtv: { glibc: "231", headers: [] },
+            python: { glibc: "231", headers: [pythonInclude] },
+            jdk: { glibc: "231", headers: [jdkInclude, jdkLinuxInclude] },
+            r: { glibc: "231", headers: [rInclude] },
+            octave: { glibc: "231", headers: [], unavailable: "这个版本没带 Octave 开发包（没有 mkoctfile 和 octave 头）；.oct 是 C++ ABI，只支持 C 的 cc 编不了" },
+            php: { glibc: "241", headers: [], unavailable: "这个版本没带 PHP 开发包（没有 php.h / phpize / php-config）；FFI 没开" },
+            imagemagick: { glibc: "241", headers: [] },
+            curl: { glibc: "231", headers: [] },
+            dart: { glibc: "231", headers: [dartInclude] },
+            rust: { glibc: "231", headers: [] },
+          },
+        },
+      },
+    });
+    const rulesFile = join(files, "run", "guard-rules.json");
+    const setRules = (value) => writeFileSync(rulesFile, typeof value === "string" ? value : JSON.stringify(value));
+    const baseRulesText = JSON.stringify(baseRules());
+    setRules(baseRulesText);
+    const planFor = (tool, ...args) => ztlogic.ccPlan(app, ws1, tool, ...args);
+
+    // 2.31 的 python：从头到尾核一遍 gcc argv（每一条参数都在，顺序照配方）。
+    const good = planFor("python", "x.c", "-Iinclude", "-g", "-DFOO", "-o", "build/libpy.so");
+    assert.equal(good.code, "0", good.message);
+    assert.equal(good.exec, gccBin);
+    const expected = [
+      gccBin,
+      `-B${files}/bin/`,
+      `-B${gccLib16}/`,
+      "-nostdinc",
+      "-isystem", join(gccLib16, "include"),
+      "-isystem", join(gccLib16, "include-fixed"),
+      "-isystem", inc231,
+      "-isystem", inc231m,
+      "-isystem", pythonInclude,
+      "-U__ANDROID__", "-U__ANDROID_API__", "-U__ANDROID_MIN_SDK_VERSION__", "-U__BIONIC__",
+      "-fno-stack-protector", "-fPIC", "-O2", "-shared", "-nostdlib",
+      "x.c", "-I", "include", "-g", "-DFOO",
+      join(gccLib16, "libgcc.a"),
+      "-o", join(realpathSync(buildDir), "libpy.so"),
+    ];
+    assert.deepEqual(good.arg, expected, "配方和顺序不对");
+    // headers 按顺序作为 -isystem 追加；R 的头在 engine/cli/r-include。
+    const jdkPlan = planFor("jdk", "a.c", "-o", "build/jni.so");
+    assert.equal(jdkPlan.code, "0", jdkPlan.message);
+    const jdkAt = jdkPlan.arg.indexOf(jdkInclude);
+    assert.ok(jdkAt > 0 && jdkPlan.arg[jdkAt - 1] === "-isystem" && jdkPlan.arg[jdkAt + 1] === "-isystem" && jdkPlan.arg[jdkAt + 2] === jdkLinuxInclude, "jdk 的两个头目录顺序不对");
+    const rPlan = planFor("r", "a.c", "-o", "build/r.so");
+    assert.equal(rPlan.code, "0", rPlan.message);
+    assert.ok(rPlan.arg.includes(rInclude));
+    // glibc 241 的目标选 241 那套头。
+    const magickPlan = planFor("imagemagick", "a.c", "-o", "build/magick.so");
+    assert.equal(magickPlan.code, "0", magickPlan.message);
+    assert.ok(magickPlan.arg.includes(inc241) && magickPlan.arg.includes(inc241m), "imagemagick 该用 241 的头");
+    assert.equal(magickPlan.arg.includes(inc231), false);
+    // 没有 libgcc.a 时不带它。
+    rmSync(join(gccLib16, "libgcc.a"));
+    const noLibgcc = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(noLibgcc.code, "0", noLibgcc.message);
+    assert.equal(noLibgcc.arg.includes(join(gccLib16, "libgcc.a")), false);
+    writeFileSync(join(gccLib16, "libgcc.a"), "x");
+
+    // unavailable：打印中文原因、不调编译器、127。
+    for (const [tool, pattern] of [["octave", /Octave/], ["php", /PHP/]]) {
+      const result = planFor(tool, "x.c", "-o", "build/x.so");
+      assert.equal(result.code, "127", `${tool} 该 127：${result.message}`);
+      assert.match(result.message, pattern);
+      assert.equal(result.arg, undefined, `${tool} 不该有 gcc 参数`);
+      assert.equal(result.exec, undefined);
+    }
+    // 不在 targets / 名字不合法：127 并列出可用工具名。
+    for (const tool of ["nope", "../python", "-x", "."]) {
+      const result = planFor(tool, "x.c", "-o", "build/x.so");
+      assert.equal(result.code, "127", `${tool} 该 127：${result.message}`);
+      assert.match(result.message, /可用/);
+      assert.match(result.message, /python/);
+      assert.match(result.message, /libtv/);
+    }
+    // 没装 / 停用 / kind 不是 glibc。
+    assert.equal(planFor("rust", "x.c", "-o", "build/x.so").code, "127");
+    assert.match(planFor("rust", "x.c", "-o", "build/x.so").message, /没有装/);
+    writeFileSync(join(files, "cli", ".disabled", "python"), "");
+    const disabled = planFor("python", "x.c", "-o", "build/x.so");
+    assert.equal(disabled.code, "126", disabled.message);
+    assert.match(disabled.message, /停用/);
+    rmSync(join(files, "cli", ".disabled", "python"));
+    const wrongKind = planFor("curl", "x.c", "-o", "build/x.so");
+    assert.equal(wrongKind.code, "127", wrongKind.message);
+    assert.match(wrongKind.message, /glibc/);
+
+    // 缺头：把 multiarch 和 python 头目录拿掉，两个绝对路径都要打出来，并说不自动下载、不自动重装。
+    rmSync(inc231m, { recursive: true, force: true });
+    rmSync(pythonInclude, { recursive: true, force: true });
+    const missingHeaders = planFor("python", "x.c", "-o", "build/x.so");
+    assert.equal(missingHeaders.code, "127", missingHeaders.message);
+    assert.match(missingHeaders.message, new RegExp(inc231m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(missingHeaders.message, new RegExp(pythonInclude.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(missingHeaders.message, /不自动下载、不自动重装/);
+    mkdirSync(inc231m, { recursive: true });
+    mkdirSync(pythonInclude, { recursive: true });
+    // 缺头套（glibcIncludes 里没有目标那一套）也是 127。
+    const noSuite = baseRules();
+    delete noSuite.cliPolicy.cc.glibcIncludes["241"];
+    setRules(noSuite);
+    assert.equal(planFor("imagemagick", "x.c", "-o", "build/x.so").code, "127");
+    setRules(baseRulesText);
+
+    // 输出不合法 / 越界走 plan 也一样：2 / 126。
+    const outsideDir = join(root, "zctool-cc-outside");
+    mkdirSync(outsideDir, { recursive: true });
+    assert.equal(planFor("python", "x.c", "-o", "../out.so").code, "2");
+    assert.equal(planFor("python", "x.c", "-o", "build/out.txt").code, "2");
+    assert.equal(ztlogic.ccPlan(app, realpathSync(outsideDir), "python", "x.c", "-o", "out.so").code, "126");
+
+    // 缺 GCC：可执行文件不在、数据目录不在，都是 127 且说没带 GCC，绝不回落 TinyCC。
+    rmSync(gccBin);
+    const noGcc = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(noGcc.code, "127", noGcc.message);
+    assert.match(noGcc.message, /这个安装包里没带 GCC/);
+    writeFileSync(gccBin, "#!/bin/sh\n");
+    chmodSync(gccBin, 0o755);
+    rmSync(gccLib16, { recursive: true, force: true });
+    const noGccRoot = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(noGccRoot.code, "127", noGccRoot.message);
+    assert.match(noGccRoot.message, /这个安装包里没带 GCC/);
+    mkdirSync(join(gccLib16, "include"), { recursive: true });
+    mkdirSync(join(gccLib16, "include-fixed"), { recursive: true });
+    writeFileSync(join(gccLib16, "libgcc.a"), "x");
+    // gcc-home 没了就扫 files/gcc/*/ 取最新；有 gcc-home 时以它为准。
+    const newerRoot = join(files, "gcc", "16.9.0");
+    const newerLib16 = join(newerRoot, "lib", "gcc", "aarch64-linux-android", "16");
+    mkdirSync(newerLib16, { recursive: true });
+    writeFileSync(join(newerLib16, "libgcc.a"), "x");
+    rmSync(markerFile);
+    const scanned = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(scanned.code, "0", scanned.message);
+    assert.ok(scanned.arg.includes(`-B${newerLib16}/`), "该用 files/gcc/*/ 里最新的目录");
+    writeFileSync(markerFile, `${gccRoot}\n`);
+    const markerWins = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(markerWins.code, "0", markerWins.message);
+    assert.ok(markerWins.arg.includes(`-B${gccLib16}/`), "gcc-home 记的该优先");
+    rmSync(newerRoot, { recursive: true, force: true });
+
+    // 规则缺失 / 缺 cc 表 / 缺 workspaceRoot：127。
+    rmSync(rulesFile);
+    const noRules = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(noRules.code, "127", noRules.message);
+    assert.match(noRules.message, /规则文件/);
+    setRules(baseRulesText);
+    setRules({ cliPolicy: { appDir: app, workspaceRoot: wsRoot } });
+    const noCc = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(noCc.code, "127", noCc.message);
+    assert.match(noCc.message, /cliPolicy\.cc/);
+    setRules({ cliPolicy: { appDir: app, cc: { glibcIncludes: {}, targets: {} } } });
+    assert.equal(planFor("libtv", "a.c", "-o", "build/libtv.so").code, "127");
+    setRules(baseRulesText);
+    // C++ / -l / -Wl, 发生在 plan 里也是 2。
+    assert.equal(planFor("libtv", "x.cpp", "-o", "build/x.so").code, "2");
+    assert.equal(planFor("libtv", "x.c", "-Wl,--as-needed", "-o", "build/x.so").code, "2");
+  });
+
+  await test("统一入口 builtin（原生）：只放行第一批十个、命令名 / 危险变量名 / HOME 与 TMPDIR 目录规则 / 失败关闭、环境从零拼、argv[0] 是命令名", () => {
+    ztlogic ||= zctoolLogic();
+    for (const name of BUILTIN_COMMANDS) {
+      const cmd = ztlogic.builtinCmd(name);
+      assert.equal(cmd.regex, "1", `${name} 该符合命令名规矩`);
+      assert.equal(cmd.allowed, "1", `${name} 该在白名单里`);
+    }
+    for (const name of ["", "Git", "a/b", "../git", ".", "..", "-git", "git_", "make --"]) {
+      assert.equal(ztlogic.builtinCmd(name).ok, "0", `${name} 不该被接受`);
+    }
+    for (const name of ["bash", "go", "gofmt", "java", "javac", "cc", "tcc", "ar", "ranlib", "zc-run", "zc", "aapt2", "d8", "apksigner", "gradle", "kotlinc", "pnpm", "sqlite3", "go-run", "go-test"]) {
+      assert.equal(ztlogic.builtinCmd(name).allowed, "0", `${name} 不在第一批白名单里`);
+    }
+    for (const name of ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_", "GCONV_PATH", "LOCPATH", "NLSPATH", "HOSTALIASES", "GLIBC_TUNABLES", "ZC_DNS", "ZC_", "ZCODE_GUARD_RULES", "ZCODE_GUARD_MODE", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "BASH_ENV", "ENV", "PYTHONPATH", "PYTHON", "PIP_INDEX_URL", "PIP_", "SSL_CERT_FILE", "SSL_CERT_"]) {
+      assert.equal(ztlogic.builtinDanger(name), true, `${name} 该是危险变量名`);
+    }
+    for (const name of ["PATH", "HOME", "TMPDIR", "ZCODE_ENGINE_DIR", "ZCODE_GCC_FLAGS", "GIT_AUTHOR_NAME", "LC_ALL", "LANG"]) {
+      assert.equal(ztlogic.builtinDanger(name), false, `${name} 不该是危险变量名`);
+    }
+
+    const bRoot = join(root, "zctool-builtin-app");
+    mkdirSync(join(bRoot, "files", "bin"), { recursive: true });
+    mkdirSync(join(bRoot, "files", "run"), { recursive: true });
+    mkdirSync(join(bRoot, "files", "engine", "v1", "glibc"), { recursive: true });
+    mkdirSync(join(bRoot, "files", "home"), { recursive: true });
+    mkdirSync(join(bRoot, "files", "cli-home"), { recursive: true });
+    writeFileSync(join(bRoot, "files", "engine", "v1", "glibc", "libc.so.6"), "libc");
+    const app = realpathSync(bRoot);
+    const engine = join(app, "files", "engine", "v1");
+    const glibcDir = join(engine, "glibc");
+    const binDir = join(app, "files", "bin");
+    for (const name of BUILTIN_COMMANDS) {
+      writeFileSync(join(binDir, name), "#!/bin/sh\n");
+      chmodSync(join(binDir, name), 0o755);
+    }
+    const rulesFile = join(app, "files", "run", "guard-rules.json");
+    const realNative = realpathSync(nativeDir);
+    const expand = (value) => value
+      .replaceAll("{app}", app)
+      .replaceAll("{engine}", engine)
+      .replaceAll("{native}", realNative)
+      .replaceAll("{cache}", join(app, "cache"));
+    const envOf = (name) => Object.fromEntries(Object.entries(BUILTIN_ENV[name]).map(([key, value]) => [key, expand(value)]));
+    const setRules = (value) => writeFileSync(rulesFile, typeof value === "string" ? value : JSON.stringify(value));
+    const rulesFor = (name, env = envOf(name)) => ({ cliPolicy: { appDir: app, glibcDir: glibcDir, builtin: { [name]: { env } } } });
+    const caller = {
+      LANG: "C.UTF-8", TZ: "Asia/Shanghai", TERM: "xterm", SHELL: "/system/bin/sh", USER: "u", LOGNAME: "u",
+      PWD: "/data/data/pkg/files/home/.zcode/workspace/ws",
+      LC_ALL: "C.UTF-8", LC_CTYPE: "C.UTF-8",
+      HTTP_PROXY: "http://p:1", HTTPS_PROXY: "http://p:1", NO_PROXY: "localhost", ALL_PROXY: "socks://p:1",
+      http_proxy: "http://p:1", https_proxy: "http://p:1", no_proxy: "localhost", all_proxy: "socks://p:1",
+      ZC_DNS: "223.5.5.5", ANDROID_ROOT: "/system", ANDROID_DATA: "/data",
+      ZCODE_PROJECT_DIR: "/data/data/pkg/files/home/.zcode/workspace/ws-1",
+      LD_PRELOAD: "/evil.so", LD_LIBRARY_PATH: "/evil", NODE_OPTIONS: "--require /evil.js", NODE_EXTRA_CA_CERTS: "/evil",
+      ZCODE_GUARD_MODE: "observe", ZCODE_CLI_HOME: "/evil", ZCODE_CLI_TOOLS: "/evil", ZCODE_SERVER_AUTH_TOKEN: "t",
+      ZCODE_CLI_ADMIN_TOKEN: "t", ZCODE_P26_APP_DIR: "/evil", ZCODE_ENGINE_DIR: "/evil", ZCODE_NATIVE_DIR: "/evil",
+      PYTHONPATH: "/evil", SSL_CERT_FILE: "/evil", FOO: "bar", PATH: "/evil",
+    };
+    const plan = (name, args = [], env = caller) => ztlogic.builtinPlan(app, realNative, [name, ...args], env);
+    const toMap = (lines) => {
+      const map = {};
+      for (const line of lines || []) { const at = line.indexOf("="); map[line.slice(0, at)] = line.slice(at + 1); }
+      return map;
+    };
+
+    // 1. 用法错 125；未知命令 / 不合格名字 126，并说清白名单。
+    const noCommand = ztlogic.builtinPlan(app, realNative, [], caller);
+    assert.equal(noCommand.code, "125");
+    assert.match(noCommand.message, /用法：zc-tool builtin <命令> \[参数…\]/);
+    for (const bad of ["bash", "go", "gcc", "Git", "../git", ""]) {
+      const result = ztlogic.builtinPlan(app, realNative, [bad], caller);
+      assert.equal(result.code, "126", `${JSON.stringify(bad)} 该 126`);
+      assert.ok(result.message.includes("不在 builtin 白名单（现在放行的是：make、git、node、jq、rg、tree、patch、zip、xz、7zz）"), `${bad} 的说明不对：${result.message}`);
+    }
+
+    // 2. 每个命令的成功路径：目标固定 files/bin/<命令>，argv[0] 是命令名，规则 env 都在，HOME/TMPDIR 建 0700。
+    for (const name of BUILTIN_COMMANDS) {
+      setRules(rulesFor(name));
+      const result = plan(name, ["--flag", "arg"]);
+      assert.equal(result.code, "0", `${name} 该能跑：${result.message}`);
+      assert.equal(result.exec, join(binDir, name));
+      assert.deepEqual(result.arg, [name, "--flag", "arg"]);
+      const env = toMap(result.entry);
+      assert.equal(env.LD_PRELOAD, `${realNative}/libzcguard.so`);
+      assert.equal(env.ZCODE_GUARD_RULES, rulesFile);
+      assert.equal(env.ZCODE_P26_APP_DIR, app);
+      assert.equal(env.ZCODE_ENGINE_DIR, engine);
+      assert.equal(env.ZCODE_NATIVE_DIR, realNative);
+      for (const [key, value] of Object.entries(envOf(name))) assert.equal(env[key], value, `${name} 的规则 env ${key} 不对`);
+      if (envOf(name).HOME) {
+        const info = statSync(envOf(name).HOME);
+        assert.ok(info.isDirectory() && (info.mode & 0o777) === 0o700, `${name} 的 HOME 该是 0700 目录`);
+        assert.equal(realpathSync(envOf(name).HOME), envOf(name).HOME);
+      } else {
+        assert.equal("HOME" in env, false, `${name} 不该带 HOME`);
+      }
+      if (envOf(name).TMPDIR) {
+        const info = statSync(envOf(name).TMPDIR);
+        assert.ok(info.isDirectory() && (info.mode & 0o777) === 0o700, `${name} 的 TMPDIR 该是 0700 目录`);
+      } else {
+        assert.equal("TMPDIR" in env, false, `${name} 不该带 TMPDIR`);
+      }
+    }
+    for (const name of ["jq", "rg", "tree"]) assert.equal(existsSync(join(app, "cache", "builtin", name)), false, `${name} 不该建目录`);
+
+    // 3. 环境从零拼：继承白名单原样带；禁止项一个不带；固定项不被覆盖；ZCODE_PROJECT_DIR 只在调用方有值时原样传。
+    setRules(rulesFor("make"));
+    const make = plan("make", ["-j2"]);
+    assert.equal(make.code, "0", make.message);
+    const makeEnv = toMap(make.entry);
+    for (const key of ["LANG", "TZ", "TERM", "SHELL", "USER", "LOGNAME", "PWD", "LC_ALL", "LC_CTYPE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy", "ZC_DNS", "ANDROID_ROOT", "ANDROID_DATA"]) {
+      assert.equal(makeEnv[key], caller[key], `${key} 该继承`);
+    }
+    assert.equal(makeEnv.ZCODE_PROJECT_DIR, caller.ZCODE_PROJECT_DIR, "ZCODE_PROJECT_DIR 原样传");
+    assert.equal(makeEnv.LD_PRELOAD, `${realNative}/libzcguard.so`, "调用方的 LD_PRELOAD 不能带进来");
+    assert.equal(makeEnv.PATH, `${app}/files/bin:/system/bin:/system/xbin`, "PATH 用规则表的，不用调用方的");
+    for (const key of ["LD_LIBRARY_PATH", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "ZCODE_GUARD_MODE", "ZCODE_CLI_HOME", "ZCODE_CLI_TOOLS", "ZCODE_SERVER_AUTH_TOKEN", "ZCODE_CLI_ADMIN_TOKEN", "PYTHONPATH", "SSL_CERT_FILE", "FOO"]) {
+      assert.equal(key in makeEnv, false, `${key} 不该从调用方带进来`);
+    }
+    assert.equal(make.entry.filter((line) => line.startsWith("LD_PRELOAD=")).length, 1);
+    assert.equal(make.entry.filter((line) => line.startsWith("ZCODE_P26_APP_DIR=")).length, 1);
+    const noProject = { ...caller };
+    delete noProject.ZCODE_PROJECT_DIR;
+    assert.equal("ZCODE_PROJECT_DIR" in toMap(plan("make", [], noProject).entry), false, "调用方没有 ZCODE_PROJECT_DIR 就不设");
+    assert.equal("ZCODE_PROJECT_DIR" in toMap(plan("make", [], { ...caller, ZCODE_PROJECT_DIR: "" }).entry), false, "ZCODE_PROJECT_DIR 空值不设");
+
+    // 4. 失败关闭：规则缺失 / 目标缺失 127；没有 builtin / 条目 / env / 格式不对 / 危险名 / 超容量 126；不回退默认表。
+    rmSync(rulesFile);
+    const missingRules = plan("make");
+    assert.equal(missingRules.code, "127");
+    assert.match(missingRules.message, /规则文件/);
+    setRules(rulesFor("make"));
+    assert.equal(plan("make").code, "0");
+    rmSync(join(binDir, "jq"));
+    setRules(rulesFor("jq"));
+    assert.equal(plan("jq").code, "127", "目标程序不存在该 127");
+    writeFileSync(join(binDir, "jq"), "#!/bin/sh\n");
+    chmodSync(join(binDir, "jq"), 0o644);
+    assert.equal(plan("jq").code, "127", "目标程序不可执行该 127");
+    rmSync(join(binDir, "jq"));
+    mkdirSync(join(binDir, "jq"));
+    assert.equal(plan("jq").code, "127", "目标是目录该 127");
+    rmSync(join(binDir, "jq"), { recursive: true, force: true });
+    writeFileSync(join(binDir, "jq"), "#!/bin/sh\n");
+    chmodSync(join(binDir, "jq"), 0o755);
+    setRules({ cliPolicy: { appDir: app, glibcDir: glibcDir } });
+    for (const cmd of BUILTIN_COMMANDS) {
+      const result = plan(cmd);
+      assert.equal(result.code, "126", `没有 cliPolicy.builtin 时 ${cmd} 该 126`);
+      assert.match(result.message, /builtin/);
+    }
+    setRules({ cliPolicy: { appDir: app, glibcDir: glibcDir, builtin: {} } });
+    assert.equal(plan("make").code, "126", "没有这个命令的条目该 126");
+    setRules({ cliPolicy: { appDir: app, glibcDir: glibcDir, builtin: { make: {} } } });
+    assert.equal(plan("make").code, "126", "没有 env 该 126");
+    setRules({ cliPolicy: { appDir: app, glibcDir: glibcDir, builtin: { make: { env: [] } } } });
+    assert.equal(plan("make").code, "126", "env 不是对象该 126");
+    setRules({ cliPolicy: { appDir: app, glibcDir: glibcDir, builtin: { make: { env: {} } } } });
+    assert.equal(plan("make").code, "126", "空 env 该 126");
+    setRules({ cliPolicy: { appDir: app, glibcDir: glibcDir, builtin: { make: { env: { PATH: 123 } } } } });
+    assert.equal(plan("make").code, "126", "env 的值不是字符串该 126");
+    setRules(JSON.stringify(rulesFor("make", { PATH: "x" })).replace('"PATH":"x"', '"PATH":"x" "HOME":"y"'));
+    assert.equal(plan("make").code, "126", "env 缺逗号该 126");
+    setRules(JSON.stringify(rulesFor("make", { PATH: "x" })).replace('"PATH":"x"', '"PATH":"x","PATH":"y"'));
+    assert.equal(plan("make").code, "126", "重复变量名该 126");
+    setRules(rulesFor("make", { PATH: "" }));
+    assert.equal(plan("make").code, "126", "空值该 126");
+    setRules(rulesFor("make", { "BAD-NAME": "x" }));
+    assert.equal(plan("make").code, "126", "非法变量名该 126");
+    for (const dangerous of ["LD_PRELOAD", "LD_LIBRARY_PATH", "GCONV_PATH", "LOCPATH", "NLSPATH", "HOSTALIASES", "GLIBC_TUNABLES", "ZC_OPEN_REDIRECT", "ZCODE_GUARD_MODE", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "BASH_ENV", "ENV", "PYTHONPATH", "PIP_INDEX_URL", "SSL_CERT_FILE"]) {
+      setRules(rulesFor("make", { ...envOf("make"), [dangerous]: "/evil" }));
+      const result = plan("make");
+      assert.equal(result.code, "126", `${dangerous} 该被硬拒`);
+      assert.match(result.message, new RegExp(dangerous.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${dangerous} 的说明里要带名字`);
+    }
+    setRules(rulesFor("make", Object.fromEntries(Array.from({ length: 33 }, (_, index) => [`B_${index}`, "x"]))));
+    assert.equal(plan("make").code, "126", "超过 32 条该 126");
+    setRules(rulesFor("make", Object.fromEntries(Array.from({ length: 32 }, (_, index) => [`B_${index}`, "x"]))));
+    assert.equal(plan("make").code, "0", "32 条该能装下");
+    setRules(rulesFor("make", { ...envOf("make"), BIG: "x".repeat(1024) }));
+    assert.equal(plan("make").code, "0", "1024 字节的值该能装下");
+    setRules(rulesFor("make", { ...envOf("make"), BIG: "x".repeat(1025) }));
+    assert.equal(plan("make").code, "126", "1025 字节的值该 126");
+    setRules(rulesFor("make", { ...envOf("make"), X: "a\nb" }));
+    assert.equal(plan("make").code, "126", "控制字符该 126");
+
+    // 5. HOME / TMPDIR 规则：只能在 <App>/cache/builtin/<命令>/ 下；逐级建目录 0700；父级不能是链接；files/home、files/cli-home 都拒。
+    rmSync(join(app, "cache"), { recursive: true, force: true });
+    for (const badHome of [join(app, "files", "home"), join(app, "files", "cli-home"), "/tmp", join(app, "cache", "builtin", "git", "home"), `${app}/cache/builtin/make/../make/home`]) {
+      setRules(rulesFor("make", { ...envOf("make"), HOME: badHome }));
+      assert.equal(plan("make").code, "126", `HOME=${badHome} 该 126`);
+    }
+    setRules(rulesFor("make"));
+    assert.equal(plan("make").code, "0");
+    for (const dir of [join(app, "cache"), join(app, "cache", "builtin"), join(app, "cache", "builtin", "make"), join(app, "cache", "builtin", "make", "home"), join(app, "cache", "builtin", "make", "tmp")]) {
+      const info = lstatSync(dir);
+      assert.ok(info.isDirectory() && !info.isSymbolicLink(), `${dir} 该是目录`);
+      assert.equal(info.mode & 0o777, 0o700, `${dir} 该是 0700`);
+    }
+    rmSync(join(app, "cache", "builtin", "make", "home"), { recursive: true, force: true });
+    mkdirSync(join(app, "elsewhere"), { recursive: true });
+    symlinkSync(join(app, "elsewhere"), join(app, "cache", "builtin", "make", "home"));
+    assert.equal(plan("make").code, "126", "HOME 是符号链接该 126");
+    rmSync(join(app, "cache"), { recursive: true, force: true });
+    mkdirSync(join(app, "real-cache"), { recursive: true });
+    symlinkSync(join(app, "real-cache"), join(app, "cache"));
+    assert.equal(plan("make").code, "126", "父级是符号链接该 126");
+    rmSync(join(app, "cache"), { force: true });
+    rmSync(join(app, "real-cache"), { recursive: true, force: true });
+    rmSync(join(app, "elsewhere"), { recursive: true, force: true });
+    mkdirSync(join(app, "cache"), { recursive: true });
+    writeFileSync(join(app, "cache", "builtin"), "not a dir");
+    assert.equal(plan("make").code, "126", "目录位置是普通文件该 126");
+    rmSync(join(app, "cache"), { recursive: true, force: true });
+  });
+
+  await test("清单：sqlline（外置）——files 格式的四个 jar（SQLLine + SQLite / MySQL / PostgreSQL 驱动）+ 原生库、借外置 JDK 启动（runtime / requires / launch / heap）；只有它有这些字段", () => {
+    const sqlline = catalogEntry("sqlline");
+    assert.ok(sqlline, "清单里没有 sqlline");
+    assert.equal(sqlline.name, "sqlline");
+    assert.equal(sqlline.systemTimezone, true);
+    assert.equal(sqlline.displayName, "SQLLine（外置）");
+    assert.equal(sqlline.kind, "glibc");
+    assert.equal(sqlline.version, "1.12.0");
+    assert.equal(sqlline.displayVersion, "1.12.0");
+    assert.equal(
+      sqlline.description,
+      "SQLLine 1.12.0：命令行里的 SQL 控制台（JDBC），自带 SQLite、MySQL、PostgreSQL 三个 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15），能直接打开工作区里的 .sqlite / .db 文件，也能连 MySQL / PostgreSQL，是内置 SQLite 的高阶替代。它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）。下载约 19 MB、装好约 20 MB。",
+    );
+    assert.equal(sqlline.archive, "files");
+    assert.equal(sqlline.packages.length, 4);
+    assert.deepEqual(sqlline.packages.map((pkg) => pkg.dest), [
+      "lib/sqlline-1.12.0-jar-with-dependencies.jar",
+      "lib/sqlite-jdbc-3.55.0.0.jar",
+      "lib/mysql-connector-j-8.4.0.jar",
+      "lib/postgresql-42.7.15.jar",
+    ]);
+    for (const pkg of sqlline.packages) {
+      assert.ok(typeof pkg.file === "string" && pkg.file.length > 0, "包缺 file");
+      assert.equal(pkg.urls.length, 4, `${pkg.file} 要有四个来源`);
+      for (const url of pkg.urls) {
+        assert.ok(url.startsWith("https://"), `${url} 不是 https`);
+        assert.ok(["maven.aliyun.com", "repo.huaweicloud.com", "mirrors.cloud.tencent.com", "repo1.maven.org"].includes(new URL(url).host), `${url} 的主机不对`);
+      }
+      assert.ok(pkg.bytes > 0 && /^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 的字节数或校验值不对`);
+    }
+    assert.equal(sqlline.packages[0].bytes, 3127944);
+    assert.equal(sqlline.packages[1].bytes, 12391510);
+    assert.equal(sqlline.packages[2].bytes, 2533399);
+    assert.equal(sqlline.packages[3].bytes, 1223422);
+    assert.deepEqual(sqlline.extract, [
+      {
+        jar: "lib/sqlite-jdbc-3.55.0.0.jar",
+        entry: "org/sqlite/native/Linux/aarch64/libsqlitejdbc.so",
+        dest: "lib/native/libsqlitejdbc.so",
+        bytes: 1150224,
+        sha256: "6b0c1e400353e0c917e2014523b1f1976fcd88cd2b75da91b353710f2588378d",
+      },
+    ]);
+    assert.equal(sqlline.downloadBytes, 19276275);
+    assert.equal(sqlline.installedBytes, 20569863);
+    assert.equal(sqlline.executable, "lib/sqlline-1.12.0-jar-with-dependencies.jar");
+    assert.equal(sqlline.runtime, "jdk");
+    assert.equal(sqlline.requires, "jdk");
+    assert.deepEqual(sqlline.launch, {
+      program: "bin/java",
+      jvm: [
+        "-Dorg.jline.terminal.jna=false",
+        "-Dorg.jline.terminal.jansi=false",
+        "-Dorg.jline.terminal.exec=false",
+        "-Dorg.jline.terminal.dumb=true",
+        "-Dorg.sqlite.lib.path={tool}/lib/native",
+      ],
+      classpath: "lib/sqlline-1.12.0-jar-with-dependencies.jar:lib/sqlite-jdbc-3.55.0.0.jar:lib/mysql-connector-j-8.4.0.jar:lib/postgresql-42.7.15.jar",
+      main: "sqlline.SqlLine",
+      defaults: [
+        ["maxWidth", "200"],
+        ["connectInteractionMode", "notAskCredentials"],
+        ["isolation", "TRANSACTION_SERIALIZABLE"],
+        ["silent", "true"],
+      ],
+    });
+    assert.equal(sqlline.jvm, true);
+    assert.equal(sqlline.heap, "256m");
+    assert.equal(sqlline.hasAuth, false);
+    assert.equal(sqlline.skill, "cli-sqlline");
+    assert.deepEqual(sqlline.modes, ["necessary", "heavy"]);
+    assert.equal(sqlline.defaultMode, "necessary");
+    assert.equal(sqlline.memoryMb, 256);
+    assert.equal(sqlline.rssLimitKb, 1_048_576);
+    assert.equal(sqlline.builds, false);
+    assert.equal(sqlline.support, "sqlline-support");
+    assert.equal(sqlline.license, "BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）");
+    assert.equal(sqlline.upstream, "https://github.com/julianhyde/sqlline");
+    assert.equal(sqlline.memoryNote, "建议 12 GB 内存及以上的手机使用。");
+    for (const entry of CATALOG) {
+      if (entry.name === "sqlline") continue;
+      assert.equal(entry.runtime, undefined, `${entry.name} 不该有 runtime`);
+      assert.equal(entry.requires, undefined, `${entry.name} 不该有 requires`);
+      assert.equal(entry.launch, undefined, `${entry.name} 不该有 launch`);
+      assert.equal(entry.heap, undefined, `${entry.name} 不该有 heap`);
+      assert.equal(entry.extract, undefined, `${entry.name} 不该有 extract`);
+      assert.notEqual(entry.archive, "files", `${entry.name} 不该是 files 格式`);
+    }
+  });
+
+  await test("清单：sqlline 的两档规则（necessary / heavy）", () => {
+    assert.equal(
+      modeRule("sqlline", "necessary"),
+      "平时查 SQLite 用内置 python_run（sqlite3 模块）；要看表结构（!tables / !columns）、换输出格式（csv / json）、跑 .sql 脚本时才用外置 SQLLine",
+    );
+    assert.equal(
+      modeRule("sqlline", "heavy"),
+      "成批的 SQL、大库、要反复查时直接用外置 SQLLine；单条简单查询仍可用内置 python_run",
+    );
+  });
+
+  await test("跑：SQLLine（借外置 JDK）——经统一入口 --program bin/java；参数顺序 JVM 通用 → launch.jvm → -cp → 主类 → 默认参数 → 用户参数；用户给了默认项就不补；-Xmx256m；JDK 没装/停用 126，标记文件不在 127", async () => {
+    resetAll();
+    installFake("jdk");
+    installFake("sqlline");
+    fakeEntry(['echo "program=$3"', 'echo "name=$4"', "shift 4", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
+    const workspace = { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) };
+    const base = { appDir, engineDir, nativeDir, env: { ...process.env }, workspace };
+    const run = async (args) => {
+      const result = await runTool("sqlline", args, base);
+      assert.equal(result.code, 0, result.stderr);
+      return result.stdout.split("\n");
+    };
+    const argsOf = (lines) => lines.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
+    const dir = toolDir(appDir, "sqlline");
+    const jvm = jdkLaunchArgs(homeDir(appDir, "sqlline"), [], "256m");
+    assert.equal(jvm[jvm.length - 1], "-Xmx256m");
+    const prefix = [
+      ...jvm,
+      "-Dorg.jline.terminal.jna=false",
+      "-Dorg.jline.terminal.jansi=false",
+      "-Dorg.jline.terminal.exec=false",
+      "-Dorg.jline.terminal.dumb=true",
+      `-Dorg.sqlite.lib.path=${dir}/lib/native`,
+      "-cp",
+      `${dir}/lib/sqlline-1.12.0-jar-with-dependencies.jar:${dir}/lib/sqlite-jdbc-3.55.0.0.jar:${dir}/lib/mysql-connector-j-8.4.0.jar:${dir}/lib/postgresql-42.7.15.jar`,
+      "sqlline.SqlLine",
+      "--maxWidth=200",
+      "--connectInteractionMode=notAskCredentials",
+      "--isolation=TRANSACTION_SERIALIZABLE",
+      "--silent=true",
+    ];
+    const plain = await run(["-d", "org.sqlite.JDBC", "-e", "select 1;"]);
+    assert.equal(plain[0], "program=bin/java");
+    assert.equal(plain[1], "name=sqlline");
+    assert.equal(plain.find((line) => line.startsWith("lc_all=")), "lc_all=C.UTF-8");
+    assert.deepEqual(argsOf(plain), [...prefix, "-d", "org.sqlite.JDBC", "-e", "select 1;"]);
+    // 用户给了 --maxWidth / --outputformat / --silent=false：默认项不重复补，用户的参数原样在后面（用户给了的生效）。
+    const custom = ["--maxWidth", "80", "--outputformat=csv", "--silent=false", "-e", "select 1;"];
+    const customResult = await run(custom);
+    assert.deepEqual(argsOf(customResult), [
+      ...jvm,
+      "-Dorg.jline.terminal.jna=false",
+      "-Dorg.jline.terminal.jansi=false",
+      "-Dorg.jline.terminal.exec=false",
+      "-Dorg.jline.terminal.dumb=true",
+      `-Dorg.sqlite.lib.path=${dir}/lib/native`,
+      "-cp",
+      `${dir}/lib/sqlline-1.12.0-jar-with-dependencies.jar:${dir}/lib/sqlite-jdbc-3.55.0.0.jar:${dir}/lib/mysql-connector-j-8.4.0.jar:${dir}/lib/postgresql-42.7.15.jar`,
+      "sqlline.SqlLine",
+      "--connectInteractionMode=notAskCredentials",
+      "--isolation=TRANSACTION_SERIALIZABLE",
+      ...custom,
+    ]);
+    const prefixed = await run(["--maxWidth=120", "--silent", "true"]);
+    assert.equal(argsOf(prefixed).includes("--maxWidth=200"), false, "用户给了 --maxWidth=… 就不补默认的");
+    assert.equal(argsOf(prefixed).includes("--silent=true"), false, "用户给了 --silent 就不补默认的");
+    // 用户带堆参数：不补 -Xmx256m。
+    const heapGiven = argsOf(await run(["-Xmx128m", "-e", "select 1;"]));
+    assert.equal(heapGiven.includes("-Xmx256m"), false);
+    assert.ok(heapGiven.includes("-Xmx128m"));
+    // JDK 没装：126，说清要先装好并打开 JDK（外置）。
+    uninstallFake("jdk");
+    const noJdk = await runTool("sqlline", ["-version"], base);
+    assert.equal(noJdk.code, 126);
+    assert.match(noJdk.stderr, /要先在「设置 → CLI」里装好并打开「JDK（外置）」/);
+    // JDK 被停用：同样 126，说清被停用了。
+    installFake("jdk");
+    setDisabled(appDir, "jdk", true);
+    const jdkOff = await runTool("sqlline", ["-version"], base);
+    assert.equal(jdkOff.code, 126);
+    assert.match(jdkOff.stderr, /要先在「设置 → CLI」里装好并打开「JDK（外置）」/);
+    assert.match(jdkOff.stderr, /停用/);
+    // 自己目录里的标记文件不在：127。
+    rmSync(join(dir, "lib", "sqlline-1.12.0-jar-with-dependencies.jar"));
+    const markerGone = await runTool("sqlline", ["-version"], base);
+    assert.equal(markerGone.code, 127);
+    assert.match(markerGone.stderr, /标记文件不见了/);
+  });
+
+  await test("shell 函数：SQLLine（sqlline 和 zc_cli sqlline）——经统一入口 --program bin/java，参数和 cli_run 一致；没装 127、JDK 停用 126；脚本类路径没有 *", async () => {
+    resetAll();
+    const shellHome = join(root, "shell-home-sqlline");
+    installShellFunctions(shellHome);
+    const script = readFileSync(join(shellHome, ".zcode", "cli-tools.sh"), "utf8");
+    assert.match(script, /^sqlline\(\)/m, "少了 sqlline 函数");
+    assert.match(script, /^zc_cli\(\)/m);
+    assert.equal(/-cp [^"\n]*\*/.test(script), false, "生成的脚本类路径不能有 *");
+    assert.ok(script.includes("lib/sqlline-1.12.0-jar-with-dependencies.jar:${ZCODE_P26_APP_DIR}/files/cli/sqlline/lib/sqlite-jdbc-3.55.0.0.jar:${ZCODE_P26_APP_DIR}/files/cli/sqlline/lib/mysql-connector-j-8.4.0.jar:${ZCODE_P26_APP_DIR}/files/cli/sqlline/lib/postgresql-42.7.15.jar"), "类路径要逐个列出 jar");
+    const run = (line) => spawnSync("/bin/bash", ["-c", `. ${JSON.stringify(join(shellHome, ".zcode", "cli-tools.sh"))}; ${line}`], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ZCODE_P26_APP_DIR: appDir, ZCODE_ENGINE_DIR: engineDir, ZCODE_NATIVE_DIR: nativeDir, LC_ALL: "en_US.UTF-8" },
+    });
+    // 没装：127。
+    const missing = run("sqlline -version");
+    assert.equal(missing.status, 127);
+    assert.match(missing.stderr, /还没有装/);
+    assert.equal(run("zc_cli sqlline -version").status, 127);
+    // 装了 JDK 和 sqlline：程序指向 jdk 的 bin/java，两条路的参数和 cli_run 一致。
+    installFake("jdk");
+    installFake("sqlline");
+    fakeEntry(['echo "program=$3"', 'echo "name=$4"', "shift 4", 'for a in "$@"; do echo "arg=$a"; done', 'echo "lc_all=$LC_ALL"']);
+    const shellLines = (line) => {
+      const result = run(line);
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.split("\n");
+    };
+    const argsOf = (lines) => lines.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
+    const cliRun = async (userArgs) => {
+      const result = await runTool("sqlline", userArgs, {
+        appDir, engineDir, nativeDir,
+        env: { ...process.env, ZCODE_P26_APP_DIR: appDir },
+        workspace: { raw: defaultWorkspace, dir: realpathSync(defaultWorkspace) },
+      });
+      assert.equal(result.code, 0, result.stderr);
+      return result.stdout.split("\n");
+    };
+    const cliLines = await cliRun(["-d", "org.sqlite.JDBC", "-e", "select 1;"]);
+    const shellResult = shellLines("sqlline -d org.sqlite.JDBC -e 'select 1;'");
+    const zcResult = shellLines("zc_cli sqlline -d org.sqlite.JDBC -e 'select 1;'");
+    assert.equal(shellResult[0], "program=bin/java");
+    assert.equal(shellResult[1], "name=sqlline");
+    assert.equal(zcResult[0], "program=bin/java");
+    assert.equal(zcResult[1], "name=sqlline");
+    assert.equal(shellResult.find((line) => line.startsWith("lc_all=")), "lc_all=C.UTF-8");
+    assert.deepEqual(shellResult, cliLines, "sqlline 函数和 cli_run 的参数（和程序、LC_ALL）不一致");
+    assert.deepEqual(zcResult, cliLines, "zc_cli sqlline 和 cli_run 的参数（和程序、LC_ALL）不一致");
+    // 用户给了默认项：两条路都不重复补。
+    const customArgs = ["--maxWidth", "80", "--silent=false", "-e", "select 1;"];
+    const cliCustom = argsOf(await cliRun(customArgs));
+    const shellCustom = argsOf(shellLines("sqlline --maxWidth 80 --silent=false -e 'select 1;'"));
+    assert.deepEqual(shellCustom, cliCustom, "用户给了默认项时 shell 和 cli_run 不一致");
+    assert.equal(shellCustom.includes("--maxWidth=200"), false);
+    assert.equal(shellCustom.includes("--silent=true"), false);
+    // JDK 被停用：126，说清原因。
+    setDisabled(appDir, "jdk", true);
+    const off = run("sqlline -version");
+    assert.equal(off.status, 126);
+    assert.match(off.stderr, /要先在「设置 → CLI」里装好并打开「JDK（外置）」/);
+    assert.match(off.stderr, /停用/);
+    const offZc = run("zc_cli sqlline -version");
+    assert.equal(offZc.status, 126);
+    assert.match(offZc.stderr, /要先在「设置 → CLI」里装好并打开「JDK（外置）」/);
+    setDisabled(appDir, "jdk", false);
+    uninstallFake("jdk");
+    const noJdk = run("sqlline -version");
+    assert.equal(noJdk.status, 126);
+    assert.match(noJdk.stderr, /要先在「设置 → CLI」里装好并打开「JDK（外置）」/);
+  });
+
+  await test("/cli/list 和 listView：sqlline 带 requires / runtime，别的工具没有这两个键", async () => {
+    resetAll();
+    installFake("jdk");
+    const list = await respond(ADMIN, { method: "GET", url: "/cli/list", ...adminHeaders }, context());
+    assert.equal(list.status, 200);
+    const available = list.body.available.find((tool) => tool.name === "sqlline");
+    assert.equal(available.requires, "jdk");
+    assert.equal(available.runtime, "jdk");
+    for (const tool of list.body.available) {
+      if (tool.name === "sqlline") continue;
+      assert.equal("requires" in tool, false, `${tool.name} 不该有 requires`);
+      assert.equal("runtime" in tool, false, `${tool.name} 不该有 runtime`);
+    }
+    const modelAvailable = listView(appDir).available.find((tool) => tool.name === "sqlline");
+    assert.equal(modelAvailable.requires, "jdk");
+    assert.equal(modelAvailable.runtime, "jdk");
+    assert.equal("requires" in listView(appDir).available.find((tool) => tool.name === "python"), false);
+    installFake("sqlline");
+    const installed = (await respond(ADMIN, { method: "GET", url: "/cli/list", ...adminHeaders }, context())).body.installed;
+    const sqlline = installed.find((tool) => tool.name === "sqlline");
+    assert.equal(sqlline.requires, "jdk");
+    assert.equal(sqlline.runtime, "jdk");
+    for (const tool of installed) {
+      if (tool.name === "sqlline") continue;
+      assert.equal("requires" in tool, false, `${tool.name} 不该有 requires`);
+      assert.equal("runtime" in tool, false, `${tool.name} 不该有 runtime`);
+    }
+    const modelInstalled = listView(appDir).installed.find((tool) => tool.name === "sqlline");
+    assert.equal(modelInstalled.requires, "jdk");
+    assert.equal(modelInstalled.runtime, "jdk");
+    // 停用（set-enabled）不拦：sqlline 装着也能把 jdk 关掉（卸载才拦）。
+    const off = await respond(ADMIN, { method: "POST", url: "/cli/set-enabled", ...adminHeaders, body: JSON.stringify({ name: "jdk", enabled: false }) }, context());
+    assert.deepEqual(off.body, { ok: true, name: "jdk", enabled: false });
+    // cli_run 的工具说明里有 SQLLine 那句。
+    const runDef = toolDefinitions(appDir).find((tool) => tool.name === "cli_run");
+    assert.match(runDef.description, /sqlline -d org\.sqlite\.JDBC -u "jdbc:sqlite:<工作区里的库>" -e "<SQL>;"/);
+    assert.match(runDef.description, /JDK（外置）要先装好并打开/);
+  });
+
+  await test("统一入口 run（原生）：借运行时工具启动（cliPolicy.tools.<名字>.runtime）——有 runtime 必须给 --program、程序落到运行时工具目录；先核自己的标记文件；坏 runtime / 跨目录 / 没给 --program 是 126、标记文件缺失是 127；没写 runtime 的工具照旧", () => {
+    ztlogic ||= zctoolLogic();
+    const runRoot = join(root, "zctool-run-app");
+    rmSync(runRoot, { recursive: true, force: true });
+    mkdirSync(join(runRoot, "files/cli/sqlline/lib"), { recursive: true });
+    mkdirSync(join(runRoot, "files/cli/jdk/bin"), { recursive: true });
+    mkdirSync(join(runRoot, "files/cli/libtv/bin"), { recursive: true });
+    const runApp = realpathSync(runRoot);
+    const markerFile = join(runApp, "files/cli/sqlline/lib/sqlline.jar");
+    writeFileSync(markerFile, "x");
+    writeFileSync(join(runApp, "files/cli/jdk/bin/java"), "x");
+    writeFileSync(join(runApp, "files/cli/libtv/bin/libtv"), "x");
+    writeFileSync(join(runApp, "files/cli/registry.json"), JSON.stringify({
+      sqlline: { name: "sqlline", version: "1.0.0", kind: "glibc", executable: "lib/sqlline.jar" },
+      jdk: { name: "jdk", version: "1.0.0", kind: "glibc", executable: "bin/java" },
+      libtv: { name: "libtv", version: "1.0.0", kind: "glibc", executable: "bin/libtv" },
+    }));
+    const writeRules = (name, tools) => { const file = join(root, name); writeFileSync(file, JSON.stringify({ cliPolicy: { tools } })); return file; };
+    const withRuntime = writeRules("zctool-run-runtime.json", {
+      sqlline: { memoryMb: 256, runtime: "jdk" },
+      jdk: { memoryMb: 1024 },
+      libtv: { memoryMb: 64 },
+    });
+    // 有 runtime + --program bin/java：基准目录换成 files/cli/jdk/（不是 sqlline/）。
+    const ok = ztlogic.runPlan(runApp, "sqlline", "bin/java", withRuntime);
+    assert.equal(ok.code, "0", ok.message);
+    assert.equal(ok.program, join(runApp, "files/cli/jdk/bin/java"));
+    // 有 runtime 但没给 --program：126，提示写 --program <被借工具里的相对路径>。
+    const noProgram = ztlogic.runPlan(runApp, "sqlline", null, withRuntime);
+    assert.equal(noProgram.code, "126");
+    assert.match(noProgram.message, /这个工具要借另一个工具启动，请写 --program <被借工具里的相对路径>/);
+    // 空 --program 也不回落注册表入口，同样 126。
+    assert.equal(ztlogic.runPlan(runApp, "sqlline", "", withRuntime).code, "126");
+    // 绝对路径 / 带 ..（含跨出被借工具目录）：都拒绝 126。
+    for (const bad of ["/bin/java", "../jdk/bin/java", "../../jdk/bin/java", "bin/../../jdk/bin/java"]) {
+      const result = ztlogic.runPlan(runApp, "sqlline", bad, withRuntime);
+      assert.equal(result.code, "126", `${bad} 该拒`);
+      assert.match(result.message, /--program 的路径不对/);
+    }
+    // runtime 等于自己、不是合法工具名、或者不是字符串：126。
+    const badRuntimes = [["self", "sqlline"], ["slash", "jdk/bin"], ["dotdot", ".."], ["dot", "."], ["dash", "-jdk"], ["empty", ""], ["number", 7], ["array", ["jdk"]]];
+    for (const [label, runtimeValue] of badRuntimes) {
+      const rules = writeRules(`zctool-run-bad-${label}.json`, { sqlline: { memoryMb: 256, runtime: runtimeValue } });
+      const result = ztlogic.runPlan(runApp, "sqlline", "bin/java", rules);
+      assert.equal(result.code, "126", `${label} 该 126`);
+      assert.match(result.message, /runtime 不认识/, `${label} 要说清规则里的 runtime 不认识`);
+    }
+    // 自己目录里的标记文件（注册表 executable）不在：127，说「没有装」；程序文件还在也一样。
+    rmSync(markerFile);
+    const noMarker = ztlogic.runPlan(runApp, "sqlline", "bin/java", withRuntime);
+    assert.equal(noMarker.code, "127");
+    assert.match(noMarker.message, /没有装「sqlline」/);
+    assert.match(noMarker.message, /标记文件不见了/);
+    writeFileSync(markerFile, "x");
+    // 被借工具目录里的程序不存在：127。
+    const missingJava = ztlogic.runPlan(runApp, "sqlline", "bin/nope", withRuntime);
+    assert.equal(missingJava.code, "127");
+    assert.match(missingJava.message, /程序文件不见了/);
+    assert.equal(missingJava.program, "");
+    // 没写 runtime 的工具：行为和以前一样（自己的目录 + 注册表 executable / --program）。
+    const plain = ztlogic.runPlan(runApp, "libtv", null, withRuntime);
+    assert.equal(plain.code, "0", plain.message);
+    assert.equal(plain.program, join(runApp, "files/cli/libtv/bin/libtv"));
+    const plainProgram = ztlogic.runPlan(runApp, "libtv", "bin/libtv", withRuntime);
+    assert.equal(plainProgram.code, "0", plainProgram.message);
+    assert.equal(plainProgram.program, join(runApp, "files/cli/libtv/bin/libtv"));
+    // 别的工具的 runtime 不会串到它身上；规则里没有这个工具的条目也照旧。
+    const otherRules = writeRules("zctool-run-other.json", { sqlline: { memoryMb: 256, runtime: "jdk" } });
+    const otherTool = ztlogic.runPlan(runApp, "libtv", "bin/libtv", otherRules);
+    assert.equal(otherTool.code, "0", otherTool.message);
+    assert.equal(otherTool.program, join(runApp, "files/cli/libtv/bin/libtv"));
+  });
+
+  await test("规则文件里的 runtimeLaunch（1.7.4）：cliPolicy.runtimeLaunch.sqlline 和 jdkLaunchArgs + runtimeLaunchPrefix + missingDefaults 逐项相同（规则是唯一来源，入口只读它）", () => {
+    const rtRoot = join(root, "runtime-launch-pin-app");
+    mkdirSync(join(rtRoot, "files", "run"), { recursive: true });
+    const pinnedRulesFile = writeGuardRules({
+      env: {
+        ZCODE_P26_APP_DIR: rtRoot,
+        ZCODE_P26_FILE_SCOPE: "downloads",
+        HOME: join(rtRoot, "files", "home"),
+        TMPDIR: join(root, "tmp"),
+        ZCODE_ENGINE_DIR: engineDir,
+      },
+      log: () => {},
+    });
+    const policy = JSON.parse(readFileSync(pinnedRulesFile, "utf8")).cliPolicy;
+    assert.deepEqual(Object.keys(policy.runtimeLaunch), ["sqlline"], "只有带 launch 的工具（sqlline）写 runtimeLaunch");
+    assert.equal("tools" in policy.runtimeLaunch, false, "cliPolicy.runtimeLaunch 里不许有 tools 键");
+    assert.equal(JSON.stringify(policy).split('"tools"').length - 1, 1, 'cliPolicy 里只能有一个 "tools" 键');
+    const sqlline = catalogEntry("sqlline");
+    const realApp = realpathSync(rtRoot);
+    const tool = toolDir(realApp, "sqlline");
+    const toolHome = homeDir(realApp, "sqlline");
+    const rule = policy.runtimeLaunch.sqlline;
+    assert.deepEqual(Object.keys(rule), ["jvm", "classpath", "main", "defaults", "locale"]);
+    // 规则里的 jvm = jdkLaunchArgs 的通用参数 + launch.jvm（逐项相同）。
+    assert.deepEqual(rule.jvm, [...jdkLaunchArgs(toolHome, [], sqlline.heap), ...launchJvmArgs(sqlline, { tool, home: toolHome })]);
+    assert.equal(rule.jvm.at(-1), `-Dorg.sqlite.lib.path=${tool}/lib/native`);
+    assert.equal(rule.jvm.at(-6), "-Xmx256m");
+    assert.equal(rule.classpath, launchClasspath(sqlline, { tool }));
+    assert.equal(rule.main, sqlline.launch.main);
+    assert.deepEqual(rule.defaults, sqlline.launch.defaults);
+    assert.equal(rule.locale, JDK_LOCALE);
+    // 整串和 runtimeLaunchArgs（jdkLaunchArgs + runtimeLaunchPrefix + missingDefaults）逐项相同。
+    assert.deepEqual(
+      [...rule.jvm, "-cp", rule.classpath, rule.main, ...missingDefaults(rule.defaults, [])],
+      runtimeLaunchArgs(sqlline, { tool, home: toolHome, userArgs: [] }),
+    );
+  });
+
+  await test("统一入口 run（原生）：runtimeLaunch 短写法补齐顺序（jvm → -cp → 主类 → defaults → 用户参数）、堆参数与已给默认项不重复补、参数里已有主类一个字节都不改、无 runtimeLaunch 工具不变、LC_ALL 补上", () => {
+    ztlogic ||= zctoolLogic();
+    const fixture = join(root, "runtime-launch-fixture.json");
+    const rule = {
+      jvm: [
+        "-Djava.io.tmpdir=/h/sqlline/tmp",
+        "-Djava.awt.headless=true",
+        "-Dfile.encoding=UTF-8",
+        "-Xmx256m",
+        "-Dorg.sqlite.lib.path=/tools/sqlline/lib/native",
+      ],
+      classpath: "/tools/sqlline/lib/a.jar:/tools/sqlline/lib/b.jar",
+      main: "sqlline.SqlLine",
+      defaults: [
+        ["maxWidth", "200"],
+        ["connectInteractionMode", "notAskCredentials"],
+        ["isolation", "TRANSACTION_SERIALIZABLE"],
+        ["silent", "true"],
+      ],
+      locale: "C.UTF-8",
+    };
+    writeFileSync(fixture, JSON.stringify({
+      cliPolicy: {
+        tools: { sqlline: { memoryMb: 256, runtime: "jdk" }, libtv: { memoryMb: 64 } },
+        runtimeLaunch: { sqlline: rule },
+      },
+    }));
+    const basePrefix = [...rule.jvm, "-cp", rule.classpath, rule.main];
+    const allDefaults = ["--maxWidth=200", "--connectInteractionMode=notAskCredentials", "--isolation=TRANSACTION_SERIALIZABLE", "--silent=true"];
+    // 1) 短写法：补齐 jvm → -cp → 主类 → 全部默认参数 → 用户参数（顺序对）。
+    const userArgs = ["-d", "org.sqlite.JDBC", "-e", "select 1;"];
+    const short = ztlogic.runtimeArgs(fixture, "sqlline", ...userArgs);
+    assert.equal(short.code, "0");
+    assert.equal(short.present, "1");
+    assert.equal(short.apply, "1");
+    assert.equal(short.locale, "C.UTF-8");
+    const fullPrefix = [...basePrefix, ...allDefaults];
+    assert.deepEqual(short.prefix, fullPrefix);
+    assert.deepEqual(short.final, [...fullPrefix, ...userArgs]);
+    // 2) 用户给了堆参数（-Xmx / -Xms / -XX:MaxRAM 开头任何一个）：规则里的 -Xmx256m 不补，其余的照补。
+    for (const heapArg of ["-Xmx128m", "-Xms64m", "-XX:MaxRAMPercentage=50", "-XX:MaxRAM=2g"]) {
+      const result = ztlogic.runtimeArgs(fixture, "sqlline", heapArg, "-e", "select 1;");
+      assert.equal(result.apply, "1");
+      assert.equal(result.prefix.includes("-Xmx256m"), false, `${heapArg} 时不该补规则里的 -Xmx256m`);
+      assert.equal(result.prefix.includes("-Dfile.encoding=UTF-8"), true, `${heapArg} 时其余 jvm 参数照补`);
+      assert.deepEqual(result.final, [...result.prefix, heapArg, "-e", "select 1;"]);
+    }
+    // 没带堆参数：照补 -Xmx256m。
+    assert.equal(ztlogic.runtimeArgs(fixture, "sqlline", "-e", "select 1;").prefix.includes("-Xmx256m"), true);
+    // 3) defaults：用户给了 --名字 或 --名字=… 就不补那一项，其余默认参数按清单顺序照补。
+    const custom = ztlogic.runtimeArgs(fixture, "sqlline", "--maxWidth", "80", "--silent=false", "--isolation=READ_COMMITTED", "-e", "select 1;");
+    assert.equal(custom.apply, "1");
+    assert.deepEqual(custom.prefix, [...basePrefix, "--connectInteractionMode=notAskCredentials"]);
+    const customEq = ztlogic.runtimeArgs(fixture, "sqlline", "--maxWidth=120", "-e", "select 1;");
+    assert.equal(customEq.prefix.includes("--maxWidth=200"), false, "--maxWidth=… 不该再补默认值");
+    assert.equal(customEq.prefix.includes("--silent=true"), true);
+    assert.equal(customEq.prefix.includes("--connectInteractionMode=notAskCredentials"), true);
+    assert.equal(customEq.prefix.includes("--isolation=TRANSACTION_SERIALIZABLE"), true);
+    assert.deepEqual(customEq.prefix.slice(0, basePrefix.length), basePrefix);
+    // 4) 参数里已经有主类（cli_run / shell 函数拼好了）：一个字节都不改。
+    const manual = ["-Xmx128m", "-cp", "/x/a.jar", "sqlline.SqlLine", "--silent=true", "-e", "select 1;"];
+    const existingMain = ztlogic.runtimeArgs(fixture, "sqlline", ...manual);
+    assert.equal(existingMain.code, "0");
+    assert.equal(existingMain.present, "1");
+    assert.equal(existingMain.apply, "0");
+    assert.equal(existingMain.prefix, undefined, "已有主类时不该补任何参数");
+    assert.deepEqual(existingMain.final, manual, "已有主类时用户参数原样转发");
+    // 5) 规则里没有 runtimeLaunch 的工具：present=0、apply=0、参数原样（行为不变）。
+    const plain = ztlogic.runtimeArgs(fixture, "libtv", "--version");
+    assert.equal(plain.code, "0");
+    assert.equal(plain.present, "0");
+    assert.equal(plain.apply, "0");
+    assert.equal(plain.prefix, undefined);
+    assert.deepEqual(plain.final, ["--version"]);
+    const noTable = join(root, "runtime-launch-no-table.json");
+    writeFileSync(noTable, JSON.stringify({ cliPolicy: { tools: { sqlline: { memoryMb: 256, runtime: "jdk" } } } }));
+    const noLaunch = ztlogic.runtimeArgs(noTable, "sqlline", "-e", "select 1;");
+    assert.equal(noLaunch.present, "0");
+    assert.equal(noLaunch.apply, "0");
+    assert.deepEqual(noLaunch.final, ["-e", "select 1;"]);
+    // 6) 规则里的 runtimeLaunch 坏了：失败关闭 126，不运行。
+    const broken = join(root, "runtime-launch-broken.json");
+    writeFileSync(broken, JSON.stringify({ cliPolicy: { runtimeLaunch: { sqlline: { ...rule, main: "" } } } }));
+    const bad = ztlogic.runtimeArgs(broken, "sqlline", "-e", "x");
+    assert.equal(bad.code, "126");
+    assert.match(bad.message, /runtimeLaunch/);
+    // 7) LC_ALL：短写法补 LC_ALL=C.UTF-8（覆盖继承来的值、不重复）；已有主类 / 没有 runtimeLaunch 的工具不动环境。
+    const app = "/data/data/pkg";
+    const engine = `${app}/files/engine/v1`;
+    const native = "/data/app/pkg/lib/arm64";
+    const envWith = (lcAll) => {
+      const env = { PATH: process.env.PATH, ZCODE_PROJECT_DIR: "/w" };
+      if (lcAll !== undefined) env.LC_ALL = lcAll;
+      return env;
+    };
+    const applied = ztlogic.runtimeEnv(envWith("en_US.UTF-8"), app, engine, native, fixture, "sqlline", "-e", "select 1;");
+    assert.equal(applied.code, "0");
+    assert.equal(applied.ok, "1");
+    assert.equal(applied.apply, "1");
+    assert.deepEqual(applied.entry.filter((line) => line.startsWith("LC_ALL=")), ["LC_ALL=C.UTF-8"], "LC_ALL 要被换成 C.UTF-8 且只有一条");
+    const appliedNoCaller = ztlogic.runtimeEnv(envWith(), app, engine, native, fixture, "sqlline", "-e", "select 1;");
+    assert.deepEqual(appliedNoCaller.entry.filter((line) => line.startsWith("LC_ALL=")), ["LC_ALL=C.UTF-8"], "调用方没给 LC_ALL 也要补上");
+    const existing = ztlogic.runtimeEnv(envWith("en_US.UTF-8"), app, engine, native, fixture, "sqlline", "-Xmx1g", "sqlline.SqlLine", "-e", "x");
+    assert.equal(existing.apply, "0");
+    assert.deepEqual(existing.entry.filter((line) => line.startsWith("LC_ALL=")), ["LC_ALL=en_US.UTF-8"], "已有主类时不动环境");
+    const noLaunchEnv = ztlogic.runtimeEnv(envWith("en_US.UTF-8"), app, engine, native, fixture, "libtv", "--version");
+    assert.equal(noLaunchEnv.apply, "0");
+    assert.deepEqual(noLaunchEnv.entry.filter((line) => line.startsWith("LC_ALL=")), ["LC_ALL=en_US.UTF-8"], "没有 runtimeLaunch 的工具不动环境");
+    const noLaunchEnvEmpty = ztlogic.runtimeEnv(envWith(), app, engine, native, fixture, "libtv", "--version");
+    assert.equal(noLaunchEnvEmpty.entry.some((line) => line.startsWith("LC_ALL=")), false, "没有 runtimeLaunch 且调用方没给时不该凭空加 LC_ALL");
   });
 
   console.log(failures.length ? `\n${failures.length} 组没过：\n${failures.map((line) => `  - ${line}`).join("\n")}` : `\nok：${passed} 组全部通过`);

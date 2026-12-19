@@ -222,6 +222,8 @@ object TextsTable {
     // 说明下面单独一行的提醒（和浏览器控制的开关一样，用户 2026-12-04 要求写明会重启引擎）。
     const val FILE_ACCESS_SCOPE_RESTART_HINT = "更换范围会重启引擎，正在运行的任务会中断。"
     const val FILE_ACCESS_SCOPE_NEEDS_ALL_FILES = "先打开上面的「所有文件访问」，才能选择范围"
+    // 红字提醒（用户 2026-12-19 要求）：默认那一档能读哪儿、要中转文件怎么办。字体字号和上面的说明一样，只改颜色。
+    const val FILE_ACCESS_SCOPE_NOTICE = "默认的「仅 Download 文件夹」：模型只能读当前工作区和 Download 文件夹里的文件，别的地方读不了。要从别的工作区或别的地方传文件进来，先把文件放进 Download 文件夹，再从这里中转。"
     const val FILE_ACCESS_SCOPE_RESTARTING = "正在重启引擎，让新的范围生效…"
     const val FILE_ACCESS_SCOPE_RESTART_TITLE = "有任务正在运行"
     const val FILE_ACCESS_SCOPE_RESTART_DESC = "更换文件访问范围要重启引擎，正在运行的任务会中断。现在更换吗？"
@@ -367,7 +369,7 @@ object TextsTable {
 
     // ---- NAS 辅助（设置 → NAS 辅助；1.5.8，用户 2026-12-08 定：只做局域网） ----
     const val SETTINGS_NAS_TITLE = "NAS 辅助"
-    const val NAS_INTRO = "让手机上的模型借用 NAS 干活：手机上装不上的东西（Kotlin、git、pandas 这些）在 NAS 上跑，模型还在手机上。先按「使用说明」把 NAS 上的盒子装好，再在这里配对。"
+    const val NAS_INTRO = "让手机上的模型借用 NAS 干活：手机上装不上或跑不动的东西（要完整浏览器渲染的网页、装的时候要现场编译的工具、特别大的工程或数据、要跑很久的程序）在 NAS 上跑，模型还在手机上。先按「使用说明」把 NAS 上的盒子装好，再在这里配对。"
     const val NAS_GUIDE = "使用说明"
     const val NAS_GUIDE_TITLE = "怎么把手机连上 NAS"
     const val NAS_GUIDE_CLOSE = "知道了"
@@ -425,10 +427,10 @@ object TextsTable {
 
     // ---- NAS 工具站的下载（设置 → NAS 辅助）----
     const val NAS_DOWNLOAD = "下载 NAS 工具站"
-    const val NAS_DOWNLOAD_DESC = "一个压缩包（约 275 KB）。解压到 NAS 上一个文件夹，按里面的说明部署，就能让手机借 NAS 干活。20 分钟内只能下一次。"
+    const val NAS_DOWNLOAD_DESC = "一个压缩包（约 275 KB），里面是 docker-compose.yml 和 nas-mcp.mjs 两个文件。解压到 NAS 上一个文件夹，按这一页的「使用说明」部署，就能让手机借 NAS 干活。20 分钟内只能下一次。"
     const val NAS_DOWNLOAD_BUTTON = "选择文件夹并下载"
     const val NAS_DOWNLOADING = "正在下载…"
-    const val NAS_DOWNLOADED = "下载好了。解压之后按里面的「使用说明.txt」部署。"
+    const val NAS_DOWNLOADED = "下载好了。解压到 NAS 上一个文件夹，按这一页的「使用说明」部署。"
     const val NAS_DOWNLOAD_FAILED = "下载没成功，检查一下网络再试"
     const val NAS_DOWNLOAD_WAIT = "刚下载过，再过 {minutes} 分钟可以再下"
 
@@ -630,6 +632,7 @@ object TextsEnTable {
     const val FILE_ACCESS_SCOPE_STORAGE_DESC = "ZCode can read and write every file on the phone, with no restrictions."
     const val FILE_ACCESS_SCOPE_RESTART_HINT = "Changing the scope restarts the engine and interrupts running tasks."
     const val FILE_ACCESS_SCOPE_NEEDS_ALL_FILES = "Turn on “All files access” above to choose a scope"
+    const val FILE_ACCESS_SCOPE_NOTICE = "Default “Download folder only”: the model can only read files in the current workspace and the Download folder; everywhere else is off limits. To bring in files from another workspace or elsewhere, put them in the Download folder first and transfer from there."
     const val FILE_ACCESS_SCOPE_RESTARTING = "Restarting the engine to apply the new scope…"
     const val FILE_ACCESS_SCOPE_RESTART_TITLE = "A task is running"
     const val FILE_ACCESS_SCOPE_RESTART_DESC = "Changing the file access scope restarts the engine and interrupts running tasks. Change it now?"
@@ -749,7 +752,7 @@ object TextsEnTable {
     const val TERMINAL_LIMITS = "Commands in the terminal go through the same checks as model-run commands; they stop accidents, not deliberate workarounds."
     const val TAB_TERMINAL = "Terminal"
     const val SETTINGS_NAS_TITLE = "NAS assist"
-    const val NAS_INTRO = "Lets the model on your phone use your NAS: things that can't be installed on the phone (Kotlin, git, pandas and so on) run on the NAS while the model stays on the phone. Tap “How to” to set up the box on the NAS first, then pair it here."
+    const val NAS_INTRO = "Lets the model on your phone use your NAS: things the phone can't install or run (web pages that need a full browser render, tools that have to be compiled when installed, very large projects or datasets, programs that run for a long time) run on the NAS while the model stays on the phone. Tap “How to” to set up the box on the NAS first, then pair it here."
     const val NAS_GUIDE = "How to"
     const val NAS_GUIDE_TITLE = "How to connect your phone to the NAS"
     const val NAS_GUIDE_CLOSE = "Got it"
@@ -805,11 +808,10 @@ object TextsEnTable {
     const val NAS_OPEN_SOURCE = "Source code"
     const val NAS_OPEN = "Open"
     const val NAS_DOWNLOAD = "Download the NAS tool station"
-    const val NAS_DOWNLOAD_DESC = "A zip file (about 275 KB). Unzip it to a folder on the NAS and deploy it following the instructions inside, and the phone can use the NAS. One download every 20 minutes."
+    const val NAS_DOWNLOAD_DESC = "A zip file (about 275 KB) containing two files, docker-compose.yml and nas-mcp.mjs. Unzip it to a folder on the NAS and deploy it following “How to” on this page, and the phone can use the NAS. One download every 20 minutes."
     const val NAS_DOWNLOAD_BUTTON = "Choose folder and download"
     const val NAS_DOWNLOADING = "Downloading…"
-    // 「使用说明.txt」是压缩包里那个文件的名字，英文界面下文件名不变。
-    const val NAS_DOWNLOADED = "Downloaded. Unzip it and deploy it following the “使用说明.txt” inside."
+    const val NAS_DOWNLOADED = "Downloaded. Unzip it to a folder on the NAS and deploy it following “How to” on this page."
     const val NAS_DOWNLOAD_FAILED = "Download failed; check the network and try again"
     const val NAS_DOWNLOAD_WAIT = "Downloaded recently; try again in {minutes} min"
     const val PANEL_VIEWER = "View"
@@ -1000,6 +1002,7 @@ object Texts {
     val FILE_ACCESS_SCOPE_STORAGE_DESC get() = uiText(TextsTable.FILE_ACCESS_SCOPE_STORAGE_DESC, TextsEnTable.FILE_ACCESS_SCOPE_STORAGE_DESC)
     val FILE_ACCESS_SCOPE_RESTART_HINT get() = uiText(TextsTable.FILE_ACCESS_SCOPE_RESTART_HINT, TextsEnTable.FILE_ACCESS_SCOPE_RESTART_HINT)
     val FILE_ACCESS_SCOPE_NEEDS_ALL_FILES get() = uiText(TextsTable.FILE_ACCESS_SCOPE_NEEDS_ALL_FILES, TextsEnTable.FILE_ACCESS_SCOPE_NEEDS_ALL_FILES)
+    val FILE_ACCESS_SCOPE_NOTICE get() = uiText(TextsTable.FILE_ACCESS_SCOPE_NOTICE, TextsEnTable.FILE_ACCESS_SCOPE_NOTICE)
     val FILE_ACCESS_SCOPE_RESTARTING get() = uiText(TextsTable.FILE_ACCESS_SCOPE_RESTARTING, TextsEnTable.FILE_ACCESS_SCOPE_RESTARTING)
     val FILE_ACCESS_SCOPE_RESTART_TITLE get() = uiText(TextsTable.FILE_ACCESS_SCOPE_RESTART_TITLE, TextsEnTable.FILE_ACCESS_SCOPE_RESTART_TITLE)
     val FILE_ACCESS_SCOPE_RESTART_DESC get() = uiText(TextsTable.FILE_ACCESS_SCOPE_RESTART_DESC, TextsEnTable.FILE_ACCESS_SCOPE_RESTART_DESC)

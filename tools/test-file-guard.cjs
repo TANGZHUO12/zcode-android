@@ -37,11 +37,16 @@ fs.symlinkSync(outside, path.join(workspace, 'link'))
 // 秘密目录里的令牌、原生护栏的规则文件：真有这两个文件，「符号链接加 ..」和「硬链接」那两组测试读的、链的才是真东西
 // （读不到内容、链不进来才是修好了；文件本来就不在的话，测的只是「文件不存在」）。目录要在装护栏之前建好。
 fs.mkdirSync(path.join(appDir, 'shared_prefs'), { recursive: true })
-fs.mkdirSync(path.join(appDir, 'files', 'run'), { recursive: true })
+fs.mkdirSync(path.join(appDir, 'files', 'run', 'private'), { recursive: true })
 fs.writeFileSync(path.join(appDir, 'shared_prefs', 'engine.xml'), 'TOKEN')
 fs.writeFileSync(path.join(appDir, 'files', 'run', 'guard-rules.json'), '{"rw":[]}')
+// 1.7.4：访问令牌 / 引擎状态在 files/run/private（秘密目录）；files/run 里只留 guard-rules.json 和只含 browserBridge 的 cli-status.json。
+fs.writeFileSync(path.join(appDir, 'files', 'run', 'private', 'access-token'), 'fixture-access-token')
+fs.writeFileSync(path.join(appDir, 'files', 'run', 'private', 'engine-status.json'), '{"token":"fixture-engine-token"}')
+fs.writeFileSync(path.join(appDir, 'files', 'run', 'cli-status.json'), '{"browserBridge":{"port":0,"token":""}}')
 const secretFile = path.join(appDir, 'shared_prefs', 'engine.xml')
 const guardRulesFile = path.join(appDir, 'files', 'run', 'guard-rules.json')
+const privateDir = path.join(appDir, 'files', 'run', 'private')
 
 process.env.ZCODE_P26_FILE_GUARD_DRY = '1'
 const { create } = require(guardPath)
@@ -63,10 +68,21 @@ test('秘密目录连读都不许；受保护但可读的目录（引擎、Pytho
   // 2026-12-12：以前「受保护」只拦写，模型的 Read 工具（agent 进程里直接 fs.readFile）能读到 shared_prefs 里的
   // 令牌——原生护栏和 Node 这一层一起补上的。
   // files/cli-home/<名字>（1.6.6）：命令行工具自己的家，登录凭据在这里。模型连读都不许。
-  for (const relative of ['shared_prefs/engine.xml', 'databases/app.db', 'files/adbw/identity.json', 'files/signing/key.pk8', 'files/certs/ca.pem', 'files/cli-home/libtv/credentials.json']) {
+  // 1.7.4：密码箱（files/vault）也进了秘密名单——箱子和设备钥匙槽都在里面。
+  for (const relative of ['shared_prefs/engine.xml', 'databases/app.db', 'files/adbw/identity.json', 'files/signing/key.pk8', 'files/certs/ca.pem', 'files/cli-home/libtv/credentials.json', 'files/run/private/access-token', 'files/run/private/engine-status.json', 'files/vault/vault.json']) {
     assert.throws(() => rules.check(path.join(appDir, relative), 'ro', 'open'), error => error.code === 'EACCES', relative)
     assert.throws(() => rules.check(path.join(appDir, relative), 'ro', 'statSync'), error => error.code === 'EACCES', relative)
   }
+  // 密码箱目录读写都不许，和偏好 / 私钥同一个待遇。
+  assert.throws(() => rules.check(path.join(appDir, 'files/vault/vault.json'), 'rw', 'open'), error => error.code === 'EACCES')
+  assert.throws(() => rules.check(path.join(appDir, 'files/vault/new.json'), 'rw', 'writeFile'), error => error.code === 'EACCES')
+  // 秘密子目录里的东西写也不行（它在受保护名单里，也在秘密名单里）。
+  assert.throws(() => rules.check(path.join(privateDir, 'new-token'), 'rw', 'writeFile'), error => error.code === 'EACCES')
+  // 秘密子目录是秘密目录，但 files/run 本身和它里面的 guard-rules.json / cli-status.json 要能读（统一入口和启动器要读）。
+  assert.equal(rules.isSecret(rules.realPath(path.join(privateDir, 'engine-status.json'))), true)
+  rules.check(guardRulesFile, 'ro', 'open')
+  rules.check(path.join(appDir, 'files', 'run', 'cli-status.json'), 'ro', 'open')
+  assert.throws(() => rules.check(guardRulesFile, 'rw', 'open'), error => error.code === 'EACCES')
   // 工具的家写也不许：往里塞一个配置或凭据文件，工具下次就照它行事。它原来只在「连读都不许」的名单里，
   // 结果三层护栏对它都是拦读不拦写（2026-12-13 复核查出）；受保护名单里也加上之后，写才拦得住。
   assert.throws(() => rules.check(path.join(appDir, 'files/cli-home/libtv/credentials.json'), 'rw', 'open'), error => error.code === 'EACCES')
@@ -113,11 +129,23 @@ test('受保护的目录', () => {
   // 2026-12-11 补的两处：GCC 的工具链数据、给 Node 用的证书清单（以前两边都漏了）
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'gcc', '16', 'sysroot', 'include', 'stdio.h'))), true)
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'certs', 'android-ca.pem'))), true)
+  // 1.7.4：运行状态里的令牌挪进 files/run/private（秘密目录）；它也要在受保护名单里，写才拦得住。
+  assert.equal(rules.isProtected(rules.realPath(path.join(privateDir, 'engine-status.json'))), true)
+  assert.throws(() => rules.check(path.join(privateDir, 'engine-status.json'), 'rw', 'open'), error => error.code === 'EACCES')
+  // protoc 的标准 .proto 库（1.7.x）：只许读、不许写——改坏了以后每次生成的都是被改过的东西。
+  const proto = path.join(appDir, 'files', 'protoc', '0123456789abcdef', 'google', 'protobuf', 'timestamp.proto')
+  assert.equal(rules.isProtected(rules.realPath(proto)), true)
+  rules.check(proto, 'ro', 'open')
+  assert.throws(() => rules.check(proto, 'rw', 'open'), error => error.code === 'EACCES')
+  assert.throws(() => rules.check(proto, 'rw', 'writeFile'), error => error.code === 'EACCES')
+  assert.throws(() => rules.check(proto, 'rw', 'unlink'), error => error.code === 'EACCES')
   // 命令行工具（1.6.6）：装好的程序（files/cli/<名字>、清单 registry.json）只许读——改一个字节，下次「跑这个工具」跑的就是
   // 被改过的东西。它的家（files/cli-home）读归秘密名单管（上面那条测试），这里也要在受保护名单里，写才拦得住。
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'cli', 'registry.json'))), true)
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'cli', 'libtv', 'bin', 'libtv'))), true)
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'cli-home'))), true)
+  // 密码箱（1.7.4）：受保护也在秘密名单里，读写都不许。
+  assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'vault', 'vault.json'))), true)
   // 受保护的目录只许读：读放行，写、删被拒。
   const registry = path.join(appDir, 'files', 'cli', 'registry.json')
   rules.check(registry, 'ro', 'open')
@@ -230,6 +258,12 @@ test('命令文本：受保护的目录连提都不许提', () => {
   // 装好的工具目录也一样：模型要跑工具用它的名字（cli-tools 里的 shell 函数）或者 cli_run，不去碰程序文件。
   const cliProgram = path.join(appDir, 'files', 'cli', 'libtv', 'bin', 'libtv')
   assert.equal(inWorkspace(`cat ${cliProgram}`), cliProgram)
+  // 运行状态里的令牌（1.7.4 挪进 files/run/private）：命令里连提都不许提。
+  const privateStatus = path.join(privateDir, 'engine-status.json')
+  assert.equal(inWorkspace(`cat ${privateStatus}`), privateStatus)
+  // protoc 的标准 .proto 库（1.7.x）：模型用 protoc 函数编译，命令文本里不许提那个受保护目录。
+  const proto = path.join(appDir, 'files', 'protoc', '0123456789abcdef', 'google', 'protobuf', 'timestamp.proto')
+  assert.equal(inWorkspace(`cat ${proto}`), proto)
 })
 
 test('符号链接加 ..：按内核的规矩解析——先跟到链接指向的地方，再退一级；不按字面折叠', () => {
@@ -384,6 +418,10 @@ process.chdir(workspace)
   denied(() => fs.writeFileSync(path.join(appDir, 'files', 'engine', 'evil.cjs'), 'x'))
   denied(() => fs.writeFileSync(path.join(appDir, 'files', 'bin', 'bash'), 'x'))
   assert.equal(fs.readFileSync(path.join(appDir, 'files', 'engine', 'main.mjs'), 'utf8'), '// engine')
+  // 秘密子目录（1.7.4）：运行状态和访问令牌连读都不许；files/run 里的 guard-rules.json 照旧可读。
+  assert.equal(fs.readFileSync(path.join(appDir, 'files', 'run', 'guard-rules.json'), 'utf8'), '{"rw":[]}')
+  denied(() => fs.readFileSync(path.join(appDir, 'files', 'run', 'private', 'engine-status.json')))
+  denied(() => fs.readFileSync(path.join(appDir, 'files', 'run', 'private', 'access-token')))
   // 符号链接加 ..（2026-12-13）：dot-link 指向 App 目录下的 files，dot-link/../shared_prefs/engine.xml 内核打开的是偏好里的令牌，
   // dot-link/../files/engine/x.cjs 是往引擎目录里写。以前判之前先把 .. 按字面退一级，这两条都放过去了。
   fs.symlinkSync(path.join(appDir, 'files'), 'dot-link')
@@ -580,6 +618,10 @@ process.chdir(workspace)
   assert.equal(fs.readFileSync(path.join(appDir, 'files', 'engine', 'main.mjs'), 'utf8'), '// engine')
   assert.ok(fs.statSync(path.join(appDir, 'files', 'engine', 'main.mjs')).isFile())
   denied(() => fs.writeFileSync(path.join(appDir, 'files', 'engine', 'evil.cjs'), 'x'))
+  // 秘密子目录（1.7.4）：模型命令起的子进程也读不到里面的引擎状态 / 访问令牌；guard-rules.json 照旧可读。
+  assert.equal(fs.readFileSync(path.join(appDir, 'files', 'run', 'guard-rules.json'), 'utf8'), '{"rw":[]}')
+  denied(() => fs.readFileSync(path.join(appDir, 'files', 'run', 'private', 'engine-status.json')))
+  denied(() => fs.writeFileSync(path.join(appDir, 'files', 'run', 'private', 'engine-status.json'), 'x'))
   // 受保护目录里不存在的文件：问在不在放行，报的是真的「不存在」（不是护栏的回答）。
   assert.throws(() => fs.statSync(path.join(appDir, 'files', 'engine', 'evil.cjs')), error => error.code === 'ENOENT' && !/file access scope/.test(error.message))
   // 符号链接加 ..（2026-12-13）：dot-link 指向 App 目录下的 files，dot-link/../shared_prefs/engine.xml 内核打开的是偏好里的令牌，

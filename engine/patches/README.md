@@ -4,7 +4,7 @@
 
 - `engine/build-engine.mjs` 开头的 `applyUpstreamPatches()`：按文件名顺序逐个 `git apply`；
   已经打过的（`git apply --reverse --check` 能过）跳过；两边都对不上就报错，不带着半套改动去构建。
-- 补丁只改少量、集中的文件。现在有三个：
+- 补丁只改少量、集中的文件。现在有四个：
   - `0001-toolset-order-and-probe.patch`：工具清单稳定排序、指纹探针、可选会话冻结（见 `docs/02` 的「工具清单与缓存」）。
   - （`0002-git-snapshot-isomorphic-git.patch` 在 1.6.2 退役：手机上有了真的 git 命令，上游本来就会用 git 取快照，不需要退路。
     从上游源码里撤掉的办法：`git apply --reverse` 那份补丁；已经撤过了。）
@@ -18,6 +18,10 @@
     2026-12-11 用户反馈「页面停久了就不动了」）。这里给进程管理器加一个「谁在被看着」的集合：界面进前台且开着某个任务时
     通过 `setWorkspaceWatch` 报上来，到点就不收、重新计时；退到后台或换任务就去掉，照常回收。
     判定条件别的没动；没有客户端来报（老客户端、命令行）时行为和以前一样。
+  - `0005-disable-offpeak-tools.patch`（1.7.4）：让 `zcodeAgentService.ts` 里的 `isOffPeakToolSupported()` 恒返回 `false`，
+    模型看不到 `OffPeakCreate` / `OffPeakList` 两个闲时任务工具（安卓没有这个功能的界面和调度）。
+    只改判定函数一处，不动动态工作流工具（`Workflow` / `CreateWorkflow` / `AmendWorkflow` / `ResumeWorkflowRun` / `EvalWorkflowSnippet`）。
+    改的是上游源码，构建后要**全量重编引擎**（`node engine/build-engine.mjs`，不能 `--skip-build`）才生效。
 
 ## 加/改补丁的步骤
 

@@ -57,7 +57,7 @@ const ZH_SHA256 = {
   "viewer/xlsx-view.js": "c70139e35cec0b4fa3c9c4fbd598d05b850d249485dee3fd74e1a7aa81c399d5",
   "viewer/pptx-view.js": "2c31bfc483934798f9ac94405ec648e5a5c1bc3c4e702c2216cc826c079fa81e",
   "terminal/index.html": "819b9eb8f679519bb37fa50b18c4c2e65d0f40d9b89ad2be8cd8a1c8a8c8270c",
-  "nas-guide.txt": "4ac086e036181a745668830879adb6d5bf6a14aed5737d4eae84b4645422c122",
+  "nas-guide.txt": "77ac13636c13601762590a379ebc7a343cf498b6aab4a3b3db0a59af350a6820",
 };
 
 let failures = 0;

@@ -18,6 +18,7 @@ import com.tangzhuo.zcode.ui.settings.cliInstalledMetaLine
 import com.tangzhuo.zcode.ui.settings.cliJobBanner
 import com.tangzhuo.zcode.ui.settings.cliRemoveConfirmDialog
 import com.tangzhuo.zcode.ui.settings.cliToolDetail
+import com.tangzhuo.zcode.ui.settings.parseCliListToPageModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,6 +143,34 @@ class StringsSettingsEnglishTest {
             "Official Microsoft .NET 10 SDK (long-term support): create, build, run, test and publish C# projects, ASP.NET Core included; downloads come only from Microsoft's own servers. About 237 MB download, about 689 MB installed.",
             CliStore.defaultSummary("dotnet"),
         )
+        // SQLLine 的显示名和简介照引擎英文表（catalog.sqlline.*），有两档自己的短说明；依赖和运行时都是外置 JDK。
+        assertEquals("SQLLine (external)", CliStore.defaultDisplayName("sqlline", null))
+        assertEquals(
+            "SQLLine 1.12.0: a command-line SQL console over JDBC with three JDBC drivers built in — SQLite (sqlite-jdbc 3.55.0.0), MySQL (mysql-connector-j 8.4.0) and PostgreSQL (postgresql 42.7.15). It opens .sqlite / .db files in the workspace directly, can connect to MySQL / PostgreSQL, and is a more capable alternative to the built-in SQLite. It runs on the external JDK's java, so install and switch on JDK (external) first. About 19 MB to download and about 20 MB installed.",
+            CliStore.defaultSummary("sqlline"),
+        )
+        assertEquals(
+            "Use the built-in python_run for routine SQLite queries; use SQLLine only when you need to inspect table structures, change the output format or run .sql scripts.",
+            CliStore.defaultModeShortDesc("sqlline", CliStore.MODE_NECESSARY),
+        )
+        assertEquals(
+            "Batch SQL, large databases and repeated queries go straight to SQLLine; a single simple query can still use the built-in python_run.",
+            CliStore.defaultModeShortDesc("sqlline", CliStore.MODE_HEAVY),
+        )
+        assertEquals("Recommended for phones with 12 GB of RAM or more.", CliStore.defaultMemoryNote("sqlline"))
+        assertEquals("jdk", CliStore.defaultRequires("sqlline"))
+        assertEquals("jdk", CliStore.defaultRuntime("sqlline"))
+        // SSH 的显示名和简介照引擎英文表（catalog.ssh.*）；只有开关、没有档位。
+        assertEquals("SSH (external)", CliStore.defaultDisplayName("ssh", null))
+        assertEquals(
+            "OpenSSH 10.0p2 client (official Debian 13 package): ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent — run commands on remote hosts, transfer files, set up port forwarding, and let git use SSH; key-based authentication only, no interactive terminal, IPv4 only. About 5 MB to download and about 15 MB installed.",
+            CliStore.defaultSummary("ssh"),
+        )
+        assertEquals("OpenSSH license (BSD-style) + dependency licenses in LICENSES/", CliStore.defaultLicense("ssh"))
+        assertEquals("https://www.openssh.com/", CliStore.defaultUpstream("ssh"))
+        assertEquals(5_505_680L, CliStore.defaultDownloadBytes("ssh"))
+        assertEquals(15_933_391L, CliStore.defaultInstalledBytes("ssh"))
+        assertEquals("The client uses little memory (64 MB reserved before launch); recommended for phones with 8 GB of RAM or more.", CliStore.defaultMemoryNote("ssh"))
     }
 
     @Test
@@ -337,6 +366,121 @@ class StringsSettingsEnglishTest {
         val remove = cliRemoveConfirmDialog(CliStore.Tool("dotnet", "C# (external)", "10.0.405", true, null, emptyList(), false, 0L, 1000L, null))
         assertEquals("Delete “C# (external)”?", remove.title)
         assertEquals(StringsSettings.CLI_REMOVE_DESC_DOTNET, remove.description)
+    }
+
+    @Test
+    fun `the ssh cards and dialogs are english and explain key only ipv4 risks and switch only`() {
+        AppLanguage.current = AppLanguage.EN_US
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"ssh","version":"10.0p2","hasAuth":false}]}""").available.single()
+        assertEquals("SSH (external)", item.displayName)
+        assertEquals("OpenSSH license (BSD-style) + dependency licenses in LICENSES/", item.license)
+        assertEquals("The client uses little memory (64 MB reserved before launch); recommended for phones with 8 GB of RAM or more.", item.memoryNote)
+        assertEquals("About 6 MB download · About 16 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("SSH (external)", detail.title)
+        assertEquals("v10.0p2 · Official Linux build · OpenSSH license (BSD-style) + dependency licenses in LICENSES/", detail.subtitle)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("OpenSSH 10.0p2"))
+        assertTrue(body, body.contains("18 packages") && body.contains("glibc 2.41"))
+        assertTrue(body, body.contains("ssh runs commands on a remote host") && body.contains("scp / sftp transfer files"))
+        assertTrue(body, body.contains("-L / -R / -D set up port forwarding"))
+        assertTrue(body, body.contains("GIT_SSH_COMMAND / GIT_SSH_VARIANT=ssh"))
+        assertTrue(body, body.contains("the main entry is ssh"))
+        assertTrue(body, body.contains("no pseudo-terminal, so only key authentication works"))
+        assertTrue(body, body.contains("IPv4 only"))
+        assertTrue(body, body.contains("files/cli-home/ssh/.ssh"))
+        assertTrue(body, body.contains("send the private key in the tool's home out via scp / sftp"))
+        assertTrue(body, body.contains("restrict / from="))
+        assertTrue(body, body.contains("on/off switch only, with no “As needed / Heavy jobs first” modes"))
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “SSH (external)”?", install.title)
+        assertTrue(
+            install.description,
+            install.description.startsWith("Downloads about 6 MB over the network and takes about 16 MB once installed (the download is deleted automatically afterwards). " + StringsSettings.CLI_MEMORY_ADVICE_SSH),
+        )
+        assertTrue(install.description, install.description.contains("the app has no built-in SSH, so it only has an on/off switch with no modes"))
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("ssh", "SSH (external)", "10.0p2", true, null, emptyList(), false, 0L, 15_933_391L, null))
+        assertEquals("Delete “SSH (external)”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_SSH, remove.description)
+        assertTrue(remove.description, remove.description.contains("generated keys and known_hosts") && remove.description.contains("workspace"))
+    }
+
+    @Test
+    fun `the sqlline cards and dialogs are english and explain jdk prerequisite and two modes`() {
+        AppLanguage.current = AppLanguage.EN_US
+        // 引擎只报了名字和版本：显示名、简介、大小、许可、内存建议都从离线默认表补，跟着界面语言走。
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"sqlline","version":"1.12.0","hasAuth":false}]}""").available.single()
+        assertEquals("jdk", item.requires)
+        assertEquals("jdk", item.runtime)
+        assertEquals("BSD-3-Clause (SQLLine, JLine) + Apache-2.0 (sqlite-jdbc, jansi, JNA) + GPL-2.0 with FOSS License Exception (mysql-connector-j) + BSD-2-Clause (postgresql)", item.license)
+        assertEquals("Recommended for phones with 12 GB of RAM or more.", item.memoryNote)
+        assertEquals("About 19 MB download · About 20 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("SQLLine (external)", detail.title)
+        assertEquals("v1.12.0 · Official Linux build · BSD-3-Clause (SQLLine, JLine) + Apache-2.0 (sqlite-jdbc, jansi, JNA) + GPL-2.0 with FOSS License Exception (mysql-connector-j) + BSD-2-Clause (postgresql)", detail.subtitle)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("SQLLine 1.12.0") && body.contains("all-dependencies jar"))
+        assertTrue(body, body.contains("Apache Hive's Beeline"))
+        assertTrue(body, body.contains("!tables") && body.contains("!columns") && body.contains("run SQL in batches"))
+        assertTrue(body, body.contains("table / csv / tsv / json") && body.contains(".sql scripts"))
+        assertTrue(body, body.contains(".sqlite / .db") && body.contains("the built-in Python's sqlite3"))
+        assertTrue(body, body.contains("cli_run") && body.contains("-e") && body.contains("non-interactively"))
+        assertTrue(body, body.contains("single entry point, sqlline"))
+        assertTrue(body, body.contains("Three pure-Java JDBC drivers are bundled") && body.contains("SQLite (sqlite-jdbc 3.55.0.0), MySQL (mysql-connector-j 8.4.0) and PostgreSQL (postgresql 42.7.15)"))
+        assertTrue(body, body.contains("connect to MySQL / PostgreSQL over JDBC"))
+        assertFalse(body, body.contains("only the SQLite driver"))
+        assertTrue(body, body.contains("no CSV import") && body.contains("current workspace"))
+        assertTrue(body, body.contains("JDK (external) must be installed and switched on first"))
+        assertTrue(body, body.contains("delete it before deleting the JDK"))
+        assertTrue(body, body.contains("defaulting to “As needed”") && body.contains("“Heavy jobs first”"))
+        assertTrue(body, body.contains("only decide whether the model uses the built-in tool or SQLLine first"))
+        assertEquals(
+            "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+                .replace("{dlMb}", "19").replace("{instMb}", "20"),
+            detail.sections.first { it.heading == "Disk space" }.paragraphs.single(),
+        )
+        assertEquals(
+            "Recommended for phones with 12 GB of RAM or more.",
+            detail.sections.first { it.heading == "Recommended device memory" }.paragraphs.single(),
+        )
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “SQLLine (external)”?", install.title)
+        assertTrue(
+            install.description,
+            install.description.startsWith("Downloads about 19 MB over the network and takes about 20 MB once installed (the download is deleted automatically afterwards). " + StringsSettings.CLI_MEMORY_ADVICE_SQLINE + " It works as soon as it's installed"),
+        )
+        assertTrue(install.description, install.description.contains("JDK (external) must be installed and switched on first"))
+        assertTrue(install.description, install.description.contains("defaults to “As needed”"))
+        assertFalse(install.description, install.description.contains("no modes"))
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("sqlline", "SQLLine (external)", "1.12.0", true, "necessary", emptyList(), false, 0L, 1000L, null, requires = "jdk", runtime = "jdk"))
+        assertEquals("Delete “SQLLine (external)”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_SQLINE, remove.description)
+        assertTrue(remove.description, remove.description.contains("JDK (external)") && remove.description.contains("workspace"))
+    }
+
+    @Test
+    fun `the sqlline sub option and jdk detail line are paired in both languages`() {
+        AppLanguage.current = AppLanguage.ZH_CN
+        assertEquals("JDK 的可选扩展", StringsSettings.CLI_SUBOPTION_TITLE)
+        assertEquals("需要先打开 JDK（外置）才能使用", StringsSettings.CLI_SUBOPTION_NEEDS_JDK)
+        assertEquals("建议 12 GB 内存及以上的手机使用。", StringsSettings.CLI_MEMORY_ADVICE_SQLINE)
+        val zhJdkDetail = cliToolDetail(CliStore.Available("jdk", "JDK（外置）", "21.0.13.1", "", 206_031_041L, 362_366_641L, false, null, null, null))
+        assertTrue(zhJdkDetail.sections.flatMap { it.paragraphs }.joinToString("\n").contains("装好之后，还可以在它底下加装 SQLLine（外置）"))
+
+        AppLanguage.current = AppLanguage.EN_US
+        assertEquals("Optional add-on for the JDK", StringsSettings.CLI_SUBOPTION_TITLE)
+        assertEquals("Switch on JDK (external) first to use it", StringsSettings.CLI_SUBOPTION_NEEDS_JDK)
+        assertEquals("Recommended for phones with 12 GB of RAM or more.", StringsSettings.CLI_MEMORY_ADVICE_SQLINE)
+        val enJdkDetail = cliToolDetail(CliStore.Available("jdk", "JDK (external)", "21.0.13.1", "", 206_031_041L, 362_366_641L, false, null, null, null))
+        assertTrue(enJdkDetail.sections.flatMap { it.paragraphs }.joinToString("\n").contains("After installing it, you can add SQLLine (external) underneath it"))
+        // JDK 装着但关着时，子项上挂着英文提示。
+        val page = parseCliListToPageModel(
+            """{"ok":true,"installed":[{"name":"jdk","version":"21.0.13.1","enabled":false,"modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":362366641}],"available":[{"name":"sqlline","version":"1.12.0","hasAuth":false}]}""",
+        )
+        assertEquals("Switch on JDK (external) first to use it", page.installedCards.single().subOption?.hint)
+        assertEquals("SQLLine (external)", page.installedCards.single().subOption?.available?.displayName)
     }
 
     @Test

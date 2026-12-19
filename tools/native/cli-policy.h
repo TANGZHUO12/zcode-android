@@ -365,8 +365,8 @@ static inline void zc_plan_add(char list[][PATH_MAX], int *count, int capacity, 
  * 算出外置工具 [tool] 这一支的窄权限（成功返回 1，失败返回 0 并在 [why] 里说原因——调用方失败时要全拒）。
  *   读写：当前工作区（[project_raw] 解析后必须落在 cliPolicy.workspaceRoot 下面正好一层，否则用 defaultWorkspace）、/dev、
  *         本项目依赖目录里属于它的子目录（工作区合法且 cliPolicy 给这个工具声明了 deps 才有）。
- *   只读：自己的程序目录、glibc 运行库、CA 证书目录、redirect 的每个系统路径前缀（见下），以及原来只读名单里
- *         不在 App 目录下面的那些（/system、/proc、/data/app……）。
+ *   只读：自己的程序目录、glibc 运行库、CA 证书目录、redirect 的每个系统路径前缀（见下）、声明了 runtime 时运行时工具的目录
+ *         （1.7.4），以及原来只读名单里不在 App 目录下面的那些（/system、/proc、/data/app……）。
  *   别的（下载文件夹、别的项目、App 的配置和凭据、引擎、日志、别的工具的家）都不在名单里，护栏照常拒绝。
  * [resolve] 把路径解析成真实路径（启动器传 realpath，护栏传它自己那个和内核一个语义的解析）。
  */
@@ -398,6 +398,17 @@ static inline int zc_cli_narrow_plan(const char *json, const char *tool, const c
     char deps_subdir[64];
     deps_subdir[0] = 0;
     zc_policy_string(tool_open, tool_close, "deps", deps_subdir, sizeof deps_subdir);
+    // 借别的工具当运行时（1.7.4）：规则里这个工具的 runtime 是另一个工具的名字（SQLLine 借外置 JDK 的 bin/java 和它的运行库），
+    // 那个工具的整个目录进只读名单（只读：写照旧拒）。名字不合规矩、或者就是它自己，都不运行。没写 runtime 的工具不变。
+    char runtime[128] = "";
+    const char *runtime_value = zc_json_key(tool_open, tool_close, "runtime");
+    if (runtime_value) {
+        if (!zc_json_string(runtime_value, tool_close, runtime, sizeof runtime) || strchr(runtime, '/')
+            || !runtime[0] || !strcmp(runtime, ".") || !strcmp(runtime, "..") || !strcmp(runtime, tool)) {
+            *why = "规则里这个工具的 runtime 不对（只能是别的工具的名字）";
+            return 0;
+        }
+    }
     // 这个工具用哪一套 glibc（多套，见 ldlaunch.c 文件头 1.7.x）：没写就是原来那一套（glibcDir），一个字节不变；
     // 写了编号的，只读名单里把原来那一套换成它自己的 glibc<编号>Dir——各套隔离，各自只读得到自己用的那一套。
     // 编号不认识、或者规则里没有它那一套的目录（glibc<编号>Dir），都不运行（宁可不起，不能用错）。
@@ -469,6 +480,15 @@ static inline int zc_cli_narrow_plan(const char *json, const char *tool, const c
         return 0;
     }
     zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, plan->tool_dir);
+    // 运行时工具的目录（只读；只有声明了 runtime 的工具有这一项）。
+    if (runtime[0]) {
+        char runtime_dir[PATH_MAX];
+        if (snprintf(runtime_dir, sizeof runtime_dir, "%s/%s", cli_root, runtime) >= (int)sizeof runtime_dir) {
+            *why = "运行时工具的目录路径太长";
+            return 0;
+        }
+        zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, runtime_dir);
+    }
     zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, glibc_dir);
     zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, certs_dir);
     for (int i = 0; i < base_nro; i++) {

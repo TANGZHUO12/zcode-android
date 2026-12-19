@@ -16,6 +16,23 @@ import { OCTAVE_DOWNLOAD_BYTES, OCTAVE_INSTALLED_BYTES, OCTAVE_PACKAGES, OCTAVE_
 import { PHP_DOWNLOAD_BYTES, PHP_INSTALLED_BYTES, PHP_PACKAGES, PHP_PACKAGES_SHA256 } from "./php-packages.mjs";
 // ImageMagick（外置，Debian 13 官方包，带 Ghostscript）的包清单：由 tools/build-imagemagick-packages.py 生成（111 个 .deb、每个包取哪些文件），不要手改。
 import { IMAGEMAGICK_DOWNLOAD_BYTES, IMAGEMAGICK_INSTALLED_BYTES, IMAGEMAGICK_PACKAGES, IMAGEMAGICK_PACKAGES_SHA256 } from "./imagemagick-packages.mjs";
+// 外置 SQLLine（1.7.4，借外置 JDK 的 java 运行）的包清单：由 tools/build-sqlline-packages.py 生成（四个 jar + 从 jar 里取出的原生库），不要手改。
+import {
+  SQLLINE_CLASSPATH,
+  SQLLINE_DOWNLOAD_BYTES,
+  SQLLINE_INSTALLED_BYTES,
+  SQLLINE_NATIVE_EXTRACT,
+  SQLLINE_PACKAGES,
+  SQLLINE_VERSION,
+} from "./sqlline-packages.mjs";
+// 外置 SSH（OpenSSH 客户端，Debian 13 官方包）的包清单：由 tools/build-ssh-packages.py 生成（18 个 .deb、每个包取哪些文件），不要手改。
+import {
+  SSH_DOWNLOAD_BYTES,
+  SSH_INSTALLED_BYTES,
+  SSH_PACKAGES,
+  SSH_PACKAGES_SHA256,
+  SSH_VERSION,
+} from "./ssh-packages.mjs";
 
 const MB = 1024 * 1024;
 
@@ -1391,6 +1408,9 @@ const DOTNET_EXTRA_BYTES = DOTNET_EXTRA_PACKAGES.reduce((sum, pkg) => sum + pkg.
 // 附件改了这里要跟着改。
 const DOTNET_INSTALLED_BYTES = 722463382;
 
+// 1.7.4：统一入口 zc-tool 的 cc 动作要用的字段 cc（可选；不写 = 不支持）：headers 是这个工具给 cc 用的头目录模板
+// （只认 {tool}（files/cli/<名字>）和 {engine}（引擎目录）两种占位符），由 engine/guard-rules.cjs 展开后写进规则文件的
+// cliPolicy.cc.targets；unavailable 是中文原因（这个工具没带开发包 / 只有 C++ ABI 编不了），有它时 cc 动作直接拒绝。
 export const CATALOG = [
   {
     name: "libtv",
@@ -1423,6 +1443,7 @@ export const CATALOG = [
     license: "LibTV 官方条款",
     upstream: "https://www.liblib.art/",
     memoryNote: "",
+    cc: { headers: [] },
   },
   {
     name: "python",
@@ -1456,6 +1477,7 @@ export const CATALOG = [
     license: "PSF-2.0",
     upstream: "https://github.com/astral-sh/python-build-standalone",
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
+    cc: { headers: ["{tool}/include/python3.13"] },
   },
   {
     name: "ffmpeg",
@@ -1491,6 +1513,7 @@ export const CATALOG = [
     license: "GPL-3.0-or-later",
     upstream: "https://github.com/FFmpeg-Builds/FFmpeg-Builds",
     memoryNote: "建议 12 GB 内存及以上的手机使用，尤其是处理高分辨率视频时。",
+    cc: { headers: [] },
   },
   {
     name: "curl",
@@ -1528,6 +1551,7 @@ export const CATALOG = [
     // 没装或被停用时，命令行里的 curl 回落到系统自带的那个（系统有才回；cli_run 那条路不回落）。
     systemFallback: "/system/bin/curl",
     memoryNote: "",
+    cc: { headers: [] },
   },
   {
     name: "rust",
@@ -1576,6 +1600,7 @@ export const CATALOG = [
     license: "MIT OR Apache-2.0",
     upstream: "https://www.rust-lang.org/",
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
+    cc: { headers: [] },
   },
   {
     name: "jdk",
@@ -1617,6 +1642,7 @@ export const CATALOG = [
     license: "GPL-2.0-with-classpath-exception",
     upstream: "https://adoptium.net/",
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
+    cc: { headers: ["{tool}/include", "{tool}/include/linux"] },
   },
   {
     name: "dart",
@@ -1658,6 +1684,7 @@ export const CATALOG = [
     license: "BSD-3-Clause",
     upstream: "https://dart.dev/",
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
+    cc: { headers: ["{tool}/include"] },
   },
   {
     name: "r",
@@ -1706,6 +1733,7 @@ export const CATALOG = [
     license: "GPL-2.0-or-later / GPL-3.0",
     upstream: "https://www.r-project.org/",
     memoryNote: "建议 8 GB 内存及以上的手机使用。",
+    cc: { headers: ["{engine}/cli/r-include"] },
   },
   // 科学计算（1.7.0）：外置 GNU Octave 6.2.0——开源软件，不是 MATLAB（说明里要写明，用户定的），语法和 MATLAB 高度兼容。
   // 用户已定（调研分支那一轮）：只算不画——手机上 Octave 自己起 gnuplot 那一步过不去，画图交给内置 Python 的 matplotlib；
@@ -1752,6 +1780,7 @@ export const CATALOG = [
     license: "GPL-3.0-or-later",
     upstream: "https://octave.org/",
     memoryNote: "建议 8 GB 内存及以上的手机使用。",
+    cc: { headers: [], unavailable: "这个版本没带 Octave 开发包（没有 mkoctfile 和 octave 头）；.oct 是 C++ ABI，只支持 C 的 cc 编不了" },
   },
   {
     name: "php",
@@ -1802,6 +1831,7 @@ export const CATALOG = [
     upstream: "https://www.php.net/",
     // 用户 2026-12-18 定：PHP 建议 8 GB 及以上（预留 256 MB、看门狗 1 GB，和科学计算同一档）。
     memoryNote: "建议 8 GB 内存及以上的手机使用。",
+    cc: { headers: [], unavailable: "这个版本没带 PHP 开发包（没有 php.h / phpize / php-config）；FFI 没开" },
   },
   {
     // ImageMagick（外置，1.7.2）：Debian 13 官方包，全部都装（133 个格式模块 + HEIC / AVIF 读写插件 + Ghostscript 10.05 + 文泉驿两个中文字体）。
@@ -1863,6 +1893,7 @@ export const CATALOG = [
     license: "ImageMagick License（类 Apache-2.0）+ 各依赖库许可见 LICENSES/",
     upstream: "https://imagemagick.org/",
     memoryNote: "建议 8 GB 内存及以上的手机使用。",
+    cc: { headers: [] },
   },
   {
     // C#（外置，1.7.2）：微软官方 .NET 10 SDK（长期支持版，支持到 2028-11），linux-arm64 的 tar.gz，整棵树（没有最外层目录）。
@@ -1928,6 +1959,107 @@ export const CATALOG = [
     upstream: "https://dotnet.microsoft.com/",
     // 用户 2026-12-18 定：C# 建议 12 GB 及以上（会编译，和 JDK / Rust / Dart 同一档）。
     memoryNote: "建议 12 GB 内存及以上的手机使用。",
+    cc: { headers: [] },
+  },
+  {
+    // SQLLine（外置，1.7.4）：外置 JDK 的可选子项。自己目录里有 SQLLine 和 SQLite / MySQL / PostgreSQL 三个驱动的 jar，
+    // 以及从 sqlite-jdbc 里取出的原生库，启动时借外置 JDK 的 bin/java（runtime / requires 指向 jdk）；安装前 jdk 必须已装且没被停用。
+    name: "sqlline",
+    systemTimezone: true,
+    displayName: "SQLLine（外置）",
+    kind: "glibc",
+    version: SQLLINE_VERSION,
+    displayVersion: SQLLINE_VERSION,
+    description: "SQLLine 1.12.0：命令行里的 SQL 控制台（JDBC），自带 SQLite、MySQL、PostgreSQL 三个 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15），能直接打开工作区里的 .sqlite / .db 文件，也能连 MySQL / PostgreSQL，是内置 SQLite 的高阶替代。它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）。下载约 19 MB、装好约 20 MB。",
+    archive: "files",
+    packages: SQLLINE_PACKAGES,
+    extract: [SQLLINE_NATIVE_EXTRACT],
+    downloadBytes: SQLLINE_DOWNLOAD_BYTES,
+    installedBytes: SQLLINE_INSTALLED_BYTES,
+    // 只是「装好了」的标记文件（相对自己的目录）：安装记录、已装判断、shell 函数的「装没装」都看它。
+    executable: "lib/sqlline-1.12.0-jar-with-dependencies.jar",
+    runtime: "jdk",
+    requires: "jdk",
+    launch: {
+      program: "bin/java",
+      jvm: [
+        "-Dorg.jline.terminal.jna=false",
+        "-Dorg.jline.terminal.jansi=false",
+        "-Dorg.jline.terminal.exec=false",
+        "-Dorg.jline.terminal.dumb=true",
+        "-Dorg.sqlite.lib.path={tool}/lib/native",
+      ],
+      classpath: SQLLINE_CLASSPATH,
+      main: "sqlline.SqlLine",
+      defaults: [
+        ["maxWidth", "200"],
+        ["connectInteractionMode", "notAskCredentials"],
+        ["isolation", "TRANSACTION_SERIALIZABLE"],
+        ["silent", "true"],
+      ],
+    },
+    jvm: true,
+    heap: "256m",
+    hasAuth: false,
+    skill: "cli-sqlline",
+    modes: ["necessary", "heavy"],
+    defaultMode: "necessary",
+    memoryMb: 256,
+    rssLimitKb: 1_048_576,
+    builds: false,
+    support: "sqlline-support",
+    license: "BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）",
+    upstream: "https://github.com/julianhyde/sqlline",
+    memoryNote: "建议 12 GB 内存及以上的手机使用。",
+    // 1.7.4 的 cc 目标表每个工具都要有一项；SQLLine 没有 C 开发头，不支持 cc。
+    cc: { headers: [] },
+  },
+  {
+    // SSH（外置，1.7.4）：OpenSSH 客户端 10.0p2（包文件名是 openssh-client_10.0p1-7+deb13u4，但二进制自报 10.0p2），Debian 13 官方 18 个包（glibc 2.41）。做法 A：只当普通工具、给模型用；
+    // 全部可执行文件都装（要生成密钥、传文件、端口转发）。只能密钥认证（没有伪终端）、只能 IPv4；密钥和 known_hosts 在工具的家
+    // files/cli-home/ssh/.ssh/，模型用 ssh-keygen 生成，公钥打给用户去加。passwd: true 让启动器设 ZC_PASSWD（垫片如实回答
+    // getpwuid / getpwnam），否则安卓上没有 /etc/passwd，ssh 一启动就 exit(255)。包清单由 tools/build-ssh-packages.py 生成。
+    name: "ssh",
+    displayName: "SSH（外置）",
+    kind: "glibc",
+    glibc: "241",
+    version: SSH_VERSION,
+    displayVersion: SSH_VERSION,
+    description:
+      "OpenSSH 10.0p2 客户端（Debian 13 官方包）：ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent，能连远程主机执行命令、传文件、做端口转发，也能让 git 走 SSH；只能密钥认证、没有交互终端、只能连 IPv4。下载约 5 MB、装好约 15 MB。",
+    archive: "deb-pick",
+    packages: SSH_PACKAGES,
+    // 整组包的指纹、下载字节、装好字节：生成器算出来的常量（算法和 R / Octave / PHP 一样，见 ssh-packages.mjs 的文件头）。
+    sha256: SSH_PACKAGES_SHA256,
+    bytes: SSH_DOWNLOAD_BYTES,
+    downloadBytes: SSH_DOWNLOAD_BYTES,
+    installedBytes: SSH_INSTALLED_BYTES,
+    // 入口 bin/ssh；其余可执行文件登记成程序入口，用 cli_run 的 program 选（或直接用同名 shell 函数）。
+    executable: "bin/ssh",
+    programs: {
+      scp: "bin/scp",
+      sftp: "bin/sftp",
+      "ssh-keygen": "bin/ssh-keygen",
+      "ssh-keyscan": "bin/ssh-keyscan",
+      "ssh-add": "bin/ssh-add",
+      "ssh-agent": "bin/ssh-agent",
+    },
+    // 附件（engine/cli/ssh-support，由 tools/build-ssh-packages.py 产出）：只有 SOURCES.txt。
+    support: "ssh-support",
+    hasAuth: false,
+    skill: "cli-ssh",
+    modes: null,
+    defaultMode: null,
+    // 内存：客户端典型峰值十几 MB，启动前预留 64 MB（和 curl 一样）；运行期看门狗在真机量完之前先不开（null）。
+    memoryMb: 64,
+    rssLimitKb: null,
+    builds: false,
+    // 1.7.4：垫片按 ZC_PASSWD 如实回答 getpwuid / getpwnam（家就是工具的家）。没有它 ssh 启动即 exit(255)。
+    passwd: true,
+    license: "OpenSSH 许可（BSD 式）+ 各依赖库许可见 LICENSES/",
+    upstream: "https://www.openssh.com/",
+    memoryNote: "",
+    cc: { headers: [] },
   },
 ];
 

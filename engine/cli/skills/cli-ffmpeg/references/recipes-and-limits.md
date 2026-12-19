@@ -2,36 +2,38 @@
 
 > 本参考文件配合 `SKILL.md` 使用，所有模板均基于真机实测通过的 FFmpeg 9.1（GPL）能力编写。
 
-## 一、常用安全命令模板（一律先写 `$TMPDIR/*.part.*`，成功再 `mv`）
+## 一、常用安全命令模板（工作区里先写 `.zcode/artifacts/ffmpeg/*.part.*`，成功再 `mv`）
+
+先在当前工作区建好输出目录：`mkdir -p .zcode/artifacts/ffmpeg`。不要用模型 shell 的 `$TMPDIR` 交接（App 缓存、外置工具没权限）；所有输入、中间文件、输出都放当前工作区。
 
 ### 1. 无损快剪 / 换封装（`-c copy`，秒级、极低内存）
 
 ```bash
 # 从第 10 秒无损剪 30 秒
-ffmpeg -hide_banner -y -ss 00:00:10 -t 30 -i input.mp4 -c copy "$TMPDIR/cut.part.mp4" \
-  && mv "$TMPDIR/cut.part.mp4" cut.mp4
+ffmpeg -hide_banner -y -ss 00:00:10 -t 30 -i input.mp4 -c copy .zcode/artifacts/ffmpeg/cut.part.mp4 \
+  && mv .zcode/artifacts/ffmpeg/cut.part.mp4 cut.mp4
 
 # MKV 无损换封装为 MP4（前提是音视频编码兼容 MP4，如 H.264 + AAC）
-ffmpeg -hide_banner -y -i input.mkv -c copy "$TMPDIR/remux.part.mp4" \
-  && mv "$TMPDIR/remux.part.mp4" output.mp4
+ffmpeg -hide_banner -y -i input.mkv -c copy .zcode/artifacts/ffmpeg/remux.part.mp4 \
+  && mv .zcode/artifacts/ffmpeg/remux.part.mp4 output.mp4
 ```
 
 ### 2. 输出 MP3 / 变速不变调 / 高质量重采样 / 响度归一
 
 ```bash
 # 提取并转成 192k MP3
-ffmpeg -hide_banner -y -i input.mp4 -vn -c:a libmp3lame -b:a 192k "$TMPDIR/out.part.mp3" \
-  && mv "$TMPDIR/out.part.mp3" out.mp3
+ffmpeg -hide_banner -y -i input.mp4 -vn -c:a libmp3lame -b:a 192k .zcode/artifacts/ffmpeg/out.part.mp3 \
+  && mv .zcode/artifacts/ffmpeg/out.part.mp3 out.mp3
 
 # 1.5 倍速不变调 + soxr 高质量重采样
 ffmpeg -hide_banner -y -i input.mp3 -af "atempo=1.5,aresample=resampler=soxr" \
-  -c:a libmp3lame -b:a 192k "$TMPDIR/fast.part.mp3" \
-  && mv "$TMPDIR/fast.part.mp3" fast_1_5x.mp3
+  -c:a libmp3lame -b:a 192k .zcode/artifacts/ffmpeg/fast.part.mp3 \
+  && mv .zcode/artifacts/ffmpeg/fast.part.mp3 fast_1_5x.mp3
 
 # EBU R128 响度归一（单遍常用参数）
 ffmpeg -hide_banner -y -i input.m4a -af "loudnorm=I=-16:TP=-1.5:LRA=11" \
-  -c:a aac -b:a 192k "$TMPDIR/norm.part.m4a" \
-  && mv "$TMPDIR/norm.part.m4a" norm.m4a
+  -c:a aac -b:a 192k .zcode/artifacts/ffmpeg/norm.part.m4a \
+  && mv .zcode/artifacts/ffmpeg/norm.part.m4a norm.m4a
 ```
 
 ### 3. 给 MP4 封装软字幕轨（`mov_text`）
@@ -39,8 +41,8 @@ ffmpeg -hide_banner -y -i input.m4a -af "loudnorm=I=-16:TP=-1.5:LRA=11" \
 ```bash
 ffmpeg -hide_banner -y -i video.mp4 -i sub.srt \
   -c copy -c:s mov_text -metadata:s:s:0 language=chi \
-  "$TMPDIR/softsub.part.mp4" \
-  && mv "$TMPDIR/softsub.part.mp4" softsub.mp4
+  .zcode/artifacts/ffmpeg/softsub.part.mp4 \
+  && mv .zcode/artifacts/ffmpeg/softsub.part.mp4 softsub.mp4
 ```
 
 ### 4. 高质量 GIF（调色板两步法）
@@ -48,8 +50,8 @@ ffmpeg -hide_banner -y -i video.mp4 -i sub.srt \
 ```bash
 ffmpeg -hide_banner -y -ss 0 -t 5 -i input.mp4 \
   -vf "fps=10,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" \
-  -threads 2 "$TMPDIR/out.part.gif" \
-  && mv "$TMPDIR/out.part.gif" out.gif
+  -threads 2 .zcode/artifacts/ffmpeg/out.part.gif \
+  && mv .zcode/artifacts/ffmpeg/out.part.gif out.gif
 ```
 
 ### 5. 4K 受控软编（降低帧缓冲峰值，仍需先向用户预警内存与耗时）
@@ -58,8 +60,8 @@ ffmpeg -hide_banner -y -ss 0 -t 5 -i input.mp4 \
 ffmpeg -hide_banner -y -i input_4k.mp4 \
   -c:v libx264 -preset veryfast -crf 24 -x264-params rc-lookahead=10 \
   -threads 2 -filter_threads 1 -c:a copy \
-  "$TMPDIR/out_4k.part.mp4" \
-  && mv "$TMPDIR/out_4k.part.mp4" out_4k.mp4
+  .zcode/artifacts/ffmpeg/out_4k.part.mp4 \
+  && mv .zcode/artifacts/ffmpeg/out_4k.part.mp4 out_4k.mp4
 ```
 
 ### 6. 无 `ffprobe` 时查看轨道编码细节

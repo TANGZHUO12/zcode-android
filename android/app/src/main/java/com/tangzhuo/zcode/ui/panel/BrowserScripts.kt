@@ -32,6 +32,18 @@ object BrowserTools {
      * 和 [DOCUMENT_SCREENSHOT] 一样借这条桥（只有界面进程才有离屏 WebView），不碰网页也不碰标签页。
      */
     const val DOCUMENT_PDF = "document_pdf"
+    /**
+     * 1.7.4 加的调试三件套（只读）：控制台 / JS 报错、网络请求元数据、DOM 与元素样式。
+     * 捕获在页面注入脚本 + 原生 onConsoleMessage（见 BrowserDebugScripts / BrowserDiagnostics），只放内存、脱敏、有上限。
+     */
+    const val CONSOLE = "browser_console"
+    const val NETWORK = "browser_network"
+    const val DOM = "browser_dom"
+    /**
+     * 1.7.4 加的执行页面 JS：能读 cookie / localStorage、能改页面、能带登录态发同源请求。
+     * **每次都要用户确认**，永远不能进免确认清单（engine/browser-bridge.mjs 里单独拆表）。
+     */
+    const val EVAL = "browser_eval"
 
     /** 桥上的错误码（和上游的九个对齐，这里只会用到这几个）。 */
     const val RENDERER_UNREACHABLE = "renderer_unreachable"

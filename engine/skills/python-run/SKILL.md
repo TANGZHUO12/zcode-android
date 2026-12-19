@@ -1,6 +1,6 @@
 ---
 name: python-run
-description: 在手机上跑 Python 3.13 脚本（CSV/JSON、numpy/pandas、Excel、图片、SQLite/远程数据库、格式化代码）时用。库、限制、超时和内存都写在这里。R 脚本 / `.rds` / `.RData` 走 cli-r，`.m` 脚本走 cli-octave（只算不画），`.php` / Composer 走 cli-php，图片格式 / 批量走 cli-imagemagick，`.csproj` / `.sln` / C# 走 cli-dotnet。
+description: 手机跑 Python 3.13 脚本（CSV/JSON、numpy/pandas、Excel、图片、SQLite、格式化）用。库、限制、超时内存在此。R / `.rds` / `.RData` 走 cli-r，`.m` 走 cli-octave，PHP / Composer 走 cli-php，图片走 cli-imagemagick，C# / .NET 走 cli-dotnet，SQLite 表结构 / 成批 SQL / csv、json 走 cli-sqlline，SSH 走 cli-ssh。
 ---
 
 # 跑 Python
@@ -35,16 +35,17 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
   **前提是原生护栏开着**（设置 → 权限 → 命令行增强保护，默认开）：lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒——
   这是有意的（「文件访问范围」选「整个存储」时这一层也不装，lxml 同样用不了）。lxml 的依赖库（libxml2 / libxslt）已在 1.6.5
   换成 16 KB 对齐的版本；16 KB 内存页的手机上如果仍失败，如实说，不要硬试。
-- **内置环境没有 `pip`**：内置 `python_run` 不跑 pip、也不做依赖解析，能加的包只有 App 清单里钉死的那四个项目级包组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度），`scipy` 这类不在清单里的内置没有。如果用户已经在「设置 → CLI」里装了并打开「Python（外置）」，会出现 `cli-python` 随行技能，需要 pip 装清单外库或起子进程时按 `cli-python` 里的分工规则改用外置 Python；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「Python（外置）」看介绍（你没有安装工具），内置够用时不要主动劝装。**另有几条路**：用户点名 R、给的是 R 脚本或 `.rds` / `.RData`、要只在 R 里才有的模型 → 随行技能 `cli-r`（「R工程」，只有 base 和 15 个推荐包）；MATLAB 风格的 `.m` 脚本、点名 MATLAB / Octave，或以矩阵 / 线性方程 / FFT / 数值积分为主的计算 → 随行技能 `cli-octave`（「科学计算」，GNU Octave，不是 MATLAB；只算不画：结果存成 CSV，回到本技能用 matplotlib 画图）；用户点名 PHP、给的是 `.php` 脚本、`composer.json` 项目，或要跑 PHP 写的网页 / 接口 → 随行技能 `cli-php`（「PHP（外置）」，PHP 8，带 curl / sqlite3 / gd 等常用扩展；没有 fpm / apache / mysqli，不能用 `mail()`、System V IPC 和 FFI）；用户给的是 `.csproj` / `.sln` 工程、点名 C# / .NET，或要 ASP.NET Core / 单元测试 → 随行技能 `cli-dotnet`（「C#（外置）」，微软官方 .NET 10 SDK，下载源只有微软官方服务器，会编译）；图片格式 / 批量处理（内置图像工具和 Pillow 做不到的）→ 随行技能 `cli-imagemagick`（「ImageMagick（外置）」，补 TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 批量等；单张常规操作仍先用 `media` 的 `image_convert` / `image_edit`）。这几份随行技能没出现就是没装，如实说、不要主动劝装。
+- **内置环境没有 `pip`**：内置 `python_run` 不跑 pip、也不做依赖解析，能加的包只有 App 清单里钉死的那四个项目级包组——matplotlib 用 `zc_dep_ensure py-data` 装（项目级，约 9 MB，第一次有进度），`scipy` 这类不在清单里的内置没有。如果用户已经在「设置 → CLI」里装了并打开「Python（外置）」，会出现 `cli-python` 随行技能，需要 pip 装清单外库或起子进程时按 `cli-python` 里的分工规则改用外置 Python；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「Python（外置）」看介绍（你没有安装工具），内置够用时不要主动劝装。**另有几条路**：用户点名 R、给的是 R 脚本或 `.rds` / `.RData`、要只在 R 里才有的模型 → 随行技能 `cli-r`（「R工程」，只有 base 和 15 个推荐包）；MATLAB 风格的 `.m` 脚本、点名 MATLAB / Octave，或以矩阵 / 线性方程 / FFT / 数值积分为主的计算 → 随行技能 `cli-octave`（「科学计算」，GNU Octave，不是 MATLAB；只算不画：结果存成 CSV，回到本技能用 matplotlib 画图）；用户点名 PHP、给的是 `.php` 脚本、`composer.json` 项目，或要跑 PHP 写的网页 / 接口 → 随行技能 `cli-php`（「PHP（外置）」，PHP 8，带 curl / sqlite3 / gd 等常用扩展；没有 fpm / apache / mysqli，不能用 `mail()`、System V IPC 和 FFI）；用户给的是 `.csproj` / `.sln` 工程、点名 C# / .NET，或要 ASP.NET Core / 单元测试 → 随行技能 `cli-dotnet`（「C#（外置）」，微软官方 .NET 10 SDK，下载源只有微软官方服务器，会编译）；图片格式 / 批量处理（内置图像工具和 Pillow 做不到的）→ 随行技能 `cli-imagemagick`（「ImageMagick（外置）」，补 TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 批量等；单张常规操作仍先用 `media` 的 `image_convert` / `image_edit`）；要 SQLite 的表结构、成批 SQL、csv / json 输出或跑 `.sql` 脚本 → 随行技能 `cli-sqlline`（「SQLLine（外置）」，借外置 JDK 运行，自带 SQLite / MySQL / PostgreSQL 驱动；平时查一条仍用本技能，CSV 导入仍用本技能）；连远程主机执行命令、`scp` / `sftp` 传文件、端口转发或让 git 走 SSH → 随行技能 `cli-ssh`（「SSH（外置）」，只能密钥认证、没有交互终端、只能连 IPv4；密钥在工具自己的家）。这几份随行技能没出现就是没装，如实说、不要主动劝装。脚本 / 构建系统里调外置工具走统一入口 `zc-tool run`（见 `cli` 技能）；跨侧交接只用工作区文件。
 - **Pillow 这个编译没带 WebP**：`.webp` 的图打不开，也存不成 WebP；HEIC / AVIF / TIFF / SVG 也打不开。WebP / HEIC / AVIF 先用 `media` 技能里的 `image_convert`（系统解码）转成 JPEG / PNG 再交给 Python；TIFF / SVG / PSD / ICO / 相机 RAW 这些内置 `image_convert` 也解不了：用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 技能先转成 JPEG / PNG 再交给 Python，没装就如实告诉用户。要小体积就用 JPEG 调质量，或者 PNG；要 WebP 就先存 PNG，再用 `image_convert` 转。动图（GIF）要逐帧也从这里走：`media` 那边只能取到第一帧，这里用 Pillow 一帧一帧读出来存成 PNG（别都留在内存里）；用户装了 ImageMagick 也可以按 `cli-imagemagick` 拆帧。
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
-- **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。
+- **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。**外置 Python 可以用 ctypes**：给它编纯 C 库用 `zc-tool cc python ext.c -o ext.so`（自动带 `include/python3.13` 和 glibc 头，产物零依赖），再 `ctypes.CDLL("…/ext.so")` 加载；不能当工具内部编译器（`pip` 里带 C 扩展的包装不了），细节见 `cli-python` 和 `cli` 技能。
 - **multiprocessing 用不了**：`import multiprocessing` 能过，但起不了进程（这个 Python 没带 `_multiprocessing`）。要并行就分成几次跑，或者交给 Node 那边（装了外置 Python 的话按 `cli-python` 开几个独立进程）。
 - **文件只能在 App 自己的目录和 Download 里读写**，和别的工具一样：`files/engine`、`files/bin`、`files/run`、`files/build-tools`、
   `files/go`、`files/gcc`、`files/certs`、`files/adbw`、`files/logs`、`files/signing`、`files/cli`、`files/cli-home`（外置命令行工具的程序目录和它们的家）、`~/.zcode/v2`、`shared_prefs`、`databases`、`lib`
   这几处读写都不行；`files/chaquopy`、`files/chaquopy-ext`（Python 自己的运行时和包）只许读。
   **系统目录是只读的**（`/system`、`/vendor`、`/product`、`/odm`、`/oem`、`/apex`、`/data/app`、`/proc`）：
   读允许、写会被拒——读 `/system/fonts` 里的中文字体就是这么用的。
+  **和外置工具交接只走工作区文件**：内置 Python 不会自动调外置工具（没有做桥），外置工具也不会调内置 Python；需要外置能力时由模型单独跑外置工具，把输入 / 产物都放当前工作区（如 `.zcode/artifacts/`）。模型 shell 的 `$TMPDIR` 是 App 缓存、外置工具没权限，**不能**用它交接。
 - **数据库驱动只有纯 Python 的**（下面「数据库和 SQL」）：MySQL / MariaDB、PostgreSQL、Redis 能连；SQL Server、Oracle、MongoDB 的连不了。
 - 一次最多 300 秒、约 1 GB（1048576 KB）内存：超了会结束 Python 进程（下次调用自动重启）。pandas 读大表很吃内存，大任务拆成几段、只读需要的列。
 
@@ -52,6 +53,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 
 **读写的路径先看 `cwd`**：不写 `cwd` 时当前目录是 App 的主目录 `~`，**不是工作区**。下面用到工作区文件（或相对路径产物）
 的例子都要带 `cwd`（`python_run(code=…, cwd="/…/工作区")`），否则文件会落在家目录里、不在项目里。路径不确定就把绝对路径写上。
+**和外部（外置工具、你手里的命令）交接文件一律用工作区里的路径**：模型 shell 的 `$TMPDIR` 是 App 缓存、外置工具没权限；内置 Python 的 `$TMPDIR` 只在脚本内部用，别拿它当交接区。
 
 ```python
 # 读写 CSV
@@ -113,6 +115,7 @@ print(len(long_text))  # 只打印长度，不要 print 整个大对象
 
 - **文件和表互相倒**用 pandas 最省事：`pd.read_csv("a.csv").to_sql("t", con, if_exists="replace", index=False)`，
   查询结果回表格用 `pd.read_sql_query("SELECT …", con)`；Excel 先 `pd.read_excel` 再同样处理。
+- **要表结构、成批 SQL、输出格式或 `.sql` 脚本**：用户装了并打开「SQLLine（外置）」（它是「JDK（外置）」的可选子项，必须先装并打开 JDK）时，按随行技能 `cli-sqlline` 用 SQLLine：`!tables` / `!columns` 看结构、`--outputformat=csv|json` 换输出、`-f 脚本.sql` 成批跑。**内置 `sqlite3` 仍是单条查询的首选，CSV 导入仍靠本技能**（`pd.read_csv().to_sql()` 或自己拼 INSERT；SQLLine 没有 CSV 导入）。没装 SQLLine 就如实说，不要主动劝装。
 - 大表加 `LIMIT`、只取要的列，别把一张几十万行的表整个 `fetchall()` 进来（内存上限约 1 GB）。
 
 ### 远程数据库（MySQL / MariaDB、PostgreSQL、Redis）
@@ -186,7 +189,7 @@ if names:
       import matplotlib.pyplot as plt
       from fontTools.ttLib import TTFont
       font = TTFont("/system/fonts/NotoSansCJK-Regular.ttc", fontNumber=0)   # 第 0 套
-      tmp = os.environ["TMPDIR"]                                             # Python 不展开 "$TMPDIR"，要从环境变量取
+      tmp = os.environ["TMPDIR"]                                             # 只是内置 Python 自己的临时目录；Python 不展开 "$TMPDIR"，要从环境变量取（不要用它和外置工具交接）
       font.save(os.path.join(tmp, "cjk.ttf"))
       font_manager.fontManager.addfont(os.path.join(tmp, "cjk.ttf"))
       plt.rcParams["font.sans-serif"] = [font_manager.FontProperties(fname=os.path.join(tmp, "cjk.ttf")).get_name()]
@@ -202,4 +205,4 @@ if names:
   告诉用户你想碰哪里、为什么，由用户决定要不要到「设置 → 权限 → 文件访问范围」里放宽。说「这个环境里不能 import …」
   「不能起别的进程」「不能用 ctypes」的，和设置无关，是这个环境真做不了——如实说，换写法。
 - **`ModuleNotFoundError`**：那个包不在随 App 带的清单里。先看是不是四个项目级包组没装（`zc_dep_ensure py-data` /
-  `py-pdf` / `py-db` / `py-office`，见上面各节）；都不是就先看能否用标准库或已有库替代；确实需要该第三方库时，如果用户已装并开启外置 Python 则按 `cli-python` 技能走外置，没装则提示用户去「设置 → CLI」看「Python（外置）」介绍（内置够用就不要主动劝装）；要的函数在 R 的 base / 推荐包里有的（`mgcv`、`nlme`、`survival`、`MASS`、`lattice`、`cluster`、`nnet`、`rpart`），且用户装了 R工程，按 `cli-r` 走。要的是 PHP 的扩展或 Composer 包、且用户装了 PHP（外置），按 `cli-php` 走。要编译 / 运行 C# / .NET 工程、且用户装了 C#（外置），按 `cli-dotnet` 走；要处理 Pillow / 内置图像工具打不开的图片格式、且用户装了 ImageMagick（外置），按 `cli-imagemagick` 走。
+  `py-pdf` / `py-db` / `py-office`，见上面各节）；都不是就先看能否用标准库或已有库替代；确实需要该第三方库时，如果用户已装并开启外置 Python 则按 `cli-python` 技能走外置，没装则提示用户去「设置 → CLI」看「Python（外置）」介绍（内置够用就不要主动劝装）；要的函数在 R 的 base / 推荐包里有的（`mgcv`、`nlme`、`survival`、`MASS`、`lattice`、`cluster`、`nnet`、`rpart`），且用户装了 R工程，按 `cli-r` 走。要的是 PHP 的扩展或 Composer 包、且用户装了 PHP（外置），按 `cli-php` 走。要编译 / 运行 C# / .NET 工程、且用户装了 C#（外置），按 `cli-dotnet` 走；要处理 Pillow / 内置图像工具打不开的图片格式、且用户装了 ImageMagick（外置），按 `cli-imagemagick` 走；要连远程主机、传文件或让 git 走 SSH，且用户装了 SSH（外置），按 `cli-ssh` 走。

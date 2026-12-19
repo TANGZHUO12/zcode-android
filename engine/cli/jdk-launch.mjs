@@ -14,8 +14,13 @@ export const JDK_TMP_SUBDIR = "tmp";
 /** 给外置 JDK 进程设的 locale（App 的 glibc 2.31 没有内置 UTF-8 locale，中文文件名靠它）。 */
 export const JDK_LOCALE = "C.UTF-8";
 
-/** 入口固定补的堆上限。用户参数里带了堆参数（-Xmx / -Xms / -XX:MaxRAM*）时这一项不补，让用户的生效。 */
+/** 清单没写 heap 时入口补的堆上限。用户参数里带了堆参数（-Xmx / -Xms / -XX:MaxRAM*）时这一项不补，让用户的生效。 */
 const JDK_XMX = "-Xmx1024m";
+
+/** 清单里写了 heap（形如 256m）就用它替换默认的 -Xmx1024m。 */
+function heapFlag(heap) {
+  return typeof heap === "string" && heap.length > 0 ? `-Xmx${heap}` : JDK_XMX;
+}
 
 /** 用户参数里只要带了任何一个堆参数，入口就不补 -Xmx（避免重复、让用户的生效）。 */
 function hasHeapArg(userArgs) {
@@ -27,9 +32,10 @@ function hasHeapArg(userArgs) {
 /**
  * 跑外置 JDK 时补的 JVM 参数。两条路都按「这里的参数 → 入口的前置参数（-m <模块>/<主类>）→ 用户参数」拼：
  * -m 之后的全部是传给主类的程序参数，所以 -D、-Xmx 这些 JVM 选项必须排在它前面。
- * [home] 是这个工具的家（ZCODE_CLI_HOME）；[userArgs] 是用户自己的参数，用来判断要不要让用户自己给堆。
+ * [home] 是这个工具的家（ZCODE_CLI_HOME）；[userArgs] 是用户自己的参数，用来判断要不要让用户自己给堆；
+ * [heap] 是清单里可选的 heap（形如 256m），不写就用 -Xmx1024m。
  */
-export function jdkLaunchArgs(home, userArgs = []) {
+export function jdkLaunchArgs(home, userArgs = [], heap) {
   return [
     `-Djava.io.tmpdir=${join(home, JDK_TMP_SUBDIR)}`,
     "-Djava.awt.headless=true",
@@ -38,6 +44,6 @@ export function jdkLaunchArgs(home, userArgs = []) {
     "-Dstdout.encoding=UTF-8",
     "-Dstderr.encoding=UTF-8",
     "-Djdk.lang.Process.launchMechanism=fork",
-    ...(hasHeapArg(userArgs) ? [] : [JDK_XMX]),
+    ...(hasHeapArg(userArgs) ? [] : [heapFlag(heap)]),
   ];
 }

@@ -298,6 +298,26 @@ class BrowserSession(
                 margins = args["margins"].isJsonTrue(),
             )
             BrowserTools.SCREENSHOT -> controller.screenshot(args["width"].asNumber(), args["fullPage"].isJsonTrue())
+            // 1.7.4 调试三件套（只读）+ 执行页面 JS（每次审批，由 ZCode 的权限清单决定，这里只负责执行）。
+            BrowserTools.CONSOLE -> controller.console(
+                limit = args["limit"].asNumber()?.toInt()?.coerceIn(1, DiagnosticLimits.MAX_LIMIT) ?: DiagnosticLimits.DEFAULT_LIMIT,
+                level = args.str("level") ?: "all",
+                clear = args["clear"].isJsonTrue(),
+            )
+            BrowserTools.NETWORK -> controller.network(
+                limit = args["limit"].asNumber()?.toInt()?.coerceIn(1, DiagnosticLimits.MAX_LIMIT) ?: DiagnosticLimits.DEFAULT_LIMIT,
+                filter = args.str("filter") ?: "all",
+                clear = args["clear"].isJsonTrue(),
+            )
+            BrowserTools.DOM -> controller.dom(
+                selector = args.str("selector")?.trim()?.takeIf { it.isNotEmpty() },
+                maxChars = args["maxChars"].asNumber()?.toInt()?.coerceIn(DiagnosticLimits.MIN_HTML, DiagnosticLimits.MAX_HTML) ?: DiagnosticLimits.MAX_HTML_DEFAULT,
+                highlight = args["highlight"].isJsonTrue(),
+            )
+            BrowserTools.EVAL -> controller.eval(
+                code = args.str("code").orEmpty(),
+                maxChars = args["maxChars"].asNumber()?.toInt()?.coerceIn(1, DiagnosticLimits.MAX_EVAL_CHARS) ?: DiagnosticLimits.DEFAULT_EVAL_CHARS,
+            )
             else -> throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "unknown tool $tool")
         }
         // 每个结果都带上标签 ID，模型核对得上自己刚才动的是哪一页。

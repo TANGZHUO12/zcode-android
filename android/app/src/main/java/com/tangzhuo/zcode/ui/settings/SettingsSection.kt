@@ -33,6 +33,8 @@ enum class SettingsSection(val key: String, val group: SettingsGroup, val doodle
     ModelProvider("modelProvider", SettingsGroup.Basics, DoodleIcon.SetModel),
     Browser("browser", SettingsGroup.Basics, DoodleIcon.SetBrowser),
     Permissions("permissions", SettingsGroup.Basics, DoodleIcon.SetPermissions),
+    /** 密码箱（1.7.4，用户 2026-12-19 定）：放在「权限」右边那一格，同属「常规」这一组。 */
+    Vault("vault", SettingsGroup.Basics, DoodleIcon.SetVault),
 
     Personalization("personalization", SettingsGroup.AgentCapabilities, DoodleIcon.SetPersonalization),
     AgentBehavior("agentBehavior", SettingsGroup.AgentCapabilities, DoodleIcon.SetBehavior),
@@ -71,6 +73,7 @@ enum class SettingsSection(val key: String, val group: SettingsGroup, val doodle
             ModelProvider -> Zh.SETTINGS_MODEL_PROVIDER_TITLE
             Browser -> Zh.SETTINGS_BROWSER_TITLE
             Permissions -> Texts.PERMISSIONS
+            Vault -> com.tangzhuo.zcode.ui.StringsSettings.VAULT_TITLE
             Personalization -> Zh.SETTINGS_PERSONALIZATION_TITLE
             AgentBehavior -> Zh.SETTINGS_AGENT_BEHAVIOR_TITLE
             Memory -> Zh.SETTINGS_MEMORY
@@ -105,6 +108,7 @@ enum class SettingsSection(val key: String, val group: SettingsGroup, val doodle
             ModelProvider -> "Models"
             Browser -> "Browser"
             Permissions -> "Permissions"
+            Vault -> "Vault"
             Personalization -> "Profile"
             AgentBehavior -> "Behavior"
             Memory -> "Memory"

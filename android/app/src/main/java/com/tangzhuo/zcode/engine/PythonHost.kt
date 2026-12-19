@@ -275,12 +275,16 @@ object PythonHost {
             rule(File(app, "files/engine").path, "deny"),
             rule(File(app, "files/bin").path, "deny"),
             rule(File(app, "files/run").path, "deny"),
+            // 1.7.4：访问令牌和引擎状态挪进 files/run/private（秘密目录），Python 也碰不到。
+            rule(File(app, "files/run/private").path, "deny"),
             rule(File(app, "files/logs").path, "deny"),
             rule(File(app, "files/build-tools").path, "deny"),
             rule(File(app, "files/go").path, "deny"),
             // 2026-12-11 补：GCC 的头文件和运行库、给 Node 用的证书清单。名单只有一份（engine/file-guard.cjs 的
             // APP_PROTECTED_ROOTS），这里必须跟着它——tools/test-file-guard.cjs 对着这段源码钉着两边一致。
             rule(File(app, "files/gcc").path, "deny"),
+            // protoc 的标准 .proto 库（1.7.x）：和 GCC 的数据一样只许读不许写（名单跟着 engine/file-guard.cjs）。
+            rule(File(app, "files/protoc").path, "deny"),
             rule(File(app, "files/certs").path, "deny"),
             rule(File(app, "files/signing").path, "deny"),
             // 对外无线调试的本机钥匙和配对记录（1.6.5）：和签名密钥一个待遇，Python 里也碰不到。
@@ -288,6 +292,8 @@ object PythonHost {
             // 命令行工具（1.6.6）：装好的程序不许改写；它的家（登录凭据、缓存）连读都不许——只有那个工具自己的进程碰得到。
             rule(File(app, "files/cli").path, "deny"),
             rule(File(app, "files/cli-home").path, "deny"),
+            // 密码箱（1.7.4）：箱子文件只由界面进程读写，Python 里也碰不到（名单跟着 engine/file-guard.cjs）。
+            rule(File(app, "files/vault").path, "deny"),
             rule(File(home, ".zcode/v2").path, "deny"),
             rule(File(app, "shared_prefs").path, "deny"),
             rule(File(app, "databases").path, "deny"),

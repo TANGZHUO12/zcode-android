@@ -26,6 +26,7 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     SetModel(R.drawable.doodle_set_model),
     SetBrowser(R.drawable.doodle_set_browser),
     SetPermissions(R.drawable.doodle_set_permissions),
+    SetVault(R.drawable.doodle_set_vault),
     SetPersonalization(R.drawable.doodle_set_personalization),
     SetBehavior(R.drawable.doodle_set_behavior),
     SetMemory(R.drawable.doodle_set_memory),
@@ -58,4 +59,6 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     ToolPhp(R.drawable.doodle_tool_php),
     ToolImagemagick(R.drawable.doodle_tool_imagemagick),
     ToolDotnet(R.drawable.doodle_tool_dotnet),
+    ToolSqlline(R.drawable.doodle_tool_sqlline),
+    ToolSsh(R.drawable.doodle_tool_ssh),
 }

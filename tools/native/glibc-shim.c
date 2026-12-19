@@ -23,6 +23,10 @@
 //      - 如实回答「自己在哪」（1.7.2）：经加载器启动的程序问 /proc/self/exe，内核给的是加载器。启动器给**清单里声明了
 //        selfExe 的工具**设 ZC_SELF_EXE="<程序自己的路径>"，问 /proc/self/exe 这一类路径时就按它回答（微软官方的 dotnet
 //        一启动就要查，查到加载器就直接退出）。没设这个变量的工具原样转给真函数，和以前一字不差。
+//      - 本地用户信息（1.7.4）：安卓没有 /etc/passwd，ssh / scp / ssh-keygen 一启动就 getpwuid(getuid())，
+//        拿不到用户直接退出（OpenSSH 10.0 ssh.c:716-720）。启动器给清单里声明了 passwd 的工具设 ZC_PASSWD=<用户名>:<家>:<shell>，
+//        这里据此如实回答 getpwuid / getpwnam（pw_uid / pw_gid 用调用者的 getuid() / getgid()，~ 展开走 pw_dir）；
+//        没设这个变量、或者格式不对，原样转给真函数，和以前一字不差。
 //   3. getaddrinfo：安卓没有 /etc/resolv.conf，glibc 解析不了域名。这里自己发 UDP DNS 查询（只做 IPv4 的 A 记录，
 //      CNAME 跟着走），DNS 服务器从 ZC_DNS 来（引擎从系统网络里取；没给就用下面的缺省）。没给主机名的时候按 hints 里的
 //      AI_PASSIVE 给通配地址或回环地址（1.6.9 加；之前一律回「不认识的名字」，外置 Python 起不了监听服务）。
@@ -52,6 +56,7 @@
 #include <limits.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <pwd.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -652,6 +657,58 @@ DEFINE_REAL(int, accept4, (int, struct sockaddr *, socklen_t *, int));
  */
 EXPORT int accept(int fd, struct sockaddr *addr, socklen_t *addrlen) {
     return REAL(accept4)(fd, addr, addrlen, 0);
+}
+
+/* ── 5. 本地用户信息（ZC_PASSWD，见文件头第 2 件事）────────────────────────────
+ * 安卓没有 /etc/passwd：getpwuid(getuid()) 返回 NULL。OpenSSH 的 ssh / scp / ssh-keygen 一启动就查它，查不到直接退出 255；
+ * 展开 ~ 也用 pw_dir。只有启动器给清单里声明了 passwd 的工具设了 ZC_PASSWD=<用户名>:<家>:<shell> 时才走这里；
+ * 别的工具、没设变量、格式不对都原样转给真函数（和以前一字不差）。 */
+DEFINE_REAL(struct passwd *, getpwuid, (uid_t));
+DEFINE_REAL(struct passwd *, getpwnam, (const char *));
+
+static struct passwd zc_passwd_entry;
+static char zc_passwd_name[128];
+static char zc_passwd_dir[PATH_MAX];
+static char zc_passwd_shell[128];
+static int zc_passwd_ready = 0;
+
+/** 把 ZC_PASSWD 拆成「用户名:家:shell」填进静态结构；不是这个格式返回 0（调用方转给真函数）。 */
+static int zc_passwd_parse(void) {
+    if (zc_passwd_ready) return 1;
+    const char *raw = getenv("ZC_PASSWD");
+    if (!raw || !raw[0]) return 0;
+    const char *first = strchr(raw, ':');
+    if (!first || first == raw) return 0;
+    const char *second = strchr(first + 1, ':');
+    if (!second || second == first + 1 || !second[1] || strchr(second + 1, ':')) return 0;
+    size_t name_length = (size_t)(first - raw);
+    size_t dir_length = (size_t)(second - first - 1);
+    size_t shell_length = strlen(second + 1);
+    if (name_length >= sizeof zc_passwd_name || dir_length >= sizeof zc_passwd_dir || shell_length >= sizeof zc_passwd_shell) return 0;
+    memcpy(zc_passwd_name, raw, name_length);
+    zc_passwd_name[name_length] = '\0';
+    memcpy(zc_passwd_dir, first + 1, dir_length);
+    zc_passwd_dir[dir_length] = '\0';
+    memcpy(zc_passwd_shell, second + 1, shell_length + 1);
+    zc_passwd_entry.pw_name = zc_passwd_name;
+    zc_passwd_entry.pw_passwd = "x";
+    zc_passwd_entry.pw_uid = getuid();
+    zc_passwd_entry.pw_gid = getgid();
+    zc_passwd_entry.pw_gecos = "";
+    zc_passwd_entry.pw_dir = zc_passwd_dir;
+    zc_passwd_entry.pw_shell = zc_passwd_shell;
+    zc_passwd_ready = 1;
+    return 1;
+}
+
+EXPORT struct passwd *getpwuid(uid_t uid) {
+    if (zc_passwd_parse()) return uid == getuid() ? &zc_passwd_entry : NULL;
+    return REAL(getpwuid)(uid);
+}
+
+EXPORT struct passwd *getpwnam(const char *name) {
+    if (zc_passwd_parse()) return name && strcmp(name, zc_passwd_name) == 0 ? &zc_passwd_entry : NULL;
+    return REAL(getpwnam)(name);
 }
 
 // 源码指纹（build-native.sh 的 --check 靠它核对二进制和源码对不对得上）。

@@ -26,6 +26,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.engine.AdbwSetup
@@ -129,6 +130,14 @@ fun PermissionsSection(model: AppModel) {
                     description = (if (grants.allFiles) fileScopeDescription(fileScope) else Texts.FILE_ACCESS_SCOPE_NEEDS_ALL_FILES) +
                         "\n" + Texts.FILE_ACCESS_SCOPE_RESTART_HINT,
                     wide = true,
+                    // 默认那一档能读哪儿、怎么中转文件：红字提前说清（用户 2026-12-19 要求）。字体字号和上面的说明一样，只改颜色。
+                    detail = {
+                        Text(
+                            Texts.FILE_ACCESS_SCOPE_NOTICE,
+                            style = ZCodeType.uiBase.copy(lineHeight = 24.sp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    },
                 ) {
                     ZSelect(
                         value = fileScope.key,

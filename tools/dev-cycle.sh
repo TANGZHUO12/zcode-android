@@ -25,7 +25,7 @@ $P logcat -c
 # 包名是 com.tangzhuo.zcode.android，类的全名还是 com.tangzhuo.zcode.ui.MainActivity（命名空间没变），所以要写全。
 $P shell am start -n com.tangzhuo.zcode.android/com.tangzhuo.zcode.ui.MainActivity > /dev/null
 for i in $(seq 1 40); do
-  if $P shell run-as com.tangzhuo.zcode.android cat files/run/engine-status.json 2>/dev/null | grep -q '"port"'; then
+  if $P shell run-as com.tangzhuo.zcode.android cat files/run/private/engine-status.json 2>/dev/null | grep -q '"port"'; then
     echo "引擎就绪，用时约 $((i*2)) 秒"; break
   fi
   if $P logcat -d 2>/dev/null | grep -qE 'node exited with'; then echo "引擎已退出"; break; fi

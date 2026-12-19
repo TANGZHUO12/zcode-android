@@ -367,6 +367,7 @@ static int g_cli_narrow;                  /* 这个进程已经按外置工具�
 static int g_ncli_ancestors;
 static char g_cli_ancestors[96][PATH_MAX];
 static char g_cli_tmp[PATH_MAX];          /* <家>/<工具>/tmp：工具起的子进程可写 */
+static char g_cli_tool[128];              /* 窄权限方案里核对过的工具名（ZCODE_CLI_TOOL）：见 cli_tool_name（1.7.4） */
 static char g_cli_project_raw[PATH_MAX];  /* 本进程启动时的工作区（原始写法）：给子进程的环境里盖回去，见 fixed_environment */
 
 static int is_cli_ancestor(const char *real) {
@@ -509,6 +510,16 @@ static int tool_of_executable_mapping(const char *root, char *name, size_t capac
  * 不看命令行参数。以前认的是「参数里出现过 files/cli/<名字>/」：cat 带一个这样的参数，就被当成了那个工具的进程。
  */
 static int cli_tool_name(char *name, size_t capacity) {
+#ifdef ZC_GLIBC
+    // 1.7.4：借运行时工具的工具（SQLLine 借外置 JDK 的 bin/java）程序在别的工具目录里，按映射推出来的是运行时工具的名字
+    // （jdk）——会认错：自己的家读不了（护栏读拒绝报 ENOENT），反倒把运行时工具的家放给了它。窄权限方案里那个工具名
+    // （plan.tool，来自启动器设的 ZCODE_CLI_TOOL，父进程给的进不来、不在白名单里）才是这个进程真正以谁的身份在跑。
+    // 没走窄权限方案的（收窄失败、或不是启动器拉起来的 glibc 进程）g_cli_tool 是空的，照旧按映射推。
+    if (g_cli_tool[0]) {
+        snprintf(name, capacity, "%s", g_cli_tool);
+        return 1;
+    }
+#endif
     static int looked;  // 一个进程只看一次：它在执行什么代码，启动之后不会再变
     static char found[128];
     if (!g_cli_root[0]) return 0;
@@ -2127,6 +2138,7 @@ static void narrow_fail(const char *why) {
     g_cli_narrow = 1;
     g_ncli_ancestors = 0;
     g_cli_tmp[0] = 0;
+    g_cli_tool[0] = 0;
     logf("外置工具的权限收窄失败：%s。这个进程什么文件都不许碰。", why);
 }
 
@@ -2164,6 +2176,7 @@ static void narrow_for_cli_tool(const char *json) {
     g_ro = ro;
     g_nro = nro;
     g_cli_narrow = 1;
+    snprintf(g_cli_tool, sizeof g_cli_tool, "%s", plan.tool);
     snprintf(g_cli_tmp, sizeof g_cli_tmp, "%s", plan.tmp);
     zc_cli_plan_ancestors(&plan, g_cli_ancestors, (int)(sizeof g_cli_ancestors / sizeof g_cli_ancestors[0]), &g_ncli_ancestors);
     logf("外置工具 %s：权限已收窄（工作区 %s%s%s）", plan.tool, plan.workspace, plan.deps[0] ? "，项目依赖目录 " : "", plan.deps);

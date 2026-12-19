@@ -11,7 +11,8 @@
 //
 // 路径（红线，见 media-bridge.mjs 的文件头和 media-paths.mjs）：判路径的是桥——它是 :media 唯一的入口，命令从哪来都逃不过它。
 // 这里只做发给桥之前的预处理（哪个参数是路径见 media-paths.mjs，和桥共用一份）：
-//   - 路径开头的 `~/`、`$TMPDIR/` 先换掉，还是相对路径的按当前项目目录（process.cwd()）解析成绝对路径（做法同 browser-mcp.mjs 的文档工具）；
+//   - 路径开头的 `~/`、`$TMPDIR/` 先换掉（旧写法，仍然兼容），还是相对路径的按当前项目目录（process.cwd()）解析成绝对路径（做法同 browser-mcp.mjs 的文档工具）；
+//     跨侧交接（模型 shell / 外置工具 ↔ 内置媒体）必须放当前工作区：模型 shell 的 $TMPDIR 是 App 缓存，外置工具没权限，不能用于交接；
 //   - video_make 的 framesDir：在这里把目录列成 frames[]，每个文件到了桥里单独判一次；
 //   - 不给 out：放当前项目目录的 .zcode/artifacts/media/ 下，绝不默认成输入文件本身（以前不给就写到源文件上，把原片毁了）；
 //   - 只转发说明里登记过的参数；模型多写的在应答最后提醒一句，不悄悄丢掉。
@@ -53,12 +54,12 @@ const PIXEL_NOTE =
 /** 内置 / 外置的分工（用户 2026-12-14 定：分工规则要写进模型总能看到的工具说明；1.6.8 补上）。写死的一句，不带开关状态——这个进程读不到清单。
  *  加在「做不到」最扎眼的四个工具上（video_edit / audio_edit / subtitle_burn / image_frames），和 engine/cli/server.mjs 的 MODE_RULES、
  *  media 技能最后一段是同一个口径：装没装外置 ffmpeg 由用户定，内置够用不主动劝装。 */
-const FFMPEG_NOTE = "内置做不到的（无损快剪、MP3/GIF/MKV、软字幕轨、4K、不变调变速）由外置 ffmpeg 补位（见 cli-ffmpeg 技能）。";
+const FFMPEG_NOTE = "内置做不到的（无损快剪、MP3/GIF/MKV、软字幕轨、4K、不变调变速）由外置 ffmpeg 补位（见 cli-ffmpeg 技能）；内置媒体工具不会自动调外置（没有做桥），需要时由模型单独跑外置工具，输入 / 产物都必须落当前工作区（跨侧交接只走工作区，不要用 $TMPDIR）。";
 /** 图像的外置补位（1.7.2）：内置图像工具做不到的格式 / 能力才用 ImageMagick；单张常规操作仍先用内置。写死，不带开关状态。 */
-const IMAGEMAGICK_NOTE = "内置图像工具做不到的格式 / 能力（TIFF / PSD / ICO / 相机 RAW / SVG、透明通道 / 蒙版 / 多图合成、动图逐帧、一次改一整个目录、montage 拼图、文字排版、精细滤镜、ICC、AVIF 输出、读 PDF / PS / EPS）由外置 ImageMagick 补位（见 cli-imagemagick 技能）；单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置。";
+const IMAGEMAGICK_NOTE = "内置图像工具做不到的格式 / 能力（TIFF / PSD / ICO / 相机 RAW / SVG、透明通道 / 蒙版 / 多图合成、动图逐帧、一次改一整个目录、montage 拼图、文字排版、精细滤镜、ICC、AVIF 输出、读 PDF / PS / EPS）由外置 ImageMagick 补位（见 cli-imagemagick 技能）；单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置。内置媒体工具不会自动调外置（没有做桥），需要时由模型单独跑外置工具，输入 / 产物都必须落当前工作区（不要用 $TMPDIR）。";
 
-/** 路径的统一说法（相对的在这里按项目目录解析成绝对路径）。 */
-const PATH = (what) => ({ type: "string", description: `${what}的绝对路径，或者相对当前项目目录的路径` });
+/** 路径的统一说法（相对的在这里按项目目录解析成绝对路径）。跨侧交接必须工作区：模型 shell 的 $TMPDIR 是 App 缓存、外置工具没权限。 */
+const PATH = (what) => ({ type: "string", description: `${what}的绝对路径，或者相对当前项目目录的路径；和外置工具交接必须放当前工作区（不要用 $TMPDIR）` });
 /** out 的统一说法。[ext] 是不给 format 时用的扩展名。 */
 const OUT = (ext) => ({
   type: "string",
@@ -419,8 +420,10 @@ function listFrames(dir) {
 }
 
 /**
- * 路径开头的两种写法先换掉。media 技能让模型把帧画到 $TMPDIR/frames/ 这类地方；不认的话，它会被当成项目目录下一个叫这个名字的文件。
+ * 路径开头的两种写法先换掉（兼容旧写法；现行技能要求中间文件 / 交接文件都放当前工作区，不再用 $TMPDIR）。
+ * 为什么还保留展开：旧会话 / 旧脚本里可能还写着 `$TMPDIR/frames/` 这类地方；不认的话，它会被当成项目目录下一个叫这个名字的文件。
  * `~/` 换成主目录；`$TMPDIR/`、`${TMPDIR}/` 换成环境里的 TMPDIR。
+ * 注意：模型 shell 的 $TMPDIR 是 App 缓存，外置工具没权限读；跨侧交接必须放当前工作区（不要用 $TMPDIR）。
  * 只认这两种、只认开头，不做通用的变量替换（那会引入新的不确定）。环境里没有 TMPDIR 就不展开，照旧往下走，
  * 让它在找不到文件时如实报错。换出来的是规范的绝对路径（TMPDIR 结尾带不带斜杠都行）。
  */

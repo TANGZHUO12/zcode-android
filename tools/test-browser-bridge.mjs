@@ -7,21 +7,28 @@
 //   智能体（stdin/stdout 的 JSON-RPC）→ browser-mcp.mjs → 桥 → 界面进程（这里的假 WebView）→ 原路回来
 // 顺带检查登记进 ZCode 配置的内容、令牌不对的连接被拒、界面没连上时的回音、超时。不碰任何真实的 ZCode 数据（home 是临时目录）。
 // 界面进程里和截图有关的几段代码（WebGL 截图，1.6.8）这里也钉着：离屏截图等第一帧用的两段页面脚本在一套假的页面环境里原样跑，
-// 另有几条对着源码的核对（开发机上没有 WebView，这些只能在真机上看行为）。
+// 另有几条对着源码的核对（开发机上没有 WebView，这些只能在真机上看）。
+// 调试三件套（1.7.4）的注入脚本也从 Kotlin 里原样取出来，在 Node 的 vm + 假页面里跑（脱敏 / 去重 / 上限 / DOM / eval 序列化）。
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
-import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import vm from "node:vm";
-import { startBrowserBridge, browserToolNames, commandTimeoutMs, MCP_SERVER_TIMEOUT_MS } from "../engine/browser-bridge.mjs";
+import { startBrowserBridge, browserToolNames, browserAllToolNames, browserApprovalFreeToolNames, commandTimeoutMs, MCP_SERVER_TIMEOUT_MS } from "../engine/browser-bridge.mjs";
 
 const engineDir = resolve(import.meta.dirname, "..", "engine");
 /** 界面进程里内置浏览器的那几个文件（android/…/ui/panel）。 */
 const panelDir = resolve(engineDir, "..", "android", "app", "src", "main", "java", "com", "tangzhuo", "zcode", "ui", "panel");
 const home = mkdtempSync(join(tmpdir(), "zcode-p26-bridge-"));
+// 旧配置里如果有人把 browser_eval 写进了免确认清单：注册时要显式拿掉，别的 MCP 的免确认项要原样保留。
+mkdirSync(join(home, ".zcode", "cli"), { recursive: true });
+writeFileSync(join(home, ".zcode", "cli", "config.json"), JSON.stringify({
+  permission: { allowedTools: ["mcp__zcode_browser__browser_eval", "mcp__other__keep_me"] },
+  keep: true,
+}));
 const logs = [];
 const log = (line) => logs.push(String(line));
 let passed = 0;
@@ -66,20 +73,41 @@ try {
   assert.equal(server.enabled, true);
   assert.equal(server.env.ZCODE_BROWSER_BRIDGE_PORT, String(bridge.port));
   assert.equal(server.env.ZCODE_BROWSER_BRIDGE_TOKEN, bridge.token);
-  // 清单在 permission.allowedTools 里（上游只读这一层）；顶层不再留 allowedTools。
-  assert.deepEqual(config.permission.allowedTools.sort(), browserToolNames().sort());
+  // 清单在 permission.allowedTools 里（上游只读这一层）；顶层不再留 allowedTools。要确认的 browser_eval 不能在里面。
   assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
-  assert.deepEqual(browserToolNames(), [
+  assert.equal(config.keep, true, "配置里别的字段要原样保留");
+  const allowed = new Set(config.permission.allowedTools);
+  for (const name of browserApprovalFreeToolNames()) assert.ok(allowed.has(name), `免确认清单里缺少 ${name}`);
+  for (const name of browserAllToolNames()) {
+    if (!browserApprovalFreeToolNames().includes(name)) {
+      assert.ok(!allowed.has(name), `${name} 每次都要用户确认，不能进免确认清单`);
+    }
+  }
+  assert.ok(allowed.has("mcp__other__keep_me"), "别的 MCP 的免确认项要原样保留");
+  // 1.7.4：调试三件套（只读）会自动进清单；browser_eval 单独拆出去，每次确认。
+  assert.equal(config.permission.allowedTools.length, browserApprovalFreeToolNames().length + 1);
+  assert.deepEqual(browserAllToolNames(), [
     "mcp__zcode_browser__browser_open", "mcp__zcode_browser__browser_read", "mcp__zcode_browser__browser_click",
     "mcp__zcode_browser__browser_type", "mcp__zcode_browser__browser_scroll", "mcp__zcode_browser__browser_state",
     "mcp__zcode_browser__browser_pdf", "mcp__zcode_browser__browser_screenshot",
     // 1.5.8：后退前进刷新、等页面里的元素、标签页。
     "mcp__zcode_browser__browser_navigate", "mcp__zcode_browser__browser_wait", "mcp__zcode_browser__browser_tabs",
+    // 1.7.4：调试三件套（只读）+ 执行页面 JS（每次确认）。
+    "mcp__zcode_browser__browser_console", "mcp__zcode_browser__browser_network",
+    "mcp__zcode_browser__browser_dom", "mcp__zcode_browser__browser_eval",
     // 1.5.9：文档第一页的截图（借这条桥，但不碰网页和标签页）。
     "mcp__zcode_browser__document_screenshot",
     // 1.6.1：文档（或图片）转 PDF（同样借这条桥，不碰网页和标签页）。
     "mcp__zcode_browser__document_pdf",
   ]);
+  assert.deepEqual(
+    browserApprovalFreeToolNames(),
+    browserAllToolNames().filter((name) => name !== "mcp__zcode_browser__browser_eval"),
+    "只有 browser_eval 每次要确认，其余浏览器工具照旧免确认",
+  );
+  assert.equal(browserAllToolNames().length, 17);
+  assert.equal(browserApprovalFreeToolNames().length, 16);
+  assert.deepEqual(browserToolNames(), browserApprovalFreeToolNames(), "旧名字（免确认清单）不能把 browser_eval 带进去");
   // ZCode 调 MCP 工具默认 30 秒就放弃；录屏、整页转 PDF、转文档赶不上，所以服务器级超时要放宽。
   assert.equal(server.timeoutMs, MCP_SERVER_TIMEOUT_MS);
   assert.equal(MCP_SERVER_TIMEOUT_MS, 190_000, "服务器超时要放得下最慢的 document_pdf（桥 180 秒）");
@@ -126,7 +154,7 @@ try {
   assert.deepEqual(init.result.serverInfo, { name: "zcode-browser", version: "1.3.0" });
   const listed = await request({ id: 2, method: "tools/list" });
   const tools = Object.fromEntries(listed.result.tools.map((tool) => [tool.name, tool]));
-  assert.deepEqual(listed.result.tools.map((tool) => tool.name), browserToolNames().map((name) => name.replace("mcp__zcode_browser__", "")));
+  assert.deepEqual(listed.result.tools.map((tool) => tool.name), browserAllToolNames().map((name) => name.replace("mcp__zcode_browser__", "")));
   // 1.4.2 加的 browser_pdf：参数照 Chrome 打印框（format / landscape / scale / pages / margins），每个参数都要在 schema 里登记，模型才看得见。
   // 竖屏版（1.5.3）加的 browser_screenshot：给模型的截图（面板显示着取现在的画面，没显示走离屏渲染）。参数 fullPage / width。
   // 录屏不做成工具（它是浏览器面板上的按钮，只给用户用）：工具清单里不能有它。面板上的截图按钮照旧，不受影响。
@@ -169,6 +197,31 @@ try {
   assert.match(tools.browser_screenshot.description, /直接随结果给你看/);
   assert.match(tools.browser_screenshot.description, /mode 是 offscreen/);
   assert.match(tools.browser_screenshot.description, /操作过的状态不会保留/);
+  // 1.7.4：调试三件套（只读）+ browser_eval（每次确认）。参数照 docs/01 第六节；说明要写清上限 / 脱敏 / 不可信内容 / 网络限制。
+  assert.deepEqual(Object.keys(properties("browser_console")).sort(), ["clear", "level", "limit"]);
+  assert.deepEqual(properties("browser_console").level.enum, ["all", "error", "warn", "log"]);
+  for (const needle of ["控制台", "100 条", "脱敏", "不可信数据", "cleared", "主框架"]) {
+    assert.match(tools.browser_console.description, new RegExp(needle));
+  }
+  assert.deepEqual(Object.keys(properties("browser_network")).sort(), ["clear", "filter", "limit"]);
+  assert.deepEqual(properties("browser_network").filter.enum, ["all", "fetch", "xhr", "resource", "failed"]);
+  for (const needle of ["拿不到响应体", "也拿不到请求体", "shouldInterceptRequest 没有响应回调", "不要为了拿响应体去重发请求", "不可信数据", "跨域 iframe"]) {
+    assert.match(tools.browser_network.description, new RegExp(needle));
+  }
+  assert.deepEqual(Object.keys(properties("browser_dom")).sort(), ["highlight", "maxChars", "selector"]);
+  for (const needle of ["highlight", "离屏", "16000", "不可信数据", "browser_read 给出的 ref", "跨域 iframe"]) {
+    assert.match(tools.browser_dom.description, new RegExp(needle));
+  }
+  assert.deepEqual(Object.keys(properties("browser_eval")).sort(), ["code", "maxChars"]);
+  assert.deepEqual(tools.browser_eval.inputSchema.required, ["code"]);
+  for (const needle of ["cookie", "localStorage", "每次调用都要用户确认", "同源请求", "改页面状态", "不可信数据", "8000", "20 秒", "主框架", "文件护栏"]) {
+    assert.match(tools.browser_eval.description, new RegExp(needle));
+  }
+  assert.match(tools.browser_eval.description, /不在免确认清单里/);
+  assert.equal(commandTimeoutMs("browser_console"), 30_000);
+  assert.equal(commandTimeoutMs("browser_network"), 30_000);
+  assert.equal(commandTimeoutMs("browser_dom"), 30_000);
+  assert.equal(commandTimeoutMs("browser_eval"), 30_000);
   const unknown = await request({ id: 3, method: "no/such" });
   assert.equal(unknown.error.code, -32601);
   const offline = await request({ id: 4, method: "tools/call", params: { name: "browser_state", arguments: {} } });
@@ -285,6 +338,394 @@ try {
     passed++;
   }
 
+  // 3d. 调试三件套注入脚本（1.7.4）：BrowserDebugScripts.capture() 从 Kotlin 里原样取出来，在假页面里跑
+  //     （和探针 probe.mjs 同一个思路：验证脱敏 / 去重 / 上限 / DOM / 高亮 / eval 序列化这些纯逻辑；
+  //     真实 WebView 行为要真机验）。evaluateJavascript 不回传脚本语法错误，脚本里错一个字母只会表现为「没装上」。
+  {
+    const debugKt = readFileSync(join(panelDir, "BrowserDebugScripts.kt"), "utf8");
+    const captureHead = debugKt.indexOf("fun capture(");
+    assert.ok(captureHead >= 0, "BrowserDebugScripts.kt 里找不到 fun capture()");
+    const captureOpen = debugKt.indexOf('"""', captureHead);
+    const captureClose = debugKt.indexOf('"""', captureOpen + 3);
+    const captureJs = debugKt.slice(captureOpen + 3, captureClose);
+    assert.ok(!captureJs.includes("${"), "捕获脚本里不能有 Kotlin 模板（测试要原样拿去 vm 里跑）");
+    assert.ok(!captureJs.includes("module.exports"), "捕获脚本不能有 CommonJS 分支（页面自己的 module 会干扰）");
+
+    const clock = { t: 1_000_000 };
+    const listeners = Object.create(null);
+    const originalConsole = [];
+    const fetchCalls = [];
+    const perfEntries = [];
+    const observerInstances = [];
+    const appended = [];
+    const removed = [];
+    let overlay = null;
+    const style = {
+      display: "inline-block", position: "relative", visibility: "visible", opacity: "1", color: "rgb(0, 0, 0)",
+      backgroundColor: "rgb(255, 255, 255)", fontSize: "14px", fontFamily: "Arial", overflow: "visible", zIndex: "auto",
+      boxSizing: "border-box", margin: "0px", padding: "4px 8px",
+    };
+    const element = {
+      nodeType: 1, tagName: "BUTTON", id: "login", className: "btn primary", type: "submit",
+      attributes: [
+        { name: "type", value: "submit" },
+        { name: "data-url", value: "https://app.example.test/go?token=SECRET123&x=1" },
+        { name: "style", value: "color: red" },
+      ],
+      innerText: "Log in now",
+      outerHTML: '<button id="login" class="btn primary" data-url="https://app.example.test/go?token=SECRET123&x=1">Log in now</button>',
+      scrollIntoView: () => {},
+      getBoundingClientRect: () => ({ left: 10.5, top: 20, width: 120, height: 40, right: 130.5, bottom: 60 }),
+    };
+    const documentElement = { outerHTML: "<html><head><title>Test Page</title></head><body>" + "x".repeat(12000) + "</body></html>" };
+    const document = {
+      title: "Test Page",
+      location: { href: "https://app.example.test/dashboard?token=SECRET123&tab=home#access_token=HASHTOKEN" },
+      documentElement,
+      body: { innerText: "Welcome user@example.test, phone 13800138000. " + "lorem ipsum ".repeat(300) },
+      styleSheets: { length: 3 },
+      getElementById: (id) => (overlay && overlay.id === id ? overlay : null),
+      createElement: (tag) => ({ tagName: String(tag).toUpperCase(), id: "", style: {}, attrs: {}, parentNode: null, setAttribute(name, value) { this.attrs[name] = value; } }),
+      querySelector(selector) {
+        if (selector === "#login") return element;
+        if (selector === "#zcode-debug-highlight") return overlay;
+        if (selector === "[bad") throw new Error("bad selector");
+        return null;
+      },
+      querySelectorAll(selector) {
+        if (selector === "#zcode-debug-highlight") return overlay ? [overlay] : [];
+        const counts = { "*": 321, script: 7, style: 2, 'link[rel="stylesheet"]': 3, img: 11, iframe: 1 };
+        return { length: counts[selector] ?? 0 };
+      },
+      getElementsByTagName(tag) {
+        const counts = { "*": 321, script: 7, style: 2, link: 3, img: 11, iframe: 1 };
+        return { length: counts[tag] ?? 0 };
+      },
+    };
+    documentElement.appendChild = (el) => {
+      el.parentNode = { removeChild: (child) => { if (child === overlay) overlay = null; removed.push(child); } };
+      overlay = el;
+      appended.push(el);
+    };
+    class FakeXHR {
+      constructor() {
+        this.listeners = Object.create(null);
+        this.status = 0;
+        this.statusText = "";
+        this.responseText = "";
+        this.responseURL = "";
+        this._headers = [];
+        this._status = 200;
+      }
+      open(method, url) { this._method = method; this._url = url; }
+      setRequestHeader(k, v) { this._headers.push([k, v]); }
+      addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+      getResponseHeader(name) {
+        const map = { "content-type": "application/json; charset=utf-8", "content-length": "64" };
+        return map[String(name).toLowerCase()] || null;
+      }
+      send(body) {
+        this._body = body;
+        clock.t += 12;
+        this.status = this._status;
+        this.statusText = this.status === 200 ? "OK" : "ERR";
+        this.responseURL = this._responseURL || this._url;
+        this.responseText = "r".repeat(64);
+        for (const fn of this.listeners.loadend || []) fn.call(this, { type: "loadend", target: this });
+      }
+    }
+    function FakePerformanceObserver(cb) { this.cb = cb; this.observed = null; observerInstances.push(this); }
+    FakePerformanceObserver.prototype.observe = function (opts) { this.observed = opts; };
+    FakePerformanceObserver.prototype.disconnect = function () {};
+    FakePerformanceObserver.prototype.emit = function (entries) { this.cb({ getEntries: () => entries }); };
+
+    const pageWindow = {
+      document,
+      location: document.location,
+      innerWidth: 393,
+      innerHeight: 825,
+      devicePixelRatio: 2.75,
+      console: {
+        log: (...args) => originalConsole.push({ level: "log", args }),
+        info: (...args) => originalConsole.push({ level: "info", args }),
+        warn: (...args) => originalConsole.push({ level: "warn", args }),
+        error: (...args) => originalConsole.push({ level: "error", args }),
+        debug: (...args) => originalConsole.push({ level: "debug", args }),
+      },
+      getComputedStyle: () => style,
+      addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+      dispatchEvent(type, event) { for (const fn of listeners[type] || []) fn(event); },
+      XMLHttpRequest: FakeXHR,
+      Promise,
+      performance: { getEntriesByType: (type) => (type === "resource" ? perfEntries.slice() : []) },
+      PerformanceObserver: FakePerformanceObserver,
+    };
+    pageWindow.fetch = function (input, init) {
+      fetchCalls.push({ input, init });
+      clock.t += 37;
+      if (pageWindow._fetchMode === "reject") return Promise.reject(new Error("net down"));
+      if (pageWindow._fetchMode === "throw") throw new Error("sync fetch boom");
+      const status = pageWindow._fetchStatus || 200;
+      const headerValues = { "content-type": "application/json", "content-length": "128" };
+      return Promise.resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: "OK",
+        type: "basic",
+        redirected: false,
+        url: "",
+        headers: {
+          get: (name) => headerValues[String(name).toLowerCase()] ?? null,
+          forEach: (cb) => { for (const [k, v] of Object.entries(headerValues)) cb(v, k); },
+        },
+      });
+    };
+    const sandbox = {
+      innerWidth: pageWindow.innerWidth,
+      innerHeight: pageWindow.innerHeight,
+      devicePixelRatio: pageWindow.devicePixelRatio,
+      location: pageWindow.location,
+      document,
+      console: pageWindow.console,
+      addEventListener: pageWindow.addEventListener,
+      getComputedStyle: pageWindow.getComputedStyle,
+      XMLHttpRequest: FakeXHR,
+      Promise,
+      performance: pageWindow.performance,
+      PerformanceObserver: FakePerformanceObserver,
+      fetch: pageWindow.fetch,
+      // 注入脚本里 clock 默认用 Date.now()：这里换成假时钟，断言耗时（XHR 12ms / fetch 37ms）和去重窗口。
+      Date: { now: () => clock.t },
+    };
+    sandbox.window = sandbox;
+
+    vm.runInNewContext(captureJs, sandbox, { filename: "BrowserDebugScripts.capture()" });
+    const capture = sandbox.__zcodeDebugCapture;
+    assert.ok(capture && capture.ready === true, "注入后要挂上 window.__zcodeDebugCapture 并 ready");
+    vm.runInNewContext(captureJs, sandbox, { filename: "BrowserDebugScripts.capture() again" });
+    assert.equal(sandbox.__zcodeDebugCapture, capture, "重复注入不能重置已有缓冲");
+
+    // 控制台：原 console 仍调用、对象/敏感值脱敏、相同日志合并、单条 1000 字截断。
+    sandbox.console.log("hello", { password: "hunter2", nested: { token: "abc" } });
+    assert.equal(originalConsole.length, 1, "原 console.log 仍要被调用");
+    let data = JSON.parse(capture.consoleData());
+    let last = data.console[data.console.length - 1];
+    assert.ok(!last.message.includes("hunter2") && !last.message.includes("abc"), last.message);
+    assert.ok(last.message.includes('"password":***'), last.message);
+    assert.ok(last.message.includes('"token":***'), last.message);
+    sandbox.console.log('{"token":"JSONSECRET","ok":true}');
+    data = JSON.parse(capture.consoleData());
+    last = data.console[data.console.length - 1];
+    assert.ok(last.message.includes('"token":"***"') && !last.message.includes("JSONSECRET"), last.message);
+    sandbox.console.warn("Authorization: Bearer abc.def.ghi");
+    data = JSON.parse(capture.consoleData());
+    last = data.console[data.console.length - 1];
+    assert.ok(!last.message.includes("abc.def.ghi") && last.message.includes("***"), last.message);
+    const beforeDedupe = data.console.length;
+    sandbox.console.error("same boom");
+    sandbox.console.error("same boom");
+    sandbox.console.error("same boom");
+    data = JSON.parse(capture.consoleData());
+    assert.equal(data.console.length, beforeDedupe + 1, "相同 console 合并成一条");
+    last = data.console[data.console.length - 1];
+    assert.equal(last.count, 3);
+    sandbox.console.log("y".repeat(5000));
+    data = JSON.parse(capture.consoleData());
+    last = data.console[data.console.length - 1];
+    assert.ok(last.message.length <= 1000, `message length=${last.message.length}`);
+    assert.ok(last.message.includes("…(+"), last.message);
+
+    // JS 错误：error + unhandledrejection、来源/行号/stack 脱敏。
+    pageWindow.dispatchEvent("error", {
+      message: "Uncaught TypeError: boom",
+      filename: "https://app.example.test/app.js?token=SECRET123",
+      lineno: 42,
+      colno: 7,
+      error: { message: "Uncaught TypeError: boom", stack: "TypeError: boom\n at foo (app.js:42:7)\n token=SECRET123" },
+    });
+    pageWindow.dispatchEvent("unhandledrejection", { reason: { message: "promise failed", stack: "Error: promise failed\n at bar\n password=hunter2" } });
+    data = JSON.parse(capture.consoleData());
+    assert.equal(data.errors.length, 2);
+    assert.equal(data.errors[0].kind, "error");
+    assert.equal(data.errors[0].line, 42);
+    assert.ok(!data.errors[0].source.includes("SECRET123"), data.errors[0].source);
+    assert.ok(!data.errors[0].stack.includes("SECRET123"), data.errors[0].stack);
+    assert.equal(data.errors[1].kind, "unhandledrejection");
+    assert.ok(!data.errors[1].stack.includes("hunter2"), data.errors[1].stack);
+
+    // XHR：方法/URL(脱敏)/status/耗时/请求头(脱敏)/大小；不碰响应体；status 0 标错误。
+    const xhr = new FakeXHR();
+    xhr.open("GET", "https://api.example.test/xhr?token=SECRETX&q=1");
+    xhr.setRequestHeader("Cookie", "sid=abcd");
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.send(null);
+    let netData = JSON.parse(capture.networkData());
+    let netEntry = netData.network[netData.network.length - 1];
+    assert.equal(netEntry.source, "xhr");
+    assert.equal(netEntry.method, "GET");
+    assert.ok(netEntry.url.includes("token=***") && !netEntry.url.includes("SECRETX"), netEntry.url);
+    assert.equal(netEntry.status, 200);
+    assert.equal(netEntry.ok, true);
+    assert.equal(netEntry.durationMs, 12);
+    assert.equal(netEntry.reqHeaders.Cookie, "***");
+    assert.equal(netEntry.reqHeaders.Accept, "application/json");
+    assert.equal(netEntry.size, 64);
+    assert.equal(netEntry.error, null);
+    assert.ok(!("body" in netEntry), "不采请求体 / 响应体");
+    const xhr2 = new FakeXHR();
+    xhr2._status = 0;
+    xhr2.open("POST", "https://api.example.test/blocked?x=1");
+    xhr2.send("body");
+    netData = JSON.parse(capture.networkData());
+    netEntry = netData.network[netData.network.length - 1];
+    assert.equal(netEntry.status, 0);
+    assert.equal(netEntry.ok, false);
+    assert.equal(netEntry.error, "network_error_or_cors_or_aborted");
+
+    // fetch：成功 / 拒绝 / 同步抛错；Authorization/Cookie/X-Api-Key 脱敏；不读 body；返回新 Promise 保留拒绝语义。
+    const res = await sandbox.fetch("https://api.example.test/v1/items?access_token=SECRETQ&page=2#frag", {
+      method: "POST",
+      headers: { Authorization: "Bearer TOPBEARER", "Content-Type": "application/json", Cookie: "sid=abcd", "X-Api-Key": "KEY123", "X-Trace": "t-1" },
+    });
+    assert.equal(res.status, 200);
+    netData = JSON.parse(capture.networkData());
+    netEntry = netData.network[netData.network.length - 1];
+    assert.equal(netEntry.source, "fetch");
+    assert.equal(netEntry.method, "POST");
+    assert.ok(netEntry.url.includes("access_token=***") && !netEntry.url.includes("SECRETQ"), netEntry.url);
+    assert.equal(netEntry.status, 200);
+    assert.equal(netEntry.ok, true);
+    assert.equal(netEntry.durationMs, 37);
+    assert.equal(netEntry.reqHeaders.Authorization, "***");
+    assert.equal(netEntry.reqHeaders.Cookie, "***");
+    assert.equal(netEntry.reqHeaders["X-Api-Key"], "***");
+    assert.equal(netEntry.reqHeaders["Content-Type"], "application/json");
+    assert.equal(netEntry.reqHeaders["X-Trace"], "t-1");
+    assert.equal(netEntry.resHeaders["content-type"], "application/json");
+    assert.equal(netEntry.size, 128);
+    assert.ok(!("body" in netEntry) && !("responseBody" in netEntry), "fetch 不读请求体/响应体");
+    pageWindow._fetchMode = "reject";
+    await assert.rejects(() => sandbox.fetch("https://api.example.test/fail?token=SECRETQ2"), /net down/);
+    netData = JSON.parse(capture.networkData());
+    netEntry = netData.network[netData.network.length - 1];
+    assert.equal(netEntry.status, 0);
+    assert.equal(netEntry.error, "net down");
+    assert.ok(!netEntry.url.includes("SECRETQ2"));
+    pageWindow._fetchMode = "throw";
+    assert.throws(() => sandbox.fetch("https://api.example.test/sync-throw"), /sync fetch boom/);
+    netData = JSON.parse(capture.networkData());
+    netEntry = netData.network[netData.network.length - 1];
+    assert.equal(netEntry.error, "sync fetch boom");
+    pageWindow._fetchMode = "";
+
+    // Resource Timing：observer 回调 + 兜底拉取 + 同 key 去重 + URL 脱敏。
+    assert.equal(observerInstances.length, 1, "装了一个 PerformanceObserver");
+    assert.ok(observerInstances[0].observed, "调用了 observe");
+    const dupEntry = { name: "https://cdn.example.test/app.js?token=SECRETR", initiatorType: "script", startTime: 100, duration: 25, transferSize: 1234, encodedBodySize: 1000, decodedBodySize: 3000 };
+    observerInstances[0].emit([dupEntry, { ...dupEntry }, { name: "https://cdn.example.test/style.css", initiatorType: "link", startTime: 120, duration: 10, transferSize: 0 }]);
+    netData = JSON.parse(capture.networkData());
+    let resources = netData.resources;
+    assert.equal(resources.length, 2, "同一条 resource 去重成 count=2");
+    assert.equal(resources[0].count, 2);
+    assert.ok(resources[0].name.includes("token=***") && !resources[0].name.includes("SECRETR"), resources[0].name);
+    assert.equal(resources[0].transferSize, 1234);
+    perfEntries.push({ name: "https://cdn.example.test/img.png?access_token=SECRETR2", initiatorType: "img", startTime: 130, duration: 5, transferSize: 0 });
+    netData = JSON.parse(capture.networkData());
+    assert.equal(netData.resources.length, 3, "兜底拉取与 observer 结果按 key 去重");
+
+    // DOM 摘要 / 元素信息 / 高亮：只读、脱敏、截断；无效选择器和找不到区分开。
+    const dom = JSON.parse(JSON.stringify(capture.snapshotDom({ maxChars: 300, maxText: 100 })));
+    assert.equal(dom.ok, true);
+    assert.equal(dom.title, "Test Page");
+    assert.ok(dom.url.includes("token=***") && !dom.url.includes("SECRET123") && !dom.url.includes("HASHTOKEN"), dom.url);
+    assert.equal(dom.viewport.width, 393);
+    assert.equal(dom.viewport.height, 825);
+    assert.equal(dom.viewport.dpr, 2.75);
+    assert.equal(dom.counts.elements, 321);
+    assert.equal(dom.counts.scripts, 7);
+    assert.equal(dom.counts.stylesheets, 3);
+    assert.equal(dom.counts.images, 11);
+    assert.equal(dom.counts.iframes, 1);
+    assert.ok(dom.html.length <= 300, `html length=${dom.html.length}`);
+    assert.equal(dom.htmlTruncated, true);
+    assert.ok(dom.htmlLength > 10000);
+    assert.ok(dom.text.length <= 100, `text length=${dom.text.length}`);
+    assert.equal(dom.textTruncated, true);
+    const el = JSON.parse(JSON.stringify(capture.describeElement("#login", { maxChars: 100 })));
+    assert.equal(el.ok, true);
+    assert.equal(el.tag, "button");
+    assert.equal(el.id, "login");
+    assert.deepEqual(el.classes, ["btn", "primary"]);
+    assert.deepEqual(el.rect, { x: 10.5, y: 20, width: 120, height: 40 });
+    assert.equal(el.computed.display, "inline-block");
+    assert.equal(el.computed.backgroundColor, "rgb(255, 255, 255)");
+    const dataUrlAttr = el.attributes.find((a) => a.name === "data-url");
+    assert.ok(dataUrlAttr && dataUrlAttr.value.includes("token=***") && !dataUrlAttr.value.includes("SECRET123"), JSON.stringify(dataUrlAttr));
+    assert.ok(!el.outerHTML.includes("SECRET123"), el.outerHTML);
+    assert.ok(el.outerHTML.length <= 100, `outerHTML length=${el.outerHTML.length}`);
+    assert.equal(el.outerHTMLTruncated, true);
+    assert.equal(el.highlighted, false);
+    assert.equal(capture.describeElement("#nope").reason, "not_found");
+    assert.equal(capture.describeElement("[bad").reason, "invalid_selector");
+    const hl = capture.describeElement("#login", { maxChars: 100, highlight: true });
+    assert.equal(hl.highlighted, true);
+    assert.ok(appended.length >= 1 && overlay && overlay.id === "zcode-debug-highlight", "高亮层要画出来");
+    assert.equal(overlay.style.pointerEvents, "none");
+    assert.equal(overlay.style.position, "fixed");
+    assert.equal(overlay.attrs["data-zcode-debug-highlight"], "1");
+    capture.snapshotDom({ maxChars: 100 });
+    assert.equal(overlay, null, "下次 DOM 调用要清掉高亮");
+    assert.ok(removed.length >= 1);
+
+    // 分节清空：清控制台不能把网络也清掉。
+    capture.clearSection("console");
+    data = JSON.parse(capture.consoleData());
+    assert.equal(data.console.length, 0);
+    assert.equal(data.errors.length, 0);
+    netData = JSON.parse(capture.networkData());
+    assert.ok(netData.network.length > 0, "清控制台不能把网络缓冲也清了");
+    capture.clearSection("network");
+    netData = JSON.parse(capture.networkData());
+    assert.equal(netData.network.length, 0);
+    assert.equal(netData.resources.length, 0);
+
+    // eval 的返回值序列化：正常值 / 截断 / undefined / 循环引用。
+    const ev1 = JSON.parse(capture.serializeEval({ a: 1, b: "x" }, 8000));
+    assert.equal(ev1.ok, true);
+    assert.deepEqual(ev1.value, { a: 1, b: "x" });
+    assert.equal(ev1.truncated, false);
+    const ev2 = JSON.parse(capture.serializeEval({ big: "z".repeat(200) }, 50));
+    assert.equal(ev2.ok, true);
+    assert.equal(ev2.truncated, true);
+    assert.equal(typeof ev2.value, "string");
+    assert.ok(ev2.value.length <= 50, `eval value length=${ev2.value.length}`);
+    const ev3 = JSON.parse(capture.serializeEval(undefined, 8000));
+    assert.equal(ev3.ok, true);
+    assert.equal(ev3.value, null);
+    const circular = {};
+    circular.self = circular;
+    assert.equal(JSON.parse(capture.serializeEval(circular, 8000)).ok, false);
+
+    // evalCall 的包装（函数体 + return；同步返回 Promise 要明确报不支持；异常变成 ok:false）。
+    const evalHead = debugKt.indexOf("fun evalCall(");
+    assert.ok(evalHead >= 0, "BrowserDebugScripts.kt 里找不到 fun evalCall()");
+    const evalOpen = debugKt.indexOf('"""', evalHead);
+    const evalClose = debugKt.indexOf('"""', evalOpen + 3);
+    const evalTemplate = debugKt.slice(evalOpen + 3, evalClose);
+    const fillEval = (code) => evalTemplate
+      .replace("${code}", code)
+      .replace("${maxChars.coerceIn(1, DiagnosticLimits.MAX_EVAL_CHARS)}", "8000");
+    assert.ok(!fillEval("return 1;").includes("${"), "evalCall 的 Kotlin 模板没替换干净");
+    assert.equal(JSON.parse(vm.runInNewContext(fillEval("return 41 + 1;"), sandbox)).value, 42);
+    const evalThrow = JSON.parse(vm.runInNewContext(fillEval('throw new Error("boom");'), sandbox));
+    assert.equal(evalThrow.ok, false);
+    assert.match(evalThrow.error, /boom/);
+    const evalPromise = JSON.parse(vm.runInNewContext(fillEval("return Promise.resolve(1);"), sandbox));
+    assert.equal(evalPromise.ok, false);
+    assert.match(evalPromise.error, /Promise|asynchronous/i);
+    passed++;
+  }
+
   // 4. 界面连上：命令转过来，结果原路回去。
   const ui = await connect(bridge.port, bridge.token, "ui");
   assert.equal((await ui.next()).kind, "welcome");
@@ -376,6 +817,40 @@ try {
   assert.equal(badDocPdfReply.isError, true);
   assert.match(badDocPdfReply.content[0].text, /navigation_blocked.*只画工作区和下载文件夹里的文档/);
   passed++;
+
+  // 4e. 调试三件套 + browser_eval（1.7.4）：参数原样送到界面进程，结果原路回去。
+  {
+    const calls = [
+      {
+        id: 51, tool: "browser_console", args: { limit: 20, level: "error", clear: true },
+        result: { url: "https://example.com/?token=***", entries: [{ seq: 1, time: 1, level: "error", kind: "exception", message: "boom", source: "https://example.com/app.js", line: 3, count: 1, origin: "script" }], errors: 1, dropped: 0, truncated: false, cleared: true },
+      },
+      {
+        id: 52, tool: "browser_network", args: { limit: 10, filter: "failed" },
+        result: { url: "https://example.com/", entries: [{ seq: 1, time: 2, kind: "fetch", method: "GET", url: "https://api.example.test/x", status: 500, ok: false, durationMs: 12, size: 0, error: null, requestHeaders: {}, responseHeaders: {} }], note: "响应体/请求体不采集；跨域 iframe/Worker 看不到", dropped: 0, truncated: false },
+      },
+      {
+        id: 53, tool: "browser_dom", args: { selector: "#login", maxChars: 2000, highlight: true },
+        result: { url: "https://example.com/", selector: "#login", ok: true, tag: "button", id: "login", classes: ["btn"], rect: { x: 1, y: 2, width: 3, height: 4 }, computed: { display: "inline-block" }, attributes: [{ name: "type", value: "submit" }], text: "Log in now", outerHTML: "<button>Log in now</button>", outerHTMLTruncated: false, highlighted: true },
+      },
+      {
+        id: 54, tool: "browser_eval", args: { code: "return 1+1;", maxChars: 1000 },
+        result: { url: "https://example.com/", ok: true, value: 2, truncated: false, error: null },
+      },
+    ];
+    for (const item of calls) {
+      const pending = request({ id: item.id, method: "tools/call", params: { name: item.tool, arguments: item.args } });
+      const command = await ui.next();
+      const { clientId: commandClientId2, ...rest } = command;
+      assert.equal(commandClientId2, commandClientId, "同一个进程的命令 clientId 要一样");
+      assert.deepEqual(rest, { kind: "cmd", id: command.id, tool: item.tool, args: item.args });
+      ui.socket.write(`${JSON.stringify({ kind: "result", id: command.id, ok: true, result: item.result })}\n`);
+      const reply = (await pending).result;
+      assert.equal(reply.isError, false);
+      assert.deepEqual(JSON.parse(reply.content[0].text), item.result);
+    }
+    passed++;
+  }
 
   // 5. 界面断开：在途的命令和之后的命令都回 renderer_unreachable。
   const callState = request({ id: 7, method: "tools/call", params: { name: "browser_state", arguments: {} } });

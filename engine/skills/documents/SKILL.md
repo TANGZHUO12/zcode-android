@@ -11,6 +11,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 - **写**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
 
 写出来的产物一律放**当前工作区**：Word / PPT 脚本用 Bash 跑，相对路径就是工作区；Excel 和「改已有的 Word / PPT」走 `python_run`，要把 `cwd` 指到工作区（不写 `cwd` 时文件会落到 App 的主目录，见下面「写 Excel」）。只有用户明确说「放到我能找到的地方」才放 `Download`。
+**文档工具不会自动调外置工具**（没有做桥）：外置工具（ffmpeg / ImageMagick / 外置 JDK 等）生成的文档 / 图片 / PDF 要先落到当前工作区（或 `Download`），再交给 `read_document` / `document_screenshot`；它们不认 `$TMPDIR`、工具家、App 主目录。
 
 ### 八个工具（全名带 `mcp__zcode_…` 前缀）
 
@@ -206,6 +207,7 @@ Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` /
 **不写 `cwd` 时，当前目录是 App 的主目录、不是工作区**（和 `python-run` 技能里说的一样）。读写工作区里的文件就带上 `cwd`，填工作区的绝对路径（就是跑 Bash 命令时的当前目录，`echo $ZCODE_PROJECT_DIR` 能看到）；不带的话 `wb.save("汇总.xlsx")` 会存到主目录去，后面的 `xlsx_lint` / `read_document` 在工作区里找不到它。
 
 视频 / 音频 / 字幕不在这份技能里：看 `media` 技能（先探测再动手；合成、剪辑、提换音轨、生成 SRT、烧字幕；长任务用 jobId 查进度）。图片格式转换 / 批量改图也先看 `media`（单张转格式 / 压缩 / 裁剪 / 加水印用 `image_convert` / `image_edit`）；这里的工具只认 png / jpg / jpeg / webp / gif / bmp，HEIC / AVIF 先用 `image_convert` 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置图像工具也做不到的格式，用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 技能转换后再读（没装就如实告诉用户）；需要把 PDF 页面或 PS / EPS 转成图片时，装了并打开「ImageMagick（外置）」就按 `cli-imagemagick` 技能（它带的 Ghostscript）转成 PNG / JPEG（没装就如实告诉用户）。
+**文档工具不自动接外置桥**：外置工具转换出来的产物必须先落工作区 / `Download`，再 `read_document` / `document_screenshot` / `document_pdf`；这几个工具不认 `$TMPDIR`、工具家、App 主目录（模型 shell 的 `$TMPDIR` 是 App 缓存，外置工具也没权限）。脚本 / 构建系统里调外置工具走 `zc-tool run`（见 `cli` 技能）。
 
 调用 `python_run` 时带上 `cwd="<工作区>"`，下面的相对路径才落在工作区里：
 

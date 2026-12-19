@@ -653,7 +653,11 @@ class CliLogicTest {
             .firstOrNull { it.isFile } ?: error("找不到 engine/cli/state.mjs（工作目录是 ${File(".").absolutePath}）")
         val manifest = manifestFile.readText()
         val names = Regex("""^    name: "([a-z0-9-]+)",?$""", RegexOption.MULTILINE).findAll(manifest).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet"), names)
+        val existingNames = listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet")
+        // 1.7.4 新加的 sqlline 和 ssh（位置可能在末尾或 jdk 旁边）：只要老工具的相对顺序不变就行。
+        val addedIn174 = listOf("sqlline", "ssh").filter { it in names }
+        assertEquals(existingNames, names.filter { it !in addedIn174 })
+        assertEquals((existingNames + addedIn174).sorted(), names.sorted())
         for (name in names) {
             val entry = manifest.entry(name)
             assertEquals(
@@ -667,6 +671,38 @@ class CliLogicTest {
                 CliStore.defaultInstalledBytes(name),
             )
         }
+        // sqlline 的字节数先在包清单常量里核对（清单条目还没加进来时也照样核；清单加了以后上面循环还会再核一次）。
+        val sqllinePackages = File(manifestFile.parentFile, "sqlline-packages.mjs").takeIf { it.isFile } ?: return
+        val packageText = sqllinePackages.readText()
+        fun sqllineConstant(konst: String): Long =
+            Regex("""^export const $konst = ([\d_]+);""", RegexOption.MULTILINE).find(packageText)?.groupValues?.get(1)?.replace("_", "")?.toLong()
+                ?: error("sqlline-packages.mjs 里没有常量 $konst")
+        assertEquals(
+            "sqlline 的 downloadBytes 和包清单对不上（改 data/CliStore.kt 的 defaultDownloadBytes）",
+            sqllineConstant("SQLLINE_DOWNLOAD_BYTES"),
+            CliStore.defaultDownloadBytes("sqlline"),
+        )
+        assertEquals(
+            "sqlline 的 installedBytes 和包清单对不上（改 data/CliStore.kt 的 defaultInstalledBytes）",
+            sqllineConstant("SQLLINE_INSTALLED_BYTES"),
+            CliStore.defaultInstalledBytes("sqlline"),
+        )
+        // 1.7.4 的 ssh：两个字节数也对着生成器算出来的常量（engine/cli/ssh-packages.mjs）。
+        val sshPackages = File(manifestFile.parentFile, "ssh-packages.mjs").takeIf { it.isFile } ?: return
+        val sshText = sshPackages.readText()
+        fun sshConstant(konst: String): Long =
+            Regex("""^export const $konst = ([\d_]+);""", RegexOption.MULTILINE).find(sshText)?.groupValues?.get(1)?.replace("_", "")?.toLong()
+                ?: error("ssh-packages.mjs 里没有常量 $konst")
+        assertEquals(
+            "ssh 的 downloadBytes 和包清单对不上（改 data/CliStore.kt 的 defaultDownloadBytes）",
+            sshConstant("SSH_DOWNLOAD_BYTES"),
+            CliStore.defaultDownloadBytes("ssh"),
+        )
+        assertEquals(
+            "ssh 的 installedBytes 和包清单对不上（改 data/CliStore.kt 的 defaultInstalledBytes）",
+            sshConstant("SSH_INSTALLED_BYTES"),
+            CliStore.defaultInstalledBytes("ssh"),
+        )
     }
 
     @Test
@@ -1320,6 +1356,388 @@ class CliLogicTest {
         assertTrue(remove.description.contains("外置 C#"))
         assertTrue(remove.description.contains("NuGet 配置"))
         assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    @Test
+    fun `sqlline offline defaults match the manifest and finalized copy`() {
+        // 离线默认表：显示名、一句话简介（和引擎清单 / 英文表逐字一样）、下载与装好字节数、两档短说明、内存建议、依赖关系。
+        assertEquals("SQLLine（外置）", CliStore.defaultDisplayName("sqlline", null))
+        assertEquals(
+            "SQLLine 1.12.0：命令行里的 SQL 控制台（JDBC），自带 SQLite、MySQL、PostgreSQL 三个 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15），能直接打开工作区里的 .sqlite / .db 文件，也能连 MySQL / PostgreSQL，是内置 SQLite 的高阶替代。它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）。下载约 19 MB、装好约 20 MB。",
+            CliStore.defaultSummary("sqlline"),
+        )
+        assertEquals(19_276_275L, CliStore.defaultDownloadBytes("sqlline"))
+        assertEquals(20_569_863L, CliStore.defaultInstalledBytes("sqlline"))
+        assertEquals(
+            "平时查 SQLite 用内置 python_run；要看表结构、换输出格式、跑 .sql 脚本时才用 SQLLine。",
+            CliStore.defaultModeShortDesc("sqlline", CliStore.MODE_NECESSARY),
+        )
+        assertEquals(
+            "成批的 SQL、大库、要反复查时直接用 SQLLine；单条简单查询仍可用内置 python_run。",
+            CliStore.defaultModeShortDesc("sqlline", CliStore.MODE_HEAVY),
+        )
+        assertEquals("", CliStore.defaultModeShortDesc("sqlline", "unknown"))
+        assertEquals("建议 12 GB 内存及以上的手机使用。", CliStore.defaultMemoryNote("sqlline"))
+        assertEquals("jdk", CliStore.defaultRequires("sqlline"))
+        assertEquals("jdk", CliStore.defaultRuntime("sqlline"))
+        assertEquals("https://github.com/julianhyde/sqlline", CliStore.defaultUpstream("sqlline"))
+        assertEquals("BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）", CliStore.defaultLicense("sqlline"))
+        // 别的工具没有 requirements / runtime / 这些兜底。
+        assertNull(CliStore.defaultRequires("jdk"))
+        assertNull(CliStore.defaultRuntime("python"))
+        assertNull(CliStore.defaultMemoryNote("php"))
+        assertNull(CliStore.defaultLicense("php"))
+        assertNull(CliStore.defaultUpstream("php"))
+
+        // 服务器只报了名字和版本（没有大小、简介、modes、requires、runtime）：按离线默认表补齐。
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"sqlline","version":"1.12.0","hasAuth":false}]}""")
+            .available.single()
+        assertEquals("SQLLine（外置）", item.displayName)
+        assertEquals("1.12.0", item.version)
+        assertEquals(CliStore.defaultSummary("sqlline"), item.description)
+        assertEquals(19_276_275L, item.downloadBytes)
+        assertEquals(20_569_863L, item.installedBytes)
+        assertEquals("jdk", item.requires)
+        assertEquals("jdk", item.runtime)
+        assertEquals("建议 12 GB 内存及以上的手机使用。", item.memoryNote)
+        assertEquals("BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）", item.license)
+        assertEquals("https://github.com/julianhyde/sqlline", item.upstream)
+        assertFalse(item.hasAuth)
+        assertEquals("下载约 19 MB · 装好约 20 MB · 不用登录 · 点开看介绍", cliAvailableFooterLine(item))
+
+        // 已装卡片：服务器只报名字、版本、开关和两档，requires / runtime 缺省也按离线表补成 jdk。
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "sqlline", "version": "1.12.0", "enabled": true, "mode": "necessary",
+                  "modes": ["necessary", "heavy"], "hasAuth": false, "homeBytes": 0, "installedBytes": 20569863 }
+              ],
+              "available": []
+            }
+        """.trimIndent()
+        val snapshot = CliStore.parseList(json)
+        val tool = snapshot.tools.single()
+        assertEquals("jdk", tool.requires)
+        assertEquals("jdk", tool.runtime)
+        assertEquals("SQLLine（外置）", tool.displayName)
+        assertEquals("v1.12.0", cliVersionLabel(tool.version))
+        assertEquals(
+            listOf(
+                "省着用：平时查 SQLite 用内置 python_run；要看表结构、换输出格式、跑 .sql 脚本时才用 SQLLine。",
+                "大活优先：成批的 SQL、大库、要反复查时直接用 SQLLine；单条简单查询仍可用内置 python_run。",
+            ),
+            cliModeExplanationLines(tool),
+        )
+
+        // 装好 / 删掉的提示：有两档，删掉时说明 JDK（外置）不受影响。
+        assertEquals(
+            "已装好「SQLLine（外置）」（v1.12.0），对应的使用技能也已出现。默认「省着用」，现在就能用。",
+            CliStore.installSuccessNotice(tool),
+        )
+        assertEquals(CliStore.installSuccessNotice(tool), CliStore.installSuccessNoticeFallback("sqlline", item))
+        assertEquals(
+            "已删除「SQLLine（外置）」：程序和对应技能都清掉了。JDK（外置）不受影响，以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("sqlline", "SQLLine（外置）", broken = false),
+        )
+    }
+
+    @Test
+    fun `ssh offline defaults match the manifest and finalized copy`() {
+        // 离线默认表：显示名、简介（和引擎 catalog.ssh.description 逐字一样）、下载 / 装好字节数、许可、上游、内存建议。
+        assertEquals("SSH（外置）", CliStore.defaultDisplayName("ssh", null))
+        assertEquals(
+            "OpenSSH 10.0p2 客户端（Debian 13 官方包）：ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent，能连远程主机执行命令、传文件、做端口转发，也能让 git 走 SSH；只能密钥认证、没有交互终端、只能连 IPv4。下载约 5 MB、装好约 15 MB。",
+            CliStore.defaultSummary("ssh"),
+        )
+        assertEquals(5_505_680L, CliStore.defaultDownloadBytes("ssh"))
+        assertEquals(15_933_391L, CliStore.defaultInstalledBytes("ssh"))
+        assertEquals("OpenSSH 许可（BSD 式）+ 各依赖库许可见 LICENSES/", CliStore.defaultLicense("ssh"))
+        assertEquals("https://www.openssh.com/", CliStore.defaultUpstream("ssh"))
+        assertEquals("客户端占用不大（启动前按 64 MB 预留）；建议 8 GB 内存及以上的手机使用。", CliStore.defaultMemoryNote("ssh"))
+        assertNull(CliStore.defaultRequires("ssh"))
+        assertNull(CliStore.defaultRuntime("ssh"))
+
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"ssh","version":"10.0p2","hasAuth":false}]}""")
+            .available.single()
+        assertEquals("SSH（外置）", item.displayName)
+        assertEquals("10.0p2", item.version)
+        assertEquals(CliStore.defaultSummary("ssh"), item.description)
+        assertEquals(5_505_680L, item.downloadBytes)
+        assertEquals(15_933_391L, item.installedBytes)
+        assertEquals("下载约 6 MB · 装好约 16 MB · 不用登录 · 点开看介绍", cliAvailableFooterLine(item))
+        assertEquals(
+            "已删除「SSH（外置）」：程序、工具家里的密钥和对应技能都清掉了。工作区里的文件不受影响，以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("ssh", "SSH（外置）", broken = false),
+        )
+    }
+
+    @Test
+    fun `ssh detail and confirm dialogs explain key-only ipv4 only risks and switch only`() {
+        val ssh = CliStore.Available(
+            "ssh",
+            "SSH（外置）",
+            "10.0p2",
+            "OpenSSH 10.0p2 客户端（Debian 13 官方包）：ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent，能连远程主机执行命令、传文件、做端口转发，也能让 git 走 SSH；只能密钥认证、没有交互终端、只能连 IPv4。下载约 5 MB、装好约 15 MB。",
+            5_505_680L,
+            15_933_391L,
+            false,
+            "OpenSSH 许可（BSD 式）+ 各依赖库许可见 LICENSES/",
+            "https://www.openssh.com/",
+            "客户端占用不大（启动前按 64 MB 预留）；建议 8 GB 内存及以上的手机使用。",
+        )
+        val detail = cliToolDetail(ssh)
+        assertEquals("SSH（外置）", detail.title)
+        assertEquals("v10.0p2 · 官方 Linux 版 · OpenSSH 许可（BSD 式）+ 各依赖库许可见 LICENSES/", detail.subtitle)
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("OpenSSH 10.0p2"))
+        assertTrue(body.contains("18 个包") && body.contains("glibc 2.41"))
+        assertTrue(body.contains("ssh 在远程主机上执行命令") && body.contains("scp / sftp 传文件"))
+        assertTrue(body.contains("-L / -R / -D 端口转发"))
+        assertTrue(body.contains("GIT_SSH_COMMAND / GIT_SSH_VARIANT=ssh"))
+        assertTrue(body.contains("主入口 ssh") && body.contains("ssh-keygen") && body.contains("ssh-agent"))
+        assertTrue(body.contains("ssh-copy-id 是脚本"))
+        assertTrue(body.contains("没有伪终端") && body.contains("只能密钥认证"))
+        assertTrue(body.contains("只能连 IPv4"))
+        assertTrue(body.contains("files/cli-home/ssh/.ssh"))
+        assertTrue(body.contains("私钥外传") && body.contains("restrict / from="))
+        assertTrue(body.contains("只有开关、不分「省着用 / 大活优先」两档"))
+        assertEquals("下载约 6 MB，装好约占 16 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        assertEquals(
+            "客户端占用不大（启动前按 64 MB 预留）；建议 8 GB 内存及以上的手机使用。",
+            detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single(),
+        )
+
+        val install = cliInstallConfirmDialog(ssh)
+        assertFalse(install.danger)
+        assertEquals("安装「SSH（外置）」？", install.title)
+        assertTrue(install.description.contains("6 MB") && install.description.contains("16 MB"))
+        assertTrue(install.description.contains(StringsSettings.CLI_MEMORY_ADVICE_SSH))
+        assertTrue(install.description.contains("App 里没有内置的 SSH，它只有开关、不分两档"))
+
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("ssh", "SSH（外置）", "10.0p2", true, null, emptyList(), false, 0L, 15_933_391L, null))
+        assertEquals("删除「SSH（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("外置 SSH 程序"))
+        assertTrue(remove.description.contains("生成的密钥和 known_hosts"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    @Test
+    fun `requires and runtime parse from installed and available entries`() {
+        val json = """
+            {
+              "ok": true,
+              "installed": [
+                { "name": "jdk", "version": "21.0.13.1", "enabled": true, "modes": ["necessary", "heavy"],
+                  "hasAuth": false, "homeBytes": 0, "installedBytes": 362366641 },
+                { "name": "sqlline", "version": "1.12.0", "enabled": true, "modes": ["necessary", "heavy"],
+                  "hasAuth": false, "homeBytes": 0, "installedBytes": 20569863,
+                  "requires": "jdk", "runtime": "jdk" }
+              ],
+              "available": [
+                { "name": "php", "version": "8.4.29", "hasAuth": false },
+                { "name": "sqlline", "version": "1.12.0", "hasAuth": false, "requires": "jdk", "runtime": "jdk" }
+              ]
+            }
+        """.trimIndent()
+        val snapshot = CliStore.parseList(json)
+        val tools = snapshot.tools.associateBy { it.name }
+        assertNull(tools.getValue("jdk").requires)
+        assertNull(tools.getValue("jdk").runtime)
+        assertEquals("jdk", tools.getValue("sqlline").requires)
+        assertEquals("jdk", tools.getValue("sqlline").runtime)
+        val available = snapshot.available.associateBy { it.name }
+        assertNull(available.getValue("php").requires)
+        assertNull(available.getValue("php").runtime)
+        assertEquals("jdk", available.getValue("sqlline").requires)
+        assertEquals("jdk", available.getValue("sqlline").runtime)
+        // 别的工具就算以后带上了这两个键也照常解析。
+        val explicit = CliStore.parseList(
+            """{"ok":true,"installed":[],"available":[{"name":"custom","version":"1.0","requires":"python","runtime":"python"}]}""",
+        ).available.single()
+        assertEquals("python", explicit.requires)
+        assertEquals("python", explicit.runtime)
+    }
+
+    @Test
+    fun `sqlline detail and confirm dialogs explain sqlite jdk prerequisite and two modes`() {
+        val sqlline = CliStore.Available(
+            "sqlline",
+            "SQLLine（外置）",
+            "1.12.0",
+            "SQLLine 1.12.0：命令行里的 SQL 控制台（JDBC），自带 SQLite、MySQL、PostgreSQL 三个 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15），能直接打开工作区里的 .sqlite / .db 文件，也能连 MySQL / PostgreSQL，是内置 SQLite 的高阶替代。它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）。下载约 19 MB、装好约 20 MB。",
+            19_276_275L,
+            20_569_863L,
+            false,
+            "BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）",
+            "https://github.com/julianhyde/sqlline",
+            "建议 12 GB 内存及以上的手机使用。",
+            requires = "jdk",
+            runtime = "jdk",
+        )
+
+        val detail = cliToolDetail(sqlline)
+        assertEquals("SQLLine（外置）", detail.title)
+        assertEquals(
+            "v1.12.0 · 官方 Linux 版 · BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）",
+            detail.subtitle,
+        )
+        // 照 PHP / C# 的五节结构。
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("SQLLine 1.12.0") && body.contains("带全部依赖的 jar"))
+        assertTrue(body.contains("JDBC") && body.contains("Apache Hive") && body.contains("Beeline"))
+        assertTrue(body.contains("!tables") && body.contains("!columns") && body.contains("成批跑 SQL"))
+        assertTrue(body.contains("table / csv / tsv / json") && body.contains(".sql 脚本"))
+        assertTrue(body.contains(".sqlite / .db") && body.contains("内置 Python 的 sqlite3"))
+        assertTrue(body.contains("cli_run") && body.contains("-e") && body.contains("非交互"))
+        assertTrue(body.contains("入口只有 sqlline 一个"))
+        assertTrue(body.contains("SQLite、MySQL、PostgreSQL 三个纯 Java 的 JDBC 驱动") && body.contains("sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15"))
+        assertTrue(body.contains("也能用 JDBC 连 MySQL / PostgreSQL"))
+        assertFalse(body.contains("只带 SQLite"))
+        assertTrue(body.contains("没有 CSV 导入") && body.contains("内置 Python"))
+        assertTrue(body.contains("数据库文件必须在当前工作区里"))
+        assertTrue(body.contains("要先装好并打开 JDK（外置）") && body.contains("卸载 JDK 前要先卸载它"))
+        assertTrue(body.contains("默认「省着用」") && body.contains("大活优先") && body.contains("装的内容不分档"))
+        assertTrue(body.contains("BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）"))
+        assertFalse(body.contains("项目级 JDK"))
+        assertEquals("下载约 19 MB，装好约占 20 MB（装完自动删掉下载包）。", detail.sections.first { it.heading == "占多大地方" }.paragraphs.single())
+        assertEquals("建议 12 GB 内存及以上的手机使用。", detail.sections.first { it.heading == "设备内存建议" }.paragraphs.single())
+
+        // 安装确认框：大小、内存建议、要先装并打开 JDK（外置）、两档都要说清。
+        val install = cliInstallConfirmDialog(sqlline)
+        assertFalse(install.danger)
+        assertEquals("安装「SQLLine（外置）」？", install.title)
+        assertEquals("安装", install.confirmLabel)
+        assertTrue(install.description.contains("19 MB") && install.description.contains("20 MB"))
+        assertTrue(install.description.contains("建议 12 GB 内存及以上的手机使用。"))
+        assertTrue(install.description.contains("要先装好并打开 JDK（外置）"))
+        assertTrue(install.description.contains("默认「省着用」"))
+        assertFalse(install.description.contains("只有开关、不分两档"))
+
+        // 卸载确认框：JDK（外置）和工作区里的文件都不受影响。
+        val sqllineTool = CliStore.Tool(
+            "sqlline", "SQLLine（外置）", "1.12.0", true, "necessary", emptyList(), false, 0L, 20_569_863L, null,
+            requires = "jdk", runtime = "jdk",
+        )
+        val remove = cliRemoveConfirmDialog(sqllineTool)
+        assertEquals("删除「SQLLine（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("外置 SQLLine"))
+        assertTrue(remove.description.contains("JDK（外置）"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    @Test
+    fun `sqlline is a sub option under the jdk card and never in the available list`() {
+        val jdkInstalled = """{"name":"jdk","version":"21.0.13.1","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":362366641}"""
+        val jdkDisabled = """{"name":"jdk","version":"21.0.13.1","enabled":false,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":362366641}"""
+        val sqllineInstalled = """{"name":"sqlline","version":"1.12.0","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":20569863,"requires":"jdk","runtime":"jdk"}"""
+        val sqllineAvailable = """{"name":"sqlline","version":"1.12.0","hasAuth":false,"requires":"jdk","runtime":"jdk"}"""
+
+        // 1) JDK 没装：没有子项，sqlline 哪儿都不出现（连「能装的」里也没有），只在 JDK 的详情里有那一句。
+        val noJdk = parseCliListToPageModel(
+            """{"ok":true,"installed":[],"available":[$jdkInstalled,$sqllineAvailable]}""",
+        )
+        assertTrue(noJdk.installedCards.isEmpty())
+        assertEquals(listOf("jdk"), noJdk.availableCards.map { it.item.name })
+        assertTrue(noJdk.installedCards.none { it.subOption != null })
+        assertTrue(noJdk.availableCards.none { it.item.name == "sqlline" })
+        val jdkDetailBody = cliToolDetail(noJdk.availableCards.single().item).sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(jdkDetailBody.contains("装好之后，还可以在它底下加装 SQLLine（外置）"))
+        assertFalse(noJdk.showAllInstalledNote)
+
+        // 2) JDK 装着、开着，sqlline 没装：子项给安装入口和详情；不在「能装的」里；「全装了」不出现（子项还能装）。
+        val jdkOn = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkInstalled],"available":[$sqllineAvailable]}""",
+        )
+        assertEquals(1, jdkOn.installedCards.size)
+        val jdkCardOn = jdkOn.installedCards.single()
+        assertEquals("jdk", jdkCardOn.tool.name)
+        assertNotNull(jdkCardOn.subOption)
+        val subAvailable = jdkCardOn.subOption!!
+        assertNull(subAvailable.tool)
+        assertNull(subAvailable.installed)
+        assertEquals("sqlline", subAvailable.item?.name)
+        assertEquals("SQLLine（外置）", subAvailable.available?.displayName)
+        assertEquals(CliStore.defaultSummary("sqlline"), subAvailable.available?.summary)
+        assertEquals("下载约 19 MB · 装好约 20 MB · 不用登录 · 点开看介绍", subAvailable.available?.footerLine)
+        assertNull(subAvailable.hint)
+        assertTrue(jdkOn.availableCards.isEmpty())
+        assertFalse(jdkOn.showAllInstalledNote)
+        // 子项的详情照 sqlline 的定稿文案。
+        val subDetail = cliToolDetail(subAvailable.item!!)
+        assertEquals("SQLLine（外置）", subDetail.title)
+        assertTrue(subDetail.sections.any { it.heading == "设备内存建议" && it.paragraphs.first().contains("12 GB") })
+
+        // 3) JDK 装着、关着，sqlline 没装：子项照给（安装入口在、卡片带提示）；同样不在「能装的」里。
+        val jdkOff = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkDisabled],"available":[$sqllineAvailable]}""",
+        )
+        val jdkCardOff = jdkOff.installedCards.single()
+        assertFalse(jdkCardOff.enabled)
+        assertNotNull(jdkCardOff.subOption)
+        assertEquals("sqlline", jdkCardOff.subOption?.item?.name)
+        // 提示挂在子项上（安装按钮在界面上置灰）。
+        assertEquals("需要先打开 JDK（外置）才能使用", jdkCardOff.subOption?.hint)
+        assertTrue(jdkOff.availableCards.isEmpty())
+        assertFalse(jdkOff.showAllInstalledNote)
+
+        // 4) JDK 装着、开着，sqlline 装着：子项给已装卡片（开关、档位、卸载）；sqlline 不在顶层「已装」里。
+        val allInstalled = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkInstalled,$sqllineInstalled],"available":[]}""",
+        )
+        assertEquals(listOf("jdk"), allInstalled.installedCards.map { it.tool.name })
+        val subInstalled = allInstalled.installedCards.single().subOption!!
+        assertEquals("sqlline", subInstalled.tool?.name)
+        assertNull(subInstalled.available)
+        assertNull(subInstalled.hint)
+        val subCard = subInstalled.installed!!
+        assertTrue(subCard.enabled)
+        assertTrue(subCard.showModeSelector)
+        assertEquals("necessary", subCard.selectedMode)
+        assertEquals(listOf("necessary" to "省着用（默认）", "heavy" to "大活优先"), subCard.modeOptions)
+        assertEquals(
+            listOf(
+                "省着用：平时查 SQLite 用内置 python_run；要看表结构、换输出格式、跑 .sql 脚本时才用 SQLLine。",
+                "大活优先：成批的 SQL、大库、要反复查时直接用 SQLLine；单条简单查询仍可用内置 python_run。",
+            ),
+            subCard.modeLines,
+        )
+        assertFalse(subCard.showClearLogin)
+        assertTrue(subCard.metaLine.contains("MB"))
+        assertTrue(allInstalled.availableCards.isEmpty())
+        // 所有工具都装了（清单里 sqlline 是 JDK 的子项），「全装了」那句要出现。
+        assertTrue(allInstalled.showAllInstalledNote)
+
+        // 5) JDK 装着但关着，sqlline 装着：子项照给，带「需要先打开 JDK（外置）」的提示。
+        val installedWithJdkOff = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkDisabled,$sqllineInstalled],"available":[]}""",
+        )
+        val offSub = installedWithJdkOff.installedCards.single().subOption!!
+        assertEquals("sqlline", offSub.tool?.name)
+        assertEquals("需要先打开 JDK（外置）才能使用", offSub.hint)
+        assertTrue(installedWithJdkOff.showAllInstalledNote)
+
+        // 6) sqlline 自己的开关关着：子项是已装卡片，但收起档位、显示停用说明；JDK 开着时没有 JDK 提示。
+        val sqllineOff = sqllineInstalled.replace("\"enabled\":true", "\"enabled\":false")
+        val subSelfOff = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkInstalled,$sqllineOff],"available":[]}""",
+        ).installedCards.single().subOption!!
+        assertFalse(subSelfOff.installed!!.enabled)
+        assertFalse(subSelfOff.installed!!.showModeSelector)
+        assertNotNull(subSelfOff.installed!!.disabledHint)
+        assertNull(subSelfOff.hint)
+
+        // 7) 别的工具还能装时照常排在「能装的」里，只把 sqlline 拿掉。
+        val withOther = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkInstalled],"available":[$sqllineAvailable,{"name":"php","version":"8.4.29","hasAuth":false}]}""",
+        )
+        assertEquals(listOf("php"), withOther.availableCards.map { it.item.name })
+        assertFalse(withOther.showAllInstalledNote)
+        assertEquals("sqlline", withOther.installedCards.single().subOption?.item?.name)
     }
 
     /** 清单里 [name] 那一个条目的正文：从 `name: "x",` 这一行到这一个条目收尾的 `  },` 为止（条目里嵌套的对象缩进都更深，不会撞上）。 */

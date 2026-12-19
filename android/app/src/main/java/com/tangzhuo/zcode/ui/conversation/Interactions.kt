@@ -47,7 +47,12 @@ import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * 需要用户处理的事，显示在输入框的位置（官方的规则：输入框位置一次只显示一样东西，
@@ -106,6 +111,7 @@ private fun PermissionCard(interaction: JsonObject, payload: JsonObject, session
     val scope = rememberCoroutineScope()
     val interactionId = interaction.str("interactionId") ?: return
     val options = payload.objects("options")
+    val toolName = payload.str("toolName")
     var feedback by remember(interactionId) { mutableStateOf("") }
     fun answer(optionId: String, freeText: String? = null) {
         scope.launch { session.resolveInteraction(interactionId, optionId, freeText) }
@@ -115,9 +121,14 @@ private fun PermissionCard(interaction: JsonObject, payload: JsonObject, session
             AwaitingBadge(Texts.AWAITING_APPROVAL)
             Text(Texts.NEED_PERMISSION, style = ZCodeType.uiLg, color = MaterialTheme.colorScheme.onSurface)
         }
-        payload.str("toolName")?.let { Text(it, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface) }
-        payload.str("summary")?.takeIf { it.isNotBlank() }?.let { Text(it, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface) }
-        (payload.str("detail") ?: payload.pathStr("display", "title"))?.takeIf { it.isNotBlank() }?.let {
+        toolName?.let { Text(it, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface) }
+        payload.str("summary")?.takeIf { it.isNotBlank() }?.let {
+            Text(maskVaultSecretInText(toolName, it), style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+        }
+        // 展开详情：payload.detail 是模型传来的工具参数（v4 里是个对象）。vault_save 的 secret 在这里也只看得到 ••••••。
+        val detailText = maskedDetailText(toolName, payload["detail"])
+            ?: payload.pathStr("display", "title")?.let { maskVaultSecretInText(toolName, it) }
+        detailText?.takeIf { it.isNotBlank() }?.let {
             Text(
                 it,
                 style = ZCodeType.monoBase.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -303,3 +314,51 @@ private fun GenericInteractionCard(interaction: JsonObject, payload: JsonObject,
 }
 
 private fun firstLine(text: String): String = text.lineSequence().firstOrNull()?.trim().orEmpty()
+
+// ── 密码箱确认框 / 详情里的掩码（1.7.4）──────────────────────────────────────
+// vault_save 的 secret 是模型刚从用户那里拿到的明文密码：确认框（以及展开详情）里不能原样显示，
+// 一律换成 ••••••。真正的取用走界面自己的输入窗，模型读不到密码箱里的密码。
+
+internal const val VAULT_SAVE_TOOL = "mcp__zcode_vault__vault_save"
+internal const val VAULT_SECRET_MASK = "••••••"
+
+internal fun isVaultSaveTool(toolName: String?): Boolean =
+    toolName == "vault_save" || toolName == VAULT_SAVE_TOOL
+
+/**
+ * 确认框 / 展开详情显示的参数文本：[detail] 是对象就转成 JSON 文本（secret 换成掩码），是字符串就把里面的
+ * `"secret": "…"` 也换掉；没有 detail 返回 null（调用方再退到 display.title）。
+ */
+internal fun maskedDetailText(toolName: String?, detail: JsonElement?): String? {
+    if (detail == null || detail is JsonNull) return null
+    if (detail is JsonPrimitive) {
+        val raw = detail.contentOrNull ?: return null
+        return maskVaultSecretInText(toolName, raw).takeIf { it.isNotBlank() }
+    }
+    return maskVaultSecretInElement(toolName, detail).toString().takeIf { it.isNotBlank() }
+}
+
+/** 文本里出现 JSON 形式的 secret（普通或转义过的）时把值换成掩码；只对 vault_save 生效。 */
+internal fun maskVaultSecretInText(toolName: String?, text: String): String {
+    if (!isVaultSaveTool(toolName)) return text
+    val plainMasked = JSON_SECRET_FIELD.replace(text) { match ->
+        match.groupValues[1] + "\"" + VAULT_SECRET_MASK + "\""
+    }
+    return ESCAPED_JSON_SECRET_FIELD.replace(plainMasked) { match ->
+        match.groupValues[1] + "\\\"" + VAULT_SECRET_MASK + "\\\""
+    }
+}
+
+private fun maskVaultSecretInElement(toolName: String?, element: JsonElement): JsonElement {
+    if (!isVaultSaveTool(toolName)) return element
+    return when (element) {
+        is JsonObject -> JsonObject(element.mapValues { (key, value) ->
+            if (key == "secret") JsonPrimitive(VAULT_SECRET_MASK) else maskVaultSecretInElement(toolName, value)
+        })
+        is JsonArray -> JsonArray(element.map { maskVaultSecretInElement(toolName, it) })
+        else -> element
+    }
+}
+
+private val JSON_SECRET_FIELD = Regex("""("secret"\s*:\s*)(?:"(?:[^"\\]|\\.)*"|[^,}\s]+)""")
+private val ESCAPED_JSON_SECRET_FIELD = Regex("""(\\"secret\\"\s*:\s*)(?:\\"(?:[^"\\]|\\.)*\\"|[^,}\\s]+)""")

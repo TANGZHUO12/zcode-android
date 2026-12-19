@@ -86,6 +86,11 @@ const APP_PROTECTED_ROOTS = Object.freeze([
   'files/bin',
   // 服务端写的运行状态：原生护栏的规则文件、引擎状态、安装状态
   'files/run',
+  // 运行状态里的令牌（访问令牌、engine-status.json）：1.7.4 起从 files/run 挪进这个子目录。
+  // files/run 本身要保持可读（统一入口、启动器、构建工具要读 guard-rules.json），所以令牌单独放这一处，
+  // 同时进「受保护」和「秘密」两个名单：读写都不许。只有引擎进程（不受护栏）和界面进程（护栏之外）碰它；
+  // 模型命令里的 BuildTools CLI 要看的 browserBridge 信息另有一份只含桥信息的小文件（files/run/cli-status.json）。
+  'files/run/private',
   // 拦截记录：模型不能把自己的拦截记录抹掉
   'files/logs',
   // 在手机上编安卓 App 的工具包：改了 jar 就能冒充工具
@@ -94,6 +99,9 @@ const APP_PROTECTED_ROOTS = Object.freeze([
   'files/go',
   // GCC 的头文件、启动文件、运行库（1.6.0）：同一个理由。要执行的编译程序在安装库目录里，本来就写不了
   'files/gcc',
+  // protoc 的标准 .proto 库（1.7.x）：模型编 .proto 时要读它，但改坏了以后每次生成的都是它塞进去的东西。
+  // 标准 .proto 目录，只许读不许写（防模型改坏）。
+  'files/protoc',
   // 签名密钥：apksigner 自己读它签名不受影响
   'files/signing',
   // 给 Node 用的证书信任清单（引擎启动时从系统证书库导出的）：加一张证书，之后所有 https 连接都可能被中间人解密
@@ -110,6 +118,8 @@ const APP_PROTECTED_ROOTS = Object.freeze([
   // 2026-12-13 补：家原来只在 SECRET_ROOTS 里，结果三层护栏对它都是「拦读不拦写」；秘密目录要两个名单里都有。
   'files/cli',
   'files/cli-home',
+  // 密码箱（1.7.4）：箱子和设备钥匙槽都在这里，只由界面进程读写；模型读写都不许（也在 SECRET_ROOTS 里）。
+  'files/vault',
   // 界面进程的偏好和数据库
   'shared_prefs',
   'databases',
@@ -128,7 +138,7 @@ const APP_PROTECTED_ROOTS = Object.freeze([
  * 2026-12-12 之前「受保护」只拦写：用变量拼路径的 `cat` 实测读到了 shared_prefs 里的假密钥；模型的 Read 工具
  * （agent 进程里直接 fs.readFile）同样能读——原生护栏和 Node 这一层都是这次一起补上的。
  */
-const SECRET_ROOTS = Object.freeze(['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs', 'files/cli-home'])
+const SECRET_ROOTS = Object.freeze(['shared_prefs', 'databases', 'files/adbw', 'files/signing', 'files/certs', 'files/cli-home', 'files/run/private', 'files/vault'])
 
 /**
  * 一条路径参数 → 绝对路径，**不折叠 `.` 和 `..`**（2026-12-13 改，以前用 path.resolve，它按字面把 `..` 退一级）：

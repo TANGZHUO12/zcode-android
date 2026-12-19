@@ -40,6 +40,23 @@ import com.tangzhuo.zcode.data.UiPrefs
 import com.tangzhuo.zcode.data.UserInstructionsStore
 import com.tangzhuo.zcode.data.SavedWorkflowStore
 import com.tangzhuo.zcode.data.UsageStatsStore
+import com.tangzhuo.zcode.data.VaultAuthError
+import com.tangzhuo.zcode.data.VaultBridge
+import com.tangzhuo.zcode.data.VaultBridgeServer
+import com.tangzhuo.zcode.data.VaultCorruptError
+import com.tangzhuo.zcode.data.VaultDeviceKeyError
+import com.tangzhuo.zcode.data.VaultDeviceKeyMissing
+import com.tangzhuo.zcode.data.VaultError
+import com.tangzhuo.zcode.data.VaultItemMeta
+import com.tangzhuo.zcode.data.VaultItemPayload
+import com.tangzhuo.zcode.data.VaultKeys
+import com.tangzhuo.zcode.data.VaultLockedOut
+import com.tangzhuo.zcode.data.VaultNotFound
+import com.tangzhuo.zcode.data.VaultPinOutcome
+import com.tangzhuo.zcode.data.VaultPromptRequest
+import com.tangzhuo.zcode.data.VaultPutInput
+import com.tangzhuo.zcode.data.VaultStore
+import com.tangzhuo.zcode.data.VaultWrongPin
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.engine.EngineController
 import com.tangzhuo.zcode.engine.EnginePrefs
@@ -101,6 +118,25 @@ sealed interface TerminalCheck {
     data object Checking : TerminalCheck
     data object Ok : TerminalCheck
     data class Unavailable(val reason: String) : TerminalCheck
+}
+
+/** 密码箱界面层的结果；错误种类由界面映射成给用户看的话（StringsSettings.XXX）。 */
+sealed interface VaultActionResult<out T> {
+    data class Ok<T>(val value: T) : VaultActionResult<T>
+    data class Failed(val kind: VaultErrorKind, val retryAfterSeconds: Long = 0L) : VaultActionResult<Nothing>
+}
+
+enum class VaultErrorKind { WrongPin, LockedOut, DeviceKeyMissing, DeviceKeyMismatch, Corrupt, Invalid, Io }
+
+/** 一条正等着用户在输入窗里输密码的模型请求；密码只经对话框回调，不经这里。 */
+class PendingVaultPrompt(val request: VaultPromptRequest, val result: CompletableDeferred<VaultPinOutcome>) {
+    private val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun answer(outcome: VaultPinOutcome): Boolean {
+        if (!answered.compareAndSet(false, true)) return false
+        result.complete(outcome)
+        return true
+    }
 }
 
 class AppModel(private val application: Application) : ViewModel() {
@@ -374,6 +410,40 @@ class AppModel(private val application: Application) : ViewModel() {
     private val _terminalEnabled = MutableStateFlow(EnginePrefs.terminalEnabled(application))
     val terminalEnabled: StateFlow<Boolean> = _terminalEnabled.asStateFlow()
 
+    // ── 密码箱（1.7.4，用户 2026-12-19 定）──────────────────────────────────
+    // 箱子文件在 App 自己的 files/vault/（秘密目录，模型读写都不许）；只在界面进程里读写。
+    private val vaultStore = VaultStore(application)
+    private val _vaultEnabled = MutableStateFlow(vaultStore.exists())
+    val vaultEnabled: StateFlow<Boolean> = _vaultEnabled.asStateFlow()
+    private val _vaultUnlocked = MutableStateFlow(false)
+    val vaultUnlocked: StateFlow<Boolean> = _vaultUnlocked.asStateFlow()
+    private val _vaultItems = MutableStateFlow<List<VaultItemMeta>>(emptyList())
+    val vaultItems: StateFlow<List<VaultItemMeta>> = _vaultItems.asStateFlow()
+
+    /** 连续输错次数和等待到什么时候（记在箱子里，重启 App 不清零）。 */
+    private val _vaultFailures = MutableStateFlow(0)
+    val vaultFailures: StateFlow<Int> = _vaultFailures.asStateFlow()
+    private val _vaultLockedUntilMs = MutableStateFlow(0L)
+    val vaultLockedUntilMs: StateFlow<Long> = _vaultLockedUntilMs.asStateFlow()
+
+    /** 模型经桥发来、正等着用户输密码的请求；VaultSection 里的 VaultPinDialogHost 显示它。 */
+    private val _vaultPrompt = MutableStateFlow<PendingVaultPrompt?>(null)
+    val vaultPrompt: StateFlow<PendingVaultPrompt?> = _vaultPrompt.asStateFlow()
+
+    @Volatile
+    private var vaultSession: VaultStore.VaultSession? = null
+
+    /** 给引擎（:engine 进程）的桥：抽象套接字 zcode_vault，每个请求都由界面自己弹输入窗。 */
+    private val vaultBridge = VaultBridge(
+        store = vaultStore,
+        deviceKey = VaultKeys,
+        prompt = { request -> requestVaultPin(request) },
+    )
+    private val vaultBridgeServer = VaultBridgeServer(
+        bridge = vaultBridge,
+        engineProcessName = application.packageName + ":engine",
+    )
+
     private val _page = MutableStateFlow(Page.NewTask)
     val page: StateFlow<Page> = _page.asStateFlow()
 
@@ -480,6 +550,8 @@ class AppModel(private val application: Application) : ViewModel() {
 
     init {
         engine.start()
+        // 密码箱的桥在界面进程里监听抽象套接字 zcode_vault（只认本 App 的 :engine 进程）。
+        vaultBridgeServer.start()
         // 插件装了、卸了、启停了：新建任务页上干净的草稿会话换成新的，让新的插件、技能马上能用（上游 invalidateDraftRuntime）。
         viewModelScope.launch { plugins.revision.drop(1).debounce(300).collect { store.rebuildPristineDraft() } }
         // 引擎就绪了就去连内置浏览器的那条桥；面板关着也连着（见 BrowserSession）。
@@ -1049,7 +1121,197 @@ class AppModel(private val application: Application) : ViewModel() {
         _dismissedErrors.value = (_dismissedErrors.value + fingerprint).let { all -> all.drop((all.size - 20).coerceAtLeast(0)).toSet() }
     }
 
+    // ── 密码箱（1.7.4）──────────────────────────────────────────────────────
+
+    /** 重新读箱子状态和退避计数（进入设置页时调；不动箱子文件）。 */
+    suspend fun vaultRefresh() {
+        withContext(Dispatchers.IO) {
+            val enabled = vaultStore.exists()
+            _vaultEnabled.value = enabled
+            if (!enabled) {
+                _vaultFailures.value = 0
+                _vaultLockedUntilMs.value = 0L
+                return@withContext
+            }
+            runCatching { vaultStore.lockoutStatus(VaultKeys) }.onSuccess { status ->
+                _vaultFailures.value = status.failures
+                _vaultLockedUntilMs.value = status.lockedUntilMs
+            }
+        }
+    }
+
+    private fun vaultMapError(error: Throwable): VaultActionResult.Failed = when (error) {
+        is VaultWrongPin -> {
+            _vaultFailures.value = error.failures
+            _vaultLockedUntilMs.value = 0L
+            VaultActionResult.Failed(VaultErrorKind.WrongPin)
+        }
+        is VaultLockedOut -> {
+            _vaultFailures.value = error.failures
+            _vaultLockedUntilMs.value = error.lockedUntilMs
+            VaultActionResult.Failed(VaultErrorKind.LockedOut, error.retryAfterSeconds)
+        }
+        is VaultDeviceKeyMissing -> VaultActionResult.Failed(VaultErrorKind.DeviceKeyMissing)
+        is VaultDeviceKeyError -> VaultActionResult.Failed(VaultErrorKind.DeviceKeyMismatch)
+        is VaultCorruptError -> VaultActionResult.Failed(VaultErrorKind.Corrupt)
+        is VaultAuthError -> VaultActionResult.Failed(VaultErrorKind.WrongPin)
+        is VaultNotFound -> VaultActionResult.Failed(VaultErrorKind.Invalid)
+        is VaultError -> {
+            val message = error.message.orEmpty()
+            val invalid = listOf("不能为空", "已经有", "没有这条", "6 位数字", "level").any { message.contains(it) }
+            VaultActionResult.Failed(if (invalid) VaultErrorKind.Invalid else VaultErrorKind.Io)
+        }
+        else -> VaultActionResult.Failed(VaultErrorKind.Io)
+    }
+
+    private fun installVaultSession(session: VaultStore.VaultSession, items: List<VaultItemMeta>) {
+        val previous = vaultSession
+        vaultSession = session
+        _vaultItems.value = items
+        _vaultUnlocked.value = true
+        _vaultEnabled.value = true
+        previous?.close()
+    }
+
+    /** 锁上设置页里的会话（离开密码箱页 / 点「锁定」时调）；VMK 在内存里清零。 */
+    fun vaultLock() {
+        val previous = vaultSession
+        vaultSession = null
+        _vaultUnlocked.value = false
+        _vaultItems.value = emptyList()
+        previous?.close()
+    }
+
+    /** 开启密码箱（输两遍 6 位数字密码一致之后才调）；建好后直接进入已解锁状态。 */
+    suspend fun vaultCreate(pin: String): VaultActionResult<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val session = vaultStore.createAndOpen(pin, VaultKeys)
+            try {
+                val items = session.list()
+                installVaultSession(session, items)
+            } catch (error: Exception) {
+                session.close()
+                throw error
+            }
+            _vaultFailures.value = 0
+            _vaultLockedUntilMs.value = 0L
+            VaultActionResult.Ok(Unit)
+        } catch (error: Exception) {
+            vaultMapError(error)
+        }
+    }
+
+    /** 设置页里输 6 位密码解锁。 */
+    suspend fun vaultUnlock(pin: String): VaultActionResult<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val session = vaultStore.unlockWithPin(pin, VaultKeys)
+            try {
+                val items = session.list()
+                installVaultSession(session, items)
+            } catch (error: Exception) {
+                session.close()
+                throw error
+            }
+            _vaultFailures.value = 0
+            _vaultLockedUntilMs.value = 0L
+            VaultActionResult.Ok(Unit)
+        } catch (error: Exception) {
+            vaultMapError(error)
+        }
+    }
+
+    suspend fun vaultReveal(id: String): VaultActionResult<String> = withContext(Dispatchers.IO) {
+        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        try {
+            VaultActionResult.Ok(session.reveal(id))
+        } catch (error: Exception) {
+            vaultMapError(error)
+        }
+    }
+
+    suspend fun vaultEntry(id: String): VaultActionResult<VaultItemPayload> = withContext(Dispatchers.IO) {
+        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        try {
+            VaultActionResult.Ok(session.item(id))
+        } catch (error: Exception) {
+            vaultMapError(error)
+        }
+    }
+
+    /** UI 里新增（[id] 为空）或修改（[id] 是原条目 id）一条。 */
+    suspend fun vaultSave(id: String?, input: VaultPutInput): VaultActionResult<VaultItemMeta> = withContext(Dispatchers.IO) {
+        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        val clean = input.name.trim()
+        if (clean.isEmpty() || clean.length > VaultBridge.MAX_NAME_CHARS) return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        if (input.secret.isEmpty() || input.secret.length > VaultBridge.MAX_SECRET_CHARS) return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        if (listOf(input.kind, input.username, input.url, input.notes).any { it.length > VaultBridge.MAX_FIELD_CHARS }) {
+            return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        }
+        try {
+            val normalized = input.copy(name = clean)
+            val meta = if (id != null) {
+                session.update(id, normalized)
+            } else {
+                val existing = session.list().any { it.name.trim().lowercase() == clean.lowercase() }
+                if (!existing && session.list().size >= VaultBridge.MAX_ENTRIES) {
+                    return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+                }
+                session.put(normalized, "upsert").meta
+            }
+            _vaultItems.value = session.list()
+            VaultActionResult.Ok(meta)
+        } catch (error: Exception) {
+            vaultMapError(error)
+        }
+    }
+
+    suspend fun vaultDelete(id: String): VaultActionResult<Unit> = withContext(Dispatchers.IO) {
+        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        try {
+            session.delete(id)
+            _vaultItems.value = session.list()
+            VaultActionResult.Ok(Unit)
+        } catch (error: Exception) {
+            vaultMapError(error)
+        }
+    }
+
+    /** 桥发来的请求：把界面切到「设置 → 密码箱」并等用户在输入窗里输完 / 取消。 */
+    private suspend fun requestVaultPin(request: VaultPromptRequest): VaultPinOutcome {
+        val pending = PendingVaultPrompt(request, CompletableDeferred())
+        withContext(Dispatchers.Main.immediate) {
+            _vaultPrompt.value = pending
+            _page.value = Page.Settings
+            selectSettingsSection(SettingsSection.Vault)
+            if (!_inForeground.value) {
+                runCatching {
+                    application.startActivity(
+                        Intent(application, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    )
+                }
+            }
+        }
+        return try {
+            pending.result.await()
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                if (_vaultPrompt.value === pending) _vaultPrompt.value = null
+            }
+        }
+    }
+
+    /** 输入窗的结果（密码只在界面进程里传给等待的桥，不发给引擎）。 */
+    fun answerVaultPrompt(outcome: VaultPinOutcome) {
+        val pending = _vaultPrompt.value ?: return
+        if (pending.answer(outcome)) _vaultPrompt.value = null
+    }
+
     override fun onCleared() {
+        vaultBridgeServer.close()
+        _vaultPrompt.value?.answer(VaultPinOutcome.Cancelled)
+        _vaultPrompt.value = null
+        vaultLock()
         terminal.destroy()
         connection.client?.close()
         engine.close()

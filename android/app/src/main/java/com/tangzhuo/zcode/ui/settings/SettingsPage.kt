@@ -130,6 +130,7 @@ fun SettingsPage(model: AppModel) {
                             SettingsSection.Appearance -> AppearanceSection(model)
                             SettingsSection.General -> GeneralSection(model)
                             SettingsSection.Permissions -> PermissionsSection(model)
+                            SettingsSection.Vault -> VaultSection(model)
                             SettingsSection.Browser -> BrowserSettingsSection(model)
                             SettingsSection.Projects -> ProjectManagementSection(model)
                             SettingsSection.Archives -> ArchiveManagementSection(model)

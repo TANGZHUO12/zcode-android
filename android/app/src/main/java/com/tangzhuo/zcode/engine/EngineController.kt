@@ -53,7 +53,7 @@ sealed interface EngineState {
         /** 媒体的桥（engine/media-bridge.mjs，1.6.6）：界面进程用它把 :media 拉起来；没起来就是 0 和空串。 */
         val mediaPort: Int = 0,
         val mediaToken: String = "",
-        /** CLI 管理接口（`/cli/` 路径，1.6.7）的独立令牌：只放内存、经 Intent 传给引擎进程，绝不写进任何文件。 */
+        /** CLI 管理接口（`/cli/` 路径，1.6.7）的独立令牌：界面进程经 Intent 交给引擎，再经秘密目录里的临时文件交给引擎读一次（读后即删），不进环境变量。 */
         val cliAdminToken: String = "",
     ) : EngineState {
         val httpUrl: String get() = "http://$host:$port"
@@ -66,7 +66,7 @@ sealed interface EngineState {
 /**
  * 界面进程里的引擎管理器：拉起 :engine 进程、等待服务端就绪、异常退出后按退避重启。
  *
- * 两个进程只通过文件交接：引擎入口在服务端开始监听后写 `run/engine-status.json`（地址、端口、令牌），
+ * 两个进程只通过文件交接：引擎入口在服务端开始监听后写 `run/private/engine-status.json`（地址、端口、令牌），
  * 进程结束时写 `logs/last-exit.txt`。对 :engine 只绑定不带 BIND_AUTO_CREATE —— 引擎崩溃后系统
  * 不会自己把服务重建起来（重建出来的进程里没有 Node），重启完全由这里掌握。
  */
@@ -83,7 +83,7 @@ class EngineController(private val context: Context) {
     private var failures = 0
     private var firstFailureAt = 0L
 
-    /** CLI 管理令牌（32 字节 hex，只留内存不写盘）：界面进程启动时生成，经 Intent 传给 EngineService。 */
+    /** CLI 管理令牌（32 字节 hex）：界面进程启动时生成，经 Intent 传给 EngineService（由它写进秘密目录的临时文件交给引擎读一次）。 */
     private var cliAdminToken: String = generateCliAdminToken()
 
     private val connection = object : ServiceConnection {

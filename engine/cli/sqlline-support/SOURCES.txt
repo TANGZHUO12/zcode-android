@@ -1,0 +1,20 @@
+外置 SQLLine（engine/cli/sqlline-support/SOURCES.txt）——由 tools/build-sqlline-packages.py 生成。
+
+装到工具目录里的文件都是公开的 Maven 仓库里的官方产物，一个字节没改（版本、字节数、sha256 见 sqlline-packages.mjs）：
+  SQLLine 1.12.0（含全部依赖）  https://github.com/julianhyde/sqlline           BSD-3-Clause
+    · JLine 3.21.0（terminal / reader / builtins / console / style / terminal-jna / terminal-jansi）
+                                           https://github.com/jline/jline3              BSD-3-Clause
+    · jansi 2.4.0                           https://github.com/fusesource/jansi          Apache-2.0
+    · JNA 5.9.0                             https://github.com/java-native-access/jna    LGPL-2.1-or-later OR Apache-2.0（按 Apache-2.0 用）
+  sqlite-jdbc 3.55.0.0（SQLite 的 JDBC 驱动，内含 SQLite 3.55.0；com.xerial:sqlite-jdbc）
+                                           https://github.com/xerial/sqlite-jdbc       Apache-2.0（含 BSD-2-Clause 的 zentus 部分）
+    · lib/native/libsqlitejdbc.so 是从这个 jar 里取出来的 Linux aarch64 原生库（glibc 版）
+  mysql-connector-j 8.4.0（MySQL 的 JDBC 驱动；com.mysql:mysql-connector-j，纯 Java）
+                                           https://github.com/mysql/mysql-connector-j    GPL-2.0 with Universal FOSS Exception 1.0
+  postgresql 42.7.15（PostgreSQL 的 JDBC 驱动；org.postgresql:postgresql，纯 Java；jar 里带 4 个 OnGres 的 BSD-2-Clause 许可）
+                                           https://github.com/pgjdbc/pgjdbc             BSD-2-Clause
+
+许可全文都在 LICENSES/ 里：JNA、sqlite-jdbc 和 PostgreSQL 驱动（META-INF/LICENSE 与 META-INF/licenses/ 下的 OnGres 许可）的取自它们自己的 jar；
+SQLLine、JLine、MySQL 驱动的 jar 里没有，取自它们 GitHub 仓库（julianhyde/sqlline 的 main/LICENSE、main/NOTICE；jline/jline3 的
+jline-parent-3.21.0/LICENSE.txt；mysql/mysql-connector-j 的 8.4.0/LICENSE），字节数和 sha256 钉在生成器里；jansi 的 jar 里也没有，
+用 JNA jar 里那份 Apache-2.0 标准全文（同一个许可证，文字相同）。

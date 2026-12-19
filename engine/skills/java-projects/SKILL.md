@@ -13,9 +13,7 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
 
 **这台手机上有两套 JDK，并存、互不相干**。上面这些名字（`java` / `javac` / `jar` / `keytool` / `jshell`）、Gradle 和 `zc build` 走的都是
 **项目级 JDK 17**（裁剪版，本技能讲的就是它）。**外置 JDK 21**（完整版 OpenJDK 21.0.13.1 LTS，Temurin；用户在「设置 → CLI」里装「JDK（外置）」）
-不接管这些名字，只用自己的入口：主入口 `jdk` 就是 java（`jdk -version`、`jdk Hello`、`jdk -jar app.jar`），其余工具是 `jdk-javac`、`jdk-jar`、
-`jdk-javap`、`jdk-javadoc`、`jdk-jmod`、`jdk-jlink`、`jdk-keytool`、`jdk-jshell`（`jdk javac …` 这种写法不可用，首参会被 java 当成类名）。
-完整版的 javap / javadoc / jlink / jmod / jshell 在它那边都有——要用这些或 JDK 21 的语法才去用它，入口用法见随行技能 `cli-jdk`。
+不接管这些名字，只用自己的 `jdk` / `jdk-*` 入口（`jdk` 就是 java，`jdk-javac` / `jdk-jar` / `jdk-javap` / `jdk-javadoc` / `jdk-jmod` / `jdk-jlink` / `jdk-keytool` / `jdk-jshell` 带前缀；`jdk javac …` 这种写法不可用）。要用完整版工具或 JDK 21 的语法才去用它——入口、包名、分工和 JNI 细节见随行技能 `cli-jdk`。
 
     java -version                 # 第一次会自动下载 JDK，要等一会儿（有进度）
     javac -encoding UTF-8 -d out Hello.java
@@ -56,7 +54,7 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
     zc install demo/build/<应用名>.apk --launch      安装：系统会弹确认框，要用户自己点「安装」
 
 工程结构：`zc.json`（包名、应用名、minSdk、targetSdk、版本）、`AndroidManifest.xml`、`src/<包名路径>/*.java`、
-`res/`（strings、layout、drawable…，R 类自动生成）、`assets/`（原样打包）、`libs/`（纯 Java 的 jar）、`jniLibs/arm64-v8a/*.so`（C/C++ 编出来的原生库，名字必须 `lib` 开头；`zc build` 会把它们放进 APK 的 `lib/arm64-v8a/`，不压缩、按 16 KB 对齐，安卓装上之后 `System.loadLibrary("名字")` 就能加载——GCC / TinyCC 编的 .so 直接能用）、`build/`（中间产物）。
+`res/`（strings、layout、drawable…，R 类自动生成）、`assets/`（原样打包）、`libs/`（纯 Java 的 jar）、`jniLibs/arm64-v8a/*.so`（只收**安卓 `.so`**——内置 GCC / TinyCC 编出来的产物，名字必须 `lib` 开头；`zc build` 会核对它们的 ELF / 架构，确认是安卓 bionic 库再放进 APK 的 `lib/arm64-v8a/`，不压缩、按 16 KB 对齐，安卓装上之后 `System.loadLibrary("名字")` 就能加载）、`build/`（中间产物）。
 
 | 命令 | 做什么 |
 |---|---|
@@ -70,8 +68,18 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
 | `zc doctor` | 体检：工具、JDK 链接、SDK 骨架、aapt2、改道镜像、内存预算 |
 | `aapt2`、`d8`、`apksigner` | 单步工具，用法和官方的一样（`javac` 是项目级 JDK 17 的 javac，外置 JDK 21 的那个是 `jdk-javac`；单独编安卓代码时把 android.jar 放进类路径：`javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …`） |
 
-纯 Java 这条路能做的：Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的 `.so`（C/C++ 用本机的 GCC / TinyCC 编，见 c-go-projects）。
+纯 Java 这条路能做的：Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的**安卓 `.so`**（用内置 GCC / TinyCC 编，见 c-go-projects；`zc build` 会校验它是不是安卓产物——**外置 JDK 的 JNI 库不是这一套**，那是 glibc 库、用 `zc-tool cc jdk` 编、由 `System.load` 加载，不要放进 jniLibs）。
 **不能做** Kotlin、Compose、AndroidX、注解处理器、多模块——要这些就走下面的 Gradle。
+
+### JNI：给外置 JDK 编原生库（`zc-tool cc jdk`）
+
+外置 JDK 是 glibc 进程，内置 GCC / TinyCC 编的安卓 `.so` 它加载不了；JNI 库要用统一入口的 `cc` 编（自动带 JDK 的 `include` 和 `include/linux` 头，产物零依赖）：
+
+    jdk-javac -h include Hello.java                 # 生成 JNI 头
+    zc-tool cc jdk -Iinclude -Iinclude/linux native.c -o libnative.so
+    # Java 里 System.load("<工作区绝对路径>/libnative.so")，不是 System.loadLibrary
+
+只支持纯 C（不支持 C++）；细节见 `cli-jdk` 和 `cli` 的「统一入口」。
 
 ## 安卓 App 二：Kotlin / Compose（`zc init --gradle` + `gradle`）
 
@@ -146,7 +154,7 @@ Gradle 改道镜像、内存预算。哪一项不正常就照它给的那句话�
 ## 这几个是 shell 函数，写进脚本文件时
 
 `java` / `javac` / `jar` / `keytool` / `jshell` / `kotlinc` / `gradle` / `zc` / `aapt2` / `d8` / `apksigner` / `zc_dep_*` 都只在模型的命令里存在，
-脚本文件里没有；外置 JDK 的 `jdk` / `jdk-javac` 等 `jdk-*` 入口也是（它们在脚本里的写法不一样，见随行技能 `cli-jdk`）。脚本里这样写：
+脚本文件里没有；外置 JDK 的 `jdk` / `jdk-javac` 等 `jdk-*` 入口也是函数——脚本、构建系统里要调外置工具，一律走**统一入口 `zc-tool run`**（`"$ZCODE_NATIVE_DIR/libzctool.so" run --program <入口相对路径> <工具名> …`，见 `cli` 技能和 `cli-jdk`；JVM 补参和 `LC_ALL=C.UTF-8` 要自己带全）。`ZCODE_JDK_HOME` / `ZCODE_JAVA_TOOL` / `ZCODE_BUILD_TOOLS_CLI` 这些环境变量**只在模型 shell / 脚本里有效**——外置工具进程的环境过白名单，读不到它们。脚本里这样写：
 
     # zc 那套（会自动补 android.jar、-encoding UTF-8、--release 8）：最常见
     node "$ZCODE_BUILD_TOOLS_CLI" javac -d out src/*.java
@@ -155,5 +163,8 @@ Gradle 改道镜像、内存预算。哪一项不正常就照它给的那句话�
     # 直接执行 libzcjava.so 这个名字时它当 java 用）。ZCODE_JDK_HOME 要给这个项目的 JDK 目录
     ZCODE_JDK_HOME="$HOME/.zcode/projects/<名字>/deps/jdk" ZCODE_JAVA_TOOL=javac "$ZCODE_NATIVE_DIR/libzcjava.so" -version
 
-    # Gradle 在脚本里没有包装（不会自动带 SDK / 镜像 / 内存参数）：让脚本调 `gradle` 函数所在的交互命令，
-    # 或者接受自己接线的麻烦。**没把握就别把 gradle 写进脚本**。
+    # 外置 JDK（jdk / jdk-*）在脚本 / 构建系统里经统一入口调：
+    "$ZCODE_NATIVE_DIR/libzctool.so" run --program bin/jdk-javac jdk -version
+
+    # Gradle 在脚本里没有包装（不会自动带 SDK / 镜像 / 内存参数）：让模型在交互命令里跑 `gradle`；
+    # 脚本要调外置工具（JDK / Python / Node 等）走 zc-tool run。**没把握就别把 gradle 写进脚本**。

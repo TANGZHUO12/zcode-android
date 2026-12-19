@@ -2,9 +2,10 @@
 
 d8.jar           安卓 SDK build-tools 36.0.0 里的 d8.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）
 apksigner.jar    安卓 SDK build-tools 36.0.0 里的 apksigner.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）
+protoc-include.zip  Termux 软件源 protobuf 2:36.2-1（BSD-3-Clause）的 libprotobuf 包里的 20 个标准 .proto（google/protobuf/*.proto），确定性 zip（assets/protoc-include.zip）
 android.jar       安卓 SDK platforms/android-35 的 android.jar（安卓 SDK 许可）
 core-lambda-stubs.jar        安卓 SDK build-tools 36.0.0 的 core-lambda-stubs.jar（安卓 SDK 许可）
-core-for-system-modules.jar  安卓 SDK platforms/android-35 的 core-for-system-modules.jar（安卓 SDK 许可）
+core-for-system-modules.jar  安卓 SDK android-35 的 core-for-system-modules.jar（安卓 SDK 许可）
 
 Termux 软件源的包（版本和校验值见 termux.lock.json）：
   7zip 26.06
@@ -71,3 +72,4 @@ Termux 软件源的包（版本和校验值见 termux.lock.json）：
   xz-utils 5.8.5
   zip 3.0-7
   zlib 1.4
+  protobuf 2:36.2-1

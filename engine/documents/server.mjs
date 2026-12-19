@@ -30,11 +30,12 @@ const READ_TOOL = {
     "大文档先 mode=outline 看结构，再用 pages / sheet / slide / range 分页读。" +
     "图片文件（png / jpg / jpeg / webp / gif / bmp）：小的把图随结果一起发给你；太大的会提示改用 document_screenshot。" +
     "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / 相机 RAW / PS / EPS 等）：HEIC / AVIF 先用 media 的 image_convert 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置做不到的，用户装了外置 ImageMagick 时按 cli-imagemagick 技能转换后再读，没装就如实说明；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
+    "文档工具不会自动调外置工具（没有做桥）：外置工具转换出来的产物必须先落当前工作区（或 Download），再交给本工具、document_screenshot 或 document_pdf 读；它们不认 $TMPDIR、工具家、App 主目录。" +
     "PDF 里没有文字层的页（扫描页、纯图片）会在第一行列出页码：那些页读不出字（这里没有 OCR），能看图的模型用 document_screenshot 的 page 参数逐页看。",
   inputSchema: {
     type: "object",
     properties: {
-      path: { type: "string", description: "文件的绝对路径（工作区或 Download 里）" },
+      path: { type: "string", description: "文件的绝对路径（工作区或 Download 里；外置工具的产物必须先落工作区 / Download，不认 $TMPDIR、工具家、App 主目录）" },
       pages: { type: "string", description: "页码范围，如 \"1-10\"：PDF、epub 的页/章都认；默认前 10 页" },
       sheet: { type: "string", description: "xlsx：工作表名或序号（从 1 起）。不给就读第一张，并列出所有表名" },
       slide: { type: "string", description: "pptx：幻灯片范围，如 \"1-10\"；默认前 10 页" },
@@ -56,7 +57,7 @@ function lintTool(kind, label, checks) {
       "。查的是能从文件里确定的东西，不评价内容写得好不好；不做渲染（要看效果用 document_screenshot）。",
     inputSchema: {
       type: "object",
-      properties: { path: { type: "string", description: `文档的绝对路径（工作区或下载文件夹里的 .${kind}）` } },
+      properties: { path: { type: "string", description: `文档的绝对路径（工作区或下载文件夹里的 .${kind}；外置工具的产物先落工作区 / Download，不认 $TMPDIR）` } },
       required: ["path"],
     },
   };
@@ -70,7 +71,7 @@ function calcTool({ name, description }) {
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "xlsx 文件的绝对路径（工作区或 Download 里）。只认 .xlsx" },
+        path: { type: "string", description: "xlsx 文件的绝对路径（工作区或 Download 里；不认 $TMPDIR、工具家、App 主目录）。只认 .xlsx" },
         sheet: { type: "string", description: "只列这张工作表的结果（表名或从 1 起的序号）。别的表照算，因为可能被引用到" },
         maxRows: { type: "number", description: `最多列多少格的结果，默认 ${LIMITS.calcDefaultRows}，上限 ${LIMITS.calcMaxRows}` },
         timeoutMs: { type: "number", description: `最多算多久（毫秒），默认 ${LIMITS.calcTimeoutMs}，上限 ${LIMITS.calcMaxTimeoutMs}` },

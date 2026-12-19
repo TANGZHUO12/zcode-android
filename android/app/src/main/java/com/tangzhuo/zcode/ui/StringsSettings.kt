@@ -64,8 +64,8 @@ object StringsSettingsTable {
     const val CLI_INSTALLING_TITLE = "正在下载并安装…"
     const val CLI_INSTALLING_BUTTON_TEXT = "正在下载安装…"
     const val CLI_INSTALLING_HINT = "大包最多允许下载 {minutes} 分钟；核对校验值并装好后会自动删掉下载包。"
-    // 设备内存建议：写了专门介绍的工具各一句（ffmpeg、外置 Python、外置 JDK、外置 Dart、外置 R、外置 Octave、外置 PHP、外置 ImageMagick、外置 C#）。Python 的那句 1.6.8 以前和 ffmpeg 共用一句，Python 的介绍和确认框里
-    // 就带着「ffmpeg 做 4K 软编」——那是别的工具的事；JDK 和 Dart 的那句口径同 Rust 的「建议 12 GB 内存及以上」，前面先说运行时占用的量级；R、Octave、PHP 和 ImageMagick 建议的是 8 GB，C# 会编译建议的是 12 GB。
+    // 设备内存建议：写了专门介绍的工具各一句（ffmpeg、外置 Python、外置 JDK、外置 Dart、外置 R、外置 Octave、外置 PHP、外置 ImageMagick、外置 C#、外置 SQLLine）。Python 的那句 1.6.8 以前和 ffmpeg 共用一句，Python 的介绍和确认框里
+    // 就带着「ffmpeg 做 4K 软编」——那是别的工具的事；JDK 和 Dart 的那句口径同 Rust 的「建议 12 GB 内存及以上」，前面先说运行时占用的量级；R、Octave、PHP 和 ImageMagick 建议的是 8 GB，C# 会编译建议的是 12 GB，SQLLine 离不开 JDK、同样建议 12 GB。
     // ImageMagick 和 C# 的内存上限（预留 / 看门狗）还是估计值，界面文案里不写具体数字，等真机量过再对齐。
     const val CLI_MEMORY_ADVICE = "适合 12 GB 内存及以上的手机；内存小的手机可能带不动（ffmpeg 做 4K 软编时尤其吃内存）。"
     const val CLI_MEMORY_ADVICE_PYTHON = "适合 12 GB 内存及以上的手机；内存小的手机跑大表或重计算时可能带不动。"
@@ -73,10 +73,11 @@ object StringsSettingsTable {
     const val CLI_MEMORY_ADVICE_DART = "运行时一般占 130–180 MB 内存，大程序占得更多，建议 12 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_R = "运行时一般占 50–300 MB 内存（写大的 CSV、做大的回归时更多），建议 8 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_OCTAVE = "运行时基线约 40 MB，内存全看矩阵多大（解 2000 阶的方程组要 700 MB 以上），建议 8 GB 内存及以上的手机使用。"
-    // 和清单里 php / imagemagick / dotnet 条目的 memoryNote 逐字一样；详情页和确认框在引擎没给 memoryNote 时用它兜底。
+    // 和清单里 php / imagemagick / dotnet / sqlline 条目的 memoryNote 逐字一样；详情页和确认框在引擎没给 memoryNote 时用它兜底。
     const val CLI_MEMORY_ADVICE_PHP = "建议 8 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_IMAGEMAGICK = "建议 8 GB 内存及以上的手机使用。"
     const val CLI_MEMORY_ADVICE_DOTNET = "建议 12 GB 内存及以上的手机使用。"
+    const val CLI_MEMORY_ADVICE_SQLINE = "建议 12 GB 内存及以上的手机使用。"
     const val CLI_INSTALL = "安装"
     const val CLI_CLEAR_LOGIN = "清除登录"
     /** 已装卡片的「删除」按钮在删除进行中的字样；其它动作进行中都是「处理中…」。 */
@@ -84,6 +85,9 @@ object StringsSettingsTable {
     const val CLI_WORKING = "处理中…"
     const val CLI_CLEAR_RECORD = "清除记录"
     const val CLI_CLEAR = "清除"
+    // JDK 卡片底下子项的区块小标题，以及 JDK 装着但关着时的提示（CliSection.kt / CliLogic.kt）。
+    const val CLI_SUBOPTION_TITLE = "JDK 的可选扩展"
+    const val CLI_SUBOPTION_NEEDS_JDK = "需要先打开 JDK（外置）才能使用"
 
     // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
 
@@ -114,6 +118,9 @@ object StringsSettingsTable {
     const val CLI_MODE_DESC_JDK_HEAVY = "大工程、需要完整版工具链时直接用外置 JDK。"
     const val CLI_MODE_DESC_IMAGEMAGICK_NECESSARY = "平时用内置图像工具，做不了再找 ImageMagick。"
     const val CLI_MODE_DESC_IMAGEMAGICK_HEAVY = "成批、大图、多步处理直接走 ImageMagick，常规小活仍用内置图像工具。"
+    // SQLLine 和内置 Python 的 sqlite3 重叠：平时省着用内置 python_run，要表结构 / 输出格式 / .sql 脚本再用它。
+    const val CLI_MODE_DESC_SQLINE_NECESSARY = "平时查 SQLite 用内置 python_run；要看表结构、换输出格式、跑 .sql 脚本时才用 SQLLine。"
+    const val CLI_MODE_DESC_SQLINE_HEAVY = "成批的 SQL、大库、要反复查时直接用 SQLLine；单条简单查询仍可用内置 python_run。"
     const val CLI_MODE_DESC_NECESSARY = "平时用内置工具，做不了再找外置。"
     const val CLI_MODE_DESC_HEAVY = "重活和批量处理优先走外置，常规小活仍走内置。"
 
@@ -138,6 +145,8 @@ object StringsSettingsTable {
     // ImageMagick 和 C# 的显示名同样照引擎清单（catalog.imagemagick.displayName / catalog.dotnet.displayName）。
     const val CLI_NAME_IMAGEMAGICK = "ImageMagick（外置）"
     const val CLI_NAME_DOTNET = "C#（外置）"
+    // SQLLine（外置）的显示名照引擎清单（catalog.sqlline.displayName）。
+    const val CLI_NAME_SQLINE = "SQLLine（外置）"
     const val CLI_SUMMARY_LIBTV = "LibTV 命令行：操作画布、生成图片和视频、下载产物。"
     const val CLI_SUMMARY_PYTHON = "独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。"
     const val CLI_SUMMARY_FFMPEG = "专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。"
@@ -156,6 +165,9 @@ object StringsSettingsTable {
     const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。"
     // 同上，和 catalog.dotnet.description 逐字一样。
     const val CLI_SUMMARY_DOTNET = "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。"
+    // 同上，和 catalog.sqlline.description 逐字一样；许可兜底是引擎没报 license 时详情页副标题用的那一串。
+    const val CLI_SUMMARY_SQLINE = "SQLLine 1.12.0：命令行里的 SQL 控制台（JDBC），自带 SQLite、MySQL、PostgreSQL 三个 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15），能直接打开工作区里的 .sqlite / .db 文件，也能连 MySQL / PostgreSQL，是内置 SQLite 的高阶替代。它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）。下载约 19 MB、装好约 20 MB。"
+    const val CLI_LICENSE_SQLINE = "BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）"
     /** 装好的提示里跟在名字后面的版本号（「已装好「libtv」（v1.2.0），…」）；没有版本号就不带。 */
     const val CLI_VERSION_SUFFIX = "（v{version}）"
 
@@ -202,6 +214,7 @@ object StringsSettingsTable {
     const val CLI_DETAIL_JDK_PROJECT = "• 项目级 JDK 17（原本就有）：每个项目第一次用到时自动下载的裁剪版，继续管 java / javac / Gradle / zc build 这些入口，行为一条不变。"
     const val CLI_DETAIL_JDK_EXTERNAL = "• 外置 JDK（这一份）：与项目级 JDK 17 并存，不接管 java / javac 这些名字。主入口 jdk 直接当 java 用（jdk -version、jdk Hello.java），完整版工具用带前缀的入口：jdk-javac / jdk-jar / jdk-javap / jdk-javadoc / jdk-jmod / jdk-jlink / jdk-keytool / jdk-jshell。"
     const val CLI_DETAIL_JDK_COEXIST = "• 装好后默认「省着用」（平时用项目级 JDK 17，外置 JDK 只补它没有的完整版工具和新版本语法），也可以切到「大活优先」。「技能」里会自动多出一份分工说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_JDK_SQLINE = "• 装好之后，还可以在它底下加装 SQLLine（外置）：这是一个借它运行的命令行 SQL 控制台（JDBC），可选；不装不影响 JDK 本身。"
     const val CLI_DETAIL_JDK_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     // 外置 Dart（1.6.9）：App 里没有内置 Dart，所以没有「和内置工具什么关系」那一节，也不提两档。
     const val CLI_DETAIL_DART_WHAT = "官方 Dart SDK 3.13.7，入口只有 dart 一个，子命令写成 dart run / compile / pub / analyze / test 这些。版本钉在 3.13.7 没跟着往上走：3.14 起要求比 App 自带的 2.31 更新的 glibc，在手机上加载不了。来源是官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 BSD-3-Clause。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
@@ -249,6 +262,16 @@ object StringsSettingsTable {
     const val CLI_DETAIL_DOTNET_LIMITS = "• 下载源只有微软官方服务器，国内没有镜像，网络慢时下载会比较久。"
     const val CLI_DETAIL_DOTNET_SWITCH = "• App 里没有内置的 .NET，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
     const val CLI_DETAIL_DOTNET_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    // 外置 SQLLine（1.7.4）：是 JDK（外置）卡片底下的可选子项，借 JDK 的 java 运行。有两档（和内置 Python 的 sqlite3 重叠）。
+    // 照 PHP / C# 的五节结构（是什么、能干什么、占多大地方、设备内存建议、要不要登录）；「能干什么」下面六条：能力、怎么用（只能非交互）、入口、限制、要先装并打开 JDK、两档说明。
+    const val CLI_DETAIL_SQLINE_WHAT = "SQLLine 1.12.0，官方发布的带全部依赖的 jar（含 JLine、jansi、JNA），一个通过 JDBC 执行 SQL 的命令行控制台；Apache Hive 的 Beeline 就是从它分出去的。来源是 Maven Central 和国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）。它自带 SQLite、MySQL、PostgreSQL 三个纯 Java 的 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15）。它借外置 JDK 的 java 运行，受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_SQLINE_CAN_DO = "• 能干什么：看表结构（!tables / !columns）、成批跑 SQL、切换输出格式（table / csv / tsv / json 等）、跑 .sql 脚本；直接读写工作区里的 SQLite 文件（.sqlite / .db），和内置 Python 的 sqlite3 是同一种文件；也能用 JDBC 连 MySQL / PostgreSQL（地址、用户名、密码由用户给）。"
+    const val CLI_DETAIL_SQLINE_HOW = "• 怎么用：模型通过 cli_run 调，只能非交互（用 -e 执行后退出），没有交互式终端。"
+    const val CLI_DETAIL_SQLINE_ENTRY = "• 入口只有 sqlline 一个。"
+    const val CLI_DETAIL_SQLINE_LIMITS = "• 用不了这些：没有 CSV 导入（要导数据用内置 Python）；SQLite 数据库文件必须在当前工作区里；MySQL / PostgreSQL 只能连网络可达的库（本机没有数据库服务端），连接时需要的地址、用户名和密码由用户提供。"
+    const val CLI_DETAIL_SQLINE_JDK = "• 要先装好并打开 JDK（外置）：它借 JDK 的 java 运行；JDK 没装或被关掉时用不了，卸载 JDK 前要先卸载它。"
+    const val CLI_DETAIL_SQLINE_SWITCH = "• 装好后两套共存，默认「省着用」（平时查 SQLite 用内置 python_run；要看表结构、换输出格式、跑 .sql 脚本时才用 SQLLine），也可以切到「大活优先」（成批的 SQL、大库、要反复查时直接用 SQLLine）；两档只管模型平时先用内置还是先用 SQLLine，装的内容不分档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_SQLINE_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     // 清单里有、没写专门介绍的工具：「占多大地方」一节是两段（下载、装好）用逗号拼起来再接一句。
     const val CLI_DETAIL_DOWNLOAD = "下载约 {dlMb} MB"
     const val CLI_DETAIL_INSTALLED_SIZE = "装好约占 {instMb} MB"
@@ -269,6 +292,7 @@ object StringsSettingsTable {
     const val CLI_INSTALL_DESC_PHP = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 PHP，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_INSTALL_DESC_IMAGEMAGICK = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；默认「省着用」（内置图像工具够用就用内置，内置做不到的才用它），也可以切到「大活优先」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_INSTALL_DESC_DOTNET = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}下载源只有微软官方服务器，国内没有镜像，网络慢时下载会比较久。装完当场能用，不用重启引擎；App 里没有内置的 .NET，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_INSTALL_DESC_SQLINE = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）；默认「省着用」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     // 没写专门介绍的工具：第一段，然后引擎给的内存建议（可能没有），最后一段。
     const val CLI_INSTALL_SIZE_DEFAULT = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     const val CLI_INSTALL_TAIL_DEFAULT = "装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
@@ -284,6 +308,7 @@ object StringsSettingsTable {
     const val CLI_REMOVE_DESC_PHP = "会把外置 PHP 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_IMAGEMAGICK = "会把外置 ImageMagick 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_DOTNET = "会把外置 C#（.NET SDK）程序、它自己目录里的数据（包括 NuGet 配置），以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装。"
+    const val CLI_REMOVE_DESC_SQLINE = "会把外置 SQLLine 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。JDK（外置）和工作区里的文件不受影响，以后要用可以随时在这里重装。"
     const val CLI_REMOVE_DESC_OTHER = "会把「{name}」程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响。"
     const val CLI_CLEAR_RECORD_TITLE = "清除「{name}」的记录？"
     const val CLI_CLEAR_RECORD_DESC = "程序文件本来就不在了，只会清掉这条失效记录以及残留的缓存和技能。工作区里的文件不受影响。"
@@ -315,6 +340,7 @@ object StringsSettingsTable {
     const val CLI_REMOVED_NOTICE_PYTHON = "已删除「{name}」：程序和对应技能都清掉了。内置 Python 不受影响，以后要用可以随时重装。"
     const val CLI_REMOVED_NOTICE_FFMPEG = "已删除「{name}」：程序和对应技能都清掉了。内置媒体工具不受影响，以后要用可以随时重装。"
     const val CLI_REMOVED_NOTICE_JDK = "已删除「{name}」：程序和对应技能都清掉了。项目级 JDK 17 不受影响，以后要用可以随时重装。"
+    const val CLI_REMOVED_NOTICE_SQLINE = "已删除「{name}」：程序和对应技能都清掉了。JDK（外置）不受影响，以后要用可以随时重装。"
     const val CLI_REMOVED_NOTICE = "已删除「{name}」：程序和对应技能都清掉了。以后要用可以随时重装。"
     const val CLI_CLEAR_LOGIN_NOTICE = "已清除「{name}」的登录凭据和缓存：程序还在，不用重装，下次用要重新登录。"
     const val CLI_MODE_CHANGED = "已切到「{name}」。已经开着的任务可查工具列表，新建任务自动按新方式用。"
@@ -505,6 +531,87 @@ object StringsSettingsTable {
     const val ENGINE_START_TIMEOUT = "引擎启动超时"
     const val ENGINE_EXITED = "引擎已退出（代码 {code}）"
     const val ENGINE_PROCESS_ENDED = "引擎进程已结束"
+
+    // ---- 设置 → 密码箱（1.7.4；ui/settings/VaultSection.kt、ui/vault/VaultPinDialog.kt、data/VaultBridge.kt）----
+
+    const val VAULT_TITLE = "密码箱"
+    /** 设置页顶部提示原文（用户 2026-12-19 定，逐字不改）。 */
+    const val VAULT_WARNING = "密码箱的防护力有限，重要密码还是不要往里放。"
+    const val VAULT_WARNING_WEAK = "6 位密码只有一百万种组合。"
+    const val VAULT_WARNING_DEVICE = "密码箱只在这台手机上能打开，忘记密码、换手机或卸载重装，里面的东西就找不回来。"
+    const val VAULT_ENABLE_TITLE = "开启密码箱"
+    const val VAULT_ENABLE_DESC = "需要连续输入两遍 6 位数字密码；密码只由您记住，App 不保存它。"
+    const val VAULT_ENABLED = "密码箱已开启"
+    const val VAULT_LOCKED_DESC = "输入 6 位密码后才能查看和管理里面的条目。"
+    const val VAULT_UNLOCK = "解锁"
+    const val VAULT_LOCK = "锁定"
+    const val VAULT_UNLOCKED = "已解锁"
+    const val VAULT_ADD = "新增"
+    const val VAULT_EMPTY = "还没有条目。"
+    const val VAULT_ENTER_PIN_TITLE = "输入密码箱密码"
+    const val VAULT_ENTER_PIN_DESC = "请输入 6 位数字密码。"
+    const val VAULT_SETUP_TITLE = "设置密码箱密码"
+    const val VAULT_SETUP_FIRST = "输入 6 位数字密码。"
+    const val VAULT_SETUP_SECOND = "再输入一遍。"
+    const val VAULT_SETUP_MISMATCH = "两次输入的不一致，请重新输入。"
+    const val VAULT_WRONG_PIN = "密码不对，请重试。"
+    const val VAULT_LOCKED_OUT = "输错次数太多，请 {seconds} 秒后再试。"
+    const val VAULT_DEVICE_KEY_MISSING = "这台手机上的设备钥匙不见了，密码箱打不开。箱子文件没有改动。"
+    const val VAULT_DEVICE_KEY_FAILED = "设备钥匙对不上，密码箱打不开（换过手机或恢复过系统？）。箱子文件没有改动。"
+    const val VAULT_CORRUPT = "密码箱文件打不开：可能被改过或损坏了。"
+    const val VAULT_IO_FAILED = "密码箱读写失败，请再试一次。"
+    const val VAULT_CREATED = "密码箱已开启。"
+    const val VAULT_CREATE_FAILED = "没有开启成功，请再试一次。"
+    const val VAULT_DELETE_CONFIRM_TITLE = "删除「{name}」？"
+    const val VAULT_DELETE_CONFIRM_DESC = "删除后找不回来。"
+    const val VAULT_DELETED = "已删除。"
+    const val VAULT_COPIED = "已复制。"
+    const val VAULT_SHOW = "显示"
+    const val VAULT_HIDE = "隐藏"
+    const val VAULT_COPY = "复制"
+    const val VAULT_EDIT = "改"
+    const val VAULT_DELETE = "删"
+    const val VAULT_ADD_TITLE = "新增条目"
+    const val VAULT_EDIT_TITLE = "修改条目"
+    const val VAULT_FIELD_NAME = "名字"
+    const val VAULT_FIELD_KIND = "类别"
+    const val VAULT_FIELD_USERNAME = "账号"
+    const val VAULT_FIELD_URL = "网址"
+    const val VAULT_FIELD_NOTES = "备注"
+    const val VAULT_FIELD_SECRET = "密码"
+    const val VAULT_NAME_PLACEHOLDER = "例如：NAS 登录"
+    const val VAULT_KIND_PLACEHOLDER = "例如：密码"
+    const val VAULT_FIELD_REQUIRED = "名字和密码不能为空。"
+    const val VAULT_LIMIT_NAME = "名字最多 64 个字。"
+    const val VAULT_LIMIT_FIELD = "类别、账号、网址、备注每项最多 256 个字。"
+    const val VAULT_LIMIT_SECRET = "密码最多 4096 个字。"
+    const val VAULT_LIMIT_ENTRIES = "密码箱最多存 500 条。"
+    const val VAULT_SAVED = "已保存。"
+    const val VAULT_SAVE_FAILED = "保存失败，请再试一次。"
+    const val VAULT_DELETE_FAILED = "删除失败，请再试一次。"
+    const val VAULT_LOAD_FAILED = "读取密码箱失败，请再试一次。"
+    const val VAULT_PROMPT_SAVE = "模型要存一条「{name}」，请输入密码箱密码。"
+    const val VAULT_PROMPT_LIST = "模型要查看密码箱里的条目，请输入密码箱密码。"
+    const val VAULT_PROMPT_DELETE = "模型要删除一条「{name}」，请输入密码箱密码。"
+    const val VAULT_PROMPT_PRIVACY = "密码只在 App 里输入，不会发给模型。"
+    const val VAULT_PIN_BACKSPACE = "删除一位"
+    const val VAULT_PIN_ENTERED = "已输入 {count} 位"
+
+    // ---- 设置 → CLI：外置 SSH（1.7.4；图标 DoodleIcon.ToolSsh、随行技能 cli-ssh、清单字段 passwd）----
+    const val CLI_NAME_SSH = "SSH（外置）"
+    const val CLI_SUMMARY_SSH = "OpenSSH 10.0p2 客户端（Debian 13 官方包）：ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent，能连远程主机执行命令、传文件、做端口转发，也能让 git 走 SSH；只能密钥认证、没有交互终端、只能连 IPv4。下载约 5 MB、装好约 15 MB。"
+    const val CLI_LICENSE_SSH = "OpenSSH 许可（BSD 式）+ 各依赖库许可见 LICENSES/"
+    const val CLI_MEMORY_ADVICE_SSH = "客户端占用不大（启动前按 64 MB 预留）；建议 8 GB 内存及以上的手机使用。"
+    const val CLI_DETAIL_SSH_WHAT = "OpenSSH 10.0p2，用的是 Debian 13 的官方包（18 个包，用第二套 glibc 2.41）。来源是 Debian 官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 OpenSSH 许可（BSD 式），各依赖库许可见安装目录 LICENSES/。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_SSH_CAN_DO = "• 能干什么：ssh 在远程主机上执行命令；scp / sftp 传文件；-L / -R / -D 端口转发；装了并打开时引擎会给 git 预置 GIT_SSH_COMMAND / GIT_SSH_VARIANT=ssh，git 也能走 git@… / ssh:// 地址。"
+    const val CLI_DETAIL_SSH_ENTRY = "• 入口：主入口 ssh，另有 scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent 六个入口；ssh-copy-id 是脚本、经启动器跑不了，不要调。"
+    const val CLI_DETAIL_SSH_LIMITS = "• 硬限制：没有伪终端，只能密钥认证（密钥不能设口令；密码、口令和未知主机的确认都做不了，未知主机直接拒绝、不挂起）；只能连 IPv4；密钥和 known_hosts 在工具自己的家（files/cli-home/ssh/.ssh），模型用 ssh-keygen 生成密钥、公钥要用户自己去服务器 / GitHub 添加。"
+    const val CLI_DETAIL_SSH_RISK = "• 注意：模型能通过 scp / sftp 把工具家里的私钥外传；护栏管文件、管不到网络，远端权限等于那把密钥在服务器上的权限。密码箱里的 SSH 密钥条目做好之前，请用专门的低权限密钥，并在服务器 authorized_keys 里加 restrict / from= 限制。"
+    const val CLI_DETAIL_SSH_SWITCH = "• App 里没有内置的 SSH，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_SSH_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    const val CLI_INSTALL_DESC_SSH = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 SSH，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
+    const val CLI_REMOVE_DESC_SSH = "会把外置 SSH 程序、它自己目录里的数据（包括生成的密钥和 known_hosts），以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装（重装后要重新生成 / 添加密钥）。"
+    const val CLI_REMOVED_NOTICE_SSH = "已删除「{name}」：程序、工具家里的密钥和对应技能都清掉了。工作区里的文件不受影响，以后要用可以随时重装。"
 }
 
 /** 设置页文案的英文。 */
@@ -548,16 +655,20 @@ object StringsSettingsEn {
     const val CLI_MEMORY_ADVICE_DART = "It normally uses 130–180 MB of RAM at runtime, and more for large programs, so a phone with 12 GB of RAM or more is recommended."
     const val CLI_MEMORY_ADVICE_R = "It normally uses 50–300 MB of RAM at runtime (more when writing large CSV files or fitting large regressions), so a phone with 8 GB of RAM or more is recommended."
     const val CLI_MEMORY_ADVICE_OCTAVE = "It uses about 40 MB of RAM as a baseline at runtime, and the rest depends entirely on how big the matrices are (solving a 2000×2000 system of equations takes over 700 MB), so a phone with 8 GB of RAM or more is recommended."
-    // PHP / ImageMagick / C# 的那句和清单里对应条目的 memoryNote 逐字一样；引擎没给 memoryNote 时用它兜底。
+    // PHP / ImageMagick / C# / SQLLine 的那句和清单里对应条目的 memoryNote 逐字一样；引擎没给 memoryNote 时用它兜底。
     const val CLI_MEMORY_ADVICE_PHP = "Recommended for phones with 8 GB of RAM or more."
     const val CLI_MEMORY_ADVICE_IMAGEMAGICK = "Recommended for phones with 8 GB of RAM or more."
     const val CLI_MEMORY_ADVICE_DOTNET = "Recommended for phones with 12 GB of RAM or more."
+    const val CLI_MEMORY_ADVICE_SQLINE = "Recommended for phones with 12 GB of RAM or more."
     const val CLI_INSTALL = "Install"
     const val CLI_CLEAR_LOGIN = "Clear login"
     const val CLI_DELETING = "Deleting…"
     const val CLI_WORKING = "Working…"
     const val CLI_CLEAR_RECORD = "Clear record"
     const val CLI_CLEAR = "Clear"
+    // JDK 卡片底下子项的区块小标题，以及 JDK 装着但关着时的提示（CliSection.kt / CliLogic.kt）。
+    const val CLI_SUBOPTION_TITLE = "Optional add-on for the JDK"
+    const val CLI_SUBOPTION_NEEDS_JDK = "Switch on JDK (external) first to use it"
 
     // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
 
@@ -583,6 +694,9 @@ object StringsSettingsEn {
     const val CLI_MODE_DESC_JDK_HEAVY = "Large projects and anything that needs the full toolset go straight to the external JDK."
     const val CLI_MODE_DESC_IMAGEMAGICK_NECESSARY = "Use the built-in image tools by default and fall back to ImageMagick only when they can't do the job."
     const val CLI_MODE_DESC_IMAGEMAGICK_HEAVY = "Batch work, very large images and multi-step processing go straight to ImageMagick; routine small jobs still use the built-in image tools."
+    // SQLLine 和内置 Python 的 sqlite3 重叠：平时省着用内置 python_run，要表结构 / 输出格式 / .sql 脚本再用它。
+    const val CLI_MODE_DESC_SQLINE_NECESSARY = "Use the built-in python_run for routine SQLite queries; use SQLLine only when you need to inspect table structures, change the output format or run .sql scripts."
+    const val CLI_MODE_DESC_SQLINE_HEAVY = "Batch SQL, large databases and repeated queries go straight to SQLLine; a single simple query can still use the built-in python_run."
     const val CLI_MODE_DESC_NECESSARY = "Use the built-in tools by default and fall back to the external one only when they can't do the job."
     const val CLI_MODE_DESC_HEAVY = "Heavy jobs and batch processing prefer the external one; routine small jobs still use the built-in one."
 
@@ -606,6 +720,8 @@ object StringsSettingsEn {
     // ImageMagick 和 C# 的英文名照引擎英文表里的 catalog.imagemagick.displayName / catalog.dotnet.displayName。
     const val CLI_NAME_IMAGEMAGICK = "ImageMagick (external)"
     const val CLI_NAME_DOTNET = "C# (external)"
+    // SQLLine 的英文名照引擎英文表里的 catalog.sqlline.displayName。
+    const val CLI_NAME_SQLINE = "SQLLine (external)"
     const val CLI_SUMMARY_LIBTV = "LibTV command line: work with canvases, generate images and videos, and download the results."
     const val CLI_SUMMARY_PYTHON = "A standalone command-line Python 3.13 with pip; install third-party packages per project."
     const val CLI_SUMMARY_FFMPEG = "A professional audio/video command-line tool: lossless trimming, MP3, GIF, soft subtitles, 4K and batch processing."
@@ -618,6 +734,9 @@ object StringsSettingsEn {
     const val CLI_SUMMARY_PHP = "PHP 8.4 (official Debian 13 package, CLI php): run PHP scripts, use SQLite, process images (gd), make HTTPS requests, and manage dependencies with Composer; no fpm / apache / pear / mysqli, and mail(), System V IPC and FFI are unavailable. About 35 MB download, about 111 MB installed."
     const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): covers what the built-in image tools can't do — formats such as TIFF / PSD / camera RAW / SVG / PDF, transparency, compositing, animation frames, batch processing, fine-grained filters and text layout. About 52 MB download, about 147 MB installed."
     const val CLI_SUMMARY_DOTNET = "Official Microsoft .NET 10 SDK (long-term support): create, build, run, test and publish C# projects, ASP.NET Core included; downloads come only from Microsoft's own servers. About 237 MB download, about 689 MB installed."
+    // SQLLine 的英文简介和引擎英文表里的 catalog.sqlline.description 逐字一样；许可兜底是引擎没报 license 时详情页副标题用的那一串。
+    const val CLI_SUMMARY_SQLINE = "SQLLine 1.12.0: a command-line SQL console over JDBC with three JDBC drivers built in — SQLite (sqlite-jdbc 3.55.0.0), MySQL (mysql-connector-j 8.4.0) and PostgreSQL (postgresql 42.7.15). It opens .sqlite / .db files in the workspace directly, can connect to MySQL / PostgreSQL, and is a more capable alternative to the built-in SQLite. It runs on the external JDK's java, so install and switch on JDK (external) first. About 19 MB to download and about 20 MB installed."
+    const val CLI_LICENSE_SQLINE = "BSD-3-Clause (SQLLine, JLine) + Apache-2.0 (sqlite-jdbc, jansi, JNA) + GPL-2.0 with FOSS License Exception (mysql-connector-j) + BSD-2-Clause (postgresql)"
     const val CLI_VERSION_SUFFIX = " (v{version})"
 
     // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
@@ -662,6 +781,7 @@ object StringsSettingsEn {
     const val CLI_DETAIL_JDK_PROJECT = "• Project-level JDK 17 (always there): a trimmed build downloaded automatically the first time each project needs it. It keeps handling the java / javac / Gradle / zc build entry points, and its behavior doesn't change at all."
     const val CLI_DETAIL_JDK_EXTERNAL = "• External JDK (this one): coexists with the project-level JDK 17 and doesn't take over names like java / javac. The main entry point jdk is used directly as java (jdk -version, jdk Hello.java); the full toolset uses prefixed entry points: jdk-javac / jdk-jar / jdk-javap / jdk-javadoc / jdk-jmod / jdk-jlink / jdk-keytool / jdk-jshell."
     const val CLI_DETAIL_JDK_COEXIST = "• Once installed it defaults to “As needed” (the project-level JDK 17 by default; the external JDK only supplies the full tools it lacks and newer language features); you can switch to “Heavy jobs first”. A note on how work is split between them is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_JDK_SQLINE = "• After installing it, you can add SQLLine (external) underneath it: an optional command-line SQL console (JDBC) that runs on it; not installing it doesn't affect the JDK itself."
     const val CLI_DETAIL_JDK_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
     // 外置 Dart（1.6.9）
     const val CLI_DETAIL_DART_WHAT = "The official Dart SDK 3.13.7, with a single entry point, dart; subcommands are written as dart run / compile / pub / analyze / test and so on. The version is pinned at 3.13.7 rather than following new releases: from 3.14 on, Dart needs a newer glibc than the 2.31 bundled with the app, and won't load on the phone. It comes from the official site plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under BSD-3-Clause. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
@@ -707,6 +827,15 @@ object StringsSettingsEn {
     const val CLI_DETAIL_DOTNET_LIMITS = "• Downloads come only from Microsoft's own servers, with no mirror in China, so a slow network makes the download take a while."
     const val CLI_DETAIL_DOTNET_SWITCH = "• There's no built-in .NET in the app, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
     const val CLI_DETAIL_DOTNET_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 外置 SQLLine（1.7.4）：JDK（外置）卡片底下的可选子项，借 JDK 的 java 运行；有两档（和内置 Python 的 sqlite3 重叠）。
+    const val CLI_DETAIL_SQLINE_WHAT = "SQLLine 1.12.0, the official all-dependencies jar (bundling JLine, jansi and JNA): a command-line SQL console over JDBC; Apache Hive's Beeline was forked from it. It comes from Maven Central plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under BSD-3-Clause (SQLLine, JLine) + Apache-2.0 (sqlite-jdbc, jansi, JNA) + GPL-2.0 with FOSS License Exception (mysql-connector-j) + BSD-2-Clause (postgresql). Three pure-Java JDBC drivers are bundled: SQLite (sqlite-jdbc 3.55.0.0), MySQL (mysql-connector-j 8.4.0) and PostgreSQL (postgresql 42.7.15). It runs on the external JDK's java and is confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_SQLINE_CAN_DO = "• What it can do: inspect table structures (!tables / !columns), run SQL in batches, switch output formats (table / csv / tsv / json and more), and run .sql scripts; it reads and writes SQLite files (.sqlite / .db) in the workspace directly, the same kind of file as the built-in Python's sqlite3; it can also connect to MySQL / PostgreSQL over JDBC (URL, username and password supplied by the user)."
+    const val CLI_DETAIL_SQLINE_HOW = "• How to use it: the model calls it through cli_run, and it only runs non-interactively (use -e to run and exit); there is no interactive terminal."
+    const val CLI_DETAIL_SQLINE_ENTRY = "• There is a single entry point, sqlline."
+    const val CLI_DETAIL_SQLINE_LIMITS = "• What doesn't work: there is no CSV import (use the built-in Python to import data); SQLite database files must be inside the current workspace; MySQL / PostgreSQL can only be reached over the network with a URL, username and password supplied by the user (there is no database server on the phone)."
+    const val CLI_DETAIL_SQLINE_JDK = "• JDK (external) must be installed and switched on first: it runs on the JDK's java; it can't run when the JDK isn't installed or is switched off, and you have to delete it before deleting the JDK."
+    const val CLI_DETAIL_SQLINE_SWITCH = "• Once installed the two coexist, defaulting to “As needed” (use the built-in python_run for routine SQLite queries; use SQLLine only when you need to inspect table structures, change the output format or run .sql scripts); you can switch to “Heavy jobs first” (batch SQL, large databases and repeated queries go straight to SQLLine). The two modes only decide whether the model uses the built-in tool or SQLLine first — the installed files are the same either way. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_SQLINE_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
     const val CLI_DETAIL_DOWNLOAD = "About {dlMb} MB download"
     const val CLI_DETAIL_INSTALLED_SIZE = "About {instMb} MB installed"
     const val CLI_DETAIL_SIZE_LINE = "{parts} (the download is deleted automatically afterwards)."
@@ -725,6 +854,7 @@ object StringsSettingsEn {
     const val CLI_INSTALL_DESC_PHP = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; there's no built-in PHP in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_DESC_IMAGEMAGICK = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it defaults to “As needed” (use the built-in image tools when they can do the job, and ImageMagick when they can't), and you can switch to “Heavy jobs first”; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_DESC_DOTNET = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} Downloads come only from Microsoft's own servers, with no mirror in China, so it can take a while on a slow network. It works as soon as it's installed, with no engine restart; there's no built-in .NET in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_INSTALL_DESC_SQLINE = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it runs on the external JDK's java, so JDK (external) must be installed and switched on first; it defaults to “As needed”, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_SIZE_DEFAULT = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards)."
     // 中文是直接接在前一句后面的（内存建议可能没有，所以不并进上一条）；英文句子之间要空一格，空格写在这一条开头。
     const val CLI_INSTALL_TAIL_DEFAULT = " It works as soon as it's installed, with no engine restart; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
@@ -739,6 +869,7 @@ object StringsSettingsEn {
     const val CLI_REMOVE_DESC_PHP = "This deletes the external PHP program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_IMAGEMAGICK = "This deletes the external ImageMagick program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_DOTNET = "This deletes the external C# (.NET SDK) program, the data in its own directory (including the NuGet configuration), and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it."
+    const val CLI_REMOVE_DESC_SQLINE = "This deletes the external SQLLine program, the data in its own directory, and its instructions in “Skills”. JDK (external) and files in the workspace are not affected, and you can reinstall here any time you need it."
     const val CLI_REMOVE_DESC_OTHER = "This deletes the “{name}” program, the data in its own directory, and its instructions in “Skills”. Files in the workspace are not affected."
     const val CLI_CLEAR_RECORD_TITLE = "Clear the record for “{name}”?"
     const val CLI_CLEAR_RECORD_DESC = "The program files are already gone; this only clears the stale record along with any leftover cache and skill. Files in the workspace are not affected."
@@ -768,6 +899,7 @@ object StringsSettingsEn {
     const val CLI_REMOVED_NOTICE_PYTHON = "Deleted “{name}”: the program and its skill are cleared. The built-in Python is unaffected; reinstall it any time you need it later."
     const val CLI_REMOVED_NOTICE_FFMPEG = "Deleted “{name}”: the program and its skill are cleared. The built-in media tools are unaffected; reinstall it any time you need it later."
     const val CLI_REMOVED_NOTICE_JDK = "Deleted “{name}”: the program and its skill are cleared. The project-level JDK 17 is unaffected; reinstall it any time you need it later."
+    const val CLI_REMOVED_NOTICE_SQLINE = "Deleted “{name}”: the program and its skill are cleared. JDK (external) is unaffected; reinstall it any time you need it later."
     const val CLI_REMOVED_NOTICE = "Deleted “{name}”: the program and its skill are cleared. Reinstall it any time you need it later."
     const val CLI_CLEAR_LOGIN_NOTICE = "Cleared the login credentials and cache for “{name}”: the program is still there, so there's no need to reinstall, but you'll have to sign in again next time."
     const val CLI_MODE_CHANGED = "Switched to “{name}”. Tasks already open can see the tool list; new tasks use the new mode automatically."
@@ -930,6 +1062,86 @@ object StringsSettingsEn {
     const val ENGINE_START_TIMEOUT = "The engine did not start in time"
     const val ENGINE_EXITED = "The engine exited (code {code})"
     const val ENGINE_PROCESS_ENDED = "The engine process has ended"
+
+    // ---- 设置 → 密码箱 ----
+
+    const val VAULT_TITLE = "Vault"
+    const val VAULT_WARNING = "The vault offers limited protection. Don’t put important passwords in it."
+    const val VAULT_WARNING_WEAK = "A 6-digit password has only one million combinations."
+    const val VAULT_WARNING_DEVICE = "The vault can only be opened on this phone. If you forget the password, change phones, or uninstall and reinstall the app, what’s inside can’t be recovered."
+    const val VAULT_ENABLE_TITLE = "Enable vault"
+    const val VAULT_ENABLE_DESC = "You’ll enter a 6-digit password twice. Only you remember it; the app doesn’t store it."
+    const val VAULT_ENABLED = "Vault is on"
+    const val VAULT_LOCKED_DESC = "Enter your 6-digit password to view and manage entries."
+    const val VAULT_UNLOCK = "Unlock"
+    const val VAULT_LOCK = "Lock"
+    const val VAULT_UNLOCKED = "Unlocked"
+    const val VAULT_ADD = "Add"
+    const val VAULT_EMPTY = "No entries yet."
+    const val VAULT_ENTER_PIN_TITLE = "Enter vault password"
+    const val VAULT_ENTER_PIN_DESC = "Enter your 6-digit password."
+    const val VAULT_SETUP_TITLE = "Set vault password"
+    const val VAULT_SETUP_FIRST = "Enter a 6-digit password."
+    const val VAULT_SETUP_SECOND = "Enter it again."
+    const val VAULT_SETUP_MISMATCH = "The two entries didn’t match. Try again."
+    const val VAULT_WRONG_PIN = "Wrong password. Try again."
+    const val VAULT_LOCKED_OUT = "Too many wrong attempts. Try again in {seconds} seconds."
+    const val VAULT_DEVICE_KEY_MISSING = "The device key on this phone is missing, so the vault can’t be opened. The vault file was not changed."
+    const val VAULT_DEVICE_KEY_FAILED = "The device key doesn’t match, so the vault can’t be opened (different phone or reset?). The vault file was not changed."
+    const val VAULT_CORRUPT = "The vault file can’t be opened: it may have been tampered with or damaged."
+    const val VAULT_IO_FAILED = "Reading or writing the vault failed. Try again."
+    const val VAULT_CREATED = "Vault enabled."
+    const val VAULT_CREATE_FAILED = "Couldn’t enable the vault. Try again."
+    const val VAULT_DELETE_CONFIRM_TITLE = "Delete “{name}”?"
+    const val VAULT_DELETE_CONFIRM_DESC = "This can’t be undone."
+    const val VAULT_DELETED = "Deleted."
+    const val VAULT_COPIED = "Copied."
+    const val VAULT_SHOW = "Show"
+    const val VAULT_HIDE = "Hide"
+    const val VAULT_COPY = "Copy"
+    const val VAULT_EDIT = "Edit"
+    const val VAULT_DELETE = "Delete"
+    const val VAULT_ADD_TITLE = "Add entry"
+    const val VAULT_EDIT_TITLE = "Edit entry"
+    const val VAULT_FIELD_NAME = "Name"
+    const val VAULT_FIELD_KIND = "Category"
+    const val VAULT_FIELD_USERNAME = "Username"
+    const val VAULT_FIELD_URL = "URL"
+    const val VAULT_FIELD_NOTES = "Notes"
+    const val VAULT_FIELD_SECRET = "Password"
+    const val VAULT_NAME_PLACEHOLDER = "e.g. NAS login"
+    const val VAULT_KIND_PLACEHOLDER = "e.g. password"
+    const val VAULT_FIELD_REQUIRED = "Name and password can’t be empty."
+    const val VAULT_LIMIT_NAME = "The name can be at most 64 characters."
+    const val VAULT_LIMIT_FIELD = "Category, username, URL and notes can each be at most 256 characters."
+    const val VAULT_LIMIT_SECRET = "The password can be at most 4096 characters."
+    const val VAULT_LIMIT_ENTRIES = "The vault can hold at most 500 entries."
+    const val VAULT_SAVED = "Saved."
+    const val VAULT_SAVE_FAILED = "Couldn’t save. Try again."
+    const val VAULT_DELETE_FAILED = "Couldn’t delete. Try again."
+    const val VAULT_LOAD_FAILED = "Couldn’t read the vault. Try again."
+    const val VAULT_PROMPT_SAVE = "The model wants to save “{name}”. Enter your vault password."
+    const val VAULT_PROMPT_LIST = "The model wants to see the entries in the vault. Enter your vault password."
+    const val VAULT_PROMPT_DELETE = "The model wants to delete “{name}”. Enter your vault password."
+    const val VAULT_PROMPT_PRIVACY = "The password is entered only in the app and is never sent to the model."
+    const val VAULT_PIN_BACKSPACE = "Delete one digit"
+    const val VAULT_PIN_ENTERED = "{count} digits entered"
+
+    // ---- 设置 → CLI：外置 SSH（1.7.4；图标 DoodleIcon.ToolSsh、随行技能 cli-ssh、清单字段 passwd）----
+    const val CLI_NAME_SSH = "SSH (external)"
+    const val CLI_SUMMARY_SSH = "OpenSSH 10.0p2 client (official Debian 13 package): ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent — run commands on remote hosts, transfer files, set up port forwarding, and let git use SSH; key-based authentication only, no interactive terminal, IPv4 only. About 5 MB to download and about 15 MB installed."
+    const val CLI_LICENSE_SSH = "OpenSSH license (BSD-style) + dependency licenses in LICENSES/"
+    const val CLI_MEMORY_ADVICE_SSH = "The client uses little memory (64 MB reserved before launch); recommended for phones with 8 GB of RAM or more."
+    const val CLI_DETAIL_SSH_WHAT = "OpenSSH 10.0p2 from Debian 13's official packages (18 packages, using the second glibc 2.41 runtime). Sources are the official Debian archive plus mirrors in China, downloaded and installed by you here rather than shipped with the app, licensed under the OpenSSH license (BSD-style) with dependency licenses in LICENSES/. It is confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_SSH_CAN_DO = "• What it can do: ssh runs commands on a remote host; scp / sftp transfer files; -L / -R / -D set up port forwarding; once installed and switched on, the engine presets GIT_SSH_COMMAND / GIT_SSH_VARIANT=ssh so git also works with git@… / ssh:// URLs."
+    const val CLI_DETAIL_SSH_ENTRY = "• Entries: the main entry is ssh, plus six more — scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent; ssh-copy-id is a script and cannot run through the launcher, so don't call it."
+    const val CLI_DETAIL_SSH_LIMITS = "• Hard limits: there is no pseudo-terminal, so only key authentication works (keys can't have a passphrase; passwords, passphrases and unknown-host confirmation are impossible, and unknown hosts are rejected immediately without hanging); IPv4 only; keys and known_hosts live in the tool's own home (files/cli-home/ssh/.ssh); the model generates keys with ssh-keygen and the user adds the public key to the server / GitHub."
+    const val CLI_DETAIL_SSH_RISK = "• Caution: the model can send the private key in the tool's home out via scp / sftp; the guard rails govern files, not the network, and remote permissions equal what that key may do on the server. Until the vault's SSH key entries are ready, use a dedicated low-privilege key and add restrict / from= restrictions in the server's authorized_keys."
+    const val CLI_DETAIL_SSH_SWITCH = "• The app has no built-in SSH, so this is an on/off switch only, with no “As needed / Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_SSH_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    const val CLI_INSTALL_DESC_SSH = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; the app has no built-in SSH, so it only has an on/off switch with no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
+    const val CLI_REMOVE_DESC_SSH = "This deletes the external SSH program, the data in its own directory (including generated keys and known_hosts), and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it (you will need to generate / add keys again after reinstalling)."
+    const val CLI_REMOVED_NOTICE_SSH = "Deleted “{name}”: the program, the keys in the tool's home and its skill are all cleared. Files in the workspace are not affected; reinstall it any time you need it later."
 }
 
 /** 设置页文案入口：调用点一律从这里取，切语言不用改调用点。 */
@@ -975,12 +1187,15 @@ object StringsSettings {
     val CLI_MEMORY_ADVICE_PHP get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_PHP, StringsSettingsEn.CLI_MEMORY_ADVICE_PHP)
     val CLI_MEMORY_ADVICE_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_IMAGEMAGICK, StringsSettingsEn.CLI_MEMORY_ADVICE_IMAGEMAGICK)
     val CLI_MEMORY_ADVICE_DOTNET get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_DOTNET, StringsSettingsEn.CLI_MEMORY_ADVICE_DOTNET)
+    val CLI_MEMORY_ADVICE_SQLINE get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_SQLINE, StringsSettingsEn.CLI_MEMORY_ADVICE_SQLINE)
     val CLI_INSTALL get() = uiText(StringsSettingsTable.CLI_INSTALL, StringsSettingsEn.CLI_INSTALL)
     val CLI_CLEAR_LOGIN get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN, StringsSettingsEn.CLI_CLEAR_LOGIN)
     val CLI_DELETING get() = uiText(StringsSettingsTable.CLI_DELETING, StringsSettingsEn.CLI_DELETING)
     val CLI_WORKING get() = uiText(StringsSettingsTable.CLI_WORKING, StringsSettingsEn.CLI_WORKING)
     val CLI_CLEAR_RECORD get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD, StringsSettingsEn.CLI_CLEAR_RECORD)
     val CLI_CLEAR get() = uiText(StringsSettingsTable.CLI_CLEAR, StringsSettingsEn.CLI_CLEAR)
+    val CLI_SUBOPTION_TITLE get() = uiText(StringsSettingsTable.CLI_SUBOPTION_TITLE, StringsSettingsEn.CLI_SUBOPTION_TITLE)
+    val CLI_SUBOPTION_NEEDS_JDK get() = uiText(StringsSettingsTable.CLI_SUBOPTION_NEEDS_JDK, StringsSettingsEn.CLI_SUBOPTION_NEEDS_JDK)
 
     // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
 
@@ -1005,6 +1220,8 @@ object StringsSettings {
     val CLI_MODE_DESC_JDK_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_JDK_HEAVY, StringsSettingsEn.CLI_MODE_DESC_JDK_HEAVY)
     val CLI_MODE_DESC_IMAGEMAGICK_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_IMAGEMAGICK_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_IMAGEMAGICK_NECESSARY)
     val CLI_MODE_DESC_IMAGEMAGICK_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_IMAGEMAGICK_HEAVY, StringsSettingsEn.CLI_MODE_DESC_IMAGEMAGICK_HEAVY)
+    val CLI_MODE_DESC_SQLINE_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_SQLINE_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_SQLINE_NECESSARY)
+    val CLI_MODE_DESC_SQLINE_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_SQLINE_HEAVY, StringsSettingsEn.CLI_MODE_DESC_SQLINE_HEAVY)
     val CLI_MODE_DESC_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_NECESSARY)
     val CLI_MODE_DESC_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_HEAVY, StringsSettingsEn.CLI_MODE_DESC_HEAVY)
 
@@ -1023,6 +1240,7 @@ object StringsSettings {
     val CLI_NAME_PHP get() = uiText(StringsSettingsTable.CLI_NAME_PHP, StringsSettingsEn.CLI_NAME_PHP)
     val CLI_NAME_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_NAME_IMAGEMAGICK, StringsSettingsEn.CLI_NAME_IMAGEMAGICK)
     val CLI_NAME_DOTNET get() = uiText(StringsSettingsTable.CLI_NAME_DOTNET, StringsSettingsEn.CLI_NAME_DOTNET)
+    val CLI_NAME_SQLINE get() = uiText(StringsSettingsTable.CLI_NAME_SQLINE, StringsSettingsEn.CLI_NAME_SQLINE)
     val CLI_SUMMARY_LIBTV get() = uiText(StringsSettingsTable.CLI_SUMMARY_LIBTV, StringsSettingsEn.CLI_SUMMARY_LIBTV)
     val CLI_SUMMARY_PYTHON get() = uiText(StringsSettingsTable.CLI_SUMMARY_PYTHON, StringsSettingsEn.CLI_SUMMARY_PYTHON)
     val CLI_SUMMARY_FFMPEG get() = uiText(StringsSettingsTable.CLI_SUMMARY_FFMPEG, StringsSettingsEn.CLI_SUMMARY_FFMPEG)
@@ -1035,6 +1253,8 @@ object StringsSettings {
     val CLI_SUMMARY_PHP get() = uiText(StringsSettingsTable.CLI_SUMMARY_PHP, StringsSettingsEn.CLI_SUMMARY_PHP)
     val CLI_SUMMARY_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_SUMMARY_IMAGEMAGICK, StringsSettingsEn.CLI_SUMMARY_IMAGEMAGICK)
     val CLI_SUMMARY_DOTNET get() = uiText(StringsSettingsTable.CLI_SUMMARY_DOTNET, StringsSettingsEn.CLI_SUMMARY_DOTNET)
+    val CLI_SUMMARY_SQLINE get() = uiText(StringsSettingsTable.CLI_SUMMARY_SQLINE, StringsSettingsEn.CLI_SUMMARY_SQLINE)
+    val CLI_LICENSE_SQLINE get() = uiText(StringsSettingsTable.CLI_LICENSE_SQLINE, StringsSettingsEn.CLI_LICENSE_SQLINE)
     val CLI_VERSION_SUFFIX get() = uiText(StringsSettingsTable.CLI_VERSION_SUFFIX, StringsSettingsEn.CLI_VERSION_SUFFIX)
 
     // ---- 设置 → CLI：工具详情页（CliLogic.cliToolDetail）----
@@ -1073,6 +1293,7 @@ object StringsSettings {
     val CLI_DETAIL_JDK_PROJECT get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_PROJECT, StringsSettingsEn.CLI_DETAIL_JDK_PROJECT)
     val CLI_DETAIL_JDK_EXTERNAL get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_EXTERNAL, StringsSettingsEn.CLI_DETAIL_JDK_EXTERNAL)
     val CLI_DETAIL_JDK_COEXIST get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_COEXIST, StringsSettingsEn.CLI_DETAIL_JDK_COEXIST)
+    val CLI_DETAIL_JDK_SQLINE get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_SQLINE, StringsSettingsEn.CLI_DETAIL_JDK_SQLINE)
     val CLI_DETAIL_JDK_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_JDK_SIZE, StringsSettingsEn.CLI_DETAIL_JDK_SIZE)
     val CLI_DETAIL_DART_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_WHAT, StringsSettingsEn.CLI_DETAIL_DART_WHAT)
     val CLI_DETAIL_DART_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_DART_CAN_DO, StringsSettingsEn.CLI_DETAIL_DART_CAN_DO)
@@ -1112,6 +1333,14 @@ object StringsSettings {
     val CLI_DETAIL_DOTNET_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_LIMITS, StringsSettingsEn.CLI_DETAIL_DOTNET_LIMITS)
     val CLI_DETAIL_DOTNET_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_SWITCH, StringsSettingsEn.CLI_DETAIL_DOTNET_SWITCH)
     val CLI_DETAIL_DOTNET_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_DOTNET_SIZE, StringsSettingsEn.CLI_DETAIL_DOTNET_SIZE)
+    val CLI_DETAIL_SQLINE_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_WHAT, StringsSettingsEn.CLI_DETAIL_SQLINE_WHAT)
+    val CLI_DETAIL_SQLINE_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_CAN_DO, StringsSettingsEn.CLI_DETAIL_SQLINE_CAN_DO)
+    val CLI_DETAIL_SQLINE_HOW get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_HOW, StringsSettingsEn.CLI_DETAIL_SQLINE_HOW)
+    val CLI_DETAIL_SQLINE_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_ENTRY, StringsSettingsEn.CLI_DETAIL_SQLINE_ENTRY)
+    val CLI_DETAIL_SQLINE_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_LIMITS, StringsSettingsEn.CLI_DETAIL_SQLINE_LIMITS)
+    val CLI_DETAIL_SQLINE_JDK get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_JDK, StringsSettingsEn.CLI_DETAIL_SQLINE_JDK)
+    val CLI_DETAIL_SQLINE_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_SWITCH, StringsSettingsEn.CLI_DETAIL_SQLINE_SWITCH)
+    val CLI_DETAIL_SQLINE_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_SQLINE_SIZE, StringsSettingsEn.CLI_DETAIL_SQLINE_SIZE)
     val CLI_DETAIL_DOWNLOAD get() = uiText(StringsSettingsTable.CLI_DETAIL_DOWNLOAD, StringsSettingsEn.CLI_DETAIL_DOWNLOAD)
     val CLI_DETAIL_INSTALLED_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_INSTALLED_SIZE, StringsSettingsEn.CLI_DETAIL_INSTALLED_SIZE)
     val CLI_DETAIL_SIZE_LINE get() = uiText(StringsSettingsTable.CLI_DETAIL_SIZE_LINE, StringsSettingsEn.CLI_DETAIL_SIZE_LINE)
@@ -1130,6 +1359,7 @@ object StringsSettings {
     val CLI_INSTALL_DESC_PHP get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_PHP, StringsSettingsEn.CLI_INSTALL_DESC_PHP)
     val CLI_INSTALL_DESC_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_IMAGEMAGICK, StringsSettingsEn.CLI_INSTALL_DESC_IMAGEMAGICK)
     val CLI_INSTALL_DESC_DOTNET get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_DOTNET, StringsSettingsEn.CLI_INSTALL_DESC_DOTNET)
+    val CLI_INSTALL_DESC_SQLINE get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_SQLINE, StringsSettingsEn.CLI_INSTALL_DESC_SQLINE)
     val CLI_INSTALL_SIZE_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_SIZE_DEFAULT, StringsSettingsEn.CLI_INSTALL_SIZE_DEFAULT)
     val CLI_INSTALL_TAIL_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_TAIL_DEFAULT, StringsSettingsEn.CLI_INSTALL_TAIL_DEFAULT)
     val CLI_REMOVE_TITLE get() = uiText(StringsSettingsTable.CLI_REMOVE_TITLE, StringsSettingsEn.CLI_REMOVE_TITLE)
@@ -1143,6 +1373,7 @@ object StringsSettings {
     val CLI_REMOVE_DESC_PHP get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_PHP, StringsSettingsEn.CLI_REMOVE_DESC_PHP)
     val CLI_REMOVE_DESC_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_IMAGEMAGICK, StringsSettingsEn.CLI_REMOVE_DESC_IMAGEMAGICK)
     val CLI_REMOVE_DESC_DOTNET get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_DOTNET, StringsSettingsEn.CLI_REMOVE_DESC_DOTNET)
+    val CLI_REMOVE_DESC_SQLINE get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_SQLINE, StringsSettingsEn.CLI_REMOVE_DESC_SQLINE)
     val CLI_REMOVE_DESC_OTHER get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_OTHER, StringsSettingsEn.CLI_REMOVE_DESC_OTHER)
     val CLI_CLEAR_RECORD_TITLE get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_TITLE, StringsSettingsEn.CLI_CLEAR_RECORD_TITLE)
     val CLI_CLEAR_RECORD_DESC get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD_DESC, StringsSettingsEn.CLI_CLEAR_RECORD_DESC)
@@ -1171,6 +1402,7 @@ object StringsSettings {
     val CLI_REMOVED_NOTICE_PYTHON get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_PYTHON, StringsSettingsEn.CLI_REMOVED_NOTICE_PYTHON)
     val CLI_REMOVED_NOTICE_FFMPEG get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_FFMPEG, StringsSettingsEn.CLI_REMOVED_NOTICE_FFMPEG)
     val CLI_REMOVED_NOTICE_JDK get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_JDK, StringsSettingsEn.CLI_REMOVED_NOTICE_JDK)
+    val CLI_REMOVED_NOTICE_SQLINE get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_SQLINE, StringsSettingsEn.CLI_REMOVED_NOTICE_SQLINE)
     val CLI_REMOVED_NOTICE get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE, StringsSettingsEn.CLI_REMOVED_NOTICE)
     val CLI_CLEAR_LOGIN_NOTICE get() = uiText(StringsSettingsTable.CLI_CLEAR_LOGIN_NOTICE, StringsSettingsEn.CLI_CLEAR_LOGIN_NOTICE)
     val CLI_MODE_CHANGED get() = uiText(StringsSettingsTable.CLI_MODE_CHANGED, StringsSettingsEn.CLI_MODE_CHANGED)
@@ -1331,4 +1563,84 @@ object StringsSettings {
     val ENGINE_START_TIMEOUT get() = uiText(StringsSettingsTable.ENGINE_START_TIMEOUT, StringsSettingsEn.ENGINE_START_TIMEOUT)
     val ENGINE_EXITED get() = uiText(StringsSettingsTable.ENGINE_EXITED, StringsSettingsEn.ENGINE_EXITED)
     val ENGINE_PROCESS_ENDED get() = uiText(StringsSettingsTable.ENGINE_PROCESS_ENDED, StringsSettingsEn.ENGINE_PROCESS_ENDED)
+
+    // ---- 设置 → 密码箱 ----
+
+    val VAULT_TITLE get() = uiText(StringsSettingsTable.VAULT_TITLE, StringsSettingsEn.VAULT_TITLE)
+    val VAULT_WARNING get() = uiText(StringsSettingsTable.VAULT_WARNING, StringsSettingsEn.VAULT_WARNING)
+    val VAULT_WARNING_WEAK get() = uiText(StringsSettingsTable.VAULT_WARNING_WEAK, StringsSettingsEn.VAULT_WARNING_WEAK)
+    val VAULT_WARNING_DEVICE get() = uiText(StringsSettingsTable.VAULT_WARNING_DEVICE, StringsSettingsEn.VAULT_WARNING_DEVICE)
+    val VAULT_ENABLE_TITLE get() = uiText(StringsSettingsTable.VAULT_ENABLE_TITLE, StringsSettingsEn.VAULT_ENABLE_TITLE)
+    val VAULT_ENABLE_DESC get() = uiText(StringsSettingsTable.VAULT_ENABLE_DESC, StringsSettingsEn.VAULT_ENABLE_DESC)
+    val VAULT_ENABLED get() = uiText(StringsSettingsTable.VAULT_ENABLED, StringsSettingsEn.VAULT_ENABLED)
+    val VAULT_LOCKED_DESC get() = uiText(StringsSettingsTable.VAULT_LOCKED_DESC, StringsSettingsEn.VAULT_LOCKED_DESC)
+    val VAULT_UNLOCK get() = uiText(StringsSettingsTable.VAULT_UNLOCK, StringsSettingsEn.VAULT_UNLOCK)
+    val VAULT_LOCK get() = uiText(StringsSettingsTable.VAULT_LOCK, StringsSettingsEn.VAULT_LOCK)
+    val VAULT_UNLOCKED get() = uiText(StringsSettingsTable.VAULT_UNLOCKED, StringsSettingsEn.VAULT_UNLOCKED)
+    val VAULT_ADD get() = uiText(StringsSettingsTable.VAULT_ADD, StringsSettingsEn.VAULT_ADD)
+    val VAULT_EMPTY get() = uiText(StringsSettingsTable.VAULT_EMPTY, StringsSettingsEn.VAULT_EMPTY)
+    val VAULT_ENTER_PIN_TITLE get() = uiText(StringsSettingsTable.VAULT_ENTER_PIN_TITLE, StringsSettingsEn.VAULT_ENTER_PIN_TITLE)
+    val VAULT_ENTER_PIN_DESC get() = uiText(StringsSettingsTable.VAULT_ENTER_PIN_DESC, StringsSettingsEn.VAULT_ENTER_PIN_DESC)
+    val VAULT_SETUP_TITLE get() = uiText(StringsSettingsTable.VAULT_SETUP_TITLE, StringsSettingsEn.VAULT_SETUP_TITLE)
+    val VAULT_SETUP_FIRST get() = uiText(StringsSettingsTable.VAULT_SETUP_FIRST, StringsSettingsEn.VAULT_SETUP_FIRST)
+    val VAULT_SETUP_SECOND get() = uiText(StringsSettingsTable.VAULT_SETUP_SECOND, StringsSettingsEn.VAULT_SETUP_SECOND)
+    val VAULT_SETUP_MISMATCH get() = uiText(StringsSettingsTable.VAULT_SETUP_MISMATCH, StringsSettingsEn.VAULT_SETUP_MISMATCH)
+    val VAULT_WRONG_PIN get() = uiText(StringsSettingsTable.VAULT_WRONG_PIN, StringsSettingsEn.VAULT_WRONG_PIN)
+    val VAULT_LOCKED_OUT get() = uiText(StringsSettingsTable.VAULT_LOCKED_OUT, StringsSettingsEn.VAULT_LOCKED_OUT)
+    val VAULT_DEVICE_KEY_MISSING get() = uiText(StringsSettingsTable.VAULT_DEVICE_KEY_MISSING, StringsSettingsEn.VAULT_DEVICE_KEY_MISSING)
+    val VAULT_DEVICE_KEY_FAILED get() = uiText(StringsSettingsTable.VAULT_DEVICE_KEY_FAILED, StringsSettingsEn.VAULT_DEVICE_KEY_FAILED)
+    val VAULT_CORRUPT get() = uiText(StringsSettingsTable.VAULT_CORRUPT, StringsSettingsEn.VAULT_CORRUPT)
+    val VAULT_IO_FAILED get() = uiText(StringsSettingsTable.VAULT_IO_FAILED, StringsSettingsEn.VAULT_IO_FAILED)
+    val VAULT_CREATED get() = uiText(StringsSettingsTable.VAULT_CREATED, StringsSettingsEn.VAULT_CREATED)
+    val VAULT_CREATE_FAILED get() = uiText(StringsSettingsTable.VAULT_CREATE_FAILED, StringsSettingsEn.VAULT_CREATE_FAILED)
+    val VAULT_DELETE_CONFIRM_TITLE get() = uiText(StringsSettingsTable.VAULT_DELETE_CONFIRM_TITLE, StringsSettingsEn.VAULT_DELETE_CONFIRM_TITLE)
+    val VAULT_DELETE_CONFIRM_DESC get() = uiText(StringsSettingsTable.VAULT_DELETE_CONFIRM_DESC, StringsSettingsEn.VAULT_DELETE_CONFIRM_DESC)
+    val VAULT_DELETED get() = uiText(StringsSettingsTable.VAULT_DELETED, StringsSettingsEn.VAULT_DELETED)
+    val VAULT_COPIED get() = uiText(StringsSettingsTable.VAULT_COPIED, StringsSettingsEn.VAULT_COPIED)
+    val VAULT_SHOW get() = uiText(StringsSettingsTable.VAULT_SHOW, StringsSettingsEn.VAULT_SHOW)
+    val VAULT_HIDE get() = uiText(StringsSettingsTable.VAULT_HIDE, StringsSettingsEn.VAULT_HIDE)
+    val VAULT_COPY get() = uiText(StringsSettingsTable.VAULT_COPY, StringsSettingsEn.VAULT_COPY)
+    val VAULT_EDIT get() = uiText(StringsSettingsTable.VAULT_EDIT, StringsSettingsEn.VAULT_EDIT)
+    val VAULT_DELETE get() = uiText(StringsSettingsTable.VAULT_DELETE, StringsSettingsEn.VAULT_DELETE)
+    val VAULT_ADD_TITLE get() = uiText(StringsSettingsTable.VAULT_ADD_TITLE, StringsSettingsEn.VAULT_ADD_TITLE)
+    val VAULT_EDIT_TITLE get() = uiText(StringsSettingsTable.VAULT_EDIT_TITLE, StringsSettingsEn.VAULT_EDIT_TITLE)
+    val VAULT_FIELD_NAME get() = uiText(StringsSettingsTable.VAULT_FIELD_NAME, StringsSettingsEn.VAULT_FIELD_NAME)
+    val VAULT_FIELD_KIND get() = uiText(StringsSettingsTable.VAULT_FIELD_KIND, StringsSettingsEn.VAULT_FIELD_KIND)
+    val VAULT_FIELD_USERNAME get() = uiText(StringsSettingsTable.VAULT_FIELD_USERNAME, StringsSettingsEn.VAULT_FIELD_USERNAME)
+    val VAULT_FIELD_URL get() = uiText(StringsSettingsTable.VAULT_FIELD_URL, StringsSettingsEn.VAULT_FIELD_URL)
+    val VAULT_FIELD_NOTES get() = uiText(StringsSettingsTable.VAULT_FIELD_NOTES, StringsSettingsEn.VAULT_FIELD_NOTES)
+    val VAULT_FIELD_SECRET get() = uiText(StringsSettingsTable.VAULT_FIELD_SECRET, StringsSettingsEn.VAULT_FIELD_SECRET)
+    val VAULT_NAME_PLACEHOLDER get() = uiText(StringsSettingsTable.VAULT_NAME_PLACEHOLDER, StringsSettingsEn.VAULT_NAME_PLACEHOLDER)
+    val VAULT_KIND_PLACEHOLDER get() = uiText(StringsSettingsTable.VAULT_KIND_PLACEHOLDER, StringsSettingsEn.VAULT_KIND_PLACEHOLDER)
+    val VAULT_FIELD_REQUIRED get() = uiText(StringsSettingsTable.VAULT_FIELD_REQUIRED, StringsSettingsEn.VAULT_FIELD_REQUIRED)
+    val VAULT_LIMIT_NAME get() = uiText(StringsSettingsTable.VAULT_LIMIT_NAME, StringsSettingsEn.VAULT_LIMIT_NAME)
+    val VAULT_LIMIT_FIELD get() = uiText(StringsSettingsTable.VAULT_LIMIT_FIELD, StringsSettingsEn.VAULT_LIMIT_FIELD)
+    val VAULT_LIMIT_SECRET get() = uiText(StringsSettingsTable.VAULT_LIMIT_SECRET, StringsSettingsEn.VAULT_LIMIT_SECRET)
+    val VAULT_LIMIT_ENTRIES get() = uiText(StringsSettingsTable.VAULT_LIMIT_ENTRIES, StringsSettingsEn.VAULT_LIMIT_ENTRIES)
+    val VAULT_SAVED get() = uiText(StringsSettingsTable.VAULT_SAVED, StringsSettingsEn.VAULT_SAVED)
+    val VAULT_SAVE_FAILED get() = uiText(StringsSettingsTable.VAULT_SAVE_FAILED, StringsSettingsEn.VAULT_SAVE_FAILED)
+    val VAULT_DELETE_FAILED get() = uiText(StringsSettingsTable.VAULT_DELETE_FAILED, StringsSettingsEn.VAULT_DELETE_FAILED)
+    val VAULT_LOAD_FAILED get() = uiText(StringsSettingsTable.VAULT_LOAD_FAILED, StringsSettingsEn.VAULT_LOAD_FAILED)
+    val VAULT_PROMPT_SAVE get() = uiText(StringsSettingsTable.VAULT_PROMPT_SAVE, StringsSettingsEn.VAULT_PROMPT_SAVE)
+    val VAULT_PROMPT_LIST get() = uiText(StringsSettingsTable.VAULT_PROMPT_LIST, StringsSettingsEn.VAULT_PROMPT_LIST)
+    val VAULT_PROMPT_DELETE get() = uiText(StringsSettingsTable.VAULT_PROMPT_DELETE, StringsSettingsEn.VAULT_PROMPT_DELETE)
+    val VAULT_PROMPT_PRIVACY get() = uiText(StringsSettingsTable.VAULT_PROMPT_PRIVACY, StringsSettingsEn.VAULT_PROMPT_PRIVACY)
+    val VAULT_PIN_BACKSPACE get() = uiText(StringsSettingsTable.VAULT_PIN_BACKSPACE, StringsSettingsEn.VAULT_PIN_BACKSPACE)
+    val VAULT_PIN_ENTERED get() = uiText(StringsSettingsTable.VAULT_PIN_ENTERED, StringsSettingsEn.VAULT_PIN_ENTERED)
+
+    // ---- 设置 → CLI：外置 SSH（1.7.4）----
+    val CLI_NAME_SSH get() = uiText(StringsSettingsTable.CLI_NAME_SSH, StringsSettingsEn.CLI_NAME_SSH)
+    val CLI_SUMMARY_SSH get() = uiText(StringsSettingsTable.CLI_SUMMARY_SSH, StringsSettingsEn.CLI_SUMMARY_SSH)
+    val CLI_LICENSE_SSH get() = uiText(StringsSettingsTable.CLI_LICENSE_SSH, StringsSettingsEn.CLI_LICENSE_SSH)
+    val CLI_MEMORY_ADVICE_SSH get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_SSH, StringsSettingsEn.CLI_MEMORY_ADVICE_SSH)
+    val CLI_DETAIL_SSH_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_SSH_WHAT, StringsSettingsEn.CLI_DETAIL_SSH_WHAT)
+    val CLI_DETAIL_SSH_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_SSH_CAN_DO, StringsSettingsEn.CLI_DETAIL_SSH_CAN_DO)
+    val CLI_DETAIL_SSH_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_SSH_ENTRY, StringsSettingsEn.CLI_DETAIL_SSH_ENTRY)
+    val CLI_DETAIL_SSH_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_SSH_LIMITS, StringsSettingsEn.CLI_DETAIL_SSH_LIMITS)
+    val CLI_DETAIL_SSH_RISK get() = uiText(StringsSettingsTable.CLI_DETAIL_SSH_RISK, StringsSettingsEn.CLI_DETAIL_SSH_RISK)
+    val CLI_DETAIL_SSH_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_SSH_SWITCH, StringsSettingsEn.CLI_DETAIL_SSH_SWITCH)
+    val CLI_DETAIL_SSH_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_SSH_SIZE, StringsSettingsEn.CLI_DETAIL_SSH_SIZE)
+    val CLI_INSTALL_DESC_SSH get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_SSH, StringsSettingsEn.CLI_INSTALL_DESC_SSH)
+    val CLI_REMOVE_DESC_SSH get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_SSH, StringsSettingsEn.CLI_REMOVE_DESC_SSH)
+    val CLI_REMOVED_NOTICE_SSH get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_SSH, StringsSettingsEn.CLI_REMOVED_NOTICE_SSH)
 }

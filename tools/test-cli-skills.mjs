@@ -32,7 +32,7 @@ const { safeRemoveDirectory, syncDirectory } = await import(
   join(engineDir, "builtin-skills.mjs")
 );
 
-const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-dotnet", "cli-ffmpeg", "cli-imagemagick", "cli-jdk", "cli-libtv", "cli-octave", "cli-php", "cli-python", "cli-r", "cli-rust"];
+const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-dotnet", "cli-ffmpeg", "cli-imagemagick", "cli-jdk", "cli-libtv", "cli-octave", "cli-php", "cli-python", "cli-r", "cli-rust", "cli-sqlline", "cli-ssh"];
 const root = realpathSync(mkdtempSync(join(tmpdir(), "zcode-cli-skills-")));
 let passed = 0;
 
@@ -106,9 +106,9 @@ function readConfig(home) {
 }
 
 try {
-  // ── 1. 十二份随行技能静态规范与正文要点 ──────────────────────────────────
+  // ── 1. 十四份随行技能静态规范与正文要点 ──────────────────────────────────
 
-  test("十二份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
+  test("十四份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
     const dirs = readdirSync(cliSkillsRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
@@ -137,13 +137,14 @@ try {
     }
 
     const mdFiles = walkFiles(cliSkillsRoot).filter((rel) => rel.endsWith(".md"));
-    assert.ok(mdFiles.length >= 14, "应当至少有 12 份 SKILL.md + 2 份 references");
+    assert.ok(mdFiles.length >= 16, "应当至少有 14 份 SKILL.md + 2 份 references");
     for (const rel of mdFiles) {
       const text = readFileSync(join(cliSkillsRoot, rel), "utf8");
       const count = text.split("\n").length;
       assert.ok(count <= 350, `${rel} 有 ${count} 行，超过 350`);
       assert.ok(!text.includes("/Users/"), `${rel} 里有本机路径`);
-      assert.ok(!/P26|Redmi|HyperOS/i.test(text), `${rel} 里有设备型号`);
+      // 设备型号词：允许环境变量名 ZCODE_P26_APP_DIR（里面的 P26 不是机型词）。
+      assert.ok(!/(?<!ZCODE_)P26|Redmi|HyperOS/i.test(text), `${rel} 里有设备型号`);
       assert.ok(!text.includes("cli_install"), `${rel} 里不该再提 cli_install`);
     }
   });
@@ -156,6 +157,11 @@ try {
       "libtv login phone",
       "libtv logout",
       "libtv download",
+      "zc-tool run",
+      "cc libtv",
+      "builtin",
+      "转递",
+      "cli_serve",
       ".libtv/project.json",
       "--watermark",
       "libtv-login.log",
@@ -180,6 +186,12 @@ try {
       "py-ext",
       "bin/pip",
       "/bin/sh",
+      "zc-tool run",
+      "cc python",
+      "ctypes.CDLL",
+      "builtin",
+      "转递",
+      "cli_serve",
       "SSL_CERT_FILE",
       "REQUESTS_CA_BUNDLE",
       "cli-certs/cacert.pem",
@@ -206,6 +218,9 @@ try {
       "PYTHONPATH=\"$PY_EXT",
       "默认会报 `CERTIFICATE_VERIFY_FAILED`",
       "urllib 找不到 `/etc/ssl/cert.pem`",
+      "安卓没有 `/bin/sh`",
+      "安卓上没有 `/bin/sh`",
+      "安卓无 `/bin/sh`",
     ]) {
       assert.ok(!text.includes(stale), `cli-python 里还有草稿旧说法：「${stale}」`);
     }
@@ -231,6 +246,12 @@ try {
       "设置 → CLI",
       "换路子",
       "cli-imagemagick",
+      "zc-tool run",
+      "cc ffmpeg",
+      "builtin",
+      "转递",
+      "cli_serve",
+      ".zcode/artifacts/ffmpeg/",
     ]) {
       assert.ok(text.includes(needed), `cli-ffmpeg 缺少「${needed}」`);
     }
@@ -238,9 +259,13 @@ try {
       "只处理本地文件",
       "不能直接安全拉取 HTTPS 流",
       "默认 OpenSSL 校验必然失败",
+      "$TMPDIR/",
     ]) {
       assert.ok(!text.includes(stale), `cli-ffmpeg 里还有草稿旧说法：「${stale}」`);
     }
+    const ffmpegRef = readFileSync(join(cliSkillsRoot, "cli-ffmpeg", "references", "recipes-and-limits.md"), "utf8");
+    assert.ok(!ffmpegRef.includes("$TMPDIR/"), "recipes-and-limits.md 里还有 $TMPDIR/ 模板");
+    assert.ok(ffmpegRef.includes(".zcode/artifacts/ffmpeg/"), "recipes-and-limits.md 要改成工作区路径");
   });
 
   test("cli-curl：版本与来源、只有开关、证书铁律、.curlrc 硬规矩、代理与 DNS 边界、清除旧说法", () => {
@@ -270,6 +295,11 @@ try {
       "换路子",
       "退出码 60",
       "退出码 77",
+      "zc-tool run",
+      "cc curl",
+      "builtin",
+      "白名单不含 curl",
+      "转递",
     ]) {
       assert.ok(text.includes(needed), `cli-curl 缺少「${needed}」`);
     }
@@ -302,6 +332,14 @@ try {
       "`clippy`",
       "`rust-docs`",
       "`*-sys`",
+      "zc-tool run",
+      "bin/cargo-shim",
+      "bin/rustc-shim",
+      "build.rs",
+      "cc rust",
+      "cdylib",
+      "builtin",
+      "转递",
     ]) {
       assert.ok(text.includes(needed), `cli-rust 缺少「${needed}」`);
     }
@@ -351,6 +389,16 @@ try {
       "126",
       "127",
       "124 / 125",
+      "zc-tool run",
+      "run --program bin/java",
+      "LC_ALL=C.UTF-8",
+      "cc jdk",
+      "jdk-javac -h",
+      "System.load",
+      "ProcessBuilder",
+      "builtin",
+      "转递",
+      "java-projects",
     ]) {
       assert.ok(text.includes(needed), `cli-jdk 缺少「${needed}」`);
     }
@@ -386,6 +434,11 @@ try {
       "512 MB",
       "1.5 GB",
       "退出码 125",
+      "zc-tool run",
+      "cc dart",
+      "DynamicLibrary.open",
+      "builtin",
+      "转递",
       "Download",
       "设置 → CLI",
       "换路子",
@@ -437,13 +490,84 @@ try {
       "8 GB",
       "UTC",
       "时区",
+      "zc-tool run",
+      "cc octave",
+      "Octave 开发包",
+      "C++ ABI",
+      "builtin",
+      "转递",
+      "没有 scipy",
     ]) {
       assert.ok(text.includes(needed), `cli-octave 缺少「${needed}」`);
     }
     // 没有档位、不编译、没有 passthrough：这些别的工具的词不该出现在它那份里；调研稿里的旧做法和旧的内存数字不许留。
-    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "12 GB", "octave-shim", "jvm", "gnuplot-shim", "MATLAB（外置）"]) {
+    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "12 GB", "octave-shim", "jvm", "gnuplot-shim", "MATLAB（外置）", "numpy / pandas / scipy"]) {
       assert.ok(!text.includes(stale), `cli-octave 里不该出现：「${stale}」`);
     }
+  });
+
+  test("cli-ssh：OpenSSH 10.0p2 / 只能密钥认证与无伪终端 / 只能 IPv4 / 密钥在工具的家 / ssh-keygen 生成与公钥给用户 / known_hosts 与 accept-new / scp 与 sftp / 端口转发 / git 走 SSH / 风险与护栏 / 窄权限", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-ssh", "SKILL.md"), "utf8");
+    for (const needed of [
+      "OpenSSH",
+      "10.0p2",
+      "Debian 13",
+      "18 个",
+      "5 MB",
+      "15 MB",
+      "glibc 2.41",
+      "只能密钥认证",
+      "没有交互终端",
+      "伪终端",
+      "只能连 IPv4",
+      "IPv4",
+      "files/cli-home/ssh",
+      ".ssh",
+      "ssh-keygen -t ed25519",
+      "ssh-keygen -y -f",
+      "公钥",
+      "known_hosts",
+      "StrictHostKeyChecking=accept-new",
+      "ssh-copy-id",
+      "scp",
+      "sftp",
+      "-S",
+      "files/cli/ssh/bin/ssh",
+      "-L",
+      "-R",
+      "-D",
+      "GIT_SSH_COMMAND",
+      "GIT_SSH_VARIANT",
+      "libzctool.so run ssh",
+      "git@github.com",
+      "ssh://",
+      "私钥",
+      "外传",
+      "restrict",
+      "from=",
+      "authorized_keys",
+      "护栏管文件",
+      "不管网络",
+      "远端权限",
+      "64 MB",
+      "Download",
+      "设置 → CLI",
+      "换路子",
+      "退出码 126",
+      "退出码 255",
+      "zc-tool run",
+      "cc ssh",
+      "builtin",
+      "转递",
+      "版本钉死",
+      "14 个",
+    ]) {
+      assert.ok(text.includes(needed), `cli-ssh 缺少「${needed}」`);
+    }
+    for (const stale of ["省着用", "大活优先", "cli_install", "/Users/", "Redmi", "HyperOS", "12 GB"]) {
+      assert.ok(!text.includes(stale), `cli-ssh 里不该出现：「${stale}」`);
+    }
+    assert.ok(!/(?<!ZCODE_)P26/i.test(text), "cli-ssh 里不该出现设备型号词");
   });
 
   test("cli-r：版本与来源、两个入口 r / r-script 的写法（--args）、装不了新版本的包、版本以机器为准、出图存文件不开窗口、外部命令只调系统自带的、设死的环境变量、中文、1.5 GB 看门狗、只有开关、界面名「R工程」、8 GB、清除别的工具的词", () => {
@@ -511,6 +635,14 @@ try {
       "126",
       "127",
       "124 / 125",
+      "zc-tool run",
+      "run --program usr/lib/R/bin/exec/R",
+      "cc r",
+      "dyn.load",
+      ".C",
+      ".Call",
+      "builtin",
+      "转递",
     ]) {
       assert.ok(text.includes(needed), `cli-r 缺少「${needed}」`);
     }
@@ -563,6 +695,16 @@ try {
       "Download",
       "设置 → CLI",
       "换路子",
+      "zc-tool run",
+      "cli_serve",
+      "cli_stop",
+      "127.0.0.1",
+      "PHP 开发包",
+      "cc php",
+      "builtin",
+      "隔离家目录",
+      "读不到用户的 git 凭据",
+      "转递",
     ]) {
       assert.ok(text.includes(needed), `cli-php 缺少「${needed}」`);
     }
@@ -595,7 +737,7 @@ try {
     // 内存数字 2026-12-18 已和用户对齐（256 MB / 1 GB / memory_limit 默认 128M），上面 needed 里已经钉住。
   });
 
-  test("cli-imagemagick：ImageMagick 7.1.1 / 入口 magick 与 8 个映射 / 和内置分工与两档 / 能补的格式与能力 / Ghostscript 与安全加固 / 8 GB / 窄权限与退出码，并排除别的工具的词", () => {
+  test("cli-imagemagick：ImageMagick 7.1.1 / 入口 imagemagick 与 8 个映射 / 和内置分工与两档 / 能补的格式与能力 / Ghostscript 与安全加固 / 8 GB / 窄权限与退出码，并排除别的工具的词", () => {
     const text = readFileSync(join(cliSkillsRoot, "cli-imagemagick", "SKILL.md"), "utf8");
     for (const needed of [
       "ImageMagick 7.1.1",
@@ -603,7 +745,8 @@ try {
       "Debian 13",
       "133 个格式模块",
       "Ghostscript",
-      "magick",
+      "imagemagick",
+      "command not found",
       "convert",
       "identify",
       "mogrify",
@@ -637,13 +780,19 @@ try {
       "换路子",
       "第二套 glibc",
       "没有项目依赖目录",
-      "不会编译",
+      "不带编译器",
+      "不编译扩展",
       "126",
       "127",
       "124 / 125",
       "512 MB",
       "1.5 GB",
       "真机验证过",
+      "zc-tool run",
+      "cc imagemagick",
+      "不加载 `.so`",
+      "builtin",
+      "转递",
     ]) {
       assert.ok(text.includes(needed), `cli-imagemagick 缺少「${needed}」`);
     }
@@ -652,6 +801,7 @@ try {
     for (const stale of ["科学计算", "12 GB", "6.9.11", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/"]) {
       assert.ok(!text.includes(stale), `cli-imagemagick 里不该出现：「${stale}」`);
     }
+    assert.ok(!/(?<!image)magick/i.test(text), "cli-imagemagick 里不该再用 magick 当主入口");
   });
 
   test("cli-dotnet：微软官方 .NET 10 SDK 10.0.405 / 只有微软下载源 / NuGet 源已配好 / 常用流程 / 能做什么和做不到什么 / 12 GB / 只有开关", () => {
@@ -702,6 +852,17 @@ try {
       "768 MB",
       "2 GB",
       "真机验证过的",
+      "zc-tool run",
+      "cc dotnet",
+      "DllImport",
+      "NativeLibrary.Load",
+      "Process.Start",
+      "Exec",
+      "builtin",
+      "转递",
+      "cli_serve",
+      "ILCompiler",
+      "clang",
     ]) {
       assert.ok(text.includes(needed), `cli-dotnet 缺少「${needed}」`);
     }
@@ -709,6 +870,135 @@ try {
     // 预留 768 MB / 看门狗 2 GB 已在上面 needed 里钉住；「约 X MB」这里不断言。
     for (const stale of ["省着用", "大活优先", "两档", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/"]) {
       assert.ok(!text.includes(stale), `cli-dotnet 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("cli-sqlline：SQLLine 1.12.0 / JDBC 控制台 / 借外置 JDK 运行 / 非交互 -e 与 -f / 默认值与 SQLite / MySQL / PostgreSQL 连接 / 输出格式与元命令 / 做不到的事 / 窄权限与退出码 / 真机验证结果", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-sqlline", "SKILL.md"), "utf8");
+    for (const needed of [
+      "SQLLine 1.12.0",
+      "JDBC",
+      "SQLite",
+      "sqlite-jdbc 3.55.0.0",
+      "SQLite 3.55.0",
+      "mysql-connector-j 8.4.0",
+      "postgresql 42.7.15",
+      "BSD-3-Clause",
+      "Apache-2.0",
+      "GPL-2.0 with FOSS License Exception",
+      "BSD-2-Clause",
+      "JDK（外置）",
+      "可选子项",
+      "bin/java",
+      "19 MB",
+      "20 MB",
+      "12 GB",
+      "省着用",
+      "大活优先",
+      "python_run",
+      "sqlite3",
+      "cli_run",
+      "zc_cli",
+      "sqlline",
+      "-d org.sqlite.JDBC",
+      "jdbc:sqlite:",
+      "-d com.mysql.cj.jdbc.Driver",
+      "jdbc:mysql://",
+      "allowPublicKeyRetrieval=true",
+      "-d org.postgresql.Driver",
+      "jdbc:postgresql://",
+      "sslmode=require",
+      "账号和密码由用户提供",
+      "-n",
+      "-p",
+      "没有在真机上连过",
+      "mode=ro",
+      "journal_mode=WAL&busy_timeout=5000",
+      "SQLITE_READONLY",
+      "-e",
+      "-f",
+      "sqlline>",
+      "交互模式",
+      "只能非交互",
+      "--outputformat=table",
+      "csv",
+      "tsv",
+      "json",
+      "vertical",
+      "xmlattrs",
+      "xmlelements",
+      "ansiconsole",
+      "--maxWidth=200",
+      "--maxWidth=120",
+      "--connectInteractionMode=notAskCredentials",
+      "--isolation=TRANSACTION_SERIALIZABLE",
+      "--silent=true",
+      "-Xmx256m",
+      "-Dorg.jline.terminal.jna=false",
+      "-Dorg.jline.terminal.jansi=false",
+      "-Dorg.jline.terminal.exec=false",
+      "-Dorg.jline.terminal.dumb=true",
+      "-Dorg.sqlite.lib.path=",
+      "!tables",
+      "!columns",
+      "!indexes",
+      "!primarykeys",
+      "!exportedkeys",
+      "!importedkeys",
+      "!schemas",
+      "!dbinfo",
+      "!typeinfo",
+      "!outputformat csv",
+      "sqlite_version()",
+      "3.55.0",
+      "FTS5",
+      "trigram",
+      "compile_options",
+      "!import",
+      "MySQL",
+      "PostgreSQL",
+      "--version",
+      "--help",
+      "--terminal",
+      "200 KB",
+      "600 秒",
+      "256 MB",
+      "1 GB",
+      "一次只跑一个大活",
+      "files/cli-home/sqlline",
+      "Download",
+      "设置 → CLI",
+      "117.8 MB",
+      "0.50–1.10 秒",
+      "退出码",
+      "126",
+      "127",
+      "124 / 125",
+      "zc-tool run --program bin/java sqlline",
+      "runtime: jdk",
+      "requires: jdk",
+      "14 个",
+      "cc sqlline",
+      "builtin",
+      "转递",
+    ]) {
+      assert.ok(text.includes(needed), `cli-sqlline 缺少「${needed}」`);
+    }
+    // 旧的「只带 SQLite 一个驱动」说法和旧的 15 / 16 MB 数字都清掉了；别的内置工具词、本机路径、管理工具名不许混进来。
+    for (const stale of ["只带 SQLite 一个驱动", "连不了 MySQL", "只带了 SQLite", "15 MB", "16 MB", "cli_install", "/Users/", "待填", "passthrough", "depsSubdir", "待真机核"]) {
+      assert.ok(!text.includes(stale), `cli-sqlline 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("十四份随行技能每份都写了 zc-tool run / cc / builtin+转递 三样，且版本钉死不升版", () => {
+    for (const name of EXPECTED_SKILLS) {
+      const text = readFileSync(join(cliSkillsRoot, name, "SKILL.md"), "utf8");
+      assert.ok(text.includes("zc-tool run"), `${name} 缺少经 zc-tool run 的脚本 / 构建写法`);
+      assert.ok(text.includes("$ZCODE_NATIVE_DIR/libzctool.so"), `${name} 缺少统一入口的变量写法`);
+      assert.ok(text.includes(`cc ${name.replace(/^cli-/, "")}`), `${name} 缺少本工具的 cc 说明`);
+      assert.ok(text.includes("builtin"), `${name} 缺少 builtin 白名单说明`);
+      assert.ok(text.includes("转递"), `${name} 缺少模型转递说明`);
+      assert.ok(/钉死|不升版/.test(text), `${name} 缺少版本钉死说明`);
     }
   });
 

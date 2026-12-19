@@ -34,11 +34,15 @@
 //   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档两个登记模块和 git-tools.mjs 共用）
 //   zcode-config.mjs               ZCode 配置的读写：读不懂时绝不覆盖（浏览器、Python、文档、无线调试四个登记模块共用）
 //   cli/                           外置 CLI 工具：管理接口（http.mjs）、共用逻辑、stdio 的工具服务（agent-server.mjs）、随行技能（cli/skills/）
+//                                  cli/r-include/ 是 R 4.5.1 的头文件（tools/build-glibc-include.py 生成）
+//   vault/                         密码箱（1.7.4）：引擎里的网关（只连界面进程的抽象套接字 zcode_vault）、登记和 stdio 工具服务（只有存 / 列 / 删，没有读密码的入口）
 //   cli-tools.mjs                  模型命令里的 libtv / python / ffmpeg / zc_cli shell 函数
 //   cli-certs/cacert.pem           外置工具做 HTTPS 证书校验用的公共 CA 根证书包（tools/fetch-ca-bundle.mjs）
 //   glibc/ + glibc<编号>/           glibc 2.31 和多套更新的运行库（官方 Linux 版的命令行工具按清单的 glibc 字段选一套，
 //                                  tools/fetch-glibc.py + tools/fetch-glibc-sets.py）
-//   skills/<名字>/SKILL.md         内置技能的正文，十二份（见 builtin-skills.mjs）
+//   glibc-include/                 外置工具 cc 编纯 C 库用的 glibc 2.31 / 2.41 两套头（tar.xz，设备上解压）和 R 头清单
+//                                  （tools/build-glibc-include.py 生成，出包前 --check）
+//   skills/<名字>/SKILL.md         内置技能的正文，十四份（见 builtin-skills.mjs）
 //
 // 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
 // files/build-tools/<版本>/：d8、apksigner（已转成 dex 的 jar）、android.jar。ECJ 从 1.6.0 起不再带（编 Java 用项目 JDK，A75）。
@@ -303,6 +307,14 @@ async function main() {
   for (const dirName of glibcSetDirs) {
     await cp(join(engineDir, dirName), join(stageDir, dirName), { recursive: true });
   }
+  // glibc / R 头文件（1.7.4）：外置工具 cc 编纯 C 库时按工具用的 glibc 选 2.31 / 2.41 的头。两套在 macOS 上放不进普通目录
+  // （8 对只差大小写的路径），打成 tar.xz 随引擎带（设备上解压成 glibc-include/<编号>/）；R 的 42 个头在 cli/r-include/
+  // 里，随上面的 cli/ 整目录拷走。tools/build-glibc-include.py 生成，出包前 --check。
+  for (const needed of ["manifest.json", "SOURCES.txt", "231.tar.xz", "241.tar.xz"]) {
+    await assertFile(join(engineDir, "glibc-include", needed), `glibc 头文件（先跑 python3 -I tools/build-glibc-include.py）`);
+  }
+  await assertFile(join(engineDir, "cli", "r-include", "R.h"), "R 头文件（先跑 python3 -I tools/build-glibc-include.py）");
+  await cp(join(engineDir, "glibc-include"), join(stageDir, "glibc-include"), { recursive: true });
   // 共用的时区库（1.7.2）：清单里声明了 systemTimezone 的工具，启动器把 TZDIR / PYTHONTZPATH 指到这里
   // （tools/build-zoneinfo.py 生成，出包前 --check）。
   await cp(join(engineDir, "zoneinfo"), join(stageDir, "zoneinfo"), { recursive: true });
@@ -325,6 +337,8 @@ async function main() {
   await cp(join(engineDir, "go-tools.mjs"), join(stageDir, "go-tools.mjs"));
   // GCC（1.6.0）：模型命令里的 gcc / g++ / zc-run 函数（数据包在 android/app/src/main/assets/gcc，不在引擎包里）。
   await cp(join(engineDir, "gcc-tools.mjs"), join(stageDir, "gcc-tools.mjs"));
+  // protoc（1.7.x）：模型命令里的 protoc 函数（标准 .proto 库在 assets/protoc-include.zip，不在引擎包里）。
+  await cp(join(engineDir, "protoc-tools.mjs"), join(stageDir, "protoc-tools.mjs"));
   // Java / Kotlin / Gradle（1.6.0）：java / javac / kotlinc / gradle 函数，和「项目级依赖」的下载安装、校验、解压。
   await cp(join(engineDir, "java-tools.mjs"), join(stageDir, "java-tools.mjs"));
   await cp(join(engineDir, "project-deps.mjs"), join(stageDir, "project-deps.mjs"));
@@ -351,10 +365,12 @@ async function main() {
   await cp(join(engineDir, "documents"), join(stageDir, "documents"), { recursive: true });
   // 对外无线调试（1.6.5）：协议库和那组工具。开关关着时引擎不登记它，但文件要在包里（打开开关重启就能用）。
   await cp(join(engineDir, "adbwifi"), join(stageDir, "adbwifi"), { recursive: true });
+  // 密码箱（1.7.4）：网关、登记和 stdio 的工具服务。少了它 main.mjs 那个 try 会把密码箱服务静默跳过。
+  await cp(join(engineDir, "vault"), join(stageDir, "vault"), { recursive: true });
   // 自己重编的 Python 原生库（1.6.5）：libxml2 / libxslt 的 16KB 对齐版，随安装包带、装 py-office 时不用下载。
   // 官方那份是 4KB 对齐的，16KB 内存页的手机上加载不了；我们不往自己的服务器上放依赖，所以只能随包。
   await cp(join(engineDir, "python-libs"), join(stageDir, "python-libs"), { recursive: true });
-  // 内置技能（十二份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
+  // 内置技能（十四份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));

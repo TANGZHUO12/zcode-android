@@ -12,6 +12,8 @@
 // 浏览器（browser-bridge.mjs）、文档（documents/register.mjs）、媒体（media-bridge.mjs）、CLI（cli/server.mjs）、
 // 无线调试（adbwifi/register.mjs）共用这里。git 那套工具 1.6.2 起退役了，不再登记。
 // python_run 不进清单：它执行的是任意代码，交给 ZCode 自己的审批。
+// 密码箱（vault/register.mjs）三个工具 vault_save / vault_list / vault_delete 全部走 disallowTools：
+// 没有免确认的，每次调用都要用户确认，之后界面还会自己弹密码箱密码输入窗。
 
 function object(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;

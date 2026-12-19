@@ -5,6 +5,12 @@ description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc 秒�
 
 # 写 C / C++、用 Go
 
+**先分清两件事：内置编译器编的是安卓产物，给不了外置工具；给外置工具编 C 库要用 `zc-tool cc`。**
+
+- 内置 `cc` / `tcc` / `gcc` / `g++` 是安卓版编译器（target `aarch64-linux-android`，bionic 头），编出来的是**安卓程序 / 共享库**（`./程序` 由 `zc-run` 接管、打包进 APK）——**不能给外置 glibc 工具加载**（它们要 glibc 2.31 / 2.41 的库，`DT_NEEDED` 和 ABI 都对不上）。
+- 给外置工具（R / 外置 Python / JDK / C# / Dart 等）编纯 C 库用内置 GCC 的另一个模式：**`zc-tool cc <工具名> …`**（换 glibc 的头、`-nostdinc`、`-shared -nostdlib`，产物零依赖、由宿主 `dlopen`）。用法见下面「五、给外置工具编 C 库」和 `cli` 技能。
+- 外置工具里**不要**直接调 `gcc` / `cc` / `g++`，也不要用 `zc-tool builtin gcc`——`builtin` **永久不放行 gcc 全家**（ABI 不通 + 整机护栏下跑编译器风险高）。要用内置命令只放行第一批 10 个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`），其余走模型转递（见 `cli` 技能）。
+
 这台手机上有三套：
 
 - **GCC 16.2.0**（`gcc`、`g++`）：GNU 的正式编译器，C17、C++17、`-O2`、as/ld/ar 全套，随安装包带。
@@ -37,7 +43,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - 编译耗时和峰值内存这台手机没有记录，**要自己量**：`time gcc …` 看耗时；编的时候另开一条命令读 `/proc/<pid>/status` 的 `VmHWM`
   （pid 是 cc1 / cc1plus 的进程号，用 `ps -A` 找）。C 很轻；C++ 慢一些，工程大就按分钟算。
   长编译在 App 的前台服务里跑（引擎本来就是），不用管。
-- 产物是 arm64 的安卓程序，只能给这台手机（或同架构手机）用；不能给电脑编。
+- 产物是 arm64 的安卓程序（bionic），只能给这台手机（或同架构手机）用；不能给电脑编，**也不能给外置 glibc 工具加载**（要那种库用 `zc-tool cc`，见第五节）。
 
 ### 一定要编成共享库才能在手机上跑
 
@@ -74,6 +80,8 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 注意：这样 `make` 出来的是普通可执行文件，**编得过但跑不了**。要跑就把链接那一步改成上面的共享库写法，
 测试也用 `zc-run`（比如 `make test` 的配方写 `zc-run ./测试.so`）。
 
+**外置工具里的 `make`（`zc-tool builtin make`）**：`builtin` 只放行第一批 10 个内置命令，`make` 在里面（`git` / `node` / `jq` / `rg` / `tree` / `patch` / `zip` / `xz` / `7zz` 也在）；但它跑的是**整机护栏**（比工具窄权限宽）、白名单不是隔离，而且 **`ZCODE_GCC_FLAGS` 在工具进程里会被剥掉**（工具进程的环境过白名单），Makefile 里 `CC = gcc` 会找不到或只指到系统/安卓版编译器；`gcc` / `cc` / `g++` 的函数本来就只在模型 shell 里。所以外置工具里要编 C 库，不要指望 `make` / `builtin`：用 `zc-tool cc` 直接编（见第五节），或者把编译步骤交给模型自己在 shell 里做（转递）。`builtin` **永久不放行**内置 `gcc` 全家。
+
 ### 静态库、汇编、查看产物
 
     ar rcs libfoo.a a.o b.o      # 自带的最小版 ar（tools/native/ar.c，GNU 归档格式），GCC 编的 .o 能用
@@ -89,6 +97,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 ### 不能做什么
 
 - **产物不能直接 `./程序`**：`Permission denied`、退出码 126。用 `zc-run`（见上）或者打包成 APK。
+- **产物不能给外置工具加载**：编出来的是安卓 bionic 的 .so / 可执行文件；外置 R / Python / JDK / C# / Dart 是 glibc 进程，加载会失败。给它们编库用 `zc-tool cc`（第五节）。
 - **只能编 arm64 安卓**：没有 x86 / 电脑版。
 - **没有 LTO、OpenMP、sanitizer**：`-flto`、`-fopenmp`、`-fsanitize=*` 会报错或链接失败。要并行就用 `std::thread` / `pthread`。
 - C++ 是 libstdc++（`libestdc++`），不是 libc++；模板报错里的路径是 GCC 的。
@@ -170,7 +179,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
         -static-libstdc++ -static-libgcc -Wl,--defsym,__dso_handle=0 hello.cpp -o hello.so -pthread
     zc-run ./hello.so
 
-`go`、`gofmt`、`go vet` 在脚本里照写名字；只是脚本里没有按项目分缓存的包装。
+`go`、`gofmt`、`go vet` 在脚本里照写名字；只是脚本里没有按项目分缓存的包装。**注意 `ZCODE_GCC_FLAGS` 只在模型 shell / 脚本里有效**：外置工具进程（`cli_run` 或经启动器起的）的环境过白名单，`ZCODE_GCC_FLAGS`（连同 `ZCODE_BUILD_TOOLS_*`、`GOROOT` 等）会被剥掉；`gcc` / `g++` 本身也是 shell 函数，外置工具里调不到。需要在内置命令（如 `make`）里用 GCC 时要在模型 shell 的脚本里做，不要塞进 `zc-tool builtin make`。
 
 ### 出错了怎么办
 
@@ -191,3 +200,22 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - 产物放当前工作区，不要放 `Download`（除非用户明确要求）。
 - 编不过先看第一条报错和退出码，不要一次改十处；改完重跑整条命令，不要手改产物。
 - 小 C 程序先用 `cc` 快速验证逻辑，再用 `gcc -O2` 出正式产物；C++ 直接用 `g++`。
+
+## 五、给外置工具编 C 库（`zc-tool cc`）
+
+外置工具（glibc 进程）加载的 C 库要用统一入口的 `cc` 动作编，**不要用内置 `cc` / `gcc` 直接编**（那是安卓版，bionic ABI，外置工具加载不了）：
+
+    zc-tool cc <工具名> [选项…] 源文件.c -o 工作区里的相对路径.so
+
+- **原理**：还是内置的 GNU GCC 16.2，但换成 glibc 的头（`engine/glibc-include` 2.31 / 2.41，按工具选）、工具的开发头（`python` 的 `include/python3.13`、`jdk` 的 `include`、`dart` 的 `include`、`r` 的 `engine/cli/r-include`），加 `-nostdinc -U__ANDROID__ -fPIC -O2 -shared -nostdlib -fno-stack-protector`。产物是**零依赖的共享库**（没有 `DT_NEEDED`、没有解释器）。
+- **宿主怎么加载**：
+  - R：`zc-tool cc r ext.c -o ext.so` → `dyn.load("ext.so")` → `.C` / `.Call`；
+  - Python（外置）：`zc-tool cc python ext.c -o ext.so` → `ctypes.CDLL("…/ext.so")`（内置 Python 仍禁用 ctypes）；
+  - JDK：`javac -h` 出 JNI 头 → `zc-tool cc jdk … -o libext.so` → Java `System.load("…/libext.so")`；
+  - C#：`zc-tool cc dotnet … -o ext.so` → `[DllImport]` / `NativeLibrary.Load`；
+  - Dart：`zc-tool cc dart … -o ext.so` → `DynamicLibrary.open`。
+- **能收的**：`.c` / `.i` / `.o` / `.a`，**只支持 C**；拒绝 C++ 后缀（`.cpp` / `.cc` / `.hpp` …）和汇编；选项只放行 `-I` / `-isystem` / `-idirafter` / `-iquote` / `-D` / `-U` / `-include` / `-O*` / `-g*` / `-std=*` / `-x c`；拒绝 `-l` / `-L` / `-Wl,` / `-Xlinker` / `-B` / `-shared` / `-static` / `-nostdlib` / `@file` 等；`-I` 等只能是工作区里的相对路径。
+- **输出**：必须是当前工作区里的相对路径、以 `.so` 结尾（不能以 `/` 开头、不能带 `..`、目录要先存在、不能是软链）。
+- **编不了的**：Octave——这次没带它的开发包（`.oct` 是 C++ ABI），`zc-tool cc octave` 直接 127，如实说；其它没带开发包的目标同样直接 127。
+- **不能当工具内部（`R CMD SHLIB` / `build.rs` / `phpize`）的编译器**：工具内部自己调编译器的路不通（窄权限也读不到编译器和头）；`cargo` 的 `build.rs` 调 `cc`、R 的 `install.packages()` 调编译器这类，改成**模型分步做**：先在模型 shell 里 `zc-tool cc rust` / `zc-tool cc r` 编好库，再交给工具加载。
+- **失败码**：125 用法错 / 127 工具没装或不支持（含 Octave）/ 126 被停用或输出越出工作区 / 2 参数不合规矩 / 71 内存不够。通用说明和 `run` / `builtin` / `serve` 见 `cli` 技能。

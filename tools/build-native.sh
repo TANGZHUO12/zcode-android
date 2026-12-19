@@ -1,5 +1,5 @@
 #!/bin/bash
-# 编我们自己写的十个原生程序（源码在 tools/native/）→ android/prebuilts/jniLibs/arm64-v8a/
+# 编我们自己写的十一个原生程序（源码在 tools/native/）→ android/prebuilts/jniLibs/arm64-v8a/
 #
 #   libzcguard.so   原生护栏（LD_PRELOAD 进模型的命令、终端、编出来的 C 程序）
 #   libzcrun.so     启动器（zc-run）：加载编成共享库的 C 程序、调它的 main
@@ -10,6 +10,7 @@
 #                   原来那个「在 :python 进程里 dlopen 护栏」的预加载器不管用，已退役）
 #   libzcgitremote.so git 的远端助手 / 自带脚本的启动器（安卓不让直接执行 #! 脚本，见 gitremote.c 文件头）
 #   libzccli.so     CLI 的启动器（1.6.6）：把「官方 Linux 版（glibc）」的命令行工具经 glibc 加载器跑起来
+#   libzctool.so    CLI 工具的统一入口（1.7.4）：zc-tool run … 自己凑齐环境再 execv 启动器（见 zctool.c）
 #                   （不能叫 libzcld.so：那是 GCC 工具链里的 ld）
 #   libzcguard31.so glibc 版的护栏（1.6.6）：同一份 guard.c 用 Debian 11 的头文件编，跑在 glibc 2.31 的工具里
 #   libzcshim.so    glibc 版的垫片（1.6.6）：SIGSYS、路径重定向、DNS（见 glibc-shim.c）
@@ -36,6 +37,7 @@ sources_of() {
     zcpython) SOURCES=("$src/python-launcher.c") ;;
     zcgitremote) SOURCES=("$src/gitremote.c") ;;
     zccli) SOURCES=("$src/ldlaunch.c" "$src/cli-policy.h" "$src/mem-budget.h") ;;
+    zctool) SOURCES=("$src/zctool.c" "$src/cli-policy.h") ;;
     zcguard31) SOURCES=("$src/guard.c" "$src/cli-policy.h" "$src/next-symbol.h") ;;
     zcshim) SOURCES=("$src/glibc-shim.c" "$src/next-symbol.h" "$src/path-redirect.h") ;;
     *) echo "sources_of：没有 $1" >&2; return 1 ;;
@@ -48,7 +50,7 @@ if [ "${1:-}" = "--check" ]; then
   # 旧值对旧值，照样报 ok（交接文档写「--check 会拦」，实际不会）。现在把源码现在的指纹也算一遍，三样都要一致。
   # 只用 shasum 和 strings，不需要 NDK。
   bad=0
-  for name in zcguard zcrun zccc zcar zcjava zcpython zcgitremote zccli zcguard31 zcshim; do
+  for name in zcguard zcrun zccc zcar zcjava zcpython zcgitremote zccli zctool zcguard31 zcshim; do
     sources_of "$name"
     now=$(fingerprint)
     recorded=$(cat "$src/$name.fp" 2>/dev/null || echo missing)
@@ -62,7 +64,7 @@ if [ "${1:-}" = "--check" ]; then
     fi
   done
   [ "$bad" = 0 ] || exit 1
-  echo "ok：十个原生程序都和源码对得上"
+  echo "ok：十一个原生程序都和源码对得上"
   exit 0
 fi
 if [ ! -x "$compiler" ]; then echo "找不到 NDK 的编译器：$compiler（可以用 ZCODE_NDK 指定别的版本）" >&2; exit 1; fi
@@ -92,7 +94,9 @@ stamp() {  # $1 = 名字：把源码指纹记到 <名字>.fp，并把它作为�
 "$compiler" "${flags[@]}" "$(stamp zcgitremote)" -fPIE -pie "$src/gitremote.c" -o "$out/libzcgitremote.so"
 # 7. CLI 的启动器（可执行文件；把 glibc 程序交给 glibc 2.31 的加载器，见 ldlaunch.c）
 "$compiler" "${flags[@]}" "$(stamp zccli)" -fPIE -pie "$src/ldlaunch.c" -o "$out/libzccli.so"
-# 8. glibc 版的两层：护栏和垫片（1.6.6）。它们加载进 glibc 2.31 的程序里，用 Debian 11 的头文件、-nostdlib 编成共享库，
+# 8. CLI 工具的统一入口（可执行文件；zc-tool run … 自己凑环境再 execv 启动器，见 zctool.c）
+"$compiler" "${flags[@]}" "$(stamp zctool)" -fPIE -pie "$src/zctool.c" -o "$out/libzctool.so"
+# 9. glibc 版的两层：护栏和垫片（1.6.6）。它们加载进 glibc 2.31 的程序里，用 Debian 11 的头文件、-nostdlib 编成共享库，
 #    符号留给运行时的 glibc 提供（所以没有 NEEDED）。头文件：python3 -I tools/fetch-glibc.py --dev 解出来。
 GLIBC_INC="${ZCODE_GLIBC_INCLUDE:-$HOME/.zcode-android/deps-cache/debian11-glibc/include}"
 if [ ! -d "$GLIBC_INC" ]; then
@@ -107,8 +111,8 @@ glibc_flags=(-O2 -Wall -Wextra -std=gnu11 -fPIC -fvisibility=hidden -fno-stack-p
 # __NO_INLINE__：Debian 11 的头文件在 -O2 下把 stat / lstat / fstatat 写成 extern inline（调 __xstat 那套）；
 # 不关掉的话我们在垫片里定义的包装会跟着头文件变成隐藏的局部符号、导不出去（-fvisibility=hidden），PHP 的 stat 就走不到重定向。
 "$compiler" "${glibc_flags[@]}" -D__NO_INLINE__ "$(stamp zcshim)" "$src/glibc-shim.c" -o "$out/libzcshim.so"
-chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzcguard31.so "$out"/libzcshim.so
-ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzcguard31.so "$out"/libzcshim.so | awk '{print $5, $9}'
+chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzctool.so "$out"/libzcguard31.so "$out"/libzcshim.so
+ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzctool.so "$out"/libzcguard31.so "$out"/libzcshim.so | awk '{print $5, $9}'
 # 校验清单（android/prebuilts/jniLibs/SHA256SUMS.txt）：编出来的文件变了，清单跟着重算。清单只有一份、只有一个地方写。
 python3 -I "$root/tools/jni-manifest.py"
 echo "完成。"

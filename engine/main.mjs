@@ -12,15 +12,17 @@
 //
 // 环境变量由 App 的 EngineEnv 设置（在 main.mjs 之前已经生效）：
 //   ZCODE_ENGINE_DIR   引擎目录（本文件所在目录）
-//   ZCODE_STATUS_FILE  就绪后写入的状态文件路径
+//   ZCODE_STATUS_FILE  就绪后写入的状态文件路径（1.7.4 起是 files/run/private/engine-status.json，秘密目录；
+//                      本进程读到之后会把给子进程的 ZCODE_STATUS_FILE 换成只含 browserBridge 的
+//                      files/run/cli-status.json，模型命令里的 BuildTools CLI 要读它）
 //   ZCODE_NODE_BIN     node 启动器（nativeLibraryDir/libdshnode.so）
 //   HOME                工作目录与 ZCode 数据目录（~/.zcode）所在
 // 另外读 ZCODE_APP_LANG（界面语言，zh-CN / en-US；没设就是中文）：引擎里回给设置页的文案按它取，见 engine/i18n/index.mjs。
 
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { startBrowserBridge } from "./browser-bridge.mjs";
 import { startPythonBridge } from "./python-bridge.mjs";
@@ -37,6 +39,21 @@ if (!engineDir || !statusFile || !nodeBin || !home) {
   log("missing environment:", { engineDir, statusFile, nodeBin, home });
   process.exit(2);
 }
+
+// 状态文件和访问令牌放在 files/run/private（秘密目录，模型那边读写都不许；见 file-guard.cjs 的 SECRET_ROOTS）。
+// 状态路径是 .../files/run/private/engine-status.json，往上一级是 files/run。旧版本把 access-token 和
+// engine-status.json 直接放在 files/run（受保护但可读），启动时迁走 / 清掉。
+// CLI 设置页的管理令牌由界面进程写在同一秘密目录的 cli-admin-token 里，本进程启动时读一次就删（不走环境变量）。
+const statusDir = dirname(statusFile);
+const runDir = basename(statusDir) === "private" ? dirname(statusDir) : statusDir;
+const cliStatusFile = join(runDir, "cli-status.json");
+const legacyTokenFile = join(runDir, "access-token");
+const legacyStatusFile = join(runDir, "engine-status.json");
+// 模型命令里的 BuildTools CLI（engine/build-tools/cli.mjs，跑在受两层护栏的 Node 进程里）要读 browserBridge 的
+// 端口和令牌去调界面装 App（zc install / run），读不了秘密目录。所以给子进程的 ZCODE_STATUS_FILE 指向这份只含
+// browserBridge 的小文件（files/run 只拦写、读得到；browserBridge 的令牌本来也写在模型可读的 ~/.zcode/cli/config.json 里）。
+// 完整状态（引擎访问令牌 + 各桥令牌）只写在秘密目录，给界面进程读。本进程在顶部已经用常量记下完整路径。
+process.env.ZCODE_STATUS_FILE = cliStatusFile;
 
 // 界面语言在启动时定下，后面起的服务（CLI 的管理接口、无线调试的接口）都用这一份：设置页的文案只在引擎启动时读一次语言，
 // 所以切了界面语言要重启引擎才换得过来。没设 ZCODE_APP_LANG、或者不认识的值一律中文。
@@ -83,26 +100,90 @@ async function pickPort() {
   return free;
 }
 
-/** 访问令牌：同一个数据目录下保持不变，存在 App 私有目录里（其它 App 读不到）。 */
+/** 删一个旧版本留下的运行时文件；不存在不算错。 */
+function removeLegacyFile(file) {
+  try {
+    unlinkSync(file);
+    return true;
+  } catch (error) {
+    if (error.code !== "ENOENT") log(`cannot remove ${file}:`, error.message);
+    return false;
+  }
+}
+
+/** 旧版本的 files/run/engine-status.json（里面有旧令牌 / 桥令牌）和它的半成品：启动时删掉，不留给模型读。 */
+function cleanupLegacyStatus() {
+  for (const file of [legacyStatusFile, `${legacyStatusFile}.tmp`]) {
+    if (file === statusFile) continue;
+    if (removeLegacyFile(file)) log(`removed the old status file at ${file}`);
+  }
+}
+
+/**
+ * CLI 设置页的管理令牌（1.6.7）：界面进程启动引擎之前写在秘密目录里（.../files/run/private/cli-admin-token，0600），
+ * 不经过环境变量——环境变量会一直留在 /proc/<引擎进程>/environ 里（unsetenv 抹不掉），模型可能读到。
+ * 读一次就把文件删掉，减少令牌在磁盘上的停留时间；文件不存在 / 读不到按空令牌处理（管理接口不可用），
+ * 记一行日志，不拦引擎启动。
+ */
+function readCliAdminToken() {
+  const file = join(statusDir, "cli-admin-token");
+  let token = "";
+  try {
+    token = readFileSync(file, "utf8").trim();
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      log(`no CLI admin token file at ${file}: the /cli management API will be unavailable`);
+    } else {
+      log(`cannot read the CLI admin token file at ${file} (${error.code || error.message}): the /cli management API will be unavailable`);
+    }
+  }
+  // 读完立刻删掉（读失败也删，清残留）；删不掉只记日志，不拦启动。
+  removeLegacyFile(file);
+  return token;
+}
+
+/** 访问令牌：同一个数据目录下保持不变，存在 App 私有目录的秘密子目录里（其它 App 和模型都读不到）。 */
 function readOrCreateToken() {
-  mkdirSync(dirname(statusFile), { recursive: true });
-  const file = join(dirname(statusFile), "access-token");
+  mkdirSync(statusDir, { recursive: true });
+  const file = join(statusDir, "access-token");
+  const dropLegacy = () => { if (legacyTokenFile !== file) removeLegacyFile(legacyTokenFile); };
   try {
     const existing = readFileSync(file, "utf8").trim();
-    if (existing.length >= 32) return existing;
+    if (existing.length >= 32) { dropLegacy(); return existing; }
   } catch (error) {
     if (error.code !== "ENOENT") log("cannot read the access token:", error.message);
   }
+  // 旧版本放在 files/run/access-token（模型能读）：先迁过来保留同一把令牌，再删掉旧文件。
+  try {
+    const legacy = readFileSync(legacyTokenFile, "utf8").trim();
+    if (legacy.length >= 32) {
+      writeFileSync(file, legacy, { mode: 0o600 });
+      dropLegacy();
+      log("migrated the access token from files/run/access-token into files/run/private");
+      return legacy;
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") log("cannot read the old access token:", error.message);
+  }
+  dropLegacy();
   const token = randomBytes(24).toString("base64url");
   writeFileSync(file, token, { mode: 0o600 });
   return token;
 }
 
 function writeStatus(status) {
-  mkdirSync(dirname(statusFile), { recursive: true });
+  mkdirSync(statusDir, { recursive: true });
   const tmp = `${statusFile}.tmp`;
   writeFileSync(tmp, JSON.stringify(status, null, 2));
   renameSync(tmp, statusFile);
+}
+
+/** 给模型侧 BuildTools CLI 看的那份（只含 browserBridge；完整状态留在秘密目录）。 */
+function writeCliStatus(status) {
+  mkdirSync(runDir, { recursive: true });
+  const tmp = `${cliStatusFile}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ browserBridge: status.browserBridge }, null, 2), { mode: 0o600 });
+  renameSync(tmp, cliStatusFile);
 }
 
 /**
@@ -125,6 +206,11 @@ function ensureCredentialSecret() {
 
 async function main() {
   process.chdir(home);
+  // CLI 管理令牌只从秘密目录里的文件读一次，读完立刻删除。环境变量那条路是旧版本用的：
+  // 这里仍然删一次是防御——万一别处把令牌塞进环境，后面起的子进程也继承不到。
+  const cliAdminToken = readCliAdminToken();
+  delete process.env.ZCODE_CLI_ADMIN_TOKEN;
+  cleanupLegacyStatus();
   ensureCredentialSecret();
   let port = PREFERRED_PORT;
   if (await canConnect(port)) {
@@ -168,7 +254,6 @@ async function main() {
     PORT: String(port),
     ZCODE_SERVER_HOST: HOST,
     ZCODE_SERVER_WORKSPACE: home,
-    ZCODE_SERVER_AUTH_TOKEN: token,
     ZCODE_AGENT_SERVER_COMMAND: nodeBin,
     ZCODE_AGENT_SERVER_ARGS_JSON: JSON.stringify([...preloadArg, agentEntry, "app-server", "--stdio"]),
   });
@@ -221,6 +306,19 @@ async function main() {
     log("adbw service failed:", error && error.stack ? error.stack : error);
   }
 
+  // 密码箱（1.7.4）：网关在引擎进程里，只听 127.0.0.1 的回环 HTTP（随机端口 + 256 位令牌），只有存 / 列 / 删
+  // 三个端点（没有读密码的端点）；每个请求都连界面进程的抽象套接字 zcode_vault（vault/gateway.mjs）。
+  // 模型那一侧是 stdio 的 MCP（vault/agent-server.mjs，三个工具 vault_save / vault_list / vault_delete）。
+  // 要在服务端启动之前登记——服务端一起来就读 MCP 配置。起不来就跳过，不影响 ZCode 本身启动。
+  try {
+    const { startVaultGateway } = await import("./vault/gateway.mjs");
+    const { registerVaultServer } = await import("./vault/register.mjs");
+    const service = await startVaultGateway({ log });
+    registerVaultServer({ home, nodeBin, engineDir, port: service.port, token: service.token, log });
+  } catch (error) {
+    log("vault service failed:", error && error.stack ? error.stack : error);
+  }
+
   // 媒体的桥（1.6.6）：真正的活在 :media 进程里（安卓的媒体 API），这里只转发。模型要用而它不在时，
   // 桥经界面连接发 start，界面再把 :media 绑起来（和 Python 那条一样：平时不跑，用到时才拉）。
   // 把引擎自己的环境传给它：每条命令在桥里过文件护栏，范围（ZCODE_P26_FILE_SCOPE）和 App 目录从环境里拿（见 media-bridge.mjs 的文件头）。
@@ -233,8 +331,9 @@ async function main() {
   }
 
   // CLI（1.6.7）：工具装在 App 私有目录里。模型那一侧是一个 stdio 的 MCP（engine/cli/agent-server.mjs，跑在智能体进程里，
-  // 只有 cli_list 和 cli_run）；设置页的安装、删除、开关、换档走引擎里的管理接口（/cli/*，独立令牌，只在内存里）。
-  // 随行技能在这里对账（已装且开着才出现）。都要在服务端启动之前做完——服务端一起来就读 MCP 配置和技能目录。
+  // cli_list / cli_run 和 1.7.4 的常驻服务三个工具 cli_serve / cli_stop / cli_services）；设置页的安装、删除、开关、换档走引擎
+  // 里的管理接口（/cli/*，独立令牌，启动时从秘密目录的文件读一次、读完即删，只在引擎进程内存里）。随行技能在这里对账
+  // （已装且开着才出现）。都要在服务端启动之前做完——服务端一起来就读 MCP 配置和技能目录。
   let cliService = { port: 0 };
   try {
     if (process.env.ZCODE_P26_APP_DIR && process.env.ZCODE_NATIVE_DIR) {
@@ -242,17 +341,28 @@ async function main() {
       const { registerCliServer } = await import("./cli/server.mjs");
       const { prepareCliTools } = await import("./cli-tools.mjs");
       const { syncCliToolSkills } = await import("./cli/skills.mjs");
+      const { startServeManager } = await import("./cli/serve.mjs");
       const appDir = process.env.ZCODE_P26_APP_DIR;
+      const nativeDir = process.env.ZCODE_NATIVE_DIR;
       const service = await startCliHttp({
         appDir,
         engineDir,
-        nativeDir: process.env.ZCODE_NATIVE_DIR,
+        nativeDir,
         cacheDir: join(home, "cache"),
-        adminToken: process.env.ZCODE_CLI_ADMIN_TOKEN || "",
+        adminToken: cliAdminToken,
         log,
       });
       cliService = { port: service.port };
-      registerCliServer({ home, nodeBin, engineDir, log });
+      // 常驻 serve 的管理器（1.7.4）：要在 registerCliServer 之前启动——登记 MCP 时把它的回环端口和令牌写进
+      // MCP 服务器配置的 env；启动时顺带把旧登记里的孤儿进程按 bootId / 启动时间 / pgrp / cmdline 核验、领养或清条目。
+      // 起不来不影响 ZCode 本身启动（模型调 cli_serve / cli_stop / cli_services 会得到「管理器没有就绪」）。
+      let serveService = null;
+      try {
+        serveService = await startServeManager({ appDir, engineDir, nativeDir, log });
+      } catch (error) {
+        log("cli serve manager failed:", error && error.stack ? error.stack : error);
+      }
+      registerCliServer({ home, nodeBin, engineDir, serve: serveService, log });
       try {
         prepareCliTools({ home, log });
       } catch (error) {
@@ -267,8 +377,12 @@ async function main() {
   } catch (error) {
     log("cli service failed:", error && error.stack ? error.stack : error);
   }
+  // CLI 管理令牌只在上面 startCliHttp 时用过一次，之后只留在服务的内存里（文件在启动时已经删了）：
+  // 再从环境里删一次是防御（旧版本经环境变量传、或别处塞进来），后面起的子进程（git、技能、自检、智能体……）
+  // 就继承不到它。服务端起来后还会再清一遍两把令牌。
+  delete process.env.ZCODE_CLI_ADMIN_TOKEN;
 
-  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十二份（名单见 builtin-skills.mjs）。
+  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十四份（名单见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");
@@ -345,6 +459,14 @@ async function main() {
   } catch (error) {
     log("gcc tools preparation failed:", error && error.stack ? error.stack : error);
   }
+  // protoc（1.7.x）：模型命令里的 protoc 函数（见 protoc-tools.mjs）。同样要在服务端启动之前做。
+  // 函数照写；安装包里没带 protoc 时，执行 protoc 会明说没带。
+  try {
+    const { prepareProtocTools } = await import("./protoc-tools.mjs");
+    prepareProtocTools({ home, log });
+  } catch (error) {
+    log("protoc tools preparation failed:", error && error.stack ? error.stack : error);
+  }
   // Java / Kotlin / Gradle（1.6.0）：模型命令里的 java / javac / kotlinc / gradle 函数，和「项目级依赖」的下载安装
   // （见 java-tools.mjs、project-deps.mjs）。同样要在服务端启动之前做。
   try {
@@ -371,6 +493,9 @@ async function main() {
     log("git tools preparation failed:", error && error.stack ? error.stack : error);
   }
 
+  // 访问令牌只在服务端启动时读一次（上游 upstream/ZCode/packages/server/src/entry-http.ts:20）。
+  // 尽量晚才放进环境：这之前起的子进程（git 等）不会继承它；服务端开始监听之后马上删掉（见下）。
+  process.env.ZCODE_SERVER_AUTH_TOKEN = token;
   log(`starting ZCode server (engine ${process.env.ZCODE_P26_ENGINE_VERSION || "dev"}, pid ${process.pid}, ui language ${uiLanguage} from ${LANGUAGE_ENV})`);
   await import(pathToFileURL(serverEntry).href);
 
@@ -389,7 +514,13 @@ async function main() {
     await sleep(150);
   }
 
-  writeStatus({
+  // 服务端已经开始监听：entry-http 在启动时已经把 ZCODE_SERVER_AUTH_TOKEN 读进内存（它只在启动时读一次），
+  // CLI 管理令牌也已经在启动时从秘密目录的文件读过并删掉、留在内存。这里再从本进程环境里删掉两把令牌——
+  // 之后起的子进程（智能体、MCP、模型命令、诊断自检）的环境从 process.env 派生，因此都拿不到它们。
+  delete process.env.ZCODE_SERVER_AUTH_TOKEN;
+  delete process.env.ZCODE_CLI_ADMIN_TOKEN;
+
+  const status = {
     pid: process.pid,
     host: HOST,
     port,
@@ -407,10 +538,13 @@ async function main() {
     // 终端网关（说明见 terminal-gateway.mjs）：终端页拿它去连。
     terminalGateway: { port: terminalGateway.port, token: terminalGateway.token },
     // CLI（说明见 cli/http.mjs）：设置页拿它去装、删、开关、换档（1.6.7 起全在设置页；模型只有 cli_list / cli_run）。
-    // 管理接口的端口（设置页用）。令牌不在这里：它由界面进程启动引擎时传进来，只在引擎进程的内存里。
+    // 管理接口的端口（设置页用）。令牌不在这里：界面进程把它写在秘密目录的临时文件里，引擎启动时读一次即删，只在内存里。
     cli: { port: cliService.port },
     mediaBridge: { port: mediaBridge.port, token: mediaBridge.token },
-  });
+  };
+  // 完整状态写在秘密目录（files/run/private/engine-status.json）；另写一份只含 browserBridge 的给模型侧 BuildTools CLI。
+  writeStatus(status);
+  writeCliStatus(status);
   log(`ready: http://${HOST}:${port}`);
   // 诊断包的自检（files/diag.flag 存在时）：在 App 自己的进程里试一遍自带命令，结果写 files/logs/diag.log。
   try {

@@ -41,6 +41,12 @@ object EngineInstaller {
         // GCC 16.2.0 的数据树（assets/gcc/gcc-runtime.tar.xz → files/gcc/<版本>/）和 files/bin 里的链接，
         // 见 GccToolchain。安装包里没带 GCC 时什么也不做；解压失败只记日志，不影响引擎启动。
         GccToolchain.install(context)
+        // protoc 的标准 .proto 库（assets/protoc-include.zip → files/protoc/<版本>/），见 ProtocInclude。
+        // 安装包里没带 protoc 时什么也不做；解压失败只记日志，不影响引擎启动。
+        ProtocInclude.install(context)
+        // 外置工具 cc 编纯 C 库用的 glibc 2.31 / 2.41 头（引擎目录里的 glibc-include/*.tar.xz →
+        // 同目录下 231/、241/），见 GlibcInclude。每套只解一次，失败只记日志，不影响引擎启动。
+        GlibcInclude.install(context, dir)
         return dir
     }
 
@@ -115,6 +121,13 @@ object EngineInstaller {
             "jq" to "libjqbin.so",
             // 7-Zip（1.6.1）：压缩解压 7z / zip 等，也能解 rar / zstd，只带包里的 7zz 一个程序（见 tools/fetch-build-tools.py）。
             "7zz" to "lib7zz.so",
+            // protoc（Protocol Buffers 的编译器，1.7.x）：和上面这些同一条流水线取的 Termux 程序（tools/fetch-build-tools.py）。
+            // 程序文件叫 libprotocbin.so（libprotoc.so 是库的名字）；三个 upb 插件在 files/bin 里必须是 protoc-gen-upb 这种
+            // 名字：protoc 按 protoc-gen-<名字> 在 PATH 里找插件。标准 .proto 库由 ProtocInclude 解到 files/protoc/。
+            "protoc" to "libprotocbin.so",
+            "protoc-gen-upb" to "libprotocgenupb.so",
+            "protoc-gen-upb_minitable" to "libprotocgenupbminitable.so",
+            "protoc-gen-upbdefs" to "libprotocgenupbdefs.so",
             // C 工程（1.5.8，tools/native/）：cc / gcc 是同一个垫片（按被叫的名字办事），ar / ranlib 同理；
             // tcc 是编译器本体；zc-run 是启动器（编出来的「程序」是导出了 main 的共享库，由它加载后调用）。
             "cc" to "libzccc.so",
@@ -123,6 +136,7 @@ object EngineInstaller {
             "ar" to "libzcar.so",
             "ranlib" to "libzcar.so",
             "zc-run" to "libzcrun.so",
+            "zc-tool" to "libzctool.so",
             // Go（1.5.9，tools/fetch-go-toolchain.py）：PATH 上只放两个入口。compile / link / asm / vet 这些工具不放在这里，
             // 它们由 GoToolchain 用符号链接摆进 GOROOT 自己的工具目录——Go 有个工具就叫 link，放进来会遮住系统的 link。
             "go" to "libzcgo.so",

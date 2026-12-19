@@ -26,6 +26,9 @@ const path = require("node:path");
 /** 已知的 glibc 套编号（和 tools/native/cli-policy.h 的 zc_cli_glibc_set_ids 是同一组）。 */
 const GLIBC_SET_IDS = ["241"];
 
+/** cc 用的 glibc 头套编号：2.31 是原来那套（engine/glibc + libld231.so，不在 GLIBC_SET_IDS 里），再加上表里的每一套。 */
+const CC_HEADER_SET_IDS = [...new Set(["231", ...GLIBC_SET_IDS])];
+
 /** 清单本身写错了（比如 glibc 字段不认识）：writeGuardRules 要把它抛出去，不能当成「规则文件算不出来」吞掉。 */
 class CatalogError extends Error {}
 
@@ -40,6 +43,62 @@ function catalogFieldsValidator() {
   } catch {
     return () => {};
   }
+}
+
+/**
+ * 外置工具调内置命令（zc-tool builtin，1.7.4）的规则表（engine/cli/builtin-tools.mjs）。
+ * **用到时才加载**：这份文件会被 tools/test-go-tools.mjs 等单独拷到别处用（旁边没有 cli/），
+ * 加载不到就返回 null（cliPolicy.builtin 写成空对象，原生入口失败关闭 126），不能把整个生成器弄崩。
+ */
+function builtinToolsModule() {
+  try {
+    return require("./cli/builtin-tools.mjs");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 借别的工具启动的工具（清单字段 launch，1.7.4）的启动补参：写进规则文件 cliPolicy.runtimeLaunch.<名字>，
+ * 统一入口 zc-tool run 的短写法按它补齐 JVM 参数、类路径、主类、默认参数和 locale。
+ * 这里是 engine/cli/jdk-launch.mjs 和 engine/cli/runtime-launch.mjs 的 CommonJS 副本（那两个是 .mjs，不能 require）：
+ * 规则文件是单一来源，入口只读它；tools/test-cli.mjs 把两边算出来的结果逐项钉着一样，改一边要改另一边。
+ */
+const RUNTIME_TMP_SUBDIR = "tmp";
+const RUNTIME_LOCALE = "C.UTF-8";
+const RUNTIME_DEFAULT_XMX = "-Xmx1024m";
+
+function runtimeLaunchExpand(value, { tool, home }) {
+  return String(value).replaceAll("{tool}", tool).replaceAll("{home}", home);
+}
+
+function runtimeLaunchHeapFlag(heap) {
+  return typeof heap === "string" && heap.length > 0 ? `-Xmx${heap}` : RUNTIME_DEFAULT_XMX;
+}
+
+/** jdkLaunchArgs（通用参数，末尾 -Xmx<heap>）+ launch.jvm（展开 {tool} / {home}）。 */
+function runtimeLaunchJvmArgs(entry, { tool, home }) {
+  const launchJvm = Array.isArray(entry?.launch?.jvm) ? entry.launch.jvm : [];
+  return [
+    `-Djava.io.tmpdir=${path.join(home, RUNTIME_TMP_SUBDIR)}`,
+    "-Djava.awt.headless=true",
+    "-Dfile.encoding=UTF-8",
+    "-Dsun.jnu.encoding=UTF-8",
+    "-Dstdout.encoding=UTF-8",
+    "-Dstderr.encoding=UTF-8",
+    "-Djdk.lang.Process.launchMechanism=fork",
+    runtimeLaunchHeapFlag(entry.heap),
+    ...launchJvm.map((arg) => runtimeLaunchExpand(arg, { tool, home })),
+  ];
+}
+
+/** launchClasspath：<工具目录>/<各项> 用冒号连；没写返回空串。 */
+function runtimeLaunchClasspath(entry, { tool }) {
+  const value = entry?.launch?.classpath;
+  if (typeof value !== "string" || value.length === 0) return "";
+  const parts = value.split(":").filter((part) => part.length > 0);
+  if (parts.length === 0) return "";
+  return parts.map((part) => path.join(tool, part)).join(":");
 }
 
 /** 只借 file-guard.cjs 的判定函数，不把护栏装进这个进程（服务端自己不受限）。 */
@@ -121,6 +180,18 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         return full;
       }
     };
+    const underPath = (target, root) => target === root || target.startsWith(`${root}/`);
+    // 外置工具 cc（1.7.4）用的头目录：设备上引擎目录里会有 glibc-include/<套>（保留 aarch64-linux-gnu 那一层）和 cli/r-include。
+    // 目录现在可能还没解压：resolved 遇到不存在的目录原样返回、不抛错；规则照写，cc 动作运行时再报缺头。
+    const engineRoot = resolved(engineDir);
+    const glibcIncludeRoot = resolved(engineRoot, "glibc-include");
+    const rIncludeRoot = resolved(engineRoot, "cli", "r-include");
+    const glibcIncludes = {};
+    for (const id of CC_HEADER_SET_IDS) {
+      const root = resolved(glibcIncludeRoot, id);
+      glibcIncludes[id] = { root, multiarch: resolved(root, "aarch64-linux-gnu") };
+    }
+    const ccTargets = {};
     const secret = rules.secretRoots.map(root => resolved(root));
     // 外置 CLI 工具的窄权限（1.6.7）：glibc 版护栏（只跑在启动器拉起来的外置工具里）加载这份规则之后，
     // 按 cliPolicy 把读写范围原地收窄——当前工作区、工具自己的家、本项目依赖目录里属于它的那一块；其余一律拒绝。
@@ -128,6 +199,7 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
     // 要不要把 PYTHONUSERBASE 指过去（userBase），都来自 CLI 的清单（engine/cli/state.mjs），这里不另抄一份。
     const { CATALOG } = require("./cli/state.mjs");
     const tools = {};
+    const runtimeLaunch = {};
     for (const entry of CATALOG) {
       const item = entry.memoryPercent ? { memoryPercent: entry.memoryPercent } : { memoryMb: entry.memoryMb };
       if (entry.depsSubdir) item.deps = entry.depsSubdir;
@@ -175,6 +247,15 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         }
         if (entry.selfExe) item.selfExe = true;
       }
+      // 1.7.4：passwd（可选，只能是布尔）。为 true 时启动器给这个工具设 ZC_PASSWD=<用户名>:<家>:<shell>，垫片据此
+      // 如实回答 getpwuid / getpwnam（安卓没有 /etc/passwd，ssh 一启动 getpwuid 拿不到用户就 exit(255)）。
+      // 家就是这个工具的家（ZCODE_CLI_HOME，解析后的真实路径）。不写或 false 的工具不写这一项，行为不变。
+      if (entry.passwd !== undefined) {
+        if (typeof entry.passwd !== "boolean") {
+          throw new CatalogError(`清单里「${entry.name}」的 passwd 只能是 true / false，现在是 ${JSON.stringify(entry.passwd)}`);
+        }
+        if (entry.passwd) item.passwd = true;
+      }
       // 1.7.2：systemTimezone（可选，只能是布尔）。为 true 时启动器读设备的时区，给工具设 TZ，并把引擎目录里共用的时区库
       // （engine/zoneinfo，下面的 zoneinfoDir）交给它（TZDIR / PYTHONTZPATH）；窄权限给这一个工具放行那个目录（只读）。
       // 不写或 false 的工具不写这一项，环境、只读名单、规则文件对它们一个字节不变。
@@ -184,9 +265,77 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         }
         if (entry.systemTimezone) item.systemTimezone = true;
       }
+      // 1.7.4：runtime（可选，只能是清单里另一个 glibc 工具的名字）。有的工具自己不带可执行文件，借另一个工具的程序跑
+      // （SQLLine（外置）只有几个 jar，靠外置 JDK 的 bin/java 启动）。启动器据此允许程序在运行时工具的目录里、用它的 lib 和 locale，
+      // 窄权限（tools/native/cli-policy.h）把运行时工具的目录放进这个工具的只读名单。不写的工具不写这一项，行为不变。
+      if (entry.runtime !== undefined) {
+        if (typeof entry.runtime !== "string" || !/^[A-Za-z0-9_-]{1,63}$/.test(entry.runtime)) {
+          throw new CatalogError(`清单里「${entry.name}」的 runtime 只能是一个工具名（字母、数字、下划线、短横线），现在是 ${JSON.stringify(entry.runtime)}`);
+        }
+        if (entry.runtime === entry.name) throw new CatalogError(`清单里「${entry.name}」的 runtime 不能是它自己`);
+        const host = CATALOG.find((other) => other.name === entry.runtime);
+        if (!host || host.kind !== "glibc") {
+          throw new CatalogError(`清单里「${entry.name}」的 runtime「${entry.runtime}」不是清单里的 glibc 工具`);
+        }
+        // 两边用的 glibc 必须是同一套：程序是运行时工具的，启动器和护栏却按这个工具自己的条目选套，对不上就会拿另一套运行库去跑它。
+        if ((entry.glibc ?? "") !== (host.glibc ?? "")) {
+          throw new CatalogError(`清单里「${entry.name}」和它的运行时「${entry.runtime}」用的 glibc 不是同一套`);
+        }
+        item.runtime = entry.runtime;
+      }
       // 1.7.2：安装器新加的可选字段（maxTotalBytes / maxEntries / extraPackages / homeSupport / downloadTimeoutMs）的清单校验，
       // 和安装器用的是同一个函数（engine/cli/install.mjs）：写错的清单在电脑上就抛错，不带进规则文件。
       catalogFieldsValidator()(entry, (message) => new CatalogError(message));
+      // 1.7.4：借别的工具启动的工具（launch：SQLLine 借外置 JDK 的 bin/java）——入口 zc-tool run 短写法要补的参数。
+      // cliPolicy.runtimeLaunch.<名字>，和 tools / cc / builtin 平级；**键名不能叫 tools**（原因同下面 cc / builtin）。
+      // jvm 是 jdk-launch.mjs 的通用参数（{home}/tmp、-Xmx<heap> 等）+ launch.jvm 展开后的；classpath / main / defaults
+      // 来自清单的 launch；locale 给入口设 LC_ALL。值里的花括号、控制字符和超长项直接抛 CatalogError
+      // （原生解析器（tools/native/zctool.c）数花括号时不看字符串里的转义，超长会被它的定长缓冲截断）。
+      if (entry.launch !== undefined) {
+        const launch = entry.launch;
+        const label = `清单里「${entry.name}」的 launch`;
+        if (!launch || typeof launch !== "object" || Array.isArray(launch)) throw new CatalogError(`${label} 必须是一个对象`);
+        if (typeof launch.main !== "string" || launch.main.length === 0) throw new CatalogError(`${label}.main 必须是非空字符串`);
+        if (typeof launch.classpath !== "string" || launch.classpath.length === 0) throw new CatalogError(`${label}.classpath 必须是非空字符串`);
+        if (launch.jvm !== undefined && (!Array.isArray(launch.jvm) || launch.jvm.some((item) => typeof item !== "string"))) {
+          throw new CatalogError(`${label}.jvm 必须是字符串数组`);
+        }
+        const defaults = launch.defaults === undefined ? [] : launch.defaults;
+        if (!Array.isArray(defaults)) throw new CatalogError(`${label}.defaults 必须是数组`);
+        for (const pair of defaults) {
+          if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || typeof pair[1] !== "string") {
+            throw new CatalogError(`${label}.defaults 每一项必须是 [名字, 值] 两个字符串`);
+          }
+        }
+        const toolDir = resolved(rules.appDir, "files", "cli", entry.name);
+        const toolHome = resolved(rules.appDir, "files", "cli-home", entry.name);
+        const launchInfo = {
+          jvm: runtimeLaunchJvmArgs(entry, { tool: toolDir, home: toolHome }),
+          classpath: runtimeLaunchClasspath(entry, { tool: toolDir }),
+          main: launch.main,
+          defaults: defaults.map(([name, value]) => [name, value]),
+          locale: RUNTIME_LOCALE,
+        };
+        const checkText = (field, text, maxBytes) => {
+          if (typeof text !== "string" || text.length === 0) throw new CatalogError(`runtimeLaunch「${entry.name}」的 ${field} 不能是空的`);
+          if (/[\u0000-\u001f\u007f{}]/.test(text)) {
+            throw new CatalogError(`runtimeLaunch「${entry.name}」的 ${field} 不能有控制字符或花括号：${JSON.stringify(text)}`);
+          }
+          if (Buffer.byteLength(text, "utf8") >= maxBytes) {
+            throw new CatalogError(`runtimeLaunch「${entry.name}」的 ${field} 太长（${Buffer.byteLength(text, "utf8")} 字节，上限 ${maxBytes - 1}）`);
+          }
+        };
+        for (const arg of launchInfo.jvm) checkText("jvm 项", arg, 1024);
+        checkText("classpath", launchInfo.classpath, 8192);
+        checkText("main", launchInfo.main, 512);
+        checkText("locale", launchInfo.locale, 64);
+        for (const [name, value] of launchInfo.defaults) {
+          checkText("defaults 名字", name, 128);
+          checkText("defaults 值", value, 512);
+          checkText("defaults 参数", `--${name}=${value}`, 644);
+        }
+        runtimeLaunch[entry.name] = launchInfo;
+      }
       // 1.7.x：目录级路径重定向（redirect：系统路径前缀 -> 工具目录/家目录里的路径；例如 PHP 的 /usr/share/zoneinfo）。
       // 最多 4 对；键必须是以 / 开头、不以 / 结尾的绝对路径，不含控制字符和分隔符（| ; 用来拼 ZC_PATH_REDIRECT）；
       // 值展开 {tool} / {home} 后必须在工具目录或家目录的真实路径下面（路径段边界，且不许有 ..）。写错直接抛错。
@@ -218,6 +367,50 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         }
         item.redirect = redirect;
       }
+      // 1.7.4：统一入口 zc-tool 的 cc 动作用的清单字段 cc（可选；不写 = 这个工具不支持 cc）。
+      // headers 是头目录模板，只认 {tool}（files/cli/<名字>）和 {engine}（引擎目录）两种占位符；展开后必须落在允许的根下面：
+      // 这个工具自己的目录、engine/glibc-include、engine/cli/r-include；不许绝对路径模板、不许 ..。写错的清单在这里抛
+      // CatalogError（和 glibc / redirect 一个规矩）。头目录 / 工具目录不存在不算错（设备端解压可能还没做）。
+      if (entry.cc !== undefined) {
+        const cc = entry.cc;
+        const label = `清单里「${entry.name}」的 cc`;
+        if (!cc || typeof cc !== "object" || Array.isArray(cc)) throw new CatalogError(`${label} 必须是一个对象`);
+        for (const key of Object.keys(cc)) {
+          if (key !== "headers" && key !== "unavailable") throw new CatalogError(`${label} 有不认识的字段 ${JSON.stringify(key)}`);
+        }
+        if (!Array.isArray(cc.headers)) throw new CatalogError(`${label}.headers 必须是数组`);
+        const toolDir = resolved(rules.appDir, "files", "cli", entry.name);
+        const headers = [];
+        for (const raw of cc.headers) {
+          if (typeof raw !== "string" || raw.length === 0 || /[\u0000-\u001f\u007f]/.test(raw)) {
+            throw new CatalogError(`${label}.headers 里有一项不合规矩：${JSON.stringify(raw)}`);
+          }
+          const prefix = raw === "{tool}" || raw.startsWith("{tool}/") ? "{tool}" : raw === "{engine}" || raw.startsWith("{engine}/") ? "{engine}" : null;
+          if (!prefix) throw new CatalogError(`${label}.headers 必须以 {tool}/ 或 {engine}/ 开头：${JSON.stringify(raw)}`);
+          if (/[{}]/.test(raw.slice(prefix.length))) throw new CatalogError(`${label}.headers 只认 {tool} / {engine} 两种占位符：${JSON.stringify(raw)}`);
+          if (/(^|\/)\.\.(\/|$)/.test(raw)) throw new CatalogError(`${label}.headers 里不许有 ..：${JSON.stringify(raw)}`);
+          const expanded = raw.replaceAll("{tool}", toolDir).replaceAll("{engine}", engineRoot);
+          if (!expanded.startsWith("/") || /(^|\/)\.\.(\/|$)/.test(expanded)) {
+            throw new CatalogError(`${label}.headers 展开后必须是一条干净的绝对路径：${JSON.stringify(raw)}`);
+          }
+          const target = resolved(path.normalize(expanded));
+          if (!underPath(target, toolDir) && !underPath(target, glibcIncludeRoot) && !underPath(target, rIncludeRoot)) {
+            throw new CatalogError(`${label}.headers 展开后必须落在工具自己的目录、engine/glibc-include 或 engine/cli/r-include 下面：${JSON.stringify(raw)}`);
+          }
+          headers.push(target);
+        }
+        let unavailable;
+        if (cc.unavailable !== undefined) {
+          // 花括号也不许出现：原生解析器（cli-policy.h 的 zc_json_object）数花括号时不看字符串里的转义。
+          if (typeof cc.unavailable !== "string" || cc.unavailable.length === 0 || cc.unavailable.length > 1023 || /[\u0000-\u001f\u007f{}]/.test(cc.unavailable)) {
+            throw new CatalogError(`${label}.unavailable 必须是非空说明（不超过 1023 字、不含控制字符和花括号），现在是 ${JSON.stringify(cc.unavailable)}`);
+          }
+          unavailable = cc.unavailable;
+        }
+        const target = { glibc: entry.glibc ?? "231", headers };
+        if (unavailable !== undefined) target.unavailable = unavailable;
+        ccTargets[entry.name] = target;
+      }
       tools[entry.name] = item;
     }
     // 每一套的库目录：只有清单里有工具用这一套时才写进规则文件（没有工具用它时，规则文件和以前一个字节不变）。
@@ -228,6 +421,76 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
     }
     // 共用的时区库目录：只有清单里有工具声明了 systemTimezone 时才写（没有工具用它时，规则文件和以前一个字节不变）。
     if (Object.values(tools).some((item) => item.systemTimezone === true)) glibcDirs.zoneinfoDir = resolved(engineDir, "zoneinfo");
+    // 外置工具调内置命令（1.7.4）：cliPolicy.builtin，和 tools / cc 平级。表来自 engine/cli/builtin-tools.mjs（懒加载；
+    // 拷走单独用时缺这个文件不会崩，写成空对象，原生入口失败关闭）。占位符在这里展开成解析后的真实路径；
+    // 名字 / 值 / 条数 / 危险变量名不合规矩的直接抛 CatalogError（不能带进规则文件，也不能当成算不出来吞掉）。
+    // **键名不能叫 tools**（原生 zc_json_key 是范围里的字符串查找，会在 cliPolicy 里找第一个 "tools"）。
+    const appRoot = resolved(rules.appDir);
+    const cacheRoot = resolved(appRoot, "cache");
+    const nativeRoot = typeof env.ZCODE_NATIVE_DIR === "string" && env.ZCODE_NATIVE_DIR.startsWith("/")
+      ? resolved(env.ZCODE_NATIVE_DIR)
+      : resolved(appRoot, "files", "native");
+    const builtin = {};
+    const builtinTools = builtinToolsModule();
+    if (builtinTools) {
+      const table = builtinTools.BUILTIN_ENV;
+      const commands = builtinTools.BUILTIN_COMMANDS;
+      const forbidden = builtinTools.isForbiddenBuiltinEnvName;
+      const expand = builtinTools.expandBuiltinEnv;
+      if (!table || typeof table !== "object" || Array.isArray(table)) {
+        throw new CatalogError("builtin 规则表（engine/cli/builtin-tools.mjs 的 BUILTIN_ENV）必须是一个对象");
+      }
+      if (!Array.isArray(commands) || commands.length === 0) throw new CatalogError("builtin 规则表缺 BUILTIN_COMMANDS");
+      if (typeof forbidden !== "function") throw new CatalogError("builtin 规则表缺 isForbiddenBuiltinEnvName");
+      if (typeof expand !== "function") throw new CatalogError("builtin 规则表缺 expandBuiltinEnv");
+      const allowedCommands = new Set();
+      for (const name of commands) {
+        if (typeof name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+          throw new CatalogError(`builtin 规则表的命令名不合规矩：${JSON.stringify(name)}`);
+        }
+        allowedCommands.add(name);
+      }
+      for (const name of Object.keys(table)) {
+        if (!allowedCommands.has(name)) throw new CatalogError(`builtin 规则表里有不在白名单里的命令：${JSON.stringify(name)}`);
+      }
+      for (const name of commands) {
+        if (!Object.prototype.hasOwnProperty.call(table, name)) throw new CatalogError(`builtin 规则表缺命令：${name}`);
+      }
+      for (const [name, rawEnv] of Object.entries(table)) {
+        if (!rawEnv || typeof rawEnv !== "object" || Array.isArray(rawEnv)) {
+          throw new CatalogError(`builtin 规则表里「${name}」的环境必须是一个对象`);
+        }
+        const entries = Object.entries(rawEnv);
+        if (entries.length === 0) throw new CatalogError(`builtin 规则表里「${name}」的环境不能是空的`);
+        if (entries.length > 32) throw new CatalogError(`builtin 规则表里「${name}」的环境最多 32 条，现在有 ${entries.length} 条`);
+        const expanded = {};
+        for (const [key, value] of entries) {
+          const label = `builtin 规则表里「${name}」的 ${JSON.stringify(key)}`;
+          if (typeof key !== "string" || key.length === 0 || key.length > 63 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+            throw new CatalogError(`${label}：变量名不合规矩`);
+          }
+          if (forbidden(key)) throw new CatalogError(`${label}：是危险变量名，不能出现在 builtin 的规则表里`);
+          if (typeof value !== "string" || value.length === 0) throw new CatalogError(`${label}：值必须是非空字符串`);
+          if (/[\u0000-\u001f\u007f]/.test(value)) throw new CatalogError(`${label}：值里不能有控制字符`);
+          const result = expand(value, { appDir: appRoot, engineDir: engineRoot, nativeDir: nativeRoot, cacheDir: cacheRoot });
+          if (typeof result !== "string" || /[{}]/.test(result)) throw new CatalogError(`${label}：占位符不认识：${JSON.stringify(value)}`);
+          if (/[\u0000-\u001f\u007f]/.test(result)) throw new CatalogError(`${label}：展开后的值里有控制字符`);
+          if (Buffer.byteLength(result, "utf8") > 1024) throw new CatalogError(`${label}：展开后的值超过 1024 字节`);
+          if (Object.prototype.hasOwnProperty.call(expanded, key)) throw new CatalogError(`${label}：重复的变量名`);
+          expanded[key] = result;
+        }
+        // make：和 engine/gcc-tools.mjs:103 同一式的 5 个 GCC 参数；算不出来（没带/没解压）就不写这一项，不写空值。
+        if (name === "make" && typeof builtinTools.builtinGccFlags === "function") {
+          const flags = builtinTools.builtinGccFlags(appRoot);
+          if (typeof flags === "string" && flags.length > 0) {
+            if (/[\u0000-\u001f\u007f{}]/.test(flags)) throw new CatalogError("builtin 规则表里「make」的 ZCODE_GCC_FLAGS 有不认识的字符");
+            if (Buffer.byteLength(flags, "utf8") > 1024) throw new CatalogError("builtin 规则表里「make」的 ZCODE_GCC_FLAGS 超过 1024 字节");
+            if (!Object.prototype.hasOwnProperty.call(expanded, "ZCODE_GCC_FLAGS")) expanded.ZCODE_GCC_FLAGS = flags;
+          }
+        }
+        builtin[name] = { env: expanded };
+      }
+    }
     const cliPolicy = {
       appDir: resolved(rules.appDir),
       workspaceRoot: resolved(rules.appDir, "files", "home", ".zcode", "workspace"),
@@ -237,6 +500,18 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
       ...glibcDirs,
       certsDir: resolved(engineDir, "cli-certs"),
       tools,
+      // 1.7.4：统一入口 zc-tool run 短写法的启动补参（借运行时工具的工具）：<工具名> -> { jvm, classpath, main, defaults, locale }。
+      // 和 tools / cc / builtin 平级；**键名不能叫 tools**（原生 zc_cli_policy_tool 在 cliPolicy 里找第一个 "tools"）。
+      runtimeLaunch,
+      // 1.7.4：统一入口 zc-tool cc 动作读的规则表，和 tools 平级。**键名不能叫 tools**：原生 cli-policy.h 的 zc_json_key
+      // 是在范围里找第一个同名键的字符串查找，zc_cli_policy_tool 在 cliPolicy 范围里找第一个 "tools"——新对象里再出现
+      // tools 会让窄权限取错对象。所以叫 targets，测试钉着 cc 里没有 tools 键、cliPolicy 里只有一个 "tools"。
+      cc: {
+        glibcIncludes,
+        targets: ccTargets,
+      },
+      // 1.7.4：统一入口 zc-tool builtin 动作读的规则表：命令名 -> { env: {固定键值} }，和 tools / cc 平级。
+      builtin,
     };
     const payload = {
       scope,

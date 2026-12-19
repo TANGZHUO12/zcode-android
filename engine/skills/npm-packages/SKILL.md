@@ -49,9 +49,9 @@ node node_modules/vitest/vitest.mjs run                # 跑测试
 node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 ```
 
-要写进 `package.json` 的 `scripts`，命令里把 `node` 和路径写全（比如 `"build": "node node_modules/vite/bin/vite.js build"`），这样 `pnpm run build` 能跑；只写 `vite build` 不行（见上面「`.bin/` 里的命令直接运行不了」）。
+要写进 `package.json` 的 `scripts`，命令里把 `node` 和路径写全（比如 `"build": "node node_modules/vite/bin/vite.js build"`），这样 `pnpm run build` 能跑；只写 `vite build` 不行（见上面「`.bin/` 里的命令直接运行不了」）。脚本里要调外置工具（外置 Python / R / JDK / ffmpeg 等）时**走统一入口 `zc-tool run`**（`"$ZCODE_NATIVE_DIR/libzctool.so" run <工具名> …`，见 `cli` 技能），输入和产物都用工作区里的文件。
 
-- **要看页面效果**：起开发服务器，再用内置浏览器打开 `http://127.0.0.1:<端口>`（这个地址是允许打开的）；要看画面用 `browser_screenshot`（图直接随结果发给你，不用请用户截图）。
+- **要看页面效果**：起开发服务器，再用内置浏览器打开 `http://127.0.0.1:<端口>`（这个地址是允许打开的）；要看画面用 `browser_screenshot`（图直接随结果发给你，不用请用户截图）。**Vite / Node 开发服务器不在 `cli_serve` 白名单里**（受控常驻只支持已装的外置 `php` / `python`，见 `cli` 的 `serve` 一节）；Vite 这类就用命令行方式起（前台起，或用后台任务自己管）。
 - **three.js** 这类纯 JS 的库直接装。它要在浏览器里跑，做法同上（起本地服务，再用内置浏览器打开）；直接用 `file://` 打开带 `import` 的页面会被浏览器拦掉。这台手机的 GPU 是入门级，小场景可以，大型 3D 不行。
 - uni-app、Taro 的 Vite 版没有在这个 App 上逐个试过；装的时候被拒或有报错，按下面「出错怎么办」处理。
 
@@ -107,14 +107,14 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 | 下载源上没有这个包 | 检查包名；刚发布的版本镜像可能还没同步，过一会儿再试或换官方源 |
 | `ZCODE_NATIVE vite@8…` 这类被拒 | 它依赖的原生包版本不在名单里；换低一个大版本（vitest 用 3），或者看看是不是名单里那个包的版本写错了 |
 | 这个项目的 node_modules 不是 pnpm 装的 | 先把 node_modules 删掉，再 `pnpm install` |
-| `是项目自己的脚本运行时出错了` | pnpm 只是转发了脚本的退出码，看上面的输出；脚本里只能用 node 和系统自带的命令 |
+| `是项目自己的脚本运行时出错了` | pnpm 只是转发了脚本的退出码，看上面的输出；脚本里只能用 node、系统自带的命令，或经 `zc-tool run` 调已装的外置工具 |
 
 ## 不支持的
 
 - 不支持需要安装时编译的包，和名单外带 `.node` 动态库的包（名单见上面「1.6.5 起放行的原生包」）。
 - `pnpm exec`、`pnpm dlx` 用不了（见上面「`.bin/` 里的命令直接运行不了」）。要临时用一个包：`pnpm add -D <包名>` 装进项目，再用 `node node_modules/<包名>/bin/xxx.js` 运行，用完 `pnpm remove <包名>`。
-- 调用系统 Python、调用桌面包管理器的包自然也不行。
-- **反过来，这个能用**：从 git 地址安装（`git+https://`、GitHub 地址）1.6.2 起可以了——这台手机上有真的 `git` 命令（http / https 都行，没有 ssh）。
+- 包自己调系统 Python（`python` / `python3`）或桌面包管理器：手机上没有系统 Python（只有内置 `python_run`，以及用户装了并打开「Python（外置）」后才有命令行 `python`），这类包装了也用不上；脚本文本里真要调外置 Python 得显式写 `zc-tool run python …`（见 `cli` 技能）。
+- **反过来，这个能用**：从 git 地址安装（`git+https://`、GitHub 地址）1.6.2 起可以了——这台手机上有真的 `git` 命令（http / https 都行；装了外置 SSH 后 ssh 也行，见 `cli` / `cli-ssh` 技能）。
   私有仓库要先按 `git` 技能里的办法把令牌存好。
 
 ## 脚本文件里
@@ -123,4 +123,11 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 
 ```bash
 node "$ZCODE_ENGINE_DIR/npm/launch.mjs" add lodash
+```
+
+脚本 / 构建系统里要调外置工具（已装且开着的）走统一入口（`cli_run` 那条路的 PATH 里没有 `files/bin`，要写完整路径；模型 shell 里 `files/bin` 在 PATH 上，可写 `zc-tool run`）：
+
+```bash
+"$ZCODE_NATIVE_DIR/libzctool.so" run python 脚本.py      # 输入 / 产物都放工作区
+"$ZCODE_NATIVE_DIR/libzctool.so" run ffmpeg -version
 ```

@@ -37,6 +37,12 @@ const messages = {
   "cli.registryWriteMismatch": "The registry was not written (reading it back did not match)",
   "cli.dirNotRemoved": "Could not delete it: {path} still exists (a process may be using it)",
   "cli.registryEntryNotRemoved": "The registry entry was not removed",
+  "cli.requiresMissing": "\"{name}\" needs \"{requires}\" installed and switched on first: install and switch it on under Settings → CLI (it is not installed yet).",
+  "cli.requiresDisabled": "\"{name}\" needs \"{requires}\" installed and switched on first: install and switch it on under Settings → CLI (it is currently switched off).",
+  "cli.removeBlocked": "\"{name}\" is still used by \"{dependents}\". Uninstall \"{dependents}\" under Settings → CLI first, then remove \"{name}\".",
+  "cli.extractEntryMissing": "The package \"{jar}\" does not contain {entry}",
+  "cli.extractSizeMismatch": "{entry} extracted from \"{jar}\" has the wrong size ({received} bytes, the catalog says {expected} bytes)",
+  "cli.extractChecksumMismatch": "{entry} extracted from \"{jar}\" has a checksum mismatch ({digest})",
 
   // —— 下载和校验（cli/download.mjs）
   "cli.seconds": "{n} s",
@@ -123,6 +129,14 @@ const messages = {
   "catalog.dotnet.description": "Official Microsoft .NET 10 SDK (long-term support): create, build, run, test and publish C# projects, ASP.NET Core included; downloads come only from Microsoft's own servers. About 237 MB download, about 689 MB installed.",
   "catalog.dotnet.license": "MIT (.NET SDK); OpenSSL and ICU licenses in LICENSES/",
   "catalog.dotnet.memoryNote": "Recommended for phones with 12 GB of RAM or more.",
+  "catalog.sqlline.displayName": "SQLLine (external)",
+  "catalog.sqlline.description": "SQLLine 1.12.0: a command-line SQL console over JDBC with three JDBC drivers built in — SQLite (sqlite-jdbc 3.55.0.0), MySQL (mysql-connector-j 8.4.0) and PostgreSQL (postgresql 42.7.15). It opens .sqlite / .db files in the workspace directly, can connect to MySQL / PostgreSQL, and is a more capable alternative to the built-in SQLite. It runs on the external JDK's java, so install and switch on JDK (external) first. About 19 MB to download and about 20 MB installed.",
+  "catalog.sqlline.license": "BSD-3-Clause (SQLLine, JLine) + Apache-2.0 (sqlite-jdbc, jansi, JNA) + GPL-2.0 with FOSS License Exception (mysql-connector-j) + BSD-2-Clause (postgresql)",
+  "catalog.sqlline.memoryNote": "Recommended for phones with 12 GB of RAM or more.",
+  "catalog.ssh.displayName": "SSH (external)",
+  "catalog.ssh.description": "OpenSSH 10.0p2 client (official Debian 13 package): ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent — run commands on remote hosts, transfer files, set up port forwarding, and let git use SSH; key-based authentication only, no interactive terminal, IPv4 only. About 5 MB to download and about 15 MB installed.",
+  "catalog.ssh.license": "OpenSSH license (BSD-style) + dependency licenses in LICENSES/",
+  "catalog.ssh.memoryNote": "",
 
   // —— 解包时的安全检查（cli/tar.mjs）
   "tar.sizeOutOfRange": "The archive contains a file size out of range",

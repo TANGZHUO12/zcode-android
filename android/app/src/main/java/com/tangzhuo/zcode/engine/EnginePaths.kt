@@ -19,8 +19,20 @@ object EnginePaths {
     /** 当前这次运行的 Node stderr/stdout。 */
     fun currentLog(context: Context) = File(logsDir(context), "engine.log")
 
-    /** 引擎入口在服务端开始监听后写入：{ port, token, url, pid, ... }。 */
-    fun statusFile(context: Context) = File(context.filesDir, "run/engine-status.json")
+    /**
+     * 引擎入口在服务端开始监听后写入：{ port, token, url, pid, ... }。
+     * 1.7.4 起放在 run/private（秘密目录，模型那边读写都不许：文件护栏的 SECRET_ROOTS 里）；access-token 和
+     * CLI 管理令牌的临时交接文件 cli-admin-token 也在同一目录。
+     * files/run 本身保持可读（guard-rules.json 要给统一入口和启动器读）。
+     */
+    fun statusFile(context: Context) = File(context.filesDir, "run/private/engine-status.json")
+
+    /**
+     * CLI 设置页的管理令牌（1.6.7）：界面进程经 Intent 交给 :engine，启动 Node 之前写在这里（0600），
+     * 引擎入口读一次后立刻删除。不走环境变量（环境变量会留在 /proc/<引擎进程>/environ 里，unsetenv 抹不掉），
+     * 也不写进状态文件；和状态文件、access-token 一样在秘密目录（模型读不到也写不了）。
+     */
+    fun cliAdminTokenFile(context: Context) = File(context.filesDir, "run/private/cli-admin-token")
 
     /**
      * 用户在通知栏点了「停止引擎」：引擎进程在停之前写下开机后的毫秒数。界面进程发现引擎没了时先看它——

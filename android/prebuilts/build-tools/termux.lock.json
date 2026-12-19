@@ -244,6 +244,11 @@
     "filename": "pool/main/p/procps/procps_4.0.7-2_aarch64.deb",
     "sha256": "4dbc101282481bba10499c1f449bcf8d6ae2986872155dc09b643a70326fa1ad"
   },
+  "protobuf": {
+    "version": "2:36.2-1",
+    "filename": "pool/main/p/protobuf/protobuf_2:36.2-1_aarch64.deb",
+    "sha256": "c4a26ae4dc1feb6516c2fc4db7d574890999c9ce181e438b96cd11252e00f241"
+  },
   "psmisc": {
     "version": "23.7-1",
     "filename": "pool/main/p/psmisc/psmisc_23.7-1_aarch64.deb",

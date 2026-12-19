@@ -14,13 +14,13 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 `bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`，
 C 编译器 `cc` / `tcc` / `ar` 和 GNU GCC（`gcc` / `g++`），1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`），1.6.0 起的
 Java / Kotlin / Gradle（`java`、`javac`、`kotlinc`、`gradle`），1.6.2 起的真 `git`，以及 `sqlite3`、`pnpm` 这两个
-只在模型命令里有的函数（见下面）。没有 `wget`、`ssh`（`curl` 有的机器系统自带，别依赖）。
+只在模型命令里有的函数（见下面）。没有 `wget`；`ssh` 内置没有，只有在「设置 → CLI」里装了并打开「SSH（外置）」后才有（见 `cli` 技能和 `cli-ssh` 技能）。（`curl` 有的机器系统自带，别依赖）。
 下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩解压用 `7zz`（要压 `.zst` 用 node 的 `zlib.zstdCompressSync`）。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以；名单里那几个原生包见 npm-packages 技能）。
 做版本管理、推到 GitHub / Gitee 直接用 `git` 命令（1.6.2 起是真的 git；1.6.1 那套 `git_` 工具已经退役）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
 Python 脚本用 `python_run` 跑，是真的 CPython 3.13（见 python-run 技能）。要写安卓 App 又有 Kotlin / Compose / AndroidX 的，
 用 `zc init 名字 --gradle` 建 Kotlin + Compose 工程，之后一律 `gradle assembleDebug` 编（见 java-projects 技能）。
 能运行的程序只有系统命令、App 自带的程序和工具，以及用 `cc` / `gcc` 编出来的 C 程序（编出来的「程序」是共享库，由启动器接管，见 c-go-projects 技能）；
-Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。**命令行扩展工具**这一版只支持**官方 Linux 版（glibc）**的，清单里有 `libtv`、`Python（外置）`、`ffmpeg`、`curl`、`Rust（外置）`、`JDK（外置）`、`Dart（外置）`、`R工程`、`科学计算`、`PHP（外置）`、`ImageMagick（外置）`、`C#（外置）` 十二个，全部由用户在「设置 → CLI」里按需安装、开关、切换使用方式和删除（你没有安装或删除工具）；装好且开关开着时直接写命令名或用 `cli_run` 经启动器带着窄护栏跑（不碰下载文件夹），并会自动出现对应的随行技能（`cli-libtv`、`cli-python`、`cli-ffmpeg`、`cli-curl`、`cli-rust`、`cli-jdk`、`cli-dart`、`cli-r`、`cli-octave`、`cli-php`、`cli-imagemagick`、`cli-dotnet`；外置 JDK 不接管 `java` / `javac` / `gradle`，见下面「三套工具链」）。安卓版的、自己随手下载的二进制仍然不能运行，脚本可以。用户点名 R、给的是 R 脚本或 `.rds` / `.RData` 走 `r` / `r-script`；MATLAB 风格的 `.m` 脚本、点名 MATLAB、矩阵 / 线性方程 / FFT / 数值积分走 `octave`（GNU Octave，不是 MATLAB；只算不画，图交给 matplotlib）；用户给的是 `.php` 脚本、`composer.json` 项目或点名 PHP 走 `php`（随行技能 `cli-php`）；图片格式 / 批量处理或 TIFF / PSD / 相机 RAW / SVG / PDF 转换走 `imagemagick`（随行技能 `cli-imagemagick`；单张常规操作先用内置）；用户给的是 `.csproj` / `.sln` 工程、点名 C# / .NET 走 `dotnet`（随行技能 `cli-dotnet`）。细节见 `cli` 技能。不要用 busybox。
+Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-run` / `go-test`（见下面）。**命令行扩展工具**这一版只支持**官方 Linux 版（glibc）**的，清单里有 libtv、Python（外置）、ffmpeg、curl、Rust（外置）、JDK（外置）、Dart（外置）、R工程、科学计算（GNU Octave）、PHP（外置）、ImageMagick（外置）、C#（外置）、SQLLine（外置）、SSH（外置）十四个，全部由用户在「设置 → CLI」里按需安装、开关、切换档位和删除（你没有安装或删除工具）；装好且开关开着时直接写命令名或用 `cli_run` 经启动器带着窄护栏跑（不碰下载文件夹），并会自动出现对应的随行技能（`cli-libtv`、`cli-python`、`cli-ffmpeg`、`cli-curl`、`cli-rust`、`cli-jdk`、`cli-dart`、`cli-r`、`cli-octave`、`cli-php`、`cli-imagemagick`、`cli-dotnet`、`cli-sqlline`、`cli-ssh`；外置 JDK 不接管 `java` / `javac` / `gradle`，见下面「三套工具链」）。安卓版的、自己随手下载的二进制仍然不能运行，脚本可以。**统一入口 `zc-tool`**（`run` / `cc` / `builtin` / `serve`）、通用规矩、转递和工具路由见 `cli` 技能；这里只留各工具的入口：用户点名 R、给的是 R 脚本或 `.rds` / `.RData` 走 `r` / `r-script`；MATLAB 风格的 `.m` 脚本、点名 MATLAB、矩阵 / 线性方程 / FFT / 数值积分走 `octave`（GNU Octave，不是 MATLAB；只算不画，图交给 matplotlib）；用户给的是 `.php` 脚本、`composer.json` 项目或点名 PHP 走 `php`（随行技能 `cli-php`）；图片格式 / 批量处理或 TIFF / PSD / 相机 RAW / SVG / PDF 转换走 `imagemagick`（随行技能 `cli-imagemagick`；单张常规操作先用内置）；用户给的是 `.csproj` / `.sln` 工程、点名 C# / .NET 走 `dotnet`（随行技能 `cli-dotnet`）；要看 SQLite 表结构、成批跑 SQL、要 csv / json 输出或跑 `.sql` 脚本走 `sqlline`（随行技能 `cli-sqlline`；它是外置 JDK 的可选子项，必须先装并打开「JDK（外置）」，JDBC；平时查一条 SQLite 仍用内置 `python_run` 或 `sqlite3`）；要连远程主机（执行远端命令）、`scp` / `sftp` 传文件、端口转发，或者让 git 走 SSH（`git@…` / `ssh://`）就走 SSH（随行技能 `cli-ssh`；它只能密钥认证、没有交互终端、只能连 IPv4，密钥和 `known_hosts` 在它自己的家，风险见 `cli-ssh`）。不要用 busybox。
 用户可能同时开着界面里的「终端」，你们在同一个工作区里动文件时要留意（他敲的命令你看不到；你改的文件他可能正看着）。
 还有一条底线：有几类灾难性的命令永远不会运行（比如递归删掉整个 `Download` 文件夹、删光工作区），见下面「命令底线」。
 
@@ -42,7 +42,7 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 - **被拒时长什么样**：`[文件访问范围] 这条命令没有执行：它要碰允许范围之外的位置 …`（命令，退出码 126），或者
   `EACCES: denied by the file access scope`（读写文件的工具）；媒体工具是 `【文件护栏】某工具 没有执行：…`，后面跟着原因。这表示**真的越界了**。不要想办法绕：告诉用户你想碰哪个路径、
   为什么要，由用户决定要不要到「设置 → 权限 → 文件访问范围」里放宽。
-- **临时文件**用 `$TMPDIR`（已经指到 App 自己的临时目录）。安卓上没有 `/tmp`、`/var/tmp`。
+- **临时文件**用 `$TMPDIR`（已经指到 App 自己的临时目录）。安卓上没有 `/tmp`、`/var/tmp`。**模型 shell 的 `$TMPDIR` 是 App 缓存，外置工具没权限**；和外置工具交接文件一律放当前工作区（如 `.zcode/artifacts/`），别用 `$TMPDIR`。
 - 用写文件的工具（Write、Edit）在工作区里**直接写就行**，内容以什么开头都无所谓，不需要绕道。
 
 ## 程序：PATH 上有什么
@@ -51,7 +51,7 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 1. **App 自带**（都在 `files/bin`）：`node`（24.x）、`rg`（ripgrep）、`bash`（5.3，Termux 为安卓编译的动态版），
    工具链的入口 `cc` / `tcc` / `ar`、`gcc` / `g++` / `gcc-ar`、`go` / `gofmt`、`git`，Java 的启动器入口 `java` / `javac` / `jar` / `keytool` / `jshell`（这里只有指向启动器的链接，JDK 本体是项目级依赖、不随安装包带，见下面），
-   以及后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用；7-Zip 是 1.6.1 起）。
+   以及后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用；7-Zip 是 1.6.1 起）；`zc-tool` 是外置工具的统一入口（见 `cli` 技能）。
 2. **安卓系统自带** `/system/bin`：toybox 提供约两百个常用命令（`ls`、`cat`、`cp`、`mv`、`rm`、`mkdir`、`head`、`tail`、`wc`、`grep`、`sed`、`find`、`sort`、`uniq`、`cut`、`tr`、`date`、`df`、`du`、`stat`、`xargs`、`tar`、`gzip`、`diff`、`base64`、`md5sum`、`strings`、`od`、`timeout`、`env`、`uname`、`which`、`realpath`、`printf`、`seq`、`file`、`vi`…），外加独立的 `awk`、`unzip`、`sh`，以及 `pm`、`settings`、`getprop`、`logcat` 这些安卓命令。
 
 上面这些命令都在 App 的进程里实测过，直接写名字就能执行。
@@ -85,13 +85,13 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
 
 `zc`、`aapt2`、`d8`、`apksigner`、`sqlite3`、`pnpm`、`java` / `javac` / `jar` / `keytool` / `jshell`、`kotlinc`、`gradle`、
 `gcc` / `g++` / `zc-run`、`go` / `go-run` / `go-test`、`zc_dep_dir` / `zc_dep_ensure` / `zc_dep_install` / `zc_dep_status` /
-`zc_dep_sources`、`zc_project_cache`、`libtv` / `python` / `ffmpeg` / `curl` / `rustc` / `cargo` / `jdk` / `jdk-javac` 等 `jdk-*` 入口 / `dart` / `r` / `r-script` / `octave` / `php` / `magick` / `convert` / `identify` / `mogrify` 等 ImageMagick 入口 / `dotnet` / `zc_cli`（外置命令行工具）这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
-「这台手机上没有，用 pnpm」。**写进脚本文件时要按各技能里给的路径调**，不能直接写函数名，比如
+`zc_dep_sources`、`zc_project_cache`、`libtv` / `python` / `ffmpeg` / `curl` / `rustc` / `cargo` / `jdk` / `jdk-javac` 等 `jdk-*` 入口 / `dart` / `r` / `r-script` / `octave` / `php` / `imagemagick` / `convert` / `identify` / `mogrify` 等 ImageMagick 入口 / `dotnet` / `sqlline` / `ssh` / `scp` / `sftp` / `ssh-keygen` / `ssh-keyscan` / `ssh-add` / `ssh-agent` / `zc_cli`（外置命令行工具）这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
+「这台手机上没有，用 pnpm」。**写进脚本文件时要按各技能里给的路径调**，不能直接写函数名：外置工具一律走统一入口 `zc-tool run`（`"$ZCODE_NATIVE_DIR/libzctool.so" run <工具名> …`，见 `cli` 技能），内置工具比如
 `node "$ZCODE_BUILD_TOOLS_CLI" javac …`、`node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`、
 `node "$ZCODE_ENGINE_DIR/npm/launch.mjs" add lodash`。Go 的 `go-run` / `go-test` 脚本里的写法见 c-go-projects 技能。
 例外是 `zc-run`：它背后是自带程序，脚本里直接写 `zc-run 程序 参数` 就能跑（函数只是替它补 `LD_LIBRARY_PATH`）。
 
-**没有**：`wget`、`ssh`、`adb`，也没有完整的 Android SDK（Gradle 那条路用的是项目级拼出来的 SDK 骨架，见 java-projects 技能）。Python 默认只有内置 `python_run`（没有命令行 `python` / `python3`），只有在「设置 → CLI」里装了并打开「Python（外置）」后才有命令行 `python`（见 `cli` 技能和随行技能 `cli-python`）。命令行里的 `curl`：装了外置版就是 7.74.0；没装或停用时回落到系统自带的（**不可依赖**，有的手机有、有的没有）。下载默认优先用 Node 的 `fetch`（`node -e "fetch(url)…"`），确实需要 `curl` 时在「设置 → CLI」里装外置版（见 `cli` 技能）。写 Rust 在「设置 → CLI」里装「Rust（外置）」（约 500 MB，建议 12 GB 内存及以上，见随行技能 `cli-rust`）。写 Dart 在「设置 → CLI」里装「Dart（外置）」（约 644 MB，建议 12 GB 内存及以上，见随行技能 `cli-dart`；版本钉在 3.13.7）。用 R 做统计、建模在「设置 → CLI」里装「R工程」（约 146 MB，建议 8 GB 内存及以上，见随行技能 `cli-r`；只有预装的 base 和 15 个推荐包，装不了新的 CRAN 包；图存成文件，中文直接能显示）。做 MATLAB 风格的数值计算在「设置 → CLI」里装「科学计算」（GNU Octave 6.2.0，不是 MATLAB，是开源的那个；只算不画，结果存成 CSV 交给 matplotlib；约 112 MB，建议 8 GB 内存及以上，见随行技能 `cli-octave`）。写 PHP 脚本、跑 `composer.json` 项目或用 Composer 在「设置 → CLI」里装「PHP（外置）」（PHP 8.4.29，Debian 13 官方包，带 29 个扩展含 curl / sqlite3 / gd 等常用扩展；没有 fpm / apache / pear / mysqli，不能用 `mail()` / System V IPC / FFI；下载约 35 MB、装好约 111 MB，建议 8 GB 内存及以上；只配开关、没有档位；见随行技能 `cli-php`）。做图片格式转换 / 批量改图，或要处理 TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 拼图 / 读 PDF 这类内置图像工具做不到的，在「设置 → CLI」里装「ImageMagick（外置）」（ImageMagick 7.1.1，Debian 13 官方包，带 Ghostscript 10.05、HEIC / AVIF 读写和两个中文字体；下载约 52 MB、装好约 147 MB，建议 8 GB 内存及以上；带两档，默认「省着用」/「大活优先」，只管平时先用内置还是先用外置；安全加固只放行 Ghostscript、不能联网取图 / 管道 / MSL；没有项目依赖目录、不会编译；见随行技能 `cli-imagemagick`）。写 C# / .NET 工程在「设置 → CLI」里装「C#（外置）」（微软官方 .NET 10 SDK 10.0.405，运行时 10.0.16，长期支持到 2028 年 11 月；下载源只有微软官方服务器；NuGet 源安装时已配好官方 + 华为云，不要改 `NuGet.Config`；能控制台 / 类库 / ASP.NET Core / 单元测试 / NuGet，不能 WinForms / WPF / MAUI / Blazor 混合 / NativeAOT / Blazor WASM AOT；下载约 237 MB、装好约 689 MB，建议 12 GB 内存及以上；只配开关、没有档位；没有项目依赖目录，会编译、编出来的程序在工作区里直接跑；见随行技能 `cli-dotnet`）。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
+**没有**：`wget`、`adb`，也没有完整的 Android SDK（Gradle 那条路用的是项目级拼出来的 SDK 骨架，见 java-projects 技能）。`ssh` 内置没有，装了并打开「SSH（外置）」后才有 `ssh` / `scp` / `sftp` / `ssh-keygen` / `ssh-keyscan` / `ssh-add` / `ssh-agent`（OpenSSH 10.0p2，Debian 13 官方包，第二套 glibc 2.41；只能密钥认证、没有交互终端、只能连 IPv4，密钥在工具自己的家；见随行技能 `cli-ssh`）；引擎在 SSH 已装且开着时会预置 `GIT_SSH_COMMAND` / `GIT_SSH_VARIANT=ssh`，git 也就能走 SSH 了。Python 默认只有内置 `python_run`（没有命令行 `python` / `python3`），只有在「设置 → CLI」里装了并打开「Python（外置）」后才有命令行 `python`（见 `cli` 技能和随行技能 `cli-python`）。命令行里的 `curl`：装了外置版才是 7.74.0；没装或停用时回落到系统自带的（**不可依赖**）。下载默认优先用 Node 的 `fetch`（`node -e "fetch(url)…"`），确实需要 `curl` 时在「设置 → CLI」里装外置版。其余外置工具（Rust / Dart / R / Octave / PHP / ImageMagick / C# / SQLLine）的版本、大小、档位、限制和装法都在 `cli` 技能和各自随行技能里（`cli-rust` / `cli-dart` / `cli-r` / `cli-octave` / `cli-php` / `cli-imagemagick` / `cli-dotnet` / `cli-sqlline`），这里不再重复。`java` / `gradle` 是项目级依赖（第一次用自动下载，见 java-projects 技能）。
 Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node -e "fetch(url)…"`；压缩解压用 `7zz`（`7zz a` 压、`7zz x` 解，rar / zstd 这些也能解；`zip -r`、`tar -czf` 留着当补充）；JS 脚本用 node，shell 脚本用 bash。
 手机确实做不了的重活可以借 NAS 干（工具表里有 `nas_*` 才是连上了），什么该上 NAS、什么不该，见 nas 技能。
 
@@ -135,7 +135,7 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 | `[[ -x 文件 ]]`、`type -a`、嵌套的 `bash -c` 会让整条命令没有输出 | 都正常 |
 | 用 Write 写以 `//`、`/*` 开头的文件会被拒，得换个写法 | 正常写 |
 | 命令里不能出现正则（比如 `/url\(/`），不能 `cd /tmp … || cd ~` | 都正常 |
-| 临时文件放 `/tmp` | 用 `$TMPDIR` |
+| 临时文件放 `/tmp` | 模型 shell 用 `$TMPDIR`；和外置工具交接放当前工作区 |
 | 不要用 busybox | **这条还成立**：现在没有 busybox |
 
 ## 专门的技能（按需要看）
@@ -146,13 +146,15 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 - 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；图表用 matplotlib（Octave 算出来的数据同样存 CSV 再画）；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；**能转 PDF**（`document_pdf`，图片型 PDF、文字不能选中；纸型 / 横竖 / 缩放 / 页码范围都能给）；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份；**改用户已有的 Word / PPT** 用 `python_run` 里的 python-docx / python-pptx（先 `zc_dep_ensure py-office`，版式保留）→ `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7 / 8、vitest 3、TypeScript 这些前端工具也能用；带原生模块的包只有名单里的 lightningcss、@tailwindcss/oxide、rolldown 三个放行）→ `npm-packages`
 - 跑 Python 脚本（真的 CPython 3.13，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`；Octave 算出来的数据也在这里画图）→ `python-run`
-- 查数据库、写 SQL（本地的用 `sqlite3` 命令或 Python 的 `sqlite3`；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`；改远程库之前先问用户）→ `python-run`
-- 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，http / https 都行、没有 ssh；推送要先告诉用户、得到同意）→ `git`
+- 查数据库、写 SQL（顺手查一条、改几行：本地的用 `sqlite3` 命令或 Python 的 `sqlite3`；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`；改远程库之前先问用户）→ `python-run`
+- 看 SQLite 表结构（`!tables` / `!columns` 等）、成批跑 SQL、要 csv / json 输出或跑 `.sql` 脚本（装了「SQLLine（外置）」时；它是「JDK（外置）」的可选子项，必须先装并打开 JDK；平时查一条 SQLite 仍用内置 `python_run` 的 `sqlite3`）→ `cli`（随行技能 `cli-sqlline`）
+- 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，http / https 都行；装了外置 SSH 后 ssh 也行；推送要先告诉用户、得到同意）→ `git`
+- 连远程主机执行命令、`scp` / `sftp` 传文件、端口转发（装了「SSH（外置）」时；只能密钥认证、没有交互终端、只能连 IPv4）→ `cli`（随行技能 `cli-ssh`）
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`
 - 写 PHP 脚本、跑 `composer.json` 项目或用 Composer（`.php`，装了「PHP（外置）」时）→ `cli`（随行技能 `cli-php`）
 - 图片格式转换 / 批量改图，或 TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 拼图 / 读 PDF 等内置图像工具做不到的（装了「ImageMagick（外置）」时；单张常规操作仍用 `media`）→ `cli`（随行技能 `cli-imagemagick`）
 - 写 C# / .NET 工程（`.csproj` / `.sln`、控制台 / 类库 / ASP.NET Core / 单元测试 / NuGet，装了「C#（外置）」时）→ `cli`（随行技能 `cli-dotnet`）
-- 外置命令行工具（官方 Linux 版；清单里有 `libtv`、`Python（外置）`、`ffmpeg`、`curl`、`Rust（外置）`、`JDK（外置）`、`Dart（外置）`、`R工程`、`科学计算`、`PHP（外置）`、`ImageMagick（外置）`、`C#（外置）` 十二个，安装、开关、换档和删除都在「设置 → CLI」由用户管，装好且开着时各有随行技能 `cli-libtv` / `cli-python` / `cli-ffmpeg` / `cli-curl` / `cli-rust` / `cli-jdk` / `cli-dart` / `cli-r` / `cli-octave` / `cli-php` / `cli-imagemagick` / `cli-dotnet`）→ `cli`
+- 外置命令行工具（官方 Linux 版，清单里有 libtv、Python（外置）、ffmpeg、curl、Rust（外置）、JDK（外置）、Dart（外置）、R工程、科学计算、PHP（外置）、ImageMagick（外置）、C#（外置）、SQLLine（外置）、SSH（外置）十四个；安装、开关、换档和删除都在「设置 → CLI」由用户管，装好且开着时各有随行技能，统一入口 `zc-tool` 和通用规矩见 `cli` 技能）→ `cli`
 - 图片 / 视频 / 音频 / 字幕（先探测再动手；转格式、压图、改图、抽帧、做视频、剪辑转码、提换音轨、混音、生成 SRT、烧字幕；长任务用 jobId 查进度；不生成配音、不做听写）→ `media`
 - 连着另一台安卓设备看日志、跑命令、装 App、传文件（无线调试，六个 `adbw_` 工具；用法和规矩写在工具自己的说明里。那台设备由用户在「设置 → 权限 → 对外调试」里配对一次，之后一直能用；工具说「还没有配对设备」就请用户去那里配，你没有配对的工具，也不要猜配对码）→ 直接用 `adbw_*` 工具
 - 写工作流脚本（`CreateWorkflow`、`SaveWorkflow` 这一套工具的接口、规则、例子）→ `dynamic-workflows`（上游自带的完整说明，很长，用到时才读；手机上的规矩见下面「工作流」一节）
@@ -201,5 +203,6 @@ args:
 | 有输出但结果不对 | toybox 的参数比 GNU 的少 | 看 stderr 和退出码，换一种写法 |
 | 读 `/proc/version` 这类内核文件被拒 | 正常，系统不让读 | 不是命令坏了 |
 | 工具报错说 `needs the "dynamic-workflows" skill loaded`（错误码 428） | 还没读技能就调了工作流工具 | 先用技能工具读 `dynamic-workflows`，再调一次 |
+| 退出码 125 / 126 / 127（`zc-tool` 或 `cli_run` 跑的入口） | 用法错 / 被拒（停用、越界、内存不够）/ 没装或缺东西 | 照 `cli` 技能「失败码」表和 stderr 原文处理；是停用就请用户去「设置 → CLI」打开开关，不要绕 |
 
 任何被拦、被拒的情况，**如实告诉用户原因**，不要自作主张换路子——用户需要知道发生过什么。

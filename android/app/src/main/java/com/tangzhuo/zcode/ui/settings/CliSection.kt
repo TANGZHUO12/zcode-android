@@ -160,6 +160,15 @@ internal fun CliSection(model: AppModel) {
                     },
                     onClearLogin = { confirmClear = card.tool },
                     onDelete = { confirmRemove = RemoveTarget.Installed(card.tool) },
+                    onSubToggle = { tool, enabled ->
+                        scope.launch { model.cli.setEnabled(port, adminToken, tool.name, enabled) }
+                    },
+                    onSubSelectMode = { tool, mode ->
+                        scope.launch { model.cli.setMode(port, adminToken, tool.name, mode) }
+                    },
+                    onSubDelete = { tool -> confirmRemove = RemoveTarget.Installed(tool) },
+                    onSubOpenDetail = { item -> detailItem = item },
+                    onSubInstall = { item -> confirmInstall = item },
                 )
             }
 
@@ -202,12 +211,16 @@ internal fun CliSection(model: AppModel) {
         val otherInstalling = activeJob != null && activeJob.name != item.name
         val conflictText = activeJob?.takeIf { otherInstalling }?.let { cliBusyInstallConflictText(it, state.available, state.tools) }
         val activeBanner = activeJob?.takeIf { installingThis }?.let { cliJobBanner(it, state.available, state.tools) }
+        // JDK 装着但关着时，子项的详情里也不给点安装：提示要先打开 JDK（外置）。
+        val jdkSubHint = page.installedCards.firstOrNull { it.tool.name == "jdk" }?.subOption?.hint
+        val blockedText = jdkSubHint?.takeIf { item.name == "sqlline" || item.requires == "jdk" }
         CliToolDetailDialog(
             item = item,
             installingThis = installingThis,
             otherInstalling = otherInstalling,
             activeBanner = activeBanner,
             conflictText = conflictText,
+            blockedText = blockedText,
             onDismiss = { detailItem = null },
             onInstallClick = {
                 detailItem = null
@@ -316,6 +329,10 @@ private fun CliToolIcon(name: String, size: Dp = 28.dp) {
         "imagemagick" -> DoodleIcon.ToolImagemagick
         // C#（1.7.x）：一枚手绘的 C# 徽章。
         "dotnet" -> DoodleIcon.ToolDotnet
+        // SQLLine（1.7.4）：JDK 卡片底下的子项，1.7.4 起单独画了图标（数据库圆柱 + 终端窗口 + 小表格）。
+        "sqlline" -> DoodleIcon.ToolSqlline
+        // SSH（外置，1.7.4）：图标由 LibTV 流水线生成（DoodleIcon.ToolSsh）。
+        "ssh" -> DoodleIcon.ToolSsh
         else -> DoodleIcon.SetCli
     }
     DoodleImage(icon = icon, size = size)
@@ -379,6 +396,11 @@ private fun CliInstalledToolCard(
     onSelectMode: (String) -> Unit,
     onClearLogin: () -> Unit,
     onDelete: () -> Unit,
+    onSubToggle: (CliStore.Tool, Boolean) -> Unit,
+    onSubSelectMode: (CliStore.Tool, String) -> Unit,
+    onSubDelete: (CliStore.Tool) -> Unit,
+    onSubOpenDetail: (CliStore.Available) -> Unit,
+    onSubInstall: (CliStore.Available) -> Unit,
 ) {
     CliCard(seed = seed) {
         Row(
@@ -452,6 +474,195 @@ private fun CliInstalledToolCard(
                 danger = true,
                 enabled = !card.busy,
                 onClick = onDelete,
+            )
+        }
+
+        card.subOption?.let { subOption ->
+            CliSubOptionSection(
+                subOption = subOption,
+                onToggle = onSubToggle,
+                onSelectMode = onSubSelectMode,
+                onDelete = onSubDelete,
+                onOpenDetail = onSubOpenDetail,
+                onInstall = onSubInstall,
+            )
+        }
+    }
+}
+
+/** 卡片底下的可选子项（JDK 卡片里的 SQLLine）：细分隔线 + 缩进，挂在父工具下面。 */
+@Composable
+private fun CliSubOptionSection(
+    subOption: CliSubOption,
+    onToggle: (CliStore.Tool, Boolean) -> Unit,
+    onSelectMode: (CliStore.Tool, String) -> Unit,
+    onDelete: (CliStore.Tool) -> Unit,
+    onOpenDetail: (CliStore.Available) -> Unit,
+    onInstall: (CliStore.Available) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ZDivider(modifier = Modifier.padding(top = 2.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                StringsSettings.CLI_SUBOPTION_TITLE,
+                style = ZCodeType.uiSm.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            subOption.installed?.let { card ->
+                val tool = card.tool
+                CliInstalledSubOption(
+                    card = card,
+                    hint = subOption.hint,
+                    onToggle = { enabled -> onToggle(tool, enabled) },
+                    onSelectMode = { mode -> onSelectMode(tool, mode) },
+                    onDelete = { onDelete(tool) },
+                )
+            }
+            subOption.available?.let { card ->
+                CliAvailableSubOption(
+                    card = card,
+                    hint = subOption.hint,
+                    onOpenDetail = { onOpenDetail(card.item) },
+                    onInstall = { onInstall(card.item) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CliInstalledSubOption(
+    card: CliInstalledCard,
+    hint: String?,
+    onToggle: (Boolean) -> Unit,
+    onSelectMode: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CliToolIcon(card.tool.name, size = 24.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    card.displayName,
+                    style = ZCodeType.uiBaseMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (card.versionLabel.isNotEmpty()) {
+                    Text(card.versionLabel, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            Text(card.metaLine, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        ZSwitch(checked = card.enabled, enabled = !card.busy, onCheckedChange = onToggle)
+    }
+
+    hint?.let { text ->
+        Text(text, style = ZCodeType.uiXs, color = ZCodeTheme.colors.warning)
+    }
+    card.disabledHint?.let { text ->
+        Text(text, style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtle)
+    }
+
+    if (card.showModeSelector) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            Text(
+                StringsSettings.CLI_MODE_SECTION_TITLE,
+                style = ZCodeType.uiSm.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            card.modeLines.forEach { line ->
+                Text(line, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ZSelect(
+                value = card.selectedMode,
+                options = card.modeOptions,
+                onSelect = onSelectMode,
+                enabled = !card.busy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            card.modeNotice?.let { notice ->
+                Text(notice, style = ZCodeType.uiXs, color = ZCodeTheme.colors.success)
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ZButton(card.deleteLabel, danger = true, enabled = !card.busy, onClick = onDelete)
+    }
+}
+
+@Composable
+private fun CliAvailableSubOption(
+    card: CliAvailableCard,
+    hint: String?,
+    onOpenDetail: () -> Unit,
+    onInstall: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().zClickable(onClick = onOpenDetail),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CliToolIcon(card.item.name, size = 24.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        card.displayName,
+                        style = ZCodeType.uiBaseMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (card.versionLabel.isNotEmpty()) {
+                        Text(card.versionLabel, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+                // 一行简介最多三行，长文案不把卡片撑坏。
+                Text(
+                    card.summary,
+                    style = ZCodeType.uiSm,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                ZIcons.ChevronRight,
+                contentDescription = null,
+                tint = ZCodeTheme.colors.foregroundSubtle,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        hint?.let { text ->
+            Text(text, style = ZCodeType.uiXs, color = ZCodeTheme.colors.warning)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ZButton(
+                text = if (card.installingThis) StringsSettings.CLI_INSTALLING_BUTTON_TEXT else StringsSettings.CLI_INSTALL,
+                primary = true,
+                loading = card.installingThis,
+                enabled = !card.installingThis && !card.otherInstalling && hint == null,
+                onClick = onInstall,
             )
         }
     }
@@ -535,6 +746,7 @@ private fun CliToolDetailDialog(
     otherInstalling: Boolean,
     activeBanner: CliJobBanner?,
     conflictText: String?,
+    blockedText: String?,
     onDismiss: () -> Unit,
     onInstallClick: () -> Unit,
 ) {
@@ -596,6 +808,10 @@ private fun CliToolDetailDialog(
             }
         }
 
+        blockedText?.let { warning ->
+            Text(warning, style = ZCodeType.uiXs, color = ZCodeTheme.colors.warning)
+        }
+
         conflictText?.let { warning ->
             Text(warning, style = ZCodeType.uiXs, color = ZCodeTheme.colors.warning)
         }
@@ -610,7 +826,7 @@ private fun CliToolDetailDialog(
                 text = if (installingThis) StringsSettings.CLI_INSTALLING_BUTTON_TEXT else StringsSettings.CLI_INSTALL,
                 primary = true,
                 loading = installingThis,
-                enabled = !installingThis && !otherInstalling,
+                enabled = !installingThis && !otherInstalling && blockedText == null,
                 onClick = onInstallClick,
             )
         }

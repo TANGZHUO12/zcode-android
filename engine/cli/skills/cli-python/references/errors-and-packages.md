@@ -22,13 +22,13 @@
 1. **安装时提示 `Cannot read termcap database; using dumb terminal settings.`**
    - 无害的终端提示（stderr），只要退出码为 0 就表示成功，不必当成故障。
 2. **用 `pip` 命令报 `No such file or directory` 或无法执行**
-   - 原因是直接调用了 `bin/pip`（首行 `#!/bin/sh`，安卓无 `/bin/sh`）。一律改写为 `python -m pip …`。
+   - 原因是直接调用了 `bin/pip` / `bin/pip3`（包装脚本不经统一入口、解释器路径和环境对不上；安卓本身有 `/bin/sh`，不是缺 shell）。一律改写为 `python -m pip …`。
 3. **画图出中文方块字**
-   - 与内置 `python_run` 相同，默认字体不含汉字。从 `/system/fonts/` 中读取 `NotoSansCJK-Regular.ttc`（或 `NotoSerifCJK*` / `DroidSansFallback*`）注册到 `matplotlib.font_manager`，并设 `axes.unicode_minus = False`。存 PDF 时若 `.ttc` 子集化失败，先用 `fontTools.ttLib.TTFont` 拆出 `.ttf` 到 `$TMPDIR` 再注册。
+   - 与内置 `python_run` 相同，默认字体不含汉字。从 `/system/fonts/` 读取 `NotoSansCJK-Regular.ttc`（或 `NotoSerifCJK*` / `DroidSansFallback*`）注册到 `matplotlib.font_manager`，并设 `axes.unicode_minus = False`。存 PDF 时若 `.ttc` 子集化失败，先用 `fontTools.ttLib.TTFont` 拆出 `.ttf` 到当前工作区（如 `.zcode/artifacts/`）再注册。
 4. **装包后 `import` 报 `ModuleNotFoundError`**
-   - shell 函数和 `cli_run` 已把 `PYTHONUSERBASE` 指到当前项目的 `~/.zcode/projects/<哈希>/py-ext`（`$(zc_project_cache)/py-ext`），用 `python -m pip install --user --only-binary=:all: <包名>` 装完直接 `import`，不需要自己设 `PYTHONPATH`。
+   - shell 函数、`cli_run` 和 `zc-tool run` 已把 `PYTHONUSERBASE` 指到当前项目的 `~/.zcode/projects/<哈希>/py-ext`（`$(zc_project_cache)/py-ext`），用 `python -m pip install --user --only-binary=:all: <包名>` 装完直接 `import`，不需要自己设 `PYTHONPATH`。
    - 若仍报缺包，先确认：① 装包时是在**同一个项目工作区**里且带了 `--user`（换了工作区会落到另一个项目的 `py-ext`）；② 没有误在内置 `python_run` 里导入装在外置项目目录里的包（两套环境完全隔离）。
 5. **查看项目依赖占用与清理**
    - 项目级外置依赖落在 `~/.zcode/projects/<哈希>/py-ext`（`$(zc_project_cache)/py-ext`），且默认 `PIP_NO_CACHE_DIR=1` 不留下载缓存。用户可在「设置 → 项目管理 → 项目依赖」里看到该项目总占用并一键清理；删除会话或卸载外置 Python 不会自动扫删各项目已装的包。
 6. **切忌把 `files/cli-home/python` 当工作区**
-   - 该目录仅用于工具自身运行态与专属临时目录 `$TMPDIR`，不放用户产物、不放项目源码，也不要往里塞项目依赖。
+   - 该目录仅用于工具自身运行态与专属临时目录（工具进程里的 `TMPDIR` 指向这里），不放用户产物、不放项目源码，也不要往里塞项目依赖。跨模型与工具的交接一律用当前工作区，不要用模型 shell 的 `$TMPDIR`（那是 App 缓存、外置工具没权限）。

@@ -8,7 +8,7 @@ STYLE="风格：手绘涂鸦贴纸插画，马克笔加墨水笔的手绘质感�
 ALL_ICONS="
 dock-new-task dock-workflow dock-market dock-projects dock-settings dock-account
 tab-chat tab-preview tab-files
-set-general set-appearance set-model set-browser set-permissions
+set-general set-appearance set-model set-browser set-permissions set-vault
 set-personalization set-behavior set-memory set-subagents set-plugin set-mcp set-skill set-commands set-hooks
 set-usage set-projects set-archives
 set-terminal set-nas set-documents set-cli set-feedback tab-terminal
@@ -19,6 +19,7 @@ tool-jdk
 tool-dart
 tool-r tool-octave tool-php
 tool-imagemagick tool-dotnet
+tool-sqlline tool-ssh
 "
 
 # prompt_of <id> [序号]：序号 2 是自己决定的那次重生成，可以换一个更明确的说法（见 retry_subject_of）。
@@ -79,6 +80,8 @@ subject_of() {
     set-usage) echo "一张手绘柱状图：三根高低不一的柱子（雾霭蓝、灰绿、芥末黄），底下一条横线，顶上一条上扬的小箭头（陶土红）" ;;
     set-projects) echo "一个三层的小抽屉柜（米白，圆角），每个抽屉正中有一个圆形的小拉手（陶土红）" ;;
     set-archives) echo "一个手绘档案箱：圆角的箱子（灰绿），盖子微微掀开，正面贴着一块米白的标签牌" ;;
+    # ---- 1.7.4：设置 → 权限右边那一格「密码箱」 ----
+    set-vault) echo "一只圆胖的手绘保险箱：雾霭蓝的方箱体，正面一扇米白的圆角门板，门板正中一个陶土红的圆形转盘把手（转盘上三道短短的辐条），箱体右侧竖着一个小小的芥末黄钥匙孔；只画这一样，没有字母、数字和别的文字" ;;
     # ---- 1.5.8：终端、NAS 辅助、应用文档 ----
     set-terminal) echo "一个手绘的小键盘：三排圆角米白键帽，最下面一条芥末黄的空格键，键盘上方飘着深藏青墨线画的尖括号大于号和一个短下划线（>_）" ;;
     set-nas) echo "一台手绘的小型网络存储盒子：灰绿的双层小机箱，正面两排小圆灯（雾霭蓝和芥末黄），机箱顶上放一朵小小的米白云朵，云和机箱之间一条短短的深藏青连线" ;;
@@ -106,6 +109,10 @@ subject_of() {
     tool-imagemagick) echo "一支手绘的魔法棒斜着点在一张小图片上：小图片是竖着的米白圆角相框、微微倾斜，框里平涂雾霭蓝的天空和一个陶土红的小圆太阳，框底一条灰绿的小山丘；魔法棒从左上斜向右下，棒身是芥末黄、棒尖迸出一颗米白的四角大星星，周围溅出两颗小小的雾霭蓝四角星和一颗陶土红的小圆点。只画这张小图片、一支魔法棒和这几颗星芒，没有文字" ;;
     # ---- 1.7.x：设置 → CLI 里新增的外置 C#（圆角方徽章 + C# 字样，和 PHP 的椭圆徽章区分开）----
     tool-dotnet) echo "一枚手绘的圆角方形徽章（C# 的标志）：方方圆圆的徽章平涂雾霭蓝、用深藏青墨线勾边，徽章正中用米白的粗笔手写着大写的 C 和一个井号 # 两个字符，笔画粗圆、略带手绘的抖动感；徽章右上角点缀一颗小小的陶土红圆点，左下角压着一颗小小的芥末黄四角星。只画这一枚徽章和这两处点缀，没有别的文字和装饰" ;;
+    # ---- 1.7.4：设置 → CLI 里新增的外置 SQLLine（数据库圆柱 + 终端窗口 + 表格纸：JDBC 控制台的意象；不写字）----
+    tool-sqlline) echo "一只圆胖的手绘数据库圆柱（灰绿，顶上一个椭圆盖、中间两道弧形分层），前面斜靠着一个圆角的小终端窗口（雾霭蓝的边框、米白的窗面，窗里一个陶土红的大于号和一条深藏青的短下划线），圆柱右边贴着一小张米白的表格纸（两列三行的小方格，格线用深藏青墨线画）；只画这三样，没有字母、数字和别的文字" ;;
+    # ---- 1.7.4：设置 → CLI 里新增的外置 SSH（一把钥匙 + 一只小挂锁；不写字）----
+    tool-ssh) echo "一把圆胖的手绘钥匙（芥末黄的圆环匙柄、雾霭蓝的匙身，匙身右边两枚小方齿），钥匙右边隔一小段距离挂着一只小小的灰绿挂锁（锁身方方圆圆、顶上一个小半圆锁梁、锁身上一个陶土红的小圆点）；只画这两样，没有字母、数字和别的文字" ;;
     # ---- 1.7.0：设置 → 通用里「问题反馈」那一行（一封信；不写字，信封上只留两道地址线）----
     set-feedback) echo "一只手绘的信封，正面朝前：胖胖的横向米白信封，封口盖是一个雾霭蓝的大三角、从信封上面两个角斜下来、尖收在信封正中；信封右上角贴一枚陶土红的小圆邮票；信封左上角，一张芥末黄的信纸从信封后面向上探出一个小角，露出来的那个角折了一个小三角；信封下半部两道短短的深藏青墨线当地址线。平涂色块，信封上没有文字" ;;
     *) return 1 ;;

@@ -10,7 +10,7 @@
 // 什么时候用：测 App 在后台时的截图——界面里发不了消息，只能这样发。
 // 要知道的：
 //   - 先 source tools/env.sh（要 node）。
-//   - 桥的端口和令牌从设备的 files/run/engine-status.json 读，所以 App 得是可调试的（调试包、诊断包）；
+//   - 桥的端口和令牌从设备的 files/run/private/engine-status.json 读，所以 App 得是可调试的（调试包、诊断包）；
 //     正式包读不了，那边只能让模型自己调。
 //   - App 要停在「项目列表」页，浏览器面板才展开得了（停在「新建任务」页时 browser_open 会回「还没打开过页面」）。
 //   - 指令等桥的欢迎消息到了再发：抢在握手之前发会被当成非法连接丢掉。
@@ -41,7 +41,7 @@ let port;
 let token;
 let local;
 try {
-  const status = JSON.parse(adb("shell", `run-as ${PACKAGE} cat files/run/engine-status.json`).replace(/\r/g, ""));
+  const status = JSON.parse(adb("shell", `run-as ${PACKAGE} cat files/run/private/engine-status.json`).replace(/\r/g, ""));
   port = status.browserBridge?.port;
   token = status.browserBridge?.token;
   if (!port || !token) throw new Error("引擎还没起来，或者这个构建没有内置浏览器");

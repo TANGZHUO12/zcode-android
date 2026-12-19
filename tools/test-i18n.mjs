@@ -449,6 +449,90 @@ test("清单里给设置页看的字段：每个工具四条都在，中文和 C
   }
 });
 
+test("SQLLine（1.7.4）：catalog.sqlline 中英和清单逐字一样；requires / 卸载保护的报错中英都能拿到", async () => {
+  const entry = catalogEntry("sqlline");
+  assert.equal(
+    entry.description,
+    "SQLLine 1.12.0：命令行里的 SQL 控制台（JDBC），自带 SQLite、MySQL、PostgreSQL 三个 JDBC 驱动（sqlite-jdbc 3.55.0.0、mysql-connector-j 8.4.0、postgresql 42.7.15），能直接打开工作区里的 .sqlite / .db 文件，也能连 MySQL / PostgreSQL，是内置 SQLite 的高阶替代。它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）。下载约 19 MB、装好约 20 MB。",
+  );
+  assert.equal(zhCN["catalog.sqlline.displayName"], "SQLLine（外置）");
+  assert.equal(zhCN["catalog.sqlline.description"], entry.description);
+  assert.equal(zhCN["catalog.sqlline.license"], entry.license);
+  assert.equal(
+    entry.license,
+    "BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）",
+  );
+  assert.equal(zhCN["catalog.sqlline.memoryNote"], "建议 12 GB 内存及以上的手机使用。");
+  assert.equal(enUS["catalog.sqlline.displayName"], "SQLLine (external)");
+  assert.equal(
+    enUS["catalog.sqlline.description"],
+    "SQLLine 1.12.0: a command-line SQL console over JDBC with three JDBC drivers built in — SQLite (sqlite-jdbc 3.55.0.0), MySQL (mysql-connector-j 8.4.0) and PostgreSQL (postgresql 42.7.15). It opens .sqlite / .db files in the workspace directly, can connect to MySQL / PostgreSQL, and is a more capable alternative to the built-in SQLite. It runs on the external JDK's java, so install and switch on JDK (external) first. About 19 MB to download and about 20 MB installed.",
+  );
+  assert.equal(
+    enUS["catalog.sqlline.license"],
+    "BSD-3-Clause (SQLLine, JLine) + Apache-2.0 (sqlite-jdbc, jansi, JNA) + GPL-2.0 with FOSS License Exception (mysql-connector-j) + BSD-2-Clause (postgresql)",
+  );
+  assert.equal(enUS["catalog.sqlline.memoryNote"], "Recommended for phones with 12 GB of RAM or more.");
+  const zhParams = { name: "SQLLine（外置）", requires: "JDK（外置）" };
+  assert.match(toUser(() => t("cli.requiresMissing", zhParams)), /要先在「设置 → CLI」里装好并打开「JDK（外置）」/);
+  assert.match(toUser(() => t("cli.requiresDisabled", zhParams)), /被停用/);
+  assert.match(
+    toUser(() => t("cli.removeBlocked", { name: "JDK（外置）", dependents: "SQLLine（外置）" })),
+    /先.*卸载「SQLLine（外置）」/,
+  );
+  await withLanguage("en-US", async () => {
+    assert.equal(
+      toUser(() => t("cli.requiresMissing", { name: "SQLLine (external)", requires: "JDK (external)" })),
+      "\"SQLLine (external)\" needs \"JDK (external)\" installed and switched on first: install and switch it on under Settings → CLI (it is not installed yet).",
+    );
+    assert.equal(
+      toUser(() => t("cli.removeBlocked", { name: "JDK (external)", dependents: "SQLLine (external)" })),
+      "\"JDK (external)\" is still used by \"SQLLine (external)\". Uninstall \"SQLLine (external)\" under Settings → CLI first, then remove \"JDK (external)\".",
+    );
+  });
+});
+
+test("SSH（1.7.4）：catalog.ssh 中英和清单逐字一样；设置页拿到的中文 / 英文和清单一致", async () => {
+  const entry = catalogEntry("ssh");
+  assert.equal(entry.displayName, "SSH（外置）");
+  assert.equal(
+    entry.description,
+    "OpenSSH 10.0p2 客户端（Debian 13 官方包）：ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent，能连远程主机执行命令、传文件、做端口转发，也能让 git 走 SSH；只能密钥认证、没有交互终端、只能连 IPv4。下载约 5 MB、装好约 15 MB。",
+  );
+  assert.equal(zhCN["catalog.ssh.displayName"], "SSH（外置）");
+  assert.equal(zhCN["catalog.ssh.description"], entry.description);
+  assert.equal(zhCN["catalog.ssh.license"], entry.license);
+  assert.equal(zhCN["catalog.ssh.memoryNote"], "");
+  assert.equal(enUS["catalog.ssh.displayName"], "SSH (external)");
+  assert.equal(
+    enUS["catalog.ssh.description"],
+    "OpenSSH 10.0p2 client (official Debian 13 package): ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent — run commands on remote hosts, transfer files, set up port forwarding, and let git use SSH; key-based authentication only, no interactive terminal, IPv4 only. About 5 MB to download and about 15 MB installed.",
+  );
+  assert.equal(enUS["catalog.ssh.license"], "OpenSSH license (BSD-style) + dependency licenses in LICENSES/");
+  assert.equal(enUS["catalog.ssh.memoryNote"], "");
+  assert.equal(entry.passwd, true);
+  assert.equal(entry.skill, "cli-ssh");
+  assert.equal(entry.glibc, "241");
+  assert.equal(entry.version, "10.0p2");
+  assert.equal(entry.downloadBytes, 5505680);
+  assert.equal(entry.installedBytes, 15933391);
+  assert.deepEqual(entry.programs, {
+    scp: "bin/scp",
+    sftp: "bin/sftp",
+    "ssh-keygen": "bin/ssh-keygen",
+    "ssh-keyscan": "bin/ssh-keyscan",
+    "ssh-add": "bin/ssh-add",
+    "ssh-agent": "bin/ssh-agent",
+  });
+  assert.deepEqual(Object.keys(entry).filter((key) => key.startsWith("catalog.")), []);
+  assert.equal(entry.sha256, "45b395b589343e84b7562a78ee71851affc95515a63b85babb975af21dfb59cb");
+  await withLanguage("en-US", async () => {
+    assert.equal(toUser(() => t("catalog.ssh.displayName")), "SSH (external)");
+    assert.equal(toUser(() => t("catalog.ssh.description")), enUS["catalog.ssh.description"]);
+  });
+  assert.equal(t("catalog.ssh.displayName"), "SSH（外置）");
+});
+
 test("t() 缺词条回落中文，绝不露出 key；占位符没给值就换成空串", async () => {
   const key = "cli.badRequest";
   const original = enUS[key];

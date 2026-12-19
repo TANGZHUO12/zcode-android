@@ -4,11 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import android.util.Log
 import com.tangzhuo.zcode.data.ProjectCaches
 import com.tangzhuo.zcode.data.UiPrefs
 import java.io.File
+import java.io.FileOutputStream
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
@@ -51,8 +53,45 @@ object EngineEnv {
         return options + proxyFlag + listOf("--require", preload, File(engineDir, "main.mjs").path)
     }
 
+    /**
+     * 把 CLI 设置页的管理令牌交给引擎：写在秘密目录的 files/run/private/cli-admin-token（0600），
+     * 引擎启动时读一次并立刻删除。不走环境变量——环境变量会一直留在 /proc/<引擎进程>/environ 里
+     * （unsetenv 抹不掉），模型可能读到。令牌为空就不写，并删掉可能残留的旧文件。
+     */
+    fun writeCliAdminToken(context: Context, token: String) {
+        val file = EnginePaths.cliAdminTokenFile(context)
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        val value = token.trim()
+        if (value.isEmpty()) {
+            runCatching {
+                file.delete()
+                tmp.delete()
+            }.onFailure { Log.w(TAG, "cannot remove the CLI admin token handoff file", it) }
+            return
+        }
+        runCatching {
+            val dir = file.parentFile ?: error("no parent directory for ${file.path}")
+            check(dir.isDirectory || dir.mkdirs()) { "cannot create ${dir.path}" }
+            // 目录收紧到 0700（只有本 App 的 UID 能进）；文件用 0600 创建，先写临时文件再原子改名。
+            runCatching { Os.chmod(dir.path, OsConstants.S_IRWXU) }
+            tmp.delete()
+            val fd = Os.open(
+                tmp.path,
+                OsConstants.O_WRONLY or OsConstants.O_CREAT or OsConstants.O_TRUNC,
+                OsConstants.S_IRUSR or OsConstants.S_IWUSR,
+            )
+            FileOutputStream(fd).use { out -> out.write(value.toByteArray(Charsets.UTF_8)) }
+            check(tmp.renameTo(file)) { "cannot rename ${tmp.path} to ${file.path}" }
+        }.onFailure {
+            Log.w(TAG, "cannot write the CLI admin token handoff file", it)
+            // 写不成宁可让引擎拿到空令牌，也不要留下上一次的旧令牌。
+            runCatching { file.delete() }
+            runCatching { tmp.delete() }
+        }
+    }
+
     /** 设置环境变量；返回是否给引擎配置了系统代理（调用方据此决定 argv 里要不要加 `--use-env-proxy`）。 */
-    fun apply(context: Context, engineDir: File, jitless: Boolean, heapMb: Int, cliAdminToken: String = ""): Boolean {
+    fun apply(context: Context, engineDir: File, jitless: Boolean, heapMb: Int): Boolean {
         val vars = LinkedHashMap<String, String>()
         val home = EnginePaths.homeDir(context).apply { mkdirs() }
         val tmp = EnginePaths.tmpDir(context).apply { mkdirs() }
@@ -107,12 +146,20 @@ object EngineEnv {
         // node 启动器：引擎的子进程（智能体、插件宿主、MCP）用它执行 Node。
         vars["ZCODE_NODE_BIN"] = File(nativeDir, "libdshnode.so").path
         vars["ZCODE_NATIVE_DIR"] = nativeDir
+        // protoc（1.7.x）：模型命令里的 protoc 函数（engine/protoc-tools.mjs）自己会算标准库目录；
+        // 独立脚本、cargo 的构建脚本（build.rs）里拿不到 shell 函数，所以这里也把程序路径和标准库目录放进环境变量。
+        if (ProtocInclude.shipped(context)) {
+            vars["ZCODE_PROTOC"] = File(nativeDir, "libprotocbin.so").path
+            ProtocInclude.includeDir(context)?.let { vars["ZCODE_PROTOC_INCLUDE"] = it.path }
+        }
         // esbuild：Vite、vitest 这些前端工具要用它。JS 层由模型用 pnpm 装（闸门把版本钉在 0.28.2，见 engine/npm/pnpmfile.cjs），
         // 程序由 App 自带（tools/fetch-esbuild.mjs 取的，以 libesbuild.so 打进原生库目录，和自带的 bash 同一个办法——
         // App 不能运行数据目录里的程序）。esbuild 的 JS 包启动时先看这个变量，有就直接用。放在环境变量里、不放进 pnpm 的封装里：
         // vite build、开发服务器是模型直接用 node 起的，不经过封装；放进环境变量，所有子进程都继承得到。
         vars["ESBUILD_BINARY_PATH"] = File(nativeDir, "libesbuild.so").path
         vars["ZCODE_ENGINE_DIR"] = engineDir.path
+        // 1.7.4：引擎状态和 access-token 在 files/run/private（秘密目录）。入口 main.mjs 读到这个路径后，
+        // 会把给子进程的 ZCODE_STATUS_FILE 换成只含 browserBridge 的 files/run/cli-status.json（build-tools/cli.mjs 要读）。
         vars["ZCODE_STATUS_FILE"] = EnginePaths.statusFile(context).path
         // git（1.6.2）：GIT_EXEC_PATH 是 git 找它自己的脚本和远端助手的地方（我们写的 https 助手、它自带的 git-submodule
         // 都在引擎目录的 git-core/ 里）；GIT_TEMPLATE_DIR 是 git init 用的模板——不给的话它去编进去的路径找，找不到就只警告一句、
@@ -140,13 +187,10 @@ object EngineEnv {
         // 所以换范围要重启引擎。
         vars["ZCODE_P26_FILE_SCOPE"] = EnginePrefs.fileAccessScope(context).key
         vars["ZCODE_P26_APP_DIR"] = context.applicationInfo.dataDir
-        // CLI 设置页的管理令牌（1.6.7）：只放在引擎进程内存的环境变量里，不写进任何文件；
-        // 引擎的 /cli/* 管理接口只认这一把，和状态文件里给模型用的 /mcp 令牌分开。
-        if (cliAdminToken.isNotBlank()) {
-            vars["ZCODE_CLI_ADMIN_TOKEN"] = cliAdminToken
-        } else {
-            runCatching { Os.unsetenv("ZCODE_CLI_ADMIN_TOKEN") }
-        }
+        // CLI 设置页的管理令牌（1.6.7）：不再放进环境变量（会留在 /proc/<引擎进程>/environ 里，unsetenv 抹不掉），
+        // 由 EngineService 写进秘密目录的临时文件、引擎启动时读一次即删（见 writeCliAdminToken）。
+        // 这里只做防御性清理：万一别处还塞了这个变量，别让它带进 Node。
+        runCatching { Os.unsetenv("ZCODE_CLI_ADMIN_TOKEN") }
         // 内置浏览器控制的开关：引擎启动时据此把浏览器工具登记成启用或停用（engine/browser-bridge.mjs）。
         vars["ZCODE_P26_BROWSER_ENABLED"] = if (EnginePrefs.browserControlEnabled(context)) "1" else "0"
         // 界面语言（1.6.9，「设置 → 外观 → 界面语言」）：引擎里回给设置页的文案（CLI 的安装进度和报错、无线调试的提示）按它取

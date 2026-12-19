@@ -47,6 +47,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PREBUILT = ROOT / "android" / "prebuilts"
 JNIBS = PREBUILT / "jniLibs" / "arm64-v8a"
 TOOLS = PREBUILT / "build-tools"
+ENGINE_OUT = ROOT / "engine" / "out"
 LOCK = TOOLS / "termux.lock.json"
 MANIFEST = TOOLS / "MANIFEST.sha256"
 SOURCES = TOOLS / "SOURCES.txt"
@@ -76,6 +77,11 @@ PATCHES = [("libc++_shared.so", "libzcxx.so"), ("libz.so.1", "libz.so"), ("libex
 #  - tcc（1.5.8）：TinyCC，给 C 工程用的编译器。它的程序名叫 tcc、库叫 libtcc.so，所以程序这里改叫 libtccbin.so。
 #  - 7zip（1.6.1）：7-Zip。包里 7z 要配 libexec/zip/7z.so 才能跑、7za 能认的格式少，只有 7zz 是独立的一个程序、
 #    格式也最全（rar、zstd 这些都能解），所以只带 bin/7zz，另外两个不带。
+#  - protobuf（1.7.x）：Protocol Buffers 的编译器 protoc 和三个 upb 插件（同一个包）。包里的 bin/protoc、bin/protoc-gen-upb
+#    等是指向带版本号文件的软链，取真文件。程序不能叫 libprotoc.so（那是库的名字），所以 protoc 叫 libprotocbin.so；
+#    它依赖的 libprotoc.so、libabsl_log_initialize.so 由 build_programs 顺着 DT_NEEDED 自动带进来。插件在 files/bin 里的
+#    链接名必须是 protoc-gen-upb 这种：protoc 按 protoc-gen-<名字> 在 PATH 里找插件（见 EngineInstaller.kt）。
+#    一个包出多个程序时，值写成「(库名, [文件]) 的列表」；只出一个的照旧写一个元组。
 PROGRAMS = {
     "bash": ("libbash.so", ["bin/bash"]),
     "tcc": ("libtccbin.so", ["bin/tcc"]),
@@ -86,6 +92,12 @@ PROGRAMS = {
     "xz-utils": ("libxzbin.so", ["bin/xz"]),
     "jq": ("libjqbin.so", ["bin/jq"]),
     "7zip": ("lib7zz.so", ["bin/7zz"]),
+    "protobuf": [
+        ("libprotocbin.so", ["bin/protoc-36.2.0"]),
+        ("libprotocgenupb.so", ["bin/protoc-gen-upb-36.2.0"]),
+        ("libprotocgenupbminitable.so", ["bin/protoc-gen-upb_minitable-36.2.0"]),
+        ("libprotocgenupbdefs.so", ["bin/protoc-gen-upbdefs-36.2.0"]),
+    ],
 }
 # 这几个库的名字（编译时依赖上面那些库，包名和库名不是一回事）。名字按 Termux 的实际情况写。
 NEW_RENAMES = {
@@ -271,7 +283,7 @@ def patch_runpath(data):
 
 
 # C 工具链和终端能力表要的包（1.5.8）。默认运行时会补进锁文件，不动已经记着的那些包的版本。
-EXTRA_PACKAGES = ["bash", "readline", "libiconv", "ncurses", "tcc", "ndk-sysroot"]
+EXTRA_PACKAGES = ["bash", "readline", "libiconv", "ncurses", "tcc", "ndk-sysroot", "protobuf"]
 
 # 系统头里不要的：C++ 的（tcc 不编 C++，占一半还多）、别的 CPU 架构的。
 SKIP_INCLUDE_DIRS = {"c++", "i686-linux-android", "x86_64-linux-android", "riscv64-linux-android", "arm-linux-androideabi"}
@@ -395,15 +407,18 @@ def build_programs(lock):
         return None, None
 
     outputs, origin = {}, {}
-    for package, (out_name, files) in wanted.items():
+    for package, spec in wanted.items():
+        # 一个包出一个程序时写 (库名, [文件])，一个包出多个程序时写 [(库名, [文件]), …]（protobuf 包里的 protoc 和三个 upb 插件）。
+        specs = spec if isinstance(spec, list) else [spec]
         members = packages[package]
-        for path in files:
-            # load_deb 记的键带前导斜杠（/bin/patch），这里两种写法都认。
-            key = path if path.startswith("/") else "/" + path
-            if key not in members:
-                sys.exit(f"{package} 包里没有 {path}")
-            outputs[out_name] = members[key]
-            origin[out_name] = package
+        for out_name, files in specs:
+            for path in files:
+                # load_deb 记的键带前导斜杠（/bin/patch），这里两种写法都认。
+                key = path if path.startswith("/") else "/" + path
+                if key not in members:
+                    sys.exit(f"{package} 包里没有 {path}")
+                outputs[out_name] = members[key]
+                origin[out_name] = package
     # 依赖：从每个程序出发把 DT_NEEDED 追下去。
     pending = []
     for out_name in list(outputs):
@@ -423,6 +438,11 @@ def build_programs(lock):
         outputs[out_name], origin[out_name] = data, package
         pending.extend(needed_libraries(data))
 
+    # 改名后和系统库同名的不能带（和 build_aapt2 同一条规矩）：带上了就会顶替系统的那个，App 的所有进程都会受影响。
+    # 以前的命令行工具都没依赖过 zlib，protoc 是第一个（它依赖的 libprotobuf.so 要 libz.so.1，被改名成 libz.so）。
+    for out_name in [name for name in outputs if name in SYSTEM_LIBS]:
+        print(f"  {out_name} 和系统库同名，不带（依赖名已经改成系统的）")
+        del outputs[out_name]
     total = 0
     for out_name in sorted(outputs):
         data, changed = patch_needed(outputs[out_name])
@@ -501,6 +521,31 @@ def build_aapt2(lock):
     return origin
 
 
+def build_protoc_include(lock):
+    """标准 .proto 库（google/protobuf/*.proto）→ engine/out/protoc-include.zip + .sha256。
+
+    和 Go 的标准库源包（go.zip）一样作为 assets 打进 APK，App 首次启动时解到 files/protoc/<版本>/（ProtocInclude.kt）。
+    固定时间戳的确定性 zip：同样的内容每次得到同样的包，版本目录名（sha256 前 16 位）不会因为重新打包而变。
+    """
+    if "libprotobuf" not in lock:
+        sys.exit("锁文件里没有 libprotobuf：标准 .proto 库从这里取")
+    files = load_deb("libprotobuf", lock["libprotobuf"])
+    entries = []
+    for path, data in files.items():
+        key = path if path.startswith("/") else "/" + path
+        marker = "/include/google/protobuf/"
+        if marker in key and key.endswith(".proto"):
+            entries.append(("google/protobuf/" + key.split(marker, 1)[1], data))
+    if len(entries) != 20:
+        sys.exit(f"libprotobuf 包里应当正好有 20 个标准 .proto，现在是 {len(entries)} 个（换了新版本？先核对再改这里）")
+    ENGINE_OUT.mkdir(parents=True, exist_ok=True)
+    out = ENGINE_OUT / "protoc-include.zip"
+    zip_deterministic(out, entries)
+    digest = sha256(out.read_bytes())
+    (ENGINE_OUT / "protoc-include.sha256").write_text(digest + "\n")
+    print(f"  标准 .proto → engine/out/protoc-include.zip：{len(entries)} 个文件，{out.stat().st_size // 1024} KB，sha256 {digest[:16]}…")
+
+
 # ── jar ─────────────────────────────────────────────────────────────────────
 
 def zip_deterministic(out, entries):
@@ -547,6 +592,11 @@ def build_jars(lock, build_tools_dir, android_jar, work):
             sys.exit(f"找不到 {origin}")
         zip_deterministic(jars / main, dex_with_d8(build_tools_dir / "lib" / "d8.jar", android_jar, origin, work))
         sources.append(f"{main:16s} 安卓 SDK build-tools {build_tools_dir.name} 里的 {name}.jar，用 d8 自己转成了 dex（BSD-3-Clause / Apache-2.0）")
+    if "protobuf" in lock:
+        sources.append(
+            f"protoc-include.zip  Termux 软件源 protobuf {lock['protobuf']['version']}（BSD-3-Clause）的 libprotobuf 包里的"
+            " 20 个标准 .proto（google/protobuf/*.proto），确定性 zip（assets/protoc-include.zip）"
+        )
 
     (jars / "android.jar").write_bytes(android_jar.read_bytes())
     sources.append(f"android.jar       安卓 SDK platforms/android-{android_jar.parent.name.replace('android-', '')} 的 android.jar（安卓 SDK 许可）")
@@ -604,12 +654,16 @@ def main():
             sys.exit(f"没有锁文件 {LOCK}：先跑一次 --update-lock")
         # C 工具链和动态 bash 要的包是 1.5.8 加的：旧锁文件里没有，这里补上（不动别的包的版本）。
         lock = extend_lock(read_index(), EXTRA_PACKAGES)
+    print("aapt2 和它的共享库 → android/prebuilts/jniLibs/arm64-v8a/")
+    build_aapt2(lock)
+    # aapt2 那一步开头会把所有 libabsl_*.so 当旧文件删掉、再按它自己的需要重写；protoc 依赖的 libabsl_log_initialize.so
+    # 只有命令行工具要、aapt2 不要，所以命令行工具必须放在 aapt2 之后（放前面会被它悄悄删掉，而且不报错）。
     print("命令行工具 → android/prebuilts/jniLibs/arm64-v8a/")
     build_programs(lock)
     build_ctoolchain(lock)
-    print("aapt2 和它的共享库 → android/prebuilts/jniLibs/arm64-v8a/")
-    build_aapt2(lock)
     refresh_jni_manifest()
+    print("标准 .proto 库 → engine/out/protoc-include.zip")
+    build_protoc_include(lock)
     print("jar → android/prebuilts/build-tools/jars/")
     sdk = Path(args.sdk)
     candidates = sorted(sdk.glob("build-tools/*/lib/d8.jar"), key=lambda p: tuple(int(x) if x.isdigit() else 0 for x in p.parts[-3].split(".")))

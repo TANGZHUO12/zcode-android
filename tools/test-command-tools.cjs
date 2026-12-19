@@ -267,7 +267,7 @@ try {
   // 1.7.x 起有多套更新的 glibc，它们的加载器 libld<编号>.so 在同一个目录里，检查项一样。
   // RUNPATH：这几个要么只依赖系统自带的库（启动器只要 libc、libdl），要么自带符号、一个依赖都没有（glibc 版的两个，
   // 符号由运行时的 glibc 提供），所以不需要 RUNPATH；有的话也只能是 $ORIGIN。
-  for (const file of ['libld231.so', ...glibcLoaders, 'libzccli.so', 'libzcguard31.so', 'libzcshim.so']) {
+  for (const file of ['libld231.so', ...glibcLoaders, 'libzccli.so', 'libzctool.so', 'libzcguard31.so', 'libzcshim.so']) {
     const full = path.join(jni, file)
     const fetcher = file === 'libld231.so' ? 'python3 -I tools/fetch-glibc.py' : glibcLoaders.includes(file) ? 'python3 -I tools/fetch-glibc-sets.py' : 'tools/build-native.sh'
     assert.ok(fs.existsSync(full), `${file} 不在 jniLibs 里（先跑 ${fetcher}）`)
@@ -276,7 +276,10 @@ try {
     assert.ok(runpaths.every((value) => value === '$ORIGIN'), `${file} 的 RUNPATH 是 ${JSON.stringify(runpaths)}，裸链接起不来`)
     passed++
   }
-  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具、${Object.keys(goTools).length} 个 Go 工具、${Object.keys(gccPrograms).length} 个 GCC 程序和 ${gccLibraries.length} 个 C++ 运行库打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装、7zz 依赖的是 libzcxx.so；CLI 的加载器和启动器在包里、对齐 16KB、不需要 RUNPATH）`)
+  // 统一入口 zc-tool（1.7.4）：安装时也要建 files/bin/zc-tool → libzctool.so 的链接。
+  assert.match(installer, /"zc-tool"\s+to\s+"libzctool\.so"/, 'EngineInstaller.kt 里没有 zc-tool → libzctool.so 的链接')
+  passed++
+  console.log(`ok：${passed} 组检查全部通过（${Object.keys(programs).length} 个命令行工具、${Object.keys(goTools).length} 个 Go 工具、${Object.keys(gccPrograms).length} 个 GCC 程序和 ${gccLibraries.length} 个 C++ 运行库打进了包，RUNPATH 是 $ORIGIN，对齐 16KB，安装时会建链接；make 的默认 shell、bash 是动态版、护栏导出了包装、7zz 依赖的是 libzcxx.so；CLI 的加载器、启动器和统一入口在包里、对齐 16KB、不需要 RUNPATH）`)
 } catch (error) {
   console.error(error.message)
   process.exit(1)

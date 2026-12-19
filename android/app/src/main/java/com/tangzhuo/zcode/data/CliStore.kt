@@ -68,6 +68,10 @@ class CliStore {
         val broken: Boolean = false,
         /** 总占用字节数（程序 + 自身家目录；1.6.7 为 `installedBytes + homeBytes`，兼容 1.6.6 的 `bytes`）。 */
         val totalBytes: Long = installedBytes + homeBytes,
+        /** 依赖的另一个工具（清单里的 `requires`，如 sqlline 依赖 jdk）；没有就是 null。 */
+        val requires: String? = null,
+        /** 借哪个工具的程序运行（清单里的 `runtime`，如 sqlline 借 jdk）；没有就是 null。 */
+        val runtime: String? = null,
     )
 
     data class BrokenTool(
@@ -86,6 +90,10 @@ class CliStore {
         val license: String?,
         val upstream: String?,
         val memoryNote: String?,
+        /** 依赖的另一个工具（清单里的 `requires`，如 sqlline 依赖 jdk）；没有就是 null。 */
+        val requires: String? = null,
+        /** 借哪个工具的程序运行（清单里的 `runtime`，如 sqlline 借 jdk）；没有就是 null。 */
+        val runtime: String? = null,
     )
 
     data class InstallJob(
@@ -632,6 +640,8 @@ class CliStore {
                     installedAt = item.str("installedAt")?.takeIf { it.isNotBlank() },
                     broken = false,
                     totalBytes = totalBytes,
+                    requires = item.str("requires")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRequires(name),
+                    runtime = item.str("runtime")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRuntime(name),
                 )
             }
 
@@ -670,9 +680,11 @@ class CliStore {
                     downloadBytes = (item.long("downloadBytes") ?: item.long("bytes") ?: defaultDownloadBytes(name)).coerceAtLeast(0L),
                     installedBytes = (item.long("installedBytes") ?: defaultInstalledBytes(name)).coerceAtLeast(0L),
                     hasAuth = item.bool("hasAuth") ?: (name == "libtv"),
-                    license = item.str("license")?.takeIf { it.isNotBlank() },
-                    upstream = item.str("upstream")?.takeIf { it.isNotBlank() },
-                    memoryNote = item.str("memoryNote")?.takeIf { it.isNotBlank() },
+                    license = item.str("license")?.takeIf { it.isNotBlank() } ?: defaultLicense(name),
+                    upstream = item.str("upstream")?.takeIf { it.isNotBlank() } ?: defaultUpstream(name),
+                    memoryNote = item.str("memoryNote")?.takeIf { it.isNotBlank() } ?: defaultMemoryNote(name),
+                    requires = item.str("requires")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRequires(name),
+                    runtime = item.str("runtime")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRuntime(name),
                 )
             }
 
@@ -722,6 +734,8 @@ class CliStore {
                 "php" -> StringsSettings.CLI_NAME_PHP
                 "imagemagick" -> StringsSettings.CLI_NAME_IMAGEMAGICK
                 "dotnet" -> StringsSettings.CLI_NAME_DOTNET
+                "sqlline" -> StringsSettings.CLI_NAME_SQLINE
+                "ssh" -> StringsSettings.CLI_NAME_SSH
                 else -> name
             }
 
@@ -770,6 +784,12 @@ class CliStore {
                 else -> ""
             }
 
+            "sqlline" -> when (id) {
+                MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_SQLINE_NECESSARY
+                MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_SQLINE_HEAVY
+                else -> ""
+            }
+
             else -> when (id) {
                 MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_NECESSARY
                 MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_HEAVY
@@ -790,7 +810,42 @@ class CliStore {
             "php" -> StringsSettings.CLI_SUMMARY_PHP
             "imagemagick" -> StringsSettings.CLI_SUMMARY_IMAGEMAGICK
             "dotnet" -> StringsSettings.CLI_SUMMARY_DOTNET
+            "sqlline" -> StringsSettings.CLI_SUMMARY_SQLINE
+            "ssh" -> StringsSettings.CLI_SUMMARY_SSH
             else -> ""
+        }
+
+        /** 清单里没报 `requires` 时的离线默认：目前只有 sqlline 依赖外置 JDK。 */
+        fun defaultRequires(name: String): String? = when (name) {
+            "sqlline" -> "jdk"
+            else -> null
+        }
+
+        /** 清单里没报 `runtime` 时的离线默认：目前只有 sqlline 借外置 JDK 的 java 运行。 */
+        fun defaultRuntime(name: String): String? = when (name) {
+            "sqlline" -> "jdk"
+            else -> null
+        }
+
+        /** 清单里没报 `license` 时的离线默认：只有 sqlline 给了兜底，其它工具照旧是 null。 */
+        fun defaultLicense(name: String): String? = when (name) {
+            "sqlline" -> StringsSettings.CLI_LICENSE_SQLINE
+            "ssh" -> StringsSettings.CLI_LICENSE_SSH
+            else -> null
+        }
+
+        /** 清单里没报 `upstream` 时的离线默认：只有 sqlline 给了兜底，其它工具照旧是 null。 */
+        fun defaultUpstream(name: String): String? = when (name) {
+            "sqlline" -> "https://github.com/julianhyde/sqlline"
+            "ssh" -> "https://www.openssh.com/"
+            else -> null
+        }
+
+        /** 清单里没报 `memoryNote` 时的离线默认：sqlline 离不开 JDK，和 JDK 一样建议 12 GB 及以上。 */
+        fun defaultMemoryNote(name: String): String? = when (name) {
+            "sqlline" -> StringsSettings.CLI_MEMORY_ADVICE_SQLINE
+            "ssh" -> StringsSettings.CLI_MEMORY_ADVICE_SSH
+            else -> null
         }
 
         // 下面两张字节数表照引擎清单（engine/cli/state.mjs 各条目的 downloadBytes / installedBytes）抄：清单换了版本，这两张表要跟着改，
@@ -812,6 +867,10 @@ class CliStore {
             "imagemagick" -> 53_730_088L
             // dotnet 的下载字节在清单里是 DOTNET_BYTES + DOTNET_EXTRA_BYTES（主包 235,455,556 + 两个附加 .deb）。
             "dotnet" -> 247_754_596L
+            // sqlline 的两个数同样是生成器算出来的常量（engine/cli/sqlline-packages.mjs 的 SQLLINE_DOWNLOAD_BYTES / SQLLINE_INSTALLED_BYTES）。
+            "sqlline" -> 19_276_275L
+            // ssh 的两个数同样是生成器算出来的常量（engine/cli/ssh-packages.mjs 的 SSH_DOWNLOAD_BYTES / SSH_INSTALLED_BYTES）。
+            "ssh" -> 5_505_680L
             else -> 0L
         }
 
@@ -828,6 +887,8 @@ class CliStore {
             "php" -> 115_845_805L
             "imagemagick" -> 153_526_362L
             "dotnet" -> 722_463_382L
+            "sqlline" -> 20_569_863L
+            "ssh" -> 15_933_391L
             else -> 0L
         }
 
@@ -835,7 +896,7 @@ class CliStore {
             val ver = if (tool.version.isNotBlank()) StringsSettings.CLI_VERSION_SUFFIX.replace("{version}", tool.version) else ""
             return when {
                 tool.hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
-                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" || tool.name == "jdk" || tool.name == "imagemagick" ->
+                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" || tool.name == "jdk" || tool.name == "imagemagick" || tool.name == "sqlline" ->
                     StringsSettings.CLI_INSTALLED_NOTICE_MODES
                 else -> StringsSettings.CLI_INSTALLED_NOTICE
             }.withName(tool.displayName).replace("{version}", ver)
@@ -848,7 +909,7 @@ class CliStore {
             val hasAuth = available?.hasAuth ?: (name == "libtv")
             return when {
                 hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
-                name == "python" || name == "ffmpeg" || name == "jdk" || name == "imagemagick" -> StringsSettings.CLI_INSTALLED_NOTICE_MODES
+                name == "python" || name == "ffmpeg" || name == "jdk" || name == "imagemagick" || name == "sqlline" -> StringsSettings.CLI_INSTALLED_NOTICE_MODES
                 else -> StringsSettings.CLI_INSTALLED_NOTICE
             }.withName(displayName).replace("{version}", ver)
         }
@@ -861,6 +922,8 @@ class CliStore {
             name == "python" -> StringsSettings.CLI_REMOVED_NOTICE_PYTHON
             name == "ffmpeg" -> StringsSettings.CLI_REMOVED_NOTICE_FFMPEG
             name == "jdk" -> StringsSettings.CLI_REMOVED_NOTICE_JDK
+            name == "sqlline" -> StringsSettings.CLI_REMOVED_NOTICE_SQLINE
+            name == "ssh" -> StringsSettings.CLI_REMOVED_NOTICE_SSH
             else -> StringsSettings.CLI_REMOVED_NOTICE
         }.withName(displayName)
 

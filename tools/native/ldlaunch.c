@@ -89,6 +89,33 @@
 //   时区名只认字母数字下划线加减斜杠（没有空段、没有 ..），库里必须真有这个时区的文件，三样设完都读回核对，设不上不运行（126）；
 //   读不到系统时区、或者引擎没带时区库：三样都不设，工具照旧按 UTC 跑（和以前一样）。
 //   **没声明这个字段的工具三样都不设**，环境、只读名单、规则文件对它们一个字节不变；要不要给老的 R / Python / Octave 开，由用户定。
+//
+// 1.7.4 加的「借别的工具当运行时」（清单条目的可选字段 runtime，经 guard-rules.cjs 写成 cliPolicy.tools.<工具名>.runtime）：
+//   有的工具自己不带可执行文件，借另一个工具的程序跑（SQLLine（外置）只有几个 jar，靠外置 JDK 的 bin/java 启动）。
+//   以前工具名取程序所在的 files/cli/<那一支>/，程序在别的工具目录里一律不运行；现在：
+//   - 工具名一律取 ZCODE_CLI_HOME 的末段（以前成功的启动里它本来就必须和那一支相等）；
+//   - 程序所在的那一支和工具名对不上时，只有规则文件里写明「这个工具借那一支当运行时」（runtime）才认，别的情况照旧不运行、
+//     提示也和以前一样（趁还没建家目录先判，不留空目录）；
+//   - 按解析好的规则再核一遍：runtime 只能是别的工具的名字；自己的工具目录 files/cli/<工具名>/ 必须在（装了才有东西可跑）；
+//     运行时工具被停用（files/cli/.disabled/<它>）也不运行——它自己都跑不了，借它的更不该跑；
+//   - 自己目录下没有 lib / locale 时，用运行时工具的（JVM 的运行库、C.UTF-8 的 locale 数据都在外置 JDK 的目录里）；
+//     运行时工具的整个目录在护栏的只读名单里（cli-policy.h），所以库搜索路径不另外开口子；
+//   - 家目录、停用标记、内存预留、glibc 的选择、环境、护栏都按这个工具自己的规则来，和运行时工具无关：它只是「借用程序」，
+//     身份、权限、可写范围都还是它自己的（窄权限见 cli-policy.h 的 zc_cli_narrow_plan）。没写 runtime 的工具一个字节不变。
+//
+// 1.7.4 加的「本地用户信息」（清单条目的可选字段 passwd，经 guard-rules.cjs 写成 cliPolicy.tools.<工具名>.passwd）：
+//   安卓没有 /etc/passwd，ssh 一启动就 getpwuid(getuid())，拿不到用户直接 exit(255)（OpenSSH 10.0 ssh.c:716-720）。
+//   声明了 passwd: true 的工具，启动器设 ZC_PASSWD=<用户名>:<家>:<shell>（用户名固定 zcode，家就是 ZCODE_CLI_HOME，
+//   shell 写 /system/bin/sh），设完读回来核对，设不上不运行（126）。垫片（glibc-shim.c 的 5）据此如实回答
+//   getpwuid / getpwnam：pw_uid / pw_gid 用调用者的 getuid() / getgid()，~ 展开走 pw_dir。父进程给的 ZC_PASSWD 不在
+//   白名单里，本来就不带。没声明这个字段的工具完全不受影响，规则文件和环境一个字节不变。
+//
+// 1.7.4 改的一件事：嵌套启动不再看继承来的 ZCODE_CLI_TOOL（环境变量，模型能改：`ZCODE_CLI_TOOL=x 工具` 或先 export，
+// 就能让内存预算按 256 MB 预留通过，还能把 passthrough 前缀注入平时被白名单丢掉的变量），改成看内核记的父进程事实：
+// 父进程（getppid()）的 /proc/<ppid>/exe 是本安装库目录里的 glibc 加载器（libld231.so / libld<编号>.so）、启动器自己
+// （libzccli.so），或者这个 App 的 files/cli/<工具名>/ 下面的程序，才算嵌套；父进程是 bash / sh / node / 引擎 / 别的 App /
+// 终端，都不算。读不到 /proc/<ppid>/exe（判定失败）按不嵌套处理（更严：按整个工具的预留算，不透传）。启动器自己最后设的
+// ZCODE_CLI_TOOL=<工具名>（main 里 setenv 的那一份，给工具子进程和护栏认这一支）照旧，不参与判定。
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -210,8 +237,9 @@ static int split_parent(const char *path, char *parent, size_t parent_capacity, 
  *   代理：HTTP_PROXY / HTTPS_PROXY / NO_PROXY / ALL_PROXY 和它们的小写；
  *   ZC_DNS：垫片发 DNS 查询用的服务器；
  *   ZCODE_CLI_GLIBC / ZCODE_CLI_TOOLS / ZCODE_CLI_HOME / ZCODE_GUARD_RULES /
- *   ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR / ZCODE_PROJECT_DIR：
- *     启动器自己、shell 函数和项目目录认路用的（逐项白名单，不再按 ZCODE_ 前缀整族放行；
+ *   ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR / ZCODE_NATIVE_DIR / ZCODE_PROJECT_DIR /
+ *   ZCODE_PROTOC / ZCODE_PROTOC_INCLUDE：
+ *     启动器自己、shell 函数、项目目录和 protoc 认路用的（逐项白名单，不再按 ZCODE_ 前缀整族放行；
  *     ZCODE_SERVER_AUTH_TOKEN、ZCODE_GUARD_MODE 等其余 ZCODE_* 一律不带）。
  * NODE_OPTIONS 这类能改变程序行为的、别的 LD_*、GLIBC_TUNABLES、GCONV_PATH、LOCPATH，都不在名单上，所以父进程给的都不带
  * （工具自己带 locale 数据的，由启动器指到工具目录里那一个固定的位置，见 main 里「工具自己带的 locale 数据」）。
@@ -229,6 +257,7 @@ static int keep_for_tool(const char *entry) {
         "ZC_DNS=",
         "ZCODE_CLI_GLIBC=", "ZCODE_CLI_TOOLS=", "ZCODE_CLI_HOME=", "ZCODE_GUARD_RULES=",
         "ZCODE_P26_APP_DIR=", "ZCODE_ENGINE_DIR=", "ZCODE_NATIVE_DIR=", "ZCODE_PROJECT_DIR=",
+        "ZCODE_PROTOC=", "ZCODE_PROTOC_INCLUDE=",
     };
     const char *equal = strchr(entry, '=');
     if (!equal) return 0;  // 连 = 都没有的，不是环境变量
@@ -339,6 +368,46 @@ static int program_place(const char *program, const char *tools, const char *wor
     if (under_dir(program, tools)) return 0;
     if (builds && under_dir(program, workspace_real)) return 1;
     return -1;
+}
+
+/* ── 借别的工具当运行时（1.7.4，见文件头）────────────────────────────────── */
+
+/**
+ * 规则里这个工具的 runtime：借来当运行时的另一个工具的名字。没写返回 0；写了但不是规矩的工具名返回 -1
+ * （调用方按「规则不对，不运行」处理）。[out] 放不下也算 -1。
+ */
+static int runtime_field(const char *tool_open, const char *tool_close, char *out, size_t capacity) {
+    out[0] = 0;
+    const char *value = zc_json_key(tool_open, tool_close, "runtime");
+    if (!value) return 0;
+    if (!zc_json_string(value, tool_close, out, capacity) || !plain_name(out)) {
+        out[0] = 0;
+        return -1;
+    }
+    return 1;
+}
+
+/** 从规则文件里读「[tool] 借谁当运行时」（main 里早一步的核对用）：读不到文件、文件里没有这个工具返回 -2；其它同 runtime_field。 */
+static int runtime_of_tool(const char *rules, const char *tool, char *out, size_t capacity) {
+    out[0] = 0;
+    char *text = read_whole_file(rules);
+    if (!text) return -2;
+    const char *open = NULL, *close = NULL;
+    int state = zc_cli_policy_tool(text, tool, &open, &close) ? runtime_field(open, close, out, capacity) : -2;
+    free(text);
+    return state;
+}
+
+/**
+ * 程序算不算这个工具自己的：在自己的目录 files/cli/<工具名>/ 下面；或者规则里写了 runtime、在 files/cli/<runtime>/ 下面；
+ * 或者根本不在工具目录里（「当前工作区里编出来的程序」，在不在工作区由 program_place 判）。在别的工具的目录里就不算。
+ * [runtime] 没有时是空串。
+ */
+static int program_owned(const char *program, const char *tools, const char *name, const char *runtime) {
+    if (!under_dir(program, tools)) return 1;
+    char own[PATH_MAX], borrowed[PATH_MAX];
+    if (snprintf(own, sizeof own, "%s/%s", tools, name) < (int)sizeof own && under_dir(program, own)) return 1;
+    return runtime[0] && snprintf(borrowed, sizeof borrowed, "%s/%s", tools, runtime) < (int)sizeof borrowed && under_dir(program, borrowed);
 }
 
 /** 嵌套启动时工具自己设的环境变量留不留：规则文件里这个工具的 passthrough 列的前缀（见 main）。 */
@@ -601,6 +670,16 @@ static int self_exe_field(const char *tool_open, const char *tool_close) {
 
 /* ── 系统时区（systemTimezone 字段，见文件头 1.7.2） ───────────────────────── */
 
+/** 规则文件里这个工具的 passwd 字段（可选，1.7.4）：没写或 false 返回 0；true 返回 1；写了别的值返回 -1。 */
+static int passwd_field(const char *tool_open, const char *tool_close) {
+    const char *value = zc_json_key(tool_open, tool_close, "passwd");
+    if (!value) return 0;
+    while (*value == ' ' || *value == '\t' || *value == '\n' || *value == '\r') value++;
+    if (strncmp(value, "true", 4) == 0) return 1;
+    if (strncmp(value, "false", 5) == 0) return 0;
+    return -1;
+}
+
 /** 规则里这个工具的 systemTimezone 字段（可选）：没写或 false 返回 0；true 返回 1；写了别的值返回 -1。 */
 static int system_timezone_field(const char *tool_open, const char *tool_close) {
     const char *value = zc_json_key(tool_open, tool_close, "systemTimezone");
@@ -609,6 +688,18 @@ static int system_timezone_field(const char *tool_open, const char *tool_close) 
     if (strncmp(value, "true", 4) == 0) return 1;
     if (strncmp(value, "false", 5) == 0) return 0;
     return -1;
+}
+
+/**
+ * 清单里声明了 passwd 的工具要设的 ZC_PASSWD（1.7.4）：<用户名>:<家>:<shell>。
+ * 用户名固定 zcode（本地用户信息只决定 ssh 的默认远端用户名和 ~ 展开；远端用户名由 -l / user@host 给），
+ * 家就是启动器核对过的 ZCODE_CLI_HOME（真实路径），shell 写 /system/bin/sh。家路径里有冒号 / 换行就返回 0（不运行）。
+ */
+static int build_passwd_env(const char *home, char *out, size_t capacity) {
+    if (!home || !home[0] || !out || capacity == 0) return 0;
+    if (strchr(home, ':') || strchr(home, '\n') || strchr(home, '\r')) return 0;
+    int written = snprintf(out, capacity, "zcode:%s:/system/bin/sh", home);
+    return written > 0 && (size_t)written < capacity;
 }
 
 /** 设备当前的时区名（安卓的 persist.sys.timezone，形如 Asia/Shanghai）：拿到了返回 1；读不到返回 0，调用方就什么都不设。 */
@@ -753,6 +844,71 @@ static void library_path_for(const char *glibc_dir, const char *lib_dir, const c
 #define NESTED_RESERVE_MB 256
 
 /**
+ * [exe] 是不是 [launcher_dir] 里的 glibc 加载器（libld231.so，或者表里每一套的 libld<编号>.so）、启动器自己（libzccli.so），
+ * 或者统一入口（libzctool.so：工具进程里经 `zc-tool run` 借另一个工具时，父进程就是它）？
+ * 只认同一个安装库目录里的这些名字：别处放一个同名文件不算（模型在自己的工作区里造一个 libld231.so 也骗不过去）。
+ */
+static int launcher_sibling_exe(const char *exe, const char *launcher_dir) {
+    char parent[PATH_MAX], leaf[256];
+    if (!split_parent(exe, parent, sizeof parent, leaf, sizeof leaf)) return 0;
+    size_t dir_length = strlen(launcher_dir);
+    while (dir_length > 1 && launcher_dir[dir_length - 1] == '/') dir_length--;
+    if (strlen(parent) != dir_length || strncmp(parent, launcher_dir, dir_length) != 0) return 0;
+    if (strcmp(leaf, "libzccli.so") == 0) return 1;
+    if (strcmp(leaf, "libzctool.so") == 0) return 1;
+    if (strcmp(leaf, "libld231.so") == 0) return 1;
+    for (int i = 0; i < ZC_CLI_GLIBC_SET_COUNT; i++) {
+        char loader[32];
+        if (zc_cli_glibc_set_loader_name(zc_cli_glibc_set_ids[i], loader, sizeof loader) && strcmp(leaf, loader) == 0) return 1;
+    }
+    return 0;
+}
+
+/**
+ * 父进程的内核可见程序 [given]（从 /proc/<ppid>/exe 读出来的路径）能不能说明这是「嵌套启动」（见文件头 1.7.4）：
+ *   ① 同一个安装库目录里的 glibc 加载器（libld231.so / libld241.so 等）——工具进程是经加载器起的，/proc/<pid>/exe 是加载器；
+ *   ② 同一个安装库目录里的启动器自己（libzccli.so）；
+ *   ③ 这个 App 的 files/cli/<工具名>/ 下面的程序（[tools] 是 main 里核对过的 files/cli 真实路径；先按读出来的路径比，
+ *      再按解析后的真实路径比——/data/user/0/… 和 /data/data/… 是同一处的两种写法；软链解析到别处的、别处的同名文件都不算）。
+ * 别的（bash / sh / node / 引擎 / 别的 App / 终端）返回 0。判定失败（空路径、放不下、读不出）也返回 0，按不嵌套处理（更严）。
+ */
+static int parent_exe_means_nested(const char *given, const char *launcher_dir, const char *tools) {
+    if (!given || !given[0] || !launcher_dir || !launcher_dir[0] || !tools || !tools[0]) return 0;
+    char exe[PATH_MAX];
+    int written = snprintf(exe, sizeof exe, "%s", given);
+    if (written <= 0 || (size_t)written >= sizeof exe) return 0;
+    // 进程的可执行文件在执行中被删掉/替换时，内核会在路径后面加 " (deleted)"：去掉再判。
+    static const char deleted[] = " (deleted)";
+    const size_t deleted_length = sizeof deleted - 1;
+    size_t length = (size_t)written;
+    if (length > deleted_length && strcmp(exe + length - deleted_length, deleted) == 0) exe[length - deleted_length] = 0;
+    if (launcher_sibling_exe(exe, launcher_dir)) return 1;
+    // under_dir 要求根后面还有一段，所以 [tools] 自己不算。
+    if (under_dir(exe, tools)) return 1;
+    char real[PATH_MAX];
+    if (realpath(exe, real) && under_dir(real, tools)) return 1;
+    return 0;
+}
+
+/**
+ * 这次启动是不是嵌套启动：看父进程（getppid()）的内核事实 /proc/<ppid>/exe，**不看继承来的 ZCODE_CLI_TOOL**
+ * （环境变量模型能改：写一句 ZCODE_CLI_TOOL=x 就能让内存预算按 256 MB 预留、还能让 passthrough 前缀带进工具）。
+ * [launcher_dir] 是本启动器的目录（安装库目录）；[tools] 是核对过的 files/cli 真实路径。
+ * 读不到 /proc/<ppid>/exe（不是 Linux、父进程没了、没权限）按不嵌套处理（更严：按整个工具的预留算，不透传环境）。
+ */
+static int parent_is_tool_process(const char *launcher_dir, const char *tools) {
+    pid_t parent = getppid();
+    if (parent <= 1) return 0;
+    char link[64], exe[PATH_MAX];
+    int length = snprintf(link, sizeof link, "/proc/%ld/exe", (long)parent);
+    if (length <= 0 || (size_t)length >= sizeof link) return 0;
+    ssize_t got = readlink(link, exe, sizeof exe - 1);
+    if (got <= 0) return 0;
+    exe[got] = 0;
+    return parent_exe_means_nested(exe, launcher_dir, tools);
+}
+
+/**
  * 本项目的缓存目录 <projects_root>/<sha256(工作区) 前 16 位>：不在就建，并让里面的 project 文件记着它属于哪个项目
  * （和 shell 函数 zc_project_cache 一样，界面「项目管理 → 项目依赖」靠这个文件把目录对回项目）。
  */
@@ -863,11 +1019,13 @@ int main(int argc, char **argv) {
     }
     memcpy(data_dir, tools, tools_length - cli_suffix);
     data_dir[tools_length - cli_suffix] = 0;
-    // 工具名：程序在已装的工具目录 files/cli/<工具名>/ 下面就从路径取（两边都是解析过的真实路径再比——安卓上
-    // /data/user/0/… 和 /data/data/… 是同一处的两种写法，不解析永远比不上）。
-    // 「当前工作区里编出来的程序」（1.6.8，只对规则里 builds 为真的工具放行）不在工具目录里，名字从 ZCODE_CLI_HOME 的末段取。
+    // 工具名：一律取 ZCODE_CLI_HOME 的末段（两边都是解析过的真实路径再比——安卓上 /data/user/0/… 和 /data/data/…
+    // 是同一处的两种写法，不解析永远比不上）。程序在已装的工具目录 files/cli/<工具名>/ 下面时，它所在的那一支（branch）
+    // 必须就是这个名字——1.7.4 起唯一的例外是规则里写明「借那一支当运行时」的工具（见文件头 1.7.4）。
+    // 「当前工作区里编出来的程序」（1.6.8，只对规则里 builds 为真的工具放行）不在工具目录里，本来就从 ZCODE_CLI_HOME 的末段取。
     int in_tools = under_dir(program, tools);
     char name[128];
+    char branch[128] = "";
     char given[PATH_MAX], leaf[256];
     if (!split_parent(home_given, given, sizeof given, leaf, sizeof leaf) || !plain_name(leaf) || strlen(leaf) >= sizeof name) {
         fprintf(stderr, "libzccli：这个工具的家不对（%s）：必须是这个 App 的 files/cli-home/<工具名>。\n", home_given);
@@ -880,16 +1038,28 @@ int main(int argc, char **argv) {
             fprintf(stderr, "libzccli：程序的位置不对（%s）：应该在 files/cli/<工具名>/ 下面。\n", program);
             return 126;
         }
-        if (name_length >= sizeof name) name_length = sizeof name - 1;
-        memcpy(name, named, name_length);
-        name[name_length] = 0;
-        if (!plain_name(name)) {
+        if (name_length >= sizeof branch) name_length = sizeof branch - 1;
+        memcpy(branch, named, name_length);
+        branch[name_length] = 0;
+        if (!plain_name(branch)) {
             fprintf(stderr, "libzccli：程序的位置不对（%s）：应该在 files/cli/<工具名>/ 下面，工具名不能是 . 或 ..。\n", program);
             return 126;
         }
-    } else {
-        snprintf(name, sizeof name, "%s", leaf);
     }
+    // 程序在别的工具的目录里（所在的那一支和工具名对不上）：只有规则文件里写明「这个工具借那一支当运行时」才认
+    // （1.7.4：SQLLine 借外置 JDK 的 bin/java）；别的情况照旧不运行，提示也和以前一样。
+    // 趁还没建家目录先判：不给一个跑不起来的名字留下空目录。规则文件的位置这里按同一个口径先核一遍。
+    if (branch[0] && strcmp(branch, leaf) != 0) {
+        char rules_early[PATH_MAX], declared[128] = "";
+        const char *rest_early = NULL;
+        int borrowed = real_in_app(rules_given, package, rules_early, &rest_early) && starts_with(rest_early, "files/run/")
+                       && runtime_of_tool(rules_early, leaf, declared, sizeof declared) > 0 && strcmp(declared, branch) == 0;
+        if (!borrowed) {
+            fprintf(stderr, "libzccli：这个工具的家不对（%s）：必须是这个 App 的 files/cli-home/%s。\n", home_given, branch);
+            return 126;
+        }
+    }
+    snprintf(name, sizeof name, "%s", leaf);
     // 家目录：<App 数据目录>/files/cli-home/<工具名>。核的是它的上一级——ZCODE_CLI_HOME 的最后一段必须正好是工具名，
     // 上一级解析后的真实路径必须正好是这个 App 的 files/cli-home。不要求家目录本身已经存在：设置页「清除登录」会把它删掉，
     // 删完工具还得能跑。所以是「上一级对了，目录不在就建一个（0700，别人读不了里面的凭据）」。
@@ -935,6 +1105,36 @@ int main(int argc, char **argv) {
         fprintf(stderr, "libzccli：护栏的规则文件里没有「%s」的权限规则（%s）。没有规则的工具不带护栏，不运行。\n", name, rules);
         free(rules_text);
         return 126;
+    }
+    // 借别的工具当运行时（1.7.4，规则里的 runtime：SQLLine 借外置 JDK 的 bin/java）。只能是别的工具的名字。
+    // 写了之后程序可以在那个工具的目录里（上面「家不对」那一步按规则核过一次，这里按解析好的规则再核一次）；
+    // 自己的工具目录必须在（装了才有东西可跑），运行时工具也不能被停用。别的工具的目录照旧不许。
+    char runtime[128] = "";
+    int runtime_state = runtime_field(tool_open, tool_close, runtime, sizeof runtime);
+    if (runtime_state < 0 || (runtime_state > 0 && strcmp(runtime, name) == 0)) {
+        fprintf(stderr, "libzccli：规则文件里「%s」的 runtime 不对（只能是别的工具的名字），不运行。\n", name);
+        free(rules_text);
+        return 126;
+    }
+    if (!program_owned(program, tools, name, runtime)) {
+        fprintf(stderr, "libzccli：不运行 %s：它在别的工具的目录里，不是「%s」自己的程序。\n", program, name);
+        free(rules_text);
+        return 126;
+    }
+    if (runtime[0]) {
+        char own_dir[PATH_MAX], own_suffix[PATH_MAX], own_real[PATH_MAX];
+        int sized = snprintf(own_dir, sizeof own_dir, "%s/%s", tools, name) < (int)sizeof own_dir
+                    && snprintf(own_suffix, sizeof own_suffix, "files/cli/%s", name) < (int)sizeof own_suffix;
+        if (!sized || !is_app_dir(own_dir, package, own_suffix, own_real)) {
+            fprintf(stderr, "libzccli：「%s」没装（它的工具目录 %s 不在）。装工具请到「设置 → CLI」里装。\n", name, sized ? own_dir : "路径太长");
+            free(rules_text);
+            return 126;
+        }
+        if (tool_is_disabled(tools, runtime)) {
+            fprintf(stderr, "libzccli：不运行「%s」：它借用的「%s」在「设置 → CLI」里被停用了。请到那里把「%s」的开关打开。\n", name, runtime, runtime);
+            free(rules_text);
+            return 126;
+        }
     }
     // 这个工具用哪一套 glibc（规则文件里的可选字段 glibc，见文件头 1.7.x）：没写就是 2.31，一切照旧；
     // 表里的编号选对应那一套；别的值、缺目录、缺加载器都不运行（126），绝不退回去用 2.31。
@@ -990,8 +1190,9 @@ int main(int argc, char **argv) {
     // 45% 后台内存预算（和 JDK 启动器同一个算法）：已占的 + 这次预留的，超过就不启动。
     // 嵌套启动（父进程已经是工具进程：rustc 起链接器、cargo 起 build script）不按整笔预留，只按一个小值——否则工具自己
     // 编译时一超过预算的一半，链接器和 build script 就被挡下起不来（docs/01 的 A124）。
-    const char *parent_tool = getenv("ZCODE_CLI_TOOL");
-    int nested = parent_tool && parent_tool[0];
+    // 判定看内核记的父进程（getppid() 的 /proc/<ppid>/exe），不看继承来的 ZCODE_CLI_TOOL——那是模型能改的环境变量
+    // （1.7.4）。读不到 /proc 按不嵌套处理（更严）。见 parent_is_tool_process。
+    int nested = parent_is_tool_process(directory, tools);
     long reserve_kb = nested ? NESTED_RESERVE_MB * 1024 : tool_reserve_kb;
     long used_kb = -1, budget_kb = -1;
     if (zc_memory_budget_allows(reserve_kb, &used_kb, &budget_kb) == 0) {
@@ -1057,6 +1258,13 @@ int main(int argc, char **argv) {
     int self_exe = self_exe_field(tool_open, tool_close);
     if (self_exe < 0) {
         fprintf(stderr, "libzccli：规则里这个工具的 selfExe 不对（只能是 true / false），不运行「%s」。\n", name);
+        free(rules_text);
+        return 126;
+    }
+    // 清单里声明了 passwd 的工具（1.7.4）：让垫片如实回答 getpwuid / getpwnam（见文件头）。写了别的值不运行（126）。
+    int passwd = passwd_field(tool_open, tool_close);
+    if (passwd < 0) {
+        fprintf(stderr, "libzccli：规则里这个工具的 passwd 不对（只能是 true / false），不运行「%s」。\n", name);
         free(rules_text);
         return 126;
     }
@@ -1142,6 +1350,24 @@ int main(int argc, char **argv) {
         snprintf(locale_suffix, sizeof locale_suffix, "files/cli/%s/locale", name);
         if (is_app_dir(candidate, package, locale_suffix, locale_real)) snprintf(locale_dir, sizeof locale_dir, "%s", locale_real);
     }
+    // 借了运行时的工具（1.7.4）：自己目录下没有 lib / locale 时用运行时工具的——SQLLine 的 JVM、它要的运行库和 C.UTF-8 的
+    // locale 数据都在外置 JDK 的目录里。同样要是真实路径、是个目录才认；运行时工具的整个目录在护栏的只读名单里
+    // （cli-policy.h 把它加进去了），所以放行库搜索路径不另外开口子。
+    if (runtime[0]) {
+        char candidate[PATH_MAX], suffix[PATH_MAX], found[PATH_MAX];
+        if (!lib_dir[0]
+            && snprintf(candidate, sizeof candidate, "%s/%s/lib", tools, runtime) < (int)sizeof candidate
+            && snprintf(suffix, sizeof suffix, "files/cli/%s/lib", runtime) < (int)sizeof suffix
+            && is_app_dir(candidate, package, suffix, found)) {
+            snprintf(lib_dir, sizeof lib_dir, "%s", found);
+        }
+        if (!locale_dir[0]
+            && snprintf(candidate, sizeof candidate, "%s/%s/locale", tools, runtime) < (int)sizeof candidate
+            && snprintf(suffix, sizeof suffix, "files/cli/%s/locale", runtime) < (int)sizeof suffix
+            && is_app_dir(candidate, package, suffix, found)) {
+            snprintf(locale_dir, sizeof locale_dir, "%s", found);
+        }
+    }
     // 库搜索路径：glibc 在最前，然后是工具自己的 lib，最后（只在嵌套启动且工具点了名时）是父进程给的那串。
     // 选了表里某一套的工具，这里的 glibc 已经换成 engine/glibc<编号>（2.31 那个目录不会出现在这一串里）。
     // 先把原来的清掉再设：原来那串是给安卓程序看的，留给 glibc 的加载器只会捣乱。
@@ -1226,6 +1452,17 @@ int main(int argc, char **argv) {
     // 清单里声明了 selfExe 的工具：把程序自己的路径告诉垫片（ZC_SELF_EXE），垫片据此回答 /proc/self/exe；
     // 父进程给的本来就不带（不在白名单里），别的工具不设，行为不变。
     if (self_exe > 0) setenv("ZC_SELF_EXE", program, 1);
+    // 清单里声明了 passwd 的工具：把「用户名:家:shell」告诉垫片（ZC_PASSWD），垫片据此如实回答 getpwuid / getpwnam；
+    // 父进程给的本来就不带（不在白名单里），别的工具不设，行为不变。家路径里不许有冒号 / 换行，免得拼出来的格式被拆歪。
+    char passwd_expected[PATH_MAX + 64];
+    passwd_expected[0] = 0;
+    if (passwd > 0) {
+        if (!build_passwd_env(home, passwd_expected, sizeof passwd_expected)) {
+            fprintf(stderr, "libzccli：这个工具的家路径不能放进 ZC_PASSWD（%s），不运行「%s」。\n", home, name);
+            return 126;
+        }
+        setenv("ZC_PASSWD", passwd_expected, 1);
+    }
     // 清单里给这个工具钉死的目录级路径重定向（只有规则里带 redirect 的工具才有）：设死，父进程给的本来就不带。
     if (redirect_state > 0) setenv("ZC_PATH_REDIRECT", path_redirect_env, 1);
     // 清单里钉死的 pub 源（只有规则里带 pubHosted 的工具才有）：设死，模型和工具自己都改不了。
@@ -1295,6 +1532,14 @@ int main(int argc, char **argv) {
         checked = getenv("ZC_SELF_EXE");
         if (!checked || strcmp(checked, program) != 0) {
             fprintf(stderr, "libzccli：ZC_SELF_EXE 设不上（没有变成程序自己的路径），不运行 %s。\n", name);
+            return 126;
+        }
+    }
+    // 声明了 passwd 却设不上就不运行：ssh 这类程序查不到本地用户会直接退出（或 ~ 展不开），不如不跑。
+    if (passwd > 0) {
+        checked = getenv("ZC_PASSWD");
+        if (!checked || strcmp(checked, passwd_expected) != 0) {
+            fprintf(stderr, "libzccli：ZC_PASSWD 设不上（没有变成「用户名:家:shell」），不运行 %s。\n", name);
             return 126;
         }
     }

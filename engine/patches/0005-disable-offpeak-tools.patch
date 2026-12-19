@@ -1,0 +1,28 @@
+diff --git a/packages/services/src/zcode-agent/zcodeAgentService.ts b/packages/services/src/zcode-agent/zcodeAgentService.ts
+index 902bbb0..f8f16c5 100644
+--- a/packages/services/src/zcode-agent/zcodeAgentService.ts
++++ b/packages/services/src/zcode-agent/zcodeAgentService.ts
+@@ -4454,13 +4454,19 @@ export function createZCodeAgentService(
+ 
+   // 3.12.2：远端灰度读取不能放进客户端就绪与创建命令：失败时串行重试会阻塞普通聊天。
+   // 注册只判断本地支持能力；灰度、套餐与模型准入仍由 offPeak/create handler 在取号前校验。
+-  function isOffPeakToolSupported(params: {
++  function isOffPeakToolSupported(_params: {
+     workspaceIdentity?: string;
+     remoteSessionId?: string;
+   }): boolean {
+-    if (!options?.resolveOffPeakClientConfig || !options.resolveOffPeakTaskService) return false;
+-    if (params.remoteSessionId) return false;
+-    return !params.workspaceIdentity || !isRemoteWorkspaceIdentity(params.workspaceIdentity);
++    // 涂鸦zcode（安卓，1.7.4）：闲时任务在 1.0 之前就由用户定了「不用了」（docs/04 的 2026-12-04 一节），
++    // 可上游的独立服务器装配（serviceAuthorityMode: "standalone-server"）默认把工具面打开：客户端就绪时发
++    // workspace/updateOffPeakToolPolicy { enabled: true }，建会话 / 恢复会话时写 offPeakToolEnabled: true，
++    // 模型因此看得到 OffPeakCreate / OffPeakList 两个工具和「闲时任务」的字样（工具的 modelInstructions 里写着
++    // 「闲时任务/闲时执行/低峰跑」）。安卓没有这个功能的界面和调度，模型调了也不会执行；满足灰度和套餐条件时还会真的取号。
++    // 原来的三个条件（两个 resolver 在不在、是不是远程会话、是不是远程工作区）只在决定「要不要开」，
++    // 这里直接回答「不支持」，四处调用点（就绪策略、v4 createSession、legacy create / resume）一起关掉。
++    // 要恢复：把这段和函数体还原成上游的写法（或者去掉这行 return false）。
++    return false;
+   }
+ 
+   /**
