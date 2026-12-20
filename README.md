@@ -67,6 +67,8 @@
 
 从 Releases 下载 APK 安装。首次启动会自动解压引擎包（约 30 MB），十几秒。
 
+安装编号：App 在检查更新时会上传一个随机安装编号，仅用于安装数量统计，不用于任何其它用途。
+
 ## 构建
 
 ```bash
@@ -397,6 +399,8 @@ Package name `com.tangzhuo.zcode.android`, app name "涂鸦zcode". MIT license.
 ## Installation
 
 Download the APK from Releases and install it. On first launch the engine package (about 30 MB) is unpacked automatically; it takes a dozen or so seconds.
+
+Installation ID: when checking for updates, the app uploads a randomly generated installation ID, used only to count installations and for no other purpose.
 
 ## Building
 
