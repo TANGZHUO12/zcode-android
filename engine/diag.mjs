@@ -4,7 +4,9 @@
 // 干什么用：手机上「App 自带的命令一跑就结束、没有任何输出」，只在 App 自己的进程里才复现（从电脑用 adb 走 run-as
 // 是 adbd 的权限与过滤，看不出问题）。这里就在 App 进程里跑，一次把真相记全。
 //
-// 触发：files/diag.flag 存在时，引擎启动完成后跑一遍。
+// 触发：files/run/private/diag.flag 存在时，引擎启动完成后跑一遍。控制文件在秘密目录里，模型读写都不许；
+// 只能由电脑在诊断包上经 run-as 放入。不要再在模型可写的 files/ 根下认一个同名标记：否则模型写一份 JSON，
+// 下次启动就会让不受文件护栏的引擎进程替它执行任意命令。
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
@@ -71,7 +73,8 @@ export async function runDiagnostics({ engineDir, nodeBin }) {
   // files/logs/diag.log：引擎目录是 files/engine/<hash>，往上三层是 files。
   const filesDir = join(engineDir, "..", "..");
   const logPath = join(filesDir, "logs", "diag.log");
-  if (!existsSync(join(filesDir, "diag.flag"))) return null;
+  const flagPath = join(filesDir, "run", "private", "diag.flag");
+  if (!existsSync(flagPath)) return null;
   const binDir = join(filesDir, "bin");
   const write = (line) => {
     try {
@@ -81,13 +84,14 @@ export async function runDiagnostics({ engineDir, nodeBin }) {
 
   write(`==== 沙箱自检 ${new Date().toISOString()} ====`);
 
-  // files/diag.flag 里如果是 JSON 数组，就按顺序各跑一次，只记结果。这样改探针不用重编 APK：改这个文件、重启 App 就行。
+  // files/run/private/diag.flag 里如果是 JSON 数组，就按顺序各跑一次，只记结果。这样改探针不用重编 APK：
+  // 由电脑经 run-as 改这个文件、重启 App 就行；模型碰不到秘密目录。
   //   "一条 shell 命令"          → 用自带的 bash 跑一次 bash -c
   //   { "node": "一段 JS" }      → 用 node 启动器跑它。要照智能体的方式起 shell 时用这个（见 docs/02「三条铁律」的教训：
   //                                 智能体的命令是 `bash -c "source 快照; source 启动脚本; 命令"`，和随手起的 bash -c 不一样）。
   const custom = (() => {
     try {
-      const text = readFileSync(join(filesDir, "diag.flag"), "utf8").trim();
+      const text = readFileSync(flagPath, "utf8").trim();
       if (!text.startsWith("[")) return null;
       const list = JSON.parse(text);
       return Array.isArray(list) ? list : null;

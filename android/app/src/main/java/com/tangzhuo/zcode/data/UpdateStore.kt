@@ -38,7 +38,43 @@ class UpdateError(message: String) : Exception(message)
  * 和「在手机上编安卓 App」的 `zc install` 走同一条路：系统的安装会话 + 确认框，用户点「安装」才真的装。
  * 覆盖安装不丢数据的前提是这个包和已装的同包名、同签名——出包脚本每次都核对签名指纹（docs/03「发新版」）。
  */
-class UpdateStore(private val context: Context) {
+class UpdateStore private constructor(
+    private val context: Context?,
+    private val usageReporter: UsageReporter,
+    private val manifestLoader: (suspend () -> String)?,
+    private val promptStore: UpdatePromptStore,
+    private val clock: () -> Long,
+    private val versionCode: () -> Long,
+) {
+    /** 正式构造：检查更新的网络、提示记录、版本号和私有 SharedPreferences 都从这里来。 */
+    constructor(context: Context) : this(
+        context = context,
+        usageReporter = UsageReporter(context),
+        manifestLoader = null,
+        promptStore = SharedPreferencesPromptStore(context),
+        clock = { SystemClock.elapsedRealtime() },
+        versionCode = { BuildConfig.VERSION_CODE.toLong() },
+    )
+
+    /**
+     * 单测构造：不碰 Android Context / 网络，注入 fake 清单、提示记录、时钟和版本号。
+     * 上报用的是真的 [UsageReporter]（里面再注入 fake transport / 编号存储），保证两条更新链走的是同一套逻辑。
+     */
+    internal constructor(
+        usageReporter: UsageReporter,
+        manifestLoader: suspend () -> String,
+        promptStore: UpdatePromptStore,
+        clock: () -> Long = { 0L },
+        versionCode: () -> Long = { 1L },
+    ) : this(
+        context = null,
+        usageReporter = usageReporter,
+        manifestLoader = manifestLoader,
+        promptStore = promptStore,
+        clock = clock,
+        versionCode = versionCode,
+    )
+
     enum class Phase { Idle, Checking, UpToDate, Available, Downloading, Downloaded, Failed }
 
     data class Info(
@@ -74,12 +110,9 @@ class UpdateStore(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** 「更新提示过没有」记在界面自己的设置里（和界面偏好同一个文件）。 */
-    private val prefs = context.getSharedPreferences("zcode-ui", Context.MODE_PRIVATE)
-
     /** 这一次打开查过没有：一次打开只查一次（界面转个屏、重建一下不算重新打开）。 */
     private var launchChecked = false
-    private val openedAt = SystemClock.elapsedRealtime()
+    private val openedAt = clock()
 
     /** 自动提示更新的那个框（用户 2026-12-09）：该提示的时候这里就是那个新版本，否则是 null。 */
     private val _prompt = MutableStateFlow<Info?>(null)
@@ -87,13 +120,14 @@ class UpdateStore(private val context: Context) {
 
     /** 手机上这个包的内部版本号（构建时的 versionCode；系统判断降级用的也是它）。 */
     val currentVersionCode: Long
-        get() = BuildConfig.VERSION_CODE.toLong()
+        get() = versionCode()
 
     /** 检查：读清单、比版本。已经在检查或下载时什么都不做。 */
     suspend fun check() {
         val phase = _state.value.phase
         if (phase == Phase.Checking || phase == Phase.Downloading) return
         _state.update { it.copy(phase = Phase.Checking, error = null, needsInstallPermission = false) }
+        reportUsage()
         try {
             val info = fetchManifest()
             if (info != null) {
@@ -119,6 +153,7 @@ class UpdateStore(private val context: Context) {
     suspend fun checkOnLaunch() {
         if (launchChecked) return
         launchChecked = true
+        reportUsage()
         val info = try {
             fetchManifest()
         } catch (cancelled: CancellationException) {
@@ -128,12 +163,9 @@ class UpdateStore(private val context: Context) {
             null
         } ?: return
         // 打开之后隔了挺久才拿到结果（网络很慢，或者先在登录页停了一阵）：已经是运行中途了，这次不提示。
-        if (SystemClock.elapsedRealtime() - openedAt > LAUNCH_WINDOW_MS) return
+        if (clock() - openedAt > LAUNCH_WINDOW_MS) return
         if (alreadyPrompted(promptRecord(), currentVersionCode, info)) return
-        prefs.edit()
-            .putString(KEY_PROMPTED_APP, currentVersionCode.toString())
-            .putString(KEY_PROMPTED_TARGET, info.versionCode.toString())
-            .apply()
+        promptStore.write(currentVersionCode, info.versionCode)
         _prompt.value = info
     }
 
@@ -149,23 +181,39 @@ class UpdateStore(private val context: Context) {
         _state.value = State(phase = Phase.Available, info = info)
     }
 
-    private fun promptRecord(): Pair<Long?, Long?> =
-        prefs.getString(KEY_PROMPTED_APP, null)?.toLongOrNull() to prefs.getString(KEY_PROMPTED_TARGET, null)?.toLongOrNull()
+    private fun promptRecord(): Pair<Long?, Long?> = promptStore.read()
+
+    /**
+     * 每次检查更新流程（自动 / 手动）都触发一次上报，但不等待它完成，也不让它的失败影响检查。
+     * 上报只认 [UsageReporter] 里的统一入口；这里两个入口各自调一次，互不调用，避免重复接线。
+     */
+    private fun reportUsage() {
+        try {
+            usageReporter.report()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Log.w(TAG, "usage report failed to start", error)
+        }
+    }
 
     /** 读清单。有新版本就是它；没有（或清单里没写版本）是 null。 */
     private suspend fun fetchManifest(): Info? {
-        val text = withContext(Dispatchers.IO) {
-            val request = Request.Builder()
-                .url(MANIFEST_URL)
-                // 服务端已经设了 no-cache；客户端再明确一次，免得中间任何一层缓存了旧清单。
-                .header("Cache-Control", "no-cache")
-                .build()
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw UpdateError(StringsSettings.UPDATE_CHECK_HTTP.replace("{code}", response.code.toString()))
-                response.body?.string() ?: throw UpdateError(StringsSettings.UPDATE_CHECK_EMPTY)
-            }
-        }
+        val text = manifestLoader?.invoke() ?: fetchManifestText()
         return parseManifest(text)?.takeIf { it.versionCode > currentVersionCode }
+    }
+
+    /** 从 COS 读清单原文；单测里由 [manifestLoader] 注入，不联网。 */
+    private suspend fun fetchManifestText(): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(MANIFEST_URL)
+            // 服务端已经设了 no-cache；客户端再明确一次，免得中间任何一层缓存了旧清单。
+            .header("Cache-Control", "no-cache")
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw UpdateError(StringsSettings.UPDATE_CHECK_HTTP.replace("{code}", response.code.toString()))
+            response.body?.string() ?: throw UpdateError(StringsSettings.UPDATE_CHECK_EMPTY)
+        }
     }
 
     /** 下载清单里说的安装包：下到缓存目录，校验 SHA-256 和大小。 */
@@ -174,8 +222,9 @@ class UpdateStore(private val context: Context) {
         if (_state.value.phase == Phase.Downloading) return
         _state.update { it.copy(phase = Phase.Downloading, progress = 0f, downloadedBytes = 0, totalBytes = info.sizeBytes, error = null) }
         try {
+            val appContext = requireNotNull(context) { "UpdateStore has no Context" }
             val file = withContext(Dispatchers.IO) {
-                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val dir = File(appContext.cacheDir, "updates").apply { mkdirs() }
                 val target = File(dir, "tuya-zcode-${safeName(info.versionName)}.apk")
                 // 先写 .part，校验通过再改名：断了、校验不过都不会留下一个看着像好的文件。
                 val temp = File(dir, "${target.name}.part")
@@ -237,7 +286,8 @@ class UpdateStore(private val context: Context) {
     fun install() {
         val file = _state.value.file ?: return
         try {
-            ApkInstaller(context).request(file.path, launch = true)
+            val appContext = requireNotNull(context) { "UpdateStore has no Context" }
+            ApkInstaller(appContext).request(file.path, launch = true)
             // 和 zc install 一样：请求发出去了，后面由系统确认框和 InstallResultReceiver 接手。
             _state.update { it.copy(error = null, needsInstallPermission = false) }
         } catch (error: InstallFailure) {
@@ -295,8 +345,8 @@ class UpdateStore(private val context: Context) {
         fun safeName(versionName: String): String =
             versionName.replace(Regex("[^A-Za-z0-9._-]"), "-").trim('-').ifEmpty { "update" }
 
-        private const val KEY_PROMPTED_APP = "update-prompt-app"
-        private const val KEY_PROMPTED_TARGET = "update-prompted-target"
+        internal const val KEY_PROMPTED_APP = "update-prompt-app"
+        internal const val KEY_PROMPTED_TARGET = "update-prompted-target"
 
         /** 打开之后这么久以内才提示（引擎起来、连上服务端、读清单都算在里面）；超过就不提示了，那已经是运行中途。 */
         private const val LAUNCH_WINDOW_MS = 30_000L
@@ -313,5 +363,26 @@ class UpdateStore(private val context: Context) {
             is UpdateError -> error.message ?: Texts.UPDATE_FAILED
             else -> StringsSettings.UPDATE_NETWORK_ERROR.replace("{message}", error.message ?: error::class.java.simpleName)
         }
+    }
+}
+
+/** 「更新提示过没有」的持久化；生产是原来的 `zcode-ui` 私有设置，单测用内存实现。 */
+internal interface UpdatePromptStore {
+    fun read(): Pair<Long?, Long?>
+    fun write(installed: Long, target: Long)
+}
+
+private class SharedPreferencesPromptStore(context: Context) : UpdatePromptStore {
+    private val prefs = context.getSharedPreferences("zcode-ui", Context.MODE_PRIVATE)
+
+    override fun read(): Pair<Long?, Long?> =
+        prefs.getString(UpdateStore.KEY_PROMPTED_APP, null)?.toLongOrNull() to
+            prefs.getString(UpdateStore.KEY_PROMPTED_TARGET, null)?.toLongOrNull()
+
+    override fun write(installed: Long, target: Long) {
+        prefs.edit()
+            .putString(UpdateStore.KEY_PROMPTED_APP, installed.toString())
+            .putString(UpdateStore.KEY_PROMPTED_TARGET, target.toString())
+            .apply()
     }
 }

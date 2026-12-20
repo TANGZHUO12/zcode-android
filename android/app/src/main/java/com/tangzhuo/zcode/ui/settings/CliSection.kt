@@ -211,9 +211,8 @@ internal fun CliSection(model: AppModel) {
         val otherInstalling = activeJob != null && activeJob.name != item.name
         val conflictText = activeJob?.takeIf { otherInstalling }?.let { cliBusyInstallConflictText(it, state.available, state.tools) }
         val activeBanner = activeJob?.takeIf { installingThis }?.let { cliJobBanner(it, state.available, state.tools) }
-        // JDK 装着但关着时，子项的详情里也不给点安装：提示要先打开 JDK（外置）。
-        val jdkSubHint = page.installedCards.firstOrNull { it.tool.name == "jdk" }?.subOption?.hint
-        val blockedText = jdkSubHint?.takeIf { item.name == "sqlline" || item.requires == "jdk" }
+        // 父工具装着但关着时，子项的详情里也不给点安装：提示要先打开对应父工具。
+        val blockedText = cliSubOptionBlockedHint(page, item)
         CliToolDetailDialog(
             item = item,
             installingThis = installingThis,
@@ -333,6 +332,9 @@ private fun CliToolIcon(name: String, size: Dp = 28.dp) {
         "sqlline" -> DoodleIcon.ToolSqlline
         // SSH（外置，1.7.4）：图标由 LibTV 流水线生成（DoodleIcon.ToolSsh）。
         "ssh" -> DoodleIcon.ToolSsh
+        // 1.7.5：OCR / LaTeX 是 Python（外置）下面的两个子项；两张图都由 LibTV 流水线生成。
+        "ocr" -> DoodleIcon.ToolOcr
+        "latex" -> DoodleIcon.ToolLatex
         else -> DoodleIcon.SetCli
     }
     DoodleImage(icon = icon, size = size)
@@ -477,9 +479,10 @@ private fun CliInstalledToolCard(
             )
         }
 
-        card.subOption?.let { subOption ->
+        if (card.subOptions.isNotEmpty()) {
             CliSubOptionSection(
-                subOption = subOption,
+                title = card.subOptionTitle ?: cliSubOptionTitle(card.tool),
+                subOptions = card.subOptions,
                 onToggle = onSubToggle,
                 onSelectMode = onSubSelectMode,
                 onDelete = onSubDelete,
@@ -490,10 +493,11 @@ private fun CliInstalledToolCard(
     }
 }
 
-/** 卡片底下的可选子项（JDK 卡片里的 SQLLine）：细分隔线 + 缩进，挂在父工具下面。 */
+/** 卡片底下的可选子项（如 JDK 的 SQLLine、Python 的 ocr / latex）：细分隔线 + 缩进，挂在父工具下面，子项视觉沿用原来的两个组件。 */
 @Composable
 private fun CliSubOptionSection(
-    subOption: CliSubOption,
+    title: String,
+    subOptions: List<CliSubOption>,
     onToggle: (CliStore.Tool, Boolean) -> Unit,
     onSelectMode: (CliStore.Tool, String) -> Unit,
     onDelete: (CliStore.Tool) -> Unit,
@@ -507,27 +511,29 @@ private fun CliSubOptionSection(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                StringsSettings.CLI_SUBOPTION_TITLE,
+                title,
                 style = ZCodeType.uiSm.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            subOption.installed?.let { card ->
-                val tool = card.tool
-                CliInstalledSubOption(
-                    card = card,
-                    hint = subOption.hint,
-                    onToggle = { enabled -> onToggle(tool, enabled) },
-                    onSelectMode = { mode -> onSelectMode(tool, mode) },
-                    onDelete = { onDelete(tool) },
-                )
-            }
-            subOption.available?.let { card ->
-                CliAvailableSubOption(
-                    card = card,
-                    hint = subOption.hint,
-                    onOpenDetail = { onOpenDetail(card.item) },
-                    onInstall = { onInstall(card.item) },
-                )
+            subOptions.forEach { subOption ->
+                subOption.installed?.let { card ->
+                    val tool = card.tool
+                    CliInstalledSubOption(
+                        card = card,
+                        hint = subOption.hint,
+                        onToggle = { enabled -> onToggle(tool, enabled) },
+                        onSelectMode = { mode -> onSelectMode(tool, mode) },
+                        onDelete = { onDelete(tool) },
+                    )
+                }
+                subOption.available?.let { card ->
+                    CliAvailableSubOption(
+                        card = card,
+                        hint = subOption.hint,
+                        onOpenDetail = { onOpenDetail(card.item) },
+                        onInstall = { onInstall(card.item) },
+                    )
+                }
             }
         }
     }

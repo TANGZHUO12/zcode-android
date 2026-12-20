@@ -16,7 +16,7 @@ when_to_use: "手机上已安装并开启外置 JDK，且任务涉及编译或�
 
 ## 一、和项目级 JDK 17 的分工
 
-手机上有两个 JDK，**并存、互不相干**：本工具是外置完整版 OpenJDK 21（全套工具、全局一份）；项目级 JDK 17 是每个项目依赖缓存里的裁剪版，入口 `java` / `javac` / `jar` / `keytool` 等。**本工具不接管 `java` / `javac` / `Gradle` / `zc build`**——写 Android 工程、跑 Gradle 照旧走 `java-projects` 技能里的项目级 JDK 17，不要为了用这个工具去改工程的 JDK 配置。要用完整版工具或 JDK 21 语法，用下面的 `jdk` / `jdk-*` 入口。详细分工和 Gradle 规则见 `java-projects`。
+手机上有两个 JDK，**并存、互不相干**：本工具是外置完整版 OpenJDK 21（全套工具、工具本体全局一份，Gradle / Maven / Android 缓存按项目）；项目级 JDK 17 是每个项目依赖缓存里的裁剪版，入口 `java` / `javac` / `jar` / `keytool` 等。**本工具不接管 `java` / `javac` / `Gradle` / `zc build`**——写 Android 工程、跑 Gradle 照旧走 `java-projects` 技能里的项目级 JDK 17，不要为了用这个工具去改工程的 JDK 配置。要用完整版工具或 JDK 21 语法，用下面的 `jdk` / `jdk-*` 入口。详细分工和 Gradle 规则见 `java-projects`。
 
 ---
 
@@ -73,8 +73,8 @@ LC_ALL=C.UTF-8 "$ZCODE_NATIVE_DIR/libzctool.so" run --program bin/java jdk \
 
 ## 四、依赖缓存、窄权限与 jlink
 
-- **jdk-cache**：Maven / Gradle 这类下载缓存落在本项目依赖目录的 `jdk-cache`（`~/.zcode/projects/<哈希>/jdk-cache`），按项目隔离，在「设置 → 项目管理 → 项目依赖」里看得到、一键清得掉。不要改指到工作区里。
-- **窄权限**：能读写当前工作区、工具自己的家（`files/cli-home/jdk`）和本项目的 `jdk-cache`；只读自己的程序目录、glibc 运行库、证书和系统目录。**碰不到 Download、别的项目、别的工具的家、引擎其余目录、日志、App 配置和凭据**；即使开了「整个存储」仍走窄规则。通用规则见 `cli`。
+- **jdk-cache（项目级依赖）**：启动器把 `GRADLE_USER_HOME` 指到 `jdk-cache/gradle-home`、`MAVEN_OPTS` 指到 `-Dmaven.repo.local=<项目>/jdk-cache/maven-repository`、`ANDROID_USER_HOME` 指到 `jdk-cache/android-home`。都在本项目 `~/.zcode/projects/<哈希>/jdk-cache` 下，按项目隔离，在「设置 → 项目管理 → 项目依赖」里看得到、一键清得掉。不要改指到工作区或工具家。
+- **窄权限**：能读写当前工作区、工具自己的家（`files/cli-home/jdk`）和本项目的 `jdk-cache`（上面三个环境变量指向的目录）；只读自己的程序目录、glibc 运行库、证书和系统目录。**碰不到 Download、别的项目、别的工具的家、引擎其余目录、日志、App 配置和凭据**；即使开了「整个存储」仍走窄规则。通用规则见 `cli`。
 - HTTPS 用 JDK 自带的 cacerts 照常校验，**严禁关闭证书校验**（不要给 `-Dtrust.url` 之类绕证书的参数，也不要换不明来源仓库）。
 - **jlink 生成的镜像**：镜像里的 `bin/java` 是 glibc 程序，**直接执行会失败**（安卓没有 glibc 加载器）。要在当前工作区里经启动器加载；**`zc-tool run --program` 第一期只认工具目录里的程序、不认工作区产物**，所以 jlink 镜像仍按旧办法（`libzccli.so` + 启动器要求的环境）加载，或直接用本工具的 `jdk` 跑同一个程序——多数场景不需要做镜像。
 

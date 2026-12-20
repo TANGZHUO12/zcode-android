@@ -1,0 +1,8 @@
+PP-OCRv6 small 的 det / rec 模型权重（PP-OCRv6_det_small.onnx / PP-OCRv6_rec_small.onnx）
+和字典（ppocrv6_dict.txt），以及 PP-OCRv4 mobile 的方向分类模型
+（ch_ppocr_mobile_v2.0_cls_mobile.onnx，不是 PP-OCRv6）来自 RapidAI/RapidOCR 的 ModelScope 仓库：
+  https://www.modelscope.cn/models/RapidAI/RapidOCR
+  v3.10.0 / v3.9.2 版本钉死；模型许可为 Apache-2.0（PaddleOCR / RapidOCR
+  MODEL_LICENSES.md 声明注册模型全部 Apache-2.0），全文见 LICENSES/PaddleOCR-LICENSE。
+模型文件按原始字节随载荷分发，字节数和 sha256 钉在 engine/cli/ocr-packages.mjs 里，运行时显式指定本地路径，
+不访问 ModelScope / 任何网络地址。

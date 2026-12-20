@@ -3,6 +3,7 @@ package com.tangzhuo.zcode.data
 import android.content.Context
 import com.tangzhuo.zcode.engine.EnginePaths
 import java.io.File
+import java.nio.file.Files
 
 /**
  * 每个**项目**自己的工具缓存（1.5.9）：Go 下载的依赖和编译缓存、Rust 下载的依赖、JDK / Kotlin / Gradle 这些
@@ -30,10 +31,15 @@ object ProjectCaches {
     /** 名字这一位是不是算法会算出来的样子（16 位十六进制）或者默认桶。别的名字不是我们建的，不碰。 */
     private fun isOurs(dir: File): Boolean = dir.name == DEFAULT || (dir.name.length == 16 && dir.name.all { it in "0123456789abcdef" })
 
-    fun all(root: File): List<Entry> =
-        root.listFiles().orEmpty().filter { it.isDirectory && isOurs(it) }.map { dir ->
-            Entry(dir, runCatching { File(dir, "project").takeIf { it.isFile }?.readText()?.trim() }.getOrNull())
+    fun all(root: File): List<Entry> {
+        // 根本身是软链就不扫：否则外面某个目录只要起个十六进制的名字，就会被当成我们的项目缓存。
+        if (isSymlink(root) || !root.isDirectory) return emptyList()
+        return root.listFiles().orEmpty().filter { it.isDirectory && !isSymlink(it) && isOurs(it) }.map { dir ->
+            Entry(dir, runCatching {
+                File(dir, PROJECT_FILE).takeIf { it.isFile && !isSymlink(it) }?.readText()?.trim()
+            }.getOrNull())
         }
+    }
 
     private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
 
@@ -60,21 +66,34 @@ object ProjectCaches {
 
     /** 有多大；目录还不存在算 0。不算记项目路径的那个小文件（它不是缓存）。 */
     fun size(entry: Entry): Long =
-        entry.dir.listFiles()?.filter { it.name != PROJECT_FILE }?.sumOf { directorySize(it).first } ?: 0L
+        if (isSymlink(entry.dir) || !entry.dir.isDirectory || entry.dir.parentFile?.let(::isSymlink) == true) 0L
+        else entry.dir.listFiles()?.filter { it.name != PROJECT_FILE }?.sumOf { directorySize(it).first } ?: 0L
+
+    private fun isSymlink(file: File): Boolean = Files.isSymbolicLink(file.toPath())
+
+    /** 递归删除缓存，但遇到软链只删链接本身，不跟着它进入目录。 */
+    private fun deleteCacheTree(file: File) {
+        if (isSymlink(file)) {
+            runCatching { file.delete() }
+            return
+        }
+        if (file.isDirectory) file.listFiles().orEmpty().forEach(::deleteCacheTree)
+        runCatching { file.setWritable(true, false) }
+        runCatching { file.delete() }
+    }
 
     /**
      * 清掉，返回腾出了多少。只动这个缓存目录下面的东西，别的什么都不碰；目录本身留着。
      * Go 默认会把下载下来的依赖设成只读（目录也不许写），所以先把里面的目录和文件都改成可写再删。
+     * 缓存里出现软链时只删链接，不跟随——否则会顺着链接改到或删到项目缓存之外。
      * 删到一半失败了，就按「原来多大减去还剩多少」算腾出来的。
      */
     fun clean(entry: Entry): Long {
-        if (!entry.dir.isDirectory) return 0L
+        if (!entry.dir.isDirectory || isSymlink(entry.dir) || entry.dir.parentFile?.let(::isSymlink) == true) return 0L
         val before = size(entry)
-        if (before == 0L) return 0L
         // 只删缓存本身；记项目路径的 project 文件留着（清完这个目录还认得自己属于谁，下次进项目还能复用）。
         for (target in entry.dir.listFiles().orEmpty().filter { it.name != PROJECT_FILE }) {
-            target.walkTopDown().forEach { file -> runCatching { file.setWritable(true, false) } }
-            runCatching { target.deleteRecursively() }
+            deleteCacheTree(target)
         }
         return before - size(entry)
     }

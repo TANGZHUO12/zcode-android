@@ -35,7 +35,11 @@ import { DEFAULT_TOTAL_TIMEOUT_MS, downloadWithMirrors, noteThroughput, rankUrls
 import { clearFinishedJob, getInstallJob, startInstallJob, waitForInstallJob } from "../engine/cli/install-job.mjs";
 import {
   cleanStale,
+  DEPS_ENV_ALLOWED,
+  DEPS_ENV_FILE_VARS,
   installTool,
+  READ_APP_DIRS_ALLOWED,
+  READ_DEPS_ALLOWED,
   removeTool,
   resolveDownloadTimeoutMs,
   validateCatalogEntryFields,
@@ -819,19 +823,23 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 try {
   // 1. 清单与归一化
-  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave / php / imagemagick / dotnet / sqlline / ssh 十四个工具，字段完整", () => {
+  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave / php / imagemagick / dotnet / sqlline / ssh / ocr / latex 十六个工具，字段完整；Godot 本版撤下", () => {
     const names = CATALOG.map((e) => e.name);
-    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
+    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
     for (const name of names) {
       const e = catalogEntry(name);
       assert.ok(e.displayName && e.version);
       if (e.archive === "files") {
-        assert.equal(e.sha256, undefined, "files 格式没有单个包的 sha256");
+        if (e.sha256 !== undefined) assert.match(e.sha256, /^[0-9a-f]{64}$/, `${e.name} 的整组指纹不对`);
         assert.ok(e.packages.length > 0 && e.downloadBytes > 0 && e.installedBytes > 0);
         for (const pkg of e.packages) {
           assert.ok(pkg.urls.length >= 2 && pkg.urls.every((url) => url.startsWith("https://")), `${pkg.file} 的来源不对`);
           assert.ok(pkg.bytes > 0 && /^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 缺字节数或校验值`);
-          assert.match(pkg.dest, /^lib\//, `${pkg.file} 的 dest`);
+          assert.ok(
+            typeof pkg.dest === "string" && pkg.dest.length > 0 && !pkg.dest.startsWith("/") && !pkg.dest.split("/").includes(".."),
+            `${pkg.file} 的 dest 不是干净的相对路径`,
+          );
+          if (name === "sqlline") assert.match(pkg.dest, /^lib\//, `${pkg.file} 的 dest`);
         }
       } else {
         assert.ok(e.sha256 && e.bytes > 0);
@@ -890,11 +898,12 @@ try {
     assert.equal(dart.pubHosted, "https://pub.flutter-io.cn");
     assert.equal(dart.exclude, undefined);
     assert.equal(dart.passthrough, undefined);
-    assert.equal(dart.depsSubdir, undefined);
+    assert.equal(dart.depsSubdir, "pub-cache");
+    assert.deepEqual(dart.depsEnv, { PUB_CACHE: "{deps}" });
     // r（1.7.0 外置 R 4.5.1，界面名「R工程」）：deb-pick 多包（CRAN 的 16 个 R 包 + Debian 11 的 71 个运行库 + gcc-10-base + 3 个字体包），
     // 每个包三个公开来源；空间预检按装好的真实字节数算；入口在 usr/lib/R/bin/ 下，附件是 r-support。
     const r = catalogEntry("r");
-    assert.equal(r.displayName, "R工程");
+    assert.equal(r.displayName, "R工程（外置）");
     assert.equal(r.archive, "deb-pick");
     assert.equal(r.packages.length, 91);
     assert.equal(r.bytes, r.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是 91 个包的下载字节之和");
@@ -915,7 +924,9 @@ try {
     assert.equal(r.env.R_SHARE_DIR, "{tool}/usr/share/R/share");
     assert.equal(r.env.FONTCONFIG_PATH, "{tool}/etc/fonts");
     assert.equal(r.env.LC_ALL, "C.UTF-8");
-    assert.equal(Object.keys(r.env).length, 6, "启动器最多认 8 条，这里定了 6 条");
+    assert.equal(Object.keys(r.env).length, 5, "R_LIBS_USER 已移到 depsEnv，静态 env 剩 5 条");
+    assert.equal(r.depsSubdir, "r-lib");
+    assert.deepEqual(r.depsEnv, { R_LIBS_USER: "{deps}" });
     assert.equal(r.memoryMb, 512);
     assert.equal(r.rssLimitKb, 1_572_864);
     assert.equal(r.builds, false);
@@ -960,7 +971,8 @@ try {
     assert.equal(php.builds, false);
     assert.equal("glibc" in php, true, "PHP 用第二套 glibc，清单里要有 glibc 一项（值随底座定）");
     assert.equal(php.passthrough, undefined);
-    assert.equal(php.depsSubdir, undefined);
+    assert.equal(php.depsSubdir, "composer-cache");
+    assert.deepEqual(php.depsEnv, { COMPOSER_CACHE_DIR: "{deps}" });
     assert.deepEqual(Object.keys(php.env).sort(), ["LC_ALL", "PHP_INI_SCAN_DIR"]);
     // 内存预留 256 MB、看门狗 1 GB 已定稿（这里只断言正数）。
     assert.ok(php.memoryMb > 0 && php.rssLimitKb > 0);
@@ -3400,6 +3412,99 @@ try {
     assert.equal(last.total, total);
   });
 
+  await test("安装（2.3+files）：LaTeX 形状（files 主包 + extraPackages）阶段顺序——先全部下载，再统一 verify → unpack → swap；总字节正确", async () => {
+    const tLatexShape = {
+      name: "tlatexshape",
+      displayName: "测试 LaTeX 形状",
+      kind: "glibc",
+      version: "1.0.0",
+      archive: "files",
+      packages: [
+        {
+          file: "pool/main/t/texlive-base/texlive-base.deb",
+          urls: ["https://test.local/extra-ssl.deb"],
+          bytes: extraDebOpenSsl.length,
+          sha256: sha(extraDebOpenSsl),
+          dest: "payload/debs/texlive-base.deb",
+        },
+        {
+          file: "pool/main/t/texlive-latex-base/texlive-latex-base.deb",
+          urls: ["https://test.local/extra-icu.deb"],
+          bytes: extraDebIcu.length,
+          sha256: sha(extraDebIcu),
+          dest: "payload/debs/texlive-latex-base.deb",
+        },
+      ],
+      extraPackages: [
+        { ...extraPkgOpenSsl, urls: ["https://test.local/extra-ssl.deb"] },
+        { ...extraPkgIcu, urls: ["https://test.local/extra-icu.deb"] },
+      ],
+      sha256: "c".repeat(64),
+      bytes: extraDebOpenSsl.length + extraDebIcu.length,
+      downloadBytes: (extraDebOpenSsl.length + extraDebIcu.length) * 2,
+      installedBytes: 1024,
+      executable: "payload/debs/texlive-base.deb",
+      modes: null,
+      defaultMode: null,
+      skill: "cli-tlatexshape",
+      memoryMb: 1,
+    };
+    CATALOG.push(tLatexShape);
+    try {
+      const { app, cache } = freshAppCache("latex-stage-order");
+      const events = [];
+      const latexFetch = (input, init) => {
+        const url = new URL(String(input));
+        return fetch(`${base}${url.pathname}`, init);
+      };
+      const res = await installTool("tlatexshape", {
+        appDir: app,
+        cacheDir: cache,
+        fetchImpl: latexFetch,
+        onProgress: (event) => events.push(event),
+      });
+      assert.equal(res.ok, true, JSON.stringify(res));
+      const total = (extraDebOpenSsl.length + extraDebIcu.length) * 2;
+      const phases = events.map((event) => event.phase);
+      const firstVerify = phases.indexOf("verify");
+      const firstUnpack = phases.indexOf("unpack");
+      const firstSwap = phases.indexOf("swap");
+      assert.ok(firstVerify > 0, `缺 verify 阶段：${phases.join(" → ")}`);
+      assert.ok(firstUnpack > firstVerify, `unpack 必须在 verify 之后：${phases.join(" → ")}`);
+      assert.ok(firstSwap > firstUnpack, `swap 必须在 unpack 之后：${phases.join(" → ")}`);
+      assert.equal(phases.filter((phase) => phase === "verify").length, 1, "verify 只报一次（全部下载完之后）");
+      assert.equal(phases.filter((phase) => phase === "unpack").length, 1, "unpack 只报一次（主包和附加包一起）");
+      assert.ok(
+        phases.slice(0, firstVerify).every((phase) => phase === "download"),
+        `verify 前只能有 download：${phases.slice(0, firstVerify).join(" → ")}`,
+      );
+      const downloads = events.filter((event) => event.phase === "download");
+      assert.ok(downloads.length >= 5, `下载进度事件太少：${downloads.length}`);
+      assert.ok(
+        downloads.every((event) => event.total === total),
+        `total 该是主包 + 附加包总和 ${total}：${JSON.stringify(downloads)}`,
+      );
+      assert.equal(downloads[downloads.length - 1].received, total, "全部下完时 received 该等于总字节");
+      for (const phase of ["verify", "unpack", "swap", "done"]) {
+        const event = events.find((item) => item.phase === phase);
+        assert.ok(event, `缺 ${phase}`);
+        assert.equal(event.total, total, `${phase}.total 不对`);
+        assert.equal(event.received, total, `${phase}.received 不对`);
+      }
+      assert.equal(events[events.length - 1].phase, "done");
+      const dir = toolDir(app, "tlatexshape");
+      assert.equal(existsSync(join(dir, "payload/debs/texlive-base.deb")), true);
+      assert.equal(existsSync(join(dir, "payload/debs/texlive-latex-base.deb")), true);
+      assert.equal(readFileSync(join(dir, "lib/libssl.so.3"), "utf8"), "ssl-real");
+      assert.equal(readFileSync(join(dir, "lib/libicudata.so.76"), "utf8"), "icu-data");
+      noStagingOrOld(app);
+      noCachedPackages(cache);
+    } finally {
+      const at = CATALOG.indexOf(tLatexShape);
+      if (at >= 0) CATALOG.splice(at, 1);
+    }
+  });
+
   // 2.4：往工具的家预置文件（用引擎包里真实的 r-support 当 homeSupport：有普通文件、有目录、有 *.tmpl 模板）
   const tHome = {
     name: "thome",
@@ -3778,6 +3883,78 @@ try {
     if (marker) setDisabled(app, "jdk", true);
   };
 
+  await test("清单：1.7.5 保留 OCR / LaTeX 两个新工具，版本、依赖、启动方式和体积都钉住；Godot 已撤下", () => {
+    assert.equal(catalogEntry("godot"), undefined);
+
+    const ocr = catalogEntry("ocr");
+    assert.equal(ocr.displayName, "OCR（外置）");
+    assert.equal(ocr.runtime, "python");
+    assert.equal(ocr.requires, "python");
+    assert.deepEqual(ocr.launch, { mode: "python", program: "bin/python3.13", args: ["-I"], main: "bin/ocr_main.py", defaults: [] });
+    assert.equal(ocr.archive, "files");
+    assert.equal(ocr.packages.length, 18);
+    assert.equal(ocr.downloadBytes, 96993731);
+    assert.equal(ocr.installedBytes, 97807232);
+    assert.equal(ocr.depsSubdir, "ocr-site");
+    assert.deepEqual(ocr.modes, ["necessary", "heavy"]);
+    assert.equal(ocr.skill, "cli-ocr");
+    assert.ok(ocr.cc.unavailable);
+
+    const latex = catalogEntry("latex");
+    assert.equal(latex.displayName, "LaTeX（外置）");
+    assert.equal(latex.runtime, "python");
+    assert.equal(latex.requires, "python");
+    assert.deepEqual(latex.launch, { mode: "python", program: "bin/python3.13", args: ["-I"], main: "bin/latex_main.py", defaults: [] });
+    assert.equal(latex.archive, "files");
+    assert.equal(latex.packages.length, 8);
+    assert.equal(latex.extraPackages.length, 15);
+    assert.equal(latex.downloadBytes, 127336340);
+    assert.equal(latex.installedBytes, 147734115);
+    assert.equal(latex.depsSubdir, "latex-texmf");
+    assert.deepEqual(latex.depsEnv, {
+      TEXMFROOT: "{deps}/share/texlive",
+      TEXMFDIST: "{deps}/share/texlive/texmf-dist",
+      TEXMF: "{deps}/share/texlive/texmf-dist",
+      TEXMFVAR: "{deps}/var/texmf",
+      TEXFORMATS: "{deps}/var/texmf/web2c",
+      TEXMFCNF: "{deps}/share/texlive/texmf-dist/web2c",
+      FONTCONFIG_FILE: "{deps}/etc/fonts/fonts.conf",
+    });
+    assert.deepEqual(latex.env, { LC_ALL: "C.UTF-8" });
+    assert.equal(latex.skill, "cli-latex");
+    assert.ok(latex.cc.unavailable);
+  });
+
+  await test("清单校验（1.7.5）：Python 借运行时的 launch 形状；Java / SQLLine 原校验不变", () => {
+    const baseEntry = { name: "x", kind: "glibc" };
+    for (const name of ["ocr", "latex"]) {
+      assert.doesNotThrow(() => validateCatalogEntryFields(catalogEntry(name)), `${name} 的 Python launch 应放行`);
+    }
+    const launch = catalogEntry("ocr").launch;
+    assert.doesNotThrow(() => validateCatalogEntryFields({ ...baseEntry, launch }));
+    assert.doesNotThrow(() => validateCatalogEntryFields({
+      ...baseEntry,
+      launch: { ...launch, args: ["-I", "{tool}/bin/固定参数"] },
+    }));
+    const bad = [
+      ["mode 不认识", { ...launch, mode: "java" }, /launch\.mode/],
+      ["args 不是数组", { ...launch, args: "-I" }, /launch\.args/],
+      ["args 有空串", { ...launch, args: [""] }, /launch\.args\[0\]/],
+      ["args 有空白", { ...launch, args: ["-I 2"] }, /launch\.args\[0\]/],
+      ["args 有控制字符", { ...launch, args: ["-I\0"] }, /launch\.args\[0\]/],
+      ["args 有不认识的占位符", { ...launch, args: ["{deps}/x"] }, /launch\.args\[0\]/],
+      ["main 是绝对路径", { ...launch, main: "/bin/ocr_main.py" }, /launch\.main/],
+      ["main 带 ..", { ...launch, main: "../ocr_main.py" }, /launch\.main/],
+      ["main 带空白", { ...launch, main: "bin/ocr main.py" }, /launch\.main/],
+      ["Python 模式带 jvm", { ...launch, jvm: ["-Dfoo=1"] }, /launch\.jvm/],
+      ["Python 模式带非空 classpath", { ...launch, classpath: "lib/a.jar" }, /launch\.classpath/],
+      ["Java 模式带 args", { ...catalogEntry("sqlline").launch, args: ["-I"] }, /launch\.args/],
+    ];
+    for (const [label, value, pattern] of bad) {
+      assert.throws(() => validateCatalogEntryFields({ ...baseEntry, launch: value }), pattern, label);
+    }
+  });
+
   await test("清单校验（1.7.4）：requires / runtime / launch / archive files / extract / heap 的坏取值都抛错，sqlline 的取值放行", () => {
     const baseEntry = { name: "x", kind: "glibc" };
     assert.doesNotThrow(() => validateCatalogEntryFields(baseEntry));
@@ -3858,6 +4035,95 @@ try {
     ];
     for (const [label, bad, pattern] of extractCases) {
       assert.throws(() => validateCatalogEntryFields(bad), pattern, label);
+    }
+  });
+
+  await test("清单校验（1.7.5）：depsSubdir / depsEnv（含文件型）/ xdgDeps / readDeps / readAppDirs / rssLimitPercent 的正反例", () => {
+    const base = { name: "x", kind: "glibc" };
+    assert.ok(DEPS_ENV_ALLOWED.includes("R_LIBS_USER") && DEPS_ENV_ALLOWED.includes("TEXMFROOT"));
+    assert.deepEqual(DEPS_ENV_FILE_VARS, ["FONTCONFIG_FILE"]);
+    assert.deepEqual(READ_DEPS_ALLOWED, ["deps/jdk", "deps/android-sdk"]);
+    assert.deepEqual(READ_APP_DIRS_ALLOWED, ["files/build-tools"]);
+    assert.doesNotThrow(() => validateCatalogEntryFields({
+      ...base,
+      depsSubdir: "x-deps",
+      depsEnv: {
+        PUB_CACHE: "{deps}",
+        MAVEN_OPTS: "-Dmaven.repo.local={deps}/m2/repository",
+        TEXMFROOT: "{deps}/tex",
+        FONTCONFIG_FILE: "{deps}/etc/fonts/fonts.conf",
+      },
+      xdgDeps: true,
+      readDeps: ["deps/jdk", "deps/android-sdk"],
+      readAppDirs: ["files/build-tools"],
+      rssLimitPercent: 50,
+      rssLimitKb: 1234,
+    }));
+    assert.throws(
+      () => validateCatalogEntryFields({ ...base, depsSubdir: "x-deps", depsEnv: { FONTCONFIG_FILE: "{deps}" } }),
+      /depsEnv/,
+      "FONTCONFIG_FILE 是文件型变量，不能指向 {deps} 本身",
+    );
+    for (const bad of ["", ".", "..", "a/b", "a\\b", "bad name", "x".repeat(64), 1]) {
+      assert.throws(() => validateCatalogEntryFields({ ...base, depsSubdir: bad }), /depsSubdir/, `depsSubdir=${JSON.stringify(bad)}`);
+    }
+    for (const bad of [null, [], "x", {}, { NOPE: "{deps}" }, { PUB_CACHE: "{deps}", HOME: "{deps}" }]) {
+      assert.throws(
+        () => validateCatalogEntryFields({ ...base, depsSubdir: "x-deps", depsEnv: bad }),
+        /depsEnv/,
+        `depsEnv=${JSON.stringify(bad)}`,
+      );
+    }
+    assert.throws(() => validateCatalogEntryFields({ ...base, depsEnv: { PUB_CACHE: "{deps}" } }), /depsSubdir/);
+    for (const value of [
+      "{deps}{deps}", "{deps}/../x", "{deps}/a/../../x", "{tool}/x", "{home}/x", "{deps}/{x}", "{deps}/a b",
+      "{deps}/a//b", "{deps}/", "-Dmaven.repo.local={deps}/{x}", "x".repeat(600), "a\u0000b", 1,
+    ]) {
+      assert.throws(
+        () => validateCatalogEntryFields({ ...base, depsSubdir: "x-deps", depsEnv: { PUB_CACHE: value } }),
+        /depsEnv/,
+        `depsEnv 值=${JSON.stringify(value)}`,
+      );
+    }
+    assert.throws(
+      () => validateCatalogEntryFields({ ...base, depsSubdir: "x-deps", depsEnv: { MAVEN_OPTS: "-Xmx1g" } }),
+      /MAVEN_OPTS/,
+    );
+    assert.throws(
+      () => validateCatalogEntryFields({
+        ...base,
+        depsSubdir: "x-deps",
+        env: { R_LIBS_USER: "{home}/library" },
+        depsEnv: { R_LIBS_USER: "{deps}" },
+      }),
+      /env/,
+    );
+    const eight = Object.fromEntries(DEPS_ENV_ALLOWED.slice(0, 8).map((name) => [name, name === "MAVEN_OPTS" ? "-Dmaven.repo.local={deps}/m" : "{deps}"]));
+    assert.doesNotThrow(() => validateCatalogEntryFields({ ...base, depsSubdir: "x-deps", depsEnv: eight }));
+    const nine = { ...eight, TEXMFROOT: "{deps}/tex" };
+    assert.throws(() => validateCatalogEntryFields({ ...base, depsSubdir: "x-deps", depsEnv: nine }), /depsEnv/);
+    assert.throws(() => validateCatalogEntryFields({ ...base, xdgDeps: "true", depsSubdir: "x" }), /xdgDeps/);
+    assert.throws(() => validateCatalogEntryFields({ ...base, xdgDeps: true }), /depsSubdir/);
+    for (const bad of [[], "deps/jdk", ["deps/other"], ["deps/jdk", "deps/jdk"], ["deps/jdk", 1]]) {
+      assert.throws(() => validateCatalogEntryFields({ ...base, readDeps: bad }), /readDeps/, `readDeps=${JSON.stringify(bad)}`);
+    }
+    assert.throws(
+      () => validateCatalogEntryFields({ ...base, depsSubdir: "deps", readDeps: ["deps/jdk"] }),
+      /readDeps/,
+      "depsSubdir=deps 会和只读的 readDeps 重叠",
+    );
+    for (const bad of [[], "files/build-tools", ["files/other"], ["files/build-tools", "files/build-tools"], ["files/build-tools", 1]]) {
+      assert.throws(
+        () => validateCatalogEntryFields({ ...base, readAppDirs: bad }),
+        /readAppDirs/,
+        `readAppDirs=${JSON.stringify(bad)}`,
+      );
+    }
+    for (const bad of [0, 101, 1.5, "50", null, true]) {
+      assert.throws(() => validateCatalogEntryFields({ ...base, rssLimitPercent: bad }), /rssLimitPercent/, `rssLimitPercent=${JSON.stringify(bad)}`);
+    }
+    for (const bad of [0, -1, 1.5, "1", true]) {
+      assert.throws(() => validateCatalogEntryFields({ ...base, rssLimitKb: bad }), /rssLimitKb/, `rssLimitKb=${JSON.stringify(bad)}`);
     }
   });
 

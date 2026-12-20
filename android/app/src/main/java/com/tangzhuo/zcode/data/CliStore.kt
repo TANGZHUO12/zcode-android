@@ -72,6 +72,8 @@ class CliStore {
         val requires: String? = null,
         /** 借哪个工具的程序运行（清单里的 `runtime`，如 sqlline 借 jdk）；没有就是 null。 */
         val runtime: String? = null,
+        /** 清单里这一个工具的下载总时限（毫秒）；没报时为 null，由界面按离线映射兜底。 */
+        val downloadTimeoutMs: Long? = null,
     )
 
     data class BrokenTool(
@@ -94,6 +96,8 @@ class CliStore {
         val requires: String? = null,
         /** 借哪个工具的程序运行（清单里的 `runtime`，如 sqlline 借 jdk）；没有就是 null。 */
         val runtime: String? = null,
+        /** 清单里这一个工具的下载总时限（毫秒）；没报时为 null，由界面按离线映射兜底。 */
+        val downloadTimeoutMs: Long? = null,
     )
 
     data class InstallJob(
@@ -642,6 +646,7 @@ class CliStore {
                     totalBytes = totalBytes,
                     requires = item.str("requires")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRequires(name),
                     runtime = item.str("runtime")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRuntime(name),
+                    downloadTimeoutMs = item.long("downloadTimeoutMs")?.takeIf { it > 0L },
                 )
             }
 
@@ -685,6 +690,7 @@ class CliStore {
                     memoryNote = item.str("memoryNote")?.takeIf { it.isNotBlank() } ?: defaultMemoryNote(name),
                     requires = item.str("requires")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRequires(name),
                     runtime = item.str("runtime")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRuntime(name),
+                    downloadTimeoutMs = item.long("downloadTimeoutMs")?.takeIf { it > 0L },
                 )
             }
 
@@ -726,7 +732,8 @@ class CliStore {
             raw?.trim()?.takeIf { it.isNotEmpty() } ?: when (name) {
                 "python" -> StringsSettings.CLI_NAME_PYTHON
                 "libtv" -> "libtv"
-                "ffmpeg" -> "ffmpeg"
+                "ffmpeg" -> StringsSettings.CLI_NAME_FFMPEG
+                "curl" -> StringsSettings.CLI_NAME_CURL
                 "jdk" -> StringsSettings.CLI_NAME_JDK
                 "dart" -> StringsSettings.CLI_NAME_DART
                 "r" -> StringsSettings.CLI_NAME_R
@@ -736,6 +743,8 @@ class CliStore {
                 "dotnet" -> StringsSettings.CLI_NAME_DOTNET
                 "sqlline" -> StringsSettings.CLI_NAME_SQLINE
                 "ssh" -> StringsSettings.CLI_NAME_SSH
+                "ocr" -> StringsSettings.CLI_NAME_OCR
+                "latex" -> StringsSettings.CLI_NAME_LATEX
                 else -> name
             }
 
@@ -790,6 +799,12 @@ class CliStore {
                 else -> ""
             }
 
+            "ocr" -> when (id) {
+                MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_OCR_NECESSARY
+                MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_OCR_HEAVY
+                else -> ""
+            }
+
             else -> when (id) {
                 MODE_NECESSARY -> StringsSettings.CLI_MODE_DESC_NECESSARY
                 MODE_HEAVY -> StringsSettings.CLI_MODE_DESC_HEAVY
@@ -812,25 +827,39 @@ class CliStore {
             "dotnet" -> StringsSettings.CLI_SUMMARY_DOTNET
             "sqlline" -> StringsSettings.CLI_SUMMARY_SQLINE
             "ssh" -> StringsSettings.CLI_SUMMARY_SSH
+            "ocr" -> StringsSettings.CLI_SUMMARY_OCR
+            "latex" -> StringsSettings.CLI_SUMMARY_LATEX
             else -> ""
         }
 
-        /** 清单里没报 `requires` 时的离线默认：目前只有 sqlline 依赖外置 JDK。 */
-        fun defaultRequires(name: String): String? = when (name) {
-            "sqlline" -> "jdk"
-            else -> null
-        }
+        /**
+         * 离线默认的子项归属（父工具 → 挂在它底下的子项）：清单没报 `requires` 时按这张表补。
+         * 以后新增子项只需把工具名挂到对应父工具名下，不用再加分支。
+         */
+        private val OFFLINE_SUBTOOLS_BY_PARENT: Map<String, List<String>> = mapOf(
+            "jdk" to listOf("sqlline"),
+            "python" to listOf("ocr", "latex"),
+        )
 
-        /** 清单里没报 `runtime` 时的离线默认：目前只有 sqlline 借外置 JDK 的 java 运行。 */
-        fun defaultRuntime(name: String): String? = when (name) {
-            "sqlline" -> "jdk"
-            else -> null
-        }
+        /** 由上面的父工具分组展开出来的「子项 → 父工具」表。 */
+        private val OFFLINE_PARENT_BY_SUBTOOL: Map<String, String> =
+            OFFLINE_SUBTOOLS_BY_PARENT.flatMap { (parent, children) -> children.map { it to parent } }.toMap()
+
+        /** 离线默认的 `runtime` 覆盖表：默认跟 `requires` 同一个父工具，哪个子项借的不是父工具的程序在这里覆盖。 */
+        private val OFFLINE_RUNTIME_OVERRIDES: Map<String, String> = emptyMap()
+
+        /** 清单里没报 `requires` 时的离线默认：按父工具分组表查，子项挂在对应父工具卡片底下。 */
+        fun defaultRequires(name: String): String? = OFFLINE_PARENT_BY_SUBTOOL[name]
+
+        /** 清单里没报 `runtime` 时的离线默认：和 `requires` 一样默认借父工具运行，可在覆盖表里单独指定。 */
+        fun defaultRuntime(name: String): String? = OFFLINE_RUNTIME_OVERRIDES[name] ?: OFFLINE_PARENT_BY_SUBTOOL[name]
 
         /** 清单里没报 `license` 时的离线默认：只有 sqlline 给了兜底，其它工具照旧是 null。 */
         fun defaultLicense(name: String): String? = when (name) {
             "sqlline" -> StringsSettings.CLI_LICENSE_SQLINE
             "ssh" -> StringsSettings.CLI_LICENSE_SSH
+            "ocr" -> StringsSettings.CLI_LICENSE_OCR
+            "latex" -> StringsSettings.CLI_LICENSE_LATEX
             else -> null
         }
 
@@ -838,6 +867,8 @@ class CliStore {
         fun defaultUpstream(name: String): String? = when (name) {
             "sqlline" -> "https://github.com/julianhyde/sqlline"
             "ssh" -> "https://www.openssh.com/"
+            "ocr" -> "https://github.com/RapidAI/RapidOCRLite"
+            "latex" -> "https://tug.org/texlive/"
             else -> null
         }
 
@@ -845,6 +876,8 @@ class CliStore {
         fun defaultMemoryNote(name: String): String? = when (name) {
             "sqlline" -> StringsSettings.CLI_MEMORY_ADVICE_SQLINE
             "ssh" -> StringsSettings.CLI_MEMORY_ADVICE_SSH
+            "ocr" -> StringsSettings.CLI_MEMORY_ADVICE_OCR
+            "latex" -> StringsSettings.CLI_MEMORY_ADVICE_LATEX
             else -> null
         }
 
@@ -871,6 +904,8 @@ class CliStore {
             "sqlline" -> 19_276_275L
             // ssh 的两个数同样是生成器算出来的常量（engine/cli/ssh-packages.mjs 的 SSH_DOWNLOAD_BYTES / SSH_INSTALLED_BYTES）。
             "ssh" -> 5_505_680L
+            "ocr" -> 96_993_731L
+            "latex" -> 127_336_340L
             else -> 0L
         }
 
@@ -889,6 +924,8 @@ class CliStore {
             "dotnet" -> 722_463_382L
             "sqlline" -> 20_569_863L
             "ssh" -> 15_933_391L
+            "ocr" -> 97_807_232L
+            "latex" -> 147_734_115L
             else -> 0L
         }
 
@@ -896,7 +933,7 @@ class CliStore {
             val ver = if (tool.version.isNotBlank()) StringsSettings.CLI_VERSION_SUFFIX.replace("{version}", tool.version) else ""
             return when {
                 tool.hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
-                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" || tool.name == "jdk" || tool.name == "imagemagick" || tool.name == "sqlline" ->
+                tool.modes.isNotEmpty() || tool.name == "python" || tool.name == "ffmpeg" || tool.name == "jdk" || tool.name == "imagemagick" || tool.name == "sqlline" || tool.name == "ocr" ->
                     StringsSettings.CLI_INSTALLED_NOTICE_MODES
                 else -> StringsSettings.CLI_INSTALLED_NOTICE
             }.withName(tool.displayName).replace("{version}", ver)
@@ -909,7 +946,7 @@ class CliStore {
             val hasAuth = available?.hasAuth ?: (name == "libtv")
             return when {
                 hasAuth -> StringsSettings.CLI_INSTALLED_NOTICE_AUTH
-                name == "python" || name == "ffmpeg" || name == "jdk" || name == "imagemagick" || name == "sqlline" -> StringsSettings.CLI_INSTALLED_NOTICE_MODES
+                name == "python" || name == "ffmpeg" || name == "jdk" || name == "imagemagick" || name == "sqlline" || name == "ocr" -> StringsSettings.CLI_INSTALLED_NOTICE_MODES
                 else -> StringsSettings.CLI_INSTALLED_NOTICE
             }.withName(displayName).replace("{version}", ver)
         }
@@ -924,6 +961,8 @@ class CliStore {
             name == "jdk" -> StringsSettings.CLI_REMOVED_NOTICE_JDK
             name == "sqlline" -> StringsSettings.CLI_REMOVED_NOTICE_SQLINE
             name == "ssh" -> StringsSettings.CLI_REMOVED_NOTICE_SSH
+            name == "ocr" -> StringsSettings.CLI_REMOVED_NOTICE_OCR
+            name == "latex" -> StringsSettings.CLI_REMOVED_NOTICE_LATEX
             else -> StringsSettings.CLI_REMOVED_NOTICE
         }.withName(displayName)
 

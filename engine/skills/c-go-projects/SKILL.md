@@ -1,6 +1,6 @@
 ---
 name: c-go-projects
-description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc 秒编译、gcc / g++ 做 C17/C++17 与 -O2、Makefile）和 Go（go build 交叉编译、gofmt、go vet、go-run / go-test 跑 wasm）时用。说明哪些能编、编出来的能不能跑、不支持什么；要写 Rust 用外置 Rust（设置 → CLI 里装，见 cli-rust 技能）。用户提到 C、C++、GCC、clang、Go、golang、Rust 时看这一份。
+description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc、gcc / g++、Makefile）和 Go（go build、gofmt、go vet、go-run / go-test）时用；说明能编/能跑什么、不支持什么。写 C 可用受控 GDB（16 个 gdb_* 工具，内置 GCC -g -O0、不 strip、只调自己启动的内置 bionic .so）。写 Rust 用 Rust（外置）见 cli-rust。
 ---
 
 # 写 C / C++、用 Go
@@ -219,3 +219,15 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - **编不了的**：Octave——这次没带它的开发包（`.oct` 是 C++ ABI），`zc-tool cc octave` 直接 127，如实说；其它没带开发包的目标同样直接 127。
 - **不能当工具内部（`R CMD SHLIB` / `build.rs` / `phpize`）的编译器**：工具内部自己调编译器的路不通（窄权限也读不到编译器和头）；`cargo` 的 `build.rs` 调 `cc`、R 的 `install.packages()` 调编译器这类，改成**模型分步做**：先在模型 shell 里 `zc-tool cc rust` / `zc-tool cc r` 编好库，再交给工具加载。
 - **失败码**：125 用法错 / 127 工具没装或不支持（含 Octave）/ 126 被停用或输出越出工作区 / 2 参数不合规矩 / 71 内存不够。通用说明和 `run` / `builtin` / `serve` 见 `cli` 技能。
+
+## 六、受控 GDB（16 个 `gdb_*` 工具）
+
+这台手机内置了受控 GDB（不是外置 CLI 工具，没有 `gdb` 命令、也不用在「设置 → CLI」装）：模型只能通过 16 个结构化工具调试，**每次调用（包括只读）都要用户在 App 里确认**，同一时刻只开一个会话：
+
+`gdb_start`、`gdb_stop`、`gdb_restart`、`gdb_break`、`gdb_breakpoint_list`、`gdb_breakpoint_delete`、`gdb_continue`、`gdb_step`、`gdb_next`、`gdb_finish`、`gdb_backtrace`、`gdb_locals`、`gdb_print`、`gdb_memory`、`gdb_source`、`gdb_state`。
+
+- **只能调自己启动的内置 bionic `.so`**：目标必须是当前工作区里的普通 `.so` 文件（绝对路径，不能经过软链接、不能带 `..`），由内置 `gcc` / `g++` 编出来的安卓 bionic 程序（导出 `main` 的共享库）。GDB 只自己用 `libzcrun.so` 启动这个目标（`gdb_start` 后先停在入口，再设断点 `gdb_continue`）；**不能 attach 到已有进程，不能调试别的进程、外置 glibc 工具（R / Python / JDK / C# / Dart 等）或系统程序**。`gdb_restart` 用同样的 target / args 重新启动并重放结构化断点（地址因 ASLR 每次不同，不要记地址）。
+- **编译要带调试信息、不要 strip**：用内置 GCC 编调试目标时带 `-g -O0`（例如在共享库写法上加 `-g -O0`）；发布前 `strip` 过的产物别拿来调，`strip` 后就没有符号和行号了。断点只能按函数名或 `工作区文件:行号` 设（拒绝裸地址）；`gdb_source` 只是读当前工作区里的源码文件，不是 GDB 的 `source` 命令，不执行脚本。
+- **没有任意 GDB 命令入口**：没有 `gdb_command` / `gdb_mi` / shell / Python / Guile / attach / `target remote` 等工具（这个 GDB 本身也没编入 Python / Guile，没有任何转义口子）；模型传的值只作为 `gdb_break` / `gdb_print` 等结构化参数使用。`gdb_print` 只看值（不能调用函数、赋值或使用 `$` 便利变量），`gdb_memory` 只认 `0x` 十六进制地址；所有命令参数看工具自己的 schema，不猜。
+- **自动加载边界**：工作区脚本和库一律不自动加载；只有 App 自带、位于受保护 `files/gdb/<版本>/lib` 的 `libthread_db.so.1` 用精确 safe-path 放行，用于多线程调试。这个例外不是工作区加载权限，也不是任意 GDB 设置入口。
+- **GDB 是给内置 C/C++ 调试用的**，不能拿来调试外置工具或绕过护栏；普通运行验证仍按上面 `zc-run` / 内置 GCC 的写法。

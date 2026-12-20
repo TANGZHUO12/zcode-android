@@ -64,6 +64,11 @@ const MODE_RULES = {
     necessary: "平时查 SQLite 用内置 python_run（sqlite3 模块）；要看表结构（!tables / !columns）、换输出格式（csv / json）、跑 .sql 脚本时才用外置 SQLLine",
     heavy: "成批的 SQL、大库、要反复查时直接用外置 SQLLine；单条简单查询仍可用内置 python_run",
   },
+  // OCR（1.7.5）：只影响「先直接看图还是用本地 OCR」，不改任何权限。
+  ocr: {
+    necessary: "零星图片先让支持读图的模型直接看；要稳定的逐行文字和坐标、或模型读不清时才用 OCR（外置）",
+    heavy: "成批图片、多页扫描件、反复识别直接用 OCR（外置）；单张能直接看清的图仍可由模型读",
+  },
 };
 
 export function modeRule(name, mode) {
@@ -370,6 +375,7 @@ export function settingsView(appDir) {
       homeBytes: tool.homeBytes,
       installedBytes: tool.installedBytes,
       installedAt: tool.installedAt,
+      downloadTimeoutMs: catalogEntry(tool.name)?.downloadTimeoutMs ?? null,
       broken: tool.broken,
       home: homeDir(appDir, tool.name),
       hasHome: existsSync(homeDir(appDir, tool.name)),
@@ -382,6 +388,7 @@ export function settingsView(appDir) {
       description: catalogText(entry, "description"),
       downloadBytes: entry.downloadBytes ?? entry.bytes,
       installedBytes: entry.installedBytes,
+      downloadTimeoutMs: entry.downloadTimeoutMs ?? null,
       hasAuth: Boolean(entry.hasAuth),
       license: catalogText(entry, "license", entry.license ?? null),
       upstream: entry.upstream ?? null,

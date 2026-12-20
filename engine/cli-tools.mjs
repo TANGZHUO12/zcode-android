@@ -7,15 +7,16 @@
 // 给每个清单里的工具生成一个同名函数（libtv、python、ffmpeg……）；清单里给了多个入口的工具（Rust 的 rustc / cargo、
 // 外置 JDK 的 jdk-javac 等）一个入口一个函数。没装的工具函数也在：调用时提示「没装」，并说清装的办法；被停用的
 // 提示去「设置 → CLI」打开开关。清单里给了 systemFallback 的工具（curl）：没装或被停用时回落到系统自带的那个。
-// 借运行时工具的工具（SQLLine 清单里的 runtime: jdk）程序指向运行时工具的 bin/java（相对入口路径交给统一入口），「装没装」看自己目录里的标记文件；
-// 参数顺序和 cli_run 共用 runtime-launch.mjs 的定义（JVM 通用参数 → launch.jvm → -cp <类路径> → 主类 → 默认参数 → 用户参数）。
+// 借运行时工具的工具（SQLLine 清单里的 runtime: jdk；OCR / LaTeX 清单里的 runtime: python）程序指向运行时工具的入口（相对路径交给统一入口），「装没装」看自己目录里的标记文件；
+// 参数顺序和 cli_run 共用 runtime-launch.mjs 的定义：Java 模式是 JVM 通用参数 → launch.jvm → -cp <类路径> → 主类 → 默认参数 → 用户参数，
+// Python 模式（launch.mode: "python"）只补 launch.args 展开 → 入口脚本绝对路径 → 默认参数 → 用户参数（不加 JDK 参数、不拼 -cp）。
 // 模型也能用 `zc_cli 名字 参数…`（只认主入口）。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withMarkedBlock } from "./bashrc.mjs";
 import { CATALOG, programEntry } from "./cli/state.mjs";
 import { JDK_TMP_SUBDIR, jdkLaunchArgs } from "./cli/jdk-launch.mjs";
-import { runtimeLaunchPrefix } from "./cli/runtime-launch.mjs";
+import { isPythonLaunch, runtimeLaunchPrefix } from "./cli/runtime-launch.mjs";
 
 const MARKER = "# zcode-android-cli-tools";
 
@@ -39,7 +40,9 @@ function shellSingleQuote(value) {
 }
 
 /**
- * 借运行时工具的工具（SQLLine）：生成 prepend 里那串启动前置参数（launch.jvm → -cp 类路径 → 主类）。
+ * 借运行时工具的工具：生成 prepend 里那串启动前置参数。
+ *   - Java 模式（SQLLine）：launch.jvm → -cp 类路径 → 主类；
+ *   - Python 模式（launch.mode: "python"）：launch.args 展开 → <工具目录>/main 的入口脚本绝对路径（不加 JDK 参数、不拼 -cp）。
  * {tool} / {home} 换成运行时才展开的 ${ZCODE_P26_APP_DIR}/files/cli/<名字> 和 files/cli-home/<名字> 写法，
  * 和 JVM 的 tmpdir 参数同一个办法；生成出来的这一串放在双引号赋值里，所以其他 $ " ` \ 先转义。
  */
@@ -86,11 +89,13 @@ function shellFunctions() {
   const functionNames = new Set();
   // [key] 是入口的名字（主入口是 executable 的相对路径，程序入口是 programs 的键），case 按它分发——
   // 外置 JDK 的所有入口都是 bin/java 这一个文件，按路径分发就分不清了。函数体末尾统一拼参数：
-  // JVM 补参（jvm=1 的工具）→ 前置参数（-m 模块映射 / SQLLine 的 -D -cp 主类）→ 默认参数（借运行时工具的工具）→ 用户参数
-  // （-m 之后的全部是主类的程序参数，JVM 选项必须排在它前面）。
+  // JVM 补参（jvm=1 的工具）→ 前置参数（-m 模块映射 / SQLLine 的 -D -cp 主类 / Python 模式的 args 入口脚本）→ 默认参数 → 用户参数
+  // （-m 之后的全部是主类的程序参数，JVM 选项必须排在它前面；Python 模式没有 JVM 补参）。
   const add = (functionName, entry, key, program, prepend) => {
     if (functionNames.has(functionName)) throw new Error(`CLI 的 shell 函数重名了：${functionName}`);
     functionNames.add(functionName);
+    // Python 模式不补 JVM 参数（哪怕清单误写了 jvm）；Java / SQLLine 照旧。
+    const usesJvm = Boolean(entry.jvm) && !isPythonLaunch(entry);
     // 入口是「工具名:入口名」这一对：模型能直接调这个函数，所以路径必须落在清单给的那几个里。
     if (entry.runtime) {
       const runtimeEntry = CATALOG.find((other) => other.name === entry.runtime);
@@ -104,17 +109,17 @@ function shellFunctions() {
         `      runtime_label=${shellSingleQuote(runtimeLabel)}`,
         `      program="${program}"`,
         ...(allPrepend ? [`      prepend="${allPrepend}"`] : []),
-        ...(entry.jvm ? ["      jvm=1"] : []),
-        ...(entry.heap ? [`      jvm_heap="${entry.heap}"`] : []),
+        ...(usesJvm ? ["      jvm=1"] : []),
+        ...(usesJvm && entry.heap ? [`      jvm_heap="${entry.heap}"`] : []),
         "      ;;",
       ].join("\n"));
-    } else if (entry.jvm || prepend.length > 0) {
+    } else if (usesJvm || prepend.length > 0) {
       cases.push([
         `    ${entry.name}:${key})`,
         `      program="${program}"`,
         ...(prepend.length ? [`      prepend="${prepend.join(" ")}"`] : []),
-        ...(entry.jvm ? ["      jvm=1"] : []),
-        ...(entry.heap ? [`      jvm_heap="${entry.heap}"`] : []),
+        ...(usesJvm ? ["      jvm=1"] : []),
+        ...(usesJvm && entry.heap ? [`      jvm_heap="${entry.heap}"`] : []),
         "      ;;",
       ].join("\n"));
     } else {

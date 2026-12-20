@@ -16,8 +16,8 @@
 //   file-guard.cjs  文件访问护栏：装在每个智能体进程里，「仅 Download 文件夹」那一档生效；启动 shell 之前先过一遍命令底线
 //   hardline.cjs     命令底线：少数几类灾难性的命令永远不跑（两种范围档位下都装）
 //   browser-bridge.mjs  内置浏览器的桥：回环 socket + 把工具登记进 ZCode 配置（最简可用的一档）
-//   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，七个工具
-//   diag.mjs           沙箱自检（只在诊断包里跑：files/diag.flag 存在时）
+//   browser-mcp.mjs    内置浏览器的工具服务：一个 stdio 的 MCP 服务器，十七个工具
+//   diag.mjs           沙箱自检（只在诊断包里跑：秘密目录 files/run/private/diag.flag 存在时）
 //   build-tools.mjs    「在这台手机上编安卓 App」的启动准备：shell 函数、签名密钥
 //   build-tools/       同上的命令行（cli.mjs、apkzip.mjs、signing-key.mjs、scaffold.mjs）
 //   builtin-skills.mjs             内置技能的安装：把 skills/ 下的每一份装到用户的技能目录
@@ -29,7 +29,7 @@
 //   python-bridge.mjs             内置 Python 的桥：MCP 工具 python_run ↔ :python 进程（Python 本身在 APK 里）
 //   python-mcp.mjs                python_run 的 MCP 工具服务
 //   media-paths.mjs               媒体工具的路径参数表：桥（media-bridge.mjs）和工具服务（media-mcp.mjs）共用，两头都 import 它，少了引擎起不来
-//   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）
+//   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、写文档和算公式的库（vendor/office）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
 //   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档两个登记模块和 git-tools.mjs 共用）
 //   zcode-config.mjs               ZCode 配置的读写：读不懂时绝不覆盖（浏览器、Python、文档、无线调试四个登记模块共用）
@@ -367,6 +367,8 @@ async function main() {
   await cp(join(engineDir, "adbwifi"), join(stageDir, "adbwifi"), { recursive: true });
   // 密码箱（1.7.4）：网关、登记和 stdio 的工具服务。少了它 main.mjs 那个 try 会把密码箱服务静默跳过。
   await cp(join(engineDir, "vault"), join(stageDir, "vault"), { recursive: true });
+  // 受控 GDB（1.7.5）：结构化工具服务、MI 白名单、目标 / 沙箱校验；不把 GDB 暴露成 shell 命令。
+  await cp(join(engineDir, "gdb"), join(stageDir, "gdb"), { recursive: true });
   // 自己重编的 Python 原生库（1.6.5）：libxml2 / libxslt 的 16KB 对齐版，随安装包带、装 py-office 时不用下载。
   // 官方那份是 4KB 对齐的，16KB 内存页的手机上加载不了；我们不往自己的服务器上放依赖，所以只能随包。
   await cp(join(engineDir, "python-libs"), join(stageDir, "python-libs"), { recursive: true });

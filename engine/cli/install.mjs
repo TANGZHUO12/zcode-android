@@ -6,7 +6,7 @@
 //   2. 空间预检（fs.statfsSync：剩余空间必须 >= 压缩包 + 解压后目标 + 100 MB）
 //   3. 多源流式下载 + 边下边算 sha256 + 字节数和校验值核对（download.mjs）
 //   4. 按 archive 类型解包：zip-single / zip-tree / tar-gz-tree / tar-xz-pick / deb-pick（多包，tar.mjs）/ files（1.7.4：多个文件逐个落到 dest）；
-//      可选的 extraPackages（一组附加 .deb）在主包之后逐个下载、校验，用 extractDebPick 解到同一个 staging，解完立刻删包；
+//      可选的 extraPackages（一组附加 .deb）和主包一起先全部下载、校验，再统一解到同一个 staging，解完立刻删包；
 //      files 格式落盘后按清单的 extract 从某个 jar 里取条目（核字节数和 sha256）写到 staging/<dest>
 //   5. 核对入口存在
 //   6. 原子切换：旧目录改名 .old-<名字> → staging 改名到位 → 写注册表并读回核对 → 才删 .old-
@@ -74,6 +74,74 @@ const MAX_DOWNLOAD_TIMEOUT_MS = 60 * 60_000;
 const HOME_DIR_MODE = 0o700;
 const HOME_FILE_MODE = 0o600;
 
+/**
+ * 清单 depsEnv 允许写死的环境变量名（独立白名单；不要用 envNameForbidden 反过来卡它）。
+ * 前八个是当前项目级依赖用到的；后七个是给 LaTeX 预留的，先只开放名字，不在清单里加条目。
+ */
+export const DEPS_ENV_ALLOWED = Object.freeze([
+  "R_LIBS_USER",
+  "PUB_CACHE",
+  "NUGET_PACKAGES",
+  "NUGET_HTTP_CACHE_PATH",
+  "COMPOSER_CACHE_DIR",
+  "GRADLE_USER_HOME",
+  "MAVEN_OPTS",
+  "ANDROID_USER_HOME",
+  "TEXMFROOT",
+  "TEXMFDIST",
+  "TEXMF",
+  "TEXMFVAR",
+  "TEXFORMATS",
+  "TEXMFCNF",
+  "FONTCONFIG_FILE",
+]);
+
+/** 清单 readDeps 只允许当前项目桶里的这两个相对目录；其它目录、其它项目一律不认。 */
+export const READ_DEPS_ALLOWED = Object.freeze(["deps/jdk", "deps/android-sdk"]);
+
+/** 清单 readAppDirs 只允许这个 App 目录（只读）；其它 App 目录不认。 */
+export const READ_APP_DIRS_ALLOWED = Object.freeze(["files/build-tools"]);
+
+/** depsEnv 里值是文件路径（不是目录）的变量：只建父目录、不建最后一段，已存在时必须是普通文件。 */
+export const DEPS_ENV_FILE_VARS = Object.freeze(["FONTCONFIG_FILE"]);
+
+const DEPS_ENV_ALLOWED_SET = new Set(DEPS_ENV_ALLOWED);
+const DEPS_ENV_FILE_VARS_SET = new Set(DEPS_ENV_FILE_VARS);
+
+/** depsEnv 的值模板：恰好一个 {deps}，后缀只能是干净的相对路径；MAVEN_OPTS 只认 -Dmaven.repo.local=...；文件型变量必须指向文件。 */
+function depsEnvValueAllowed(name, value) {
+  if (typeof value !== "string" || value.length === 0) return false;
+  if (Buffer.byteLength(value, "utf8") > 511) return false;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false;
+  const marker = "{deps}";
+  if (value.split(marker).length - 1 !== 1) return false;
+  if (/[{}]/.test(value.split(marker).join(""))) return false;
+  let template = value;
+  if (name === "MAVEN_OPTS") {
+    const prefix = "-Dmaven.repo.local=";
+    if (!value.startsWith(`${prefix}${marker}`)) return false;
+    template = value.slice(prefix.length);
+  }
+  if (!template.startsWith(marker)) return false;
+  const suffix = template.slice(marker.length);
+  if (suffix === "") return !DEPS_ENV_FILE_VARS_SET.has(name);
+  if (!suffix.startsWith("/")) return false;
+  const segments = suffix.slice(1).split("/");
+  return segments.every((segment) => segment !== "" && segment !== "." && segment !== ".." && /^[A-Za-z0-9._-]+$/.test(segment));
+}
+
+/** depsSubdir / readDeps 的单段/相对路径安全检查。 */
+function safeSingleSegment(value) {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    Buffer.byteLength(value, "utf8") <= 63 &&
+    value !== "." &&
+    value !== ".." &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)
+  );
+}
+
 /** 校验出错时显示的值（BigInt 之类 JSON.stringify 会抛的也能显示）。 */
 function describeValue(value) {
   try {
@@ -103,6 +171,94 @@ export function validateCatalogEntryFields(entry, makeError = (message) => new E
   const fail = (field, requirement, value) => {
     throw makeError(`清单里「${name}」的 ${field} ${requirement}，现在是 ${describeValue(value)}`);
   };
+
+  // 1.7.5：项目级依赖字段。depsSubdir 是哈希桶下的单段目录名；depsEnv/xdgDeps 都要求它。
+  if (entry.depsSubdir !== undefined) {
+    if (!safeSingleSegment(entry.depsSubdir)) {
+      fail("depsSubdir", "必须是 1–63 字节的单段安全名（字母数字开头，可含 . _ -，不能是 . 或 ..）", entry.depsSubdir);
+    }
+  }
+  if (entry.xdgDeps !== undefined) {
+    if (typeof entry.xdgDeps !== "boolean") fail("xdgDeps", "只能是 true / false", entry.xdgDeps);
+    if (entry.xdgDeps && entry.depsSubdir === undefined) {
+      fail("xdgDeps", "为 true 时必须同时写 depsSubdir（否则没有项目级目录可指）", entry.xdgDeps);
+    }
+  }
+  if (entry.depsEnv !== undefined) {
+    if (!entry.depsEnv || typeof entry.depsEnv !== "object" || Array.isArray(entry.depsEnv)) {
+      fail("depsEnv", "必须是一个对象", entry.depsEnv);
+    }
+    if (entry.depsSubdir === undefined) {
+      fail("depsEnv", "要求这个工具同时写 depsSubdir（只设环境变量的话护栏不放行那个目录）", entry.depsEnv);
+    }
+    const pairs = Object.entries(entry.depsEnv);
+    if (pairs.length === 0) fail("depsEnv", "不能是空对象（不写这个字段就是没有）", entry.depsEnv);
+    if (pairs.length > 8) fail("depsEnv", "最多 8 条", pairs.length);
+    const staticNames = new Set(entry.env && typeof entry.env === "object" && !Array.isArray(entry.env) ? Object.keys(entry.env) : []);
+    for (const [key, value] of pairs) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key.length > 63) {
+        fail(`depsEnv.${key}`, "变量名不合规矩（字母/下划线开头，最长 63 字节）", key);
+      }
+      if (!DEPS_ENV_ALLOWED_SET.has(key)) {
+        fail(`depsEnv.${key}`, `不在允许的项目级环境变量白名单（${DEPS_ENV_ALLOWED.join("、")}）里`, key);
+      }
+      if (staticNames.has(key)) {
+        fail(`depsEnv.${key}`, "和清单 env 里的同名变量冲突（启动器会在静态 env 之后覆盖它）", key);
+      }
+      if (!depsEnvValueAllowed(key, value)) {
+        fail(
+          `depsEnv.${key}`,
+          key === "MAVEN_OPTS"
+            ? "只允许 -Dmaven.repo.local={deps} 或 -Dmaven.repo.local={deps}/<干净相对路径>"
+            : DEPS_ENV_FILE_VARS_SET.has(key)
+              ? "是文件型变量，必须指向 {deps}/<干净相对路径>（不能是 {deps} 本身；禁止 ..、其它占位符、控制字符、超过 511 字节）"
+              : "必须恰好含一个 {deps}，且只能是 {deps} 或 {deps}/<干净相对路径>（禁止 ..、其它占位符、控制字符、超过 511 字节）",
+          value,
+        );
+      }
+    }
+  }
+  if (entry.readDeps !== undefined) {
+    if (!Array.isArray(entry.readDeps) || entry.readDeps.length === 0) {
+      fail("readDeps", "必须是非空数组（当前只允许 deps/jdk、deps/android-sdk）", entry.readDeps);
+    }
+    if (entry.depsSubdir === "deps") {
+      fail("readDeps", "depsSubdir 不能叫 deps（会和只读的 readDeps 重叠，变成可写）", entry.depsSubdir);
+    }
+    const seen = new Set();
+    for (const value of entry.readDeps) {
+      if (typeof value !== "string" || !READ_DEPS_ALLOWED.includes(value)) {
+        fail("readDeps", `只允许 ${READ_DEPS_ALLOWED.join("、")}`, value);
+      }
+      if (seen.has(value)) fail("readDeps", "不能重复", value);
+      seen.add(value);
+    }
+  }
+  if (entry.readAppDirs !== undefined) {
+    if (!Array.isArray(entry.readAppDirs) || entry.readAppDirs.length === 0) {
+      fail("readAppDirs", "必须是非空数组（当前只允许 files/build-tools）", entry.readAppDirs);
+    }
+    const seen = new Set();
+    for (const value of entry.readAppDirs) {
+      if (typeof value !== "string" || !READ_APP_DIRS_ALLOWED.includes(value)) {
+        fail("readAppDirs", `只允许 ${READ_APP_DIRS_ALLOWED.join("、")}`, value);
+      }
+      if (seen.has(value)) fail("readAppDirs", "不能重复", value);
+      seen.add(value);
+    }
+  }
+  if (entry.rssLimitPercent !== undefined) {
+    const value = entry.rssLimitPercent;
+    if (!Number.isSafeInteger(value) || value < 1 || value > 100) {
+      fail("rssLimitPercent", "必须是 1–100 的整数", value);
+    }
+  }
+  if (entry.rssLimitKb !== undefined && entry.rssLimitKb !== null) {
+    const value = entry.rssLimitKb;
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      fail("rssLimitKb", "必须是正整数或 null", value);
+    }
+  }
 
   if (entry.maxTotalBytes !== undefined) {
     const value = entry.maxTotalBytes;
@@ -224,24 +380,46 @@ export function validateCatalogEntryFields(entry, makeError = (message) => new E
     if (!isCleanRelativePath(launch.program)) {
       fail("launch.program", "必须是相对路径（不以 / 开头、不含 ..、空字节）", launch.program);
     }
-    if (launch.jvm !== undefined) {
-      if (!Array.isArray(launch.jvm)) fail("launch.jvm", "必须是数组", launch.jvm);
-      launch.jvm.forEach((item, index) => {
-        if (typeof item !== "string" || !item.startsWith("-D") || /\s/.test(item) || item.includes("\0")) {
-          fail(`launch.jvm[${index}]`, "必须是以 -D 开头、不含空格的字符串", item);
+    const pythonLaunch = launch.mode === "python";
+    if (launch.mode !== undefined && !pythonLaunch) fail("launch.mode", "只支持 python；Java 借运行时不写 mode", launch.mode);
+    if (pythonLaunch) {
+      if (launch.jvm !== undefined) fail("launch.jvm", "Python 模式不要写 JVM 参数；解释器选项写在 args", launch.jvm);
+      if (launch.classpath !== undefined && launch.classpath !== "") {
+        fail("launch.classpath", "Python 模式没有类路径，不要写", launch.classpath);
+      }
+      if (!Array.isArray(launch.args)) fail("launch.args", "Python 模式必须是字符串数组（没有固定参数就写 []）", launch.args);
+      launch.args.forEach((item, index) => {
+        if (typeof item !== "string" || item.length === 0 || item.length > 511 || /\s/.test(item) || /[\u0000-\u001f\u007f]/.test(item)) {
+          fail(`launch.args[${index}]`, "必须是非空、不含空白和控制字符的字符串", item);
+        }
+        if (/[{}]/.test(item.replaceAll("{tool}", "").replaceAll("{home}", ""))) {
+          fail(`launch.args[${index}]`, "只认 {tool} / {home} 两种占位符", item);
         }
       });
-    }
-    if (typeof launch.classpath !== "string" || launch.classpath.length === 0) {
-      fail("launch.classpath", "必须是非空字符串", launch.classpath);
-    }
-    launch.classpath.split(":").forEach((part, index) => {
-      if (!isCleanRelativePath(part) || part.includes("*") || part.includes(" ")) {
-        fail(`launch.classpath[${index}]`, "必须是冒号分隔的相对路径（不含 ..、*、空格）", part);
+      if (!isCleanRelativePath(launch.main) || /\s/.test(launch.main)) {
+        fail("launch.main", "Python 模式必须是相对工具目录、不含空白和 .. 的入口脚本路径", launch.main);
       }
-    });
-    if (typeof launch.main !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(launch.main)) {
-      fail("launch.main", "必须像 a.b.C 这样的主类名", launch.main);
+    } else {
+      if (launch.args !== undefined) fail("launch.args", "只有 launch.mode 为 python 时才写", launch.args);
+      if (launch.jvm !== undefined) {
+        if (!Array.isArray(launch.jvm)) fail("launch.jvm", "必须是数组", launch.jvm);
+        launch.jvm.forEach((item, index) => {
+          if (typeof item !== "string" || !item.startsWith("-D") || /\s/.test(item) || item.includes("\0")) {
+            fail(`launch.jvm[${index}]`, "必须是以 -D 开头、不含空格的字符串", item);
+          }
+        });
+      }
+      if (typeof launch.classpath !== "string" || launch.classpath.length === 0) {
+        fail("launch.classpath", "必须是非空字符串", launch.classpath);
+      }
+      launch.classpath.split(":").forEach((part, index) => {
+        if (!isCleanRelativePath(part) || part.includes("*") || part.includes(" ")) {
+          fail(`launch.classpath[${index}]`, "必须是冒号分隔的相对路径（不含 ..、*、空格）", part);
+        }
+      });
+      if (typeof launch.main !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(launch.main)) {
+        fail("launch.main", "必须像 a.b.C 这样的主类名", launch.main);
+      }
     }
     if (launch.defaults !== undefined) {
       if (!Array.isArray(launch.defaults)) fail("launch.defaults", "必须是数组", launch.defaults);
@@ -463,7 +641,7 @@ function filesPackageBytes(entry) {
 /** 这一次安装要下载的总字节数：主包 + 附加包（外加包按清单逐个核字节数，真实下载量就是这些之和）。 */
 function entryDownloadBytes(entry) {
   if (entry.archive === "files") {
-    const total = filesPackageBytes(entry);
+    const total = filesPackageBytes(entry) + extraPackageBytes(entry);
     return total > 0 ? total : (entry.downloadBytes ?? 0);
   }
   const extraBytes = extraPackageBytes(entry);
@@ -476,7 +654,7 @@ function entryDownloadBytes(entry) {
 
 /** 进度上报用的总字节：老工具照旧是 entry.bytes；带附加包的是主包 + 所有附加包的实际下载字节；files 格式是各包之和。 */
 function entryProgressTotal(entry) {
-  if (entry.archive === "files") return filesPackageBytes(entry);
+  if (entry.archive === "files") return filesPackageBytes(entry) + extraPackageBytes(entry);
   if (extraPackageList(entry)) {
     return (entry.bytes ?? 0) + extraPackageBytes(entry);
   }
@@ -977,14 +1155,9 @@ async function installOne(
         downloadedBytes += got.bytes;
         sourceUrl = got.url;
       }
-      onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
-      onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
-      for (let index = 0; index < packages.length; index += 1) {
-        await extractDebPick(archives[index], staging, packages[index].pick);
-      }
     } else if (filePackages) {
       // files 格式（1.7.4）：每个文件各自一组多源地址、自己的字节数和 sha256；共用测速缓存和截止时间。
-      // 校验通过后写到 staging/<dest>（0644）；所有文件落盘后再按清单的 extract 从 jar 里取条目。
+      // 这里只下载到缓存；等所有主包和附加包都下完，再统一 verify / unpack（避免阶段在 download 和 unpack 之间来回跳）。
       for (let index = 0; index < filePackages.length; index += 1) {
         const pkg = filePackages[index];
         const remainingMs = deadline - Date.now();
@@ -1005,14 +1178,7 @@ async function installOne(
         });
         downloadedBytes += got.bytes;
         sourceUrl = got.url;
-        const target = join(staging, pkg.dest);
-        mkdirSync(dirname(target), { recursive: true });
-        copyFileSync(archives[index], target);
-        chmodSync(target, 0o644);
       }
-      onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
-      onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
-      extractFromPackages(entry, staging);
     } else {
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) throw timeoutError();
@@ -1031,15 +1197,10 @@ async function installOne(
       });
       downloadedBytes = downloaded.bytes;
       sourceUrl = downloaded.url;
-      onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
-
-      // 3 解包
-      onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
-      await unpackArchive(entry, archive, staging);
     }
 
-    // 3.2 主包之外附加的 .deb（1.7.x，.NET SDK 的语言包 / OpenSSL）：用同一个多源下载、同一个测速缓存、同一个截止时间，
-    // 逐个核字节数和 sha256；解到同一个 staging（安全检查原样生效），解完立刻删包。任何一步失败都往外抛，走原来的回滚。
+    // 主包之外附加的 .deb（1.7.x，.NET SDK 的语言包 / OpenSSL / LaTeX 运行时）：用同一个多源下载、同一个测速缓存、
+    // 同一个截止时间，逐个核字节数和 sha256。也先只下载；全部下载完成后再统一 verify / unpack。
     for (let index = 0; index < extraPackages.length; index += 1) {
       const pkg = extraPackages[index];
       const extraArchive = extraArchives[index];
@@ -1060,10 +1221,30 @@ async function installOne(
         speedtestCache,
       });
       downloadedBytes += got.bytes;
-      onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
-      onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
+    }
+
+    // 3 全部下载完成：统一 verify，再统一 unpack 到同一个 staging（安全检查原样生效；任何一步失败都往外抛，走原来的回滚）。
+    onProgress?.({ phase: "verify", received: downloadedBytes, total: progressTotal });
+    onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
+    if (packages) {
+      for (let index = 0; index < packages.length; index += 1) {
+        await extractDebPick(archives[index], staging, packages[index].pick);
+      }
+    } else if (filePackages) {
+      for (let index = 0; index < filePackages.length; index += 1) {
+        const target = join(staging, filePackages[index].dest);
+        mkdirSync(dirname(target), { recursive: true });
+        copyFileSync(archives[index], target);
+        chmodSync(target, 0o644);
+      }
+      extractFromPackages(entry, staging);
+    } else {
+      await unpackArchive(entry, archive, staging);
+    }
+    for (let index = 0; index < extraPackages.length; index += 1) {
+      const extraArchive = extraArchives[index];
       try {
-        await extractDebPick(extraArchive, staging, pkg.pick);
+        await extractDebPick(extraArchive, staging, extraPackages[index].pick);
       } finally {
         rmSync(extraArchive, { force: true });
       }

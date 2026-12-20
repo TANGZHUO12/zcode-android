@@ -1,0 +1,42 @@
+# Android bionic libthread_db compatibility for GDB 18.1.
+#
+# We build GDB with bionic's <thread_db.h> (from Termux libthread-db 22-2) so
+# GDB's td_thragent_t / td_thrhandle_t / td_thrinfo_t match the bionic library
+# it dlopens.  That header intentionally has no glibc-only th_ta_p/ti_ta_p
+# fields.  These guards only disable the glibc-structure consistency checks in
+# GDB's `maint check libthread-db` diagnostic routine; the normal thread
+# creation/iteration/TLS paths are unchanged.  The same compatibility change
+# is carried by termux-packages/packages/gdb/gdb-linux-thread-db.c.patch.
+--- a/gdb/linux-thread-db.c
++++ b/gdb/linux-thread-db.c
+@@ -640,7 +640,9 @@
+   /* Check td_ta_thr_iter passed consistent arguments.  */
+   CHECK (th != NULL);
+   CHECK (arg == (void *) tdb_testinfo);
++#ifndef __ANDROID__
+   CHECK (th->th_ta_p == tdb_testinfo->info->thread_agent);
++#endif
+ 
+   LOG (" %s", core_addr_to_string_nz ((CORE_ADDR) th->th_unique));
+ 
+@@ -650,9 +652,12 @@
+ 
+   LOG (" => %d", ti.ti_lid);
+ 
++#ifndef __ANDROID__
+   CHECK (ti.ti_ta_p == th->th_ta_p);
++#endif
+   CHECK (ti.ti_tid == (thread_t) th->th_unique);
+ 
++#ifndef __ANDROID__
+   /* Check td_ta_map_lwp2thr.  */
+   td_thrhandle_t th2;
+   memset (&th2, 23, sizeof (td_thrhandle_t));
+@@ -671,6 +676,7 @@
+ 
+       CHECK (memcmp (th, &th2, sizeof (td_thrhandle_t)) == 0);
+     }
++#endif
+ 
+   /* Attempt TLS access.  Assuming errno is TLS, this calls
+      thread_db_get_thread_local_address, which in turn calls

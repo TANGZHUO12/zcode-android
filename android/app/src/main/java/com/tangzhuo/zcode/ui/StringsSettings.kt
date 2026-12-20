@@ -85,9 +85,9 @@ object StringsSettingsTable {
     const val CLI_WORKING = "处理中…"
     const val CLI_CLEAR_RECORD = "清除记录"
     const val CLI_CLEAR = "清除"
-    // JDK 卡片底下子项的区块小标题，以及 JDK 装着但关着时的提示（CliSection.kt / CliLogic.kt）。
-    const val CLI_SUBOPTION_TITLE = "JDK 的可选扩展"
-    const val CLI_SUBOPTION_NEEDS_JDK = "需要先打开 JDK（外置）才能使用"
+    // 父工具卡片底下子项的区块小标题，以及父工具装着但关着时的提示（CliSection.kt / CliLogic.kt）；{name} 由 CliLogic 按父工具填。
+    const val CLI_SUBOPTION_TITLE = "{name} 的可选扩展"
+    const val CLI_SUBOPTION_NEEDS_PARENT = "需要先打开 {name}才能使用"
 
     // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
 
@@ -121,6 +121,9 @@ object StringsSettingsTable {
     // SQLLine 和内置 Python 的 sqlite3 重叠：平时省着用内置 python_run，要表结构 / 输出格式 / .sql 脚本再用它。
     const val CLI_MODE_DESC_SQLINE_NECESSARY = "平时查 SQLite 用内置 python_run；要看表结构、换输出格式、跑 .sql 脚本时才用 SQLLine。"
     const val CLI_MODE_DESC_SQLINE_HEAVY = "成批的 SQL、大库、要反复查时直接用 SQLLine；单条简单查询仍可用内置 python_run。"
+    // OCR 和模型直接读图重叠：平时零星图片先让支持读图的模型看，要稳定逐行文字和坐标再用它。
+    const val CLI_MODE_DESC_OCR_NECESSARY = "平时零星图片先让支持读图的模型直接看；要稳定的逐行文字和坐标、或模型读不清时才用 OCR（外置）。"
+    const val CLI_MODE_DESC_OCR_HEAVY = "成批图片、多页扫描件、反复识别直接用 OCR（外置）；单张能直接看清的图仍可由模型读。"
     const val CLI_MODE_DESC_NECESSARY = "平时用内置工具，做不了再找外置。"
     const val CLI_MODE_DESC_HEAVY = "重活和批量处理优先走外置，常规小活仍走内置。"
 
@@ -132,14 +135,15 @@ object StringsSettingsTable {
     const val CLI_NEEDS_LOGIN = "需要登录"
     const val CLI_NO_LOGIN = "不用登录"
     const val CLI_TAP_FOR_DETAILS = "点开看介绍"
-    // 离线默认表：引擎没给（或者这一版引擎还没带上）显示名、一句话简介时用。本来就是英文名的（libtv / ffmpeg / curl / rust）不用给。
+    // 离线默认表：引擎没给（或者这一版引擎还没带上）显示名、一句话简介时用。本来就是英文名的（libtv / rust）保留原名；
+    // 外置的 ffmpeg / curl 和其它外置工具一样带「（外置）」（英文按惯例写 (external)）。
     const val CLI_NAME_PYTHON = "Python（外置）"
     const val CLI_NAME_JDK = "JDK（外置）"
     const val CLI_NAME_DART = "Dart（外置）"
-    // R 的显示名不带「外置」：引擎清单里就叫「R工程」（engine/i18n 的 catalog.r.displayName），英文是 R Projects。
-    const val CLI_NAME_R = "R工程"
-    // Octave 在界面上也不叫本名，叫「科学计算」（engine/i18n 的 catalog.octave.displayName），英文是 Scientific Computing。
-    const val CLI_NAME_OCTAVE = "科学计算"
+    // R 的显示名在界面上叫「R工程（外置）」，英文是 R Projects (external)。
+    const val CLI_NAME_R = "R工程（外置）"
+    // Octave 在界面上也不叫本名，叫「科学计算（外置）」，英文是 Scientific Computing (external)。
+    const val CLI_NAME_OCTAVE = "科学计算（外置）"
     // PHP 的显示名照引擎清单里的叫法（engine/i18n 的 catalog.php.displayName），英文是 PHP (external)。
     const val CLI_NAME_PHP = "PHP（外置）"
     // ImageMagick 和 C# 的显示名同样照引擎清单（catalog.imagemagick.displayName / catalog.dotnet.displayName）。
@@ -147,11 +151,22 @@ object StringsSettingsTable {
     const val CLI_NAME_DOTNET = "C#（外置）"
     // SQLLine（外置）的显示名照引擎清单（catalog.sqlline.displayName）。
     const val CLI_NAME_SQLINE = "SQLLine（外置）"
+    // ffmpeg / curl 也是外置工具，显示名带「（外置）」。
+    const val CLI_NAME_FFMPEG = "ffmpeg（外置）"
+    const val CLI_NAME_CURL = "curl（外置）"
+    const val CLI_NAME_OCR = "OCR（外置）"
+    const val CLI_NAME_LATEX = "LaTeX（外置）"
     const val CLI_SUMMARY_LIBTV = "LibTV 命令行：操作画布、生成图片和视频、下载产物。"
     const val CLI_SUMMARY_PYTHON = "独立的命令行 Python 3.13，自带 pip，可按项目装第三方包。"
     const val CLI_SUMMARY_FFMPEG = "专业音视频命令行工具：无损快剪、MP3、GIF、软字幕、4K 与批量处理。"
     const val CLI_SUMMARY_RUST = "官方 Rust 工具链（rustc / cargo / 标准库）：写、编、跑 Rust 工程。"
     const val CLI_SUMMARY_CURL = "完整的命令行 HTTP / HTTPS 客户端：上传、断点续传、cookie、看响应头。"
+    const val CLI_SUMMARY_OCR = "PP-OCRv6 small 中文 / 英文 OCR（Apache-2.0，不用 OpenCV）：识别工作区里的图片，输出文本或带坐标的 JSON；借外置 Python 3.13 运行，要先装好并打开 Python（外置）。下载约 93 MB，首次在项目里运行会离线解压约 167 MB 到项目依赖目录。"
+    const val CLI_SUMMARY_LATEX = "XeLaTeX + ctex + Fandol 中文排版（TeX Live 2020）：把工作区里的 .tex 编成文字可选中的 PDF，支持公式和常用宏包；借外置 Python 3.13 运行，要先装好并打开 Python（外置）。下载约 122 MB、装好约 141 MB，首次项目运行再离线解出约 87 MB。"
+    const val CLI_LICENSE_OCR = "Apache-2.0（RapidOCRLite 代码 / PP-OCRv6 small det/rec + PP-OCRv4 mobile 方向分类 / PaddleOCR）+ MIT（onnxruntime）+ 各依赖许可见 LICENSES/"
+    const val CLI_LICENSE_LATEX = "TeX Live 汇编许可（LPPL / GPL / OFL 等，逐包见 LICENSES/）"
+    const val CLI_MEMORY_ADVICE_OCR = "建议 8 GB 内存及以上的手机使用；大图或多页建议分批，最长边限制 1600。"
+    const val CLI_MEMORY_ADVICE_LATEX = "建议 8 GB 内存及以上的手机使用；大文档编译期间不要并行 OCR / 大计算。"
     const val CLI_SUMMARY_JDK = "完整版 OpenJDK 21 LTS（Temurin），与项目级 JDK 17 并存、不接管 java / javac：带 javap / javadoc / jlink / jmod / jshell 等全套工具。"
     // 和引擎清单里给设置页的那句简介（engine/i18n 的 catalog.dart.description）逐字一样：引擎连不上时卡片上看到的是同一句话。
     const val CLI_SUMMARY_DART = "官方 Dart SDK 3.13.7：写、编、跑 Dart 程序（dart run / compile / pub / analyze / test）；编出来的可执行文件可以在当前工作区里直接运行。"
@@ -295,6 +310,8 @@ object StringsSettingsTable {
     const val CLI_INSTALL_DESC_SQLINE = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；它借外置 JDK 的 java 运行，要先装好并打开 JDK（外置）；默认「省着用」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     // 没写专门介绍的工具：第一段，然后引擎给的内存建议（可能没有），最后一段。
     const val CLI_INSTALL_SIZE_DEFAULT = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
+    /** 有内存建议时的第一段（中文和 CLI_INSTALL_SIZE_DEFAULT 一样以「。」结尾，{advice} 直接接在后面）。 */
+    const val CLI_INSTALL_SIZE_DEFAULT_WITH_ADVICE = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}"
     const val CLI_INSTALL_TAIL_DEFAULT = "装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_REMOVE_TITLE = "删除「{name}」？"
     // 卸载确认框的正文：libtv / 要登录的工具、Python、ffmpeg、JDK、Dart、R、Octave、PHP、ImageMagick、C# 各一条，其它工具一条。都收在「工作区里的文件不受影响」上。
@@ -612,6 +629,30 @@ object StringsSettingsTable {
     const val CLI_INSTALL_DESC_SSH = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；App 里没有内置的 SSH，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。"
     const val CLI_REMOVE_DESC_SSH = "会把外置 SSH 程序、它自己目录里的数据（包括生成的密钥和 known_hosts），以及「技能」里对应的那份使用说明一起删掉。工作区里的文件不受影响，以后要用可以随时在这里重装（重装后要重新生成 / 添加密钥）。"
     const val CLI_REMOVED_NOTICE_SSH = "已删除「{name}」：程序、工具家里的密钥和对应技能都清掉了。工作区里的文件不受影响，以后要用可以随时重装。"
+
+    // ---- 设置 → CLI：外置 OCR / LaTeX（1.7.5）----
+    // OCR：Python（外置）卡片下的子项，借外置 Python 3.13 运行；项目依赖 ocr-site 首次运行时离线解压。
+    const val CLI_DETAIL_OCR_WHAT = "PP-OCRv6 small 中文 / 英文 OCR（Apache-2.0，不用 OpenCV），版本钉死（rapidocrlite 5.0.0a18 + onnxruntime 1.32.0 + PP-OCRv6 small det/rec + PP-OCRv4 mobile 方向分类）。本地模型、不联网，来源是随工具带的载荷（14 个 wheel + 4 个模型），由你在这里自己下载安装，不随 App 包分发，许可为 Apache-2.0（RapidOCRLite 代码 / PP-OCRv6 small det/rec + PP-OCRv4 mobile 方向分类 / PaddleOCR）+ MIT（onnxruntime）+ 各依赖许可见安装目录 LICENSES/。它借外置 Python 3.13 运行，受窄权限护栏约束：只能读写当前工作区、它自己的家和本项目依赖目录（ocr-site），下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_OCR_CAN_DO = "• 能干什么：识别当前工作区里的 PNG / JPEG / WebP / BMP 等图片里的中文、英文和数字，默认按行输出文本；--json 给出每行的 text、score 和四点坐标 box；默认最长边缩到 1600（不放大），支持 --score 置信度阈值、--max-side、--no-cls 和 --output 写回工作区。"
+    const val CLI_DETAIL_OCR_ENTRY = "• 入口只有 ocr 一个：ocr 图片.png、ocr 图片.png --json；模型通过 cli_run 调，交互 shell 里也可直接写 ocr。"
+    const val CLI_DETAIL_OCR_LIMITS = "• 用不了这些：不能直接读 PDF（扫描页先用 document_screenshot 或 ImageMagick 转成图片）；不做可搜索 PDF、版面重建、表格结构化，也不保证手写体；不联网下载模型、不自动调内置工具、不提供常驻服务；超过 8000 万像素的图会被拒绝。"
+    const val CLI_DETAIL_OCR_PYTHON = "• 要先装好并打开 Python（外置）：它是「Python（外置）」卡片下的子项，借外置 Python 3.13 运行；Python 没装或被关掉时不能装、也不能用，卸载 Python 前要先卸载它。"
+    const val CLI_DETAIL_OCR_SWITCH = "• 装好后默认「省着用」（零星图片先让支持读图的模型直接看；要稳定的逐行文字和坐标、或模型读不清时才用 OCR），也可以切到「大活优先」（成批图片、多页扫描件、反复识别直接用 OCR）；两档只管模型先直接看图还是先用 OCR，装的内容不分档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_OCR_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）；首次在项目里运行会离线解压约 167 MB 到项目依赖目录（ocr-site），换项目或清理后会离线重解；卸载 OCR 不删各项目依赖，仍留在「设置 → 项目管理 → 项目依赖」里按项目清理。"
+    const val CLI_INSTALL_DESC_OCR = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；它是「Python（外置）」卡片下的子项，借外置 Python 3.13 运行，要先装好并打开 Python（外置）；首次在项目里运行会离线解压约 167 MB 到项目依赖目录；默认「省着用」，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失；卸载不删各项目依赖，仍在「设置 → 项目管理 → 项目依赖」里按项目清理。"
+    const val CLI_REMOVE_DESC_OCR = "会把外置 OCR 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。Python（外置）和工作区里的文件不受影响；各项目首次运行时解出的 OCR 依赖（项目依赖 ocr-site）不会被删，仍留在「设置 → 项目管理 → 项目依赖」里按项目清理，以后要用可以随时在这里重装。"
+    const val CLI_REMOVED_NOTICE_OCR = "已删除「{name}」：程序和对应技能都清掉了。Python（外置）不受影响，各项目的 OCR 项目依赖（ocr-site）不删，仍在「设置 → 项目管理 → 项目依赖」里按项目清理；以后要用可以随时重装。"
+    // LaTeX：Python（外置）卡片下的子项，借外置 Python 3.13 运行；项目依赖 latex-texmf 首次运行时离线解压。
+    const val CLI_DETAIL_LATEX_WHAT = "XeLaTeX + ctex + Fandol 中文排版（TeX Live 2020，版本 2020.20210202-3，来自 Debian 11 官方包）。来源是 Debian 官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 TeX Live 汇编许可（LPPL / GPL / OFL 等，逐包见安装目录 LICENSES/）。它借外置 Python 3.13 运行，受窄权限护栏约束：只能读写当前工作区、它自己的家和本项目依赖目录（latex-texmf），下载文件夹、别的项目、引擎和凭据都碰不到。"
+    const val CLI_DETAIL_LATEX_CAN_DO = "• 能干什么：把工作区里的 .tex 用 XeLaTeX 两段编译（xelatex -no-pdf → xdvipdfmx）排成文字可选中的 PDF，默认输出到 .zcode/artifacts/latex/；支持中文（ctexart / ctexbook / ctexrep，Fandol 宋 / 黑 / 楷 / 仿宋）、公式和常用宏包。"
+    const val CLI_DETAIL_LATEX_ENTRY = "• 入口只有 latex 一个：latex build 报告.tex（build 可省略）、latex which 宏包.sty、latex prepare；输入的 .tex 和插图必须在当前工作区里，输出也只能写工作区。"
+    const val CLI_DETAIL_LATEX_LIMITS = "• 用不了这些：没有 tikz / pgf、tcolorbox、enumitem、biblatex、multirow、makecell、siunitx、titlesec、tocloft、xurl、cleveref 这些宏包；没有 pdfLaTeX / LuaLaTeX、bibtex / biber / tlmgr / Perl，不能联网装宏包，也不支持 shell-escape。"
+    const val CLI_DETAIL_LATEX_PYTHON = "• 要先装好并打开 Python（外置）：它是「Python（外置）」卡片下的子项，借外置 Python 3.13 运行；Python 没装或被关掉时不能装、也不能用，卸载 Python 前要先卸载它。"
+    const val CLI_DETAIL_LATEX_SWITCH = "• App 里没有内置的 LaTeX，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
+    const val CLI_DETAIL_LATEX_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）；首次在项目里运行会离线解出约 87 MB 到项目依赖目录（latex-texmf），第一次编译还会生成 xelatex.fmt；卸载 LaTeX 不删各项目依赖，仍留在「设置 → 项目管理 → 项目依赖」里按项目清理。"
+    const val CLI_INSTALL_DESC_LATEX = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；它是「Python（外置）」卡片下的子项，借外置 Python 3.13 运行，要先装好并打开 Python（外置）；首次在项目里运行会离线解出约 87 MB 到项目依赖目录；App 里没有内置的 LaTeX，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失；卸载不删各项目依赖，仍在「设置 → 项目管理 → 项目依赖」里按项目清理。"
+    const val CLI_REMOVE_DESC_LATEX = "会把外置 LaTeX 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。Python（外置）和工作区里的文件不受影响；各项目首次运行时解出的 LaTeX 依赖（项目依赖 latex-texmf）不会被删，仍留在「设置 → 项目管理 → 项目依赖」里按项目清理，以后要用可以随时在这里重装。"
+    const val CLI_REMOVED_NOTICE_LATEX = "已删除「{name}」：程序和对应技能都清掉了。Python（外置）不受影响，各项目的 LaTeX 项目依赖（latex-texmf）不删，仍在「设置 → 项目管理 → 项目依赖」里按项目清理；以后要用可以随时重装。"
 }
 
 /** 设置页文案的英文。 */
@@ -666,9 +707,9 @@ object StringsSettingsEn {
     const val CLI_WORKING = "Working…"
     const val CLI_CLEAR_RECORD = "Clear record"
     const val CLI_CLEAR = "Clear"
-    // JDK 卡片底下子项的区块小标题，以及 JDK 装着但关着时的提示（CliSection.kt / CliLogic.kt）。
-    const val CLI_SUBOPTION_TITLE = "Optional add-on for the JDK"
-    const val CLI_SUBOPTION_NEEDS_JDK = "Switch on JDK (external) first to use it"
+    // 父工具卡片底下子项的区块小标题，以及父工具装着但关着时的提示（CliSection.kt / CliLogic.kt）；{name} 由 CliLogic 按父工具填。
+    const val CLI_SUBOPTION_TITLE = "Optional add-ons for {name}"
+    const val CLI_SUBOPTION_NEEDS_PARENT = "Switch on {name} first to use it"
 
     // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
 
@@ -697,6 +738,8 @@ object StringsSettingsEn {
     // SQLLine 和内置 Python 的 sqlite3 重叠：平时省着用内置 python_run，要表结构 / 输出格式 / .sql 脚本再用它。
     const val CLI_MODE_DESC_SQLINE_NECESSARY = "Use the built-in python_run for routine SQLite queries; use SQLLine only when you need to inspect table structures, change the output format or run .sql scripts."
     const val CLI_MODE_DESC_SQLINE_HEAVY = "Batch SQL, large databases and repeated queries go straight to SQLLine; a single simple query can still use the built-in python_run."
+    const val CLI_MODE_DESC_OCR_NECESSARY = "For the occasional image, let a vision-capable model look at it directly first; use OCR (external) only when you need stable line-by-line text with coordinates, or the model can't read it clearly."
+    const val CLI_MODE_DESC_OCR_HEAVY = "Batch images, multi-page scans and repeated recognition go straight to OCR (external); a single image the model can read clearly can still be read by the model."
     const val CLI_MODE_DESC_NECESSARY = "Use the built-in tools by default and fall back to the external one only when they can't do the job."
     const val CLI_MODE_DESC_HEAVY = "Heavy jobs and batch processing prefer the external one; routine small jobs still use the built-in one."
 
@@ -711,10 +754,10 @@ object StringsSettingsEn {
     const val CLI_NAME_PYTHON = "Python (external)"
     const val CLI_NAME_JDK = "JDK (external)"
     const val CLI_NAME_DART = "Dart (external)"
-    // R 的名字不带「(external)」：照引擎英文表里的叫法（engine/i18n/en-US.mjs 的 catalog.r.displayName），中文叫「R工程」。
-    const val CLI_NAME_R = "R Projects"
-    // Octave 在界面上叫「科学计算」，英文照引擎英文表里的 catalog.octave.displayName。
-    const val CLI_NAME_OCTAVE = "Scientific Computing"
+    // R 的中文叫「R工程（外置）」，英文按其它外置工具的惯例写「R Projects (external)」。
+    const val CLI_NAME_R = "R Projects (external)"
+    // Octave 在界面上叫「科学计算（外置）」，英文写「Scientific Computing (external)」。
+    const val CLI_NAME_OCTAVE = "Scientific Computing (external)"
     // PHP 的英文名照引擎英文表里的 catalog.php.displayName。
     const val CLI_NAME_PHP = "PHP (external)"
     // ImageMagick 和 C# 的英文名照引擎英文表里的 catalog.imagemagick.displayName / catalog.dotnet.displayName。
@@ -722,11 +765,22 @@ object StringsSettingsEn {
     const val CLI_NAME_DOTNET = "C# (external)"
     // SQLLine 的英文名照引擎英文表里的 catalog.sqlline.displayName。
     const val CLI_NAME_SQLINE = "SQLLine (external)"
+    // ffmpeg / curl 也是外置工具，英文同样带「(external)」。
+    const val CLI_NAME_FFMPEG = "ffmpeg (external)"
+    const val CLI_NAME_CURL = "curl (external)"
+    const val CLI_NAME_OCR = "OCR (external)"
+    const val CLI_NAME_LATEX = "LaTeX (external)"
     const val CLI_SUMMARY_LIBTV = "LibTV command line: work with canvases, generate images and videos, and download the results."
     const val CLI_SUMMARY_PYTHON = "A standalone command-line Python 3.13 with pip; install third-party packages per project."
     const val CLI_SUMMARY_FFMPEG = "A professional audio/video command-line tool: lossless trimming, MP3, GIF, soft subtitles, 4K and batch processing."
     const val CLI_SUMMARY_RUST = "The official Rust toolchain (rustc / cargo / standard library): write, build and run Rust projects."
     const val CLI_SUMMARY_CURL = "A complete command-line HTTP / HTTPS client: uploads, resumable downloads, cookies and response headers."
+    const val CLI_SUMMARY_OCR = "PP-OCRv6 small Chinese / English OCR (Apache-2.0, no OpenCV): recognize images in the workspace and return text or JSON with coordinates. It runs on external Python 3.13, so install and switch on Python (external) first. About 93 MB to download; the first run in a project unpacks about 167 MB offline into the project dependency directory."
+    const val CLI_SUMMARY_LATEX = "XeLaTeX + ctex + Fandol Chinese typesetting (TeX Live 2020): compile .tex files in the workspace into PDFs with selectable text, with formulas and common packages. It runs on external Python 3.13, so install and switch on Python (external) first. About 122 MB to download and about 141 MB installed; the first run in a project unpacks about 87 MB offline."
+    const val CLI_LICENSE_OCR = "Apache-2.0 (RapidOCRLite code / PP-OCRv6 small det/rec + PP-OCRv4 mobile direction classification / PaddleOCR) + MIT (onnxruntime) + dependency licenses in LICENSES/"
+    const val CLI_LICENSE_LATEX = "TeX Live collection licenses (LPPL / GPL / OFL and others, per package in LICENSES/)"
+    const val CLI_MEMORY_ADVICE_OCR = "Recommended for phones with 8 GB of RAM or more; split large images or batches, with the longest side limited to 1600."
+    const val CLI_MEMORY_ADVICE_LATEX = "Recommended for phones with 8 GB of RAM or more; do not run OCR or other heavy jobs in parallel with large document builds."
     const val CLI_SUMMARY_JDK = "Full OpenJDK 21 LTS (Temurin) that coexists with the project-level JDK 17 without taking over java / javac: the complete toolset including javap / javadoc / jlink / jmod / jshell."
     const val CLI_SUMMARY_DART = "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace."
     const val CLI_SUMMARY_R = "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler)."
@@ -856,6 +910,8 @@ object StringsSettingsEn {
     const val CLI_INSTALL_DESC_DOTNET = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} Downloads come only from Microsoft's own servers, with no mirror in China, so it can take a while on a slow network. It works as soon as it's installed, with no engine restart; there's no built-in .NET in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_DESC_SQLINE = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it runs on the external JDK's java, so JDK (external) must be installed and switched on first; it defaults to “As needed”, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_INSTALL_SIZE_DEFAULT = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards)."
+    // 有内存建议时用这一条：句号后空一格再接 {advice}，避免和后面的 memoryNote 粘成「afterwards).Recommended」。
+    const val CLI_INSTALL_SIZE_DEFAULT_WITH_ADVICE = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice}"
     // 中文是直接接在前一句后面的（内存建议可能没有，所以不并进上一条）；英文句子之间要空一格，空格写在这一条开头。
     const val CLI_INSTALL_TAIL_DEFAULT = " It works as soon as it's installed, with no engine restart; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_REMOVE_TITLE = "Delete “{name}”?"
@@ -1142,6 +1198,30 @@ object StringsSettingsEn {
     const val CLI_INSTALL_DESC_SSH = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; the app has no built-in SSH, so it only has an on/off switch with no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted."
     const val CLI_REMOVE_DESC_SSH = "This deletes the external SSH program, the data in its own directory (including generated keys and known_hosts), and its instructions in “Skills”. Files in the workspace are not affected, and you can reinstall here any time you need it (you will need to generate / add keys again after reinstalling)."
     const val CLI_REMOVED_NOTICE_SSH = "Deleted “{name}”: the program, the keys in the tool's home and its skill are all cleared. Files in the workspace are not affected; reinstall it any time you need it later."
+
+    // ---- 设置 → CLI：外置 OCR / LaTeX（1.7.5）----
+    // OCR: a sub-item under the Python (external) card, running on external Python 3.13; the ocr-site project dependency is unpacked offline on first run.
+    const val CLI_DETAIL_OCR_WHAT = "PP-OCRv6 small Chinese / English OCR (Apache-2.0, no OpenCV), pinned to rapidocrlite 5.0.0a18 + onnxruntime 1.32.0 + PP-OCRv6 small det/rec and a PP-OCRv4 mobile direction classifier. Local models, no network; it comes from the payload bundled with the tool (14 wheels + 4 models), downloaded and installed by you here rather than shipped with the app, and is licensed under Apache-2.0 (RapidOCRLite code / PP-OCRv6 small det/rec + PP-OCRv4 mobile direction classification / PaddleOCR) + MIT (onnxruntime) + dependency licenses in LICENSES/ in the install directory. It runs on external Python 3.13 and is confined by narrow guard rails: it can read and write only the current workspace, its own home and this project's dependency directory (ocr-site), and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_OCR_CAN_DO = "• What it can do: recognize Chinese, English and digits in PNG / JPEG / WebP / BMP images in the current workspace, printing line-by-line text by default; --json returns each line's text, score and four-point box; the longest side is scaled to 1600 by default (never enlarged), and --score, --max-side, --no-cls and --output (writing back into the workspace) are supported."
+    const val CLI_DETAIL_OCR_ENTRY = "• There is a single entry point, ocr: ocr image.png, ocr image.png --json; the model calls it through cli_run, and you can also type ocr directly in the interactive shell."
+    const val CLI_DETAIL_OCR_LIMITS = "• What doesn't work: it can't read PDFs directly (turn scanned pages into images with document_screenshot or ImageMagick first); it doesn't produce searchable PDFs, layout reconstruction or structured tables, and doesn't guarantee handwriting; it never downloads models over the network, never calls built-in tools by itself and provides no resident service; images over 80 million pixels are rejected."
+    const val CLI_DETAIL_OCR_PYTHON = "• Python (external) must be installed and switched on first: it is a sub-item under the Python (external) card and runs on external Python 3.13; when Python isn't installed or is switched off it can't be installed or used, and you have to delete it before deleting Python."
+    const val CLI_DETAIL_OCR_SWITCH = "• Once installed it defaults to “As needed” (let a vision-capable model look at the occasional image directly first; use OCR only when you need stable line-by-line text with coordinates, or the model can't read it clearly); you can switch to “Heavy jobs first” (batch images, multi-page scans and repeated recognition go straight to OCR). The two modes only decide whether the model looks at images directly first or uses OCR first — the installed files are the same either way. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_OCR_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards); the first run in a project unpacks about 167 MB offline into the project dependency directory (ocr-site), and switching projects or cleaning it unpacks it offline again; deleting OCR doesn't delete each project's dependencies, which stay under “Settings → Project Management → Dependencies” to be cleaned up per project."
+    const val CLI_INSTALL_DESC_OCR = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it is a sub-item under the Python (external) card and runs on external Python 3.13, so Python (external) must be installed and switched on first; the first run in a project unpacks about 167 MB offline into the project dependency directory; it defaults to “As needed”, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted; deleting it doesn't delete each project's dependencies, which stay under “Settings → Project Management → Dependencies” to be cleaned up per project."
+    const val CLI_REMOVE_DESC_OCR = "This deletes the external OCR program, the data in its own directory, and its instructions in “Skills”. Python (external) and files in the workspace are not affected; the OCR dependency unpacked in each project on first run (the ocr-site project dependency) is not deleted and stays under “Settings → Project Management → Dependencies” to be cleaned up per project, and you can reinstall here any time you need it."
+    const val CLI_REMOVED_NOTICE_OCR = "Deleted “{name}”: the program and its skill are cleared. Python (external) is unaffected, and each project's OCR project dependency (ocr-site) is kept and stays under “Settings → Project Management → Dependencies” to be cleaned up per project; reinstall it any time you need it later."
+    // LaTeX: a sub-item under the Python (external) card, running on external Python 3.13; the latex-texmf project dependency is unpacked offline on first run.
+    const val CLI_DETAIL_LATEX_WHAT = "XeLaTeX + ctex + Fandol Chinese typesetting (TeX Live 2020, version 2020.20210202-3, from official Debian 11 packages). It comes from the official Debian archive plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under the TeX Live collection licenses (LPPL / GPL / OFL and others, per package in LICENSES/ in the install directory). It runs on external Python 3.13 and is confined by narrow guard rails: it can read and write only the current workspace, its own home and this project's dependency directory (latex-texmf), and can't touch the Downloads folder, other projects, the engine or credentials."
+    const val CLI_DETAIL_LATEX_CAN_DO = "• What it can do: compile .tex files in the workspace with XeLaTeX in two passes (xelatex -no-pdf → xdvipdfmx) into PDFs with selectable text, written to .zcode/artifacts/latex/ by default; it supports Chinese (ctexart / ctexbook / ctexrep, Fandol Song / Hei / Kai / FangSong), formulas and common packages."
+    const val CLI_DETAIL_LATEX_ENTRY = "• There is a single entry point, latex: latex build report.tex (build is optional), latex which package.sty, latex prepare; the input .tex and figures must be in the current workspace, and output can only go inside the workspace."
+    const val CLI_DETAIL_LATEX_LIMITS = "• What doesn't work: tikz / pgf, tcolorbox, enumitem, biblatex, multirow, makecell, siunitx, titlesec, tocloft, xurl and cleveref are not included; there is no pdfLaTeX / LuaLaTeX, bibtex / biber / tlmgr or Perl, no way to install packages over the network, and no shell-escape support."
+    const val CLI_DETAIL_LATEX_PYTHON = "• Python (external) must be installed and switched on first: it is a sub-item under the Python (external) card and runs on external Python 3.13; when Python isn't installed or is switched off it can't be installed or used, and you have to delete it before deleting Python."
+    const val CLI_DETAIL_LATEX_SWITCH = "• There's no built-in LaTeX in the app, so it just has a switch and no “As needed” / “Heavy jobs first” modes. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
+    const val CLI_DETAIL_LATEX_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards); the first run in a project unpacks about 87 MB offline into the project dependency directory (latex-texmf), and the first compile also generates xelatex.fmt; deleting LaTeX doesn't delete each project's dependencies, which stay under “Settings → Project Management → Dependencies” to be cleaned up per project."
+    const val CLI_INSTALL_DESC_LATEX = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it is a sub-item under the Python (external) card and runs on external Python 3.13, so Python (external) must be installed and switched on first; the first run in a project unpacks about 87 MB offline into the project dependency directory; there's no built-in LaTeX in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted; deleting it doesn't delete each project's dependencies, which stay under “Settings → Project Management → Dependencies” to be cleaned up per project."
+    const val CLI_REMOVE_DESC_LATEX = "This deletes the external LaTeX program, the data in its own directory, and its instructions in “Skills”. Python (external) and files in the workspace are not affected; the LaTeX dependency unpacked in each project on first run (the latex-texmf project dependency) is not deleted and stays under “Settings → Project Management → Dependencies” to be cleaned up per project, and you can reinstall here any time you need it."
+    const val CLI_REMOVED_NOTICE_LATEX = "Deleted “{name}”: the program and its skill are cleared. Python (external) is unaffected, and each project's LaTeX project dependency (latex-texmf) is kept and stays under “Settings → Project Management → Dependencies” to be cleaned up per project; reinstall it any time you need it later."
 }
 
 /** 设置页文案入口：调用点一律从这里取，切语言不用改调用点。 */
@@ -1195,7 +1275,7 @@ object StringsSettings {
     val CLI_CLEAR_RECORD get() = uiText(StringsSettingsTable.CLI_CLEAR_RECORD, StringsSettingsEn.CLI_CLEAR_RECORD)
     val CLI_CLEAR get() = uiText(StringsSettingsTable.CLI_CLEAR, StringsSettingsEn.CLI_CLEAR)
     val CLI_SUBOPTION_TITLE get() = uiText(StringsSettingsTable.CLI_SUBOPTION_TITLE, StringsSettingsEn.CLI_SUBOPTION_TITLE)
-    val CLI_SUBOPTION_NEEDS_JDK get() = uiText(StringsSettingsTable.CLI_SUBOPTION_NEEDS_JDK, StringsSettingsEn.CLI_SUBOPTION_NEEDS_JDK)
+    val CLI_SUBOPTION_NEEDS_PARENT get() = uiText(StringsSettingsTable.CLI_SUBOPTION_NEEDS_PARENT, StringsSettingsEn.CLI_SUBOPTION_NEEDS_PARENT)
 
     // ---- 设置 → CLI：已装卡片（元信息行、停用说明、两档）----
 
@@ -1222,6 +1302,8 @@ object StringsSettings {
     val CLI_MODE_DESC_IMAGEMAGICK_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_IMAGEMAGICK_HEAVY, StringsSettingsEn.CLI_MODE_DESC_IMAGEMAGICK_HEAVY)
     val CLI_MODE_DESC_SQLINE_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_SQLINE_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_SQLINE_NECESSARY)
     val CLI_MODE_DESC_SQLINE_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_SQLINE_HEAVY, StringsSettingsEn.CLI_MODE_DESC_SQLINE_HEAVY)
+    val CLI_MODE_DESC_OCR_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_OCR_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_OCR_NECESSARY)
+    val CLI_MODE_DESC_OCR_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_OCR_HEAVY, StringsSettingsEn.CLI_MODE_DESC_OCR_HEAVY)
     val CLI_MODE_DESC_NECESSARY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_NECESSARY, StringsSettingsEn.CLI_MODE_DESC_NECESSARY)
     val CLI_MODE_DESC_HEAVY get() = uiText(StringsSettingsTable.CLI_MODE_DESC_HEAVY, StringsSettingsEn.CLI_MODE_DESC_HEAVY)
 
@@ -1241,11 +1323,21 @@ object StringsSettings {
     val CLI_NAME_IMAGEMAGICK get() = uiText(StringsSettingsTable.CLI_NAME_IMAGEMAGICK, StringsSettingsEn.CLI_NAME_IMAGEMAGICK)
     val CLI_NAME_DOTNET get() = uiText(StringsSettingsTable.CLI_NAME_DOTNET, StringsSettingsEn.CLI_NAME_DOTNET)
     val CLI_NAME_SQLINE get() = uiText(StringsSettingsTable.CLI_NAME_SQLINE, StringsSettingsEn.CLI_NAME_SQLINE)
+    val CLI_NAME_FFMPEG get() = uiText(StringsSettingsTable.CLI_NAME_FFMPEG, StringsSettingsEn.CLI_NAME_FFMPEG)
+    val CLI_NAME_CURL get() = uiText(StringsSettingsTable.CLI_NAME_CURL, StringsSettingsEn.CLI_NAME_CURL)
+    val CLI_NAME_OCR get() = uiText(StringsSettingsTable.CLI_NAME_OCR, StringsSettingsEn.CLI_NAME_OCR)
+    val CLI_NAME_LATEX get() = uiText(StringsSettingsTable.CLI_NAME_LATEX, StringsSettingsEn.CLI_NAME_LATEX)
     val CLI_SUMMARY_LIBTV get() = uiText(StringsSettingsTable.CLI_SUMMARY_LIBTV, StringsSettingsEn.CLI_SUMMARY_LIBTV)
     val CLI_SUMMARY_PYTHON get() = uiText(StringsSettingsTable.CLI_SUMMARY_PYTHON, StringsSettingsEn.CLI_SUMMARY_PYTHON)
     val CLI_SUMMARY_FFMPEG get() = uiText(StringsSettingsTable.CLI_SUMMARY_FFMPEG, StringsSettingsEn.CLI_SUMMARY_FFMPEG)
     val CLI_SUMMARY_RUST get() = uiText(StringsSettingsTable.CLI_SUMMARY_RUST, StringsSettingsEn.CLI_SUMMARY_RUST)
     val CLI_SUMMARY_CURL get() = uiText(StringsSettingsTable.CLI_SUMMARY_CURL, StringsSettingsEn.CLI_SUMMARY_CURL)
+    val CLI_SUMMARY_OCR get() = uiText(StringsSettingsTable.CLI_SUMMARY_OCR, StringsSettingsEn.CLI_SUMMARY_OCR)
+    val CLI_SUMMARY_LATEX get() = uiText(StringsSettingsTable.CLI_SUMMARY_LATEX, StringsSettingsEn.CLI_SUMMARY_LATEX)
+    val CLI_LICENSE_OCR get() = uiText(StringsSettingsTable.CLI_LICENSE_OCR, StringsSettingsEn.CLI_LICENSE_OCR)
+    val CLI_LICENSE_LATEX get() = uiText(StringsSettingsTable.CLI_LICENSE_LATEX, StringsSettingsEn.CLI_LICENSE_LATEX)
+    val CLI_MEMORY_ADVICE_OCR get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_OCR, StringsSettingsEn.CLI_MEMORY_ADVICE_OCR)
+    val CLI_MEMORY_ADVICE_LATEX get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_LATEX, StringsSettingsEn.CLI_MEMORY_ADVICE_LATEX)
     val CLI_SUMMARY_JDK get() = uiText(StringsSettingsTable.CLI_SUMMARY_JDK, StringsSettingsEn.CLI_SUMMARY_JDK)
     val CLI_SUMMARY_DART get() = uiText(StringsSettingsTable.CLI_SUMMARY_DART, StringsSettingsEn.CLI_SUMMARY_DART)
     val CLI_SUMMARY_R get() = uiText(StringsSettingsTable.CLI_SUMMARY_R, StringsSettingsEn.CLI_SUMMARY_R)
@@ -1361,6 +1453,7 @@ object StringsSettings {
     val CLI_INSTALL_DESC_DOTNET get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_DOTNET, StringsSettingsEn.CLI_INSTALL_DESC_DOTNET)
     val CLI_INSTALL_DESC_SQLINE get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_SQLINE, StringsSettingsEn.CLI_INSTALL_DESC_SQLINE)
     val CLI_INSTALL_SIZE_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_SIZE_DEFAULT, StringsSettingsEn.CLI_INSTALL_SIZE_DEFAULT)
+    val CLI_INSTALL_SIZE_DEFAULT_WITH_ADVICE get() = uiText(StringsSettingsTable.CLI_INSTALL_SIZE_DEFAULT_WITH_ADVICE, StringsSettingsEn.CLI_INSTALL_SIZE_DEFAULT_WITH_ADVICE)
     val CLI_INSTALL_TAIL_DEFAULT get() = uiText(StringsSettingsTable.CLI_INSTALL_TAIL_DEFAULT, StringsSettingsEn.CLI_INSTALL_TAIL_DEFAULT)
     val CLI_REMOVE_TITLE get() = uiText(StringsSettingsTable.CLI_REMOVE_TITLE, StringsSettingsEn.CLI_REMOVE_TITLE)
     val CLI_REMOVE_DESC_LIBTV get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_LIBTV, StringsSettingsEn.CLI_REMOVE_DESC_LIBTV)
@@ -1643,4 +1736,26 @@ object StringsSettings {
     val CLI_INSTALL_DESC_SSH get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_SSH, StringsSettingsEn.CLI_INSTALL_DESC_SSH)
     val CLI_REMOVE_DESC_SSH get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_SSH, StringsSettingsEn.CLI_REMOVE_DESC_SSH)
     val CLI_REMOVED_NOTICE_SSH get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_SSH, StringsSettingsEn.CLI_REMOVED_NOTICE_SSH)
+
+    // ---- 设置 → CLI：外置 OCR / LaTeX（1.7.5）----
+    val CLI_DETAIL_OCR_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_OCR_WHAT, StringsSettingsEn.CLI_DETAIL_OCR_WHAT)
+    val CLI_DETAIL_OCR_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_OCR_CAN_DO, StringsSettingsEn.CLI_DETAIL_OCR_CAN_DO)
+    val CLI_DETAIL_OCR_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_OCR_ENTRY, StringsSettingsEn.CLI_DETAIL_OCR_ENTRY)
+    val CLI_DETAIL_OCR_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_OCR_LIMITS, StringsSettingsEn.CLI_DETAIL_OCR_LIMITS)
+    val CLI_DETAIL_OCR_PYTHON get() = uiText(StringsSettingsTable.CLI_DETAIL_OCR_PYTHON, StringsSettingsEn.CLI_DETAIL_OCR_PYTHON)
+    val CLI_DETAIL_OCR_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_OCR_SWITCH, StringsSettingsEn.CLI_DETAIL_OCR_SWITCH)
+    val CLI_DETAIL_OCR_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_OCR_SIZE, StringsSettingsEn.CLI_DETAIL_OCR_SIZE)
+    val CLI_INSTALL_DESC_OCR get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_OCR, StringsSettingsEn.CLI_INSTALL_DESC_OCR)
+    val CLI_REMOVE_DESC_OCR get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_OCR, StringsSettingsEn.CLI_REMOVE_DESC_OCR)
+    val CLI_REMOVED_NOTICE_OCR get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_OCR, StringsSettingsEn.CLI_REMOVED_NOTICE_OCR)
+    val CLI_DETAIL_LATEX_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_LATEX_WHAT, StringsSettingsEn.CLI_DETAIL_LATEX_WHAT)
+    val CLI_DETAIL_LATEX_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_LATEX_CAN_DO, StringsSettingsEn.CLI_DETAIL_LATEX_CAN_DO)
+    val CLI_DETAIL_LATEX_ENTRY get() = uiText(StringsSettingsTable.CLI_DETAIL_LATEX_ENTRY, StringsSettingsEn.CLI_DETAIL_LATEX_ENTRY)
+    val CLI_DETAIL_LATEX_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_LATEX_LIMITS, StringsSettingsEn.CLI_DETAIL_LATEX_LIMITS)
+    val CLI_DETAIL_LATEX_PYTHON get() = uiText(StringsSettingsTable.CLI_DETAIL_LATEX_PYTHON, StringsSettingsEn.CLI_DETAIL_LATEX_PYTHON)
+    val CLI_DETAIL_LATEX_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_LATEX_SWITCH, StringsSettingsEn.CLI_DETAIL_LATEX_SWITCH)
+    val CLI_DETAIL_LATEX_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_LATEX_SIZE, StringsSettingsEn.CLI_DETAIL_LATEX_SIZE)
+    val CLI_INSTALL_DESC_LATEX get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_LATEX, StringsSettingsEn.CLI_INSTALL_DESC_LATEX)
+    val CLI_REMOVE_DESC_LATEX get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_LATEX, StringsSettingsEn.CLI_REMOVE_DESC_LATEX)
+    val CLI_REMOVED_NOTICE_LATEX get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_LATEX, StringsSettingsEn.CLI_REMOVED_NOTICE_LATEX)
 }

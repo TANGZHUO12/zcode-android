@@ -32,7 +32,7 @@ const { safeRemoveDirectory, syncDirectory } = await import(
   join(engineDir, "builtin-skills.mjs")
 );
 
-const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-dotnet", "cli-ffmpeg", "cli-imagemagick", "cli-jdk", "cli-libtv", "cli-octave", "cli-php", "cli-python", "cli-r", "cli-rust", "cli-sqlline", "cli-ssh"];
+const EXPECTED_SKILLS = ["cli-curl", "cli-dart", "cli-dotnet", "cli-ffmpeg", "cli-imagemagick", "cli-jdk", "cli-latex", "cli-libtv", "cli-ocr", "cli-octave", "cli-php", "cli-python", "cli-r", "cli-rust", "cli-sqlline", "cli-ssh"];
 const root = realpathSync(mkdtempSync(join(tmpdir(), "zcode-cli-skills-")));
 let passed = 0;
 
@@ -106,9 +106,9 @@ function readConfig(home) {
 }
 
 try {
-  // ── 1. 十四份随行技能静态规范与正文要点 ──────────────────────────────────
+  // ── 1. 十六份随行技能静态规范与正文要点 ──────────────────────────────────
 
-  test("十四份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
+  test("十六份随行技能目录、references、文件头（name/description/when_to_use）与行数上限", () => {
     const dirs = readdirSync(cliSkillsRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
@@ -137,7 +137,7 @@ try {
     }
 
     const mdFiles = walkFiles(cliSkillsRoot).filter((rel) => rel.endsWith(".md"));
-    assert.ok(mdFiles.length >= 16, "应当至少有 14 份 SKILL.md + 2 份 references");
+    assert.ok(mdFiles.length >= 18, "应当至少有 16 份 SKILL.md + 2 份 references");
     for (const rel of mdFiles) {
       const text = readFileSync(join(cliSkillsRoot, rel), "utf8");
       const count = text.split("\n").length;
@@ -207,6 +207,9 @@ try {
       "composer.json",
       "cli-dotnet",
       "cli-imagemagick",
+      "cli-ocr",
+      "cli-latex",
+      "子项",
       "UTC",
       "zoneinfo",
     ]) {
@@ -232,6 +235,7 @@ try {
     const text = readFileSync(join(cliSkillsRoot, "cli-ffmpeg", "SKILL.md"), "utf8");
     for (const needed of [
       "没有 `ffprobe`",
+      "ffmpeg（外置）",
       "SSL_CERT_FILE",
       "cli-certs/cacert.pem",
       "-tls_verify 0",
@@ -276,7 +280,8 @@ try {
       "没有档位",
       "64 MB",
       "没有运行期看门狗",
-      "没有项目依赖目录",
+      "没有专属依赖子目录",
+      "curl（外置）",
       "curl -q ",
       "\"args\": [\"-q\", ",
       ".curlrc",
@@ -303,7 +308,7 @@ try {
     ]) {
       assert.ok(text.includes(needed), `cli-curl 缺少「${needed}」`);
     }
-    for (const stale of ["depsSubdir", "省着用", "大活优先", "待填", "不传 `ALL_PROXY`", "两档"]) {
+    for (const stale of ["depsSubdir", "省着用", "大活优先", "待填", "不传 `ALL_PROXY`", "两档", "没有项目依赖目录"]) {
       assert.ok(!text.includes(stale), `cli-curl 里还有草稿旧说法：「${stale}」`);
     }
   });
@@ -378,6 +383,13 @@ try {
       "已经补",
       "UTF-8 locale",
       "jdk-cache",
+      "GRADLE_USER_HOME",
+      "MAVEN_OPTS",
+      "ANDROID_USER_HOME",
+      "gradle-home",
+      "maven-repository",
+      "android-home",
+      "项目管理",
       "JDK 17",
       "不接管",
       "45% 内存预算",
@@ -427,7 +439,10 @@ try {
       "PUB_HOSTED_URL",
       "https://pub.flutter-io.cn",
       "改不了",
-      ".pub-cache",
+      "pub-cache",
+      "PUB_CACHE",
+      "项目依赖",
+      "项目管理",
       "工具的 PATH 里没有 `git`",
       "中文文件名",
       "没有两档",
@@ -452,13 +467,13 @@ try {
     ]) {
       assert.ok(text.includes(needed), `cli-dart 缺少「${needed}」`);
     }
-    // Dart 没有档位、没有项目依赖目录、也没有 passthrough：这些别的工具的词不该出现在它这份里。
-    for (const stale of ["省着用", "大活优先", "待填", "depsSubdir", "passthrough", "cli_install", "/Users/"]) {
+    // Dart 没有档位、也没有 passthrough：别的工具的词和旧的工具家缓存说法不该出现在它这份里。
+    for (const stale of ["省着用", "大活优先", "待填", "depsSubdir", "passthrough", "cli_install", "/Users/", ".pub-cache", "没有项目依赖目录", "pub 缓存在工具的家"]) {
       assert.ok(!text.includes(stale), `cli-dart 里不该出现：「${stale}」`);
     }
   });
 
-  test("cli-octave：是开源的 GNU Octave 不是 MATLAB、只有 octave 一个入口、只算不画（图交给 matplotlib）、用不了的函数、装不了包、设死的环境变量、中文、256 MB / 1.5 GB、只有开关、界面名「科学计算」、8 GB、清除别的工具的词", () => {
+  test("cli-octave：是开源的 GNU Octave 不是 MATLAB、只有 octave 一个入口、只算不画（图交给 matplotlib）、用不了的函数、装不了包、设死的环境变量、中文、256 MB / 1.5 GB、只有开关、界面名「科学计算（外置）」、8 GB、清除别的工具的词", () => {
     const text = readFileSync(join(cliSkillsRoot, "cli-octave", "SKILL.md"), "utf8");
     for (const needed of [
       "6.2.0",
@@ -486,7 +501,7 @@ try {
       "Download",
       "设置 → CLI",
       "换路子",
-      "「科学计算」",
+      "「科学计算（外置）」",
       "8 GB",
       "UTC",
       "时区",
@@ -501,7 +516,7 @@ try {
       assert.ok(text.includes(needed), `cli-octave 缺少「${needed}」`);
     }
     // 没有档位、不编译、没有 passthrough：这些别的工具的词不该出现在它那份里；调研稿里的旧做法和旧的内存数字不许留。
-    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "12 GB", "octave-shim", "jvm", "gnuplot-shim", "MATLAB（外置）", "numpy / pandas / scipy"]) {
+    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "12 GB", "octave-shim", "jvm", "gnuplot-shim", "MATLAB（外置）", "numpy / pandas / scipy", "没有项目依赖目录"]) {
       assert.ok(!text.includes(stale), `cli-octave 里不该出现：「${stale}」`);
     }
   });
@@ -560,17 +575,17 @@ try {
       "builtin",
       "转递",
       "版本钉死",
-      "14 个",
+      "17 个",
     ]) {
       assert.ok(text.includes(needed), `cli-ssh 缺少「${needed}」`);
     }
-    for (const stale of ["省着用", "大活优先", "cli_install", "/Users/", "Redmi", "HyperOS", "12 GB"]) {
+    for (const stale of ["省着用", "大活优先", "cli_install", "/Users/", "Redmi", "HyperOS", "12 GB", "没有项目依赖目录"]) {
       assert.ok(!text.includes(stale), `cli-ssh 里不该出现：「${stale}」`);
     }
     assert.ok(!/(?<!ZCODE_)P26/i.test(text), "cli-ssh 里不该出现设备型号词");
   });
 
-  test("cli-r：版本与来源、两个入口 r / r-script 的写法（--args）、装不了新版本的包、版本以机器为准、出图存文件不开窗口、外部命令只调系统自带的、设死的环境变量、中文、1.5 GB 看门狗、只有开关、界面名「R工程」、8 GB、清除别的工具的词", () => {
+  test("cli-r：版本与来源、两个入口 r / r-script 的写法（--args）、没有编译器/纯 R 包未验证、版本以机器为准、出图存文件不开窗口、外部命令只调系统自带的、设死的环境变量与 r-lib、中文、1.5 GB 看门狗、只有开关、界面名「R工程（外置）」、8 GB、清除别的工具的词", () => {
     const text = readFileSync(join(cliSkillsRoot, "cli-r", "SKILL.md"), "utf8");
     for (const needed of [
       "4.5.1",
@@ -623,8 +638,12 @@ try {
       "Download",
       "设置 → CLI",
       "换路子",
-      // 界面名和内存提醒跟着清单走（1.7.0 用户定的：显示名「R工程」、建议 8 GB；分支写的是「R（外置）」/ 12 GB）。
-      "「R工程」",
+      // 界面名和内存提醒跟着清单走（1.7.0 定「R工程（外置）」、8 GB）。
+      "「R工程（外置）」",
+      "r-lib",
+      "项目管理",
+      "纯 R 包安装未真机验证",
+      "需要编译的包",
       "8 GB",
       // 第四节的标题说的是实话：system() 能用，只是子进程只有整机护栏（2026-12-17 真机实测）。
       "外部命令只调系统自带的，PSOCK 集群用不了",
@@ -647,12 +666,12 @@ try {
       assert.ok(text.includes(needed), `cli-r 缺少「${needed}」`);
     }
     // R 没有档位、不编译、也没有 passthrough：这些别的工具的词不该出现在它那份里；旧界面名和旧的内存数字不许留。
-    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "R（外置）", "12 GB", "调不了外部命令"]) {
+    for (const stale of ["省着用", "大活优先", "待填", "passthrough", "cli_install", "/Users/", "R（外置）", "12 GB", "调不了外部命令", "装不了新版本的包", "没有项目依赖目录"]) {
       assert.ok(!text.includes(stale), `cli-r 里不该出现：「${stale}」`);
     }
   });
 
-  test("cli-php：Debian 13 官方包 / PHP 8.4.29、体积、gd 已带、只有一个入口 php、Composer 用官方 phar、没有项目依赖目录、只有开关、窄权限、证书与 DNS、时区默认 UTC、exec 走 /bin/sh、不可用的功能和退出码、内存数字、清除别的工具的词和旧说法", () => {
+  test("cli-php：Debian 13 官方包 / PHP 8.4.29、体积、gd 已带、只有一个入口 php、Composer 用官方 phar、composer-cache 项目依赖、只有开关、窄权限、证书与 DNS、时区默认 UTC、exec 走 /bin/sh、不可用的功能和退出码、内存数字、清除别的工具的词和旧说法", () => {
     const text = readFileSync(join(cliSkillsRoot, "cli-php", "SKILL.md"), "utf8");
     for (const needed of [
       "PHP 8.4",
@@ -665,7 +684,9 @@ try {
       "`php`",
       "php -m",
       "php composer.phar",
-      "没有项目依赖目录",
+      "COMPOSER_CACHE_DIR",
+      "composer-cache",
+      "项目依赖",
       "只有开关、没有档位",
       "PHP（外置）",
       "窄权限",
@@ -731,6 +752,7 @@ try {
       "PHP 8.2",
       "Debian 12",
       "让它跟启动器传下来的 `TZ` 走",
+      "没有项目依赖目录",
     ]) {
       assert.ok(!text.includes(stale), `cli-php 里不该出现：「${stale}」`);
     }
@@ -779,7 +801,7 @@ try {
       "设置 → CLI",
       "换路子",
       "第二套 glibc",
-      "没有项目依赖目录",
+      "没有专属依赖子目录",
       "不带编译器",
       "不编译扩展",
       "126",
@@ -798,7 +820,7 @@ try {
     }
     // 这是图像工具，不是数值计算；没有档位的数值工具词、别的工具的内部字段、旧的 ImageMagick 6 说法都不该出现。
     // 预留 512 MB / 看门狗 1.5 GB 已在上面 needed 里钉住；「约 X MB」这里不断言。
-    for (const stale of ["科学计算", "12 GB", "6.9.11", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/"]) {
+    for (const stale of ["科学计算", "12 GB", "6.9.11", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/", "没有项目依赖目录"]) {
       assert.ok(!text.includes(stale), `cli-imagemagick 里不该出现：「${stale}」`);
     }
     assert.ok(!/(?<!image)magick/i.test(text), "cli-imagemagick 里不该再用 magick 当主入口");
@@ -838,7 +860,10 @@ try {
       "12 GB",
       "只有开关",
       "没有档位",
-      "没有项目依赖目录",
+      "NUGET_PACKAGES",
+      "NUGET_HTTP_CACHE_PATH",
+      "nuget",
+      "项目依赖",
       "会编译",
       "当前工作区里直接跑",
       "第二套 glibc",
@@ -866,9 +891,9 @@ try {
     ]) {
       assert.ok(text.includes(needed), `cli-dotnet 缺少「${needed}」`);
     }
-    // 没有两档、没有项目依赖目录、没有 passthrough：别的工具的词和内部字段名不该出现在这份里；
+    // 没有两档、没有专属依赖子目录、没有 passthrough：别的工具的词和内部字段名不该出现在这份里；
     // 预留 768 MB / 看门狗 2 GB 已在上面 needed 里钉住；「约 X MB」这里不断言。
-    for (const stale of ["省着用", "大活优先", "两档", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/"]) {
+    for (const stale of ["省着用", "大活优先", "两档", "待填", "passthrough", "depsSubdir", "cli_install", "/Users/", "没有项目依赖目录"]) {
       assert.ok(!text.includes(stale), `cli-dotnet 里不该出现：「${stale}」`);
     }
   });
@@ -977,7 +1002,7 @@ try {
       "zc-tool run --program bin/java sqlline",
       "runtime: jdk",
       "requires: jdk",
-      "14 个",
+      "17 个",
       "cc sqlline",
       "builtin",
       "转递",
@@ -985,12 +1010,44 @@ try {
       assert.ok(text.includes(needed), `cli-sqlline 缺少「${needed}」`);
     }
     // 旧的「只带 SQLite 一个驱动」说法和旧的 15 / 16 MB 数字都清掉了；别的内置工具词、本机路径、管理工具名不许混进来。
-    for (const stale of ["只带 SQLite 一个驱动", "连不了 MySQL", "只带了 SQLite", "15 MB", "16 MB", "cli_install", "/Users/", "待填", "passthrough", "depsSubdir", "待真机核"]) {
+    for (const stale of ["只带 SQLite 一个驱动", "连不了 MySQL", "只带了 SQLite", "15 MB", "16 MB", "cli_install", "/Users/", "待填", "passthrough", "depsSubdir", "待真机核", "没有项目依赖目录"]) {
       assert.ok(!text.includes(stale), `cli-sqlline 里不该出现：「${stale}」`);
     }
   });
 
-  test("十四份随行技能每份都写了 zc-tool run / cc / builtin+转递 三样，且版本钉死不升版", () => {
+  test("cli-ocr：OCR（外置）PP-OCRv6 small 本地模型不联网、Python 卡片子项、ocr-site 项目依赖、--program 与 cc ocr 127", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-ocr", "SKILL.md"), "utf8");
+    for (const needed of [
+      "OCR（外置）", "PP-OCRv6 small", "本地模型", "不联网", "不用 OpenCV",
+      "Python（外置）", "卡片下的子项", "先装好并打开", "bin/python3.13",
+      "ZCODE_CLI_DEPS", "ocr-site", "site-packages", "167 MB", "1600", "PDF", "document_screenshot",
+      "zc-tool run", "run --program bin/python3.13 ocr", "$ZCODE_NATIVE_DIR/libzctool.so",
+      "cc ocr", "127", "builtin", "转递", "钉死", "不升版", "768 MB", "120 秒", "600 秒", "126", "125", "124", "项目依赖",
+    ]) {
+      assert.ok(text.includes(needed), `cli-ocr 缺少「${needed}」`);
+    }
+    for (const stale of ["175 MB", "没有项目依赖目录", "/Users/", "cli_install", "Redmi", "HyperOS"]) {
+      assert.ok(!text.includes(stale), `cli-ocr 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("cli-latex：LaTeX（外置）XeLaTeX+ctex、TeX Live 2020、Python 卡片子项、latex-texmf、缺宏包限制、--program 与 cc latex 127", () => {
+    const text = readFileSync(join(cliSkillsRoot, "cli-latex", "SKILL.md"), "utf8");
+    for (const needed of [
+      "LaTeX（外置）", "XeLaTeX", "ctex", "Fandol", "TeX Live 2020", "不升版",
+      "Python（外置）", "卡片下的子项", "先装好并打开", "latex-texmf", "87 MB", "90,840,016", "pzdr.tfm", "6,241",
+      "tikz", "tcolorbox", "enumitem", "biblatex", "shell-escape", "\write18", "不联网",
+      "zc-tool run", "run --program bin/python3.13 latex", "$ZCODE_NATIVE_DIR/libzctool.so",
+      "cc latex", "127", "builtin", "转递", "$TMPDIR", "项目管理", "512 MB", "1.5 GB", "退出码",
+    ]) {
+      assert.ok(text.includes(needed), `cli-latex 缺少「${needed}」`);
+    }
+    for (const stale of ["90.8 MB", "90.8", "175 MB", "没有项目依赖目录", "/Users/", "cli_install", "待填"]) {
+      assert.ok(!text.includes(stale), `cli-latex 里不该出现：「${stale}」`);
+    }
+  });
+
+  test("十六份随行技能每份都写了 zc-tool run / cc / builtin+转递 三样，且版本钉死不升版", () => {
     for (const name of EXPECTED_SKILLS) {
       const text = readFileSync(join(cliSkillsRoot, name, "SKILL.md"), "utf8");
       assert.ok(text.includes("zc-tool run"), `${name} 缺少经 zc-tool run 的脚本 / 构建写法`);

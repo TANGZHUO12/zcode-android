@@ -6,6 +6,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 
 /**
  * 每个项目自己的工具缓存（`ProjectCaches`，1.5.9）：按目录里记下的项目路径对回各个项目，
@@ -84,6 +85,54 @@ class ProjectCachesTest {
         assertEquals(listOf("project"), dir.list()!!.toList())
         // 再清一次：里面已经空了，不报错也不多算。
         assertEquals(0L, ProjectCaches.clean(entry))
+    }
+
+    @Test
+    fun `cleaning removes a symlink itself and never touches its target`() {
+        val root = temporary.newFolder("projects")
+        val outside = temporary.newFolder("outside")
+        File(outside, "keep.txt").writeText("留")
+        val dir = bucket(root, names[0], "/p/甲")
+        File(dir, "go").mkdirs()
+        val link = File(dir, "go/cache")
+        Files.createSymbolicLink(link.toPath(), outside.toPath())
+
+        val entry = ProjectCaches.forProject(root, "/p/甲").single()
+        assertEquals(0L, ProjectCaches.size(entry))
+        assertEquals(0L, ProjectCaches.clean(entry))
+        assertTrue(!link.exists())
+        assertEquals("留", File(outside, "keep.txt").readText())
+    }
+
+    @Test
+    fun `a symlinked bucket is not treated as ours`() {
+        val root = temporary.newFolder("projects")
+        val real = bucket(root, names[0], "/p/甲")
+        Files.createSymbolicLink(File(root, names[1]).toPath(), real.toPath())
+        assertEquals(listOf(names[0]), ProjectCaches.all(root).map { it.dir.name })
+    }
+
+    @Test
+    fun `a symlinked cache root is never scanned or cleaned`() {
+        val realRoot = temporary.newFolder("real-projects")
+        val real = bucket(realRoot, names[0], "/p/甲", "go/a" to "a".toByteArray())
+        val rootLink = File(temporary.root, "projects-link")
+        Files.createSymbolicLink(rootLink.toPath(), realRoot.toPath())
+        assertTrue(ProjectCaches.all(rootLink).isEmpty())
+        assertEquals(0L, ProjectCaches.clean(ProjectCaches.Entry(File(rootLink, names[0]), "/p/甲")))
+        assertEquals("a", File(real, "go/a").readText())
+    }
+
+    @Test
+    fun `a project marker that is a symlink is not followed`() {
+        val root = temporary.newFolder("projects")
+        val realProject = temporary.newFolder("ws-1")
+        val dir = bucket(root, names[0], null, "go/a" to "a".toByteArray())
+        val marker = File(dir, "project")
+        Files.createSymbolicLink(marker.toPath(), File(realProject, "outside-marker").apply { writeText(realProject.path) }.toPath())
+        val entry = ProjectCaches.all(root).single()
+        assertEquals(null, entry.project)
+        assertTrue(ProjectCaches.forProject(root, realProject.path).isEmpty())
     }
 
     @Test

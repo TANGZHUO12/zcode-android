@@ -1,0 +1,4 @@
+97504972eb0e3eacd3196131068823c19a121c24e43c7d8b58ecaee7df24eb28
+gdb 18.1 (GNU GDB)，aarch64-linux-android，精简版（无 Python/Guile/debuginfod，保留 MI）
+首行是 gdb-runtime.tar.xz 的 sha256（App 用前 16 位当 files/gdb/<版本>/ 的目录名）。
+生成：tools/build-gdb.py；来源、补丁和构建参数见 SOURCES.txt。

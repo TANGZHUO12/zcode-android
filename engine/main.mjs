@@ -362,6 +362,27 @@ async function main() {
       } catch (error) {
         log("cli serve manager failed:", error && error.stack ? error.stack : error);
       }
+      // 1.7.5：一次性清掉工具家里的旧依赖。启动时只改名，删除由模块异步分批做；不拦引擎启动。
+      try {
+        const { cleanupLegacyCliHomes } = await import("./cli/home-cleanup.mjs");
+        await cleanupLegacyCliHomes({
+          appDir,
+          log,
+          isToolActive: (tool) => {
+            try {
+              return Boolean(
+                serveService?.manager
+                  ?.services?.()
+                  .some((item) => item.tool === tool && item.state !== "stopped"),
+              );
+            } catch {
+              return false;
+            }
+          },
+        });
+      } catch (error) {
+        log("cli home cleanup failed:", error && error.stack ? error.stack : error);
+      }
       registerCliServer({ home, nodeBin, engineDir, serve: serveService, log });
       try {
         prepareCliTools({ home, log });
@@ -399,6 +420,57 @@ async function main() {
     if (rulesFile) process.env.ZCODE_GUARD_RULES = rulesFile;
   } catch (error) {
     log("native guard rules failed:", error && error.message);
+  }
+  // 受控 GDB（1.7.5）：先起引擎进程里的 GDB broker（回环 HTTP + 随机令牌，在 guard 规则写好之后），
+  // 再登记每个会话的 stdio MCP 代理。模型只向代理发指令；真正的 createGdbServer / GdbSession、写 files/run
+  // 和 spawn GDB 都在本进程（:engine）里，不经模型侧文件护栏 / 原生护栏。代理把 pid+启动时间交给 broker，
+  // broker 从 /proc/<pid>/cmdline 与 /proc/<pid>/cwd 核对身份并计算可信工作区，不信任请求里的路径。
+  // GDB 和目标的环境由模块从零构造，缺专用沙箱规则或目标护栏规则时失败关闭；起不来不影响 ZCode 本身启动。
+  let gdbBroker = null;
+  try {
+    const { startGdbBroker, registerGdbServer } = await import("./gdb/index.mjs");
+    gdbBroker = await startGdbBroker({
+      appDir: process.env.ZCODE_P26_APP_DIR,
+      nativeDir: process.env.ZCODE_NATIVE_DIR,
+      dataDirectory: process.env.ZCODE_GDB_DATA_DIR,
+      guardRulesPath: process.env.ZCODE_GUARD_RULES,
+      engineDir,
+      nodeBin,
+      env: process.env,
+      log,
+    });
+    process.once("exit", () => {
+      try {
+        if (gdbBroker) gdbBroker.closeSync();
+      } catch {
+        // 退出路径
+      }
+    });
+    for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+      process.once(signal, () => {
+        try {
+          if (gdbBroker) gdbBroker.closeSync();
+        } catch {
+          // 退出路径
+        }
+        process.exit(0);
+      });
+    }
+    registerGdbServer({ home, nodeBin, engineDir, broker: gdbBroker, log });
+  } catch (error) {
+    log("gdb broker/registration failed:", error && error.stack ? error.stack : error);
+    try {
+      if (gdbBroker) gdbBroker.closeSync();
+    } catch {
+      // 启动失败路径
+    }
+    try {
+      // 起不来就把旧登记整条清掉，不留一个指向失效服务的假工具。
+      const { registerGdbServer } = await import("./gdb/index.mjs");
+      registerGdbServer({ home, nodeBin, engineDir, log });
+    } catch {
+      // 清理旧登记尽力而为
+    }
   }
   // 终端网关（1.5.8）：界面里的终端页连它。开关、护栏、每一行输入的检查都在那个模块里（engine/terminal-gateway.mjs）。
   // 起不来不影响 ZCode 本身启动：终端页那边会显示「终端服务没起来」。

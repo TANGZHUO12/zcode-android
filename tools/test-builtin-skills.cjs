@@ -55,8 +55,10 @@ try {
       assert.match(description, /[A-Za-z]{2,}/, `${skill.name}：description 要有英文触发词（库名、命令名这类）`)
     }
     for (const file of markdownFiles.filter(file => !isVendored(file))) {
-      const lines = fs.readFileSync(file, 'utf8').split('\n').length
+      const text = fs.readFileSync(file, 'utf8')
+      const lines = text.split('\n').length
       assert.ok(lines <= 350, `${path.relative(skillsRoot, file)} 有 ${lines} 行，超过 350`)
+      assert.ok(!text.includes('没有项目依赖目录'), `${path.relative(skillsRoot, file)} 还写着过时的「没有项目依赖目录」`)
     }
   })
 
@@ -86,16 +88,16 @@ try {
     for (const [, , name] of pinned) assert.ok(!/cron|schedule/i.test(fs.readFileSync(path.join(dir, name), 'utf8')), `${name} 里出现了定时 / cron 的说法，和「手机上没有自动化」冲突，要来核对`)
   })
 
-  test('涂鸦zcode使用引导：android-cli 的内容都并进来了；CLI 与外置 Python 说法对齐 1.6.7，外置工具十四个（新加 PHP / ImageMagick / C#，1.7.4 加 SQLLine 和 SSH）', () => {
+  test('涂鸦zcode使用引导：android-cli 的内容都并进来了；外置工具十六个（1.7.5 保留 OCR / LaTeX，Godot 撤下），子项、依赖、GDB 指路齐全', () => {
     const guide = byName['涂鸦zcode使用引导'].content
-    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程', '设置 → CLI', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', '`r` / `r-script`', '科学计算', '`octave`', 'cli-octave', 'PHP（外置）', 'cli-php', '`.php`', 'composer.json', '`php`', 'ImageMagick（外置）', 'cli-imagemagick', '`imagemagick`', 'C#（外置）', 'cli-dotnet', '`.csproj`', '`.sln`', 'SQLLine（外置）', 'cli-sqlline', 'sqlline', 'JDBC', 'SQLite', 'SSH（外置）', 'cli-ssh', '`ssh`', 'OpenSSH 10.0p2', '十四个']) {
+    for (const needed of ['$TMPDIR', 'Download', 'c-go-projects', 'java-projects', 'zcode-browser', '/system/bin', 'toybox', 'PATH', 'patch', 'make', 'jq', '/proc/version', 'fetch', 'busybox', '文件访问范围', '命令底线', 'chaquopy-ext', 'go-run', 'go build', '.zcode/artifacts/', 'Python（外置）', 'ffmpeg（外置）', 'curl（外置）', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程（外置）', '设置 → CLI', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', '`r` / `r-script`', '科学计算（外置', '`octave`', 'cli-octave', 'PHP（外置）', 'cli-php', '`.php`', 'composer.json', '`php`', 'ImageMagick（外置）', 'cli-imagemagick', '`imagemagick`', 'C#（外置）', 'cli-dotnet', '`.csproj`', '`.sln`', 'SQLLine（外置）', 'cli-sqlline', 'sqlline', 'JDBC', 'SQLite', 'SSH（外置）', 'cli-ssh', '`ssh`', 'OpenSSH 10.0p2', 'OCR（外置）', 'LaTeX（外置）', 'cli-ocr', 'cli-latex', 'PP-OCRv6 small', '不联网', 'XeLaTeX', '项目管理', '十六个', '16 个 `gdb_*` 工具']) {
       assert.ok(guide.includes(needed), `使用引导里缺少「${needed}」`)
     }
     // 外置工具写死「七个 / 八个 / 九个 / 十个」的地方都要跟着改成十三个。
     for (const stale of ['`Dart（外置）` 七个', '`Dart（外置）` 八个', '`Dart（外置）` 十个', '`Dart（外置）`，安装、开关', '`cli-jdk` / `cli-dart`）', '`cli-dart` / `cli-r`）', '`Dart（外置）`、`R工程` 八个', '`科学计算` 九个', '`PHP（外置）` 十个', '`cli-octave`；外置 JDK', '**没有**：`wget`、`ssh`']) {
       assert.ok(!guide.includes(stale), `使用引导里外置工具的名单还没跟上：「${stale}」`)
     }
-    assert.ok(!guide.includes('九个') && !guide.includes('十个') && !guide.includes('十一个') && !guide.includes('十二个') && !guide.includes('十三个'), '使用引导里还把外置工具写成九个、十个、十一个、十二个或十三个')
+    assert.ok(!guide.includes('九个') && !guide.includes('十个') && !guide.includes('十一个') && !guide.includes('十二个') && !guide.includes('十三个') && !guide.includes('十四个'), '使用引导里还把外置工具写成九个、十个、十一个、十二个、十三个或十四个')
     // 命令底线那一段必须把「不许绕」说死：模型换个写法去试，比不拦还糟。
     assert.ok(guide.includes('不要换个写法、换个命令或换个工具去绕'), '使用引导里的命令底线要写明不要绕')
     // android-cli 已经删掉、内容并进来了，不能再指向那一份。
@@ -107,34 +109,28 @@ try {
     assert.ok(guide.includes('默认只有内置 `python_run`'), '使用引导要写明默认只有内置 python_run，装了外置 Python 才有命令行 python')
   })
 
-  test('cli：1.6.7 只留通用规矩、无安装工具、工具清单、窄权限与停用排障；1.7.x 加外置 PHP、ImageMagick、C#；1.7.4 加外置 SQLLine 和 SSH（十四个）', () => {
+  test('cli：16 个外置工具、显示名、统一入口/转递/builtin/cc/serve、1.7.5 项目依赖与 OCR/LaTeX 限制；Godot 本版撤下', () => {
     const cli = byName['cli'].content
-    // 1.6.9：清单里多了第六个工具外置 JDK（入口 jdk / jdk-javac 等带前缀，依赖目录 jdk-cache），一并钉住。
-    // 1.6.9：第七个是外置 Dart（唯一入口 dart、子命令写成 dart <子命令>、只有开关、pub 源设死、没有项目依赖目录）。
-    // 1.7.0：第八个是外置 R（界面名「R工程」；两个入口 r / r-script、装不了新的 CRAN 包、只有开关）。
-    // 1.7.x：第十个是外置 PHP（界面名「PHP（外置）」；一个入口 php、第二套 glibc、没有项目依赖目录、不会编译）。
-    // 1.7.2：第十一个是外置 ImageMagick（界面名「ImageMagick（外置）」，两档只管路由）；第十二个是外置 C#（界面名「C#（外置）」，会编译）。
-    // 1.7.4：第十三个是外置 SQLLine（界面名「SQLLine（外置）」，外置 JDK 的可选子项，借 JDK 的 java 运行，JDBC 控制台，自带 SQLite / MySQL / PostgreSQL 三个驱动，两档）；
-    // 第十四个是外置 SSH（界面名「SSH（外置）」，OpenSSH 10.0p2 客户端，只能密钥认证、没有伪终端、只能连 IPv4）。
-    // 同一版还加了统一入口 zc-tool（run / cc / builtin / serve）和转递规则。
-    for (const needed of ['cli_list', 'cli_run', 'cli_serve', 'cli_stop', 'cli_services', 'zc-tool', 'builtin', '转递', 'libtv', 'Python（外置）', 'ffmpeg', 'curl', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'jdk-javac', 'jdk-cache', '"program": "cargo"', 'dart <子命令>', 'dart compile exe', '"program": "r-script"', '`r-script`', '装不了新的 CRAN 包', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装', '科学计算', '`octave`', 'cli-octave', 'PHP（外置）', 'cli-php', '`php`', 'php --version', 'PHP 8.4.29', 'Debian 13 官方包', '8 GB', '35 MB', '111 MB', '第二套 glibc', '不会编译', '没有项目依赖目录', 'ImageMagick（外置）', '`imagemagick`', 'cli-imagemagick', 'imagemagick -version', 'Ghostscript', 'C#（外置）', '`dotnet`', 'cli-dotnet', 'dotnet --version', '.NET 10', '只有微软', 'NuGet', 'SQLLine（外置）', '`sqlline`', 'cli-sqlline', 'JDBC', 'SQLite', 'sqlite-jdbc 3.55.0.0', '19 MB', '20 MB', '12 GB', '256 MB', '1 GB', '可选子项', '借了运行时的工具', 'SSH（外置）', '`ssh`', 'cli-ssh', 'OpenSSH 10.0p2', 'passwd', '5 MB', '15 MB', '只能密钥认证', '只能连 IPv4', '十四个']) {
+    // 1.7.5：16 个工具；显示名带（外置）的按清单，libtv 不动；项目依赖按项目隔离并在项目管理清理。
+    // 保留 OCR / LaTeX：它们是 Python 卡片下的子项，先装并开 Python；serve 只支持 php / python。Godot 撤下。
+    for (const needed of ['cli_list', 'cli_run', 'cli_serve', 'cli_stop', 'cli_services', 'zc-tool', 'builtin', '转递', 'libtv', 'Python（外置）', 'ffmpeg（外置）', 'curl（外置）', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程（外置）', '科学计算（外置）', 'OCR（外置）', 'LaTeX（外置）', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'cli-ocr', 'cli-latex', 'jdk-javac', 'jdk-cache', 'GRADLE_USER_HOME', 'MAVEN_OPTS', 'ANDROID_USER_HOME', '"program": "cargo"', 'dart <子命令>', 'dart compile exe', 'PUB_CACHE', '"program": "r-script"', '`r-script`', 'R_LIBS_USER', 'r-lib', '纯 R 包安装未真机验证', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装', '`octave`', 'cli-octave', 'PHP（外置）', 'cli-php', '`php`', 'php --version', 'PHP 8.4.29', 'Debian 13 官方包', '8 GB', '35 MB', '111 MB', 'COMPOSER_CACHE_DIR', 'composer-cache', '第二套 glibc', '不会编译', 'ImageMagick（外置）', '`imagemagick`', 'cli-imagemagick', 'imagemagick -version', 'Ghostscript', 'C#（外置）', '`dotnet`', 'cli-dotnet', 'dotnet --version', '.NET 10', '只有微软', 'NuGet', 'NUGET_PACKAGES', 'NUGET_HTTP_CACHE_PATH', 'nuget', 'SQLLine（外置）', '`sqlline`', 'cli-sqlline', 'JDBC', 'SQLite', 'sqlite-jdbc 3.55.0.0', '19 MB', '20 MB', '12 GB', '256 MB', '1 GB', '可选子项', '借了运行时的工具', 'SSH（外置）', '`ssh`', 'cli-ssh', 'OpenSSH 10.0p2', 'passwd', '5 MB', '15 MB', '只能密钥认证', '只能连 IPv4', 'PP-OCRv6 small', '不联网', 'ocr-site', 'LaTeX', 'XeLaTeX', 'TeX Live 2020', 'latex-texmf', '项目管理', '没有专属依赖子目录', 'cc ocr', 'cc latex', '16 个外置工具']) {
       assert.ok(cli.includes(needed), `cli 技能里缺少「${needed}」`)
     }
     // 写死「七个 / 八个 / 九个 / 十个」的地方要跟着改成十三个。
-    assert.ok(!cli.includes('七个') && !cli.includes('八个') && !cli.includes('九个') && !cli.includes('十个') && !cli.includes('十一个') && !cli.includes('十二个') && !cli.includes('十三个'), 'cli 技能里还写着「七个 / 八个 / 九个 / 十个 / 十一个 / 十二个 / 十三个」工具')
+    assert.ok(!/(?<!十)(七个|八个|九个|十个|十一个|十二个|十三个|十四个)/.test(cli), 'cli 技能里还写着「七个 / 八个 / 九个 / 十个 / 十一个 / 十二个 / 十三个 / 十四个」工具')
     // 模型不再有 cli_install；libtv 专属内容已迁到随行技能 cli-libtv。
-    for (const stale of ['cli_install', '清单里现在只有', 'libtv login', 'libtv download', '.libtv/project.json', '--watermark', 'libtv-login.log']) {
+    for (const stale of ['cli_install', '清单里现在只有', 'libtv login', 'libtv download', '.libtv/project.json', '--watermark', 'libtv-login.log', '没有项目依赖目录', '装不了新的 CRAN 包', 'Dart 的 pub 缓存在它自己的家里', 'R 的 `R_LIBS_USER` 在它家里']) {
       assert.ok(!cli.includes(stale), `cli 技能里不该再出现：「${stale}」`)
     }
     // 随行技能在 engine/cli/skills/，不该混进内置 12 份名单。
-    for (const companion of ['cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'cli-octave', 'cli-php', 'cli-imagemagick', 'cli-dotnet', 'cli-sqlline', 'cli-ssh']) {
+    for (const companion of ['cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'cli-octave', 'cli-php', 'cli-imagemagick', 'cli-dotnet', 'cli-sqlline', 'cli-ssh', 'cli-ocr', 'cli-latex']) {
       assert.ok(!skills.some(skill => skill.name === companion), `随行技能 ${companion} 不该出现在 builtinSkills() 里`)
     }
   })
 
   test('media：做不到的部分加上外置 ffmpeg 和 ImageMagick 补位指路（不主动劝装）；PHP 的 gd 不改变媒体的能力边界，不该提 PHP', () => {
     const media = byName['media'].content
-    for (const needed of ['cli-ffmpeg', 'ffmpeg', 'ImageMagick（外置）', 'cli-imagemagick', '设置 → CLI', '不要主动劝装']) {
+    for (const needed of ['cli-ffmpeg', 'ffmpeg（外置）', 'ImageMagick（外置）', 'cli-imagemagick', '设置 → CLI', '不要主动劝装']) {
       assert.ok(media.includes(needed), `media 技能里缺少「${needed}」`)
     }
     assert.ok(!/PHP|cli-php|\.php/.test(media), 'media 技能里不该出现 PHP 指路（PHP 的 gd 不是媒体工具）')
@@ -151,6 +147,10 @@ try {
     for (const stale of ['Go 只能借 NAS', '手机上不能编 Go', '没有 numpy']) {
       assert.ok(!cgo.includes(stale), `c-go-projects 里出现了过时的说法：「${stale}」`)
     }
+    // 1.7.5：受控 GDB 并进这一份，16 个工具和真实限制要写全。
+    for (const needed of ['gdb_start', 'gdb_stop', 'gdb_restart', 'gdb_break', 'gdb_breakpoint_list', 'gdb_breakpoint_delete', 'gdb_continue', 'gdb_step', 'gdb_next', 'gdb_finish', 'gdb_backtrace', 'gdb_locals', 'gdb_print', 'gdb_memory', 'gdb_source', 'gdb_state', '-g -O0', '不要 strip', '内置 bionic', 'attach', '任意 GDB', 'Python', 'Guile', '外置 glibc 工具', '每次调用']) {
+      assert.ok(cgo.includes(needed), `c-go-projects 的 GDB 说明缺少「${needed}」`)
+    }
   })
 
   test('documents：写文档走随 App 带的 CommonJS 库（1.5.9）', () => {
@@ -163,7 +163,7 @@ try {
       assert.ok(docs.includes(needed), `documents 的读文档部分缺少「${needed}」`)
     }
     // 1.6.8：公式用内置的 xlsx_calc 核对；「不会有人重算」这类旧说法不许再有。
-    for (const needed of ['xlsx_calc', 'xlsx_calc_write', '主目录、不是工作区', '不画图表', '不要主动劝装', 'PHP（外置）', 'cli-php', 'ImageMagick（外置）', 'cli-imagemagick']) {
+    for (const needed of ['xlsx_calc', 'xlsx_calc_write', '主目录、不是工作区', '不画图表', '不要主动劝装', 'PHP（外置）', 'cli-php', 'ImageMagick（外置）', 'cli-imagemagick', 'OCR（外置）', 'cli-ocr', 'LaTeX（外置）', 'cli-latex']) {
       assert.ok(docs.includes(needed), `documents 里缺少「${needed}」`)
     }
     assert.ok(
@@ -219,7 +219,7 @@ try {
     assert.ok(py.includes('py-office') && py.includes('python-docx'), 'python-run 里要写 py-office（lxml / python-docx / python-pptx）的用法和前提')
     // 1.6.7：内置没有 pip 处指路外置 Python 与 cli-python（不主动劝装）。
     // 1.7.x：同一段再补外置 PHP（.php / composer.json 项目走 cli-php）。
-    for (const needed of ['cli-python', 'Python（外置）', '设置 → CLI', '不要主动劝装', 'cli-php', 'PHP（外置）', '`.php`', 'composer.json', 'ImageMagick（外置）', 'cli-imagemagick', 'C#（外置）', 'cli-dotnet', '`.csproj`', '`.sln`', 'SQLLine（外置）', 'cli-sqlline', '!tables', 'CSV 导入']) {
+    for (const needed of ['cli-python', 'Python（外置）', '设置 → CLI', '不要主动劝装', 'cli-php', 'PHP（外置）', '`.php`', 'composer.json', 'ImageMagick（外置）', 'cli-imagemagick', 'C#（外置）', 'cli-dotnet', '`.csproj`', '`.sln`', 'SQLLine（外置）', 'cli-sqlline', '!tables', 'CSV 导入', 'R工程（外置）', '科学计算（外置）', 'OCR（外置）', 'cli-ocr', 'LaTeX（外置）', 'cli-latex', 'Python 卡片子项']) {
       assert.ok(py.includes(needed), `python-run 里缺少外置工具指路「${needed}」`)
     }
     assert.ok(!py.includes('cli_install'), 'python-run 里不该提 cli_install')
@@ -236,7 +236,7 @@ try {
 
   test('zcode-browser：十七个工具，含调试三件套 / browser_eval（1.7.4）和 document_screenshot（1.5.9）；本地服务走 cli_serve（php / python，绑 127.0.0.1），PHP / ASP.NET Core 页面按各自随行技能起服务', () => {
     const browser = byName['zcode-browser'].content
-    for (const needed of ['document_screenshot', '十七个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', 'browser_console', 'browser_network', 'browser_dom', 'browser_eval', '第一页', 'captureMethod', '面板显示着的时候截', 'cli_serve', '127.0.0.1', 'cli-php', 'ASP.NET Core', 'C#（外置）', 'cli-dotnet']) {
+    for (const needed of ['document_screenshot', '十七个', 'browser_open', 'browser_read', 'browser_pdf', 'browser_screenshot', 'browser_tabs', 'browser_wait', 'browser_console', 'browser_network', 'browser_dom', 'browser_eval', '第一页', 'captureMethod', '面板显示着的时候截', 'cli_serve', '127.0.0.1', 'cli-php', 'ASP.NET Core', 'C#（外置）', 'cli-dotnet', 'OCR（外置）', 'cli-ocr']) {
       assert.ok(browser.includes(needed), `zcode-browser 里缺少「${needed}」`)
     }
     assert.ok(!browser.includes('十三个'), 'zcode-browser 里还写着「十三个」工具')
@@ -254,7 +254,7 @@ try {
 
   test('nas：什么时候该上 NAS 是按这一版的能力分的；手机上的 PHP / ImageMagick / C# 也属于不要推给 NAS 的那一类', () => {
     const nas = byName['nas'].content
-    for (const needed of ['apt-get', 'cgo', 'ffmpeg', 'Playwright', 'pandas', 'go build', 'PHP（外置）', 'cli-php', 'composer.json', 'ImageMagick（外置）', 'cli-imagemagick', 'C#（外置）', 'cli-dotnet', 'SQLLine（外置）', 'cli-sqlline', 'SQLite']) {
+    for (const needed of ['apt-get', 'cgo', 'ffmpeg', 'Playwright', 'pandas', 'go build', 'PHP（外置）', 'cli-php', 'composer.json', 'ImageMagick（外置）', 'cli-imagemagick', 'C#（外置）', 'cli-dotnet', 'SQLLine（外置）', 'cli-sqlline', 'SQLite', 'OCR（外置）', 'cli-ocr', 'LaTeX（外置）', 'cli-latex', '不联网', 'composer-cache', '项目依赖']) {
       assert.ok(nas.includes(needed), `nas 里缺少「${needed}」`)
     }
     // 手机能做的事不许再推给 NAS。

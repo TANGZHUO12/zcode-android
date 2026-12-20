@@ -325,6 +325,41 @@ static inline int zc_project_deps(const char *projects_root, const char *workspa
     return length > 0 && (size_t)length < capacity;
 }
 
+/** 当前项目桶里的白名单相对目录（readDeps 用）：只能是干净的相对路径，不能逃出 <projects>/<哈希>/。 */
+static inline int zc_cli_read_deps_allowed(const char *rel) {
+    return rel && (strcmp(rel, "deps/jdk") == 0 || strcmp(rel, "deps/android-sdk") == 0);
+}
+
+/** App 目录里只读给特定工具的白名单目录（readAppDirs 用）；目前只有构建工具目录（android.jar 真文件在这里）。 */
+static inline int zc_cli_read_app_dir_allowed(const char *rel) {
+    return rel && strcmp(rel, "files/build-tools") == 0;
+}
+
+static inline int zc_project_relative_deps(const char *projects_root, const char *workspace_raw, const char *rel, char *out, size_t capacity) {
+    if (!projects_root || !projects_root[0] || !workspace_raw || !workspace_raw[0] || !rel || !rel[0] || rel[0] == '/') return 0;
+    if (!zc_cli_read_deps_allowed(rel)) return 0;
+    const char *scan = rel;
+    while (*scan) {
+        const char *segment = scan;
+        while (*scan && *scan != '/') {
+            unsigned char byte = (unsigned char)*scan;
+            int ok = (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') || byte == '.' || byte == '_' || byte == '-';
+            if (!ok || byte < 0x20 || byte == 0x7f) return 0;
+            scan++;
+        }
+        size_t length = (size_t)(scan - segment);
+        if (length == 0 || (length == 1 && segment[0] == '.') || (length == 2 && segment[0] == '.' && segment[1] == '.')) return 0;
+        if (*scan == '/') {
+            scan++;
+            if (!*scan) return 0;
+        }
+    }
+    char hash[17];
+    zc_sha256_hex16(workspace_raw, hash);
+    int length = snprintf(out, capacity, "%s/%s/%s", projects_root, hash, rel);
+    return length > 0 && (size_t)length < capacity;
+}
+
 /* ── 收窄方案：把「外置工具只能碰哪儿」算出来（纯计算，不碰全局状态，所以电脑上也能测） ── */
 
 #define ZC_CLI_MAX_RO 48
@@ -475,6 +510,40 @@ static inline int zc_cli_narrow_plan(const char *json, const char *tool, const c
     } else {
         plan->deps[0] = 0;
     }
+    // 1.7.5：readDeps 只允许当前项目桶里的 deps/jdk、deps/android-sdk 两个相对目录，且只能是只读。
+    char read_deps[2][PATH_MAX];
+    int read_deps_count = 0;
+    const char *read_deps_value = zc_json_key(tool_open, tool_close, "readDeps");
+    if (read_deps_value) {
+        read_deps_count = zc_json_string_array(read_deps_value, tool_close, &read_deps[0][0], sizeof read_deps[0], 2);
+        if (read_deps_count <= 0) {
+            *why = "规则里这个工具的 readDeps 不对（只能是最多两个白名单相对目录）";
+            return 0;
+        }
+        for (int i = 0; i < read_deps_count; i++) {
+            if (!zc_cli_read_deps_allowed(read_deps[i])) {
+                *why = "规则里这个工具的 readDeps 不在白名单里（只允许 deps/jdk、deps/android-sdk）";
+                return 0;
+            }
+        }
+    }
+    // 1.7.5：readAppDirs 只允许 files/build-tools，且只给声明它的工具；只读放进 ro，不进 rw。
+    char read_app_dirs[1][PATH_MAX];
+    int read_app_dirs_count = 0;
+    const char *read_app_dirs_value = zc_json_key(tool_open, tool_close, "readAppDirs");
+    if (read_app_dirs_value) {
+        read_app_dirs_count = zc_json_string_array(read_app_dirs_value, tool_close, &read_app_dirs[0][0], sizeof read_app_dirs[0], 1);
+        if (read_app_dirs_count <= 0) {
+            *why = "规则里这个工具的 readAppDirs 不对（只允许 files/build-tools）";
+            return 0;
+        }
+        for (int i = 0; i < read_app_dirs_count; i++) {
+            if (!zc_cli_read_app_dir_allowed(read_app_dirs[i])) {
+                *why = "规则里这个工具的 readAppDirs 不在白名单里（只允许 files/build-tools）";
+                return 0;
+            }
+        }
+    }
     if (snprintf(plan->tool_dir, sizeof plan->tool_dir, "%s/%s", cli_root, tool) >= (int)sizeof plan->tool_dir) {
         *why = "工具目录的路径太长";
         return 0;
@@ -498,6 +567,32 @@ static inline int zc_cli_narrow_plan(const char *json, const char *tool, const c
     for (int i = 0; i < redirect_count; i++) zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, redirect_prefixes[i]);
     // 共用的时区库（只读；只有声明了 systemTimezone 的工具有这一项）。
     if (use_timezone) zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, zoneinfo_dir);
+    // 当前项目的只读依赖（readDeps）：工作区不合法时不放行，绝不指到别的项目。
+    if (read_app_dirs_count > 0) {
+        char read_app_path[PATH_MAX];
+        for (int i = 0; i < read_app_dirs_count; i++) {
+            if (!app_dir[0] || app_dir[0] != '/'
+                || snprintf(read_app_path, sizeof read_app_path, "%s/%s", app_dir, read_app_dirs[i]) >= (int)sizeof read_app_path) {
+                *why = "规则里这个工具的 readAppDirs 路径不合规矩";
+                return 0;
+            }
+            zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, read_app_path);
+        }
+    }
+    if (workspace_ok && read_deps_count > 0) {
+        for (int i = 0; i < read_deps_count; i++) {
+            char read_path[PATH_MAX];
+            if (!zc_project_relative_deps(projects_root, project_raw, read_deps[i], read_path, sizeof read_path)) {
+                *why = "规则里这个工具的 readDeps 路径不合规矩";
+                return 0;
+            }
+            if (plan->deps[0] && zc_under(read_path, plan->deps)) {
+                *why = "规则里这个工具的 readDeps 落在可写依赖目录下面（必须只读）";
+                return 0;
+            }
+            zc_plan_add(plan->ro, &plan->nro, ZC_CLI_MAX_RO, read_path);
+        }
+    }
     if (cli_home && cli_home[0]) snprintf(plan->tmp, sizeof plan->tmp, "%s/%s/tmp", cli_home, tool);
     snprintf(plan->tool, sizeof plan->tool, "%s", tool);
     return 1;

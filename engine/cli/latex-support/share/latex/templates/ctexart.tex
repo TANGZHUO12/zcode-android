@@ -1,0 +1,51 @@
+% 外置 LaTeX 最小中文模板（XeLaTeX + ctex + Fandol）。
+% 编译：latex build report.tex（默认输出到 .zcode/artifacts/latex/report.pdf）
+% 不要加 shell-escape / \write18；不要 fontset=windows / fontset=ubuntu（手机上没有那些字体）。
+\documentclass[UTF8,a4paper,11pt,fontset=fandol]{ctexart}
+
+\usepackage{amsmath,amssymb}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+
+\title{中文排版示例}
+\author{作者}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{引言}
+这是一段中文正文，行内公式 $E = mc^2$ 和标点、数字 123 都能正常排版。
+
+\section{公式与表格}
+行间公式：
+\begin{equation}
+  \int_{-\infty}^{+\infty} e^{-x^2}\,\mathrm{d}x = \sqrt{\pi}.
+\end{equation}
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{lcr}
+    \toprule
+    项目 & 数量 & 说明 \\
+    \midrule
+    甲 & 1 & 示例 \\
+    乙 & 2 & 示例 \\
+    \bottomrule
+  \end{tabular}
+  \caption{示例表格}
+\end{table}
+
+% 插图：把图片放在工作区里，用相对工作区的路径引用（编译时 xelatex 以工作区为当前目录）
+% \begin{figure}[htbp]
+%   \centering
+%   \includegraphics[width=0.6\linewidth]{figures/demo.png}
+%   \caption{示例图片}
+% \end{figure}
+
+\end{document}

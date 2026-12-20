@@ -8,7 +8,7 @@
 // 钉住的规矩：
 //   - 模型手里只有 cli_list / cli_run / cli_serve / cli_stop / cli_services；没有 cli_install，装、删、开关、换档只在「设置 → CLI」里由用户做
 //   - 免确认只有 cli_list 和 cli_services；cli_run / cli_serve / cli_stop 要用户确认；常驻 serve 的纯逻辑在 tools/test-cli-serve.mjs
-//   - 清单十三个工具：libtv / curl / rust / dart / r / octave / php / dotnet（只有开关）、python / ffmpeg / jdk / imagemagick / sqlline（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
+//   - 清单十六个工具：libtv / curl / rust / dart / r / octave / php / dotnet / ssh / latex（只有开关）、python / ffmpeg / jdk / imagemagick / sqlline / ocr（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
 //   - 老用户 1.6.6 的 libtv（注册表里没有 enabled / mode / skill）升级后照样开着、随行技能自动补上
 //   - 停用是三层硬拦：cli_run、shell 函数、启动器（files/cli/.disabled/<名字> 存在就拦，退出码 126）
 //   - 随行技能跟着「已装且开着」走：装好/打开 → 同步；停用/卸载 → 删掉并清 skillOverrides
@@ -115,7 +115,7 @@ function uninstallFake(name) {
 
 /** 每个用例从干净状态开始：一个工具都没装、随行技能和配置都没有。 */
 function resetAll() {
-  for (const name of ["libtv", "python", "ffmpeg", "rust", "jdk", "dart", "sqlline", "ssh", "demo"]) uninstallFake(name);
+  for (const name of [...CATALOG.map((entry) => entry.name), "demo"]) uninstallFake(name);
   rmSync(join(home, ".zcode", "skills"), { recursive: true, force: true });
   mkdirSync(join(home, ".zcode", "skills"), { recursive: true });
   rmSync(join(home, ".zcode", "cli", "config.json"), { force: true });
@@ -338,6 +338,49 @@ function nativeLogic() {
     "        free(content);",
     "        return 0;",
     "    }",
+    '    if (strcmp(argv[1], "deps-env") == 0) {',
+    "        if (argc < 4) return 64;",
+    "        char *json = slurp(argv[2]);",
+    "        if (!json) return 66;",
+    "        const char *open = NULL, *close = NULL;",
+    "        const char *value = NULL;",
+    "        if (zc_cli_policy_tool(json, argv[3], &open, &close)) value = zc_json_key(open, close, \"depsEnv\");",
+    "        char names[DEPS_ENV_MAX][DEPS_NAME_CAP], values[DEPS_ENV_MAX][DEPS_VALUE_CAP], why[256] = \"\";",
+    "        int count = -2;",
+    "        if (value) { const char *o = NULL, *c = NULL; if (zc_json_object(value, close, &o, &c)) count = parse_deps_env_object(o, c, names, values, DEPS_ENV_MAX, why, sizeof why); else snprintf(why, sizeof why, \"not-object\"); }",
+    "        printf(\"count=%d\\nwhy=%s\\n\", count, why);",
+    "        for (int i = 0; i < count; i++) printf(\"item=%s=%s\\n\", names[i], values[i]);",
+    "        free(json);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "deps-expand") == 0) {',
+    "        if (argc < 5) return 64;",
+    "        char out[DEPS_VALUE_CAP], why[256] = \"\";",
+    "        int ok = expand_deps_env_value(argv[2], argv[3], argv[4], out, sizeof out, why, sizeof why);",
+    "        printf(\"ok=%d\\nvalue=%s\\nwhy=%s\\n\", ok, ok ? out : \"\", why);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "deps-ensure") == 0) {',
+    "        if (argc < 5) return 64;",
+    "        char why[256] = \"\";",
+    "        int ok = ensure_deps_directory(argv[2], argv[3], argv[4], why, sizeof why);",
+    "        printf(\"ok=%d\\nwhy=%s\\n\", ok, why);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "deps-ensure-file") == 0) {',
+    "        if (argc < 5) return 64;",
+    "        char why[256] = \"\";",
+    "        int ok = ensure_deps_file_path(argv[2], argv[3], argv[4], why, sizeof why);",
+    "        printf(\"ok=%d\\nwhy=%s\\n\", ok, why);",
+    "        return 0;",
+    "    }",
+    '    if (strcmp(argv[1], "xdg-paths") == 0) {',
+    "        if (argc < 3) return 64;",
+    "        char config[PATH_MAX], data[PATH_MAX], cache[PATH_MAX], why[256] = \"\";",
+    "        int ok = build_xdg_deps_paths(argv[2], config, sizeof config, data, sizeof data, cache, sizeof cache, why, sizeof why);",
+    "        printf(\"ok=%d\\nconfig=%s\\ndata=%s\\ncache=%s\\nwhy=%s\\n\", ok, ok ? config : \"\", ok ? data : \"\", ok ? cache : \"\", why);",
+    "        return 0;",
+    "    }",
     '    if (strcmp(argv[1], "plan") == 0) {',
     "        char *json = slurp(argv[2]);",
     "        if (!json) return 66;",
@@ -416,6 +459,11 @@ function nativeLogic() {
     libraryPath: (dir, lib, parent) => parse(ask("glibc-libpath", dir, lib, parent).stdout).path,
     redirectEnv: (jsonFile, tool, toolRoot, homeRoot) => parse(ask("redirect-env", jsonFile, tool, toolRoot, homeRoot).stdout),
     cache: (projectsRoot, raw) => parse(ask("cache", projectsRoot, raw).stdout),
+    depsEnv: (jsonFile, tool) => parse(ask("deps-env", jsonFile, tool).stdout),
+    depsExpand: (name, template, deps) => parse(ask("deps-expand", name, template, deps).stdout),
+    depsEnsure: (deps, cache, suffix) => parse(ask("deps-ensure", deps, cache, suffix).stdout),
+    depsEnsureFile: (deps, cache, suffix) => parse(ask("deps-ensure-file", deps, cache, suffix).stdout),
+    xdgPaths: (deps) => parse(ask("xdg-paths", deps).stdout),
     plan: (jsonFile, tool, project, cliRoot, cliHome, baseRo) => parse(ask("plan", jsonFile, tool, project ?? "", cliRoot, cliHome, ...baseRo).stdout),
   };
 }
@@ -693,8 +741,8 @@ async function main() {
   let logic;
   let ztlogic;
 
-  await test("清单：十四个工具，字段齐全；python / ffmpeg / jdk / imagemagick / sqlline 有两档和内存上限，libtv / curl / rust / dart / r / octave / php / dotnet / ssh 只有开关", () => {
-    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
+  await test("清单：十六个工具，字段齐全；python / ffmpeg / jdk / imagemagick / sqlline / ocr 有两档和内存上限，其它工具只有开关；Godot 本版撤下", () => {
+    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
     for (const entry of CATALOG) {
       assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
       if (entry.archive !== "files") assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
@@ -712,7 +760,9 @@ async function main() {
     assert.equal(catalogEntry("python").defaultMode, "necessary");
     assert.equal(catalogEntry("python").rssLimitKb, 1_048_576);
     assert.equal(catalogEntry("ffmpeg").rssLimitKb, 1_572_864);
+    assert.equal(catalogEntry("ffmpeg").displayName, "ffmpeg（外置）");
     assert.equal(catalogEntry("libtv").rssLimitKb, null);
+    assert.equal(catalogEntry("libtv").displayName, "libtv");
     assert.equal(catalogEntry("python").userBase, true);
     assert.equal(catalogEntry("python").depsSubdir, "py-ext");
     assert.equal(catalogEntry("ffmpeg").depsSubdir, "ffmpeg-cache");
@@ -720,6 +770,7 @@ async function main() {
     // 不自己托管；每个包 3 个来源（官方归档、阿里云、华为云）、自己的字节数、sha256 和「取哪几个文件」。
     // 只有开关、没有看门狗、没有项目依赖目录；没装或停用时命令行回落系统 curl。
     const curl = catalogEntry("curl");
+    assert.equal(curl.displayName, "curl（外置）");
     assert.equal(curl.modes, null);
     assert.equal(curl.rssLimitKb, null);
     assert.equal(curl.depsSubdir, undefined);
@@ -763,6 +814,11 @@ async function main() {
     assert.equal(jdk.memoryMb, 1024);
     assert.equal(jdk.rssLimitKb, 3_145_728);
     assert.equal(jdk.depsSubdir, "jdk-cache");
+    assert.deepEqual(jdk.depsEnv, {
+      GRADLE_USER_HOME: "{deps}/gradle-home",
+      MAVEN_OPTS: "-Dmaven.repo.local={deps}/maven-repository",
+      ANDROID_USER_HOME: "{deps}/android-home",
+    });
     assert.equal(jdk.builds, true);
     assert.equal(jdk.support, "jdk-support");
     assert.equal(jdk.executable, "bin/java");
@@ -813,14 +869,15 @@ async function main() {
     assert.equal("jvm" in dart, false);
     assert.equal("programs" in dart, false, "dart 只有一个入口");
     assert.equal("exclude" in dart, false, "dart 整棵树装、不裁剪");
-    assert.equal(dart.depsSubdir, undefined);
+    assert.equal(dart.depsSubdir, "pub-cache");
+    assert.deepEqual(dart.depsEnv, { PUB_CACHE: "{deps}" });
     assert.equal(dart.userBase, undefined);
     assert.equal(dart.support, undefined);
     // r（1.7.0 外置 R 4.5.1，界面名「R工程」）：91 个官方 .deb 走 deb-pick（CRAN 的 16 个 R 包 + Debian 11 的 71 个运行库 + gcc-10-base
     // + 3 个字体包；整棵子树 + 排除在解包时裁剪）；入口直接是包里的 usr/lib/R/bin/exec/R；附件 r-support；只有开关、不编译、
     // 没有 passthrough；六条环境变量由启动器按清单设死（engine/guard-rules.cjs 写进规则文件，{tool} / {home} 在那边展开）。
     const r = catalogEntry("r");
-    assert.equal(r.displayName, "R工程");
+    assert.equal(r.displayName, "R工程（外置）");
     assert.equal(r.version, "4.5.1");
     assert.equal(r.displayVersion, "4.5.1");
     assert.equal(r.archive, "deb-pick");
@@ -831,7 +888,7 @@ async function main() {
     // octave（1.7.0 科学计算：外置 GNU Octave 6.2.0）：89 个 Debian 11 的官方 .deb 走 deb-pick，包清单由生成器出（engine/cli/octave-packages.mjs）；
     // 入口是包里的 usr/bin/octave-cli 落到 bin/octave-cli；只有开关、不编译、没有 passthrough、没有附件；三条环境变量由启动器按清单设死。
     const octave = catalogEntry("octave");
-    assert.equal(octave.displayName, "科学计算");
+    assert.equal(octave.displayName, "科学计算（外置）");
     assert.match(octave.description, /不是 MATLAB/);
     assert.equal(octave.version, "6.2.0");
     assert.equal(octave.archive, "deb-pick");
@@ -874,16 +931,17 @@ async function main() {
     assert.equal(r.license, "GPL-2.0-or-later / GPL-3.0");
     assert.equal(r.upstream, "https://www.r-project.org/");
     assert.equal(r.memoryNote, "建议 8 GB 内存及以上的手机使用。");
-    // 六条环境变量：只管工具自己的（启动器自己拥有的名字不许出现，见下面「清单的 env」那一条），值里没有控制字符。
-    assert.deepEqual(Object.keys(r.env), ["R_HOME", "R_SHARE_DIR", "R_LIBS_SITE", "R_LIBS_USER", "FONTCONFIG_PATH", "LC_ALL"]);
+    // 五条静态环境变量：R_LIBS_USER 已移到 depsEnv（启动器在静态 env 之后设，避免旧值盖新值）。
+    assert.deepEqual(Object.keys(r.env), ["R_HOME", "R_SHARE_DIR", "R_LIBS_SITE", "FONTCONFIG_PATH", "LC_ALL"]);
     assert.deepEqual(r.env, {
       R_HOME: "{tool}/usr/lib/R",
       R_SHARE_DIR: "{tool}/usr/share/R/share",
       R_LIBS_SITE: "{tool}/usr/lib/R/library",
-      R_LIBS_USER: "{home}/library",
       FONTCONFIG_PATH: "{tool}/etc/fonts",
       LC_ALL: "C.UTF-8",
     });
+    assert.equal(r.depsSubdir, "r-lib");
+    assert.deepEqual(r.depsEnv, { R_LIBS_USER: "{deps}" });
   });
 
   await test("清单：php（外置）——83 个 .deb 走 deb-pick、入口和附件、两条 env、glibc 2.41、时区库重定向；内存数字已和用户对齐（256 MB / 1 GB / 8 GB）", () => {
@@ -916,7 +974,8 @@ async function main() {
     assert.equal(php.defaultMode, null);
     assert.equal(php.builds, false);
     assert.equal(php.passthrough, undefined);
-    assert.equal(php.depsSubdir, undefined);
+    assert.equal(php.depsSubdir, "composer-cache");
+    assert.deepEqual(php.depsEnv, { COMPOSER_CACHE_DIR: "{deps}" });
     assert.equal(php.glibc, "241");
     assert.equal(php.memoryMb, 256);
     assert.equal(php.rssLimitKb, 1_048_576);
@@ -1019,7 +1078,11 @@ async function main() {
     assert.equal(dotnet.defaultMode, null);
     assert.equal(dotnet.builds, true);
     assert.deepEqual(dotnet.passthrough, ["DOTNET", "NUGET", "MSBUILD", "MSBuild"]);
-    assert.equal(dotnet.depsSubdir, undefined);
+    assert.equal(dotnet.depsSubdir, "nuget");
+    assert.deepEqual(dotnet.depsEnv, {
+      NUGET_PACKAGES: "{deps}/packages",
+      NUGET_HTTP_CACHE_PATH: "{deps}/http-cache",
+    });
     assert.equal(dotnet.glibc, "241");
     assert.equal(dotnet.selfExe, true, "dotnet 靠 /proc/self/exe 找自己：要让垫片如实回答");
     assert.equal(dotnet.systemTimezone, true, "C# 的本地时区要跟设备走");
@@ -1169,14 +1232,17 @@ async function main() {
       "PYTHONUSERBASE", "PYTHONPATH", "PYTHONHOME", "PYTHONWARNINGS", "PYTHON",
       "PIP_NO_CACHE_DIR", "PIP_INDEX_URL", "PIP_",
       "SSL_CERT_FILE", "SSL_CERT_DIR", "SSL_CERT_",
+      "R_LIBS_USER", "PUB_CACHE", "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "COMPOSER_CACHE_DIR",
+      "GRADLE_USER_HOME", "MAVEN_OPTS", "ANDROID_USER_HOME",
+      "TEXMFROOT", "TEXMFDIST", "TEXMF", "TEXMFVAR", "TEXFORMATS", "TEXMFCNF", "FONTCONFIG_FILE",
     ];
-    const allowed = ["LC_ALL", "LANG", "LC_NUMERIC", "R_HOME", "R_LIBS_USER", "FONTCONFIG_PATH", "EDITOR"];
+    const allowed = ["LC_ALL", "LANG", "LC_NUMERIC", "R_HOME", "FONTCONFIG_PATH", "EDITOR"];
     // 清单里临时塞一个探测用的条目（测完拿掉）。guard-rules.cjs 和这里拿到的是同一份 CATALOG。
     const probe = {
       name: "envprobe",
       memoryMb: 1,
       env: {
-        ...Object.fromEntries(allowed.map((name) => [name, name === "R_HOME" ? "{tool}/usr/lib/R" : name === "R_LIBS_USER" ? "{home}/library" : "x"])),
+        ...Object.fromEntries(allowed.map((name) => [name, name === "R_HOME" ? "{tool}/usr/lib/R" : "x"])),
         ...Object.fromEntries(forbidden.map((name) => [name, "/evil"])),
         // 不合规矩的：名字带连字符、数字开头、太长；值是空串、不是字符串、带控制字符、太长。
         "BAD-NAME": "x", "1BAD": "x", ["A".repeat(64)]: "x", EMPTY: "", NUMBER: 42, CTRL: "a\u0000b", TAB: "a\tb", DEL: "a\u007fb", TOOLONG: "x".repeat(512),
@@ -1200,15 +1266,17 @@ async function main() {
       for (const name of forbidden) assert.equal(name in policy.tools.envprobe.env, false, `${name} 是启动器自己的，不该写进规则文件`);
       // {tool} / {home} 换成解析后的真实路径（安卓上 /data/user/0/<包名> 是 /data/data/<包名> 的链接，启动器和护栏用的都是解析后的写法）。
       assert.equal(policy.tools.envprobe.env.R_HOME, join(real(envApp), "files", "cli", "envprobe", "usr/lib/R"));
-      assert.equal(policy.tools.envprobe.env.R_LIBS_USER, join(real(envApp), "files", "cli-home", "envprobe", "library"));
+      assert.equal("R_LIBS_USER" in policy.tools.envprobe.env, false, "R_LIBS_USER 是 depsEnv 的变量，静态 env 不该收");
       assert.equal(/\{(tool|home)\}/.test(JSON.stringify(policy.tools.envprobe.env)), false, "占位符没换干净");
       // 工具清单的 env 里不该出现那些名字（cliPolicy.builtin 是另一张表：PATH / HOME / TMPDIR 是它的合法固定项，不在这里扫）。
       const text = JSON.stringify(policy.tools);
       for (const name of forbidden.slice(0, 12)) assert.equal(text.includes(`"${name}":`), false, `规则文件里写进了 ${name}`);
-      // 真实的 R：六条都是允许的名字，展开后一个占位符不留；别的工具都没有 env。
-      assert.deepEqual(Object.keys(policy.tools.r.env), ["R_HOME", "R_SHARE_DIR", "R_LIBS_SITE", "R_LIBS_USER", "FONTCONFIG_PATH", "LC_ALL"]);
+      // 真实的 R：五条静态 env 都是允许的名字，展开后一个占位符不留；R_LIBS_USER 在 depsEnv 里。
+      assert.deepEqual(Object.keys(policy.tools.r.env), ["R_HOME", "R_SHARE_DIR", "R_LIBS_SITE", "FONTCONFIG_PATH", "LC_ALL"]);
       assert.equal(policy.tools.r.env.R_HOME, join(real(envApp), "files", "cli", "r", "usr/lib/R"));
       assert.equal(policy.tools.r.env.LC_ALL, "C.UTF-8");
+      assert.deepEqual(policy.tools.r.depsEnv, { R_LIBS_USER: "{deps}" });
+      assert.equal(policy.tools.r.deps, "r-lib");
       // 真实的 octave（科学计算）：三条，都指工具目录本身（Octave 编在二进制里的脚本 / 模块目录从 OCTAVE_HOME / OCTAVE_EXEC_HOME 拼）。
       assert.deepEqual(Object.keys(policy.tools.octave.env), ["OCTAVE_HOME", "OCTAVE_EXEC_HOME", "LC_ALL"]);
       assert.equal(policy.tools.octave.env.OCTAVE_HOME, join(real(envApp), "files", "cli", "octave"));
@@ -1244,6 +1312,61 @@ async function main() {
     assert.equal(catalogEntry("envprobe"), undefined, "探测的条目测完要拿掉");
   });
 
+  await test("规则生成（1.7.5）：depsEnv（含文件型）/ xdgDeps / readDeps / readAppDirs / rssLimitPercent 写进规则；坏值直接抛错", () => {
+    const probe = {
+      name: "depsprobe",
+      memoryMb: 1,
+      depsSubdir: "probe-deps",
+      depsEnv: {
+        PUB_CACHE: "{deps}",
+        MAVEN_OPTS: "-Dmaven.repo.local={deps}/m2/repository",
+        TEXMFROOT: "{deps}/tex",
+        FONTCONFIG_FILE: "{deps}/etc/fonts/fonts.conf",
+      },
+      xdgDeps: true,
+      readDeps: ["deps/jdk", "deps/android-sdk"],
+      readAppDirs: ["files/build-tools"],
+      rssLimitPercent: 25,
+      rssLimitKb: 1024,
+    };
+    CATALOG.push(probe);
+    try {
+      const rulesApp = join(root, "deps-rules-app");
+      mkdirSync(rulesApp, { recursive: true });
+      const write = () => writeGuardRules({
+        env: { ZCODE_P26_APP_DIR: rulesApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir },
+        log: () => {},
+      });
+      const file = write();
+      const tool = JSON.parse(readFileSync(file, "utf8")).cliPolicy.tools.depsprobe;
+      assert.equal(tool.deps, "probe-deps");
+      assert.deepEqual(tool.depsEnv, probe.depsEnv);
+      assert.equal(tool.depsEnv.FONTCONFIG_FILE, "{deps}/etc/fonts/fonts.conf");
+      assert.equal(tool.xdgDeps, true);
+      assert.deepEqual(tool.readDeps, ["deps/jdk", "deps/android-sdk"]);
+      assert.deepEqual(tool.readAppDirs, ["files/build-tools"]);
+      assert.equal(tool.rssLimitPercent, 25);
+      assert.equal("PUB_CACHE" in (tool.env ?? {}), false, "depsEnv 不能进静态 env");
+      // 坏值在生成规则时就抛；带不进规则文件。
+      probe.depsEnv = { PUB_CACHE: "{deps}/../x" };
+      assert.throws(write, /depsEnv/);
+      probe.depsEnv = { FONTCONFIG_FILE: "{deps}" };
+      assert.throws(write, /depsEnv/);
+      probe.depsEnv = { PUB_CACHE: "{deps}" };
+      probe.readDeps = ["deps/other"];
+      assert.throws(write, /readDeps/);
+      probe.readDeps = ["deps/jdk"];
+      probe.readAppDirs = ["files/engine"];
+      assert.throws(write, /readAppDirs/);
+      probe.readAppDirs = ["files/build-tools"];
+      probe.rssLimitPercent = 101;
+      assert.throws(write, /rssLimitPercent/);
+    } finally {
+      const at = CATALOG.indexOf(probe);
+      if (at >= 0) CATALOG.splice(at, 1);
+    }
+  });
+
   await test("模型手里只有五个 CLI 工具：cli_list / cli_run / cli_serve / cli_stop / cli_services；没有 cli_install，说明里带着已装工具的开关和档位", () => {
     resetAll();
     installFake("libtv");                              // 老用户的记录：没有 enabled / mode / skill
@@ -1263,7 +1386,7 @@ async function main() {
     const status = statusLine(appDir);
     assert.match(status, /libtv：已启用/);
     assert.match(status, /Python（外置）：已启用（当前档位：大活优先/);
-    assert.match(status, /ffmpeg：已停用/);
+    assert.match(status, /ffmpeg（外置）：已停用/);
     const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
     assert.match(byName.cli_list.description, /没有安装或删除工具/);
     assert.match(byName.cli_list.description, /不要主动劝/);
@@ -1298,7 +1421,7 @@ async function main() {
     installFake("jdk");
     const view = listView(appDir);
     assert.deepEqual(view.installed.map((tool) => tool.name), ["jdk", "libtv"]);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
     // 对象写法的 programs（jdk）给「入口名 → 工具名」；字符串写法的（rust）保持键名数组。
     assert.deepEqual(view.installed[0].programs, { "jdk-javac": "javac", "jdk-jar": "jar", "jdk-javap": "javap", "jdk-javadoc": "javadoc", "jdk-jmod": "jmod", "jdk-jlink": "jlink", "jdk-keytool": "keytool", "jdk-jshell": "jshell" });
     assert.match(view.hint, /设置 → CLI/);
@@ -2150,6 +2273,108 @@ async function main() {
     assert.equal(logic.cache(projects, otherWorkspace).project, otherWorkspace);
   });
 
+  await test("启动器（原生）：depsEnv 解析/展开/建目录、xdg/readDeps 规则字段和错误输入", () => {
+    logic = nativeLogic();
+    const jsonFile = join(root, "deps-env-rules.json");
+    writeFileSync(jsonFile, JSON.stringify({
+      cliPolicy: { tools: { probe: { memoryMb: 1, deps: "probe-deps", depsEnv: {
+        PUB_CACHE: "{deps}",
+        MAVEN_OPTS: "-Dmaven.repo.local={deps}/m2/repository",
+        TEXMFROOT: "{deps}/tex",
+      }, xdgDeps: true, readDeps: ["deps/jdk", "deps/android-sdk"], rssLimitPercent: 25 } } },
+    }));
+    const parsed = logic.depsEnv(jsonFile, "probe");
+    assert.equal(parsed.count, "3");
+    assert.deepEqual(parsed.item.sort(), [
+      "MAVEN_OPTS=-Dmaven.repo.local={deps}/m2/repository",
+      "PUB_CACHE={deps}",
+      "TEXMFROOT={deps}/tex",
+    ]);
+    const project = join(root, "deps-expand-project");
+    mkdirSync(project, { recursive: true });
+    const expanded = logic.depsExpand("MAVEN_OPTS", "-Dmaven.repo.local={deps}/m2/repository", project);
+    assert.equal(expanded.ok, "1");
+    assert.equal(expanded.value, `-Dmaven.repo.local=${project}/m2/repository`);
+    assert.equal(logic.depsExpand("PUB_CACHE", "{deps}/../x", project).ok, "0");
+    assert.equal(logic.depsExpand("PUB_CACHE", "{home}/x", project).ok, "0");
+    const cache = join(root, "deps-ensure-cache");
+    mkdirSync(cache, { recursive: true });
+    const deps = join(cache, "probe-deps");
+    assert.equal(logic.depsEnsure(deps, cache, "/packages/http").ok, "1");
+    assert.equal(statSync(join(deps, "packages/http")).isDirectory(), true);
+    assert.equal(statSync(join(deps, "packages/http")).mode & 0o777, 0o700);
+    const xdg = logic.xdgPaths(deps);
+    assert.equal(xdg.ok, "1");
+    assert.deepEqual([xdg.config, xdg.data, xdg.cache], [join(deps, "config"), join(deps, "data"), join(deps, "cache")]);
+    // 目标里的路径段是软链 / 非法时拒绝。
+    const outside = join(root, "deps-outside");
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(deps, "escape"));
+    assert.equal(logic.depsEnsure(deps, cache, "/escape/x").ok, "0");
+    assert.equal(logic.depsEnsure(deps, cache, "/../x").ok, "0");
+    writeFileSync(jsonFile, JSON.stringify({
+      cliPolicy: { tools: { bad: { memoryMb: 1, depsEnv: { PUB_CACHE: "{deps}/../x" } } } },
+    }));
+    assert.notEqual(logic.depsEnv(jsonFile, "bad").count, "1");
+  });
+
+  await test("启动器（原生）：真实 LaTeX 清单的 FONTCONFIG_FILE 是文件型 depsEnv——只建父目录、能生成文件、已有文件通过、已有目录/软链拒绝", () => {
+    logic = nativeLogic();
+    const latexApp = join(root, "latex-fontconfig-app");
+    mkdirSync(latexApp, { recursive: true });
+    const rulesFile = writeGuardRules({
+      env: { ZCODE_P26_APP_DIR: latexApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir },
+      log: () => {},
+    });
+    assert.ok(rulesFile, "规则文件该生成出来");
+    const latex = JSON.parse(readFileSync(rulesFile, "utf8")).cliPolicy.tools.latex;
+    assert.equal(latex.depsEnv.FONTCONFIG_FILE, "{deps}/etc/fonts/fonts.conf");
+    const parsed = logic.depsEnv(rulesFile, "latex");
+    assert.ok(parsed.item.includes("FONTCONFIG_FILE={deps}/etc/fonts/fonts.conf"), "原生解析要保留真实 LaTeX 清单里的 FONTCONFIG_FILE 模板");
+    assert.ok(parsed.item.includes("TEXMFROOT={deps}/share/texlive"));
+    const missingFile = logic.depsExpand("FONTCONFIG_FILE", "{deps}", join(root, "x"));
+    assert.equal(missingFile.ok, "0", "文件型变量不能指向 {deps} 本身");
+    assert.match(missingFile.why, /文件/);
+    const cache = join(root, "latex-fontconfig-cache");
+    mkdirSync(cache, { recursive: true });
+    const deps = join(cache, "latex-texmf");
+    const expanded = logic.depsExpand("FONTCONFIG_FILE", latex.depsEnv.FONTCONFIG_FILE, deps);
+    assert.equal(expanded.ok, "1", expanded.why);
+    const target = join(deps, "etc/fonts/fonts.conf");
+    assert.equal(expanded.value, target);
+    const suffix = target.slice(deps.length);
+    const first = logic.depsEnsureFile(deps, cache, suffix);
+    assert.equal(first.ok, "1", first.why);
+    assert.equal(statSync(join(deps, "etc/fonts")).isDirectory(), true, "父目录该建出来");
+    assert.equal(statSync(join(deps, "etc/fonts")).mode & 0o777, 0o700);
+    assert.equal(existsSync(target), false, "最后一段不能预先建成目录或文件");
+    // 运行期（LaTeX 的 write_fonts_conf）能据此生成普通文件；已有文件再检查不报错、不改内容。
+    writeFileSync(target, "<fontconfig/>");
+    const existing = logic.depsEnsureFile(deps, cache, suffix);
+    assert.equal(existing.ok, "1", existing.why);
+    assert.equal(readFileSync(target, "utf8"), "<fontconfig/>");
+    // 同名目录拒绝。
+    rmSync(target);
+    mkdirSync(target);
+    const directory = logic.depsEnsureFile(deps, cache, suffix);
+    assert.equal(directory.ok, "0");
+    assert.match(directory.why, /不是普通文件/);
+    // 同名软链也拒绝。
+    rmSync(target, { recursive: true });
+    const outside = join(root, "latex-outside.conf");
+    writeFileSync(outside, "x");
+    symlinkSync(outside, target);
+    const linked = logic.depsEnsureFile(deps, cache, suffix);
+    assert.equal(linked.ok, "0");
+    assert.match(linked.why, /软链/);
+    // 原生解析对 FONTCONFIG_FILE: "{deps}" 也要 fail-closed。
+    const badFile = join(root, "latex-bad-fontconfig.json");
+    writeFileSync(badFile, JSON.stringify({
+      cliPolicy: { tools: { bad: { memoryMb: 1, deps: "x", depsEnv: { FONTCONFIG_FILE: "{deps}" } } } },
+    }));
+    assert.notEqual(logic.depsEnv(badFile, "bad").count, "1");
+  });
+
   await test("窄权限方案（原生）：只给当前工作区、/dev、本项目依赖目录；只读的是自己的程序目录、glibc、证书和系统目录", () => {
     const { dataDir, wsRoot, projects, engine, cliRoot, cliHome, ws, file, baseRo } = narrowFixture();
     const wsReal = realpathSync(ws);
@@ -2182,6 +2407,91 @@ async function main() {
     // libtv 没有依赖子目录；ffmpeg 的是 ffmpeg-cache。
     assert.equal(logic.plan(file, "libtv", ws, cliRoot, cliHome, baseRo).deps, "");
     assert.equal(logic.plan(file, "ffmpeg", ws, cliRoot, cliHome, baseRo).deps, join(projects, sha(ws).slice(0, 16), "ffmpeg-cache"));
+  });
+
+  await test("窄权限方案（原生）：readDeps 只把当前项目桶的 deps/jdk、deps/android-sdk 加入只读，不进 rw；坏路径/别的工作区不放行", () => {
+    const { dataDir, wsRoot, projects, engine, cliRoot, cliHome, ws, file, baseRo } = narrowFixture();
+    const policy = JSON.parse(readFileSync(file, "utf8")).cliPolicy;
+    policy.tools.depsprobe = { memoryMb: 1, readDeps: ["deps/jdk", "deps/android-sdk"] };
+    const readFile = join(root, "narrow-read-deps.json");
+    writeFileSync(readFile, JSON.stringify({ cliPolicy: policy }));
+    const plan = logic.plan(readFile, "depsprobe", ws, cliRoot, cliHome, baseRo);
+    assert.equal(plan.ok, "1", plan.why);
+    const bucket = join(projects, sha(ws).slice(0, 16));
+    assert.ok(plan.ro.includes(join(bucket, "deps/jdk")), "当前项目 deps/jdk 该在 ro 里");
+    assert.ok(plan.ro.includes(join(bucket, "deps/android-sdk")), "当前项目 deps/android-sdk 该在 ro 里");
+    assert.equal(plan.rw.includes(join(bucket, "deps/jdk")), false);
+    assert.equal(plan.rw.includes(join(bucket, "deps/android-sdk")), false);
+    // 换一个工作区：只读路径跟着换到那个项目的桶，不会泄漏前一个项目。
+    const plan2 = logic.plan(readFile, "depsprobe", join(wsRoot, "ws-2"), cliRoot, cliHome, baseRo);
+    assert.equal(plan2.ok, "1", plan2.why);
+    const bucket2 = join(projects, sha(join(wsRoot, "ws-2")).slice(0, 16));
+    assert.ok(plan2.ro.includes(join(bucket2, "deps/jdk")));
+    assert.equal(plan2.ro.includes(join(bucket, "deps/jdk")), false);
+    // 不在白名单里的相对目录 / 越出项目桶：规则不运行。
+    policy.tools.depsprobe = { memoryMb: 1, readDeps: ["deps/secret"] };
+    writeFileSync(readFile, JSON.stringify({ cliPolicy: policy }));
+    const bad = logic.plan(readFile, "depsprobe", ws, cliRoot, cliHome, baseRo);
+    assert.equal(bad.ok, "0");
+    assert.match(bad.why, /readDeps/);
+    policy.tools.depsprobe = { memoryMb: 1, readDeps: ["deps/jdk", "../other"] };
+    writeFileSync(readFile, JSON.stringify({ cliPolicy: policy }));
+    assert.equal(logic.plan(readFile, "depsprobe", ws, cliRoot, cliHome, baseRo).ok, "0");
+    // 只读目录不能落在可写依赖目录下面（depsSubdir 叫 deps 会覆盖 readDeps）。
+    policy.tools.depsprobe = { memoryMb: 1, deps: "deps", readDeps: ["deps/jdk"] };
+    writeFileSync(readFile, JSON.stringify({ cliPolicy: policy }));
+    const overlap = logic.plan(readFile, "depsprobe", ws, cliRoot, cliHome, baseRo);
+    assert.equal(overlap.ok, "0");
+    assert.match(overlap.why, /readDeps/);
+  });
+
+  await test("窄权限方案（原生）：readAppDirs 只把 App 的 files/build-tools 只读放给声明它的工具；android.jar 软链的真实目标可读，别的工具不给", () => {
+    const { dataDir, wsRoot, projects, engine, cliRoot, cliHome, ws, file: fixtureFile, baseRo } = narrowFixture();
+    const policy = JSON.parse(readFileSync(fixtureFile, "utf8")).cliPolicy;
+    const jarDir = join(dataDir, "files", "build-tools", "35.0.0", "jars");
+    mkdirSync(jarDir, { recursive: true });
+    const realJar = join(jarDir, "android.jar");
+    writeFileSync(realJar, "android-jar");
+    const bucket = join(projects, sha(ws).slice(0, 16));
+    const sdkJar = join(bucket, "deps", "android-sdk", "platforms", "android-35", "android.jar");
+    mkdirSync(join(sdkJar, ".."), { recursive: true });
+    symlinkSync(realJar, sdkJar);
+    assert.equal(realpathSync(sdkJar), realJar, "骨架里的 android.jar 是软链，真文件在 files/build-tools 下");
+    policy.tools.depsprobe = {
+      memoryMb: 1,
+      readDeps: ["deps/android-sdk"],
+      readAppDirs: ["files/build-tools"],
+    };
+    policy.tools.plainprobe = { memoryMb: 1, readDeps: ["deps/android-sdk"] };
+    const readFile = join(root, "narrow-read-app-dirs.json");
+    writeFileSync(readFile, JSON.stringify({ cliPolicy: policy }));
+    const plan = logic.plan(readFile, "depsprobe", ws, cliRoot, cliHome, baseRo);
+    assert.equal(plan.ok, "1", plan.why);
+    const appBuildTools = join(dataDir, "files/build-tools");
+    assert.ok(plan.ro.includes(appBuildTools), "声明了 readAppDirs 的工具该只读拿到 App 的 files/build-tools");
+    assert.equal(plan.rw.includes(appBuildTools), false, "readAppDirs 不能进可写名单");
+    assert.ok(
+      plan.ro.some((root) => realJar === root || realJar.startsWith(`${root}/`)),
+      `android.jar 的真实目标 ${realJar} 该落在只读名单里`,
+    );
+    // 没声明 readAppDirs 的工具：即使有同一个项目的 SDK 只读权限，也不能顺着软链读 build-tools 的真文件。
+    const plain = logic.plan(readFile, "plainprobe", ws, cliRoot, cliHome, baseRo);
+    assert.equal(plain.ok, "1", plain.why);
+    assert.equal(plain.ro.includes(appBuildTools), false);
+    assert.equal(plain.rw.includes(appBuildTools), false);
+    assert.equal(
+      plain.ro.some((root) => realJar === root || realJar.startsWith(`${root}/`)),
+      false,
+      "没声明 readAppDirs 的工具不该读到 build-tools 的真文件",
+    );
+    // 非白名单、空数组、重复项都不运行。
+    for (const bad of [["files/engine"], [], ["files/build-tools", "files/build-tools"], "files/build-tools"]) {
+      policy.tools.depsprobe = { memoryMb: 1, readAppDirs: bad };
+      writeFileSync(readFile, JSON.stringify({ cliPolicy: policy }));
+      const rejected = logic.plan(readFile, "depsprobe", ws, cliRoot, cliHome, baseRo);
+      assert.equal(rejected.ok, "0", `readAppDirs=${JSON.stringify(bad)} 该被拒`);
+      assert.match(rejected.why, /readAppDirs/);
+    }
   });
 
   await test("窄权限方案（原生）：写了 redirect 的工具把每个系统路径前缀加进只读名单 ro（排在现有只读项后面）、不进 rw；没写的没有；坏前缀不运行", () => {
@@ -2466,17 +2776,21 @@ async function main() {
     resetAll();
     installFake("libtv");
     installFake("jdk");
+    installFake("dart");
     const view = settingsView(appDir);
     assert.equal(view.ok, true);
-    assert.deepEqual(view.installed.map((tool) => tool.name), ["jdk", "libtv"]);
+    assert.deepEqual(view.installed.map((tool) => tool.name), ["dart", "jdk", "libtv"]);
     // jdk 是两档的工具：modes 按清单原样给设置页（安卓的 parseModes 两种形状都认）。
-    assert.deepEqual(view.installed[0].modes, ["necessary", "heavy"]);
-    assert.equal(view.installed[0].mode, "necessary");
-    assert.equal(view.installed[0].hasAuth, false);
-    assert.equal(view.installed[1].enabled, true);
-    assert.equal(view.installed[1].hasAuth, true);
-    assert.equal(view.installed[1].modes, null);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh"]);
+    const jdk = view.installed.find((tool) => tool.name === "jdk");
+    assert.deepEqual(jdk.modes, ["necessary", "heavy"]);
+    assert.equal(jdk.mode, "necessary");
+    assert.equal(jdk.hasAuth, false);
+    assert.equal(view.installed[2].enabled, true);
+    assert.equal(view.installed[2].hasAuth, true);
+    assert.equal(view.installed[2].modes, null);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
+    assert.equal(view.available.find((tool) => tool.name === "ocr").downloadTimeoutMs, 15 * 60_000);
+    assert.equal(view.available.find((tool) => tool.name === "latex").downloadTimeoutMs, 30 * 60_000);
     const ffmpeg = view.available.find((tool) => tool.name === "ffmpeg");
     assert.equal(ffmpeg.license, "GPL-3.0-or-later");
     assert.equal(ffmpeg.hasAuth, false);
@@ -3381,7 +3695,7 @@ async function main() {
     rmSync(join(app, "cache"), { recursive: true, force: true });
   });
 
-  await test("清单：sqlline（外置）——files 格式的四个 jar（SQLLine + SQLite / MySQL / PostgreSQL 驱动）+ 原生库、借外置 JDK 启动（runtime / requires / launch / heap）；只有它有这些字段", () => {
+  await test("清单：sqlline（外置）——files 格式的四个 jar（SQLLine + SQLite / MySQL / PostgreSQL 驱动）+ 原生库、借外置 JDK 启动；1.7.5 起 OCR / LaTeX 也借外置 Python", () => {
     const sqlline = catalogEntry("sqlline");
     assert.ok(sqlline, "清单里没有 sqlline");
     assert.equal(sqlline.name, "sqlline");
@@ -3460,14 +3774,18 @@ async function main() {
     assert.equal(sqlline.license, "BSD-3-Clause（SQLLine、JLine）+ Apache-2.0（sqlite-jdbc、jansi、JNA）+ GPL-2.0 with FOSS License Exception（mysql-connector-j）+ BSD-2-Clause（postgresql）");
     assert.equal(sqlline.upstream, "https://github.com/julianhyde/sqlline");
     assert.equal(sqlline.memoryNote, "建议 12 GB 内存及以上的手机使用。");
+    const runtimeTools = new Set(["sqlline", "ocr", "latex"]);
     for (const entry of CATALOG) {
-      if (entry.name === "sqlline") continue;
-      assert.equal(entry.runtime, undefined, `${entry.name} 不该有 runtime`);
-      assert.equal(entry.requires, undefined, `${entry.name} 不该有 requires`);
-      assert.equal(entry.launch, undefined, `${entry.name} 不该有 launch`);
-      assert.equal(entry.heap, undefined, `${entry.name} 不该有 heap`);
-      assert.equal(entry.extract, undefined, `${entry.name} 不该有 extract`);
-      assert.notEqual(entry.archive, "files", `${entry.name} 不该是 files 格式`);
+      if (!runtimeTools.has(entry.name)) {
+        assert.equal(entry.runtime, undefined, `${entry.name} 不该有 runtime`);
+        assert.equal(entry.requires, undefined, `${entry.name} 不该有 requires`);
+        assert.equal(entry.launch, undefined, `${entry.name} 不该有 launch`);
+        assert.notEqual(entry.archive, "files", `${entry.name} 不该是 files 格式`);
+      }
+      if (entry.name !== "sqlline") {
+        assert.equal(entry.heap, undefined, `${entry.name} 不该有 heap`);
+        assert.equal(entry.extract, undefined, `${entry.name} 不该有 extract`);
+      }
     }
   });
 
@@ -3631,7 +3949,7 @@ async function main() {
     assert.match(noJdk.stderr, /要先在「设置 → CLI」里装好并打开「JDK（外置）」/);
   });
 
-  await test("/cli/list 和 listView：sqlline 带 requires / runtime，别的工具没有这两个键", async () => {
+  await test("/cli/list 和 listView：sqlline 借 JDK，ocr / latex 借 Python；其它工具没有 requires / runtime", async () => {
     resetAll();
     installFake("jdk");
     const list = await respond(ADMIN, { method: "GET", url: "/cli/list", ...adminHeaders }, context());
@@ -3640,13 +3958,18 @@ async function main() {
     assert.equal(available.requires, "jdk");
     assert.equal(available.runtime, "jdk");
     for (const tool of list.body.available) {
-      if (tool.name === "sqlline") continue;
+      if (["sqlline", "ocr", "latex"].includes(tool.name)) continue;
       assert.equal("requires" in tool, false, `${tool.name} 不该有 requires`);
       assert.equal("runtime" in tool, false, `${tool.name} 不该有 runtime`);
     }
     const modelAvailable = listView(appDir).available.find((tool) => tool.name === "sqlline");
     assert.equal(modelAvailable.requires, "jdk");
     assert.equal(modelAvailable.runtime, "jdk");
+    for (const name of ["ocr", "latex"]) {
+      const item = listView(appDir).available.find((tool) => tool.name === name);
+      assert.equal(item.requires, "python");
+      assert.equal(item.runtime, "python");
+    }
     assert.equal("requires" in listView(appDir).available.find((tool) => tool.name === "python"), false);
     installFake("sqlline");
     const installed = (await respond(ADMIN, { method: "GET", url: "/cli/list", ...adminHeaders }, context())).body.installed;
@@ -3654,7 +3977,7 @@ async function main() {
     assert.equal(sqlline.requires, "jdk");
     assert.equal(sqlline.runtime, "jdk");
     for (const tool of installed) {
-      if (tool.name === "sqlline") continue;
+      if (["sqlline", "ocr", "latex"].includes(tool.name)) continue;
       assert.equal("requires" in tool, false, `${tool.name} 不该有 requires`);
       assert.equal("runtime" in tool, false, `${tool.name} 不该有 runtime`);
     }
@@ -3757,7 +4080,7 @@ async function main() {
       log: () => {},
     });
     const policy = JSON.parse(readFileSync(pinnedRulesFile, "utf8")).cliPolicy;
-    assert.deepEqual(Object.keys(policy.runtimeLaunch), ["sqlline"], "只有带 launch 的工具（sqlline）写 runtimeLaunch");
+    assert.deepEqual(Object.keys(policy.runtimeLaunch), ["sqlline", "ocr", "latex"], "只有带 launch 的工具写 runtimeLaunch");
     assert.equal("tools" in policy.runtimeLaunch, false, "cliPolicy.runtimeLaunch 里不许有 tools 键");
     assert.equal(JSON.stringify(policy).split('"tools"').length - 1, 1, 'cliPolicy 里只能有一个 "tools" 键');
     const sqlline = catalogEntry("sqlline");
@@ -3779,6 +4102,22 @@ async function main() {
       [...rule.jvm, "-cp", rule.classpath, rule.main, ...missingDefaults(rule.defaults, [])],
       runtimeLaunchArgs(sqlline, { tool, home: toolHome, userArgs: [] }),
     );
+    // 1.7.5：OCR / LaTeX 的 Python 模式复用同一份规则，jvm 栏只装解释器参数；没有 -cp、-D 或 -Xmx。
+    for (const name of ["ocr", "latex"]) {
+      const entry = catalogEntry(name);
+      const pythonTool = toolDir(realApp, name);
+      const pythonHome = homeDir(realApp, name);
+      const pythonRule = policy.runtimeLaunch[name];
+      assert.deepEqual(Object.keys(pythonRule), ["jvm", "classpath", "main", "defaults", "locale"]);
+      assert.deepEqual(pythonRule.jvm, entry.launch.args);
+      assert.equal(pythonRule.classpath, "");
+      assert.equal(pythonRule.main, join(pythonTool, entry.launch.main));
+      assert.equal(pythonRule.jvm.some((arg) => arg.startsWith("-D") || arg.startsWith("-Xmx")), false);
+      assert.deepEqual(
+        [...pythonRule.jvm, pythonRule.main, ...missingDefaults(pythonRule.defaults, [])],
+        runtimeLaunchArgs(entry, { tool: pythonTool, home: pythonHome, userArgs: [] }),
+      );
+    }
   });
 
   await test("统一入口 run（原生）：runtimeLaunch 短写法补齐顺序（jvm → -cp → 主类 → defaults → 用户参数）、堆参数与已给默认项不重复补、参数里已有主类一个字节都不改、无 runtimeLaunch 工具不变、LC_ALL 补上", () => {

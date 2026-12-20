@@ -1,0 +1,26 @@
+# Android bionic build fix for GDB 18.1.
+#
+# bionic's <fcntl.h> declares open() in a form that cannot be used as a
+# function pointer argument to gdb::handle_eintr's function template; clang
+# reports "couldn't infer template argument 'Fun'" in gdbsupport/eintr.h.
+# Replace only that two-argument wrapper with the same EINTR loop.  This is
+# not a behavior change: the loop already exists in handle_eintr.
+#
+# Kept as an explicit repository patch rather than an inline sed/edit so the
+# build is reproducible and the reason is reviewable.  The same fix is in
+# termux-packages/packages/gdb/gdbsupport-eintr.h.patch (public source).
+--- a/gdbsupport/eintr.h
++++ b/gdbsupport/eintr.h
+@@ -82,7 +82,12 @@ inline int
+ open (const char *pathname, int flags)
+ {
+-  return gdb::handle_eintr (-1, ::open, pathname, flags);
++  ssize_t ret;
++  do {
++      errno = 0;
++      ret = ::open(pathname, flags);
++  } while (ret == -1 && errno == EINTR);
++  return ret;
+ }
+ 
+ #ifdef HAVE_WAIT

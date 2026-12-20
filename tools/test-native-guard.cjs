@@ -161,6 +161,11 @@ try {
       if (entry.memoryPercent) assert.equal(item.memoryPercent, entry.memoryPercent, `${entry.name} 的内存预留比例和清单不一致`)
       else assert.equal(item.memoryMb, entry.memoryMb, `${entry.name} 的内存预估和清单不一致`)
       assert.equal(item.deps || null, entry.depsSubdir || null, `${entry.name} 的依赖子目录和清单不一致`)
+      assert.deepEqual(item.depsEnv || null, entry.depsEnv || null, `${entry.name} 的 depsEnv 和清单不一致`)
+      assert.equal(Boolean(item.xdgDeps), Boolean(entry.xdgDeps), `${entry.name} 的 xdgDeps 和清单不一致`)
+      assert.deepEqual(item.readDeps || null, entry.readDeps || null, `${entry.name} 的 readDeps 和清单不一致`)
+      assert.deepEqual(item.readAppDirs || null, entry.readAppDirs || null, `${entry.name} 的 readAppDirs 和清单不一致`)
+      assert.equal(item.rssLimitPercent ?? null, entry.rssLimitPercent ?? null, `${entry.name} 的 rssLimitPercent 和清单不一致`)
       assert.equal(Boolean(item.userBase), Boolean(entry.userBase), `${entry.name} 的 userBase 和清单不一致`)
       // 多套 glibc：清单里写了 glibc 的工具才有这一项、值相等；没写的不写。
       if (entry.glibc !== undefined) assert.equal(item.glibc, entry.glibc, `${entry.name} 的 glibc 和清单不一致`)
@@ -184,28 +189,47 @@ try {
       PHP_INI_SCAN_DIR: path.join(appDir, 'files', 'cli', 'php', 'etc', 'php', 'conf.d'),
       LC_ALL: 'C.UTF-8',
     })
-    assert.equal('deps' in php, false)
+    assert.equal(php.deps, 'composer-cache')
+    assert.deepEqual(php.depsEnv, { COMPOSER_CACHE_DIR: '{deps}' })
     assert.equal('builds' in php, false)
     assert.deepEqual(policy.tools.libtv, { memoryMb: 128, systemTimezone: true })
     assert.deepEqual(policy.tools.python, { memoryMb: 256, deps: 'py-ext', userBase: true, systemTimezone: true })
     assert.deepEqual(policy.tools.ffmpeg, { memoryMb: 512, deps: 'ffmpeg-cache', systemTimezone: true })
     assert.equal(policy.tools.rust.memoryPercent, 18)
     assert.equal(policy.tools.rust.builds, true)
-    // 1.6.9 外置 Dart：没有依赖子目录、会编译，外加清单里钉死的 pub 源——启动器按它设死 PUB_HOSTED_URL（模型改不了）。
-    assert.deepEqual(policy.tools.dart, { memoryMb: 512, builds: true, pubHosted: 'https://pub.flutter-io.cn', systemTimezone: true })
-    // 1.7.0 外置 R：只有开关（不编译、没有依赖子目录），外加清单里钉死的六条环境变量——启动器按它设死 R_HOME 这些（模型改不了）。
-    // 六条都是只管工具自己的名字（启动器自己拥有的名字不许出现在清单的 env 里，见下面「清单的 env」那一条）。
-    assert.deepEqual(Object.keys(policy.tools.r).sort(), ['env', 'memoryMb', 'systemTimezone'])
+    // 1.6.9 外置 Dart：pub 缓存按项目隔离、会编译，外加清单里钉死的 pub 源——启动器按它设死 PUB_HOSTED_URL（模型改不了）。
+    assert.deepEqual(policy.tools.dart, {
+      memoryMb: 512,
+      deps: 'pub-cache',
+      depsEnv: { PUB_CACHE: '{deps}' },
+      builds: true,
+      pubHosted: 'https://pub.flutter-io.cn',
+      systemTimezone: true,
+    })
+    // 1.7.0 外置 R：静态 env 五条（R_LIBS_USER 在 depsEnv）、项目依赖目录 r-lib；启动器按清单设死 R_HOME 这些。
+    assert.deepEqual(Object.keys(policy.tools.r).sort(), ['deps', 'depsEnv', 'env', 'memoryMb', 'systemTimezone'])
     assert.equal(policy.tools.r.systemTimezone, true)
     assert.equal(policy.tools.r.memoryMb, 512)
+    assert.equal(policy.tools.r.deps, 'r-lib')
+    assert.deepEqual(policy.tools.r.depsEnv, { R_LIBS_USER: '{deps}' })
     assert.deepEqual(policy.tools.r.env, {
       R_HOME: path.join(appDir, 'files', 'cli', 'r', 'usr', 'lib', 'R'),
       R_SHARE_DIR: path.join(appDir, 'files', 'cli', 'r', 'usr', 'share', 'R', 'share'),
       R_LIBS_SITE: path.join(appDir, 'files', 'cli', 'r', 'usr', 'lib', 'R', 'library'),
-      R_LIBS_USER: path.join(appDir, 'files', 'cli-home', 'r', 'library'),
       FONTCONFIG_PATH: path.join(appDir, 'files', 'cli', 'r', 'etc', 'fonts'),
       LC_ALL: 'C.UTF-8',
     })
+    // 1.7.5：JDK / C# 的 depsEnv 也来自清单；规则里保留字面 {deps}。
+    assert.deepEqual(policy.tools.jdk.depsEnv, {
+      GRADLE_USER_HOME: '{deps}/gradle-home',
+      MAVEN_OPTS: '-Dmaven.repo.local={deps}/maven-repository',
+      ANDROID_USER_HOME: '{deps}/android-home',
+    })
+    assert.deepEqual(policy.tools.dotnet.depsEnv, {
+      NUGET_PACKAGES: '{deps}/packages',
+      NUGET_HTTP_CACHE_PATH: '{deps}/http-cache',
+    })
+    assert.equal(policy.tools.dotnet.deps, 'nuget')
   })
 
   test('清单的 env（1.7.0）：启动器那一段 C 解析规则文件里的 env——启动器自己拥有的变量名（LD_*、PATH、HOME、ZCODE_* 这些）解析到就丢掉，和 engine/guard-rules.cjs 写出来的是同一组；规矩内的照收、{tool} / {home} 已展开', () => {
@@ -225,9 +249,12 @@ try {
       'PYTHONUSERBASE', 'PYTHONPATH', 'PYTHONHOME', 'PYTHONWARNINGS', 'PYTHON',
       'PIP_NO_CACHE_DIR', 'PIP_INDEX_URL', 'PIP_',
       'SSL_CERT_FILE', 'SSL_CERT_DIR', 'SSL_CERT_',
+      'R_LIBS_USER', 'PUB_CACHE', 'NUGET_PACKAGES', 'NUGET_HTTP_CACHE_PATH', 'COMPOSER_CACHE_DIR',
+      'GRADLE_USER_HOME', 'MAVEN_OPTS', 'ANDROID_USER_HOME',
+      'TEXMFROOT', 'TEXMFDIST', 'TEXMF', 'TEXMFVAR', 'TEXFORMATS', 'TEXMFCNF', 'FONTCONFIG_FILE',
     ]
-    // 只管工具自己的：照收（R 的六条就在这一类里）。
-    const allowed = { LC_ALL: 'C.UTF-8', LANG: 'zh_CN.UTF-8', R_HOME: '/data/data/pkg/files/cli/r/usr/lib/R', FONTCONFIG_PATH: '/x/etc/fonts', EDITOR: 'internal', R_LIBS_USER: '/h/library' }
+    // 只管工具自己的：照收（R 的静态五条就在这一类里；R_LIBS_USER 已归 depsEnv，静态 env 不再收）。
+    const allowed = { LC_ALL: 'C.UTF-8', LANG: 'zh_CN.UTF-8', R_HOME: '/data/data/pkg/files/cli/r/usr/lib/R', FONTCONFIG_PATH: '/x/etc/fonts', EDITOR: 'internal' }
     // 电脑上编一个小程序，带着启动器的源码（ldlaunch.c），问它 parse_env_object——和启动器 main 里走的是同一条路：
     // zc_cli_policy_tool 找到这个工具 → zc_json_key 取 env → zc_json_object → parse_env_object。不跑启动器的 main。
     const native = path.resolve(__dirname, 'native')
@@ -338,7 +365,7 @@ try {
     const realResult = spawnSync(program, [realFile, 'r'], { encoding: 'utf8' })
     assert.equal(realResult.status, 0, realResult.stderr)
     assert.deepEqual(realResult.stdout.split('\n').filter((line) => line.startsWith('item=')).map((line) => line.slice(5).split('=')[0]).sort(),
-      ['FONTCONFIG_PATH', 'LC_ALL', 'R_HOME', 'R_LIBS_SITE', 'R_LIBS_USER', 'R_SHARE_DIR'])
+      ['FONTCONFIG_PATH', 'LC_ALL', 'R_HOME', 'R_LIBS_SITE', 'R_SHARE_DIR'])
     // 真实的 php：两条都收（PHP_INI_SCAN_DIR / LC_ALL）。
     const phpResult = spawnSync(program, [realFile, 'php'], { encoding: 'utf8' })
     assert.equal(phpResult.status, 0, phpResult.stderr)
@@ -716,7 +743,7 @@ try {
     const cliRoot = path.join(appDir, 'files', 'cli')
     const jdkDir = path.join(cliRoot, 'jdk')
     const borrowed = Object.entries(baseRules.cliPolicy.tools).filter(([, item]) => item.runtime !== undefined)
-    assert.deepEqual(borrowed.map(([name]) => name), ['sqlline'], `清单里只有 sqlline 借运行时：${borrowed.map(([name]) => name).join('、')}`)
+    assert.deepEqual(borrowed.map(([name]) => name), ['sqlline', 'ocr', 'latex'], `清单里借运行时的应是 sqlline / ocr / latex：${borrowed.map(([name]) => name).join('、')}`)
     assert.equal(borrowed[0][1].runtime, 'jdk')
     const sqlline = ask(rulesFile, 'sqlline')
     assert.equal(sqlline.ok, '1', sqlline.why)
@@ -724,6 +751,16 @@ try {
     assert.ok(sqlline.ro.includes(path.join(cliRoot, 'sqlline')), `sqlline 的只读名单里该有它自己的目录：${sqlline.ro.join(', ')}`)
     assert.equal(sqlline.rw.includes(jdkDir), false, '运行时工具的目录只读，不进可写名单')
     assert.equal(sqlline.rw.includes(path.join(cliRoot, 'sqlline')), false, '自己的目录也只读，不进可写名单')
+    // 1.7.5：OCR / LaTeX 借外置 Python；运行时目录和自己的目录都只读，不进可写名单。
+    for (const name of ['ocr', 'latex']) {
+      const item = baseRules.cliPolicy.tools[name]
+      assert.equal(item.runtime, 'python', `${name} 该借 python`)
+      const plan = ask(rulesFile, name)
+      assert.equal(plan.ok, '1', plan.why)
+      assert.ok(plan.ro.includes(path.join(cliRoot, 'python')), `${name} 的只读名单里该有 python`)
+      assert.ok(plan.ro.includes(path.join(cliRoot, name)), `${name} 的只读名单里该有自己`)
+      assert.equal(plan.rw.includes(path.join(cliRoot, 'python')), false, `${name} 不能把 python 目录写进去`)
+    }
     for (const [name, plan] of [['libtv', libtv], ['php', php]]) {
       assert.equal(plan.ro.includes(jdkDir), false, `${name} 没写 runtime，只读名单里不该有 jdk 的目录`)
       assert.equal(plan.ro.includes(path.join(cliRoot, 'sqlline')), false, `${name} 没写 runtime，只读名单里不该有 sqlline 的目录`)
@@ -1543,8 +1580,15 @@ try {
     // 1.7.4 runtimeLaunch（借运行时工具的工具，SQLLine）：和 tools / cc / builtin 平级，不带 tools 键；
     // 下面把全部非 tools 字段（含 runtimeLaunch）挪到 tools 前面的 reordered 用例同时验证原生解析不受影响。
     assert.ok(policy.runtimeLaunch && typeof policy.runtimeLaunch === 'object', '规则里没有 cliPolicy.runtimeLaunch')
-    assert.deepEqual(Object.keys(policy.runtimeLaunch), ['sqlline'])
-    assert.deepEqual(Object.keys(policy.runtimeLaunch.sqlline), ['jvm', 'classpath', 'main', 'defaults', 'locale'])
+    assert.deepEqual(Object.keys(policy.runtimeLaunch), ['sqlline', 'ocr', 'latex'])
+    for (const [name, rule] of Object.entries(policy.runtimeLaunch)) {
+      assert.deepEqual(Object.keys(rule), ['jvm', 'classpath', 'main', 'defaults', 'locale'], `${name} 的规则形状不对`)
+      if (name !== 'sqlline') {
+        assert.equal(rule.classpath, '', `${name} 是 Python 模式，不该有类路径`)
+        assert.ok(rule.main.endsWith(`/bin/${name}_main.py`), `${name} 的入口脚本不对`)
+        assert.equal(rule.jvm.some((arg) => arg.startsWith('-D') || arg.startsWith('-Xmx')), false, `${name} 不该有 JVM 参数`)
+      }
+    }
     assert.equal('tools' in policy.runtimeLaunch, false, 'cliPolicy.runtimeLaunch 里不许有 tools 键')
     assert.equal(JSON.stringify(policy).split('"tools"').length - 1, 1, 'cliPolicy 里只能有一个 "tools" 键')
     // 形状：和 tools / cc 平级；十个命令，每个条目只有 env；cliPolicy 里只有一个 "tools" 键。

@@ -5,7 +5,7 @@
 // 装着的和项目里的文件不一样就重写。这些技能由 App 自己维护：用户改了，下次启动会被还原；要改给模型看的说明，
 // 改 engine/skills/ 下对应的文件（改完跑 node tools/test-builtin-skills.cjs）。
 //
-// 现在有十三份（名单以 tools/test-builtin-skills.cjs 为准）：
+// 现在有十四份（名单以 tools/test-builtin-skills.cjs 为准）：
 //   java-projects        Java / Kotlin / Gradle，以及在手机上编安卓 App（1.6.0 起；JDK 等是项目级依赖）
 //   c-go-projects        怎么写 C 程序（cc / tcc / make）、怎么用 Go 工具链（go build / gofmt / go-run / go-test）
 //   documents            怎么读文档，怎么用随 App 带的 docx / pptxgenjs 写文档并自检
@@ -14,6 +14,7 @@
 //   nas                  什么时候该借 NAS、什么时候手机自己就能干
 //   npm-packages         用 pnpm 装包，前端工具链怎么用（写文档的两个库已经随 App 带，不用装）
 //   protobuf             用内置的 protoc 36.2 编译 .proto（C++ / C# / Java / Kotlin / Python / PHP / Ruby 等和描述符集合，带标准库和三个 upb 插件）
+//   vault                密码箱：模型只能存 / 列 / 删，读不到密码，每次操作要用户在 App 里输密码（1.7.4）
 //   python-run           用 python_run 跑 Python（含 numpy / pandas / matplotlib 和 py-* 项目级包组）
 //   zcode-browser        怎么用内置浏览器（十七个工具，含调试三件套、执行页面 JS、看文档的任意一页）
 //   cli                  外置命令行工具的通用规矩（装、删、开关都在「设置 → CLI」，模型只有 cli_list / cli_run）

@@ -27,8 +27,9 @@
 // 超时：工具和它起的子进程一起杀。spawn 时 detached: true 让它自己一个进程组，超时用 process.kill(-pid, SIGKILL)
 // 把整组带走；它退出后再确认一次进程组真的没了，等不到就如实写进返回。
 //
-// 内存看门狗：清单里给了 rssLimitKb 的工具（外置 Python 1 GB、ffmpeg 1.5 GB、Rust / JDK 3 GB、Dart / R / Octave 1.5 GB、PHP / SQLLine 1 GB，
+// 内存看门狗：清单里给了 rssLimitKb / rssLimitPercent 的工具（外置 Python 1 GB、ffmpeg 1.5 GB、Rust / JDK 3 GB、Dart / R / Octave 1.5 GB、PHP / SQLLine 1 GB，
 // 以及 ImageMagick / C# 的估计值），每秒把进程组的 VmRSS 加起来看一次，超了就杀整组并说清楚。
+// rssLimitPercent 按设备总内存百分比算且优先于 rssLimitKb；/proc/meminfo 读不到时回退 rssLimitKb，两者都没有则禁用看门狗。
 // 命令行直跑（shell 函数那条路）没有这个看门狗，只有启动器里的 45% 预算检查。
 //
 // 退出码：工具自己的退出码原样返回；超时 124；内存超限 125；被信号杀死 128+信号号（并写明是哪个信号——
@@ -138,6 +139,44 @@ async function waitGroupGone(pid, limitMs) {
     if (Date.now() >= deadline) return false;
     await sleep(50);
   }
+}
+
+/** 从 /proc/meminfo 读设备总内存（kB）。读不到或格式不对返回 null。 */
+export function readTotalMemKb(procRoot = "/proc") {
+  try {
+    const text = readFileSync(join(procRoot, "meminfo"), "utf8");
+    const match = /^MemTotal:\s+(\d+)\s+kB$/m.exec(text);
+    if (!match) return null;
+    const value = Number(match[1]);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 解析工具的内存看门狗上限（kB）。纯计算，run / serve 共用：
+ * - 没写 rssLimitPercent：用 rssLimitKb（0 / null 表示不装看门狗）；
+ * - 写了 rssLimitPercent：按总内存百分比算，优先于 rssLimitKb；
+ * - 读不到总内存：回退 rssLimitKb；连 rssLimitKb 也没有就返回 0（禁用并记日志），绝不拿 0 当上限误杀。
+ */
+export function resolveRssLimitKb(entry, totalMemKb, { log = () => {}, name = entry?.name ?? "工具" } = {}) {
+  const fallback = Number.isSafeInteger(entry?.rssLimitKb) && entry.rssLimitKb > 0 ? entry.rssLimitKb : 0;
+  if (entry?.rssLimitPercent === undefined) return fallback;
+  const percent = entry.rssLimitPercent;
+  if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
+    log(`cli watchdog: ${name} 的 rssLimitPercent 不合法（${JSON.stringify(percent)}），改用 rssLimitKb`);
+    return fallback;
+  }
+  if (!Number.isFinite(totalMemKb) || totalMemKb <= 0) {
+    if (fallback > 0) {
+      log(`cli watchdog: ${name} 读不到 /proc/meminfo，回退 rssLimitKb=${fallback} kB`);
+      return fallback;
+    }
+    log(`cli watchdog: ${name} 的 rssLimitPercent=${percent} 读不到 /proc/meminfo，也没有 rssLimitKb，禁用内存看门狗`);
+    return 0;
+  }
+  return Math.max(1, Math.floor((totalMemKb * percent) / 100));
 }
 
 /** 进程组 [leader] 里所有进程的 VmRSS 之和（kB）。读不到 /proc 就当 0（看门狗不误杀）。 */
@@ -311,8 +350,8 @@ export function runTool(name, args, { appDir, engineDir, nativeDir, env: base, t
         // 已经退出了
       }
     }, limit);
-    // 内存看门狗：清单里给了 rssLimitKb 的工具才装。
-    const rssLimitKb = Number(entry?.rssLimitKb) || 0;
+    // 内存看门狗：清单里给了 rssLimitKb / rssLimitPercent 的工具才装；两者规则由 resolveRssLimitKb 统一。
+    const rssLimitKb = resolveRssLimitKb(entry, readTotalMemKb(), { log, name });
     const watchdog = rssLimitKb > 0
       ? setInterval(() => {
           if (timedOut || overLimit) return;

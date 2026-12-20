@@ -8,7 +8,7 @@ when_to_use: "用户装了并打开外置 SSH，且任务要连远程主机（ss
 
 你看到这份技能，说明用户已经在「设置 → CLI」里装了并打开了「SSH（外置）」（没装或开关关掉时这份技能不存在）。
 
-- **装了什么**：OpenSSH **10.0p2**（Debian 13 trixie 官方包 `openssh-client 1:10.0p1-7+deb13u4`，linux/arm64，用引擎已有的第二套 glibc 2.41）。18 个 Debian 包，下载约 5 MB、装好约 15 MB（48 个文件，另带 `SOURCES.txt` 和 `LICENSES/`）。全部可执行文件都装了（外置工具清单共 14 个；OpenSSH 版本钉死 10.0p2，不升版，新能力另立新工具）：
+- **装了什么**：OpenSSH **10.0p2**（Debian 13 trixie 官方包 `openssh-client 1:10.0p1-7+deb13u4`，linux/arm64，用引擎已有的第二套 glibc 2.41）。18 个 Debian 包，下载约 5 MB、装好约 15 MB（48 个文件，另带 `SOURCES.txt` 和 `LICENSES/`）。全部可执行文件都装了（外置工具清单共 17 个；OpenSSH 版本钉死 10.0p2，不升版，新能力另立新工具）：
   - 主入口 `ssh`，另有 `scp`、`sftp`、`ssh-keygen`、`ssh-keyscan`、`ssh-add`、`ssh-agent`（`cli_run` 的 `program` 选，或直接写同名命令）；
   - 磁盘上还有 `ssh-argv0`、`ssh-copy-id`（`#!` 脚本，经启动器跑不了，**不要调用**）和 `lib/openssh/` 下三个 helper（只落盘）；
   - `etc/ssh/ssh_config`（系统配置默认不读，命令里建议 `-F /dev/null`）。
@@ -125,7 +125,7 @@ ssh-keygen -l -f "$HOME/../../files/cli-home/ssh/.ssh/id_ed25519.pub"   # SHA256
 
 ## 四、窄权限、内存和排障
 
-- **窄权限**：ssh / scp / sftp 等进程只能读写**当前工作区**和**工具自己的家**（`.ssh`、known_hosts）；只读自己的程序目录（`files/cli/ssh`）、glibc 2.41（`engine/glibc241`）、CA 证书目录（`cli-certs/cacert.pem`）和系统只读目录。**下载文件夹、别的项目、App 配置和凭据、引擎其余目录、日志、别的工具的家一律拒绝**（即使「文件访问范围」选「整个存储」，外置工具仍走窄规则）。没有项目依赖目录。
+- **窄权限**：ssh / scp / sftp 等进程只能读写**当前工作区**和**工具自己的家**（`.ssh`、known_hosts）；只读自己的程序目录（`files/cli/ssh`）、glibc 2.41（`engine/glibc241`）、CA 证书目录（`cli-certs/cacert.pem`）和系统只读目录。**下载文件夹、别的项目、App 配置和凭据、引擎其余目录、日志、别的工具的家一律拒绝**（即使「文件访问范围」选「整个存储」，外置工具仍走窄规则）。它没有专属依赖子目录。
 - **内存**：启动前过 45% 后台内存预算检查（按 **64 MB** 预估留量）；没有运行期看门狗，`cli_run` 只有超时兜底；客户端典型峰值十几 MB，未知。
 - **常见失败**：
 

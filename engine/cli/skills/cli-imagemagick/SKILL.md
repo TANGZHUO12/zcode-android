@@ -1,6 +1,6 @@
 ---
 name: cli-imagemagick
-description: "在手机上使用外置 ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript 10.05、HEIC / AVIF 读写和两个中文字体，入口 imagemagick 及 8 个映射入口）：和内置图像工具 / Pillow / ffmpeg 的分工与两档规则、能补的格式与能力、安全加固边界、窄权限、8 GB 内存建议、退出码与失败回话。这份技能随外置 ImageMagick 出现，没装或关掉开关时不存在。"
+description: "在手机上使用 ImageMagick（外置）7.1.1（Debian 13 官方包，带 Ghostscript 10.05、HEIC / AVIF 读写和两个中文字体，入口 imagemagick 及 8 个映射入口）：和内置图像工具 / Pillow / ffmpeg 的分工与两档规则、能补的格式与能力、安全加固边界、窄权限、8 GB 内存建议、退出码与失败回话。这份技能随外置 ImageMagick 出现，没装或关掉开关时不存在。"
 when_to_use: "手机上已安装并开启「ImageMagick（外置）」，且任务涉及 TIFF / PSD / ICO / 相机 RAW / SVG / PDF 等格式、透明通道 / 蒙版 / 多图合成、动图逐帧、批量改图、拼图 / 联系表、文字排版、精细滤镜或 ICC 色彩管理时使用。"
 ---
 
@@ -153,7 +153,7 @@ imagemagick -density 150 '文档.pdf[0]' 第1页.png
 ## 六、内存、权限、临时文件与失败回话
 
 - **内存**：**建议 8 GB 内存及以上**。启动前过 45% 后台内存预算（预留 **512 MB**，不够退出码 **126**）；经 `cli_run` 跑有 **1.5 GB** 运行期看门狗（退出码 **125**）。真机峰值：1200 万像素图缩到一半约 132 MB、模糊半径 25 约 220 MB、调色+锐化约 150 MB、转 TIFF 约 129 MB、转 AVIF 约 **454 MB**；看门狗 1.5 GB 有约 3 倍余量。**一次只跑一个大活**（别和媒体、ffmpeg、其他大编译、Python / R / Octave 大计算同时跑）。大图 / 批量要拆：一张一张或分批跑，能用 `-limit` 往下调更稳。
-- **窄权限**：只能读写当前工作区、工具自己的家（`files/cli-home/imagemagick`，模型连读都不许）；只读自己的程序目录（含 `bin/gs` 和字体 / 配置）、配套 glibc 2.41 运行库、CA 证书目录（`cli-certs`）、系统只读目录。它**没有项目依赖目录**，**自身不带编译器、不编译扩展**。即使开了「整个存储」仍走窄规则；**绝不让 ImageMagick 直接读写 Download**；输入先拷进工作区，产物落工作区后出卡片。通用规则见 `cli`。
+- **窄权限**：只能读写当前工作区、工具自己的家（`files/cli-home/imagemagick`，模型连读都不许）；只读自己的程序目录（含 `bin/gs` 和字体 / 配置）、配套 glibc 2.41 运行库、CA 证书目录（`cli-certs`）、系统只读目录。它**没有专属依赖子目录**，**自身不带编译器、不编译扩展**。即使开了「整个存储」仍走窄规则；**绝不让 ImageMagick 直接读写 Download**；输入先拷进工作区，产物落工作区后出卡片。通用规则见 `cli`。
 - **临时文件**：工具进程的临时目录在工具家 `tmp/`；被看门狗杀掉时可能留下临时文件，发现后清理。**模型与工具交接不要用模型 shell 的 `$TMPDIR`**（App 缓存、外置工具没权限），放当前工作区（建议 `.zcode/artifacts/`），用完立刻删。
 - **`cc` 与本工具无关**：`cc imagemagick` 没有 ImageMagick 开发头（只按通用 C 库带 glibc 头），ImageMagick 命令行本身**不加载 `.so`**，模块也是 C++ ABI；`cc` 也不能当工具内部编译器（窄权限读不到工具链），用不上。
 - **内置命令、转递**：ImageMagick 自身被策略禁止起外部程序，`builtin` 十个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`）在它内部用不上；外部包装脚本要准备素材 / 打包时，在工具子进程里显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）一律走模型转递：不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。

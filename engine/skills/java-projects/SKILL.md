@@ -13,7 +13,7 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
 
 **这台手机上有两套 JDK，并存、互不相干**。上面这些名字（`java` / `javac` / `jar` / `keytool` / `jshell`）、Gradle 和 `zc build` 走的都是
 **项目级 JDK 17**（裁剪版，本技能讲的就是它）。**外置 JDK 21**（完整版 OpenJDK 21.0.13.1 LTS，Temurin；用户在「设置 → CLI」里装「JDK（外置）」）
-不接管这些名字，只用自己的 `jdk` / `jdk-*` 入口（`jdk` 就是 java，`jdk-javac` / `jdk-jar` / `jdk-javap` / `jdk-javadoc` / `jdk-jmod` / `jdk-jlink` / `jdk-keytool` / `jdk-jshell` 带前缀；`jdk javac …` 这种写法不可用）。要用完整版工具或 JDK 21 的语法才去用它——入口、包名、分工和 JNI 细节见随行技能 `cli-jdk`。
+不接管这些名字，只用自己的 `jdk` / `jdk-*` 入口（`jdk` 就是 java，`jdk-javac` / `jdk-jar` / `jdk-javap` / `jdk-javadoc` / `jdk-jmod` / `jdk-jlink` / `jdk-keytool` / `jdk-jshell` 带前缀；`jdk javac …` 这种写法不可用）。要用完整版工具或 JDK 21 的语法才去用它——入口、包名、分工和 JNI 细节见随行技能 `cli-jdk`。外置 JDK 21 的工具本体是全局一份，但它的 Gradle / Maven / Android 用户缓存按项目隔离：`GRADLE_USER_HOME`、`MAVEN_OPTS`（Maven 本地仓库）、`ANDROID_USER_HOME` 分别指到当前项目 `jdk-cache` 下的 `gradle-home` / `maven-repository` / `android-home`，在「设置 → 项目管理 → 项目依赖」里按项目清理。
 
     java -version                 # 第一次会自动下载 JDK，要等一会儿（有进度）
     javac -encoding UTF-8 -d out Hello.java

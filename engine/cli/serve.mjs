@@ -24,7 +24,7 @@
 // 就绪：每 200 ms 回环 connect 一次 127.0.0.1:<port>，最多 startupTimeoutMs（默认 30 秒，上限 120 秒）；
 // 期间进程退出或超时 → 整组杀、清登记、把日志尾部回给模型。常驻**不套** cli_run 的 600 秒超时。
 //
-// 看门狗：每秒把每个服务的进程组 VmRSS 加起来，超过该工具的 rssLimitKb 就杀整组；启动器原有的 45% 内存预算照旧，
+// 看门狗：每秒把每个服务的进程组 VmRSS 加起来，超过该工具的 rssLimitKb / rssLimitPercent（和 cli_run 同一个 helper）就杀整组；启动器原有的 45% 内存预算照旧，
 // 它是按同 uid 把所有进程的 PSS 加起来的，常驻进程自动计入后续工具的预算。
 //
 // 停止：cli_stop { id } 只按登记里的 id 找（不限制工作区，不按端口杀）：SIGTERM 整组 → 等 2.5 秒 → SIGKILL 整组 →
@@ -55,7 +55,7 @@ import {
 import { request as httpRequest, createServer as createHttpServer } from "node:http";
 import { createConnection, createServer as createNetServer } from "node:net";
 import { dirname, join } from "node:path";
-import { guardRulesFile, groupRssKb, toolEnvironment } from "./run.mjs";
+import { guardRulesFile, groupRssKb, readTotalMemKb as readProcTotalMemKb, resolveRssLimitKb, toolEnvironment } from "./run.mjs";
 import { catalogEntry, homeDir, isDisabled, normalizeRecord, readRegistry, toolDir } from "./state.mjs";
 import { resolveWorkspace } from "./workspace.mjs";
 
@@ -554,6 +554,7 @@ export function createServeManager({
   kill = process.kill,
   groupAlive = defaultGroupAlive,
   rssOfGroup = (pgid) => groupRssKb(pgid),
+  readTotalMemKb = readProcTotalMemKb,
   now = () => Date.now(),
   sleep = sleepDefault,
   newId = () => `srv-${randomBytes(4).toString("hex")}`,
@@ -564,6 +565,21 @@ export function createServeManager({
   const registryFile = serveRegistryFile(appDir);
   let entries = [];
   const killing = new Set();
+  const rssLimits = new Map();
+
+  /** 每个工具的看门狗上限算一次（/proc/meminfo 读不到也不重复刷日志）。 */
+  const rssLimitFor = (tool) => {
+    if (!rssLimits.has(tool)) {
+      let totalMemKb = null;
+      try {
+        totalMemKb = readTotalMemKb();
+      } catch {
+        totalMemKb = null;
+      }
+      rssLimits.set(tool, resolveRssLimitKb(catalogEntry(tool), totalMemKb, { log, name: tool }));
+    }
+    return rssLimits.get(tool);
+  };
 
   const persist = () => writeServeRegistry(registryFile, entries);
 
@@ -876,7 +892,7 @@ export function createServeManager({
         }
         continue;
       }
-      const limit = Number(catalogEntry(entry.tool)?.rssLimitKb) || 0;
+      const limit = rssLimitFor(entry.tool);
       if (limit > 0 && !killing.has(entry.id)) {
         const rss = rssOfGroup(entry.pgid);
         if (rss > limit) {

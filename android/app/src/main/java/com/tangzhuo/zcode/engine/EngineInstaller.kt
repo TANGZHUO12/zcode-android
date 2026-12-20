@@ -41,6 +41,9 @@ object EngineInstaller {
         // GCC 16.2.0 的数据树（assets/gcc/gcc-runtime.tar.xz → files/gcc/<版本>/）和 files/bin 里的链接，
         // 见 GccToolchain。安装包里没带 GCC 时什么也不做；解压失败只记日志，不影响引擎启动。
         GccToolchain.install(context)
+        // 精简 GDB 的运行数据（assets/gdb/gdb-runtime.tar.xz → files/gdb/<版本>/），见 GdbToolchain。
+        // 不建 files/bin/gdb：模型只能经引擎里的结构化 gdb_* 工具使用，拿不到 GDB 命令行。
+        GdbToolchain.install(context)
         // protoc 的标准 .proto 库（assets/protoc-include.zip → files/protoc/<版本>/），见 ProtocInclude。
         // 安装包里没带 protoc 时什么也不做；解压失败只记日志，不影响引擎启动。
         ProtocInclude.install(context)

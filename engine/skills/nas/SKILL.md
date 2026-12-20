@@ -16,18 +16,20 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 ### 手机上就能做，不要上 NAS
 
 - **Go**：`go build`（交叉编译）、`gofmt`、`go vet` 手机上都能跑；要看程序运行、跑测试用 `go-run` / `go-test`（编成 wasm）。只有真需要 cgo 的工程才上 NAS。
-- **数据分析**：Python 带 numpy 1.26.2、pandas 2.1.3，几百 MB 以内的表手机上就能算（一次 300 秒 / 约 1 GB 以内）；装了外置 R / 科学计算的话看门狗是 1.5 GB；外置 PHP 的看门狗是 1 GB；外置 ImageMagick 的看门狗是 1.5 GB、C# 是 2 GB、SQLLine 是 1 GB（借外置 JDK 的 JVM，建议同 JDK 的 12 GB 内存及以上）；外置 SSH 按 64 MB 预估、没有运行期看门狗；它们 `cli_run` 最长都是 600 秒。**本地常驻服务**（只支持已装的外置 `php` / `python`）用 `cli_serve` 起，**不套 600 秒**（必须绑 `127.0.0.1`，见 `cli` 的 `serve` 一节）。
+- **数据分析**：Python 带 numpy 1.26.2、pandas 2.1.3，几百 MB 以内的表手机上就能算（一次 300 秒 / 约 1 GB 以内）；装了 `R工程（外置）` / `科学计算（外置）` 的话看门狗是 1.5 GB；`PHP（外置）` 的看门狗是 1 GB；`ImageMagick（外置）` 的看门狗是 1.5 GB、`C#（外置）` 是 2 GB、`SQLLine（外置）` 是 1 GB（借外置 JDK 的 JVM，建议同 JDK 的 12 GB 内存及以上）；`OCR（外置）` / `LaTeX（外置）` 看门狗都是 1.5 GB；`SSH（外置）` / `curl（外置）` 按 64 MB 预估、没有运行期看门狗；它们 `cli_run` 最长都是 600 秒。**本地常驻服务**（只支持已装的外置 `php` / `python`）用 `cli_serve` 起，**不套 600 秒**（必须绑 `127.0.0.1`，见 `cli` 的 `serve` 一节）。
 - **SQL 控制台**：内置 `python_run` 的 sqlite3 顺手查一条、改几行在手机上就够；要看 SQLite 表结构、成批跑 SQL、要 csv / json 输出或跑 `.sql` 脚本，用户装了「SQLLine（外置）」（「设置 → CLI」里「JDK（外置）」底下的可选子项，必须先装并打开 JDK）就按 `cli-sqlline` 技能在手机上做；没装就如实说，不要主动劝装。
 - **文档**：docx / xlsx / pptx / pdf 的读、写、自检、看任意一页手机上都有（documents 技能）。文档任务默认在手机上做。
-- **C 程序**：`cc` / `gcc` / `make`，编出来的程序用 `zc-run` 跑（安卓不让直接执行数据目录里的程序，见 c-go-projects 技能）。注意内置 `cc` / `gcc` 编的是**安卓版产物**，给外置 glibc 工具加载的 C 库要用统一入口 `zc-tool cc <工具名> … -o 工作区里相对路径.so`（见 c-go-projects 和 `cli` 技能；Octave 这次没带开发包、`cc` 直接 127）。`zip` / `tar` / `xz`、文本处理、小脚本也都在手机上。
-- **Rust**：要写 Rust 用外置 Rust（「设置 → CLI」里装，见 `cli-rust` 技能）；没装就如实说这台手机现在没有 Rust，需要的话请用户去那里看介绍，不要主动劝装。
-- **Dart**：要写 Dart 用外置 Dart（「设置 → CLI」里装，见 `cli-dart` 技能）；没装就如实说这台手机现在没有 Dart，需要的话请用户去那里看介绍，不要主动劝装。
-- **R**：统计计算、数据处理、建模、出图用外置 R（「设置 → CLI」里装「R工程」，见 `cli-r` 技能；只有 base 和 15 个推荐包）；没装就如实说这台手机现在没有 R，需要的话请用户去那里看介绍，不要主动劝装。
-- **MATLAB 风格的数值计算**：矩阵、线性方程、FFT、数值积分，或用户手里有 `.m` 脚本，用「科学计算」（GNU Octave，不是 MATLAB，见 `cli-octave` 技能；只算不画，图交给 `python-run` 的 matplotlib）；没装同上。
-- **PHP**：写 PHP 脚本、跑 `composer.json` 项目或用 Composer 装依赖用外置 PHP（「设置 → CLI」里装「PHP（外置）」，见 `cli-php` 技能；没有项目依赖目录，`vendor/` 落在当前工作区；没有 fpm / apache / mysqli）；没装就如实说这台手机现在没有 PHP，需要的话请用户去那里看介绍，不要主动劝装。
-- **ImageMagick**：图片格式转换、批量改图、TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 拼图 / 读 PDF 等内置图像工具做不到的，用外置 ImageMagick（「设置 → CLI」里装「ImageMagick（外置）」，见 `cli-imagemagick` 技能；单张常规操作先用 `media`，建议 8 GB 内存及以上）；没装同上。
-- **C#**：控制台 / 类库 / ASP.NET Core / 单元测试 / NuGet 工程用外置 C#（「设置 → CLI」里装「C#（外置）」，见 `cli-dotnet` 技能；微软官方 .NET 10 SDK，下载源只有微软官方服务器，NuGet 源已配好不要改，会编译，建议 12 GB 内存及以上）；没装同上。
-- **SSH / 传文件 / 端口转发**：连远程主机执行命令、`scp` / `sftp` 传文件、端口转发、让 git 走 SSH 用外置 SSH（「设置 → CLI」里装「SSH（外置）」，见 `cli-ssh` 技能；OpenSSH 10.0p2，只能密钥认证、没有交互终端、只能连 IPv4，密钥在工具自己的家）；没装同上、不要主动劝装。
+- **C 程序**：`cc` / `gcc` / `make`，编出来的程序用 `zc-run` 跑（安卓不让直接执行数据目录里的程序，见 c-go-projects 技能）。注意内置 `cc` / `gcc` 编的是**安卓版产物**，给外置 glibc 工具加载的 C 库要用统一入口 `zc-tool cc <工具名> … -o 工作区里相对路径.so`（见 c-go-projects 和 `cli` 技能；Octave / PHP / OCR / LaTeX 这次没带开发包、`cc` 直接 127）。`zip` / `tar` / `xz`、文本处理、小脚本也都在手机上。
+- **Rust**：要写 Rust 用 `Rust（外置）`（「设置 → CLI」里装，见 `cli-rust` 技能）；没装就如实说这台手机现在没有 Rust，需要的话请用户去那里看介绍，不要主动劝装。
+- **Dart**：要写 Dart 用 `Dart（外置）`（「设置 → CLI」里装，见 `cli-dart` 技能）；没装就如实说这台手机现在没有 Dart，需要的话请用户去那里看介绍，不要主动劝装。
+- **R**：统计计算、数据处理、建模、出图用 `R工程（外置）`（「设置 → CLI」里装，见 `cli-r` 技能；只有 base 和 15 个推荐包）；没装就如实说这台手机现在没有 R，需要的话请用户去那里看介绍，不要主动劝装。
+- **MATLAB 风格的数值计算**：矩阵、线性方程、FFT、数值积分，或用户手里有 `.m` 脚本，用 `科学计算（外置）`（GNU Octave，不是 MATLAB，见 `cli-octave` 技能；只算不画，图交给 `python-run` 的 matplotlib）；没装同上。
+- **PHP**：写 PHP 脚本、跑 `composer.json` 项目或用 Composer 装依赖用 `PHP（外置）`（「设置 → CLI」里装，见 `cli-php` 技能；Composer 下载缓存在项目 `composer-cache`，`vendor/` 落在当前工作区；没有 fpm / apache / mysqli）；没装就如实说这台手机现在没有 PHP，需要的话请用户去那里看介绍，不要主动劝装。
+- **ImageMagick**：图片格式转换、批量改图、TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 拼图 / 读 PDF 等内置图像工具做不到的，用 `ImageMagick（外置）`（「设置 → CLI」里装，见 `cli-imagemagick` 技能；单张常规操作先用 `media`，建议 8 GB 内存及以上）；没装同上。
+- **C#**：控制台 / 类库 / ASP.NET Core / 单元测试 / NuGet 工程用 `C#（外置）`（「设置 → CLI」里装，见 `cli-dotnet` 技能；微软官方 .NET 10 SDK，下载源只有微软官方服务器，NuGet 源已配好不要改，会编译，建议 12 GB 内存及以上）；没装同上。
+- **SSH / 传文件 / 端口转发**：连远程主机执行命令、`scp` / `sftp` 传文件、端口转发、让 git 走 SSH 用 `SSH（外置）`（「设置 → CLI」里装，见 `cli-ssh` 技能；OpenSSH 10.0p2，只能密钥认证、没有交互终端、只能连 IPv4，密钥在工具自己的家）；没装同上、不要主动劝装。
+- **OCR**：识别图片 / 扫描件里的文字用 `OCR（外置）`（「设置 → CLI」里装，见 `cli-ocr` 技能；它是「Python（外置）」卡片下的子项，必须先装并打开 Python（外置），PP-OCRv6 small 本地模型、不联网）；没装同上、不要主动劝装。
+- **LaTeX**：把 `.tex` 排成中文 PDF 用 `LaTeX（外置）`（「设置 → CLI」里装，见 `cli-latex` 技能；也是「Python（外置）」卡片下的子项，必须先装并打开 Python（外置）；能用的宏包和缺宏包限制以 `cli-latex` 正文为准）；没装同上、不要主动劝装。
 - 复制、改名、看文件、普通文本处理：这些本来就不用 NAS。
 
 上面这些如果被提交到 NAS 上排队了，就撤回来在手机上做（`nas_job` 的 `stop: true`）。
@@ -37,16 +39,16 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 - **需要在安装时编译原生代码的包**：要 node-gyp 之类在安装时编译原生模块的那种（没有给 node-gyp 用的完整编译环境；NAS 上编出来的是 Linux / glibc 的 `.node`，手机上用不了——手机自己能加载的是安卓 arm64 的 `.node`）。
 - **真正需要 cgo 的 Go 工程**：手机上的 Go 不支持 cgo。
 - **Chromium / Playwright / Puppeteer**：要跑完整浏览器、要渲染真实网页的活。
-- **ffmpeg 和各类音视频处理**：手机上能做一部分（`media` 技能：转码、抽帧、合成、提换音轨、混音、生成和烧字幕；规格封顶 1080p、120 秒，输入不超过 2GB / 30 分钟）。超出这个规格的（4K、HDR 转 SDR、抠像、画中画、转场、长片），用户装了外置 `ffmpeg`（见 `cli-ffmpeg` 技能）的话手机上也能做；没装、或者要跑很久的批量活，才上 NAS。
+- **ffmpeg 和各类音视频处理**：手机上能做一部分（`media` 技能：转码、抽帧、合成、提换音轨、混音、生成和烧字幕；规格封顶 1080p、120 秒，输入不超过 2GB / 30 分钟）。超出这个规格的（4K、HDR 转 SDR、抠像、画中画、转场、长片），用户装了 `ffmpeg（外置）`（见 `cli-ffmpeg` 技能）的话手机上也能做；没装、或者要跑很久的批量活，才上 NAS。
 - **Kotlin / Java / Gradle 编译**：手机上已经有 JDK / kotlinc / Gradle（项目级依赖，第一次用自动下载，见 java-projects 技能；用户在「设置 → CLI」里装了的话，还有一套完整版的**外置 JDK 21**，走 `jdk` / `jdk-*` 入口，见随行技能 `cli-jdk`），
   普通的 Kotlin / Java 编译、单模块的 Kotlin + Compose / AndroidX 安卓工程（模板钉死 `compileSdk 35`、AGP 8.7.3）都能编；
   工程要求更高的 `compileSdk`（36/37）、插件版本超出手机这套，或者特别大的多模块工程（编译要跑很久），才值得上 NAS。
 - **需要 libc / 系统库的 native 工具**：`apt-get` 里装的那种（数据库服务、系统级工具）。
-- **特别大的编译、特别大的数据**：手机的内置 Python 一次只有 300 秒 / 约 1 GB（内置 `python_run` 的限制；装了外置 Python 的话能跑更久，`cli_run` 最长 600 秒，见 `cli-python`；外置 R / 科学计算 同样是 `cli_run` 最长 600 秒、看门狗 1.5 GB；外置 PHP 也是 `cli_run` 最长 600 秒、看门狗 1 GB；外置 ImageMagick / C# 也是 `cli_run` 最长 600 秒、看门狗分别是 1.5 GB / 2 GB（C# 编译很吃内存）；外置 SQLLine 也是 `cli_run` 最长 600 秒、看门狗 1 GB（借 JDK 的 JVM）；外置 SSH 也是 `cli_run` 最长 600 秒、按 64 MB 预估、没有看门狗；Java 默认堆 1 GB，C / Go / 普通命令不受这个限；常驻的 php / python 服务用 `cli_serve`、不套 600 秒），慢到不现实的就上 NAS。
+- **特别大的编译、特别大的数据**：手机的内置 Python 一次只有 300 秒 / 约 1 GB（内置 `python_run` 的限制；装了外置 Python 的话能跑更久，`cli_run` 最长 600 秒，见 `cli-python`；`R工程（外置）` / `科学计算（外置）` 同样是 `cli_run` 最长 600 秒、看门狗 1.5 GB；`PHP（外置）` 也是 `cli_run` 最长 600 秒、看门狗 1 GB；`ImageMagick（外置）` / `C#（外置）` 也是 `cli_run` 最长 600 秒、看门狗分别是 1.5 GB / 2 GB（C# 编译很吃内存）；`SQLLine（外置）` 也是 `cli_run` 最长 600 秒、看门狗 1 GB（借 JDK 的 JVM）；`OCR（外置）` / `LaTeX（外置）` 1.5 GB 看门狗；`SSH（外置）` / `curl（外置）` `cli_run` 最长 600 秒、按 64 MB 预估、没有看门狗；Java 默认堆 1 GB，C / Go / 普通命令不受这个限；常驻的 php / python 服务用 `cli_serve`、不套 600 秒），慢到不现实的就上 NAS。
 
 ### 统一入口和内置命令（手机上先看清边界）
 
-- 外置工具统一经 `zc-tool` 跑（`run` 跑工具、`cc` 给外置工具编纯 C 库、`builtin` 调内置命令、`serve` 走 MCP 的 `cli_serve` / `cli_stop` / `cli_services`）；脚本 / 构建系统里调外置工具走 `zc-tool run`，跨侧交接只用工作区文件（`$TMPDIR` 是 App 缓存、外置工具没权限）。完整边界见 `cli` 技能。
+- 外置工具统一经 `zc-tool` 跑（`run` 跑工具、`cc` 给外置工具编纯 C 库、`builtin` 调内置命令、`serve` 走 MCP 的 `cli_serve` / `cli_stop` / `cli_services`）；脚本 / 构建系统里调外置工具走 `zc-tool run`，跨侧交接只用工作区文件（`$TMPDIR` 是 App 缓存、外置工具没权限）。项目依赖与缓存在「设置 → 项目管理 → 项目依赖」里按项目清理；完整边界见 `cli` 技能。
 - `builtin` 只放行第一批 10 个内置命令：`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。内置子进程跑的是**整机护栏**（比外置工具的窄权限宽），白名单**不是隔离**；它不改工具进程的 PATH，必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。`gcc` 全家永久不放行；第二批（`bash` / `go` / `java` 系等）和只有 shell 函数的（`gradle` / `kotlinc` / `pnpm` / `zc` 等）走模型转递。
 - 外置工具版本钉死、不升版；新能力另立新工具。
 

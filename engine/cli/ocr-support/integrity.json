@@ -1,0 +1,6922 @@
+{
+  "schema": 1,
+  "manifest_version": "ocr-5.0.0a18-v3.10.0-1",
+  "file_count": 1717,
+  "total_bytes": 175173704,
+  "files": [
+    {
+      "path": "PIL/AvifImagePlugin.py",
+      "bytes": 9419
+    },
+    {
+      "path": "PIL/BdfFontFile.py",
+      "bytes": 3260
+    },
+    {
+      "path": "PIL/BlpImagePlugin.py",
+      "bytes": 16529
+    },
+    {
+      "path": "PIL/BmpImagePlugin.py",
+      "bytes": 20391
+    },
+    {
+      "path": "PIL/BufrStubImagePlugin.py",
+      "bytes": 1675
+    },
+    {
+      "path": "PIL/ContainerIO.py",
+      "bytes": 4647
+    },
+    {
+      "path": "PIL/CurImagePlugin.py",
+      "bytes": 2747
+    },
+    {
+      "path": "PIL/DcxImagePlugin.py",
+      "bytes": 2318
+    },
+    {
+      "path": "PIL/DdsImagePlugin.py",
+      "bytes": 19182
+    },
+    {
+      "path": "PIL/EpsImagePlugin.py",
+      "bytes": 17133
+    },
+    {
+      "path": "PIL/ExifTags.py",
+      "bytes": 9918
+    },
+    {
+      "path": "PIL/FitsImagePlugin.py",
+      "bytes": 5365
+    },
+    {
+      "path": "PIL/FliImagePlugin.py",
+      "bytes": 5170
+    },
+    {
+      "path": "PIL/FontFile.py",
+      "bytes": 4323
+    },
+    {
+      "path": "PIL/FpxImagePlugin.py",
+      "bytes": 7498
+    },
+    {
+      "path": "PIL/FtexImagePlugin.py",
+      "bytes": 3713
+    },
+    {
+      "path": "PIL/GbrImagePlugin.py",
+      "bytes": 3065
+    },
+    {
+      "path": "PIL/GdImageFile.py",
+      "bytes": 2932
+    },
+    {
+      "path": "PIL/GifImagePlugin.py",
+      "bytes": 39604
+    },
+    {
+      "path": "PIL/GimpGradientFile.py",
+      "bytes": 4027
+    },
+    {
+      "path": "PIL/GimpPaletteFile.py",
+      "bytes": 1888
+    },
+    {
+      "path": "PIL/GribStubImagePlugin.py",
+      "bytes": 1704
+    },
+    {
+      "path": "PIL/Hdf5StubImagePlugin.py",
+      "bytes": 1686
+    },
+    {
+      "path": "PIL/IcnsImagePlugin.py",
+      "bytes": 12479
+    },
+    {
+      "path": "PIL/IcoImagePlugin.py",
+      "bytes": 13817
+    },
+    {
+      "path": "PIL/ImImagePlugin.py",
+      "bytes": 11832
+    },
+    {
+      "path": "PIL/Image.py",
+      "bytes": 153846
+    },
+    {
+      "path": "PIL/ImageChops.py",
+      "bytes": 7077
+    },
+    {
+      "path": "PIL/ImageCms.py",
+      "bytes": 40163
+    },
+    {
+      "path": "PIL/ImageColor.py",
+      "bytes": 9488
+    },
+    {
+      "path": "PIL/ImageDraw.py",
+      "bytes": 35407
+    },
+    {
+      "path": "PIL/ImageDraw2.py",
+      "bytes": 7334
+    },
+    {
+      "path": "PIL/ImageEnhance.py",
+      "bytes": 3582
+    },
+    {
+      "path": "PIL/ImageFile.py",
+      "bytes": 30240
+    },
+    {
+      "path": "PIL/ImageFilter.py",
+      "bytes": 18937
+    },
+    {
+      "path": "PIL/ImageFont.py",
+      "bytes": 63900
+    },
+    {
+      "path": "PIL/ImageGrab.py",
+      "bytes": 8096
+    },
+    {
+      "path": "PIL/ImageMath.py",
+      "bytes": 10338
+    },
+    {
+      "path": "PIL/ImageMode.py",
+      "bytes": 2395
+    },
+    {
+      "path": "PIL/ImageMorph.py",
+      "bytes": 10385
+    },
+    {
+      "path": "PIL/ImageOps.py",
+      "bytes": 27782
+    },
+    {
+      "path": "PIL/ImagePalette.py",
+      "bytes": 10096
+    },
+    {
+      "path": "PIL/ImagePath.py",
+      "bytes": 371
+    },
+    {
+      "path": "PIL/ImageQt.py",
+      "bytes": 7055
+    },
+    {
+      "path": "PIL/ImageSequence.py",
+      "bytes": 2317
+    },
+    {
+      "path": "PIL/ImageShow.py",
+      "bytes": 10406
+    },
+    {
+      "path": "PIL/ImageStat.py",
+      "bytes": 5507
+    },
+    {
+      "path": "PIL/ImageText.py",
+      "bytes": 18657
+    },
+    {
+      "path": "PIL/ImageTk.py",
+      "bytes": 8172
+    },
+    {
+      "path": "PIL/ImageTransform.py",
+      "bytes": 3964
+    },
+    {
+      "path": "PIL/ImageWin.py",
+      "bytes": 8098
+    },
+    {
+      "path": "PIL/ImtImagePlugin.py",
+      "bytes": 2665
+    },
+    {
+      "path": "PIL/IptcImagePlugin.py",
+      "bytes": 6491
+    },
+    {
+      "path": "PIL/Jpeg2KImagePlugin.py",
+      "bytes": 14834
+    },
+    {
+      "path": "PIL/JpegImagePlugin.py",
+      "bytes": 32038
+    },
+    {
+      "path": "PIL/JpegPresets.py",
+      "bytes": 12371
+    },
+    {
+      "path": "PIL/McIdasImagePlugin.py",
+      "bytes": 1908
+    },
+    {
+      "path": "PIL/MicImagePlugin.py",
+      "bytes": 2688
+    },
+    {
+      "path": "PIL/MpegImagePlugin.py",
+      "bytes": 2091
+    },
+    {
+      "path": "PIL/MpoImagePlugin.py",
+      "bytes": 6997
+    },
+    {
+      "path": "PIL/MspImagePlugin.py",
+      "bytes": 6142
+    },
+    {
+      "path": "PIL/PSDraw.py",
+      "bytes": 7496
+    },
+    {
+      "path": "PIL/PaletteFile.py",
+      "bytes": 1296
+    },
+    {
+      "path": "PIL/PalmImagePlugin.py",
+      "bytes": 8822
+    },
+    {
+      "path": "PIL/PcdImagePlugin.py",
+      "bytes": 1774
+    },
+    {
+      "path": "PIL/PcfFontFile.py",
+      "bytes": 7009
+    },
+    {
+      "path": "PIL/PcxImagePlugin.py",
+      "bytes": 6444
+    },
+    {
+      "path": "PIL/PdfImagePlugin.py",
+      "bytes": 9173
+    },
+    {
+      "path": "PIL/PdfParser.py",
+      "bytes": 39984
+    },
+    {
+      "path": "PIL/PixarImagePlugin.py",
+      "bytes": 1794
+    },
+    {
+      "path": "PIL/PngImagePlugin.py",
+      "bytes": 54151
+    },
+    {
+      "path": "PIL/PpmImagePlugin.py",
+      "bytes": 12433
+    },
+    {
+      "path": "PIL/PsdImagePlugin.py",
+      "bytes": 8984
+    },
+    {
+      "path": "PIL/QoiImagePlugin.py",
+      "bytes": 9020
+    },
+    {
+      "path": "PIL/SgiImagePlugin.py",
+      "bytes": 6462
+    },
+    {
+      "path": "PIL/SpiderImagePlugin.py",
+      "bytes": 10294
+    },
+    {
+      "path": "PIL/SunImagePlugin.py",
+      "bytes": 4625
+    },
+    {
+      "path": "PIL/TarIO.py",
+      "bytes": 1640
+    },
+    {
+      "path": "PIL/TgaImagePlugin.py",
+      "bytes": 8088
+    },
+    {
+      "path": "PIL/TiffImagePlugin.py",
+      "bytes": 88129
+    },
+    {
+      "path": "PIL/TiffTags.py",
+      "bytes": 17323
+    },
+    {
+      "path": "PIL/WalImageFile.py",
+      "bytes": 5847
+    },
+    {
+      "path": "PIL/WebPImagePlugin.py",
+      "bytes": 11105
+    },
+    {
+      "path": "PIL/WmfImagePlugin.py",
+      "bytes": 5522
+    },
+    {
+      "path": "PIL/XVThumbImagePlugin.py",
+      "bytes": 2126
+    },
+    {
+      "path": "PIL/XbmImagePlugin.py",
+      "bytes": 3721
+    },
+    {
+      "path": "PIL/XpmImagePlugin.py",
+      "bytes": 5125
+    },
+    {
+      "path": "PIL/__init__.py",
+      "bytes": 2035
+    },
+    {
+      "path": "PIL/__main__.py",
+      "bytes": 133
+    },
+    {
+      "path": "PIL/_avif.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 396865
+    },
+    {
+      "path": "PIL/_avif.pyi",
+      "bytes": 63
+    },
+    {
+      "path": "PIL/_binary.py",
+      "bytes": 2613
+    },
+    {
+      "path": "PIL/_deprecate.py",
+      "bytes": 2067
+    },
+    {
+      "path": "PIL/_imaging.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 3617137
+    },
+    {
+      "path": "PIL/_imaging.pyi",
+      "bytes": 893
+    },
+    {
+      "path": "PIL/_imagingcms.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 397193
+    },
+    {
+      "path": "PIL/_imagingcms.pyi",
+      "bytes": 4433
+    },
+    {
+      "path": "PIL/_imagingft.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 595089
+    },
+    {
+      "path": "PIL/_imagingft.pyi",
+      "bytes": 1833
+    },
+    {
+      "path": "PIL/_imagingmath.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 309760
+    },
+    {
+      "path": "PIL/_imagingmath.pyi",
+      "bytes": 63
+    },
+    {
+      "path": "PIL/_imagingmorph.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 225792
+    },
+    {
+      "path": "PIL/_imagingmorph.pyi",
+      "bytes": 63
+    },
+    {
+      "path": "PIL/_imagingtk.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 234256
+    },
+    {
+      "path": "PIL/_imagingtk.pyi",
+      "bytes": 63
+    },
+    {
+      "path": "PIL/_tkinter_finder.py",
+      "bytes": 538
+    },
+    {
+      "path": "PIL/_typing.py",
+      "bytes": 955
+    },
+    {
+      "path": "PIL/_util.py",
+      "bytes": 684
+    },
+    {
+      "path": "PIL/_version.py",
+      "bytes": 87
+    },
+    {
+      "path": "PIL/_webp.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 397305
+    },
+    {
+      "path": "PIL/_webp.pyi",
+      "bytes": 63
+    },
+    {
+      "path": "PIL/features.py",
+      "bytes": 10867
+    },
+    {
+      "path": "PIL/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "PIL/report.py",
+      "bytes": 100
+    },
+    {
+      "path": "_yaml/__init__.py",
+      "bytes": 1402
+    },
+    {
+      "path": "certifi-2026.11.20.dist-info/METADATA",
+      "bytes": 2526
+    },
+    {
+      "path": "certifi-2026.11.20.dist-info/RECORD",
+      "bytes": 950
+    },
+    {
+      "path": "certifi-2026.11.20.dist-info/WHEEL",
+      "bytes": 91
+    },
+    {
+      "path": "certifi-2026.11.20.dist-info/licenses/LICENSE",
+      "bytes": 989
+    },
+    {
+      "path": "certifi-2026.11.20.dist-info/top_level.txt",
+      "bytes": 8
+    },
+    {
+      "path": "certifi/__init__.py",
+      "bytes": 94
+    },
+    {
+      "path": "certifi/__main__.py",
+      "bytes": 243
+    },
+    {
+      "path": "certifi/cacert.pem",
+      "bytes": 223646
+    },
+    {
+      "path": "certifi/core.py",
+      "bytes": 3394
+    },
+    {
+      "path": "certifi/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "certifi/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "certifi/tests/test_certify.py",
+      "bytes": 467
+    },
+    {
+      "path": "charset_normalizer-3.5.3.dist-info/METADATA",
+      "bytes": 43272
+    },
+    {
+      "path": "charset_normalizer-3.5.3.dist-info/RECORD",
+      "bytes": 1917
+    },
+    {
+      "path": "charset_normalizer-3.5.3.dist-info/WHEEL",
+      "bytes": 193
+    },
+    {
+      "path": "charset_normalizer-3.5.3.dist-info/entry_points.txt",
+      "bytes": 65
+    },
+    {
+      "path": "charset_normalizer-3.5.3.dist-info/licenses/LICENSE",
+      "bytes": 1071
+    },
+    {
+      "path": "charset_normalizer-3.5.3.dist-info/top_level.txt",
+      "bytes": 19
+    },
+    {
+      "path": "charset_normalizer/__init__.py",
+      "bytes": 1582
+    },
+    {
+      "path": "charset_normalizer/__main__.py",
+      "bytes": 127
+    },
+    {
+      "path": "charset_normalizer/api.py",
+      "bytes": 35772
+    },
+    {
+      "path": "charset_normalizer/cd.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 287680
+    },
+    {
+      "path": "charset_normalizer/cd.py",
+      "bytes": 15584
+    },
+    {
+      "path": "charset_normalizer/cli/__init__.py",
+      "bytes": 136
+    },
+    {
+      "path": "charset_normalizer/cli/__main__.py",
+      "bytes": 12126
+    },
+    {
+      "path": "charset_normalizer/constant.py",
+      "bytes": 62707
+    },
+    {
+      "path": "charset_normalizer/legacy.py",
+      "bytes": 2651
+    },
+    {
+      "path": "charset_normalizer/md.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 394184
+    },
+    {
+      "path": "charset_normalizer/md.py",
+      "bytes": 36974
+    },
+    {
+      "path": "charset_normalizer/models.py",
+      "bytes": 13618
+    },
+    {
+      "path": "charset_normalizer/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "charset_normalizer/utils.py",
+      "bytes": 14479
+    },
+    {
+      "path": "charset_normalizer/version.py",
+      "bytes": 115
+    },
+    {
+      "path": "flatbuffers-26.12.11.dist-info/METADATA",
+      "bytes": 937
+    },
+    {
+      "path": "flatbuffers-26.12.11.dist-info/RECORD",
+      "bytes": 1223
+    },
+    {
+      "path": "flatbuffers-26.12.11.dist-info/WHEEL",
+      "bytes": 91
+    },
+    {
+      "path": "flatbuffers-26.12.11.dist-info/licenses/LICENSE",
+      "bytes": 11358
+    },
+    {
+      "path": "flatbuffers-26.12.11.dist-info/top_level.txt",
+      "bytes": 12
+    },
+    {
+      "path": "flatbuffers/__init__.py",
+      "bytes": 751
+    },
+    {
+      "path": "flatbuffers/_version.py",
+      "bytes": 696
+    },
+    {
+      "path": "flatbuffers/builder.py",
+      "bytes": 25059
+    },
+    {
+      "path": "flatbuffers/compat.py",
+      "bytes": 2373
+    },
+    {
+      "path": "flatbuffers/encode.py",
+      "bytes": 1550
+    },
+    {
+      "path": "flatbuffers/flexbuffers.py",
+      "bytes": 44454
+    },
+    {
+      "path": "flatbuffers/number_types.py",
+      "bytes": 3762
+    },
+    {
+      "path": "flatbuffers/packer.py",
+      "bytes": 1164
+    },
+    {
+      "path": "flatbuffers/table.py",
+      "bytes": 4818
+    },
+    {
+      "path": "flatbuffers/util.py",
+      "bytes": 1608
+    },
+    {
+      "path": "google/_upb/_message.abi3.so",
+      "bytes": 483312
+    },
+    {
+      "path": "google/protobuf/__init__.py",
+      "bytes": 346
+    },
+    {
+      "path": "google/protobuf/any.py",
+      "bytes": 1318
+    },
+    {
+      "path": "google/protobuf/any_pb2.py",
+      "bytes": 1725
+    },
+    {
+      "path": "google/protobuf/api_pb2.py",
+      "bytes": 3600
+    },
+    {
+      "path": "google/protobuf/compiler/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "google/protobuf/compiler/plugin_pb2.py",
+      "bytes": 3797
+    },
+    {
+      "path": "google/protobuf/descriptor.py",
+      "bytes": 54008
+    },
+    {
+      "path": "google/protobuf/descriptor_database.py",
+      "bytes": 6339
+    },
+    {
+      "path": "google/protobuf/descriptor_pb2.py",
+      "bytes": 380231
+    },
+    {
+      "path": "google/protobuf/descriptor_pool.py",
+      "bytes": 49571
+    },
+    {
+      "path": "google/protobuf/duration.py",
+      "bytes": 2672
+    },
+    {
+      "path": "google/protobuf/duration_pb2.py",
+      "bytes": 1805
+    },
+    {
+      "path": "google/protobuf/empty_pb2.py",
+      "bytes": 1669
+    },
+    {
+      "path": "google/protobuf/field_mask_pb2.py",
+      "bytes": 1765
+    },
+    {
+      "path": "google/protobuf/internal/__init__.py",
+      "bytes": 271
+    },
+    {
+      "path": "google/protobuf/internal/allocation_count.py",
+      "bytes": 1052
+    },
+    {
+      "path": "google/protobuf/internal/api_implementation.py",
+      "bytes": 4805
+    },
+    {
+      "path": "google/protobuf/internal/builder.py",
+      "bytes": 4157
+    },
+    {
+      "path": "google/protobuf/internal/containers.py",
+      "bytes": 25528
+    },
+    {
+      "path": "google/protobuf/internal/decoder.py",
+      "bytes": 38274
+    },
+    {
+      "path": "google/protobuf/internal/encoder.py",
+      "bytes": 27013
+    },
+    {
+      "path": "google/protobuf/internal/enum_type_wrapper.py",
+      "bytes": 3896
+    },
+    {
+      "path": "google/protobuf/internal/extension_dict.py",
+      "bytes": 7262
+    },
+    {
+      "path": "google/protobuf/internal/field_mask.py",
+      "bytes": 11317
+    },
+    {
+      "path": "google/protobuf/internal/json_format_benchmark.py",
+      "bytes": 7465
+    },
+    {
+      "path": "google/protobuf/internal/message_benchmark.py",
+      "bytes": 8324
+    },
+    {
+      "path": "google/protobuf/internal/message_listener.py",
+      "bytes": 2002
+    },
+    {
+      "path": "google/protobuf/internal/python_edition_defaults.py",
+      "bytes": 645
+    },
+    {
+      "path": "google/protobuf/internal/python_message.py",
+      "bytes": 59716
+    },
+    {
+      "path": "google/protobuf/internal/testing_refleaks.py",
+      "bytes": 4531
+    },
+    {
+      "path": "google/protobuf/internal/type_checkers.py",
+      "bytes": 16826
+    },
+    {
+      "path": "google/protobuf/internal/well_known_types.py",
+      "bytes": 24366
+    },
+    {
+      "path": "google/protobuf/internal/wire_format.py",
+      "bytes": 7109
+    },
+    {
+      "path": "google/protobuf/json_enumvalue_options_pb2.py",
+      "bytes": 2060
+    },
+    {
+      "path": "google/protobuf/json_format.py",
+      "bytes": 43708
+    },
+    {
+      "path": "google/protobuf/json_options_pb2.py",
+      "bytes": 1659
+    },
+    {
+      "path": "google/protobuf/message.py",
+      "bytes": 15602
+    },
+    {
+      "path": "google/protobuf/message_factory.py",
+      "bytes": 7143
+    },
+    {
+      "path": "google/protobuf/proto.py",
+      "bytes": 4400
+    },
+    {
+      "path": "google/protobuf/proto_builder.py",
+      "bytes": 4246
+    },
+    {
+      "path": "google/protobuf/proto_json.py",
+      "bytes": 2963
+    },
+    {
+      "path": "google/protobuf/proto_text.py",
+      "bytes": 4646
+    },
+    {
+      "path": "google/protobuf/pyext/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "google/protobuf/pyext/cpp_message.py",
+      "bytes": 1712
+    },
+    {
+      "path": "google/protobuf/reflection.py",
+      "bytes": 1241
+    },
+    {
+      "path": "google/protobuf/runtime_version.py",
+      "bytes": 3034
+    },
+    {
+      "path": "google/protobuf/service_reflection.py",
+      "bytes": 10102
+    },
+    {
+      "path": "google/protobuf/source_context_pb2.py",
+      "bytes": 1791
+    },
+    {
+      "path": "google/protobuf/struct_pb2.py",
+      "bytes": 3061
+    },
+    {
+      "path": "google/protobuf/symbol_database.py",
+      "bytes": 5749
+    },
+    {
+      "path": "google/protobuf/testdata/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "google/protobuf/text_encoding.py",
+      "bytes": 3625
+    },
+    {
+      "path": "google/protobuf/text_format.py",
+      "bytes": 66516
+    },
+    {
+      "path": "google/protobuf/timestamp.py",
+      "bytes": 3133
+    },
+    {
+      "path": "google/protobuf/timestamp_pb2.py",
+      "bytes": 1815
+    },
+    {
+      "path": "google/protobuf/type_pb2.py",
+      "bytes": 5438
+    },
+    {
+      "path": "google/protobuf/unknown_fields.py",
+      "bytes": 3047
+    },
+    {
+      "path": "google/protobuf/util/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "google/protobuf/wrappers_pb2.py",
+      "bytes": 3037
+    },
+    {
+      "path": "idna-3.22.dist-info/METADATA",
+      "bytes": 7159
+    },
+    {
+      "path": "idna-3.22.dist-info/RECORD",
+      "bytes": 1186
+    },
+    {
+      "path": "idna-3.22.dist-info/WHEEL",
+      "bytes": 81
+    },
+    {
+      "path": "idna-3.22.dist-info/entry_points.txt",
+      "bytes": 38
+    },
+    {
+      "path": "idna-3.22.dist-info/licenses/LICENSE.md",
+      "bytes": 1541
+    },
+    {
+      "path": "idna/__init__.py",
+      "bytes": 944
+    },
+    {
+      "path": "idna/__main__.py",
+      "bytes": 83
+    },
+    {
+      "path": "idna/cli.py",
+      "bytes": 4245
+    },
+    {
+      "path": "idna/codec.py",
+      "bytes": 10505
+    },
+    {
+      "path": "idna/compat.py",
+      "bytes": 1376
+    },
+    {
+      "path": "idna/core.py",
+      "bytes": 34229
+    },
+    {
+      "path": "idna/idnadata.py",
+      "bytes": 45763
+    },
+    {
+      "path": "idna/intranges.py",
+      "bytes": 1851
+    },
+    {
+      "path": "idna/package_data.py",
+      "bytes": 21
+    },
+    {
+      "path": "idna/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "idna/uts46data.py",
+      "bytes": 237174
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/METADATA",
+      "bytes": 6635
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/RECORD",
+      "bytes": 86465
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/WHEEL",
+      "bytes": 140
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/entry_points.txt",
+      "bytes": 220
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/LICENSE.txt",
+      "bytes": 45809
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
+      "bytes": 1018
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
+      "bytes": 690
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/_core/src/highway/LICENSE",
+      "bytes": 20785
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
+      "bytes": 1414
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
+      "bytes": 1514
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
+      "bytes": 1543
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
+      "bytes": 1498
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
+      "bytes": 2266
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/ma/LICENSE",
+      "bytes": 1593
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/random/LICENSE.md",
+      "bytes": 3511
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
+      "bytes": 2745
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
+      "bytes": 2926
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
+      "bytes": 1154
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
+      "bytes": 1509
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
+      "bytes": 1226
+    },
+    {
+      "path": "numpy-2.5.5.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
+      "bytes": 332
+    },
+    {
+      "path": "numpy.libs/libscipy_openblas64_-1b7162d6.so",
+      "bytes": 25852649
+    },
+    {
+      "path": "numpy/__config__.py",
+      "bytes": 5204
+    },
+    {
+      "path": "numpy/__config__.pyi",
+      "bytes": 2512
+    },
+    {
+      "path": "numpy/__init__.cython-30.pxd",
+      "bytes": 49586
+    },
+    {
+      "path": "numpy/__init__.pxd",
+      "bytes": 387
+    },
+    {
+      "path": "numpy/__init__.py",
+      "bytes": 25220
+    },
+    {
+      "path": "numpy/__init__.pyi",
+      "bytes": 285550
+    },
+    {
+      "path": "numpy/_array_api_info.py",
+      "bytes": 10515
+    },
+    {
+      "path": "numpy/_array_api_info.pyi",
+      "bytes": 4608
+    },
+    {
+      "path": "numpy/_configtool.py",
+      "bytes": 1007
+    },
+    {
+      "path": "numpy/_configtool.pyi",
+      "bytes": 24
+    },
+    {
+      "path": "numpy/_core/__init__.py",
+      "bytes": 6662
+    },
+    {
+      "path": "numpy/_core/__init__.pyi",
+      "bytes": 10102
+    },
+    {
+      "path": "numpy/_core/_add_newdocs.py",
+      "bytes": 215165
+    },
+    {
+      "path": "numpy/_core/_add_newdocs.pyi",
+      "bytes": 134
+    },
+    {
+      "path": "numpy/_core/_add_newdocs_scalars.py",
+      "bytes": 12933
+    },
+    {
+      "path": "numpy/_core/_add_newdocs_scalars.pyi",
+      "bytes": 549
+    },
+    {
+      "path": "numpy/_core/_asarray.py",
+      "bytes": 3894
+    },
+    {
+      "path": "numpy/_core/_asarray.pyi",
+      "bytes": 1079
+    },
+    {
+      "path": "numpy/_core/_dtype.py",
+      "bytes": 10514
+    },
+    {
+      "path": "numpy/_core/_dtype.pyi",
+      "bytes": 1787
+    },
+    {
+      "path": "numpy/_core/_dtype_ctypes.py",
+      "bytes": 3726
+    },
+    {
+      "path": "numpy/_core/_dtype_ctypes.pyi",
+      "bytes": 3682
+    },
+    {
+      "path": "numpy/_core/_exceptions.py",
+      "bytes": 5159
+    },
+    {
+      "path": "numpy/_core/_exceptions.pyi",
+      "bytes": 1788
+    },
+    {
+      "path": "numpy/_core/_internal.py",
+      "bytes": 29401
+    },
+    {
+      "path": "numpy/_core/_internal.pyi",
+      "bytes": 2029
+    },
+    {
+      "path": "numpy/_core/_methods.py",
+      "bytes": 9393
+    },
+    {
+      "path": "numpy/_core/_methods.pyi",
+      "bytes": 509
+    },
+    {
+      "path": "numpy/_core/_multiarray_tests.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 227480
+    },
+    {
+      "path": "numpy/_core/_multiarray_umath.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 6059761
+    },
+    {
+      "path": "numpy/_core/_operand_flag_tests.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 202216
+    },
+    {
+      "path": "numpy/_core/_rational_tests.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 210424
+    },
+    {
+      "path": "numpy/_core/_simd.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 534728
+    },
+    {
+      "path": "numpy/_core/_simd.pyi",
+      "bytes": 978
+    },
+    {
+      "path": "numpy/_core/_string_helpers.py",
+      "bytes": 2845
+    },
+    {
+      "path": "numpy/_core/_string_helpers.pyi",
+      "bytes": 358
+    },
+    {
+      "path": "numpy/_core/_struct_ufunc_tests.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 202304
+    },
+    {
+      "path": "numpy/_core/_type_aliases.py",
+      "bytes": 3797
+    },
+    {
+      "path": "numpy/_core/_type_aliases.pyi",
+      "bytes": 2203
+    },
+    {
+      "path": "numpy/_core/_ufunc_config.py",
+      "bytes": 15611
+    },
+    {
+      "path": "numpy/_core/_ufunc_config.pyi",
+      "bytes": 1784
+    },
+    {
+      "path": "numpy/_core/_umath_tests.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 208136
+    },
+    {
+      "path": "numpy/_core/_umath_tests.pyi",
+      "bytes": 2480
+    },
+    {
+      "path": "numpy/_core/arrayprint.py",
+      "bytes": 65695
+    },
+    {
+      "path": "numpy/_core/arrayprint.pyi",
+      "bytes": 4464
+    },
+    {
+      "path": "numpy/_core/cversions.py",
+      "bytes": 347
+    },
+    {
+      "path": "numpy/_core/defchararray.py",
+      "bytes": 38241
+    },
+    {
+      "path": "numpy/_core/defchararray.pyi",
+      "bytes": 28346
+    },
+    {
+      "path": "numpy/_core/einsumfunc.py",
+      "bytes": 57834
+    },
+    {
+      "path": "numpy/_core/einsumfunc.pyi",
+      "bytes": 4977
+    },
+    {
+      "path": "numpy/_core/fromnumeric.py",
+      "bytes": 143960
+    },
+    {
+      "path": "numpy/_core/fromnumeric.pyi",
+      "bytes": 96107
+    },
+    {
+      "path": "numpy/_core/function_base.py",
+      "bytes": 19689
+    },
+    {
+      "path": "numpy/_core/function_base.pyi",
+      "bytes": 11383
+    },
+    {
+      "path": "numpy/_core/getlimits.py",
+      "bytes": 14816
+    },
+    {
+      "path": "numpy/_core/getlimits.pyi",
+      "bytes": 3839
+    },
+    {
+      "path": "numpy/_core/include/numpy/__multiarray_api.c",
+      "bytes": 13200
+    },
+    {
+      "path": "numpy/_core/include/numpy/__multiarray_api.h",
+      "bytes": 64650
+    },
+    {
+      "path": "numpy/_core/include/numpy/__ufunc_api.c",
+      "bytes": 1846
+    },
+    {
+      "path": "numpy/_core/include/numpy/__ufunc_api.h",
+      "bytes": 13685
+    },
+    {
+      "path": "numpy/_core/include/numpy/_neighborhood_iterator_imp.h",
+      "bytes": 2457
+    },
+    {
+      "path": "numpy/_core/include/numpy/_numpyconfig.h",
+      "bytes": 926
+    },
+    {
+      "path": "numpy/_core/include/numpy/_public_dtype_api_table.h",
+      "bytes": 4574
+    },
+    {
+      "path": "numpy/_core/include/numpy/arrayobject.h",
+      "bytes": 204
+    },
+    {
+      "path": "numpy/_core/include/numpy/arrayscalars.h",
+      "bytes": 5689
+    },
+    {
+      "path": "numpy/_core/include/numpy/dtype_api.h",
+      "bytes": 21989
+    },
+    {
+      "path": "numpy/_core/include/numpy/halffloat.h",
+      "bytes": 1959
+    },
+    {
+      "path": "numpy/_core/include/numpy/ndarrayobject.h",
+      "bytes": 11586
+    },
+    {
+      "path": "numpy/_core/include/numpy/ndarraytypes.h",
+      "bytes": 70586
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_2_compat.h",
+      "bytes": 15119
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_2_complexcompat.h",
+      "bytes": 857
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_3kcompat.h",
+      "bytes": 9926
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_common.h",
+      "bytes": 32954
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_cpu.h",
+      "bytes": 4352
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_endian.h",
+      "bytes": 2878
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_math.h",
+      "bytes": 18858
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_no_deprecated_api.h",
+      "bytes": 678
+    },
+    {
+      "path": "numpy/_core/include/numpy/npy_os.h",
+      "bytes": 1256
+    },
+    {
+      "path": "numpy/_core/include/numpy/numpyconfig.h",
+      "bytes": 7457
+    },
+    {
+      "path": "numpy/_core/include/numpy/random/LICENSE.txt",
+      "bytes": 1018
+    },
+    {
+      "path": "numpy/_core/include/numpy/random/bitgen.h",
+      "bytes": 488
+    },
+    {
+      "path": "numpy/_core/include/numpy/random/distributions.h",
+      "bytes": 9861
+    },
+    {
+      "path": "numpy/_core/include/numpy/random/libdivide.h",
+      "bytes": 80138
+    },
+    {
+      "path": "numpy/_core/include/numpy/ufuncobject.h",
+      "bytes": 12581
+    },
+    {
+      "path": "numpy/_core/include/numpy/utils.h",
+      "bytes": 4181
+    },
+    {
+      "path": "numpy/_core/lib/libnpymath.a",
+      "bytes": 50808
+    },
+    {
+      "path": "numpy/_core/lib/pkgconfig/numpy.pc",
+      "bytes": 191
+    },
+    {
+      "path": "numpy/_core/memmap.py",
+      "bytes": 12638
+    },
+    {
+      "path": "numpy/_core/memmap.pyi",
+      "bytes": 2814
+    },
+    {
+      "path": "numpy/_core/multiarray.py",
+      "bytes": 56885
+    },
+    {
+      "path": "numpy/_core/multiarray.pyi",
+      "bytes": 56592
+    },
+    {
+      "path": "numpy/_core/numeric.py",
+      "bytes": 80583
+    },
+    {
+      "path": "numpy/_core/numeric.pyi",
+      "bytes": 35439
+    },
+    {
+      "path": "numpy/_core/numerictypes.py",
+      "bytes": 14816
+    },
+    {
+      "path": "numpy/_core/numerictypes.pyi",
+      "bytes": 3777
+    },
+    {
+      "path": "numpy/_core/overrides.py",
+      "bytes": 7478
+    },
+    {
+      "path": "numpy/_core/overrides.pyi",
+      "bytes": 1687
+    },
+    {
+      "path": "numpy/_core/printoptions.py",
+      "bytes": 1056
+    },
+    {
+      "path": "numpy/_core/printoptions.pyi",
+      "bytes": 598
+    },
+    {
+      "path": "numpy/_core/records.py",
+      "bytes": 37264
+    },
+    {
+      "path": "numpy/_core/records.pyi",
+      "bytes": 9755
+    },
+    {
+      "path": "numpy/_core/shape_base.py",
+      "bytes": 32712
+    },
+    {
+      "path": "numpy/_core/shape_base.pyi",
+      "bytes": 6712
+    },
+    {
+      "path": "numpy/_core/strings.py",
+      "bytes": 50588
+    },
+    {
+      "path": "numpy/_core/strings.pyi",
+      "bytes": 11563
+    },
+    {
+      "path": "numpy/_core/tests/_locales.py",
+      "bytes": 2176
+    },
+    {
+      "path": "numpy/_core/tests/_natype.py",
+      "bytes": 4387
+    },
+    {
+      "path": "numpy/_core/tests/data/astype_copy.pkl",
+      "bytes": 716
+    },
+    {
+      "path": "numpy/_core/tests/data/generate_umath_validation_data.cpp",
+      "bytes": 5842
+    },
+    {
+      "path": "numpy/_core/tests/data/recarray_from_file.fits",
+      "bytes": 8640
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-README.txt",
+      "bytes": 967
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-arccos.csv",
+      "bytes": 61365
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-arccosh.csv",
+      "bytes": 61365
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-arcsin.csv",
+      "bytes": 61339
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-arcsinh.csv",
+      "bytes": 60289
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-arctan.csv",
+      "bytes": 60305
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-arctanh.csv",
+      "bytes": 61339
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-cbrt.csv",
+      "bytes": 60846
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-cos.csv",
+      "bytes": 59122
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-cosh.csv",
+      "bytes": 60869
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-exp.csv",
+      "bytes": 17491
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-exp2.csv",
+      "bytes": 58624
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-expm1.csv",
+      "bytes": 60299
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-log.csv",
+      "bytes": 11692
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-log10.csv",
+      "bytes": 68922
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-log1p.csv",
+      "bytes": 60303
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-log2.csv",
+      "bytes": 68917
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-sin.csv",
+      "bytes": 58611
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-sinh.csv",
+      "bytes": 60293
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-tan.csv",
+      "bytes": 60299
+    },
+    {
+      "path": "numpy/_core/tests/data/umath-validation-set-tanh.csv",
+      "bytes": 60299
+    },
+    {
+      "path": "numpy/_core/tests/examples/cython/checks.pyx",
+      "bytes": 11444
+    },
+    {
+      "path": "numpy/_core/tests/examples/cython/meson.build",
+      "bytes": 1740
+    },
+    {
+      "path": "numpy/_core/tests/examples/cython/setup.py",
+      "bytes": 859
+    },
+    {
+      "path": "numpy/_core/tests/examples/limited_api/limited_api.c",
+      "bytes": 14441
+    },
+    {
+      "path": "numpy/_core/tests/examples/limited_api/limited_api_cython.pyx",
+      "bytes": 4991
+    },
+    {
+      "path": "numpy/_core/tests/examples/limited_api/meson.build",
+      "bytes": 3435
+    },
+    {
+      "path": "numpy/_core/tests/examples/limited_api/setup.py",
+      "bytes": 437
+    },
+    {
+      "path": "numpy/_core/tests/test__exceptions.py",
+      "bytes": 2922
+    },
+    {
+      "path": "numpy/_core/tests/test_abc.py",
+      "bytes": 2221
+    },
+    {
+      "path": "numpy/_core/tests/test_api.py",
+      "bytes": 24830
+    },
+    {
+      "path": "numpy/_core/tests/test_argparse.py",
+      "bytes": 2824
+    },
+    {
+      "path": "numpy/_core/tests/test_array_api_info.py",
+      "bytes": 3064
+    },
+    {
+      "path": "numpy/_core/tests/test_array_coercion.py",
+      "bytes": 35940
+    },
+    {
+      "path": "numpy/_core/tests/test_array_interface.py",
+      "bytes": 7843
+    },
+    {
+      "path": "numpy/_core/tests/test_arraymethod.py",
+      "bytes": 3315
+    },
+    {
+      "path": "numpy/_core/tests/test_arrayobject.py",
+      "bytes": 6837
+    },
+    {
+      "path": "numpy/_core/tests/test_arrayprint.py",
+      "bytes": 52111
+    },
+    {
+      "path": "numpy/_core/tests/test_casting_floatingpoint_errors.py",
+      "bytes": 5082
+    },
+    {
+      "path": "numpy/_core/tests/test_casting_unittests.py",
+      "bytes": 41497
+    },
+    {
+      "path": "numpy/_core/tests/test_conversion_utils.py",
+      "bytes": 6506
+    },
+    {
+      "path": "numpy/_core/tests/test_cpu_dispatcher.py",
+      "bytes": 1570
+    },
+    {
+      "path": "numpy/_core/tests/test_cpu_features.py",
+      "bytes": 18453
+    },
+    {
+      "path": "numpy/_core/tests/test_custom_dtypes.py",
+      "bytes": 20236
+    },
+    {
+      "path": "numpy/_core/tests/test_cython.py",
+      "bytes": 12041
+    },
+    {
+      "path": "numpy/_core/tests/test_datetime.py",
+      "bytes": 144183
+    },
+    {
+      "path": "numpy/_core/tests/test_defchararray.py",
+      "bytes": 31161
+    },
+    {
+      "path": "numpy/_core/tests/test_deprecations.py",
+      "bytes": 19245
+    },
+    {
+      "path": "numpy/_core/tests/test_dlpack.py",
+      "bytes": 8752
+    },
+    {
+      "path": "numpy/_core/tests/test_dtype.py",
+      "bytes": 84746
+    },
+    {
+      "path": "numpy/_core/tests/test_einsum.py",
+      "bytes": 58232
+    },
+    {
+      "path": "numpy/_core/tests/test_errstate.py",
+      "bytes": 5167
+    },
+    {
+      "path": "numpy/_core/tests/test_extint128.py",
+      "bytes": 5625
+    },
+    {
+      "path": "numpy/_core/tests/test_finfo.py",
+      "bytes": 2488
+    },
+    {
+      "path": "numpy/_core/tests/test_function_base.py",
+      "bytes": 17600
+    },
+    {
+      "path": "numpy/_core/tests/test_getlimits.py",
+      "bytes": 7136
+    },
+    {
+      "path": "numpy/_core/tests/test_half.py",
+      "bytes": 25126
+    },
+    {
+      "path": "numpy/_core/tests/test_hashtable.py",
+      "bytes": 5368
+    },
+    {
+      "path": "numpy/_core/tests/test_indexerrors.py",
+      "bytes": 4713
+    },
+    {
+      "path": "numpy/_core/tests/test_indexing.py",
+      "bytes": 65735
+    },
+    {
+      "path": "numpy/_core/tests/test_item_selection.py",
+      "bytes": 7102
+    },
+    {
+      "path": "numpy/_core/tests/test_limited_api.py",
+      "bytes": 9623
+    },
+    {
+      "path": "numpy/_core/tests/test_longdouble.py",
+      "bytes": 12454
+    },
+    {
+      "path": "numpy/_core/tests/test_mem_overlap.py",
+      "bytes": 29317
+    },
+    {
+      "path": "numpy/_core/tests/test_mem_policy.py",
+      "bytes": 16526
+    },
+    {
+      "path": "numpy/_core/tests/test_memmap.py",
+      "bytes": 10142
+    },
+    {
+      "path": "numpy/_core/tests/test_multiarray.py",
+      "bytes": 444098
+    },
+    {
+      "path": "numpy/_core/tests/test_multiprocessing.py",
+      "bytes": 1990
+    },
+    {
+      "path": "numpy/_core/tests/test_multithreading.py",
+      "bytes": 23332
+    },
+    {
+      "path": "numpy/_core/tests/test_nditer.py",
+      "bytes": 139831
+    },
+    {
+      "path": "numpy/_core/tests/test_nep50_promotions.py",
+      "bytes": 10034
+    },
+    {
+      "path": "numpy/_core/tests/test_numeric.py",
+      "bytes": 159930
+    },
+    {
+      "path": "numpy/_core/tests/test_numerictypes.py",
+      "bytes": 24065
+    },
+    {
+      "path": "numpy/_core/tests/test_overrides.py",
+      "bytes": 27777
+    },
+    {
+      "path": "numpy/_core/tests/test_print.py",
+      "bytes": 6888
+    },
+    {
+      "path": "numpy/_core/tests/test_protocols.py",
+      "bytes": 1173
+    },
+    {
+      "path": "numpy/_core/tests/test_records.py",
+      "bytes": 23432
+    },
+    {
+      "path": "numpy/_core/tests/test_regression.py",
+      "bytes": 95478
+    },
+    {
+      "path": "numpy/_core/tests/test_scalar_ctors.py",
+      "bytes": 6693
+    },
+    {
+      "path": "numpy/_core/tests/test_scalar_methods.py",
+      "bytes": 13869
+    },
+    {
+      "path": "numpy/_core/tests/test_scalarbuffer.py",
+      "bytes": 5716
+    },
+    {
+      "path": "numpy/_core/tests/test_scalarinherit.py",
+      "bytes": 2587
+    },
+    {
+      "path": "numpy/_core/tests/test_scalarmath.py",
+      "bytes": 46207
+    },
+    {
+      "path": "numpy/_core/tests/test_scalarprint.py",
+      "bytes": 19762
+    },
+    {
+      "path": "numpy/_core/tests/test_shape_base.py",
+      "bytes": 31901
+    },
+    {
+      "path": "numpy/_core/tests/test_simd.py",
+      "bytes": 48896
+    },
+    {
+      "path": "numpy/_core/tests/test_simd_module.py",
+      "bytes": 3950
+    },
+    {
+      "path": "numpy/_core/tests/test_stringdtype.py",
+      "bytes": 101752
+    },
+    {
+      "path": "numpy/_core/tests/test_strings.py",
+      "bytes": 61828
+    },
+    {
+      "path": "numpy/_core/tests/test_ufunc.py",
+      "bytes": 144119
+    },
+    {
+      "path": "numpy/_core/tests/test_umath.py",
+      "bytes": 201892
+    },
+    {
+      "path": "numpy/_core/tests/test_umath_accuracy.py",
+      "bytes": 4379
+    },
+    {
+      "path": "numpy/_core/tests/test_umath_complex.py",
+      "bytes": 24056
+    },
+    {
+      "path": "numpy/_core/tests/test_unicode.py",
+      "bytes": 12987
+    },
+    {
+      "path": "numpy/_core/umath.py",
+      "bytes": 2117
+    },
+    {
+      "path": "numpy/_core/umath.pyi",
+      "bytes": 3761
+    },
+    {
+      "path": "numpy/_distributor_init.py",
+      "bytes": 421
+    },
+    {
+      "path": "numpy/_distributor_init.pyi",
+      "bytes": 27
+    },
+    {
+      "path": "numpy/_expired_attrs_2_0.py",
+      "bytes": 3775
+    },
+    {
+      "path": "numpy/_expired_attrs_2_0.pyi",
+      "bytes": 1239
+    },
+    {
+      "path": "numpy/_globals.py",
+      "bytes": 4156
+    },
+    {
+      "path": "numpy/_globals.pyi",
+      "bytes": 280
+    },
+    {
+      "path": "numpy/_pyinstaller/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/_pyinstaller/__init__.pyi",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/_pyinstaller/hook-numpy.py",
+      "bytes": 1339
+    },
+    {
+      "path": "numpy/_pyinstaller/hook-numpy.pyi",
+      "bytes": 150
+    },
+    {
+      "path": "numpy/_pyinstaller/tests/__init__.py",
+      "bytes": 329
+    },
+    {
+      "path": "numpy/_pyinstaller/tests/pyinstaller-smoke.py",
+      "bytes": 1143
+    },
+    {
+      "path": "numpy/_pyinstaller/tests/test_pyinstaller.py",
+      "bytes": 1135
+    },
+    {
+      "path": "numpy/_pytesttester.py",
+      "bytes": 5658
+    },
+    {
+      "path": "numpy/_pytesttester.pyi",
+      "bytes": 503
+    },
+    {
+      "path": "numpy/_typing/__init__.py",
+      "bytes": 4597
+    },
+    {
+      "path": "numpy/_typing/_add_docstring.py",
+      "bytes": 3902
+    },
+    {
+      "path": "numpy/_typing/_array_like.py",
+      "bytes": 3391
+    },
+    {
+      "path": "numpy/_typing/_char_codes.py",
+      "bytes": 6562
+    },
+    {
+      "path": "numpy/_typing/_dtype_like.py",
+      "bytes": 3706
+    },
+    {
+      "path": "numpy/_typing/_extended_precision.py",
+      "bytes": 434
+    },
+    {
+      "path": "numpy/_typing/_nbit.py",
+      "bytes": 536
+    },
+    {
+      "path": "numpy/_typing/_nbit_base.py",
+      "bytes": 3014
+    },
+    {
+      "path": "numpy/_typing/_nbit_base.pyi",
+      "bytes": 772
+    },
+    {
+      "path": "numpy/_typing/_nested_sequence.py",
+      "bytes": 2640
+    },
+    {
+      "path": "numpy/_typing/_scalars.py",
+      "bytes": 873
+    },
+    {
+      "path": "numpy/_typing/_shape.py",
+      "bytes": 246
+    },
+    {
+      "path": "numpy/_typing/_ufunc.py",
+      "bytes": 156
+    },
+    {
+      "path": "numpy/_typing/_ufunc.pyi",
+      "bytes": 29281
+    },
+    {
+      "path": "numpy/_utils/__init__.py",
+      "bytes": 3477
+    },
+    {
+      "path": "numpy/_utils/__init__.pyi",
+      "bytes": 630
+    },
+    {
+      "path": "numpy/_utils/_conversions.py",
+      "bytes": 329
+    },
+    {
+      "path": "numpy/_utils/_conversions.pyi",
+      "bytes": 118
+    },
+    {
+      "path": "numpy/_utils/_inspect.py",
+      "bytes": 7436
+    },
+    {
+      "path": "numpy/_utils/_inspect.pyi",
+      "bytes": 2176
+    },
+    {
+      "path": "numpy/_utils/_pep440.py",
+      "bytes": 13988
+    },
+    {
+      "path": "numpy/_utils/_pep440.pyi",
+      "bytes": 3851
+    },
+    {
+      "path": "numpy/char/__init__.py",
+      "bytes": 828
+    },
+    {
+      "path": "numpy/char/__init__.pyi",
+      "bytes": 1599
+    },
+    {
+      "path": "numpy/conftest.py",
+      "bytes": 8773
+    },
+    {
+      "path": "numpy/core/__init__.py",
+      "bytes": 1290
+    },
+    {
+      "path": "numpy/core/__init__.pyi",
+      "bytes": 750
+    },
+    {
+      "path": "numpy/core/_dtype.py",
+      "bytes": 323
+    },
+    {
+      "path": "numpy/core/_dtype.pyi",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/core/_dtype_ctypes.py",
+      "bytes": 351
+    },
+    {
+      "path": "numpy/core/_dtype_ctypes.pyi",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/core/_internal.py",
+      "bytes": 949
+    },
+    {
+      "path": "numpy/core/_internal.pyi",
+      "bytes": 20
+    },
+    {
+      "path": "numpy/core/_multiarray_umath.py",
+      "bytes": 2098
+    },
+    {
+      "path": "numpy/core/_utils.py",
+      "bytes": 923
+    },
+    {
+      "path": "numpy/core/arrayprint.py",
+      "bytes": 339
+    },
+    {
+      "path": "numpy/core/arrayprint.pyi",
+      "bytes": 112
+    },
+    {
+      "path": "numpy/core/defchararray.py",
+      "bytes": 347
+    },
+    {
+      "path": "numpy/core/defchararray.pyi",
+      "bytes": 116
+    },
+    {
+      "path": "numpy/core/einsumfunc.py",
+      "bytes": 339
+    },
+    {
+      "path": "numpy/core/einsumfunc.pyi",
+      "bytes": 112
+    },
+    {
+      "path": "numpy/core/fromnumeric.py",
+      "bytes": 343
+    },
+    {
+      "path": "numpy/core/fromnumeric.pyi",
+      "bytes": 114
+    },
+    {
+      "path": "numpy/core/function_base.py",
+      "bytes": 351
+    },
+    {
+      "path": "numpy/core/function_base.pyi",
+      "bytes": 118
+    },
+    {
+      "path": "numpy/core/getlimits.py",
+      "bytes": 335
+    },
+    {
+      "path": "numpy/core/getlimits.pyi",
+      "bytes": 110
+    },
+    {
+      "path": "numpy/core/multiarray.py",
+      "bytes": 793
+    },
+    {
+      "path": "numpy/core/multiarray.pyi",
+      "bytes": 112
+    },
+    {
+      "path": "numpy/core/numeric.py",
+      "bytes": 360
+    },
+    {
+      "path": "numpy/core/numeric.pyi",
+      "bytes": 106
+    },
+    {
+      "path": "numpy/core/numerictypes.py",
+      "bytes": 347
+    },
+    {
+      "path": "numpy/core/numerictypes.pyi",
+      "bytes": 116
+    },
+    {
+      "path": "numpy/core/overrides.py",
+      "bytes": 335
+    },
+    {
+      "path": "numpy/core/overrides.pyi",
+      "bytes": 525
+    },
+    {
+      "path": "numpy/core/records.py",
+      "bytes": 327
+    },
+    {
+      "path": "numpy/core/records.pyi",
+      "bytes": 106
+    },
+    {
+      "path": "numpy/core/shape_base.py",
+      "bytes": 339
+    },
+    {
+      "path": "numpy/core/shape_base.pyi",
+      "bytes": 112
+    },
+    {
+      "path": "numpy/core/umath.py",
+      "bytes": 319
+    },
+    {
+      "path": "numpy/core/umath.pyi",
+      "bytes": 102
+    },
+    {
+      "path": "numpy/ctypeslib/__init__.py",
+      "bytes": 193
+    },
+    {
+      "path": "numpy/ctypeslib/__init__.pyi",
+      "bytes": 367
+    },
+    {
+      "path": "numpy/ctypeslib/_ctypeslib.py",
+      "bytes": 19076
+    },
+    {
+      "path": "numpy/ctypeslib/_ctypeslib.pyi",
+      "bytes": 8106
+    },
+    {
+      "path": "numpy/doc/ufuncs.py",
+      "bytes": 5424
+    },
+    {
+      "path": "numpy/dtypes.py",
+      "bytes": 2909
+    },
+    {
+      "path": "numpy/dtypes.pyi",
+      "bytes": 15841
+    },
+    {
+      "path": "numpy/exceptions.py",
+      "bytes": 7709
+    },
+    {
+      "path": "numpy/exceptions.pyi",
+      "bytes": 794
+    },
+    {
+      "path": "numpy/f2py/__init__.py",
+      "bytes": 2276
+    },
+    {
+      "path": "numpy/f2py/__init__.pyi",
+      "bytes": 113
+    },
+    {
+      "path": "numpy/f2py/__main__.py",
+      "bytes": 130
+    },
+    {
+      "path": "numpy/f2py/__version__.py",
+      "bytes": 48
+    },
+    {
+      "path": "numpy/f2py/__version__.pyi",
+      "bytes": 45
+    },
+    {
+      "path": "numpy/f2py/_backends/__init__.py",
+      "bytes": 188
+    },
+    {
+      "path": "numpy/f2py/_backends/__init__.pyi",
+      "bytes": 123
+    },
+    {
+      "path": "numpy/f2py/_backends/_backend.py",
+      "bytes": 1151
+    },
+    {
+      "path": "numpy/f2py/_backends/_backend.pyi",
+      "bytes": 1342
+    },
+    {
+      "path": "numpy/f2py/_backends/_meson.py",
+      "bytes": 8626
+    },
+    {
+      "path": "numpy/f2py/_backends/_meson.pyi",
+      "bytes": 1869
+    },
+    {
+      "path": "numpy/f2py/_backends/meson.build.template",
+      "bytes": 1792
+    },
+    {
+      "path": "numpy/f2py/_isocbind.py",
+      "bytes": 2360
+    },
+    {
+      "path": "numpy/f2py/_isocbind.pyi",
+      "bytes": 339
+    },
+    {
+      "path": "numpy/f2py/_src_pyf.py",
+      "bytes": 7695
+    },
+    {
+      "path": "numpy/f2py/_src_pyf.pyi",
+      "bytes": 1011
+    },
+    {
+      "path": "numpy/f2py/auxfuncs.py",
+      "bytes": 26935
+    },
+    {
+      "path": "numpy/f2py/auxfuncs.pyi",
+      "bytes": 7911
+    },
+    {
+      "path": "numpy/f2py/capi_maps.py",
+      "bytes": 29765
+    },
+    {
+      "path": "numpy/f2py/capi_maps.pyi",
+      "bytes": 1066
+    },
+    {
+      "path": "numpy/f2py/cb_rules.py",
+      "bytes": 24522
+    },
+    {
+      "path": "numpy/f2py/cb_rules.pyi",
+      "bytes": 495
+    },
+    {
+      "path": "numpy/f2py/cfuncs.py",
+      "bytes": 54161
+    },
+    {
+      "path": "numpy/f2py/cfuncs.pyi",
+      "bytes": 779
+    },
+    {
+      "path": "numpy/f2py/common_rules.py",
+      "bytes": 5105
+    },
+    {
+      "path": "numpy/f2py/common_rules.pyi",
+      "bytes": 323
+    },
+    {
+      "path": "numpy/f2py/crackfortran.py",
+      "bytes": 146831
+    },
+    {
+      "path": "numpy/f2py/crackfortran.pyi",
+      "bytes": 10201
+    },
+    {
+      "path": "numpy/f2py/diagnose.py",
+      "bytes": 1303
+    },
+    {
+      "path": "numpy/f2py/diagnose.pyi",
+      "bytes": 23
+    },
+    {
+      "path": "numpy/f2py/f2py2e.py",
+      "bytes": 27426
+    },
+    {
+      "path": "numpy/f2py/f2py2e.pyi",
+      "bytes": 2020
+    },
+    {
+      "path": "numpy/f2py/f90mod_rules.py",
+      "bytes": 10060
+    },
+    {
+      "path": "numpy/f2py/f90mod_rules.pyi",
+      "bytes": 451
+    },
+    {
+      "path": "numpy/f2py/func2subr.py",
+      "bytes": 10042
+    },
+    {
+      "path": "numpy/f2py/func2subr.pyi",
+      "bytes": 386
+    },
+    {
+      "path": "numpy/f2py/rules.py",
+      "bytes": 63752
+    },
+    {
+      "path": "numpy/f2py/rules.pyi",
+      "bytes": 1236
+    },
+    {
+      "path": "numpy/f2py/setup.cfg",
+      "bytes": 48
+    },
+    {
+      "path": "numpy/f2py/src/fortranobject.c",
+      "bytes": 47361
+    },
+    {
+      "path": "numpy/f2py/src/fortranobject.h",
+      "bytes": 5853
+    },
+    {
+      "path": "numpy/f2py/symbolic.py",
+      "bytes": 53310
+    },
+    {
+      "path": "numpy/f2py/symbolic.pyi",
+      "bytes": 6144
+    },
+    {
+      "path": "numpy/f2py/tests/__init__.py",
+      "bytes": 329
+    },
+    {
+      "path": "numpy/f2py/tests/src/abstract_interface/foo.f90",
+      "bytes": 658
+    },
+    {
+      "path": "numpy/f2py/tests/src/abstract_interface/gh18403_mod.f90",
+      "bytes": 105
+    },
+    {
+      "path": "numpy/f2py/tests/src/array_from_pyobj/wrapmodule.c",
+      "bytes": 8391
+    },
+    {
+      "path": "numpy/f2py/tests/src/assumed_shape/.f2py_f2cmap",
+      "bytes": 29
+    },
+    {
+      "path": "numpy/f2py/tests/src/assumed_shape/foo_free.f90",
+      "bytes": 460
+    },
+    {
+      "path": "numpy/f2py/tests/src/assumed_shape/foo_mod.f90",
+      "bytes": 499
+    },
+    {
+      "path": "numpy/f2py/tests/src/assumed_shape/foo_use.f90",
+      "bytes": 269
+    },
+    {
+      "path": "numpy/f2py/tests/src/assumed_shape/precision.f90",
+      "bytes": 130
+    },
+    {
+      "path": "numpy/f2py/tests/src/block_docstring/foo.f",
+      "bytes": 97
+    },
+    {
+      "path": "numpy/f2py/tests/src/callback/foo.f",
+      "bytes": 1254
+    },
+    {
+      "path": "numpy/f2py/tests/src/callback/gh17797.f90",
+      "bytes": 148
+    },
+    {
+      "path": "numpy/f2py/tests/src/callback/gh18335.f90",
+      "bytes": 506
+    },
+    {
+      "path": "numpy/f2py/tests/src/callback/gh25211.f",
+      "bytes": 179
+    },
+    {
+      "path": "numpy/f2py/tests/src/callback/gh25211.pyf",
+      "bytes": 447
+    },
+    {
+      "path": "numpy/f2py/tests/src/callback/gh26681.f90",
+      "bytes": 566
+    },
+    {
+      "path": "numpy/f2py/tests/src/cli/gh_22819.pyf",
+      "bytes": 142
+    },
+    {
+      "path": "numpy/f2py/tests/src/cli/hi77.f",
+      "bytes": 71
+    },
+    {
+      "path": "numpy/f2py/tests/src/cli/hiworld.f90",
+      "bytes": 51
+    },
+    {
+      "path": "numpy/f2py/tests/src/common/block.f",
+      "bytes": 224
+    },
+    {
+      "path": "numpy/f2py/tests/src/common/gh19161.f90",
+      "bytes": 193
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/accesstype.f90",
+      "bytes": 208
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/common_with_division.f",
+      "bytes": 494
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/data_common.f",
+      "bytes": 193
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/data_multiplier.f",
+      "bytes": 197
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/data_stmts.f90",
+      "bytes": 693
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/data_with_comments.f",
+      "bytes": 175
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/foo_deps.f90",
+      "bytes": 128
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh15035.f",
+      "bytes": 375
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh17859.f",
+      "bytes": 340
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh22648.pyf",
+      "bytes": 241
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh23533.f",
+      "bytes": 126
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh23598.f90",
+      "bytes": 101
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh23598Warn.f90",
+      "bytes": 205
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh23879.f90",
+      "bytes": 344
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh27697.f90",
+      "bytes": 364
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/gh2848.f90",
+      "bytes": 282
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/operators.f90",
+      "bytes": 1184
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/privatemod.f90",
+      "bytes": 174
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/publicmod.f90",
+      "bytes": 167
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/pubprivmod.f90",
+      "bytes": 165
+    },
+    {
+      "path": "numpy/f2py/tests/src/crackfortran/unicode_comment.f90",
+      "bytes": 98
+    },
+    {
+      "path": "numpy/f2py/tests/src/f2cmap/.f2py_f2cmap",
+      "bytes": 82
+    },
+    {
+      "path": "numpy/f2py/tests/src/f2cmap/isoFortranEnvMap.f90",
+      "bytes": 298
+    },
+    {
+      "path": "numpy/f2py/tests/src/inplace/foo.f",
+      "bytes": 977
+    },
+    {
+      "path": "numpy/f2py/tests/src/isocintrin/isoCtests.f90",
+      "bytes": 998
+    },
+    {
+      "path": "numpy/f2py/tests/src/kind/foo.f90",
+      "bytes": 347
+    },
+    {
+      "path": "numpy/f2py/tests/src/mixed/foo.f",
+      "bytes": 85
+    },
+    {
+      "path": "numpy/f2py/tests/src/mixed/foo_fixed.f90",
+      "bytes": 179
+    },
+    {
+      "path": "numpy/f2py/tests/src/mixed/foo_free.f90",
+      "bytes": 139
+    },
+    {
+      "path": "numpy/f2py/tests/src/modules/gh25337/data.f90",
+      "bytes": 180
+    },
+    {
+      "path": "numpy/f2py/tests/src/modules/gh25337/use_data.f90",
+      "bytes": 179
+    },
+    {
+      "path": "numpy/f2py/tests/src/modules/gh26920/two_mods_with_no_public_entities.f90",
+      "bytes": 402
+    },
+    {
+      "path": "numpy/f2py/tests/src/modules/gh26920/two_mods_with_one_public_routine.f90",
+      "bytes": 403
+    },
+    {
+      "path": "numpy/f2py/tests/src/modules/module_data_docstring.f90",
+      "bytes": 224
+    },
+    {
+      "path": "numpy/f2py/tests/src/modules/use_modules.f90",
+      "bytes": 398
+    },
+    {
+      "path": "numpy/f2py/tests/src/negative_bounds/issue_20853.f90",
+      "bytes": 157
+    },
+    {
+      "path": "numpy/f2py/tests/src/parameter/constant_array.f90",
+      "bytes": 1468
+    },
+    {
+      "path": "numpy/f2py/tests/src/parameter/constant_both.f90",
+      "bytes": 1939
+    },
+    {
+      "path": "numpy/f2py/tests/src/parameter/constant_compound.f90",
+      "bytes": 469
+    },
+    {
+      "path": "numpy/f2py/tests/src/parameter/constant_integer.f90",
+      "bytes": 612
+    },
+    {
+      "path": "numpy/f2py/tests/src/parameter/constant_non_compound.f90",
+      "bytes": 609
+    },
+    {
+      "path": "numpy/f2py/tests/src/parameter/constant_real.f90",
+      "bytes": 610
+    },
+    {
+      "path": "numpy/f2py/tests/src/quoted_character/foo.f",
+      "bytes": 482
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/AB.inc",
+      "bytes": 16
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/assignOnlyModule.f90",
+      "bytes": 608
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/complex_struct_compat.f90",
+      "bytes": 235
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/complex_struct_compat.pyf",
+      "bytes": 406
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/datonly.f90",
+      "bytes": 392
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/f77comments.f",
+      "bytes": 626
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/f77fixedform.f95",
+      "bytes": 139
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/f90continuation.f90",
+      "bytes": 276
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/incfile.f90",
+      "bytes": 92
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/inout.f90",
+      "bytes": 277
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/lower_f2py_fortran.f90",
+      "bytes": 100
+    },
+    {
+      "path": "numpy/f2py/tests/src/regression/mod_derived_types.f90",
+      "bytes": 567
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_character/foo77.f",
+      "bytes": 980
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_character/foo90.f90",
+      "bytes": 1248
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_complex/foo77.f",
+      "bytes": 973
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_complex/foo90.f90",
+      "bytes": 1238
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_integer/foo77.f",
+      "bytes": 1178
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_integer/foo90.f90",
+      "bytes": 1531
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_logical/foo77.f",
+      "bytes": 1188
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_logical/foo90.f90",
+      "bytes": 1531
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_real/foo77.f",
+      "bytes": 933
+    },
+    {
+      "path": "numpy/f2py/tests/src/return_real/foo90.f90",
+      "bytes": 1194
+    },
+    {
+      "path": "numpy/f2py/tests/src/routines/funcfortranname.f",
+      "bytes": 123
+    },
+    {
+      "path": "numpy/f2py/tests/src/routines/funcfortranname.pyf",
+      "bytes": 440
+    },
+    {
+      "path": "numpy/f2py/tests/src/routines/subrout.f",
+      "bytes": 90
+    },
+    {
+      "path": "numpy/f2py/tests/src/routines/subrout.pyf",
+      "bytes": 322
+    },
+    {
+      "path": "numpy/f2py/tests/src/size/foo.f90",
+      "bytes": 815
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/char.f90",
+      "bytes": 618
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/fixed_string.f90",
+      "bytes": 695
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/gh24008.f",
+      "bytes": 217
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/gh24662.f90",
+      "bytes": 197
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/gh25286.f90",
+      "bytes": 304
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/gh25286.pyf",
+      "bytes": 381
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/gh25286_bc.pyf",
+      "bytes": 384
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/scalar_string.f90",
+      "bytes": 176
+    },
+    {
+      "path": "numpy/f2py/tests/src/string/string.f",
+      "bytes": 248
+    },
+    {
+      "path": "numpy/f2py/tests/src/value_attrspec/gh21665.f90",
+      "bytes": 190
+    },
+    {
+      "path": "numpy/f2py/tests/test_abstract_interface.py",
+      "bytes": 811
+    },
+    {
+      "path": "numpy/f2py/tests/test_array_from_pyobj.py",
+      "bytes": 26406
+    },
+    {
+      "path": "numpy/f2py/tests/test_assumed_shape.py",
+      "bytes": 1611
+    },
+    {
+      "path": "numpy/f2py/tests/test_block_docstring.py",
+      "bytes": 439
+    },
+    {
+      "path": "numpy/f2py/tests/test_callback.py",
+      "bytes": 6979
+    },
+    {
+      "path": "numpy/f2py/tests/test_capi_maps.py",
+      "bytes": 396
+    },
+    {
+      "path": "numpy/f2py/tests/test_character.py",
+      "bytes": 21981
+    },
+    {
+      "path": "numpy/f2py/tests/test_common.py",
+      "bytes": 662
+    },
+    {
+      "path": "numpy/f2py/tests/test_crackfortran.py",
+      "bytes": 16519
+    },
+    {
+      "path": "numpy/f2py/tests/test_data.py",
+      "bytes": 2945
+    },
+    {
+      "path": "numpy/f2py/tests/test_docs.py",
+      "bytes": 1930
+    },
+    {
+      "path": "numpy/f2py/tests/test_f2cmap.py",
+      "bytes": 420
+    },
+    {
+      "path": "numpy/f2py/tests/test_f2py2e.py",
+      "bytes": 28973
+    },
+    {
+      "path": "numpy/f2py/tests/test_inplace.py",
+      "bytes": 1676
+    },
+    {
+      "path": "numpy/f2py/tests/test_isoc.py",
+      "bytes": 1430
+    },
+    {
+      "path": "numpy/f2py/tests/test_kind.py",
+      "bytes": 1863
+    },
+    {
+      "path": "numpy/f2py/tests/test_mixed.py",
+      "bytes": 713
+    },
+    {
+      "path": "numpy/f2py/tests/test_modules.py",
+      "bytes": 2462
+    },
+    {
+      "path": "numpy/f2py/tests/test_parameter.py",
+      "bytes": 4454
+    },
+    {
+      "path": "numpy/f2py/tests/test_pyf_src.py",
+      "bytes": 1134
+    },
+    {
+      "path": "numpy/f2py/tests/test_quoted_character.py",
+      "bytes": 603
+    },
+    {
+      "path": "numpy/f2py/tests/test_regression.py",
+      "bytes": 6798
+    },
+    {
+      "path": "numpy/f2py/tests/test_return_character.py",
+      "bytes": 1534
+    },
+    {
+      "path": "numpy/f2py/tests/test_return_complex.py",
+      "bytes": 2440
+    },
+    {
+      "path": "numpy/f2py/tests/test_return_integer.py",
+      "bytes": 1813
+    },
+    {
+      "path": "numpy/f2py/tests/test_return_logical.py",
+      "bytes": 2066
+    },
+    {
+      "path": "numpy/f2py/tests/test_return_real.py",
+      "bytes": 3273
+    },
+    {
+      "path": "numpy/f2py/tests/test_routines.py",
+      "bytes": 795
+    },
+    {
+      "path": "numpy/f2py/tests/test_semicolon_split.py",
+      "bytes": 1645
+    },
+    {
+      "path": "numpy/f2py/tests/test_size.py",
+      "bytes": 1222
+    },
+    {
+      "path": "numpy/f2py/tests/test_string.py",
+      "bytes": 2970
+    },
+    {
+      "path": "numpy/f2py/tests/test_symbolic.py",
+      "bytes": 18579
+    },
+    {
+      "path": "numpy/f2py/tests/test_value_attrspec.py",
+      "bytes": 326
+    },
+    {
+      "path": "numpy/f2py/tests/util.py",
+      "bytes": 12158
+    },
+    {
+      "path": "numpy/f2py/use_rules.py",
+      "bytes": 3413
+    },
+    {
+      "path": "numpy/f2py/use_rules.pyi",
+      "bytes": 424
+    },
+    {
+      "path": "numpy/fft/__init__.py",
+      "bytes": 8156
+    },
+    {
+      "path": "numpy/fft/__init__.pyi",
+      "bytes": 598
+    },
+    {
+      "path": "numpy/fft/_helper.py",
+      "bytes": 6797
+    },
+    {
+      "path": "numpy/fft/_helper.pyi",
+      "bytes": 4347
+    },
+    {
+      "path": "numpy/fft/_pocketfft.py",
+      "bytes": 62609
+    },
+    {
+      "path": "numpy/fft/_pocketfft.pyi",
+      "bytes": 34593
+    },
+    {
+      "path": "numpy/fft/_pocketfft_umath.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 624968
+    },
+    {
+      "path": "numpy/fft/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/fft/tests/test_helper.py",
+      "bytes": 6154
+    },
+    {
+      "path": "numpy/fft/tests/test_pocketfft.py",
+      "bytes": 25161
+    },
+    {
+      "path": "numpy/lib/__init__.py",
+      "bytes": 2694
+    },
+    {
+      "path": "numpy/lib/__init__.pyi",
+      "bytes": 1599
+    },
+    {
+      "path": "numpy/lib/_array_utils_impl.py",
+      "bytes": 1704
+    },
+    {
+      "path": "numpy/lib/_array_utils_impl.pyi",
+      "bytes": 502
+    },
+    {
+      "path": "numpy/lib/_arraypad_impl.py",
+      "bytes": 33519
+    },
+    {
+      "path": "numpy/lib/_arraypad_impl.pyi",
+      "bytes": 2411
+    },
+    {
+      "path": "numpy/lib/_arraysetops_impl.py",
+      "bytes": 37341
+    },
+    {
+      "path": "numpy/lib/_arraysetops_impl.pyi",
+      "bytes": 13833
+    },
+    {
+      "path": "numpy/lib/_arrayterator_impl.py",
+      "bytes": 7218
+    },
+    {
+      "path": "numpy/lib/_arrayterator_impl.pyi",
+      "bytes": 1976
+    },
+    {
+      "path": "numpy/lib/_datasource.py",
+      "bytes": 22723
+    },
+    {
+      "path": "numpy/lib/_datasource.pyi",
+      "bytes": 978
+    },
+    {
+      "path": "numpy/lib/_format_impl.py",
+      "bytes": 36882
+    },
+    {
+      "path": "numpy/lib/_format_impl.pyi",
+      "bytes": 2066
+    },
+    {
+      "path": "numpy/lib/_function_base_impl.py",
+      "bytes": 194310
+    },
+    {
+      "path": "numpy/lib/_function_base_impl.pyi",
+      "bytes": 76781
+    },
+    {
+      "path": "numpy/lib/_histograms_impl.py",
+      "bytes": 38438
+    },
+    {
+      "path": "numpy/lib/_histograms_impl.pyi",
+      "bytes": 10695
+    },
+    {
+      "path": "numpy/lib/_index_tricks_impl.py",
+      "bytes": 31523
+    },
+    {
+      "path": "numpy/lib/_index_tricks_impl.pyi",
+      "bytes": 11074
+    },
+    {
+      "path": "numpy/lib/_iotools.py",
+      "bytes": 30889
+    },
+    {
+      "path": "numpy/lib/_iotools.pyi",
+      "bytes": 3620
+    },
+    {
+      "path": "numpy/lib/_nanfunctions_impl.py",
+      "bytes": 71463
+    },
+    {
+      "path": "numpy/lib/_nanfunctions_impl.pyi",
+      "bytes": 816
+    },
+    {
+      "path": "numpy/lib/_npyio_impl.py",
+      "bytes": 96284
+    },
+    {
+      "path": "numpy/lib/_npyio_impl.pyi",
+      "bytes": 8943
+    },
+    {
+      "path": "numpy/lib/_polynomial_impl.py",
+      "bytes": 44222
+    },
+    {
+      "path": "numpy/lib/_polynomial_impl.pyi",
+      "bytes": 10641
+    },
+    {
+      "path": "numpy/lib/_scimath_impl.py",
+      "bytes": 15684
+    },
+    {
+      "path": "numpy/lib/_scimath_impl.pyi",
+      "bytes": 2774
+    },
+    {
+      "path": "numpy/lib/_shape_base_impl.py",
+      "bytes": 37860
+    },
+    {
+      "path": "numpy/lib/_shape_base_impl.pyi",
+      "bytes": 7845
+    },
+    {
+      "path": "numpy/lib/_stride_tricks_impl.py",
+      "bytes": 21372
+    },
+    {
+      "path": "numpy/lib/_stride_tricks_impl.pyi",
+      "bytes": 2042
+    },
+    {
+      "path": "numpy/lib/_twodim_base_impl.py",
+      "bytes": 35242
+    },
+    {
+      "path": "numpy/lib/_twodim_base_impl.pyi",
+      "bytes": 13830
+    },
+    {
+      "path": "numpy/lib/_type_check_impl.py",
+      "bytes": 20104
+    },
+    {
+      "path": "numpy/lib/_type_check_impl.pyi",
+      "bytes": 13246
+    },
+    {
+      "path": "numpy/lib/_ufunclike_impl.py",
+      "bytes": 6419
+    },
+    {
+      "path": "numpy/lib/_ufunclike_impl.pyi",
+      "bytes": 1387
+    },
+    {
+      "path": "numpy/lib/_user_array_impl.py",
+      "bytes": 8026
+    },
+    {
+      "path": "numpy/lib/_user_array_impl.pyi",
+      "bytes": 9406
+    },
+    {
+      "path": "numpy/lib/_utils_impl.py",
+      "bytes": 16851
+    },
+    {
+      "path": "numpy/lib/_utils_impl.pyi",
+      "bytes": 620
+    },
+    {
+      "path": "numpy/lib/_version.py",
+      "bytes": 4783
+    },
+    {
+      "path": "numpy/lib/_version.pyi",
+      "bytes": 768
+    },
+    {
+      "path": "numpy/lib/array_utils.py",
+      "bytes": 144
+    },
+    {
+      "path": "numpy/lib/array_utils.pyi",
+      "bytes": 191
+    },
+    {
+      "path": "numpy/lib/format.py",
+      "bytes": 477
+    },
+    {
+      "path": "numpy/lib/format.pyi",
+      "bytes": 852
+    },
+    {
+      "path": "numpy/lib/introspect.py",
+      "bytes": 2749
+    },
+    {
+      "path": "numpy/lib/introspect.pyi",
+      "bytes": 152
+    },
+    {
+      "path": "numpy/lib/mixins.py",
+      "bytes": 7195
+    },
+    {
+      "path": "numpy/lib/mixins.pyi",
+      "bytes": 3182
+    },
+    {
+      "path": "numpy/lib/npyio.py",
+      "bytes": 68
+    },
+    {
+      "path": "numpy/lib/npyio.pyi",
+      "bytes": 116
+    },
+    {
+      "path": "numpy/lib/recfunctions.py",
+      "bytes": 59524
+    },
+    {
+      "path": "numpy/lib/recfunctions.pyi",
+      "bytes": 13497
+    },
+    {
+      "path": "numpy/lib/scimath.py",
+      "bytes": 169
+    },
+    {
+      "path": "numpy/lib/scimath.pyi",
+      "bytes": 233
+    },
+    {
+      "path": "numpy/lib/stride_tricks.py",
+      "bytes": 88
+    },
+    {
+      "path": "numpy/lib/stride_tricks.pyi",
+      "bytes": 124
+    },
+    {
+      "path": "numpy/lib/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/lib/tests/data/py2-np0-objarr.npy",
+      "bytes": 258
+    },
+    {
+      "path": "numpy/lib/tests/data/py2-objarr.npy",
+      "bytes": 258
+    },
+    {
+      "path": "numpy/lib/tests/data/py2-objarr.npz",
+      "bytes": 366
+    },
+    {
+      "path": "numpy/lib/tests/data/py3-objarr.npy",
+      "bytes": 325
+    },
+    {
+      "path": "numpy/lib/tests/data/py3-objarr.npz",
+      "bytes": 453
+    },
+    {
+      "path": "numpy/lib/tests/data/python3.npy",
+      "bytes": 96
+    },
+    {
+      "path": "numpy/lib/tests/data/win64python2.npy",
+      "bytes": 96
+    },
+    {
+      "path": "numpy/lib/tests/test__datasource.py",
+      "bytes": 10563
+    },
+    {
+      "path": "numpy/lib/tests/test__iotools.py",
+      "bytes": 13830
+    },
+    {
+      "path": "numpy/lib/tests/test__version.py",
+      "bytes": 1999
+    },
+    {
+      "path": "numpy/lib/tests/test_array_utils.py",
+      "bytes": 1118
+    },
+    {
+      "path": "numpy/lib/tests/test_arraypad.py",
+      "bytes": 56616
+    },
+    {
+      "path": "numpy/lib/tests/test_arraysetops.py",
+      "bytes": 46795
+    },
+    {
+      "path": "numpy/lib/tests/test_arrayterator.py",
+      "bytes": 1296
+    },
+    {
+      "path": "numpy/lib/tests/test_format.py",
+      "bytes": 41392
+    },
+    {
+      "path": "numpy/lib/tests/test_function_base.py",
+      "bytes": 180069
+    },
+    {
+      "path": "numpy/lib/tests/test_histograms.py",
+      "bytes": 33951
+    },
+    {
+      "path": "numpy/lib/tests/test_index_tricks.py",
+      "bytes": 24688
+    },
+    {
+      "path": "numpy/lib/tests/test_io.py",
+      "bytes": 106044
+    },
+    {
+      "path": "numpy/lib/tests/test_loadtxt.py",
+      "bytes": 39289
+    },
+    {
+      "path": "numpy/lib/tests/test_mixins.py",
+      "bytes": 7009
+    },
+    {
+      "path": "numpy/lib/tests/test_nanfunctions.py",
+      "bytes": 55456
+    },
+    {
+      "path": "numpy/lib/tests/test_packbits.py",
+      "bytes": 17508
+    },
+    {
+      "path": "numpy/lib/tests/test_polynomial.py",
+      "bytes": 12727
+    },
+    {
+      "path": "numpy/lib/tests/test_recfunctions.py",
+      "bytes": 43973
+    },
+    {
+      "path": "numpy/lib/tests/test_regression.py",
+      "bytes": 7716
+    },
+    {
+      "path": "numpy/lib/tests/test_shape_base.py",
+      "bytes": 27406
+    },
+    {
+      "path": "numpy/lib/tests/test_stride_tricks.py",
+      "bytes": 29979
+    },
+    {
+      "path": "numpy/lib/tests/test_twodim_base.py",
+      "bytes": 19179
+    },
+    {
+      "path": "numpy/lib/tests/test_type_check.py",
+      "bytes": 14796
+    },
+    {
+      "path": "numpy/lib/tests/test_ufunclike.py",
+      "bytes": 3959
+    },
+    {
+      "path": "numpy/lib/tests/test_utils.py",
+      "bytes": 2374
+    },
+    {
+      "path": "numpy/lib/user_array.py",
+      "bytes": 63
+    },
+    {
+      "path": "numpy/lib/user_array.pyi",
+      "bytes": 81
+    },
+    {
+      "path": "numpy/linalg/__init__.py",
+      "bytes": 2076
+    },
+    {
+      "path": "numpy/linalg/__init__.pyi",
+      "bytes": 1121
+    },
+    {
+      "path": "numpy/linalg/_linalg.py",
+      "bytes": 115382
+    },
+    {
+      "path": "numpy/linalg/_linalg.pyi",
+      "bytes": 58280
+    },
+    {
+      "path": "numpy/linalg/_umath_linalg.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 335985
+    },
+    {
+      "path": "numpy/linalg/_umath_linalg.pyi",
+      "bytes": 1391
+    },
+    {
+      "path": "numpy/linalg/lapack_lite.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 265841
+    },
+    {
+      "path": "numpy/linalg/lapack_lite.pyi",
+      "bytes": 2707
+    },
+    {
+      "path": "numpy/linalg/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/linalg/tests/test_deprecations.py",
+      "bytes": 616
+    },
+    {
+      "path": "numpy/linalg/tests/test_linalg.py",
+      "bytes": 88178
+    },
+    {
+      "path": "numpy/linalg/tests/test_regression.py",
+      "bytes": 7069
+    },
+    {
+      "path": "numpy/ma/API_CHANGES.txt",
+      "bytes": 3405
+    },
+    {
+      "path": "numpy/ma/LICENSE",
+      "bytes": 1593
+    },
+    {
+      "path": "numpy/ma/README.rst",
+      "bytes": 9874
+    },
+    {
+      "path": "numpy/ma/__init__.py",
+      "bytes": 1406
+    },
+    {
+      "path": "numpy/ma/__init__.pyi",
+      "bytes": 7051
+    },
+    {
+      "path": "numpy/ma/core.py",
+      "bytes": 292662
+    },
+    {
+      "path": "numpy/ma/core.pyi",
+      "bytes": 163402
+    },
+    {
+      "path": "numpy/ma/extras.py",
+      "bytes": 67802
+    },
+    {
+      "path": "numpy/ma/extras.pyi",
+      "bytes": 24408
+    },
+    {
+      "path": "numpy/ma/mrecords.py",
+      "bytes": 25572
+    },
+    {
+      "path": "numpy/ma/mrecords.pyi",
+      "bytes": 11360
+    },
+    {
+      "path": "numpy/ma/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/ma/tests/test_arrayobject.py",
+      "bytes": 1099
+    },
+    {
+      "path": "numpy/ma/tests/test_core.py",
+      "bytes": 234762
+    },
+    {
+      "path": "numpy/ma/tests/test_deprecations.py",
+      "bytes": 2343
+    },
+    {
+      "path": "numpy/ma/tests/test_extras.py",
+      "bytes": 75261
+    },
+    {
+      "path": "numpy/ma/tests/test_mrecords.py",
+      "bytes": 19837
+    },
+    {
+      "path": "numpy/ma/tests/test_old_ma.py",
+      "bytes": 33103
+    },
+    {
+      "path": "numpy/ma/tests/test_regression.py",
+      "bytes": 2719
+    },
+    {
+      "path": "numpy/ma/tests/test_subclassing.py",
+      "bytes": 16970
+    },
+    {
+      "path": "numpy/ma/testutils.py",
+      "bytes": 10213
+    },
+    {
+      "path": "numpy/ma/testutils.pyi",
+      "bytes": 2290
+    },
+    {
+      "path": "numpy/matlib.py",
+      "bytes": 10637
+    },
+    {
+      "path": "numpy/matlib.pyi",
+      "bytes": 9807
+    },
+    {
+      "path": "numpy/matrixlib/__init__.py",
+      "bytes": 243
+    },
+    {
+      "path": "numpy/matrixlib/__init__.pyi",
+      "bytes": 193
+    },
+    {
+      "path": "numpy/matrixlib/defmatrix.py",
+      "bytes": 30834
+    },
+    {
+      "path": "numpy/matrixlib/defmatrix.pyi",
+      "bytes": 10998
+    },
+    {
+      "path": "numpy/matrixlib/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/matrixlib/tests/test_defmatrix.py",
+      "bytes": 15778
+    },
+    {
+      "path": "numpy/matrixlib/tests/test_interaction.py",
+      "bytes": 11874
+    },
+    {
+      "path": "numpy/matrixlib/tests/test_masked_matrix.py",
+      "bytes": 8822
+    },
+    {
+      "path": "numpy/matrixlib/tests/test_matrix_linalg.py",
+      "bytes": 2231
+    },
+    {
+      "path": "numpy/matrixlib/tests/test_multiarray.py",
+      "bytes": 555
+    },
+    {
+      "path": "numpy/matrixlib/tests/test_numeric.py",
+      "bytes": 447
+    },
+    {
+      "path": "numpy/matrixlib/tests/test_regression.py",
+      "bytes": 934
+    },
+    {
+      "path": "numpy/polynomial/__init__.py",
+      "bytes": 6726
+    },
+    {
+      "path": "numpy/polynomial/__init__.pyi",
+      "bytes": 712
+    },
+    {
+      "path": "numpy/polynomial/_polybase.py",
+      "bytes": 39358
+    },
+    {
+      "path": "numpy/polynomial/_polybase.pyi",
+      "bytes": 7757
+    },
+    {
+      "path": "numpy/polynomial/_polytypes.pyi",
+      "bytes": 16913
+    },
+    {
+      "path": "numpy/polynomial/chebyshev.py",
+      "bytes": 64219
+    },
+    {
+      "path": "numpy/polynomial/chebyshev.pyi",
+      "bytes": 5162
+    },
+    {
+      "path": "numpy/polynomial/hermite.py",
+      "bytes": 56647
+    },
+    {
+      "path": "numpy/polynomial/hermite.pyi",
+      "bytes": 2710
+    },
+    {
+      "path": "numpy/polynomial/hermite_e.py",
+      "bytes": 54210
+    },
+    {
+      "path": "numpy/polynomial/hermite_e.pyi",
+      "bytes": 2779
+    },
+    {
+      "path": "numpy/polynomial/laguerre.py",
+      "bytes": 54515
+    },
+    {
+      "path": "numpy/polynomial/laguerre.pyi",
+      "bytes": 2464
+    },
+    {
+      "path": "numpy/polynomial/legendre.py",
+      "bytes": 53023
+    },
+    {
+      "path": "numpy/polynomial/legendre.pyi",
+      "bytes": 2464
+    },
+    {
+      "path": "numpy/polynomial/polynomial.py",
+      "bytes": 54834
+    },
+    {
+      "path": "numpy/polynomial/polynomial.pyi",
+      "bytes": 3089
+    },
+    {
+      "path": "numpy/polynomial/polyutils.py",
+      "bytes": 22635
+    },
+    {
+      "path": "numpy/polynomial/polyutils.pyi",
+      "bytes": 10369
+    },
+    {
+      "path": "numpy/polynomial/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/polynomial/tests/test_chebyshev.py",
+      "bytes": 21210
+    },
+    {
+      "path": "numpy/polynomial/tests/test_classes.py",
+      "bytes": 18933
+    },
+    {
+      "path": "numpy/polynomial/tests/test_hermite.py",
+      "bytes": 19247
+    },
+    {
+      "path": "numpy/polynomial/tests/test_hermite_e.py",
+      "bytes": 19595
+    },
+    {
+      "path": "numpy/polynomial/tests/test_laguerre.py",
+      "bytes": 18188
+    },
+    {
+      "path": "numpy/polynomial/tests/test_legendre.py",
+      "bytes": 19356
+    },
+    {
+      "path": "numpy/polynomial/tests/test_polynomial.py",
+      "bytes": 24195
+    },
+    {
+      "path": "numpy/polynomial/tests/test_polyutils.py",
+      "bytes": 3759
+    },
+    {
+      "path": "numpy/polynomial/tests/test_printing.py",
+      "bytes": 21621
+    },
+    {
+      "path": "numpy/polynomial/tests/test_symbol.py",
+      "bytes": 5375
+    },
+    {
+      "path": "numpy/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/random/LICENSE.md",
+      "bytes": 3511
+    },
+    {
+      "path": "numpy/random/__init__.pxd",
+      "bytes": 431
+    },
+    {
+      "path": "numpy/random/__init__.py",
+      "bytes": 7480
+    },
+    {
+      "path": "numpy/random/__init__.pyi",
+      "bytes": 2228
+    },
+    {
+      "path": "numpy/random/_bounded_integers.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 412368
+    },
+    {
+      "path": "numpy/random/_bounded_integers.pxd",
+      "bytes": 1678
+    },
+    {
+      "path": "numpy/random/_bounded_integers.pyi",
+      "bytes": 24
+    },
+    {
+      "path": "numpy/random/_common.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 350512
+    },
+    {
+      "path": "numpy/random/_common.pxd",
+      "bytes": 5046
+    },
+    {
+      "path": "numpy/random/_common.pyi",
+      "bytes": 457
+    },
+    {
+      "path": "numpy/random/_examples/cffi/extending.py",
+      "bytes": 882
+    },
+    {
+      "path": "numpy/random/_examples/cffi/parse.py",
+      "bytes": 1750
+    },
+    {
+      "path": "numpy/random/_examples/cython/extending.pyx",
+      "bytes": 2267
+    },
+    {
+      "path": "numpy/random/_examples/cython/extending_distributions.pyx",
+      "bytes": 3844
+    },
+    {
+      "path": "numpy/random/_examples/cython/meson.build",
+      "bytes": 1694
+    },
+    {
+      "path": "numpy/random/_examples/numba/extending.py",
+      "bytes": 1959
+    },
+    {
+      "path": "numpy/random/_examples/numba/extending_distributions.py",
+      "bytes": 2036
+    },
+    {
+      "path": "numpy/random/_generator.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 914992
+    },
+    {
+      "path": "numpy/random/_generator.pyi",
+      "bytes": 35793
+    },
+    {
+      "path": "numpy/random/_mt19937.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 284048
+    },
+    {
+      "path": "numpy/random/_mt19937.pyi",
+      "bytes": 855
+    },
+    {
+      "path": "numpy/random/_pcg64.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 287600
+    },
+    {
+      "path": "numpy/random/_pcg64.pyi",
+      "bytes": 1201
+    },
+    {
+      "path": "numpy/random/_philox.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 218776
+    },
+    {
+      "path": "numpy/random/_philox.pyi",
+      "bytes": 1046
+    },
+    {
+      "path": "numpy/random/_pickle.py",
+      "bytes": 2742
+    },
+    {
+      "path": "numpy/random/_pickle.pyi",
+      "bytes": 1615
+    },
+    {
+      "path": "numpy/random/_sfc64.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 216336
+    },
+    {
+      "path": "numpy/random/_sfc64.pyi",
+      "bytes": 724
+    },
+    {
+      "path": "numpy/random/bit_generator.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 299928
+    },
+    {
+      "path": "numpy/random/bit_generator.pxd",
+      "bytes": 1009
+    },
+    {
+      "path": "numpy/random/bit_generator.pyi",
+      "bytes": 3566
+    },
+    {
+      "path": "numpy/random/c_distributions.pxd",
+      "bytes": 6335
+    },
+    {
+      "path": "numpy/random/lib/libnpyrandom.a",
+      "bytes": 63558
+    },
+    {
+      "path": "numpy/random/mtrand.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 705768
+    },
+    {
+      "path": "numpy/random/mtrand.pyi",
+      "bytes": 26906
+    },
+    {
+      "path": "numpy/random/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/random/tests/data/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/random/tests/data/generator_pcg64_np121.pkl.gz",
+      "bytes": 203
+    },
+    {
+      "path": "numpy/random/tests/data/generator_pcg64_np126.pkl.gz",
+      "bytes": 208
+    },
+    {
+      "path": "numpy/random/tests/data/mt19937-testset-1.csv",
+      "bytes": 15844
+    },
+    {
+      "path": "numpy/random/tests/data/mt19937-testset-2.csv",
+      "bytes": 15825
+    },
+    {
+      "path": "numpy/random/tests/data/pcg64-testset-1.csv",
+      "bytes": 23839
+    },
+    {
+      "path": "numpy/random/tests/data/pcg64-testset-2.csv",
+      "bytes": 23845
+    },
+    {
+      "path": "numpy/random/tests/data/pcg64dxsm-testset-1.csv",
+      "bytes": 23833
+    },
+    {
+      "path": "numpy/random/tests/data/pcg64dxsm-testset-2.csv",
+      "bytes": 23839
+    },
+    {
+      "path": "numpy/random/tests/data/philox-testset-1.csv",
+      "bytes": 23852
+    },
+    {
+      "path": "numpy/random/tests/data/philox-testset-2.csv",
+      "bytes": 23838
+    },
+    {
+      "path": "numpy/random/tests/data/sfc64-testset-1.csv",
+      "bytes": 23840
+    },
+    {
+      "path": "numpy/random/tests/data/sfc64-testset-2.csv",
+      "bytes": 23833
+    },
+    {
+      "path": "numpy/random/tests/data/sfc64_np126.pkl.gz",
+      "bytes": 290
+    },
+    {
+      "path": "numpy/random/tests/test_direct.py",
+      "bytes": 23035
+    },
+    {
+      "path": "numpy/random/tests/test_extending.py",
+      "bytes": 4589
+    },
+    {
+      "path": "numpy/random/tests/test_generator_mt19937.py",
+      "bytes": 119035
+    },
+    {
+      "path": "numpy/random/tests/test_generator_mt19937_regressions.py",
+      "bytes": 9328
+    },
+    {
+      "path": "numpy/random/tests/test_random.py",
+      "bytes": 71231
+    },
+    {
+      "path": "numpy/random/tests/test_randomstate.py",
+      "bytes": 88050
+    },
+    {
+      "path": "numpy/random/tests/test_randomstate_regression.py",
+      "bytes": 9319
+    },
+    {
+      "path": "numpy/random/tests/test_regression.py",
+      "bytes": 6244
+    },
+    {
+      "path": "numpy/random/tests/test_seed_sequence.py",
+      "bytes": 3972
+    },
+    {
+      "path": "numpy/random/tests/test_smoke.py",
+      "bytes": 29939
+    },
+    {
+      "path": "numpy/rec/__init__.py",
+      "bytes": 83
+    },
+    {
+      "path": "numpy/rec/__init__.pyi",
+      "bytes": 347
+    },
+    {
+      "path": "numpy/strings/__init__.py",
+      "bytes": 83
+    },
+    {
+      "path": "numpy/strings/__init__.pyi",
+      "bytes": 1319
+    },
+    {
+      "path": "numpy/testing/__init__.py",
+      "bytes": 581
+    },
+    {
+      "path": "numpy/testing/__init__.pyi",
+      "bytes": 2351
+    },
+    {
+      "path": "numpy/testing/_private/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/testing/_private/__init__.pyi",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/testing/_private/extbuild.py",
+      "bytes": 7510
+    },
+    {
+      "path": "numpy/testing/_private/extbuild.pyi",
+      "bytes": 653
+    },
+    {
+      "path": "numpy/testing/_private/utils.py",
+      "bytes": 101390
+    },
+    {
+      "path": "numpy/testing/_private/utils.pyi",
+      "bytes": 14422
+    },
+    {
+      "path": "numpy/testing/overrides.py",
+      "bytes": 2134
+    },
+    {
+      "path": "numpy/testing/overrides.pyi",
+      "bytes": 396
+    },
+    {
+      "path": "numpy/testing/print_coercion_tables.py",
+      "bytes": 6286
+    },
+    {
+      "path": "numpy/testing/print_coercion_tables.pyi",
+      "bytes": 820
+    },
+    {
+      "path": "numpy/testing/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/testing/tests/test_utils.py",
+      "bytes": 81641
+    },
+    {
+      "path": "numpy/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/tests/test__all__.py",
+      "bytes": 222
+    },
+    {
+      "path": "numpy/tests/test_configtool.py",
+      "bytes": 1812
+    },
+    {
+      "path": "numpy/tests/test_ctypeslib.py",
+      "bytes": 13544
+    },
+    {
+      "path": "numpy/tests/test_lazyloading.py",
+      "bytes": 1129
+    },
+    {
+      "path": "numpy/tests/test_matlib.py",
+      "bytes": 1854
+    },
+    {
+      "path": "numpy/tests/test_numpy_config.py",
+      "bytes": 1317
+    },
+    {
+      "path": "numpy/tests/test_numpy_version.py",
+      "bytes": 1744
+    },
+    {
+      "path": "numpy/tests/test_public_api.py",
+      "bytes": 25038
+    },
+    {
+      "path": "numpy/tests/test_reloading.py",
+      "bytes": 2553
+    },
+    {
+      "path": "numpy/tests/test_scripts.py",
+      "bytes": 1474
+    },
+    {
+      "path": "numpy/tests/test_warnings.py",
+      "bytes": 2546
+    },
+    {
+      "path": "numpy/typing/__init__.py",
+      "bytes": 6816
+    },
+    {
+      "path": "numpy/typing/__init__.pyi",
+      "bytes": 280
+    },
+    {
+      "path": "numpy/typing/mypy_plugin.py",
+      "bytes": 6835
+    },
+    {
+      "path": "numpy/typing/tests/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/arithmetic.pyi",
+      "bytes": 3686
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/array_constructors.pyi",
+      "bytes": 1200
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/array_like.pyi",
+      "bytes": 496
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/array_pad.pyi",
+      "bytes": 137
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/arrayprint.pyi",
+      "bytes": 528
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/arrayterator.pyi",
+      "bytes": 463
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/bitwise_ops.pyi",
+      "bytes": 380
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/char.pyi",
+      "bytes": 2573
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/chararray.pyi",
+      "bytes": 2305
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/comparisons.pyi",
+      "bytes": 736
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/constants.pyi",
+      "bytes": 78
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/datasource.pyi",
+      "bytes": 420
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/dtype.pyi",
+      "bytes": 305
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/einsumfunc.pyi",
+      "bytes": 458
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/flatiter.pyi",
+      "bytes": 1131
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/fromnumeric.pyi",
+      "bytes": 5781
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/histograms.pyi",
+      "bytes": 376
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/index_tricks.pyi",
+      "bytes": 522
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/lib_function_base.pyi",
+      "bytes": 2655
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/lib_polynomial.pyi",
+      "bytes": 937
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/lib_utils.pyi",
+      "bytes": 98
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/lib_version.pyi",
+      "bytes": 154
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/linalg.pyi",
+      "bytes": 1540
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/ma.pyi",
+      "bytes": 6901
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/memmap.pyi",
+      "bytes": 169
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/modules.pyi",
+      "bytes": 603
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/multiarray.pyi",
+      "bytes": 1666
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/ndarray.pyi",
+      "bytes": 381
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/ndarray_misc.pyi",
+      "bytes": 1403
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/nditer.pyi",
+      "bytes": 258
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/nested_sequence.pyi",
+      "bytes": 464
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/npyio.pyi",
+      "bytes": 602
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/numerictypes.pyi",
+      "bytes": 124
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/random.pyi",
+      "bytes": 2903
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/rec.pyi",
+      "bytes": 741
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/scalars.pyi",
+      "bytes": 2838
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/shape.pyi",
+      "bytes": 132
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/shape_base.pyi",
+      "bytes": 157
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/stride_tricks.pyi",
+      "bytes": 330
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/strings.pyi",
+      "bytes": 1876
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/testing.pyi",
+      "bytes": 1399
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/twodim_base.pyi",
+      "bytes": 1132
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/type_check.pyi",
+      "bytes": 381
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/ufunc_config.pyi",
+      "bytes": 589
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/ufunclike.pyi",
+      "bytes": 649
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/ufuncs.pyi",
+      "bytes": 505
+    },
+    {
+      "path": "numpy/typing/tests/data/fail/warnings_and_errors.pyi",
+      "bytes": 200
+    },
+    {
+      "path": "numpy/typing/tests/data/misc/extended_precision.pyi",
+      "bytes": 322
+    },
+    {
+      "path": "numpy/typing/tests/data/mypy.ini",
+      "bytes": 214
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/arithmetic.py",
+      "bytes": 7934
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/array_constructors.py",
+      "bytes": 2447
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/array_like.py",
+      "bytes": 939
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/arrayprint.py",
+      "bytes": 838
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/arrayterator.py",
+      "bytes": 394
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/bitwise_ops.py",
+      "bytes": 959
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/comparisons.py",
+      "bytes": 3405
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/dtype.py",
+      "bytes": 1106
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/einsumfunc.py",
+      "bytes": 1370
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/flatiter.py",
+      "bytes": 262
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/fromnumeric.py",
+      "bytes": 3991
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/index_tricks.py",
+      "bytes": 1404
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/lib_user_array.py",
+      "bytes": 618
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/lib_utils.py",
+      "bytes": 317
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/lib_version.py",
+      "bytes": 299
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/literal.py",
+      "bytes": 1473
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/ma.py",
+      "bytes": 3894
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/mod.py",
+      "bytes": 1571
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/modules.py",
+      "bytes": 625
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/multiarray.py",
+      "bytes": 1379
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/ndarray_conversion.py",
+      "bytes": 1449
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/ndarray_misc.py",
+      "bytes": 3408
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/ndarray_shape_manipulation.py",
+      "bytes": 808
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/nditer.py",
+      "bytes": 63
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/numeric.py",
+      "bytes": 1492
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/numerictypes.py",
+      "bytes": 331
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/random.py",
+      "bytes": 61825
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/recfunctions.py",
+      "bytes": 4974
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/scalars.py",
+      "bytes": 4119
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/shape.py",
+      "bytes": 439
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/simple.py",
+      "bytes": 2755
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/ufunc_config.py",
+      "bytes": 1205
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/ufunclike.py",
+      "bytes": 1351
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/ufuncs.py",
+      "bytes": 422
+    },
+    {
+      "path": "numpy/typing/tests/data/pass/warnings_and_errors.py",
+      "bytes": 161
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/arithmetic.pyi",
+      "bytes": 27471
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/array_api_info.pyi",
+      "bytes": 3017
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/array_constructors.pyi",
+      "bytes": 17064
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/arraypad.pyi",
+      "bytes": 1193
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/arrayprint.pyi",
+      "bytes": 772
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/arraysetops.pyi",
+      "bytes": 4880
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/arrayterator.pyi",
+      "bytes": 1027
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/bitwise_ops.pyi",
+      "bytes": 4614
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/char.pyi",
+      "bytes": 11324
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/chararray.pyi",
+      "bytes": 5298
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/comparisons.pyi",
+      "bytes": 7342
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/constants.pyi",
+      "bytes": 333
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ctypeslib.pyi",
+      "bytes": 4519
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/datasource.pyi",
+      "bytes": 583
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/dtype.pyi",
+      "bytes": 7336
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/einsumfunc.pyi",
+      "bytes": 2179
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/emath.pyi",
+      "bytes": 2125
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/fft.pyi",
+      "bytes": 8084
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/flatiter.pyi",
+      "bytes": 3233
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/fromnumeric.pyi",
+      "bytes": 31126
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/getlimits.pyi",
+      "bytes": 1679
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/histograms.pyi",
+      "bytes": 4865
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/index_tricks.pyi",
+      "bytes": 6093
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/lib_function_base.pyi",
+      "bytes": 20619
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/lib_polynomial.pyi",
+      "bytes": 5702
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/lib_utils.pyi",
+      "bytes": 436
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/lib_version.pyi",
+      "bytes": 572
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/linalg.pyi",
+      "bytes": 29264
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ma.pyi",
+      "bytes": 50969
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/matrix.pyi",
+      "bytes": 2813
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/memmap.pyi",
+      "bytes": 771
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/mod.pyi",
+      "bytes": 7314
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/modules.pyi",
+      "bytes": 1858
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/multiarray.pyi",
+      "bytes": 15661
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/nbit_base_example.pyi",
+      "bytes": 520
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ndarray_assignability.pyi",
+      "bytes": 2736
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ndarray_conversion.pyi",
+      "bytes": 3252
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ndarray_misc.pyi",
+      "bytes": 21020
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ndarray_shape_manipulation.pyi",
+      "bytes": 1669
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/nditer.pyi",
+      "bytes": 1898
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/nested_sequence.pyi",
+      "bytes": 612
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/npyio.pyi",
+      "bytes": 3561
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/numeric.pyi",
+      "bytes": 9749
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/numerictypes.pyi",
+      "bytes": 568
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/polynomial_polybase.pyi",
+      "bytes": 7559
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/polynomial_polyutils.pyi",
+      "bytes": 10572
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/polynomial_series.pyi",
+      "bytes": 6839
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/random.pyi",
+      "bytes": 90613
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/rec.pyi",
+      "bytes": 3575
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/scalars.pyi",
+      "bytes": 11600
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/shape.pyi",
+      "bytes": 262
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/shape_base.pyi",
+      "bytes": 4055
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/stride_tricks.pyi",
+      "bytes": 1315
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/strings.pyi",
+      "bytes": 9130
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/testing.pyi",
+      "bytes": 10079
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/twodim_base.pyi",
+      "bytes": 8159
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/type_check.pyi",
+      "bytes": 4068
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ufunc_config.pyi",
+      "bytes": 1070
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ufunclike.pyi",
+      "bytes": 1346
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/ufuncs.pyi",
+      "bytes": 6345
+    },
+    {
+      "path": "numpy/typing/tests/data/reveal/warnings_and_errors.pyi",
+      "bytes": 449
+    },
+    {
+      "path": "numpy/typing/tests/test_isfile.py",
+      "bytes": 954
+    },
+    {
+      "path": "numpy/typing/tests/test_runtime.py",
+      "bytes": 3114
+    },
+    {
+      "path": "numpy/typing/tests/test_typing.py",
+      "bytes": 6420
+    },
+    {
+      "path": "numpy/version.py",
+      "bytes": 293
+    },
+    {
+      "path": "numpy/version.pyi",
+      "bytes": 269
+    },
+    {
+      "path": "onnxruntime-1.32.0.dist-info/METADATA",
+      "bytes": 5839
+    },
+    {
+      "path": "onnxruntime-1.32.0.dist-info/RECORD",
+      "bytes": 35606
+    },
+    {
+      "path": "onnxruntime-1.32.0.dist-info/WHEEL",
+      "bytes": 114
+    },
+    {
+      "path": "onnxruntime-1.32.0.dist-info/entry_points.txt",
+      "bytes": 77
+    },
+    {
+      "path": "onnxruntime-1.32.0.dist-info/top_level.txt",
+      "bytes": 12
+    },
+    {
+      "path": "onnxruntime/LICENSE",
+      "bytes": 1073
+    },
+    {
+      "path": "onnxruntime/Privacy.md",
+      "bytes": 6571
+    },
+    {
+      "path": "onnxruntime/ThirdPartyNotices.txt",
+      "bytes": 334795
+    },
+    {
+      "path": "onnxruntime/__init__.py",
+      "bytes": 22077
+    },
+    {
+      "path": "onnxruntime/backend/__init__.py",
+      "bytes": 328
+    },
+    {
+      "path": "onnxruntime/backend/backend.py",
+      "bytes": 10391
+    },
+    {
+      "path": "onnxruntime/backend/backend_rep.py",
+      "bytes": 3005
+    },
+    {
+      "path": "onnxruntime/capi/__init__.py",
+      "bytes": 247
+    },
+    {
+      "path": "onnxruntime/capi/_ld_preload.py",
+      "bytes": 406
+    },
+    {
+      "path": "onnxruntime/capi/_pybind_state.py",
+      "bytes": 1500
+    },
+    {
+      "path": "onnxruntime/capi/build_and_package_info.py",
+      "bytes": 52
+    },
+    {
+      "path": "onnxruntime/capi/convert_npz_to_onnx_adapter.py",
+      "bytes": 1533
+    },
+    {
+      "path": "onnxruntime/capi/libonnxruntime.so.1.32.0",
+      "bytes": 27165936
+    },
+    {
+      "path": "onnxruntime/capi/libonnxruntime_providers_shared.so",
+      "bytes": 198792
+    },
+    {
+      "path": "onnxruntime/capi/onnxruntime_collect_build_info.py",
+      "bytes": 2062
+    },
+    {
+      "path": "onnxruntime/capi/onnxruntime_inference_collection.py",
+      "bytes": 85080
+    },
+    {
+      "path": "onnxruntime/capi/onnxruntime_pybind11_state.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 28477456
+    },
+    {
+      "path": "onnxruntime/capi/onnxruntime_validation.py",
+      "bytes": 6795
+    },
+    {
+      "path": "onnxruntime/datasets/__init__.py",
+      "bytes": 455
+    },
+    {
+      "path": "onnxruntime/datasets/logreg_iris.onnx",
+      "bytes": 670
+    },
+    {
+      "path": "onnxruntime/datasets/mul_1.onnx",
+      "bytes": 130
+    },
+    {
+      "path": "onnxruntime/datasets/sigmoid.onnx",
+      "bytes": 103
+    },
+    {
+      "path": "onnxruntime/quantization/CalTableFlatBuffers/KeyValue.py",
+      "bytes": 2172
+    },
+    {
+      "path": "onnxruntime/quantization/CalTableFlatBuffers/TrtTable.py",
+      "bytes": 2592
+    },
+    {
+      "path": "onnxruntime/quantization/CalTableFlatBuffers/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "onnxruntime/quantization/__init__.py",
+      "bytes": 763
+    },
+    {
+      "path": "onnxruntime/quantization/base_quantizer.py",
+      "bytes": 26529
+    },
+    {
+      "path": "onnxruntime/quantization/calibrate.py",
+      "bytes": 56791
+    },
+    {
+      "path": "onnxruntime/quantization/cuda_quantizer.py",
+      "bytes": 26855
+    },
+    {
+      "path": "onnxruntime/quantization/execution_providers/qnn/__init__.py",
+      "bytes": 118
+    },
+    {
+      "path": "onnxruntime/quantization/execution_providers/qnn/fusion_lpnorm.py",
+      "bytes": 5195
+    },
+    {
+      "path": "onnxruntime/quantization/execution_providers/qnn/fusion_spacetodepth.py",
+      "bytes": 6123
+    },
+    {
+      "path": "onnxruntime/quantization/execution_providers/qnn/mixed_precision_overrides_utils.py",
+      "bytes": 18582
+    },
+    {
+      "path": "onnxruntime/quantization/execution_providers/qnn/preprocess.py",
+      "bytes": 16383
+    },
+    {
+      "path": "onnxruntime/quantization/execution_providers/qnn/quant_config.py",
+      "bytes": 18597
+    },
+    {
+      "path": "onnxruntime/quantization/fusions/__init__.py",
+      "bytes": 242
+    },
+    {
+      "path": "onnxruntime/quantization/fusions/fusion.py",
+      "bytes": 11777
+    },
+    {
+      "path": "onnxruntime/quantization/fusions/fusion_gelu.py",
+      "bytes": 10375
+    },
+    {
+      "path": "onnxruntime/quantization/fusions/fusion_layernorm.py",
+      "bytes": 6000
+    },
+    {
+      "path": "onnxruntime/quantization/fusions/replace_upsample_with_resize.py",
+      "bytes": 3331
+    },
+    {
+      "path": "onnxruntime/quantization/matmul_bnb4_quantizer.py",
+      "bytes": 9024
+    },
+    {
+      "path": "onnxruntime/quantization/matmul_nbits_quantizer.py",
+      "bytes": 79753
+    },
+    {
+      "path": "onnxruntime/quantization/neural_compressor/__init__.py",
+      "bytes": 67
+    },
+    {
+      "path": "onnxruntime/quantization/neural_compressor/onnx_model.py",
+      "bytes": 49600
+    },
+    {
+      "path": "onnxruntime/quantization/neural_compressor/util.py",
+      "bytes": 2682
+    },
+    {
+      "path": "onnxruntime/quantization/neural_compressor/weight_only.py",
+      "bytes": 36295
+    },
+    {
+      "path": "onnxruntime/quantization/onnx_model.py",
+      "bytes": 25667
+    },
+    {
+      "path": "onnxruntime/quantization/onnx_quantizer.py",
+      "bytes": 50779
+    },
+    {
+      "path": "onnxruntime/quantization/operators/__init__.py",
+      "bytes": 83
+    },
+    {
+      "path": "onnxruntime/quantization/operators/activation.py",
+      "bytes": 4426
+    },
+    {
+      "path": "onnxruntime/quantization/operators/argmax.py",
+      "bytes": 571
+    },
+    {
+      "path": "onnxruntime/quantization/operators/attention.py",
+      "bytes": 2564
+    },
+    {
+      "path": "onnxruntime/quantization/operators/base_operator.py",
+      "bytes": 1092
+    },
+    {
+      "path": "onnxruntime/quantization/operators/binary_op.py",
+      "bytes": 2472
+    },
+    {
+      "path": "onnxruntime/quantization/operators/concat.py",
+      "bytes": 2081
+    },
+    {
+      "path": "onnxruntime/quantization/operators/conv.py",
+      "bytes": 9943
+    },
+    {
+      "path": "onnxruntime/quantization/operators/direct_q8.py",
+      "bytes": 3311
+    },
+    {
+      "path": "onnxruntime/quantization/operators/embed_layernorm.py",
+      "bytes": 3937
+    },
+    {
+      "path": "onnxruntime/quantization/operators/gather.py",
+      "bytes": 2166
+    },
+    {
+      "path": "onnxruntime/quantization/operators/gavgpool.py",
+      "bytes": 2383
+    },
+    {
+      "path": "onnxruntime/quantization/operators/gemm.py",
+      "bytes": 6054
+    },
+    {
+      "path": "onnxruntime/quantization/operators/lstm.py",
+      "bytes": 5117
+    },
+    {
+      "path": "onnxruntime/quantization/operators/matmul.py",
+      "bytes": 7995
+    },
+    {
+      "path": "onnxruntime/quantization/operators/maxpool.py",
+      "bytes": 1349
+    },
+    {
+      "path": "onnxruntime/quantization/operators/norm.py",
+      "bytes": 1609
+    },
+    {
+      "path": "onnxruntime/quantization/operators/pad.py",
+      "bytes": 7779
+    },
+    {
+      "path": "onnxruntime/quantization/operators/pooling.py",
+      "bytes": 2218
+    },
+    {
+      "path": "onnxruntime/quantization/operators/qdq_base_operator.py",
+      "bytes": 801
+    },
+    {
+      "path": "onnxruntime/quantization/operators/resize.py",
+      "bytes": 928
+    },
+    {
+      "path": "onnxruntime/quantization/operators/softmax.py",
+      "bytes": 2640
+    },
+    {
+      "path": "onnxruntime/quantization/operators/split.py",
+      "bytes": 2195
+    },
+    {
+      "path": "onnxruntime/quantization/operators/where.py",
+      "bytes": 3040
+    },
+    {
+      "path": "onnxruntime/quantization/preprocess.py",
+      "bytes": 4904
+    },
+    {
+      "path": "onnxruntime/quantization/qdq_loss_debug.py",
+      "bytes": 15440
+    },
+    {
+      "path": "onnxruntime/quantization/qdq_quantizer.py",
+      "bytes": 74901
+    },
+    {
+      "path": "onnxruntime/quantization/quant_utils.py",
+      "bytes": 52226
+    },
+    {
+      "path": "onnxruntime/quantization/quantize.py",
+      "bytes": 60301
+    },
+    {
+      "path": "onnxruntime/quantization/registry.py",
+      "bytes": 3807
+    },
+    {
+      "path": "onnxruntime/quantization/shape_inference.py",
+      "bytes": 10546
+    },
+    {
+      "path": "onnxruntime/quantization/static_quantize_runner.py",
+      "bytes": 11085
+    },
+    {
+      "path": "onnxruntime/quantization/tensor_quant_overrides.py",
+      "bytes": 20784
+    },
+    {
+      "path": "onnxruntime/tools/__init__.py",
+      "bytes": 518
+    },
+    {
+      "path": "onnxruntime/tools/check_onnx_model_mobile_usability.py",
+      "bytes": 1670
+    },
+    {
+      "path": "onnxruntime/tools/convert_onnx_models_to_ort.py",
+      "bytes": 17022
+    },
+    {
+      "path": "onnxruntime/tools/file_utils.py",
+      "bytes": 1525
+    },
+    {
+      "path": "onnxruntime/tools/fpa_intb_tune.py",
+      "bytes": 13733
+    },
+    {
+      "path": "onnxruntime/tools/logger.py",
+      "bytes": 322
+    },
+    {
+      "path": "onnxruntime/tools/make_dynamic_shape_fixed.py",
+      "bytes": 2569
+    },
+    {
+      "path": "onnxruntime/tools/mobile_helpers/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "onnxruntime/tools/mobile_helpers/coreml_supported_mlprogram_ops.md",
+      "bytes": 3050
+    },
+    {
+      "path": "onnxruntime/tools/mobile_helpers/coreml_supported_neuralnetwork_ops.md",
+      "bytes": 1915
+    },
+    {
+      "path": "onnxruntime/tools/mobile_helpers/nnapi_supported_ops.md",
+      "bytes": 2327
+    },
+    {
+      "path": "onnxruntime/tools/mobile_helpers/usability_checker.py",
+      "bytes": 31640
+    },
+    {
+      "path": "onnxruntime/tools/offline_tuning.py",
+      "bytes": 6199
+    },
+    {
+      "path": "onnxruntime/tools/onnx_model_utils.py",
+      "bytes": 16402
+    },
+    {
+      "path": "onnxruntime/tools/onnx_randomizer.py",
+      "bytes": 3276
+    },
+    {
+      "path": "onnxruntime/tools/onnxruntime_test.py",
+      "bytes": 5606
+    },
+    {
+      "path": "onnxruntime/tools/optimize_onnx_model.py",
+      "bytes": 1959
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/__init__.py",
+      "bytes": 1280
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/operator_type_usage_processors.py",
+      "bytes": 27241
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/ArgType.py",
+      "bytes": 140
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/ArgTypeAndIndex.py",
+      "bytes": 2026
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Attribute.py",
+      "bytes": 10850
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/AttributeType.py",
+      "bytes": 328
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Checkpoint.py",
+      "bytes": 4217
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/DeprecatedKernelCreateInfos.py",
+      "bytes": 4528
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/DeprecatedNodeIndexAndKernelDefHash.py",
+      "bytes": 2458
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/DeprecatedSessionState.py",
+      "bytes": 3582
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/DeprecatedSubGraphSessionState.py",
+      "bytes": 2610
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Dimension.py",
+      "bytes": 2191
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/DimensionValue.py",
+      "bytes": 2494
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/DimensionValueType.py",
+      "bytes": 166
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/EdgeEnd.py",
+      "bytes": 1105
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/FloatProperty.py",
+      "bytes": 2008
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Graph.py",
+      "bytes": 10719
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/InferenceSession.py",
+      "bytes": 3037
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/IntProperty.py",
+      "bytes": 1970
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/KernelTypeStrArgsEntry.py",
+      "bytes": 3102
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/KernelTypeStrResolver.py",
+      "bytes": 2789
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/MapType.py",
+      "bytes": 2123
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Model.py",
+      "bytes": 7440
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/ModuleState.py",
+      "bytes": 4853
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Node.py",
+      "bytes": 10401
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/NodeEdge.py",
+      "bytes": 4057
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/NodeType.py",
+      "bytes": 144
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/NodesToOptimizeIndices.py",
+      "bytes": 5984
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/OpIdKernelTypeStrArgsEntry.py",
+      "bytes": 3296
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/OperatorSetId.py",
+      "bytes": 2032
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/OptimizerGroup.py",
+      "bytes": 4018
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/ParameterOptimizerState.py",
+      "bytes": 3127
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/PropertyBag.py",
+      "bytes": 4947
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/RuntimeOptimizationRecord.py",
+      "bytes": 3962
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/RuntimeOptimizationRecordContainerEntry.py",
+      "bytes": 3741
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/RuntimeOptimizations.py",
+      "bytes": 2721
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/SequenceType.py",
+      "bytes": 1771
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Shape.py",
+      "bytes": 2274
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/SparseTensor.py",
+      "bytes": 3692
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/StringProperty.py",
+      "bytes": 2043
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/StringStringEntry.py",
+      "bytes": 2080
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/Tensor.py",
+      "bytes": 6599
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/TensorDataType.py",
+      "bytes": 474
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/TensorTypeAndShape.py",
+      "bytes": 2255
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/TypeInfo.py",
+      "bytes": 2516
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/TypeInfoValue.py",
+      "bytes": 189
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/ValueInfo.py",
+      "bytes": 2571
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/fbs/__init__.py",
+      "bytes": 245
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/ort_model_processor.py",
+      "bytes": 4386
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/types.py",
+      "bytes": 4383
+    },
+    {
+      "path": "onnxruntime/tools/ort_format_model/utils.py",
+      "bytes": 2534
+    },
+    {
+      "path": "onnxruntime/tools/pytorch_export_contrib_ops.py",
+      "bytes": 5214
+    },
+    {
+      "path": "onnxruntime/tools/pytorch_export_helpers.py",
+      "bytes": 5876
+    },
+    {
+      "path": "onnxruntime/tools/qdq_helpers/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "onnxruntime/tools/qdq_helpers/optimize_qdq_model.py",
+      "bytes": 1242
+    },
+    {
+      "path": "onnxruntime/tools/qnn/add_trans_cast.py",
+      "bytes": 13456
+    },
+    {
+      "path": "onnxruntime/tools/qnn/gen_qnn_ctx_onnx_model.py",
+      "bytes": 16198
+    },
+    {
+      "path": "onnxruntime/tools/qnn/preprocess.py",
+      "bytes": 7274
+    },
+    {
+      "path": "onnxruntime/tools/reduced_build_config_parser.py",
+      "bytes": 9958
+    },
+    {
+      "path": "onnxruntime/tools/remove_initializer_from_input.py",
+      "bytes": 994
+    },
+    {
+      "path": "onnxruntime/tools/symbolic_shape_infer.py",
+      "bytes": 158204
+    },
+    {
+      "path": "onnxruntime/tools/update_onnx_opset.py",
+      "bytes": 1151
+    },
+    {
+      "path": "onnxruntime/transformers/__init__.py",
+      "bytes": 313
+    },
+    {
+      "path": "onnxruntime/transformers/affinity_helper.py",
+      "bytes": 1402
+    },
+    {
+      "path": "onnxruntime/transformers/benchmark.py",
+      "bytes": 32580
+    },
+    {
+      "path": "onnxruntime/transformers/benchmark_helper.py",
+      "bytes": 22355
+    },
+    {
+      "path": "onnxruntime/transformers/bert_perf_test.py",
+      "bytes": 20163
+    },
+    {
+      "path": "onnxruntime/transformers/bert_test_data.py",
+      "bytes": 22805
+    },
+    {
+      "path": "onnxruntime/transformers/compare_bert_results.py",
+      "bytes": 8192
+    },
+    {
+      "path": "onnxruntime/transformers/constants.py",
+      "bytes": 1080
+    },
+    {
+      "path": "onnxruntime/transformers/convert_generation.py",
+      "bytes": 142285
+    },
+    {
+      "path": "onnxruntime/transformers/convert_tf_models_to_pytorch.py",
+      "bytes": 8993
+    },
+    {
+      "path": "onnxruntime/transformers/convert_to_packing_mode.py",
+      "bytes": 16419
+    },
+    {
+      "path": "onnxruntime/transformers/dynamo_onnx_helper.py",
+      "bytes": 7597
+    },
+    {
+      "path": "onnxruntime/transformers/float16.py",
+      "bytes": 25969
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_attention.py",
+      "bytes": 52401
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_attention_clip.py",
+      "bytes": 13756
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_attention_sam2.py",
+      "bytes": 20774
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_attention_unet.py",
+      "bytes": 55648
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_attention_vae.py",
+      "bytes": 12079
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_bart_attention.py",
+      "bytes": 23420
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_base.py",
+      "bytes": 5825
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_bias_add.py",
+      "bytes": 1984
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_biasgelu.py",
+      "bytes": 2234
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_biassplitgelu.py",
+      "bytes": 4381
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_conformer_attention.py",
+      "bytes": 11705
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_constant_fold.py",
+      "bytes": 5870
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_embedlayer.py",
+      "bytes": 36086
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_fastgelu.py",
+      "bytes": 17689
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_gelu.py",
+      "bytes": 10193
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_gelu_approximation.py",
+      "bytes": 1004
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_gemmfastgelu.py",
+      "bytes": 4087
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_gpt_attention.py",
+      "bytes": 21962
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_gpt_attention_megatron.py",
+      "bytes": 13284
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_gpt_attention_no_past.py",
+      "bytes": 10573
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_group_norm.py",
+      "bytes": 7465
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_layernorm.py",
+      "bytes": 20356
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_mha_dit.py",
+      "bytes": 24130
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_mha_mmdit.py",
+      "bytes": 25149
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_nhwc_conv.py",
+      "bytes": 3849
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_options.py",
+      "bytes": 12386
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_qordered_attention.py",
+      "bytes": 16717
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_qordered_gelu.py",
+      "bytes": 4292
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_qordered_layernorm.py",
+      "bytes": 4810
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_qordered_matmul.py",
+      "bytes": 8325
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_quickgelu.py",
+      "bytes": 2795
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_reshape.py",
+      "bytes": 6230
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_rotary_attention.py",
+      "bytes": 77850
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_shape.py",
+      "bytes": 3654
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_simplified_layernorm.py",
+      "bytes": 7666
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_skip_group_norm.py",
+      "bytes": 10601
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_skiplayernorm.py",
+      "bytes": 10817
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_transpose.py",
+      "bytes": 6837
+    },
+    {
+      "path": "onnxruntime/transformers/fusion_utils.py",
+      "bytes": 13003
+    },
+    {
+      "path": "onnxruntime/transformers/huggingface_models.py",
+      "bytes": 3931
+    },
+    {
+      "path": "onnxruntime/transformers/import_utils.py",
+      "bytes": 631
+    },
+    {
+      "path": "onnxruntime/transformers/io_binding_helper.py",
+      "bytes": 21307
+    },
+    {
+      "path": "onnxruntime/transformers/large_model_exporter.py",
+      "bytes": 14927
+    },
+    {
+      "path": "onnxruntime/transformers/machine_info.py",
+      "bytes": 7351
+    },
+    {
+      "path": "onnxruntime/transformers/metrics.py",
+      "bytes": 5060
+    },
+    {
+      "path": "onnxruntime/transformers/models/bart/__init__.py",
+      "bytes": 483
+    },
+    {
+      "path": "onnxruntime/transformers/models/bart/export.py",
+      "bytes": 4187
+    },
+    {
+      "path": "onnxruntime/transformers/models/bert/__init__.py",
+      "bytes": 483
+    },
+    {
+      "path": "onnxruntime/transformers/models/bert/eval_squad.py",
+      "bytes": 12026
+    },
+    {
+      "path": "onnxruntime/transformers/models/gpt2/__init__.py",
+      "bytes": 483
+    },
+    {
+      "path": "onnxruntime/transformers/models/gpt2/benchmark_gpt2.py",
+      "bytes": 15517
+    },
+    {
+      "path": "onnxruntime/transformers/models/gpt2/convert_to_onnx.py",
+      "bytes": 20271
+    },
+    {
+      "path": "onnxruntime/transformers/models/gpt2/gpt2_helper.py",
+      "bytes": 40475
+    },
+    {
+      "path": "onnxruntime/transformers/models/gpt2/gpt2_parity.py",
+      "bytes": 17735
+    },
+    {
+      "path": "onnxruntime/transformers/models/gpt2/gpt2_tester.py",
+      "bytes": 19570
+    },
+    {
+      "path": "onnxruntime/transformers/models/gpt2/parity_check_helper.py",
+      "bytes": 5694
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/__init__.py",
+      "bytes": 478
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/benchmark.py",
+      "bytes": 26594
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/benchmark_all.py",
+      "bytes": 15305
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/benchmark_e2e.py",
+      "bytes": 24869
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/convert_to_onnx.py",
+      "bytes": 42292
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/dist_settings.py",
+      "bytes": 1602
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/llama_inputs.py",
+      "bytes": 20502
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/llama_parity.py",
+      "bytes": 11642
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/llama_torch.py",
+      "bytes": 1685
+    },
+    {
+      "path": "onnxruntime/transformers/models/llama/quant_kv_dataloader.py",
+      "bytes": 4851
+    },
+    {
+      "path": "onnxruntime/transformers/models/longformer/__init__.py",
+      "bytes": 483
+    },
+    {
+      "path": "onnxruntime/transformers/models/longformer/benchmark_longformer.py",
+      "bytes": 29409
+    },
+    {
+      "path": "onnxruntime/transformers/models/longformer/convert_to_onnx.py",
+      "bytes": 14794
+    },
+    {
+      "path": "onnxruntime/transformers/models/longformer/generate_test_data.py",
+      "bytes": 9617
+    },
+    {
+      "path": "onnxruntime/transformers/models/longformer/longformer_helper.py",
+      "bytes": 3047
+    },
+    {
+      "path": "onnxruntime/transformers/models/phi2/__init__.py",
+      "bytes": 478
+    },
+    {
+      "path": "onnxruntime/transformers/models/phi2/convert_to_onnx.py",
+      "bytes": 20408
+    },
+    {
+      "path": "onnxruntime/transformers/models/phi2/inference_example.py",
+      "bytes": 17273
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/__init__.py",
+      "bytes": 483
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/benchmark_sam2.py",
+      "bytes": 21830
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/convert_to_onnx.py",
+      "bytes": 10399
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/image_decoder.py",
+      "bytes": 10821
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/image_encoder.py",
+      "bytes": 9552
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/mask_decoder.py",
+      "bytes": 8858
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/nvtx_helper.py",
+      "bytes": 1279
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/prompt_encoder.py",
+      "bytes": 8341
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/sam2_demo.py",
+      "bytes": 10501
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/sam2_image_onnx_predictor.py",
+      "bytes": 12423
+    },
+    {
+      "path": "onnxruntime/transformers/models/sam2/sam2_utils.py",
+      "bytes": 5520
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/__init__.py",
+      "bytes": 483
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/benchmark.py",
+      "bytes": 49574
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/benchmark_controlnet.py",
+      "bytes": 12929
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/demo_txt2img.py",
+      "bytes": 3312
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/demo_txt2img_xl.py",
+      "bytes": 9948
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/demo_utils.py",
+      "bytes": 28594
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/diffusion_models.py",
+      "bytes": 50398
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/diffusion_schedulers.py",
+      "bytes": 48289
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/engine_builder.py",
+      "bytes": 11670
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/engine_builder_ort_cuda.py",
+      "bytes": 15854
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/engine_builder_ort_trt.py",
+      "bytes": 11163
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/engine_builder_tensorrt.py",
+      "bytes": 15621
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/engine_builder_torch.py",
+      "bytes": 4198
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/optimize_pipeline.py",
+      "bytes": 21648
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/ort_optimizer.py",
+      "bytes": 5717
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/pipeline_stable_diffusion.py",
+      "bytes": 33198
+    },
+    {
+      "path": "onnxruntime/transformers/models/stable_diffusion/trt_utilities.py",
+      "bytes": 420
+    },
+    {
+      "path": "onnxruntime/transformers/models/t5/__init__.py",
+      "bytes": 483
+    },
+    {
+      "path": "onnxruntime/transformers/models/t5/convert_to_onnx.py",
+      "bytes": 10192
+    },
+    {
+      "path": "onnxruntime/transformers/models/t5/t5_decoder.py",
+      "bytes": 16781
+    },
+    {
+      "path": "onnxruntime/transformers/models/t5/t5_encoder.py",
+      "bytes": 2249
+    },
+    {
+      "path": "onnxruntime/transformers/models/t5/t5_encoder_decoder_init.py",
+      "bytes": 15491
+    },
+    {
+      "path": "onnxruntime/transformers/models/t5/t5_helper.py",
+      "bytes": 12626
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/__init__.py",
+      "bytes": 478
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/benchmark.py",
+      "bytes": 21862
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/benchmark_all.py",
+      "bytes": 18842
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/convert_to_onnx.py",
+      "bytes": 25880
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/whisper_chain.py",
+      "bytes": 14904
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/whisper_decoder.py",
+      "bytes": 21428
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/whisper_encoder.py",
+      "bytes": 6208
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/whisper_encoder_decoder_init.py",
+      "bytes": 16461
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/whisper_helper.py",
+      "bytes": 50551
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/whisper_inputs.py",
+      "bytes": 15661
+    },
+    {
+      "path": "onnxruntime/transformers/models/whisper/whisper_jump_times.py",
+      "bytes": 19560
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_exporter.py",
+      "bytes": 25577
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model.py",
+      "bytes": 68593
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_bart.py",
+      "bytes": 5406
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_bert.py",
+      "bytes": 21425
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_bert_keras.py",
+      "bytes": 18536
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_bert_tf.py",
+      "bytes": 24915
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_clip.py",
+      "bytes": 1352
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_conformer.py",
+      "bytes": 1380
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_gpt2.py",
+      "bytes": 3812
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_mmdit.py",
+      "bytes": 4459
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_phi.py",
+      "bytes": 35410
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_sam2.py",
+      "bytes": 4844
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_t5.py",
+      "bytes": 37071
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_tnlr.py",
+      "bytes": 8179
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_unet.py",
+      "bytes": 9255
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_model_vae.py",
+      "bytes": 1471
+    },
+    {
+      "path": "onnxruntime/transformers/onnx_utils.py",
+      "bytes": 2120
+    },
+    {
+      "path": "onnxruntime/transformers/optimizer.py",
+      "bytes": 25163
+    },
+    {
+      "path": "onnxruntime/transformers/past_helper.py",
+      "bytes": 7532
+    },
+    {
+      "path": "onnxruntime/transformers/profile_result_processor.py",
+      "bytes": 12582
+    },
+    {
+      "path": "onnxruntime/transformers/profiler.py",
+      "bytes": 13302
+    },
+    {
+      "path": "onnxruntime/transformers/quantize_helper.py",
+      "bytes": 2931
+    },
+    {
+      "path": "onnxruntime/transformers/shape_infer_helper.py",
+      "bytes": 5279
+    },
+    {
+      "path": "onnxruntime/transformers/shape_optimizer.py",
+      "bytes": 15068
+    },
+    {
+      "path": "onnxruntime/transformers/torch_onnx_export_helper.py",
+      "bytes": 3001
+    },
+    {
+      "path": "packaging-26.4.dist-info/METADATA",
+      "bytes": 3520
+    },
+    {
+      "path": "packaging-26.4.dist-info/RECORD",
+      "bytes": 2369
+    },
+    {
+      "path": "packaging-26.4.dist-info/WHEEL",
+      "bytes": 81
+    },
+    {
+      "path": "packaging-26.4.dist-info/licenses/LICENSE",
+      "bytes": 197
+    },
+    {
+      "path": "packaging-26.4.dist-info/licenses/LICENSE.APACHE",
+      "bytes": 10174
+    },
+    {
+      "path": "packaging-26.4.dist-info/licenses/LICENSE.BSD",
+      "bytes": 1344
+    },
+    {
+      "path": "packaging/__init__.py",
+      "bytes": 494
+    },
+    {
+      "path": "packaging/_elffile.py",
+      "bytes": 3277
+    },
+    {
+      "path": "packaging/_manylinux.py",
+      "bytes": 10058
+    },
+    {
+      "path": "packaging/_musllinux.py",
+      "bytes": 2840
+    },
+    {
+      "path": "packaging/_parser.py",
+      "bytes": 16126
+    },
+    {
+      "path": "packaging/_ranges.py",
+      "bytes": 27449
+    },
+    {
+      "path": "packaging/_structures.py",
+      "bytes": 2204
+    },
+    {
+      "path": "packaging/_tokenizer.py",
+      "bytes": 7329
+    },
+    {
+      "path": "packaging/dependency_groups.py",
+      "bytes": 11302
+    },
+    {
+      "path": "packaging/direct_url.py",
+      "bytes": 10741
+    },
+    {
+      "path": "packaging/errors.py",
+      "bytes": 2699
+    },
+    {
+      "path": "packaging/licenses/__init__.py",
+      "bytes": 8414
+    },
+    {
+      "path": "packaging/licenses/_spdx.py",
+      "bytes": 51121
+    },
+    {
+      "path": "packaging/markers.py",
+      "bytes": 28646
+    },
+    {
+      "path": "packaging/metadata.py",
+      "bytes": 42222
+    },
+    {
+      "path": "packaging/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "packaging/pylock.py",
+      "bytes": 32344
+    },
+    {
+      "path": "packaging/ranges.py",
+      "bytes": 97768
+    },
+    {
+      "path": "packaging/requirements.py",
+      "bytes": 11951
+    },
+    {
+      "path": "packaging/specifiers.py",
+      "bytes": 57854
+    },
+    {
+      "path": "packaging/tags.py",
+      "bytes": 39089
+    },
+    {
+      "path": "packaging/utils.py",
+      "bytes": 12264
+    },
+    {
+      "path": "packaging/version.py",
+      "bytes": 39799
+    },
+    {
+      "path": "pillow-13.0.0.dist-info/METADATA",
+      "bytes": 9118
+    },
+    {
+      "path": "pillow-13.0.0.dist-info/RECORD",
+      "bytes": 11281
+    },
+    {
+      "path": "pillow-13.0.0.dist-info/WHEEL",
+      "bytes": 154
+    },
+    {
+      "path": "pillow-13.0.0.dist-info/licenses/LICENSE",
+      "bytes": 70307
+    },
+    {
+      "path": "pillow-13.0.0.dist-info/sboms/auditwheel.cdx.json",
+      "bytes": 1368
+    },
+    {
+      "path": "pillow-13.0.0.dist-info/sboms/pillow-13.0.0.cdx.json",
+      "bytes": 21892
+    },
+    {
+      "path": "pillow-13.0.0.dist-info/top_level.txt",
+      "bytes": 4
+    },
+    {
+      "path": "pillow.libs/libXau-7926f62a.so.6.0.0",
+      "bytes": 134585
+    },
+    {
+      "path": "pillow.libs/libavif-ba04b566.so.16.4.2",
+      "bytes": 3480033
+    },
+    {
+      "path": "pillow.libs/libbrotlicommon-f79e5820.so.1.2.0",
+      "bytes": 330489
+    },
+    {
+      "path": "pillow.libs/libbrotlidec-53ab751a.so.1.2.0",
+      "bytes": 395777
+    },
+    {
+      "path": "pillow.libs/libfreetype-6d43b1fe.so.6.20.6",
+      "bytes": 1319065
+    },
+    {
+      "path": "pillow.libs/libharfbuzz-38f28207.so.0.61450.0",
+      "bytes": 1722049
+    },
+    {
+      "path": "pillow.libs/libjpeg-80045241.so.62.4.0",
+      "bytes": 859465
+    },
+    {
+      "path": "pillow.libs/liblcms2-4345ab8b.so.2.0.19",
+      "bytes": 537345
+    },
+    {
+      "path": "pillow.libs/liblzma-dcd007de.so.5.8.4",
+      "bytes": 333577
+    },
+    {
+      "path": "pillow.libs/libopenjp2-4495a901.so.2.5.4",
+      "bytes": 599761
+    },
+    {
+      "path": "pillow.libs/libpng16-76a95936.so.16.58.0",
+      "bytes": 402593
+    },
+    {
+      "path": "pillow.libs/libsharpyuv-5dac68d0.so.0.1.2",
+      "bytes": 264961
+    },
+    {
+      "path": "pillow.libs/libtiff-0c352bdc.so.6.3.0",
+      "bytes": 859089
+    },
+    {
+      "path": "pillow.libs/libwebp-bac0fc6b.so.7.2.0",
+      "bytes": 790265
+    },
+    {
+      "path": "pillow.libs/libwebpdemux-b0a60f8c.so.2.0.17",
+      "bytes": 396465
+    },
+    {
+      "path": "pillow.libs/libwebpmux-fec2c160.so.3.1.2",
+      "bytes": 397729
+    },
+    {
+      "path": "pillow.libs/libxcb-cbbede0a.so.1.1.0",
+      "bytes": 412897
+    },
+    {
+      "path": "pillow.libs/libzstd-79fd2b21.so.1.5.7",
+      "bytes": 860113
+    },
+    {
+      "path": "protobuf-7.37.1.dist-info/LICENSE",
+      "bytes": 1732
+    },
+    {
+      "path": "protobuf-7.37.1.dist-info/METADATA",
+      "bytes": 587
+    },
+    {
+      "path": "protobuf-7.37.1.dist-info/RECORD",
+      "bytes": 5807
+    },
+    {
+      "path": "protobuf-7.37.1.dist-info/WHEEL",
+      "bytes": 112
+    },
+    {
+      "path": "pyyaml-6.0.5.dist-info/METADATA",
+      "bytes": 2303
+    },
+    {
+      "path": "pyyaml-6.0.5.dist-info/RECORD",
+      "bytes": 1824
+    },
+    {
+      "path": "pyyaml-6.0.5.dist-info/WHEEL",
+      "bytes": 193
+    },
+    {
+      "path": "pyyaml-6.0.5.dist-info/licenses/LICENSE",
+      "bytes": 1101
+    },
+    {
+      "path": "pyyaml-6.0.5.dist-info/top_level.txt",
+      "bytes": 11
+    },
+    {
+      "path": "rapidocr/__init__.py",
+      "bytes": 916
+    },
+    {
+      "path": "rapidocr/__main__.py",
+      "bytes": 146
+    },
+    {
+      "path": "rapidocr/_indra_img.py",
+      "bytes": 4495
+    },
+    {
+      "path": "rapidocr/_indra_lite.py",
+      "bytes": 6408
+    },
+    {
+      "path": "rapidocr/_indra_native.py",
+      "bytes": 6453
+    },
+    {
+      "path": "rapidocr/_indra_vendor/LICENSE",
+      "bytes": 11358
+    },
+    {
+      "path": "rapidocr/_indra_vendor/README.md",
+      "bytes": 198
+    },
+    {
+      "path": "rapidocr/_native.py",
+      "bytes": 20478
+    },
+    {
+      "path": "rapidocr/_skills/rapidocrlite/SKILL.md",
+      "bytes": 3991
+    },
+    {
+      "path": "rapidocr/_skills/rapidocrlite/scripts/ocr.py",
+      "bytes": 10943
+    },
+    {
+      "path": "rapidocr/cal_rec_boxes.py",
+      "bytes": 17409
+    },
+    {
+      "path": "rapidocr/config.yaml",
+      "bytes": 5040
+    },
+    {
+      "path": "rapidocr/default_models.yaml",
+      "bytes": 86814
+    },
+    {
+      "path": "rapidocr/download.py",
+      "bytes": 173
+    },
+    {
+      "path": "rapidocr/inference_engine/__init__.py",
+      "bytes": 331
+    },
+    {
+      "path": "rapidocr/inference_engine/base.py",
+      "bytes": 3141
+    },
+    {
+      "path": "rapidocr/librapidocrlite.so",
+      "bytes": 2626840
+    },
+    {
+      "path": "rapidocr/main.py",
+      "bytes": 36474
+    },
+    {
+      "path": "rapidocr/models/.gitkeep",
+      "bytes": 0
+    },
+    {
+      "path": "rapidocr/models/ppocrv6_small/PP-OCRv6_det_small.onnx",
+      "bytes": 9929594
+    },
+    {
+      "path": "rapidocr/models/ppocrv6_small/PP-OCRv6_rec_small.onnx",
+      "bytes": 21234383
+    },
+    {
+      "path": "rapidocr/models/ppocrv6_small/ch_ppocr_mobile_v2.0_cls_mobile.onnx",
+      "bytes": 585532
+    },
+    {
+      "path": "rapidocr/models/ppocrv6_small/ppocrv6_dict.txt",
+      "bytes": 74947
+    },
+    {
+      "path": "rapidocr/output.py",
+      "bytes": 7417
+    },
+    {
+      "path": "rapidocr/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "rapidocr/skill.py",
+      "bytes": 9845
+    },
+    {
+      "path": "rapidocr/typings.py",
+      "bytes": 1640
+    },
+    {
+      "path": "rapidocr/utils/__init__.py",
+      "bytes": 65
+    },
+    {
+      "path": "rapidocr/utils/download_file.py",
+      "bytes": 4380
+    },
+    {
+      "path": "rapidocr/utils/download_models.py",
+      "bytes": 3979
+    },
+    {
+      "path": "rapidocr/utils/load_image.py",
+      "bytes": 12487
+    },
+    {
+      "path": "rapidocr/utils/log.py",
+      "bytes": 368
+    },
+    {
+      "path": "rapidocr/utils/model_resolver.py",
+      "bytes": 3944
+    },
+    {
+      "path": "rapidocr/utils/parse_parameters.py",
+      "bytes": 4286
+    },
+    {
+      "path": "rapidocr/utils/process_img.py",
+      "bytes": 3560
+    },
+    {
+      "path": "rapidocr/utils/typings.py",
+      "bytes": 423
+    },
+    {
+      "path": "rapidocr/utils/utils.py",
+      "bytes": 550
+    },
+    {
+      "path": "rapidocr/utils/vis_res.py",
+      "bytes": 1233
+    },
+    {
+      "path": "rapidocrlite-5.0.0a18.dist-info/METADATA",
+      "bytes": 10664
+    },
+    {
+      "path": "rapidocrlite-5.0.0a18.dist-info/RECORD",
+      "bytes": 4099
+    },
+    {
+      "path": "rapidocrlite-5.0.0a18.dist-info/WHEEL",
+      "bytes": 157
+    },
+    {
+      "path": "rapidocrlite-5.0.0a18.dist-info/entry_points.txt",
+      "bytes": 49
+    },
+    {
+      "path": "rapidocrlite-5.0.0a18.dist-info/licenses/LICENSE",
+      "bytes": 11358
+    },
+    {
+      "path": "requests-2.34.2.dist-info/METADATA",
+      "bytes": 4806
+    },
+    {
+      "path": "requests-2.34.2.dist-info/RECORD",
+      "bytes": 2027
+    },
+    {
+      "path": "requests-2.34.2.dist-info/WHEEL",
+      "bytes": 91
+    },
+    {
+      "path": "requests-2.34.2.dist-info/licenses/LICENSE",
+      "bytes": 10142
+    },
+    {
+      "path": "requests-2.34.2.dist-info/licenses/NOTICE",
+      "bytes": 38
+    },
+    {
+      "path": "requests-2.34.2.dist-info/top_level.txt",
+      "bytes": 9
+    },
+    {
+      "path": "requests/__init__.py",
+      "bytes": 5922
+    },
+    {
+      "path": "requests/__version__.py",
+      "bytes": 435
+    },
+    {
+      "path": "requests/_internal_utils.py",
+      "bytes": 1542
+    },
+    {
+      "path": "requests/_types.py",
+      "bytes": 5838
+    },
+    {
+      "path": "requests/adapters.py",
+      "bytes": 28064
+    },
+    {
+      "path": "requests/api.py",
+      "bytes": 7152
+    },
+    {
+      "path": "requests/auth.py",
+      "bytes": 12233
+    },
+    {
+      "path": "requests/certs.py",
+      "bytes": 430
+    },
+    {
+      "path": "requests/compat.py",
+      "bytes": 2465
+    },
+    {
+      "path": "requests/cookies.py",
+      "bytes": 21549
+    },
+    {
+      "path": "requests/exceptions.py",
+      "bytes": 4564
+    },
+    {
+      "path": "requests/help.py",
+      "bytes": 4210
+    },
+    {
+      "path": "requests/hooks.py",
+      "bytes": 1138
+    },
+    {
+      "path": "requests/models.py",
+      "bytes": 41783
+    },
+    {
+      "path": "requests/packages.py",
+      "bytes": 904
+    },
+    {
+      "path": "requests/py.typed",
+      "bytes": 0
+    },
+    {
+      "path": "requests/sessions.py",
+      "bytes": 34248
+    },
+    {
+      "path": "requests/status_codes.py",
+      "bytes": 4351
+    },
+    {
+      "path": "requests/structures.py",
+      "bytes": 4134
+    },
+    {
+      "path": "requests/utils.py",
+      "bytes": 36322
+    },
+    {
+      "path": "tqdm-4.70.2.dist-info/METADATA",
+      "bytes": 57207
+    },
+    {
+      "path": "tqdm-4.70.2.dist-info/RECORD",
+      "bytes": 2913
+    },
+    {
+      "path": "tqdm-4.70.2.dist-info/WHEEL",
+      "bytes": 91
+    },
+    {
+      "path": "tqdm-4.70.2.dist-info/entry_points.txt",
+      "bytes": 39
+    },
+    {
+      "path": "tqdm-4.70.2.dist-info/licenses/LICENCE",
+      "bytes": 1985
+    },
+    {
+      "path": "tqdm-4.70.2.dist-info/top_level.txt",
+      "bytes": 5
+    },
+    {
+      "path": "tqdm/__init__.py",
+      "bytes": 1572
+    },
+    {
+      "path": "tqdm/__main__.py",
+      "bytes": 30
+    },
+    {
+      "path": "tqdm/_main.py",
+      "bytes": 283
+    },
+    {
+      "path": "tqdm/_monitor.py",
+      "bytes": 4013
+    },
+    {
+      "path": "tqdm/_tqdm.py",
+      "bytes": 283
+    },
+    {
+      "path": "tqdm/_tqdm_gui.py",
+      "bytes": 287
+    },
+    {
+      "path": "tqdm/_tqdm_notebook.py",
+      "bytes": 307
+    },
+    {
+      "path": "tqdm/_tqdm_pandas.py",
+      "bytes": 888
+    },
+    {
+      "path": "tqdm/_utils.py",
+      "bytes": 559
+    },
+    {
+      "path": "tqdm/asyncio.py",
+      "bytes": 3281
+    },
+    {
+      "path": "tqdm/auto.py",
+      "bytes": 871
+    },
+    {
+      "path": "tqdm/autonotebook.py",
+      "bytes": 1440
+    },
+    {
+      "path": "tqdm/cli.py",
+      "bytes": 10892
+    },
+    {
+      "path": "tqdm/completion.sh",
+      "bytes": 946
+    },
+    {
+      "path": "tqdm/contrib/__init__.py",
+      "bytes": 2421
+    },
+    {
+      "path": "tqdm/contrib/bells.py",
+      "bytes": 921
+    },
+    {
+      "path": "tqdm/contrib/concurrent.py",
+      "bytes": 9896
+    },
+    {
+      "path": "tqdm/contrib/discord.py",
+      "bytes": 5302
+    },
+    {
+      "path": "tqdm/contrib/itertools.py",
+      "bytes": 2949
+    },
+    {
+      "path": "tqdm/contrib/logging.py",
+      "bytes": 3592
+    },
+    {
+      "path": "tqdm/contrib/slack.py",
+      "bytes": 4014
+    },
+    {
+      "path": "tqdm/contrib/telegram.py",
+      "bytes": 5046
+    },
+    {
+      "path": "tqdm/contrib/utils_worker.py",
+      "bytes": 1199
+    },
+    {
+      "path": "tqdm/dask.py",
+      "bytes": 1319
+    },
+    {
+      "path": "tqdm/gui.py",
+      "bytes": 5462
+    },
+    {
+      "path": "tqdm/keras.py",
+      "bytes": 4396
+    },
+    {
+      "path": "tqdm/notebook.py",
+      "bytes": 10798
+    },
+    {
+      "path": "tqdm/rich.py",
+      "bytes": 5214
+    },
+    {
+      "path": "tqdm/std.py",
+      "bytes": 58093
+    },
+    {
+      "path": "tqdm/tk.py",
+      "bytes": 6610
+    },
+    {
+      "path": "tqdm/tqdm.1",
+      "bytes": 7538
+    },
+    {
+      "path": "tqdm/utils.py",
+      "bytes": 10777
+    },
+    {
+      "path": "tqdm/version.py",
+      "bytes": 233
+    },
+    {
+      "path": "urllib3-2.8.1.dist-info/METADATA",
+      "bytes": 6932
+    },
+    {
+      "path": "urllib3-2.8.1.dist-info/RECORD",
+      "bytes": 3451
+    },
+    {
+      "path": "urllib3-2.8.1.dist-info/WHEEL",
+      "bytes": 87
+    },
+    {
+      "path": "urllib3-2.8.1.dist-info/licenses/LICENSE.txt",
+      "bytes": 1093
+    },
+    {
+      "path": "urllib3/__init__.py",
+      "bytes": 6979
+    },
+    {
+      "path": "urllib3/_base_connection.py",
+      "bytes": 5739
+    },
+    {
+      "path": "urllib3/_collections.py",
+      "bytes": 17762
+    },
+    {
+      "path": "urllib3/_request_methods.py",
+      "bytes": 9931
+    },
+    {
+      "path": "urllib3/_version.py",
+      "bytes": 520
+    },
+    {
+      "path": "urllib3/connection.py",
+      "bytes": 49208
+    },
+    {
+      "path": "urllib3/connectionpool.py",
+      "bytes": 45914
+    },
+    {
+      "path": "urllib3/contrib/__init__.py",
+      "bytes": 0
+    },
+    {
+      "path": "urllib3/contrib/emscripten/__init__.py",
+      "bytes": 836
+    },
+    {
+      "path": "urllib3/contrib/emscripten/connection.py",
+      "bytes": 9117
+    },
+    {
+      "path": "urllib3/contrib/emscripten/emscripten_fetch_worker.js",
+      "bytes": 3677
+    },
+    {
+      "path": "urllib3/contrib/emscripten/fetch.py",
+      "bytes": 23520
+    },
+    {
+      "path": "urllib3/contrib/emscripten/request.py",
+      "bytes": 566
+    },
+    {
+      "path": "urllib3/contrib/emscripten/response.py",
+      "bytes": 9719
+    },
+    {
+      "path": "urllib3/contrib/pyopenssl.py",
+      "bytes": 21494
+    },
+    {
+      "path": "urllib3/contrib/socks.py",
+      "bytes": 7566
+    },
+    {
+      "path": "urllib3/exceptions.py",
+      "bytes": 9945
+    },
+    {
+      "path": "urllib3/fields.py",
+      "bytes": 10801
+    },
+    {
+      "path": "urllib3/filepost.py",
+      "bytes": 2388
+    },
+    {
+      "path": "urllib3/http2/__init__.py",
+      "bytes": 1741
+    },
+    {
+      "path": "urllib3/http2/connection.py",
+      "bytes": 12613
+    },
+    {
+      "path": "urllib3/http2/probe.py",
+      "bytes": 3227
+    },
+    {
+      "path": "urllib3/poolmanager.py",
+      "bytes": 25847
+    },
+    {
+      "path": "urllib3/py.typed",
+      "bytes": 93
+    },
+    {
+      "path": "urllib3/response.py",
+      "bytes": 55959
+    },
+    {
+      "path": "urllib3/util/__init__.py",
+      "bytes": 1001
+    },
+    {
+      "path": "urllib3/util/connection.py",
+      "bytes": 4444
+    },
+    {
+      "path": "urllib3/util/proxy.py",
+      "bytes": 1148
+    },
+    {
+      "path": "urllib3/util/request.py",
+      "bytes": 10228
+    },
+    {
+      "path": "urllib3/util/response.py",
+      "bytes": 3374
+    },
+    {
+      "path": "urllib3/util/retry.py",
+      "bytes": 20624
+    },
+    {
+      "path": "urllib3/util/ssl_.py",
+      "bytes": 17856
+    },
+    {
+      "path": "urllib3/util/ssl_match_hostname.py",
+      "bytes": 5479
+    },
+    {
+      "path": "urllib3/util/ssltransport.py",
+      "bytes": 9012
+    },
+    {
+      "path": "urllib3/util/timeout.py",
+      "bytes": 10346
+    },
+    {
+      "path": "urllib3/util/url.py",
+      "bytes": 20262
+    },
+    {
+      "path": "urllib3/util/util.py",
+      "bytes": 1146
+    },
+    {
+      "path": "urllib3/util/wait.py",
+      "bytes": 4423
+    },
+    {
+      "path": "yaml/__init__.py",
+      "bytes": 12311
+    },
+    {
+      "path": "yaml/_yaml.cpython-313-aarch64-linux-gnu.so",
+      "bytes": 2806776
+    },
+    {
+      "path": "yaml/composer.py",
+      "bytes": 4883
+    },
+    {
+      "path": "yaml/constructor.py",
+      "bytes": 29939
+    },
+    {
+      "path": "yaml/cyaml.py",
+      "bytes": 3851
+    },
+    {
+      "path": "yaml/dumper.py",
+      "bytes": 2837
+    },
+    {
+      "path": "yaml/emitter.py",
+      "bytes": 43006
+    },
+    {
+      "path": "yaml/error.py",
+      "bytes": 2533
+    },
+    {
+      "path": "yaml/events.py",
+      "bytes": 2445
+    },
+    {
+      "path": "yaml/loader.py",
+      "bytes": 2061
+    },
+    {
+      "path": "yaml/nodes.py",
+      "bytes": 1541
+    },
+    {
+      "path": "yaml/parser.py",
+      "bytes": 25495
+    },
+    {
+      "path": "yaml/reader.py",
+      "bytes": 6794
+    },
+    {
+      "path": "yaml/representer.py",
+      "bytes": 14190
+    },
+    {
+      "path": "yaml/resolver.py",
+      "bytes": 9004
+    },
+    {
+      "path": "yaml/scanner.py",
+      "bytes": 51279
+    },
+    {
+      "path": "yaml/serializer.py",
+      "bytes": 4165
+    },
+    {
+      "path": "yaml/tokens.py",
+      "bytes": 2573
+    }
+  ],
+  "samples": [
+    {
+      "path": "PIL/__init__.py",
+      "sha256": "7361b6ad3878589affe5956e4a4da24d71398b0891fd3a8c15e9362217b4ca01"
+    },
+    {
+      "path": "google/protobuf/__init__.py",
+      "sha256": "24add71e8acad474bdd0bd0275e94a4b7873c72c3a7851a560d9143c10684357"
+    },
+    {
+      "path": "numpy/__init__.py",
+      "sha256": "09295a80660f17925ae23765ce8cbd7ff7ceae968d5f2f89349f1cb74c0b9e11"
+    },
+    {
+      "path": "onnxruntime/__init__.py",
+      "sha256": "25f83bf32090376b7eaa9df77a94b0417a4485cb1d3d380e906f88cc088ad9fa"
+    },
+    {
+      "path": "rapidocr/__init__.py",
+      "sha256": "155ef0128119c27c634519098dc74063b56e74e936210115daa0513c863e64d4"
+    },
+    {
+      "path": "rapidocr/default_models.yaml",
+      "sha256": "1e3c9a178746f2c5bbffc8853d0ae474e18f7d9a97add1bf9980d854ce55c7a4"
+    },
+    {
+      "path": "rapidocr/librapidocrlite.so",
+      "sha256": "481d08d81a7a6a979c56ea8224ef971ec7c51e45e355460d7dd4a2a265c2f313"
+    },
+    {
+      "path": "rapidocr/main.py",
+      "sha256": "f2b7094e5405c2b8e5d0812c295ef3fac3bbac0c200be54f8939a484ed7271ce"
+    },
+    {
+      "path": "requests/__init__.py",
+      "sha256": "311157e7fa4aa9166c827d5237e6fd694eeb5ca549ee40e2e90f89f21abcd56e"
+    },
+    {
+      "path": "tqdm/__init__.py",
+      "sha256": "f6640d6124aa3fdf496acb9b102d4f3892cc9a1924047e9c259c4f211e46da94"
+    },
+    {
+      "path": "yaml/__init__.py",
+      "sha256": "e10e69ae910866e2fc82d2a2ee1f421a8ac41a570f69a1f3bee6a63f0538ca06"
+    }
+  ]
+}

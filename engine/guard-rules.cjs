@@ -141,6 +141,10 @@ const ENV_FORBIDDEN_EXACT = new Set([
   "PYTHONDONTWRITEBYTECODE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
   // glibc 自己的三个：GLIBC_TUNABLES 改运行库的行为，NLSPATH / HOSTALIASES 让它去指定的地方读文件。
   "PUB_HOSTED_URL", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "GLIBC_TUNABLES", "NLSPATH", "HOSTALIASES",
+  // 1.7.5：这些变量由启动器按 depsEnv 设死，清单静态 env 不许再写（depsEnv 走独立白名单，不经过这里）。
+  "R_LIBS_USER", "PUB_CACHE", "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "COMPOSER_CACHE_DIR",
+  "GRADLE_USER_HOME", "MAVEN_OPTS", "ANDROID_USER_HOME",
+  "TEXMFROOT", "TEXMFDIST", "TEXMF", "TEXMFVAR", "TEXFORMATS", "TEXMFCNF", "FONTCONFIG_FILE",
 ]);
 const ENV_FORBIDDEN_FAMILIES = ["LD_", "ZCODE_", "ZC_", "XDG_", "PYTHON", "PIP_", "SSL_CERT_"];
 
@@ -198,11 +202,19 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
     // 每个工具启动前要预留多少内存（固定值 memoryMb，或按设备总内存的百分比 memoryPercent）、项目依赖子目录（deps）、
     // 要不要把 PYTHONUSERBASE 指过去（userBase），都来自 CLI 的清单（engine/cli/state.mjs），这里不另抄一份。
     const { CATALOG } = require("./cli/state.mjs");
+    const validateCatalogFields = catalogFieldsValidator();
     const tools = {};
     const runtimeLaunch = {};
     for (const entry of CATALOG) {
+      // 清单预检放在最前面：depsEnv/readDeps/xdgDeps/rssLimitPercent 等写错时，规则文件不能写一半。
+      validateCatalogFields(entry, (message) => new CatalogError(message));
       const item = entry.memoryPercent ? { memoryPercent: entry.memoryPercent } : { memoryMb: entry.memoryMb };
       if (entry.depsSubdir) item.deps = entry.depsSubdir;
+      if (entry.depsEnv !== undefined) item.depsEnv = entry.depsEnv;
+      if (entry.xdgDeps === true) item.xdgDeps = true;
+      if (Array.isArray(entry.readDeps) && entry.readDeps.length) item.readDeps = entry.readDeps;
+      if (Array.isArray(entry.readAppDirs) && entry.readAppDirs.length) item.readAppDirs = entry.readAppDirs;
+      if (Number.isInteger(entry.rssLimitPercent)) item.rssLimitPercent = entry.rssLimitPercent;
       if (entry.userBase) item.userBase = true;
       // 1.6.8：会编译的工具（builds）——启动器放行「当前工作区里编出来的程序」；passthrough 是嵌套启动时原样传给
       // 子进程的环境变量前缀（cargo 给 rustc / build script 的那些）。两项都只是启动器的行为，护栏的判定规则不变。
@@ -283,9 +295,6 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         }
         item.runtime = entry.runtime;
       }
-      // 1.7.2：安装器新加的可选字段（maxTotalBytes / maxEntries / extraPackages / homeSupport / downloadTimeoutMs）的清单校验，
-      // 和安装器用的是同一个函数（engine/cli/install.mjs）：写错的清单在电脑上就抛错，不带进规则文件。
-      catalogFieldsValidator()(entry, (message) => new CatalogError(message));
       // 1.7.4：借别的工具启动的工具（launch：SQLLine 借外置 JDK 的 bin/java）——入口 zc-tool run 短写法要补的参数。
       // cliPolicy.runtimeLaunch.<名字>，和 tools / cc / builtin 平级；**键名不能叫 tools**（原因同下面 cc / builtin）。
       // jvm 是 jdk-launch.mjs 的通用参数（{home}/tmp、-Xmx<heap> 等）+ launch.jvm 展开后的；classpath / main / defaults
@@ -296,7 +305,11 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         const label = `清单里「${entry.name}」的 launch`;
         if (!launch || typeof launch !== "object" || Array.isArray(launch)) throw new CatalogError(`${label} 必须是一个对象`);
         if (typeof launch.main !== "string" || launch.main.length === 0) throw new CatalogError(`${label}.main 必须是非空字符串`);
-        if (typeof launch.classpath !== "string" || launch.classpath.length === 0) throw new CatalogError(`${label}.classpath 必须是非空字符串`);
+        const pythonLaunch = launch.mode === "python";
+        if (!pythonLaunch && (typeof launch.classpath !== "string" || launch.classpath.length === 0)) throw new CatalogError(`${label}.classpath 必须是非空字符串`);
+        if (pythonLaunch && (!Array.isArray(launch.args) || launch.args.some((item) => typeof item !== "string"))) {
+          throw new CatalogError(`${label}.args 必须是字符串数组`);
+        }
         if (launch.jvm !== undefined && (!Array.isArray(launch.jvm) || launch.jvm.some((item) => typeof item !== "string"))) {
           throw new CatalogError(`${label}.jvm 必须是字符串数组`);
         }
@@ -310,9 +323,12 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
         const toolDir = resolved(rules.appDir, "files", "cli", entry.name);
         const toolHome = resolved(rules.appDir, "files", "cli-home", entry.name);
         const launchInfo = {
-          jvm: runtimeLaunchJvmArgs(entry, { tool: toolDir, home: toolHome }),
-          classpath: runtimeLaunchClasspath(entry, { tool: toolDir }),
-          main: launch.main,
+          // Python 模式复用 jvm 这一栏装解释器的固定参数（如 -I），不生成任何 -D/-Xmx；主线只改这里一份定义。
+          jvm: pythonLaunch
+            ? launch.args.map((arg) => runtimeLaunchExpand(arg, { tool: toolDir, home: toolHome }))
+            : runtimeLaunchJvmArgs(entry, { tool: toolDir, home: toolHome }),
+          classpath: pythonLaunch ? "" : runtimeLaunchClasspath(entry, { tool: toolDir }),
+          main: pythonLaunch ? resolved(toolDir, launch.main) : launch.main,
           defaults: defaults.map(([name, value]) => [name, value]),
           locale: RUNTIME_LOCALE,
         };
@@ -326,7 +342,7 @@ function writeGuardRules({ env = process.env, engineDir = env.ZCODE_ENGINE_DIR |
           }
         };
         for (const arg of launchInfo.jvm) checkText("jvm 项", arg, 1024);
-        checkText("classpath", launchInfo.classpath, 8192);
+        if (!pythonLaunch) checkText("classpath", launchInfo.classpath, 8192);
         checkText("main", launchInfo.main, 512);
         checkText("locale", launchInfo.locale, 64);
         for (const [name, value] of launchInfo.defaults) {

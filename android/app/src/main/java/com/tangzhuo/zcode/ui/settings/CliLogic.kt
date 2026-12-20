@@ -48,14 +48,19 @@ data class CliInstalledCard(
     val clearLoginEnabled: Boolean,
     val deleteLabel: String,
     val busy: Boolean,
-    /** 挂在这张卡片底下的可选子项（目前只有 JDK 卡片的 SQLLine）；没有就是 null。 */
-    val subOption: CliSubOption? = null,
-)
+    /** 挂在这张卡片底下的可选子项区块标题（按父工具动态生成）；没有子项时 null。 */
+    val subOptionTitle: String? = null,
+    /** 挂在这张卡片底下的可选子项（如 JDK 的 SQLLine、Python 的 ocr / latex）；没有就是空的。 */
+    val subOptions: List<CliSubOption> = emptyList(),
+) {
+    /** 只有一个子项时直接取它（单数旧的调用方式）；多个子项用 [subOptions]。 */
+    val subOption: CliSubOption? get() = subOptions.singleOrNull()
+}
 
 /**
- * 依赖另一个工具的子项（目前只有「JDK（外置）」底下的 SQLLine）：
+ * 依赖另一个工具的子项（如「JDK（外置）」底下的 SQLLine、「Python（外置）」底下的 ocr / latex）：
  * 已装给 [installed]（开关、档位、卸载和普通已装卡片同形），没装给 [available]（安装入口、详情和「能装的」卡片同形）。
- * [hint] 只在它依赖的工具装着但被关掉时有（「需要先打开 JDK（外置）才能使用」）。
+ * [hint] 只在它依赖的父工具装着但被关掉时有（「需要先打开 <父工具> 才能使用」，按父工具动态生成）。
  */
 data class CliSubOption(
     val installed: CliInstalledCard? = null,
@@ -137,12 +142,33 @@ fun parseCliListToPageModel(jsonText: String): CliPageModel {
     )
 }
 
-/** 依赖外置 JDK 的子项工具名（它不出现在「能装的」和顶层「已装」里，只在 JDK 卡片底下出现）。 */
-private const val SQLINE_TOOL = "sqlline"
+/** 一个工具挂在哪个父工具底下：清单里的 requires；离线没报时按 CliStore 的离线默认表兜底。没有父工具就是 null。 */
+internal fun CliStore.Tool.requiredParentName(): String? =
+    requires?.trim()?.takeIf { it.isNotEmpty() } ?: CliStore.defaultRequires(name)
 
-private fun CliStore.Tool.isJdkAddon(): Boolean = name == SQLINE_TOOL || requires == "jdk"
+internal fun CliStore.Available.requiredParentName(): String? =
+    requires?.trim()?.takeIf { it.isNotEmpty() } ?: CliStore.defaultRequires(name)
 
-private fun CliStore.Available.isJdkAddon(): Boolean = name == SQLINE_TOOL || requires == "jdk"
+/** 父工具卡片底下子项区块的小标题：按父工具显示名动态生成（去「（外置）」/「 (external)」后缀），不写死工具名。 */
+fun cliSubOptionTitle(parent: CliStore.Tool): String {
+    val displayName = parent.displayName.ifBlank { parent.name }
+    val shortName = displayName.removeSuffix("（外置）").removeSuffix(" (external)").trim().ifEmpty { displayName.trim() }
+    return StringsSettings.CLI_SUBOPTION_TITLE.withName(shortName)
+}
+
+/** 父工具关着时子项上的提示：按父工具显示名动态生成；父工具开着时没有提示。 */
+fun cliSubOptionHint(parent: CliStore.Tool): String? {
+    if (parent.enabled) return null
+    val displayName = parent.displayName.ifBlank { parent.name }
+    return StringsSettings.CLI_SUBOPTION_NEEDS_PARENT.withName(displayName)
+}
+
+/** 子项详情页里的提示：父工具装着但关着时，和子项卡片上一样要求先打开父工具。 */
+fun cliSubOptionBlockedHint(page: CliPageModel, item: CliStore.Available): String? {
+    val parentName = item.requiredParentName() ?: return null
+    val parentCard = page.installedCards.firstOrNull { it.tool.name == parentName } ?: return null
+    return parentCard.subOptions.firstOrNull { it.item?.name == item.name || it.tool?.name == item.name }?.hint
+}
 
 private fun cliInstalledCardOf(tool: CliStore.Tool, state: CliStore.State): CliInstalledCard {
     val busyAction = state.busy[tool.name]
@@ -186,29 +212,42 @@ private fun cliAvailableCardOf(item: CliStore.Available, state: CliStore.State, 
     )
 }
 
+/**
+ * 某个父工具卡片底下的子项列表：按 requires 归属通用查找，已装的排在前面，没装的排在后面；
+ * 同一个子项既在已装又在「能装的」里时只保留已装的那一张。父工具关着时每个子项都带「先打开父工具」的提示。
+ */
+private fun cliSubOptionsOf(
+    parent: CliStore.Tool,
+    state: CliStore.State,
+    activeJob: CliStore.InstallJob?,
+): List<CliSubOption> {
+    val hint = cliSubOptionHint(parent)
+    val seen = HashSet<String>()
+    val result = ArrayList<CliSubOption>()
+    for (child in state.tools) {
+        if (child.requiredParentName() != parent.name || !seen.add(child.name)) continue
+        result += CliSubOption(installed = cliInstalledCardOf(child, state), hint = hint)
+    }
+    for (item in state.available) {
+        if (item.requiredParentName() != parent.name || !seen.add(item.name)) continue
+        result += CliSubOption(available = cliAvailableCardOf(item, state, activeJob), hint = hint)
+    }
+    return result
+}
+
 /** 把 [CliStore.State] 转成「设置 → CLI」页的展示模型。 */
 fun buildCliPageModel(state: CliStore.State): CliPageModel {
     val activeJob = state.job?.takeIf { it.active }
-    val jdkTool = state.tools.firstOrNull { it.name == "jdk" }
 
-    // SQLLine 是 JDK（外置）卡片底下的可选子项：JDK 装着才出现，JDK 关着时带提示；JDK 没装时哪儿都不出现。
-    val jdkSubOption: CliSubOption? = if (jdkTool == null) {
-        null
-    } else {
-        val subTool = state.tools.firstOrNull { it.isJdkAddon() }
-        val subAvailable = state.available.firstOrNull { it.isJdkAddon() }
-        val hint = if (jdkTool.enabled) null else StringsSettings.CLI_SUBOPTION_NEEDS_JDK
-        when {
-            subTool != null -> CliSubOption(installed = cliInstalledCardOf(subTool, state), hint = hint)
-            subAvailable != null -> CliSubOption(available = cliAvailableCardOf(subAvailable, state, activeJob), hint = hint)
-            else -> null
-        }
-    }
-
-    // 子项工具不在顶层「已装」里单列：装着时只挂在 JDK 卡片底下。
-    val installedCards = state.tools.filterNot { it.isJdkAddon() }.map { tool ->
+    // 有父工具的子项（requires 非空）不在顶层「已装」里单列：父工具装着时挂到它卡片底下，父工具没装时哪儿都不出现。
+    val installedCards = state.tools.filter { it.requiredParentName() == null }.map { tool ->
+        val subOptions = cliSubOptionsOf(tool, state, activeJob)
         val card = cliInstalledCardOf(tool, state)
-        if (tool.name == "jdk") card.copy(subOption = jdkSubOption) else card
+        if (subOptions.isEmpty()) {
+            card
+        } else {
+            card.copy(subOptionTitle = cliSubOptionTitle(tool), subOptions = subOptions)
+        }
     }
 
     val brokenCards = state.broken.map { broken ->
@@ -222,8 +261,8 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
         )
     }
 
-    // 依赖 JDK 的子项不在「能装的」里出现：JDK 装了时它在上面的子项里，JDK 没装时它哪儿都不出现。
-    val availableCards = state.available.filterNot { it.isJdkAddon() }.map { item ->
+    // 依赖父工具的子项不在「能装的」里出现：父工具装着时它在上面的子项里，父工具没装时它哪儿都不出现。
+    val availableCards = state.available.filter { it.requiredParentName() == null }.map { item ->
         cliAvailableCardOf(item, state, activeJob)
     }
 
@@ -234,9 +273,9 @@ fun buildCliPageModel(state: CliStore.State): CliPageModel {
         availableCards.size >= 3 -> StringsSettings.CLI_AVAILABLE_SUBTITLE_ALL
         else -> StringsSettings.CLI_AVAILABLE_SUBTITLE_PARTIAL
     }
-    // 「全装了」要连子项也没得装才算：JDK 在、SQLLine 还没装时，它虽然不在「能装的」里，仍然是可装的子项。
-    val hasPendingAddon = jdkSubOption?.available != null || state.available.any { it.isJdkAddon() }
-    val showAllInstalledNote = !state.loading && availableCards.isEmpty() && !hasPendingAddon && state.tools.isNotEmpty()
+    // 「全装了」要连子项也没得装才算：父工具在、子项还没装时，它虽然不在「能装的」里，仍然是可装的子项。
+    val hasPendingSubOption = state.available.any { it.requiredParentName() != null }
+    val showAllInstalledNote = !state.loading && availableCards.isEmpty() && !hasPendingSubOption && state.tools.isNotEmpty()
 
     return CliPageModel(
         loadingInitial = loadingInitial,
@@ -624,6 +663,64 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
             ),
         )
 
+        // 外置 OCR（1.7.5）：Python（外置）卡片下的子项，借外置 Python 运行；有两档；项目依赖 ocr-site 首次运行时离线解压。
+        "ocr" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                item.license ?: StringsSettings.CLI_LICENSE_OCR,
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_OCR_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_OCR_CAN_DO,
+                        StringsSettings.CLI_DETAIL_OCR_ENTRY,
+                        StringsSettings.CLI_DETAIL_OCR_LIMITS,
+                        StringsSettings.CLI_DETAIL_OCR_PYTHON,
+                        StringsSettings.CLI_DETAIL_OCR_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_OCR_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_MEMORY,
+                    listOf(item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_OCR),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
+        // 外置 LaTeX（1.7.5）：Python（外置）卡片下的子项，借外置 Python 运行；只有开关不分两档；项目依赖 latex-texmf 首次运行时离线解压。
+        "latex" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                item.license ?: StringsSettings.CLI_LICENSE_LATEX,
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_LATEX_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_LATEX_CAN_DO,
+                        StringsSettings.CLI_DETAIL_LATEX_ENTRY,
+                        StringsSettings.CLI_DETAIL_LATEX_LIMITS,
+                        StringsSettings.CLI_DETAIL_LATEX_PYTHON,
+                        StringsSettings.CLI_DETAIL_LATEX_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_LATEX_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_MEMORY,
+                    listOf(item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_LATEX),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
         // 外置 GNU Octave（1.7.0，界面上叫「科学计算」）：App 里没有内置 Octave，照 R 的结构来。
         // 「能干什么」下面五条：数值计算、只能算不能画图（要图存成 CSV 交给内置 Python 画）、入口、用不了的、只有开关不分两档。
         "octave" -> CliToolDetail(
@@ -722,9 +819,25 @@ fun cliInstallConfirmDialog(item: CliStore.Available): CliConfirmDialog {
             item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_SSH,
         )
 
-        else -> StringsSettings.CLI_INSTALL_SIZE_DEFAULT.withSizes(dlMb, instMb) +
-            (item.memoryNote ?: "") +
-            StringsSettings.CLI_INSTALL_TAIL_DEFAULT
+        "ocr" -> withAdvice(
+            StringsSettings.CLI_INSTALL_DESC_OCR,
+            item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_OCR,
+        )
+
+        "latex" -> withAdvice(
+            StringsSettings.CLI_INSTALL_DESC_LATEX,
+            item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_LATEX,
+        )
+
+        else -> {
+            val advice = item.memoryNote.orEmpty()
+            val head = if (advice.isEmpty()) {
+                StringsSettings.CLI_INSTALL_SIZE_DEFAULT.withSizes(dlMb, instMb)
+            } else {
+                StringsSettings.CLI_INSTALL_SIZE_DEFAULT_WITH_ADVICE.withSizes(dlMb, instMb).replace("{advice}", advice)
+            }
+            head + StringsSettings.CLI_INSTALL_TAIL_DEFAULT
+        }
     }
     return CliConfirmDialog(
         title = StringsSettings.CLI_INSTALL_TITLE.withName(item.displayName),
@@ -763,6 +876,10 @@ fun cliRemoveConfirmDialog(tool: CliStore.Tool): CliConfirmDialog {
 
         "ssh" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_SSH, confirmLabel = confirmLabel, danger = true)
 
+        "ocr" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_OCR, confirmLabel = confirmLabel, danger = true)
+
+        "latex" -> CliConfirmDialog(title = title, description = StringsSettings.CLI_REMOVE_DESC_LATEX, confirmLabel = confirmLabel, danger = true)
+
         else -> CliConfirmDialog(
             title = title,
             description = if (tool.hasAuth) {
@@ -792,8 +909,30 @@ fun cliClearLoginConfirmDialog(tool: CliStore.Tool): CliConfirmDialog = CliConfi
     danger = true,
 )
 
-/** 下载总时限（分钟）：dotnet 单源 225 MB 在清单里放宽到 20 分钟，其它工具照旧 10 分钟。 */
-private fun cliDownloadTimeoutMinutes(name: String): Int = if (name == "dotnet") 20 else 10
+/** 清单里放宽了下载总时限的工具（分钟）：列表 / 清单里带了 downloadTimeoutMs 时以那个为准，这里是没有字段时的离线准值。 */
+private val CLI_DOWNLOAD_TIMEOUT_MINUTES: Map<String, Int> = mapOf(
+    "dotnet" to 20,
+    "ocr" to 15,
+    "latex" to 30,
+)
+
+/** 默认的下载总时限（分钟）：清单没报 downloadTimeoutMs 又不在上面的映射里时用。 */
+private const val CLI_DOWNLOAD_TIMEOUT_MINUTES_DEFAULT = 10
+
+/**
+ * 下载总时限（分钟）：优先从清单 / 列表带回来的 downloadTimeoutMs（毫秒）换算；没有时按准确映射兜底，
+ * 不把 OCR / LaTeX 都显示成 10 分钟。
+ */
+internal fun cliDownloadTimeoutMinutes(name: String, downloadTimeoutMs: Long? = null): Int {
+    val ms = downloadTimeoutMs?.takeIf { it > 0L }
+    if (ms != null) return ((ms + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+    return CLI_DOWNLOAD_TIMEOUT_MINUTES[name] ?: CLI_DOWNLOAD_TIMEOUT_MINUTES_DEFAULT
+}
+
+/** 从安装任务名对应的清单 / 已装条目里取 downloadTimeoutMs；没有就是 null（走离线映射）。 */
+private fun cliDownloadTimeoutMsOf(name: String, available: List<CliStore.Available>, tools: List<CliStore.Tool>): Long? =
+    available.firstOrNull { it.name == name }?.downloadTimeoutMs
+        ?: tools.firstOrNull { it.name == name }?.downloadTimeoutMs
 
 /** 安装进度横幅模型。 */
 fun cliJobBanner(
@@ -802,13 +941,14 @@ fun cliJobBanner(
     tools: List<CliStore.Tool>,
 ): CliJobBanner {
     val displayName = resolveToolDisplayName(job.name, available, tools)
+    val timeoutMs = cliDownloadTimeoutMsOf(job.name, available, tools)
     return CliJobBanner(
         name = job.name,
         displayName = displayName,
         title = StringsSettings.CLI_INSTALLING_TITLE,
         progressText = cliInstallProgressText(job, displayName),
         progressFraction = cliInstallProgressFraction(job),
-        hintText = StringsSettings.CLI_INSTALLING_HINT.replace("{minutes}", cliDownloadTimeoutMinutes(job.name).toString()),
+        hintText = StringsSettings.CLI_INSTALLING_HINT.replace("{minutes}", cliDownloadTimeoutMinutes(job.name, timeoutMs).toString()),
     )
 }
 

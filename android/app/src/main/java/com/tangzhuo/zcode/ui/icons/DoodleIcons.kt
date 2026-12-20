@@ -61,4 +61,6 @@ enum class DoodleIcon(@DrawableRes val res: Int) {
     ToolDotnet(R.drawable.doodle_tool_dotnet),
     ToolSqlline(R.drawable.doodle_tool_sqlline),
     ToolSsh(R.drawable.doodle_tool_ssh),
+    ToolOcr(R.drawable.doodle_tool_ocr),
+    ToolLatex(R.drawable.doodle_tool_latex),
 }

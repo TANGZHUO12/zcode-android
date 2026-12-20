@@ -102,6 +102,8 @@ const APP_PROTECTED_ROOTS = Object.freeze([
   // protoc 的标准 .proto 库（1.7.x）：模型编 .proto 时要读它，但改坏了以后每次生成的都是它塞进去的东西。
   // 标准 .proto 目录，只许读不许写（防模型改坏）。
   'files/protoc',
+  // GDB 的运行数据（1.7.5）：只由引擎安装、只读给受控 GDB 子进程；模型改坏了就能影响调试用到的符号与配置
+  'files/gdb',
   // 签名密钥：apksigner 自己读它签名不受影响
   'files/signing',
   // 给 Node 用的证书信任清单（引擎启动时从系统证书库导出的）：加一张证书，之后所有 https 连接都可能被中间人解密

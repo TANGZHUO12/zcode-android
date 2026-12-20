@@ -47,6 +47,7 @@ internal object ToolDisplay {
                 server == "zcode_media" -> StringsChat.TOOL_KIND_MEDIA
                 server == "zcode_cli" -> StringsChat.TOOL_KIND_CLI
                 server == "zcode_vault" -> if (AppLanguage.current == AppLanguage.EN_US) "Password vault" else "密码箱"
+                server == "zcode_gdb" -> if (AppLanguage.current == AppLanguage.EN_US) "GDB debugging" else "GDB 调试"
                 server == "nas" -> "NAS"
                 server.isEmpty() -> StringsChat.TOOL_KIND_FALLBACK
                 else -> StringsChat.TOOL_KIND_CALL_SERVER.replace("{server}", server)

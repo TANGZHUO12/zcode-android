@@ -1,0 +1,43 @@
+GDB 18.1（精简版，Android arm64）来源、补丁和校验值。由 tools/build-gdb.py 生成，不要手改。
+
+来源：
+  GDB 18.1  https://www.gnu.org/software/gdb/  sha256 cd9fc3fe2b47743840e42c1592d3d87f8302eb18639c0b8b4ba0898002e2348f
+  GMP 6.3.0  https://gmplib.org/  sha256 a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898（静态链接）
+  MPFR 4.2.1  https://www.mpfr.org/  sha256 277807353a6726978996945af13e52829e3abd7a9a5b7fb2793894e18f1fcbb2（静态链接）
+  libthread-db 22-2（Termux bionic 包）  sha256 a172b8fc4a2bd7b7e5aae274e5bcd59215292639db7fb987fcc97a9f60f7f9cb
+    （取其 libthread_db.so 作为运行时 dlopen 库，取 thread_db.h 供 GDB 配置时使用 bionic 结构布局）
+  编译器：NDK 27.2.12479018 / aarch64-linux-android29-clang 18.0.3
+
+补丁（显式存放在 tools/gdb/patches/）：
+  96b248b1046b5495f80428be95db85b9c3e60ae032875b11f44c7d2fe9c2b3bf  tools/gdb/patches/0001-gdbsupport-eintr-open.patch
+    原因：bionic 的 open() 声明形式让 gdb::handle_eintr 的函数模板推导失败；只把两参数 open 包装换成同样的 EINTR 循环。
+  3f9edbd185f519c0fda1373a1830ee0953824f83fcdb428a25df12ad89ca1889  tools/gdb/patches/0002-android-thread-db-diagnostics.patch
+    原因：使用 bionic libthread_db 的结构体布局（没有 glibc 的 th_ta_p/ti_ta_p）；只关掉 maint check libthread-db 里依赖这些字段的一致性检查，正常线程路径不变。
+
+构建配置（没有 Python / Guile / debuginfod / expat / lzma / zstd；保留 GDB/MI）：
+  --disable-shared --disable-werror --disable-nls --disable-sim
+  --disable-gdb-compile --disable-source-highlight
+  --without-python --without-guile --without-debuginfod
+  --with-expat=no --without-lzma --without-zstd --with-system-zlib
+  --with-auto-load-safe-path=/nonexistent --with-auto-load-dir=/nonexistent
+  --with-gmp=<prefix> --with-mpfr=<prefix>
+  LDFLAGS += -Wl,-z,max-page-size=16384 -static-libstdc++
+  CC/CXX += -ffile-prefix-map=<source>=gdb-18.1 -fmacro-prefix-map=<source>=gdb-18.1
+  CFLAGS/CXXFLAGS = -O2 -fPIC；CXXFLAGS 另有 -std=gnu++17
+
+产物：
+  a0c7d6dfff970d33fd16ac543d87bd86a415a9d566b1bf2e7a0ce94c77215fe3  jniLibs/arm64-v8a/libzcgdb.so  (10990160 bytes)
+  97504972eb0e3eacd3196131068823c19a121c24e43c7d8b58ecaee7df24eb28  assets/gdb/gdb-runtime.tar.xz  (21060 bytes)
+  fb076253f3217964f5f6cc0f2d2685d91aa176ff043ad87e18404262a6caeea0  assets/gdb/gdb-runtime.tar.xz#lib/libthread_db.so.1
+  GDB ELF NEEDED: ['libc.so', 'libdl.so', 'libm.so', 'libz.so']
+  GDB ELF INTERP: /system/bin/linker64
+
+说明：
+  - GDB 本体静态链接 libc++、GMP、MPFR 和 compiler-rt builtins，运行时只依赖 bionic 的
+    libc.so / libm.so / libdl.so / libz.so（系统库），不依赖 libpython/libguile/libc++_shared。
+  - gdb-runtime.tar.xz 只带 share/gdb/syscalls/*.xml 和 lib/libthread_db.so.1；没有 Python/Guile 数据，
+    没有符号链接/硬链接，固定 mtime/uid/gid/顺序。
+  - 本包不提供 files/bin/gdb 链接或 shell 函数；GDB 只由引擎托管的调试 helper 以绝对路径启动，
+    文件访问和 ptrace 目标由 libzcgdbfs.so（tools/native/gdb-sandbox.c）约束。
+  - 许可：GDB GPL-3.0-or-later；GMP LGPL-3.0-or-later/GPL-2.0-or-later；MPFR LGPL-3.0-or-later；
+    libc++/compiler-rt/libthread_db 见 LICENSES/。

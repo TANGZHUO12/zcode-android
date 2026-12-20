@@ -1,0 +1,76 @@
+{
+  "gdbVersion": "18.1",
+  "source": {
+    "gdb": [
+      "https://mirrors.tuna.tsinghua.edu.cn/gnu/gdb/gdb-18.1.tar.xz",
+      "https://mirrors.kernel.org/gnu/gdb/gdb-18.1.tar.xz"
+    ],
+    "gmp": [
+      "https://mirrors.tuna.tsinghua.edu.cn/gnu/gmp/gmp-6.3.0.tar.xz",
+      "https://mirrors.kernel.org/gnu/gmp/gmp-6.3.0.tar.xz"
+    ],
+    "mpfr": [
+      "https://mirrors.tuna.tsinghua.edu.cn/gnu/mpfr/mpfr-4.2.1.tar.xz",
+      "https://mirrors.kernel.org/gnu/mpfr/mpfr-4.2.1.tar.xz"
+    ],
+    "libthread_db": [
+      "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/pool/main/libt/libthread-db/libthread-db_22-2_aarch64.deb",
+      "https://packages.termux.dev/apt/termux-main/pool/main/libt/libthread-db/libthread-db_22-2_aarch64.deb"
+    ]
+  },
+  "sourceSha256": {
+    "gdb": "cd9fc3fe2b47743840e42c1592d3d87f8302eb18639c0b8b4ba0898002e2348f",
+    "gmp": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+    "mpfr": "277807353a6726978996945af13e52829e3abd7a9a5b7fb2793894e18f1fcbb2",
+    "libthread_db": "a172b8fc4a2bd7b7e5aae274e5bcd59215292639db7fb987fcc97a9f60f7f9cb"
+  },
+  "patches": {
+    "0001-gdbsupport-eintr-open.patch": "96b248b1046b5495f80428be95db85b9c3e60ae032875b11f44c7d2fe9c2b3bf",
+    "0002-android-thread-db-diagnostics.patch": "3f9edbd185f519c0fda1373a1830ee0953824f83fcdb428a25df12ad89ca1889"
+  },
+  "features": {
+    "python": false,
+    "guile": false,
+    "debuginfod": false,
+    "expat": false,
+    "lzma": false,
+    "zstd": false,
+    "mi": true,
+    "static_libcxx": true,
+    "static_gmp_mpfr": true,
+    "bionic_thread_db_header": true
+  },
+  "autoLoad": {
+    "safePath": "/nonexistent",
+    "dir": "/nonexistent"
+  },
+  "artifacts": {
+    "jniLibs/arm64-v8a/libzcgdb.so": {
+      "sha256": "a0c7d6dfff970d33fd16ac543d87bd86a415a9d566b1bf2e7a0ce94c77215fe3",
+      "bytes": 10990160
+    },
+    "assets/gdb/gdb-runtime.tar.xz": {
+      "sha256": "97504972eb0e3eacd3196131068823c19a121c24e43c7d8b58ecaee7df24eb28",
+      "bytes": 21060
+    }
+  },
+  "libthread_db": {
+    "sha256": "fb076253f3217964f5f6cc0f2d2685d91aa176ff043ad87e18404262a6caeea0"
+  },
+  "gdbElf": {
+    "type": 3,
+    "interp": "/system/bin/linker64",
+    "aligns": [
+      16384,
+      16384,
+      16384,
+      16384
+    ],
+    "needed": [
+      "libc.so",
+      "libdl.so",
+      "libm.so",
+      "libz.so"
+    ]
+  }
+}

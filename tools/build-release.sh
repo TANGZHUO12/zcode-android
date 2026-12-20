@@ -35,6 +35,8 @@ python3 -I tools/jni-manifest.py --check
 # 我们自己写的十个原生程序（护栏、启动器、垫片…）：源码改了没重编就不出包（1.6.8 起 --check 会重算源码的哈希；
 # 以前只比 .fp 文件和二进制里嵌的指纹串，漏编了它照样报 ok）。
 bash tools/build-native.sh --check
+# 精简 GDB 18.1（无 Python/Guile）和它的运行数据：产物哈希、ELF、许可、专用沙箱都要和构建脚本一致。
+python3 -I tools/build-gdb.py --check
 # glibc 2.31 的运行库和加载器：引擎目录里那份校验值对得上、libpthread 的补丁打过、加载段 64KB 对齐，安装库目录里的
 # libld231.so 和引擎目录里的是同一份。少了它、或者被换过，CLI 的工具就起不来，对不上就不出包（见 tools/fetch-glibc.py）。
 python3 -I tools/fetch-glibc.py --check
@@ -53,6 +55,9 @@ python3 -I tools/build-sqlline-packages.py --check
 # 外置 SSH 的包清单和附件（engine/cli/ssh-packages.mjs + engine/cli/ssh-support/）：缓存里的 18 个 .deb 和清单的字节数、
 # sha256 对得上，pick 的文件都在，生成物和生成器现在算出来的一字不差；对不上就不出包（见 tools/build-ssh-packages.py）。
 python3 -I tools/build-ssh-packages.py --check
+# 1.7.5：OCR 的本地模型与依赖、LaTeX 的宏包和运行时闭包；对不上就不出包。
+python3 -I tools/build-ocr-packages.py --check
+python3 -I tools/build-latex-packages.py --check
 # 外置 Rust 自带的三个包装程序和最小 glibc 链接环境（engine/cli/rust-support/，随引擎包分发）：清单和二进制对得上才出包。
 bash tools/rust-support/build.sh --check
 # numpy / pandas 依赖的 libgfortran：仓库里那一份是从 GCC 4.9.4 源码重编的 16KB 版（上游原版在 16KB 页的手机上

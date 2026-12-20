@@ -49,7 +49,9 @@ android {
     //        点「批准」被当成拒绝；普通提问的答案也传不到模型）；顺带修项目页做完一次操作后按钮一直变灰。
     // 1.7.4：设置 → CLI 新增 SQLLine（外置）（JDBC 控制台，自带 SQLite 驱动；外置 JDK 的可选子项：借 JDK 的 java 运行，
     //        JDK 装好并打开之后才出现在 JDK 卡片底下）。
-    versionName = "1.7.4"
+    // 1.7.5：OCR / LaTeX 两个 Python 子项、受控 GDB 调试；外置工具依赖与缓存统一按项目管理；
+    //        除 libtv 外显示名统一带「外置」；诊断探针控制文件收进秘密目录。
+    versionName = "1.7.5"
         ndk { abiFilters += "arm64-v8a" }
     }
 

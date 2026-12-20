@@ -13,6 +13,7 @@ __pycache__/
 /android/local.properties
 /engine/.build/
 /engine/.cache/
+/tools/usage-analytics/mac/.build/
 
 # 构建产物：安装包用 GitHub Releases 分发，引擎包由 tools/build-release.sh 重新生成
 /dist/

@@ -83,18 +83,68 @@ class EngineBuiltinSkillsTest {
     }
 
     @Test
-    fun `the three routing descriptions mention SQLLine SSH and the fourteen tools`() {
+    fun `the routing descriptions mention SQLLine SSH OCR LaTeX and the sixteen tools`() {
         for (name in listOf("cli", "python-run", "涂鸦zcode使用引导")) {
             val text = EngineBuiltinSkills.descriptionsEn.getValue(name)
             assertTrue("$name 的英文介绍里应该提到 SQLLine (external)：$text", text.contains("SQLLine (external)"))
             assertTrue("$name 的英文介绍里应该提到 SSH (external)：$text", text.contains("SSH (external)"))
         }
         val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
-        assertTrue(guide, guide.contains("fourteen command-line extension tools"))
-        assertFalse(guide, guide.contains("thirteen"))
-        assertTrue(EngineBuiltinSkills.descriptionsEn.getValue("python-run").contains("cli-sqlline"))
-        assertTrue(EngineBuiltinSkills.descriptionsEn.getValue("python-run").contains("cli-ssh"))
+        assertTrue(guide, guide.contains("sixteen command-line extension tools"))
+        assertFalse(guide, guide.contains("fourteen"))
+        val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
+        assertTrue(cli, cli.contains("16 tools"))
+        assertFalse(cli, cli.contains("fourteen"))
+        for (name in listOf("cli", "涂鸦zcode使用引导")) {
+            val text = EngineBuiltinSkills.descriptionsEn.getValue(name)
+            for (needle in listOf("OCR (external)", "LaTeX (external)", "ffmpeg (external)", "curl (external)", "R Projects (external)", "Scientific Computing (external)")) {
+                assertTrue("$name 的英文介绍里应该提到 $needle：$text", text.contains(needle))
+            }
+            assertFalse("$name 的英文介绍不该再包含 Godot：$text", text.contains("Godot"))
+        }
+        val pythonRun = EngineBuiltinSkills.descriptionsEn.getValue("python-run")
+        assertTrue(pythonRun.contains("cli-sqlline"))
+        assertTrue(pythonRun.contains("cli-ssh"))
+        assertTrue(pythonRun.contains("cli-ocr"))
+        assertTrue(pythonRun.contains("cli-latex"))
+        assertTrue("pythonRun 里缺 OCR (external)：$pythonRun", pythonRun.contains("OCR (external)"))
+        assertTrue("pythonRun 里缺 LaTeX (external)：$pythonRun", pythonRun.contains("LaTeX (external)"))
         assertTrue(EngineBuiltinSkills.descriptionsEn.getValue("git").contains("cli-ssh"))
+    }
+
+    @Test
+    fun `the c-go description covers the controlled gdb tools and their limits`() {
+        val text = EngineBuiltinSkills.descriptionsEn.getValue("c-go-projects")
+        for (needle in listOf("16", "gdb_start", "gdb_break", "gdb_continue", "gdb_locals", "-g -O0", "strip", "bionic", "attach", "arbitrary GDB/MI commands", "Python/Guile", "external tools", "approval")) {
+            assertTrue("$needle missing from c-go-projects description: $text", text.contains(needle))
+        }
+    }
+
+    @Test
+    fun `the 1_7_5 descriptions mention new tools prerequisites project caches and serve limits`() {
+        val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
+        for (needle in listOf("16 tools", "OCR (external)", "LaTeX (external)", "Project Management", "PP-OCRv6 small", "offline", "Python card", "php / python")) {
+            assertTrue("$needle missing from cli description: $cli", cli.contains(needle))
+        }
+        assertFalse(cli.contains("Godot"))
+        val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
+        for (needle in listOf("sixteen", "OCR (external)", "LaTeX (external)", "Project Management", "gdb_*", "offline")) {
+            assertTrue("$needle missing from guide description: $guide", guide.contains(needle))
+        }
+        assertFalse(guide.contains("Godot"))
+        val docs = EngineBuiltinSkills.descriptionsEn.getValue("documents")
+        assertTrue(docs.contains("OCR (external)"))
+        assertTrue("documents 里缺 LaTeX (external)：$docs", docs.contains("LaTeX (external)"))
+        val pythonRun = EngineBuiltinSkills.descriptionsEn.getValue("python-run")
+        assertTrue("pythonRun 里缺 OCR (external)：$pythonRun", pythonRun.contains("OCR (external)"))
+        assertTrue("pythonRun 里缺 LaTeX (external)：$pythonRun", pythonRun.contains("LaTeX (external)"))
+        assertTrue(pythonRun.contains("Python (external) card"))
+        val browser = EngineBuiltinSkills.descriptionsEn.getValue("zcode-browser")
+        assertFalse(browser.contains("Godot"))
+        assertTrue(browser.contains("serve whitelist"))
+        val java = EngineBuiltinSkills.descriptionsEn.getValue("java-projects")
+        assertTrue(java.contains("jdk-cache"))
+        assertTrue(java.contains("GRADLE_USER_HOME"))
     }
 
     @Test

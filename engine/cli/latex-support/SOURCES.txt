@@ -1,0 +1,373 @@
+外置 LaTeX（XeLaTeX + ctex，Debian 11 bullseye / TeX Live 2020）的来源说明
+（engine/cli/latex-support/SOURCES.txt，由 tools/build-latex-packages.py 生成，不要手改）。
+
+装的是什么（借外置 Python 运行，默认 glibc 2.31 套：bullseye 的 xetex / xdvipdfmx 最高只要 GLIBC_2.29）：
+  · 运行时：texlive-binaries 里的 xetex（落盘改名 bin/xelatex）、xdvipdfmx、kpsewhich + 真实 DT_NEEDED 闭包里的 14 个库包（共 15 个包）；
+    只取二进制 / 库的真文件（按 SONAME 落到 lib/<SONAME>），解完删 .deb；
+  · 载荷：8 个宏包 / 字体包的原始 .deb 原样留在工具目录 payload/debs/（只读），首次项目运行时由
+    bin/latex_main.py 用 Python 标准库 ar + tar 离线解到项目依赖目录 $ZCODE_CLI_DEPS（latex-texmf）；
+    deps-manifest.json 带 6,241 个解出文件的完整清单（相对路径 + 字节数），复用已有目录时逐项核存在与大小，
+    其中 hyperref / XeTeX 需要的 pzdr.tfm 还按 sha256 核对内容；缺文件 / 大小或内容不对就自动离线重解一次，
+    手改的 ls-R 会按实际文件树重新生成，冒充 pzdr.tfm 的旧临时补丁副本会被清掉；
+    不每次做 86.6 MB 全哈希，也不删其它旧数据；
+  · 附件（本目录）：bin/latex_main.py、locale/C.UTF-8/、模板、LICENSES/、deps-manifest.json、SOURCES.txt。
+
+版本钉死：TeX Live 2020（Debian 11 的 TeX 包 2020.20210202-*，texlive-binaries 2020.20200327.54578-7+deb11u1）；
+不升版、不联网装宏包（没有 tlmgr / Perl），要新宏包另立新工具。
+
+来源（每个包四个公开来源，按顺序；任何一处下回来的字节都按 bytes / sha256 核对）：
+  https://mirrors.huaweicloud.com/debian/
+  https://mirrors.tuna.tsinghua.edu.cn/debian/
+  https://mirror.nju.edu.cn/debian/
+  https://archive.debian.org/debian/
+当前全部 23 个包（顺序：载荷 8 + 运行时 15）：
+
+  包名 | 版本 | 归档路径 | 字节 | sha256
+  --------------------------------------------------------------------------------------------------------------
+  texlive-base | 2020.20210202-3 | pool/main/t/texlive-base/texlive-base_2020.20210202-3_all.deb | 20842444 | 79f084832a40e29f281ebc6f3e66a8f641bbb93c3ae7b45179b08b0168b7a785
+  texlive-latex-base | 2020.20210202-3 | pool/main/t/texlive-base/texlive-latex-base_2020.20210202-3_all.deb | 1119676 | 3b5431c79e2758eed85858e42479e75d4fc69f2649ab787c4d3750b58bceea16
+  texlive-latex-recommended | 2020.20210202-3 | pool/main/t/texlive-base/texlive-latex-recommended_2020.20210202-3_all.deb | 14502668 | 57d8c79223adc451dd8dbe028601a8610a9e795b2cd799aed2dd89caf9bf0957
+  texlive-xetex | 2020.20210202-3 | pool/main/t/texlive-base/texlive-xetex_2020.20210202-3_all.deb | 12542520 | e6e87a414abdff8deb9978bc07310df475cc8819dd6f3bdf9ddacf9c5c231b3f
+  texlive-lang-cjk | 2020.20210202-2 | pool/main/t/texlive-lang/texlive-lang-cjk_2020.20210202-2_all.deb | 1165780 | db951f96eaf3d489bba95414d91748f89d0d496751a6c69eabe983d3b9e6a74f
+  texlive-lang-chinese | 2020.20210202-2 | pool/main/t/texlive-lang/texlive-lang-chinese_2020.20210202-2_all.deb | 46513940 | e2d39009242cb8b745aa58cc5cfb44943809ab2a17afee8dbe46f46abb16cc25
+  fonts-lmodern | 2.004.5-6.1 | pool/main/l/lmodern/fonts-lmodern_2.004.5-6.1_all.deb | 4540324 | 9c4083207f4dc66f8d2c70d2bbe53eabcbed082ba8ed87f63450708237417387
+  texlive-fonts-recommended | 2020.20210202-3 | pool/main/t/texlive-base/texlive-fonts-recommended_2020.20210202-3_all.deb | 5002112 | 525f68bdc5f36ae9352dde618f8a2daa42df09ddbfaa4d7ed4f26dab5305c6b7
+  texlive-binaries | 2020.20200327.54578-7+deb11u1 | pool/main/t/texlive-bin/texlive-binaries_2020.20200327.54578-7+deb11u1_arm64.deb | 7568240 | 41fcad16d2ff66823cee1fa65ca5966a1744d676c955ba0087a8d4e4fc4ecb9b
+  libbrotli1 | 1.0.9-2+b2 | pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb | 266964 | 52ca7f90de6cb6576a0a5cf5712fc4ae7344b79c44b8a1548087fd5d92bf1f64
+  libexpat1 | 2.2.10-2+deb11u5 | pool/main/e/expat/libexpat1_2.2.10-2+deb11u5_arm64.deb | 84128 | 8d20bfd061845bda0321d01accd6f8386ead5b1d7250a585d12b8d5fb1408ffa
+  libfontconfig1 | 2.13.1-4.2 | pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2_arm64.deb | 343668 | 18b13ef8a46e9d79ba6a6ba2db0c86e42583277b5d47f6942f3223e349c22641
+  libfreetype6 | 2.10.4+dfsg-1+deb11u1 | pool/main/f/freetype/libfreetype6_2.10.4+dfsg-1+deb11u1_arm64.deb | 392932 | b25f1c148498dd2b49dc30da0a2b2537a7bd0cb34afb8ea681dd145053c9a3f8
+  libglib2.0-0 | 2.66.8-1+deb11u4 | pool/main/g/glib2.0/libglib2.0-0_2.66.8-1+deb11u4_arm64.deb | 1289288 | 6acd43e7296d0f1baceb582bf323fffa6ce4d428f6ee88d9ebc0a45d9001a399
+  libgraphite2-3 | 1.3.14-1 | pool/main/g/graphite2/libgraphite2-3_1.3.14-1_arm64.deb | 75560 | 473362a74ba74ae630fc43675460fb5a1058564a635a301875e00f1c6f9b27cb
+  libharfbuzz0b | 2.7.4-1 | pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1_arm64.deb | 1444764 | d9f0345391cc661503d1508ccd318b3db48add354e706cf9d66fa16bf99e2d03
+  libicu67 | 67.1-7 | pool/main/i/icu/libicu67_67.1-7_arm64.deb | 8467172 | 776303db230b275d8a17dfe8f0012bf61093dfc910f0d51f175be36707686efe
+  libkpathsea6 | 2020.20200327.54578-7+deb11u1 | pool/main/t/texlive-bin/libkpathsea6_2020.20200327.54578-7+deb11u1_arm64.deb | 169612 | 5a1c8c80a5f7b274841199a9a95692d51548b64356e3cef51cc3a33ab3c95095
+  libpaper1 | 1.1.28+b1 | pool/main/libp/libpaper/libpaper1_1.1.28+b1_arm64.deb | 21364 | 434b598249ceb4dda0eafd5d098bf53ae6b14aff3414419dc9285bb39b8f58cf
+  libpcre3 | 2:8.39-13 | pool/main/p/pcre3/libpcre3_8.39-13_arm64.deb | 318400 | 21cac4064a41dbc354295c437f37bf623f9004513a97a6fa030248566aa986e9
+  libpng16-16 | 1.6.37-3 | pool/main/libp/libpng1.6/libpng16-16_1.6.37-3_arm64.deb | 288696 | f5f61274aa5f71b9e44b077bd7b9fa9cd5ff71d8b8295f47dc1b2d45378aa73e
+  libteckit0 | 2.5.10+ds1-3 | pool/main/t/teckit/libteckit0_2.5.10+ds1-3_arm64.deb | 292644 | 0bb9ce0ca1df8e13895b6dff590e2c0cd91f1cc0fa32527543613b322b74d5b5
+  libuuid1 | 2.36.1-8+deb11u2 | pool/main/u/util-linux/libuuid1_2.36.1-8+deb11u2_arm64.deb | 83444 | 2b3df73a725c3fe4ec8565ec04124e556122370fc63fd7886f7dfa25092df0ba
+
+下载地址（https://mirrors.huaweicloud.com/debian/ / https://mirrors.tuna.tsinghua.edu.cn/debian/ / https://mirror.nju.edu.cn/debian/ / https://archive.debian.org/debian/ + 文件名）：
+  texlive-base:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-base/texlive-base_2020.20210202-3_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-base/texlive-base_2020.20210202-3_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-base/texlive-base_2020.20210202-3_all.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-base/texlive-base_2020.20210202-3_all.deb
+  texlive-latex-base:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-base/texlive-latex-base_2020.20210202-3_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-base/texlive-latex-base_2020.20210202-3_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-base/texlive-latex-base_2020.20210202-3_all.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-base/texlive-latex-base_2020.20210202-3_all.deb
+  texlive-latex-recommended:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-base/texlive-latex-recommended_2020.20210202-3_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-base/texlive-latex-recommended_2020.20210202-3_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-base/texlive-latex-recommended_2020.20210202-3_all.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-base/texlive-latex-recommended_2020.20210202-3_all.deb
+  texlive-xetex:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-base/texlive-xetex_2020.20210202-3_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-base/texlive-xetex_2020.20210202-3_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-base/texlive-xetex_2020.20210202-3_all.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-base/texlive-xetex_2020.20210202-3_all.deb
+  texlive-lang-cjk:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-lang/texlive-lang-cjk_2020.20210202-2_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-lang/texlive-lang-cjk_2020.20210202-2_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-lang/texlive-lang-cjk_2020.20210202-2_all.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-lang/texlive-lang-cjk_2020.20210202-2_all.deb
+  texlive-lang-chinese:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-lang/texlive-lang-chinese_2020.20210202-2_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-lang/texlive-lang-chinese_2020.20210202-2_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-lang/texlive-lang-chinese_2020.20210202-2_all.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-lang/texlive-lang-chinese_2020.20210202-2_all.deb
+  fonts-lmodern:
+    https://mirrors.huaweicloud.com/debian/pool/main/l/lmodern/fonts-lmodern_2.004.5-6.1_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/l/lmodern/fonts-lmodern_2.004.5-6.1_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/l/lmodern/fonts-lmodern_2.004.5-6.1_all.deb
+    https://archive.debian.org/debian/pool/main/l/lmodern/fonts-lmodern_2.004.5-6.1_all.deb
+  texlive-fonts-recommended:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-base/texlive-fonts-recommended_2020.20210202-3_all.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-base/texlive-fonts-recommended_2020.20210202-3_all.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-base/texlive-fonts-recommended_2020.20210202-3_all.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-base/texlive-fonts-recommended_2020.20210202-3_all.deb
+  texlive-binaries:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-bin/texlive-binaries_2020.20200327.54578-7+deb11u1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-bin/texlive-binaries_2020.20200327.54578-7+deb11u1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-bin/texlive-binaries_2020.20200327.54578-7+deb11u1_arm64.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-bin/texlive-binaries_2020.20200327.54578-7+deb11u1_arm64.deb
+  libbrotli1:
+    https://mirrors.huaweicloud.com/debian/pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb
+    https://archive.debian.org/debian/pool/main/b/brotli/libbrotli1_1.0.9-2+b2_arm64.deb
+  libexpat1:
+    https://mirrors.huaweicloud.com/debian/pool/main/e/expat/libexpat1_2.2.10-2+deb11u5_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/e/expat/libexpat1_2.2.10-2+deb11u5_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/e/expat/libexpat1_2.2.10-2+deb11u5_arm64.deb
+    https://archive.debian.org/debian/pool/main/e/expat/libexpat1_2.2.10-2+deb11u5_arm64.deb
+  libfontconfig1:
+    https://mirrors.huaweicloud.com/debian/pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2_arm64.deb
+    https://archive.debian.org/debian/pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2_arm64.deb
+  libfreetype6:
+    https://mirrors.huaweicloud.com/debian/pool/main/f/freetype/libfreetype6_2.10.4+dfsg-1+deb11u1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/f/freetype/libfreetype6_2.10.4+dfsg-1+deb11u1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/f/freetype/libfreetype6_2.10.4+dfsg-1+deb11u1_arm64.deb
+    https://archive.debian.org/debian/pool/main/f/freetype/libfreetype6_2.10.4+dfsg-1+deb11u1_arm64.deb
+  libglib2.0-0:
+    https://mirrors.huaweicloud.com/debian/pool/main/g/glib2.0/libglib2.0-0_2.66.8-1+deb11u4_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/glib2.0/libglib2.0-0_2.66.8-1+deb11u4_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/g/glib2.0/libglib2.0-0_2.66.8-1+deb11u4_arm64.deb
+    https://archive.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0_2.66.8-1+deb11u4_arm64.deb
+  libgraphite2-3:
+    https://mirrors.huaweicloud.com/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-1_arm64.deb
+    https://archive.debian.org/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-1_arm64.deb
+  libharfbuzz0b:
+    https://mirrors.huaweicloud.com/debian/pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1_arm64.deb
+    https://archive.debian.org/debian/pool/main/h/harfbuzz/libharfbuzz0b_2.7.4-1_arm64.deb
+  libicu67:
+    https://mirrors.huaweicloud.com/debian/pool/main/i/icu/libicu67_67.1-7_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/i/icu/libicu67_67.1-7_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/i/icu/libicu67_67.1-7_arm64.deb
+    https://archive.debian.org/debian/pool/main/i/icu/libicu67_67.1-7_arm64.deb
+  libkpathsea6:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/texlive-bin/libkpathsea6_2020.20200327.54578-7+deb11u1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/texlive-bin/libkpathsea6_2020.20200327.54578-7+deb11u1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/texlive-bin/libkpathsea6_2020.20200327.54578-7+deb11u1_arm64.deb
+    https://archive.debian.org/debian/pool/main/t/texlive-bin/libkpathsea6_2020.20200327.54578-7+deb11u1_arm64.deb
+  libpaper1:
+    https://mirrors.huaweicloud.com/debian/pool/main/libp/libpaper/libpaper1_1.1.28+b1_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libp/libpaper/libpaper1_1.1.28+b1_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libp/libpaper/libpaper1_1.1.28+b1_arm64.deb
+    https://archive.debian.org/debian/pool/main/libp/libpaper/libpaper1_1.1.28+b1_arm64.deb
+  libpcre3:
+    https://mirrors.huaweicloud.com/debian/pool/main/p/pcre3/libpcre3_8.39-13_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/pcre3/libpcre3_8.39-13_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/p/pcre3/libpcre3_8.39-13_arm64.deb
+    https://archive.debian.org/debian/pool/main/p/pcre3/libpcre3_8.39-13_arm64.deb
+  libpng16-16:
+    https://mirrors.huaweicloud.com/debian/pool/main/libp/libpng1.6/libpng16-16_1.6.37-3_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libp/libpng1.6/libpng16-16_1.6.37-3_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/libp/libpng1.6/libpng16-16_1.6.37-3_arm64.deb
+    https://archive.debian.org/debian/pool/main/libp/libpng1.6/libpng16-16_1.6.37-3_arm64.deb
+  libteckit0:
+    https://mirrors.huaweicloud.com/debian/pool/main/t/teckit/libteckit0_2.5.10+ds1-3_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/teckit/libteckit0_2.5.10+ds1-3_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/t/teckit/libteckit0_2.5.10+ds1-3_arm64.deb
+    https://archive.debian.org/debian/pool/main/t/teckit/libteckit0_2.5.10+ds1-3_arm64.deb
+  libuuid1:
+    https://mirrors.huaweicloud.com/debian/pool/main/u/util-linux/libuuid1_2.36.1-8+deb11u2_arm64.deb
+    https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/u/util-linux/libuuid1_2.36.1-8+deb11u2_arm64.deb
+    https://mirror.nju.edu.cn/debian/pool/main/u/util-linux/libuuid1_2.36.1-8+deb11u2_arm64.deb
+    https://archive.debian.org/debian/pool/main/u/util-linux/libuuid1_2.36.1-8+deb11u2_arm64.deb
+
+载荷（8 个 .deb -> 工具目录 payload/debs/<文件名>；首次项目运行 / 换项目 / 清理后离线解到 $ZCODE_CLI_DEPS）：
+  texlive-base 2020.20210202-3 -> payload/debs/texlive-base_2020.20210202-3_all.deb（20842444 字节；解出 2430 个文件 / 16610083 字节，跳过 7 条软链）
+      usr/share/texlive/texmf-dist -> share/texlive/texmf-dist；排除 doc/**、source/**、scripts/**、texdoc/**、texdoctk/**
+  texlive-latex-base 2020.20210202-3 -> payload/debs/texlive-latex-base_2020.20210202-3_all.deb（1119676 字节；解出 1517 个文件 / 10210774 字节，跳过 0 条软链）
+      usr/share/texlive/texmf-dist -> share/texlive/texmf-dist；排除 doc/**、source/**、scripts/**
+  texlive-latex-recommended 2020.20210202-3 -> payload/debs/texlive-latex-recommended_2020.20210202-3_all.deb（14502668 字节；解出 1416 个文件 / 10282974 字节，跳过 0 条软链）
+      usr/share/texlive/texmf-dist -> share/texlive/texmf-dist；排除 doc/**、source/**、scripts/**
+  texlive-xetex 2020.20210202-3 -> payload/debs/texlive-xetex_2020.20210202-3_all.deb（12542520 字节；解出 170 个文件 / 4117325 字节，跳过 0 条软链）
+      usr/share/texlive/texmf-dist -> share/texlive/texmf-dist；排除 doc/**、source/**、scripts/**
+  texlive-lang-cjk 2020.20210202-2 -> payload/debs/texlive-lang-cjk_2020.20210202-2_all.deb（1165780 字节；解出 414 个文件 / 2308298 字节，跳过 212 条软链）
+      usr/share/texlive/texmf-dist -> share/texlive/texmf-dist；排除 doc/**、source/**、scripts/**
+  texlive-lang-chinese 2020.20210202-2 -> payload/debs/texlive-lang-chinese_2020.20210202-2_all.deb（46513940 字节；解出 220 个文件 / 39176770 字节，跳过 0 条软链）
+      usr/share/texlive/texmf-dist/tex -> share/texlive/texmf-dist/tex
+      usr/share/texlive/texmf-dist/fonts/opentype/public/fandol -> share/texlive/texmf-dist/fonts/opentype/public/fandol
+  fonts-lmodern 2.004.5-6.1 -> payload/debs/fonts-lmodern_2.004.5-6.1_all.deb（4540324 字节；解出 73 个文件 / 8132264 字节，跳过 0 条软链）
+      usr/share/texmf/fonts/opentype/public/lm -> share/texlive/texmf-dist/fonts/opentype/public/lm
+      usr/share/texmf/fonts/opentype/public/lm-math -> share/texlive/texmf-dist/fonts/opentype/public/lm-math
+  texlive-fonts-recommended 2020.20210202-3 -> payload/debs/texlive-fonts-recommended_2020.20210202-3_all.deb（5002112 字节；解出 1 个文件 / 1528 字节，跳过 0 条软链）
+      usr/share/texlive/texmf-dist/fonts/tfm/adobe/zapfding -> share/texlive/texmf-dist/fonts/tfm/adobe/zapfding
+  合计：8 个载荷包，解出 6241 个文件 / 90840016 字节，跳过 219 条软链（doc / source / scripts 不要；
+  texlive-fonts-recommended 只取 fonts/tfm/adobe/zapfding/pzdr.tfm（1528 字节，sha256 6b4254217851e285d1d5c6dfe677284396eeffc59f709ad775404b76dc99d513）：
+  软链不落盘：texlive-base 的 language.dat* / fmtutil.cnf / updmap.cfg（指向 /var/lib/texmf 的软链）、
+  texlive-lang-cjk 的 fonts/cmap/adobemapping 212 条（指向 poppler-data，未带）；xelatex.ini 不读 language.dat，
+  直接 xetex -ini 生成 xelatex.fmt；adobemapping 若在真机报 CJK CMap 缺失，需另立工具补 poppler-data（未核）。）
+
+运行时（15 个 .deb：texlive-binaries + 真实 DT_NEEDED 闭包里的 14 个库包；只取下面的文件，解完删 .deb）：
+  texlive-binaries 2020.20200327.54578-7+deb11u1（下载 7568240 字节）
+      usr/bin/xetex -> bin/xelatex（真 ELF）
+      usr/bin/xdvipdfmx -> bin/xdvipdfmx（真 ELF）
+      usr/bin/kpsewhich -> bin/kpsewhich（真 ELF）
+  libbrotli1 1.0.9-2+b2（下载 266964 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libexpat1 2.2.10-2+deb11u5（下载 84128 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libfontconfig1 2.13.1-4.2（下载 343668 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libfreetype6 2.10.4+dfsg-1+deb11u1（下载 392932 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libglib2.0-0 2.66.8-1+deb11u4（下载 1289288 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libgraphite2-3 1.3.14-1（下载 75560 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libharfbuzz0b 2.7.4-1（下载 1444764 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libicu67 67.1-7（下载 8467172 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libkpathsea6 2020.20200327.54578-7+deb11u1（下载 169612 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libpaper1 1.1.28+b1（下载 21364 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libpcre3 2:8.39-13（下载 318400 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libpng16-16 1.6.37-3（下载 288696 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libteckit0 2.5.10+ds1-3（下载 292644 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+  libuuid1 2.36.1-8+deb11u2（下载 83444 字节）
+      见 engine/cli/latex-packages.mjs 的 LATEX_RUNTIME_PACKAGES.pick（lib/<SONAME>）
+
+依赖闭包（从 bin/xelatex、bin/xdvipdfmx、bin/kpsewhich 的 ELF DT_NEEDED 递归算，不写死）：
+  入口：usr/bin/xetex -> bin/xelatex、usr/bin/xdvipdfmx -> bin/xdvipdfmx、usr/bin/kpsewhich -> bin/kpsewhich
+  闭包里的 16 个共享库（14 个包）：
+    libTECkit.so.0 <- libteckit0:usr/lib/aarch64-linux-gnu/libTECkit.so.0.0.0（xetex 要）
+    libbrotlicommon.so.1 <- libbrotli1:usr/lib/aarch64-linux-gnu/libbrotlicommon.so.1.0.9（libbrotlidec.so.1.0.9 要）
+    libbrotlidec.so.1 <- libbrotli1:usr/lib/aarch64-linux-gnu/libbrotlidec.so.1.0.9（libfreetype.so.6.17.4 要）
+    libexpat.so.1 <- libexpat1:lib/aarch64-linux-gnu/libexpat.so.1.6.12（libfontconfig.so.1.12.0 要）
+    libfontconfig.so.1 <- libfontconfig1:usr/lib/aarch64-linux-gnu/libfontconfig.so.1.12.0（xetex 要）
+    libfreetype.so.6 <- libfreetype6:usr/lib/aarch64-linux-gnu/libfreetype.so.6.17.4（libfontconfig.so.1.12.0、libharfbuzz.so.0.20704.0、xetex 要）
+    libglib-2.0.so.0 <- libglib2.0-0:usr/lib/aarch64-linux-gnu/libglib-2.0.so.0.6600.8（libharfbuzz.so.0.20704.0 要）
+    libgraphite2.so.3 <- libgraphite2-3:usr/lib/aarch64-linux-gnu/libgraphite2.so.3.2.1（libharfbuzz.so.0.20704.0、xetex 要）
+    libharfbuzz.so.0 <- libharfbuzz0b:usr/lib/aarch64-linux-gnu/libharfbuzz.so.0.20704.0（xetex 要）
+    libicudata.so.67 <- libicu67:usr/lib/aarch64-linux-gnu/libicudata.so.67.1（libicuuc.so.67.1 要）
+    libicuuc.so.67 <- libicu67:usr/lib/aarch64-linux-gnu/libicuuc.so.67.1（xetex 要）
+    libkpathsea.so.6 <- libkpathsea6:usr/lib/aarch64-linux-gnu/libkpathsea.so.6.3.2（kpsewhich、xdvipdfmx、xetex 要）
+    libpaper.so.1 <- libpaper1:usr/lib/aarch64-linux-gnu/libpaper.so.1.1.2（xdvipdfmx 要）
+    libpcre.so.3 <- libpcre3:lib/aarch64-linux-gnu/libpcre.so.3.13.3（libglib-2.0.so.0.6600.8 要）
+    libpng16.so.16 <- libpng16-16:usr/lib/aarch64-linux-gnu/libpng16.so.16.37.0（libfreetype.so.6.17.4、xdvipdfmx、xetex 要）
+    libuuid.so.1 <- libuuid1:usr/lib/aarch64-linux-gnu/libuuid.so.1.3.0（libfontconfig.so.1.12.0 要）
+  说明：02/06 文档列的 13 个库里有 libpcre2-8-0（那是 trixie glib 用的）；bullseye 的 libglib-2.0 2.66.8 的
+  DT_NEEDED 写的是 libpcre.so.3（libpcre3）。09 真机记录列的 7 个遗漏包里，libuuid1 / libexpat1 / libpcre3
+  确实在真实闭包里；libffi7 / libmount1 / libselinux1 / libblkid1 只有把 libglib2.0-0 包里的 libgio / libgobject
+  （没有任何入口 NEEDED 它们）也一起带上时才会出现；生成器按真实闭包不取这 4 个包；
+  02/06 列里的 libpcre2-8-0 也不取（bullseye 的 libglib 用 libpcre3）。
+  闭包之外的库由 App 自带的 glibc 2.31（engine/glibc/）提供：libc.so.6、libdl.so.2、libgcc_s.so.1、libm.so.6、libpthread.so.0、libstdc++.so.6、libz.so.1。
+  ELF 逐个核过：aarch64、16 KB 加载段对齐、无写死的绝对 RPATH/RUNPATH、符号版本与未定义符号都有定义。
+
+环境（主线清单的 depsSubdir / depsEnv 精确值；启动器会设，latex_main.py 也会在 os.environ.copy() 上补齐）：
+  depsSubdir: latex-texmf
+  depsEnv:
+    TEXMFROOT: {deps}/share/texlive
+    TEXMFDIST: {deps}/share/texlive/texmf-dist
+    TEXMF: {deps}/share/texlive/texmf-dist
+    TEXMFVAR: {deps}/var/texmf
+    TEXFORMATS: {deps}/var/texmf/web2c
+    TEXMFCNF: {deps}/share/texlive/texmf-dist/web2c
+    FONTCONFIG_FILE: {deps}/etc/fonts/fonts.conf
+  env: LC_ALL=C.UTF-8（static env；depsEnv 白名单里没有它）
+
+附件里的文件（40 个，不含本文件时 39 个）：
+  LICENSES/fonts-lmodern_copyright   7327 字节   sha256 d6ed520aa5a7ad376209ea8367a4781a3b6b76139b3376892b12500c0967ed44
+  LICENSES/libbrotli1_copyright   1354 字节   sha256 24a64e5bb83d0960d1835696a1e23c0896ad6055b0ca47c66ab0eb9a766324b1
+  LICENSES/libexpat1_copyright   1756 字节   sha256 60919fe1a156395ff14511bb6ff79756c50ade2fff59ac60c9bae1d8a7fe6292
+  LICENSES/libfontconfig1_copyright   1301 字节   sha256 b215a61cdd3e62b5b17cc28b1852c78acb3dd38be0fb30706f7efc050dba91db
+  LICENSES/libfreetype6_copyright   29848 字节   sha256 b69473ecae7165c2cebb49d3221e8264c41ce218346a352aeda3c81d2ee45c2d
+  LICENSES/libglib2.0-0_copyright   4119 字节   sha256 f65e92234e97932114d94d72fc898fcddc854345f77caae80af26ad5cd94cce8
+  LICENSES/libgraphite2-3_copyright   9348 字节   sha256 a33017ba0308c41bdbde4751bff349ab7b26af45fadbb1e3e7ac67c372985572
+  LICENSES/libharfbuzz0b_copyright   1852 字节   sha256 f04e7be76a1d2660b23bd0fbe9570fbf3e5beb2b657840410c08f08170b57172
+  LICENSES/libicu67_copyright   7288 字节   sha256 2f37c170c85e763bd01220ea475b1d63992a2d0a625689721658cf0cfdc3b866
+  LICENSES/libkpathsea6_copyright   25397 字节   sha256 8a35ca91b6332fe77d27c7c4e14d491bd5ea64c504d07774ca2639dbfbb1c344
+  LICENSES/libpaper1_copyright   501 字节   sha256 cad3983751aa8b828cc68d8d4080f1ad164cbf78ed896c73fe94abd50e697d8a
+  LICENSES/libpcre3_copyright   2765 字节   sha256 ac9276490d2fa167442ae1aae33926514ad10c8886baa40046c5e367fccc5938
+  LICENSES/libpng16-16_copyright   13341 字节   sha256 b2d88c45221e2016a5a0bb98406b45faf911f1aff87242eec12af05abae1de0a
+  LICENSES/libteckit0_copyright   14915 字节   sha256 fa1ab948b052b6ebf3c8132b30e036f009243e5885e19f8f523ad5b93cf2a4a6
+  LICENSES/libuuid1_copyright   23127 字节   sha256 d6db95a03f79a59a6f632a165779974502da00b61247ff26a79dd8e823beafa6
+  LICENSES/texlive-base_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-binaries_copyright   25397 字节   sha256 8a35ca91b6332fe77d27c7c4e14d491bd5ea64c504d07774ca2639dbfbb1c344
+  LICENSES/texlive-fonts-recommended_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-lang-chinese_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-lang-cjk_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-latex-base_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-latex-recommended_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-xetex_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  bin/latex_main.py   50906 字节   sha256 9b216d9b08e3694fccf9928a479f888caae5c607d60f9b4c21b6c2476c79df1a
+  locale/C.UTF-8/LC_ADDRESS   131 字节   sha256 e56fdac7f4d70bdb7517a9a3c98bbfefef52fcfb082d3a49c26eec93fd8f9d9d
+  locale/C.UTF-8/LC_COLLATE   1519554 字节   sha256 ac9ba9a7212536aa34e772cfe2666c55e14a1c057062c8e152bd8493569f6645
+  locale/C.UTF-8/LC_CTYPE   346132 字节   sha256 e19b13d271385be968316e97e08ef7a33d7702b8c370e93dbd9e7470933411c7
+  locale/C.UTF-8/LC_IDENTIFICATION   252 字节   sha256 a18e79a14c660aa2eb90d2e145e79c23a20915552797403eed8732c6a75b6500
+  locale/C.UTF-8/LC_MEASUREMENT   23 字节   sha256 bb14a6f2cbd5092a755e8f272079822d3e842620dd4542a8dfa1e5e72fc6115b
+  locale/C.UTF-8/LC_MESSAGES/SYS_LC_MESSAGES   48 字节   sha256 f9ad02f1d8eba721d4cbd50c365b5c681c39aec008f90bfc2be2dc80bfbaddcb
+  locale/C.UTF-8/LC_MONETARY   270 字节   sha256 cafa798824e8125971c72f9491b95f02f0fbeeb2429bcaeb17491fa5ef1a7f49
+  locale/C.UTF-8/LC_NAME   62 字节   sha256 14507aad9f806112e464b9ca94c93b2e4d759ddc612b5f87922d7cac7170697d
+  locale/C.UTF-8/LC_NUMERIC   50 字节   sha256 f5976e6b3e6b24dfe03caad6a5b98d894d8110d8bd15507e690fd60fd3e04ab2
+  locale/C.UTF-8/LC_PAPER   34 字节   sha256 cde048b81e2a026517cc707c906aebbd50f5ee3957b6f0c1c04699dffcb7c015
+  locale/C.UTF-8/LC_TELEPHONE   47 字节   sha256 f4caf0d12844219b65ba42edc7ec2f5ac1b2fc36a3c88c28887457275daca1ee
+  locale/C.UTF-8/LC_TIME   3360 字节   sha256 0910b595d1d5d4e52cc0f415bbb1ff07c015d6860d34aae02505dd9973a63154
+  share/latex/deps-manifest.json   547796 字节   sha256 7fd97f3ba493b82f1c04a9606623a908391a5789573969be0dc665ea16ca1ff9
+  share/latex/fonts.conf.in   732 字节   sha256 33233bb308d64187f548e7aa4a5c833b9e8c6973cb8a0f4b0f1ece75a5e61953
+  share/latex/templates/ctexart.tex   1401 字节   sha256 6787c1b176c82237dc38d01dea64a51301ff8ef6e3fed448eb86e9ff2ef7fb0a
+  SOURCES.txt   本文件
+
+LICENSES（每个包的 usr/share/doc/<包>/copyright 原文，共 23 个）：
+  LICENSES/texlive-base_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-latex-base_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-latex-recommended_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-xetex_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-lang-cjk_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-lang-chinese_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/fonts-lmodern_copyright   7327 字节   sha256 d6ed520aa5a7ad376209ea8367a4781a3b6b76139b3376892b12500c0967ed44
+  LICENSES/texlive-fonts-recommended_copyright   33441 字节   sha256 7595a55d2c12687ad3b0cc9864f927e5f847187a3b0b32a0d3540e18268a0cd2
+  LICENSES/texlive-binaries_copyright   25397 字节   sha256 8a35ca91b6332fe77d27c7c4e14d491bd5ea64c504d07774ca2639dbfbb1c344
+  LICENSES/libbrotli1_copyright   1354 字节   sha256 24a64e5bb83d0960d1835696a1e23c0896ad6055b0ca47c66ab0eb9a766324b1
+  LICENSES/libexpat1_copyright   1756 字节   sha256 60919fe1a156395ff14511bb6ff79756c50ade2fff59ac60c9bae1d8a7fe6292
+  LICENSES/libfontconfig1_copyright   1301 字节   sha256 b215a61cdd3e62b5b17cc28b1852c78acb3dd38be0fb30706f7efc050dba91db
+  LICENSES/libfreetype6_copyright   29848 字节   sha256 b69473ecae7165c2cebb49d3221e8264c41ce218346a352aeda3c81d2ee45c2d
+  LICENSES/libglib2.0-0_copyright   4119 字节   sha256 f65e92234e97932114d94d72fc898fcddc854345f77caae80af26ad5cd94cce8
+  LICENSES/libgraphite2-3_copyright   9348 字节   sha256 a33017ba0308c41bdbde4751bff349ab7b26af45fadbb1e3e7ac67c372985572
+  LICENSES/libharfbuzz0b_copyright   1852 字节   sha256 f04e7be76a1d2660b23bd0fbe9570fbf3e5beb2b657840410c08f08170b57172
+  LICENSES/libicu67_copyright   7288 字节   sha256 2f37c170c85e763bd01220ea475b1d63992a2d0a625689721658cf0cfdc3b866
+  LICENSES/libkpathsea6_copyright   25397 字节   sha256 8a35ca91b6332fe77d27c7c4e14d491bd5ea64c504d07774ca2639dbfbb1c344
+  LICENSES/libpaper1_copyright   501 字节   sha256 cad3983751aa8b828cc68d8d4080f1ad164cbf78ed896c73fe94abd50e697d8a
+  LICENSES/libpcre3_copyright   2765 字节   sha256 ac9276490d2fa167442ae1aae33926514ad10c8886baa40046c5e367fccc5938
+  LICENSES/libpng16-16_copyright   13341 字节   sha256 b2d88c45221e2016a5a0bb98406b45faf911f1aff87242eec12af05abae1de0a
+  LICENSES/libteckit0_copyright   14915 字节   sha256 fa1ab948b052b6ebf3c8132b30e036f009243e5885e19f8f523ad5b93cf2a4a6
+  LICENSES/libuuid1_copyright   23127 字节   sha256 d6db95a03f79a59a6f632a165779974502da00b61247ff26a79dd8e823beafa6
+
+locale/C.UTF-8/（12 个文件，共 1869963 字节）：
+  从 engine/cli/jdk-support/locale/C.UTF-8/ 原样拷（同一份 Debian 11 libc-bin 2.31-13+deb11u11 的 C.UTF-8 数据，
+  LGPL-2.1-or-later；每个文件的 sha256 和那边 SOURCES.txt 一致）。为什么要带：glibc 2.31 没有内置 UTF-8 locale，
+  没有它中文文件名和输出会退成 ASCII；启动器看到工具目录下真实 locale/ 就把 LOCPATH 指过来。
+  locale/C.UTF-8/LC_ADDRESS   131 字节   sha256 e56fdac7f4d70bdb7517a9a3c98bbfefef52fcfb082d3a49c26eec93fd8f9d9d
+  locale/C.UTF-8/LC_COLLATE   1519554 字节   sha256 ac9ba9a7212536aa34e772cfe2666c55e14a1c057062c8e152bd8493569f6645
+  locale/C.UTF-8/LC_CTYPE   346132 字节   sha256 e19b13d271385be968316e97e08ef7a33d7702b8c370e93dbd9e7470933411c7
+  locale/C.UTF-8/LC_IDENTIFICATION   252 字节   sha256 a18e79a14c660aa2eb90d2e145e79c23a20915552797403eed8732c6a75b6500
+  locale/C.UTF-8/LC_MEASUREMENT   23 字节   sha256 bb14a6f2cbd5092a755e8f272079822d3e842620dd4542a8dfa1e5e72fc6115b
+  locale/C.UTF-8/LC_MESSAGES/SYS_LC_MESSAGES   48 字节   sha256 f9ad02f1d8eba721d4cbd50c365b5c681c39aec008f90bfc2be2dc80bfbaddcb
+  locale/C.UTF-8/LC_MONETARY   270 字节   sha256 cafa798824e8125971c72f9491b95f02f0fbeeb2429bcaeb17491fa5ef1a7f49
+  locale/C.UTF-8/LC_NAME   62 字节   sha256 14507aad9f806112e464b9ca94c93b2e4d759ddc612b5f87922d7cac7170697d
+  locale/C.UTF-8/LC_NUMERIC   50 字节   sha256 f5976e6b3e6b24dfe03caad6a5b98d894d8110d8bd15507e690fd60fd3e04ab2
+  locale/C.UTF-8/LC_PAPER   34 字节   sha256 cde048b81e2a026517cc707c906aebbd50f5ee3957b6f0c1c04699dffcb7c015
+  locale/C.UTF-8/LC_TELEPHONE   47 字节   sha256 f4caf0d12844219b65ba42edc7ec2f5ac1b2fc36a3c88c28887457275daca1ee
+  locale/C.UTF-8/LC_TIME   3360 字节   sha256 0910b595d1d5d4e52cc0f415bbb1ff07c015d6860d34aae02505dd9973a63154
+
+手写文件（不是生成器产出的；哈希在这里钉住，改了要重新生成）：
+  bin/latex_main.py   sha256 9b216d9b08e3694fccf9928a479f888caae5c607d60f9b4c21b6c2476c79df1a
+  share/latex/fonts.conf.in   sha256 33233bb308d64187f548e7aa4a5c833b9e8c6973cb8a0f4b0f1ece75a5e61953
+  share/latex/templates/ctexart.tex   sha256 6787c1b176c82237dc38d01dea64a51301ff8ef6e3fed448eb86e9ff2ef7fb0a
+    bin/latex_main.py：纯标准库入口。首次运行 / 换项目 / 清理后用 ar + tar 安全解 payload/debs（拒绝绝对路径 / .. /
+    设备节点，软链跳过不落盘），生成 fonts.conf（FONTCONFIG_FILE）和 ls-R；复用已有目录时按完整清单核存在 / 大小、
+    对 pzdr.tfm 核 sha256，发现不符自动离线重解，手改 ls-R 会重生成、遗留的 pzdr.tfm 冒充副本会清掉；首次编译生成 xelatex.fmt 到项目依赖目录
+    var/texmf/web2c/；编译两段：bin/xelatex -no-shell-escape -interaction=nonstopmode -halt-on-error -no-pdf 然后
+    bin/xdvipdfmx；不用 shell=True / fexecve / execveat，不用 PATH 找 xdvipdfmx，不重建不完整 env。
+    share/latex/fonts.conf.in：字体配置模板；share/latex/templates/ctexart.tex：最小中文模板。
+
+许可：
+  TeX Live 汇编许可（LPPL / GPL / OFL 等）+ 各依赖库许可（BSD / MIT / LGPL / GPL 等）；逐包原文在 LICENSES/。
+  本工具不修改包里的二进制 / 库 / 宏包 / 字体字节，只按规则取文件、按 SONAME 改名（真文件，不是软链）。
+
+没验的 / 限制（电脑上只做静态核对，没在手机上编 PDF）：
+  · 真机经启动器跑通完整：解包、生成 xelatex.fmt（材料在平板上实测约 1.6 秒 / 167 MB，本仓库没有重新实测，不夸大）、
+    ctex 中文 + 公式 + 常用宏包编出 PDF、xdvipdfmx 字体嵌入、窄权限、16 KB 页（这台 pad 是 4 KB 页）；
+  · 不支持的宏包（载荷里没有）：tikz / pgf、tcolorbox、enumitem、biblatex、multirow、makecell、siunitx、
+    titlesec、tocloft、xurl、cleveref 等；只能用实际包清单里有的；
+  · 没有 Perl / tlmgr / bibtex 可执行驱动（只带 xelatex + xdvipdfmx + kpsewhich）；
+  · texlive-lang-cjk 的 adobemapping 软链未带（见上「载荷」）；
+  · 安装器对 archive: files + extraPackages 的进度 / 空间预检会把 extraPackages 漏算（共享文件不改，需主线补）。
+

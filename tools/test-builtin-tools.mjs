@@ -240,8 +240,8 @@ try {
     mkdirSync(join(copyEngine, "cli"), { recursive: true });
     for (const file of ["guard-rules.cjs", "file-guard.cjs", "hardline.cjs"]) copyFileSync(join(engineDir, file), join(copyEngine, file));
     // state.mjs 是 guard-rules 直接 require 的；它只 import 这五个包清单（不要 builtin-tools.mjs）。
-    // 1.7.4 新增 sqlline-packages.mjs / ssh-packages.mjs，state.mjs 启动时静态 import 它们，缺一个就会加载失败。
-    for (const file of ["state.mjs", "octave-packages.mjs", "php-packages.mjs", "imagemagick-packages.mjs", "sqlline-packages.mjs", "ssh-packages.mjs"]) {
+    // state.mjs 启动时静态 import 的包清单都要拷；1.7.5 新增 OCR / LaTeX 清单，缺一个就会加载失败。
+    for (const file of ["state.mjs", "octave-packages.mjs", "php-packages.mjs", "imagemagick-packages.mjs", "sqlline-packages.mjs", "ssh-packages.mjs", "ocr-packages.mjs", "latex-packages.mjs"]) {
       copyFileSync(join(engineDir, "cli", file), join(copyEngine, "cli", file));
     }
     assert.equal(existsSync(join(copyEngine, "cli", "builtin-tools.mjs")), false);

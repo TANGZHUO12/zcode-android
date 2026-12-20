@@ -11,7 +11,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 - **写**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
 
 写出来的产物一律放**当前工作区**：Word / PPT 脚本用 Bash 跑，相对路径就是工作区；Excel 和「改已有的 Word / PPT」走 `python_run`，要把 `cwd` 指到工作区（不写 `cwd` 时文件会落到 App 的主目录，见下面「写 Excel」）。只有用户明确说「放到我能找到的地方」才放 `Download`。
-**文档工具不会自动调外置工具**（没有做桥）：外置工具（ffmpeg / ImageMagick / 外置 JDK 等）生成的文档 / 图片 / PDF 要先落到当前工作区（或 `Download`），再交给 `read_document` / `document_screenshot`；它们不认 `$TMPDIR`、工具家、App 主目录。
+**文档工具不会自动调外置工具**（没有做桥）：外置工具（ffmpeg（外置） / ImageMagick（外置） / JDK（外置）等）生成的文档 / 图片 / PDF 要先落到当前工作区（或 `Download`），再交给 `read_document` / `document_screenshot`；它们不认 `$TMPDIR`、工具家、App 主目录。
 
 ### 八个工具（全名带 `mcp__zcode_…` 前缀）
 
@@ -50,7 +50,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 | rtf / odt / epub | 正文；epub 按章节（`pages` 按章，默认前 10 章），rtf 按行（`range`，默认 400 行）；odt 一次读完，靠 `maxChars` 截断 |
 | txt / md / markdown / csv / tsv / json / jsonl / log / xml / html / htm / yaml / yml / ini / conf / srt / vtt | 自动识别 UTF-8、UTF-16（带 BOM）、GB18030（中文老文件常见）；按行分页，默认 400 行；md 的 `outline` 给标题目录，csv / tsv 给表头 |
 
-旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。R 的数据文件（`.rds` / `.RData` / `.rda`）和 MATLAB 的 `.mat` 这里读不了：装了「R工程」（`cli-r`）用 `readRDS()` / `load()` 读出来转成表格；`.mat` 用「科学计算」（`cli-octave`）的 `load()`，或外置 Python 装 `scipy`。`.xlsm`（带宏的工作簿）也不在支持列表里：`read_document`、`document_screenshot`、`document_pdf`、`xlsx_lint` 都不认，改用 `python_run` 里的 openpyxl（`load_workbook(..., keep_vba=True)`）；带宏的 `.docm` / `.pptm` 同样不认（`docx_lint` / `pptx_lint` 也只认 `.docx` / `.pptx`），先让用户另存为 `.docx` / `.pptx`。
+旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。R 的数据文件（`.rds` / `.RData` / `.rda`）和 MATLAB 的 `.mat` 这里读不了：装了「R工程（外置）」（`cli-r`）用 `readRDS()` / `load()` 读出来转成表格；`.mat` 用「科学计算（外置）」（`cli-octave`）的 `load()`，或外置 Python 装 `scipy`。要排 `.tex` 生成中文 PDF 时，装了并打开「LaTeX（外置）」（Python（外置）卡片下的子项，先装开 Python）按 `cli-latex` 走，能用的宏包和缺宏包限制以 `cli-latex` 正文为准。`.xlsm`（带宏的工作簿）也不在支持列表里：`read_document`、`document_screenshot`、`document_pdf`、`xlsx_lint` 都不认，改用 `python_run` 里的 openpyxl（`load_workbook(..., keep_vba=True)`）；带宏的 `.docm` / `.pptm` 同样不认（`docx_lint` / `pptx_lint` 也只认 `.docx` / `.pptx`），先让用户另存为 `.docx` / `.pptx`。
 
 `docx` 的 Heading 1 读出来是 `##`（文档标题 Title 才是 `#`），回读核对时别以为层级错了。修订里删掉的内容（`w:del`）和批注不读；新写的公式没有缓存值，`xlsx` 里读出来是公式文本（如 `SUM(A1:B1)`，不带 `=`），不是算好的结果。
 
@@ -66,9 +66,8 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 - 表格优先整表读，不要一列一列反复读。
 - `xlsx` 里公式有缓存值就给缓存值（Excel / WPS 存过的文件就是这样），没有缓存值就给公式文本（不带 `=`），第一行会提示有几个这样的格子——要结果调 `xlsx_calc`。`read_document` 自己不重新计算。
 - 编码：UTF-8（含 BOM）、UTF-16、GB18030 自动识别；GB18030 里四字节的生僻字可能变成 `�`。
-- `pdf` 里没有文字层的页（扫描件、纯图片页）读不出字，这里**没有 OCR**：能看图的模型用 `mcp__zcode_browser__document_screenshot`
-  （`path` 指向这个 PDF，`page` 填页码）一页一页看；页数多的先看 `mode="outline"` 的页数，挑关键的页看。不能看图的，如实告诉用户
-  读不出图片里的字，请他提供文字版。别对同一页反复试。
+- `pdf` 里没有文字层的页（扫描件、纯图片页）读不出字：能看图的模型用 `mcp__zcode_browser__document_screenshot`
+  （`path` 指向这个 PDF，`page` 填页码）一页一页看；页数多的先看 `mode="outline"` 的页数，挑关键的页看。要可复制文字 / 坐标时，用户装了并打开「OCR（外置）」（「Python（外置）」卡片下的子项，先装并开 Python）就按 `cli-ocr` 用 `ocr` 识别（OCR 只吃图片，PDF 先用 `document_screenshot` 或 ImageMagick（外置）转图；PP-OCRv6 small 本地模型、不联网）；没装就如实说读不出图片里的字，请他提供文字版或去「设置 → CLI」看 OCR 介绍（不主动劝装）。别对同一页反复试。
 - 不要用 Bash 里的 `unzip` 去拆 docx/xlsx——直接 `read_document`。
 
 ## 二、写文档

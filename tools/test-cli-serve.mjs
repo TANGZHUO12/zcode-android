@@ -26,6 +26,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readTotalMemKb, resolveRssLimitKb } from "../engine/cli/run.mjs";
+import { CATALOG, catalogEntry } from "../engine/cli/state.mjs";
 import {
   argHasLoopbackHost,
   argHasPort,
@@ -627,6 +629,57 @@ async function main() {
     const ws4 = realpathSync(ws4Raw);
     writeFileSync(join(ws4, ".zcode"), "not a dir");
     assert.throws(() => prepareServeLog(ws4, "srv-file"), /不是目录/);
+  });
+
+  await test("rssLimitPercent：纯 helper 规则；/proc/meminfo 读不到回退 rssLimitKb，没有就禁用并记日志；serve tick 共用", async () => {
+    assert.equal(resolveRssLimitKb({ rssLimitKb: 1024 }, 10_000), 1024);
+    assert.equal(resolveRssLimitKb({ rssLimitPercent: 10 }, 10_000), 1000);
+    assert.equal(resolveRssLimitKb({ rssLimitPercent: 10, rssLimitKb: 2048 }, null), 2048);
+    const logs = [];
+    assert.equal(resolveRssLimitKb({ rssLimitPercent: 10 }, null, { log: (line) => logs.push(line), name: "x" }), 0);
+    assert.ok(logs.some((line) => line.includes("禁用内存看门狗")));
+    assert.equal(resolveRssLimitKb({ rssLimitPercent: 0, rssLimitKb: 2048 }, 10_000, { log: (line) => logs.push(line) }), 2048);
+    const proc = join(root, "fake-proc");
+    mkdirSync(proc, { recursive: true });
+    writeFileSync(join(proc, "meminfo"), "MemTotal:       8192000 kB\nMemFree: 1 kB\n");
+    assert.equal(readTotalMemKb(proc), 8192000);
+    assert.equal(readTotalMemKb(join(root, "no-proc")), null);
+
+    const app = join(root, "rss-serve-app");
+    mkdirSync(join(app, "files", "run"), { recursive: true });
+    writeFileSync(join(app, "files", "run", "guard-rules.json"), "{}");
+    writeServeRegistry(serveRegistryFile(app), [fakeEntry({ id: "srv-rss", tool: "php", pid: 1234, pgid: 1234, port: 8200, startTicks: 555 })]);
+    const php = catalogEntry("php");
+    const saved = { rssLimitKb: php.rssLimitKb, rssLimitPercent: php.rssLimitPercent };
+    php.rssLimitPercent = 10;
+    php.rssLimitKb = 0;
+    const kills = [];
+    let alive = true;
+    try {
+      const manager = createServeManager({
+        appDir: app,
+        engineDir: root,
+        nativeDir: join(root, "native"),
+        log: () => {},
+        readBootId: () => "boot-a",
+        readStat: (pid) => statLine({ pid, pgrp: pid, starttime: 555 }),
+        readCmdline: () => phpCmdline(8200),
+        groupAlive: () => alive,
+        rssOfGroup: () => 5000,
+        readTotalMemKb: () => 10_000,
+        sleep: async () => {},
+        kill: (target, signal) => {
+          kills.push([target, signal]);
+          if (signal === "SIGKILL") alive = false;
+        },
+      });
+      assert.equal(manager.reconcile().adopted.length, 1);
+      manager.tick();
+      assert.deepEqual(kills, [[-1234, "SIGKILL"]], "5000 kB > 10% of 10000 kB，应当停掉整组");
+    } finally {
+      php.rssLimitKb = saved.rssLimitKb;
+      php.rssLimitPercent = saved.rssLimitPercent;
+    }
   });
 
   await test("端口探测：没人监听返回 false；有人在 127.0.0.1 上监听时返回 true", async () => {

@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!--
+  外置 LaTeX 的 fontconfig 配置模板。首次解包时由 bin/latex_main.py 把下面两个占位符
+  （TEXMFDIST / FONTCONFIG_CACHE）换成项目依赖目录里的绝对路径，写到
+  <ZCODE_CLI_DEPS>/etc/fonts/fonts.conf；清单的 depsEnv 把 FONTCONFIG_FILE 指过去。
+  安卓没有 /etc/fonts，fontconfig 2.13.1 的 <dir> 又只认绝对路径，所以只能在运行时生成。
+  字体由 kpathsea 按文件名找（Fandol / Latin Modern），这里给 libfontconfig 一个合法的配置和可写缓存。
+-->
+<fontconfig>
+  <dir>{{TEXMFDIST}}/fonts/opentype</dir>
+  <cachedir>{{FONTCONFIG_CACHE}}</cachedir>
+</fontconfig>

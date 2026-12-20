@@ -436,6 +436,10 @@ static int env_name_forbidden(const char *name, size_t length) {
         "PUB_HOSTED_URL", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS",
         // glibc 自己的三个：GLIBC_TUNABLES 改运行库的行为，NLSPATH / HOSTALIASES 让它去指定的地方读文件。
         "GLIBC_TUNABLES", "NLSPATH", "HOSTALIASES",
+        // 1.7.5：这些由 depsEnv 白名单通过启动器设死，清单静态 env 不许再写。
+        "R_LIBS_USER", "PUB_CACHE", "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "COMPOSER_CACHE_DIR",
+        "GRADLE_USER_HOME", "MAVEN_OPTS", "ANDROID_USER_HOME",
+        "TEXMFROOT", "TEXMFDIST", "TEXMF", "TEXMFVAR", "TEXFORMATS", "TEXMFCNF", "FONTCONFIG_FILE",
     };
     static const char *const families[] = {"LD_", "ZCODE_", "ZC_", "XDG_", "PYTHON", "PIP_", "SSL_CERT_"};
     for (size_t i = 0; i < sizeof exact / sizeof exact[0]; i++) {
@@ -447,6 +451,421 @@ static int env_name_forbidden(const char *name, size_t length) {
         if (width <= length && strncmp(name, families[i], width) == 0) return 1;
     }
     return 0;
+}
+
+/* ── 1.7.5：项目级依赖环境变量（depsEnv） ───────────────────────────────── */
+
+#define DEPS_ENV_MAX 8
+#define DEPS_NAME_CAP 64
+#define DEPS_VALUE_CAP 512
+#define DEPS_VALUE_MAX 511
+
+static int same_or_under(const char *path, const char *root);
+
+/** depsEnv 的变量名白名单（独立于 env_name_forbidden；LaTeX 的七个先留名）。 */
+static int deps_env_name_allowed(const char *name, size_t length) {
+    static const char *const allowed[] = {
+        "R_LIBS_USER", "PUB_CACHE", "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "COMPOSER_CACHE_DIR",
+        "GRADLE_USER_HOME", "MAVEN_OPTS", "ANDROID_USER_HOME",
+        "TEXMFROOT", "TEXMFDIST", "TEXMF", "TEXMFVAR", "TEXFORMATS", "TEXMFCNF", "FONTCONFIG_FILE",
+    };
+    for (size_t i = 0; i < sizeof allowed / sizeof allowed[0]; i++) {
+        if (strlen(allowed[i]) == length && strncmp(name, allowed[i], length) == 0) return 1;
+    }
+    return 0;
+}
+
+/** depsEnv 里值是文件（不是目录）的变量：目前只有 FONTCONFIG_FILE。 */
+static int deps_env_is_file_var(const char *name) {
+    return strcmp(name, "FONTCONFIG_FILE") == 0;
+}
+
+static int deps_segment_ok(const char *text, size_t length) {
+    if (length == 0) return 0;
+    if (length == 1 && text[0] == '.') return 0;
+    if (length == 2 && text[0] == '.' && text[1] == '.') return 0;
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)text[i];
+        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
+/** 值模板：恰好一个 {deps}；除 MAVEN_OPTS 的固定前缀外只能是 {deps} 或 {deps}/干净相对路径。 */
+static int deps_value_ok(const char *name, const char *value, char *why, size_t why_capacity) {
+    if (!value || !value[0]) {
+        snprintf(why, why_capacity, "depsEnv 的值不能是空的");
+        return 0;
+    }
+    if (strlen(value) > DEPS_VALUE_MAX) {
+        snprintf(why, why_capacity, "depsEnv 的值太长（上限 %d 字节）", DEPS_VALUE_MAX);
+        return 0;
+    }
+    int found = 0;
+    for (const char *scan = value; *scan;) {
+        if (strncmp(scan, "{deps}", 6) == 0) {
+            found++;
+            scan += 6;
+            continue;
+        }
+        unsigned char c = (unsigned char)*scan++;
+        if (c < 0x20 || c == 0x7f) {
+            snprintf(why, why_capacity, "depsEnv 的值里有控制字符");
+            return 0;
+        }
+        if (c == '{' || c == '}') {
+            snprintf(why, why_capacity, "depsEnv 的值里除 {deps} 外不能有别的花括号");
+            return 0;
+        }
+    }
+    if (found != 1) {
+        snprintf(why, why_capacity, "depsEnv 的值必须恰好含一个 {deps}");
+        return 0;
+    }
+    const char *path = value;
+    if (strcmp(name, "MAVEN_OPTS") == 0) {
+        const char *prefix = "-Dmaven.repo.local=";
+        size_t length = strlen(prefix);
+        if (strncmp(value, prefix, length) != 0) {
+            snprintf(why, why_capacity, "MAVEN_OPTS 只允许 -Dmaven.repo.local={deps}[/...]");
+            return 0;
+        }
+        path += length;
+    }
+    if (strncmp(path, "{deps}", 6) != 0) {
+        snprintf(why, why_capacity, "depsEnv 的值必须以 {deps} 开头（MAVEN_OPTS 前缀除外）");
+        return 0;
+    }
+    const char *suffix = path + 6;
+    if (*suffix == 0) {
+        if (deps_env_is_file_var(name)) {
+            snprintf(why, why_capacity, "文件型 depsEnv 的值必须指向 {deps} 下面的文件");
+            return 0;
+        }
+        return 1;
+    }
+    if (*suffix != '/') {
+        snprintf(why, why_capacity, "depsEnv 的 {deps} 后面要么没有内容，要么以 / 开头");
+        return 0;
+    }
+    const char *segment = suffix + 1;
+    if (!*segment) {
+        snprintf(why, why_capacity, "depsEnv 的 {deps} 后面不能是空段");
+        return 0;
+    }
+    for (;;) {
+        const char *end = segment;
+        while (*end && *end != '/') end++;
+        if (!deps_segment_ok(segment, (size_t)(end - segment))) {
+            snprintf(why, why_capacity, "depsEnv 的相对路径段不合规矩（不允许 . / .. / 空段或特殊字符）");
+            return 0;
+        }
+        if (*end == 0) return 1;
+        segment = end + 1;
+        if (!*segment) {
+            snprintf(why, why_capacity, "depsEnv 的 {deps} 后面不能以 / 结尾");
+            return 0;
+        }
+    }
+}
+
+static int parse_deps_env_object(const char *open, const char *close,
+                                 char names[][DEPS_NAME_CAP], char values[][DEPS_VALUE_CAP],
+                                 int capacity, char *why, size_t why_capacity) {
+    int count = 0;
+    const char *cursor = open;
+    for (;;) {
+        cursor = zc_json_skip_space(cursor, close);
+        if (cursor >= close || *cursor == '}') return count;
+        if (*cursor == ',') {
+            cursor++;
+            continue;
+        }
+        if (*cursor != '"') {
+            snprintf(why, why_capacity, "depsEnv 不是「名字:值」的样子");
+            return -1;
+        }
+        const char *name_start = cursor + 1;
+        const char *name_end = memchr(name_start, '"', (size_t)(close - name_start));
+        if (!name_end) {
+            snprintf(why, why_capacity, "depsEnv 的名字没有收尾");
+            return -1;
+        }
+        size_t name_length = (size_t)(name_end - name_start);
+        if (!deps_env_name_allowed(name_start, name_length)) {
+            snprintf(why, why_capacity, "depsEnv 里的变量名不在白名单里");
+            return -1;
+        }
+        for (int i = 0; i < count; i++) {
+            if (strlen(names[i]) == name_length && strncmp(names[i], name_start, name_length) == 0) {
+                snprintf(why, why_capacity, "depsEnv 的变量名重复了");
+                return -1;
+            }
+        }
+        if (count >= capacity) {
+            snprintf(why, why_capacity, "depsEnv 超过 %d 条", capacity);
+            return -1;
+        }
+        cursor = zc_json_skip_space(name_end + 1, close);
+        if (cursor >= close || *cursor != ':') {
+            snprintf(why, why_capacity, "depsEnv 的名字后面不是冒号");
+            return -1;
+        }
+        cursor = zc_json_skip_space(cursor + 1, close);
+        if (cursor >= close || *cursor != '"') {
+            snprintf(why, why_capacity, "depsEnv 的值必须是字符串");
+            return -1;
+        }
+        char value[DEPS_VALUE_CAP];
+        if (!zc_json_string(cursor, close, value, sizeof value)) {
+            snprintf(why, why_capacity, "depsEnv 的值解不出来（太长或没收尾）");
+            return -1;
+        }
+        char name[DEPS_NAME_CAP];
+        if (name_length >= sizeof name) {
+            snprintf(why, why_capacity, "depsEnv 的变量名太长");
+            return -1;
+        }
+        memcpy(name, name_start, name_length);
+        name[name_length] = 0;
+        if (!deps_value_ok(name, value, why, why_capacity)) return -1;
+        const char *scan = cursor + 1;
+        while (scan < close && *scan != '"') {
+            if (*scan == '\\' && scan + 1 < close) scan++;
+            scan++;
+        }
+        if (scan >= close) {
+            snprintf(why, why_capacity, "depsEnv 的值没有收尾");
+            return -1;
+        }
+        memcpy(names[count], name, name_length + 1);
+        memcpy(values[count], value, strlen(value) + 1);
+        count++;
+        cursor = scan + 1;
+    }
+}
+
+static int expand_deps_env_value(const char *name, const char *template, const char *deps,
+                                 char *out, size_t capacity, char *why, size_t why_capacity) {
+    if (!deps || deps[0] != '/') {
+        snprintf(why, why_capacity, "项目依赖目录必须是绝对路径");
+        return 0;
+    }
+    if (!deps_value_ok(name, template, why, why_capacity)) return 0;
+    const char *path = template;
+    size_t prefix_length = 0;
+    if (strcmp(name, "MAVEN_OPTS") == 0) {
+        const char *prefix = "-Dmaven.repo.local=";
+        prefix_length = strlen(prefix);
+        path += prefix_length;
+    }
+    const char *suffix = path + 6; /* after {deps} */
+    int written = snprintf(out, capacity, "%.*s%s%s", (int)prefix_length, template, deps, suffix);
+    if (written < 0 || (size_t)written >= capacity) {
+        snprintf(why, why_capacity, "depsEnv 展开后太长");
+        return 0;
+    }
+    if (strlen(out) > DEPS_VALUE_MAX) {
+        snprintf(why, why_capacity, "depsEnv 展开后超过 %d 字节", DEPS_VALUE_MAX);
+        return 0;
+    }
+    const char *expanded_path = out + prefix_length;
+    if (strncmp(expanded_path, deps, strlen(deps)) != 0
+        || (expanded_path[strlen(deps)] != 0 && expanded_path[strlen(deps)] != '/')) {
+        snprintf(why, why_capacity, "depsEnv 展开后不在项目依赖目录下面");
+        return 0;
+    }
+    for (const char *scan = expanded_path; *scan; scan++) {
+        if ((unsigned char)*scan < 0x20 || (unsigned char)*scan == 0x7f) {
+            snprintf(why, why_capacity, "depsEnv 展开后有控制字符");
+            return 0;
+        }
+        if (*scan == '{' || *scan == '}') {
+            snprintf(why, why_capacity, "depsEnv 展开后还剩花括号");
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** 建好 deps 根目录和 [suffix]（如 /packages、/gradle-home）的每一级；逐级拒软链/非目录，且 realpath 必须在项目缓存下面。 */
+static int ensure_deps_directory(const char *deps, const char *project_cache, const char *suffix,
+                                 char *why, size_t why_capacity) {
+    if (!deps || deps[0] != '/' || !project_cache || project_cache[0] != '/') {
+        snprintf(why, why_capacity, "项目依赖目录必须是绝对路径");
+        return 0;
+    }
+    char cache_real[PATH_MAX];
+    if (!realpath(project_cache, cache_real)) {
+        snprintf(why, why_capacity, "项目缓存目录解析不出真实路径");
+        return 0;
+    }
+    struct stat info;
+    if (lstat(deps, &info) == 0) {
+        if (S_ISLNK(info.st_mode)) {
+            snprintf(why, why_capacity, "依赖目录是软链，不认");
+            return 0;
+        }
+        if (!S_ISDIR(info.st_mode)) {
+            snprintf(why, why_capacity, "依赖目录不是目录");
+            return 0;
+        }
+    } else if (errno == ENOENT) {
+        if (mkdir(deps, 0700) != 0) {
+            snprintf(why, why_capacity, "建不出依赖目录（%s）", strerror(errno));
+            return 0;
+        }
+    } else {
+        snprintf(why, why_capacity, "看不到依赖目录（%s）", strerror(errno));
+        return 0;
+    }
+    char deps_real[PATH_MAX];
+    if (!realpath(deps, deps_real)) {
+        snprintf(why, why_capacity, "依赖目录解析不出真实路径");
+        return 0;
+    }
+    if (!same_or_under(deps_real, cache_real)) {
+        snprintf(why, why_capacity, "依赖目录不在项目缓存目录下面");
+        return 0;
+    }
+    if (!suffix || !suffix[0]) return 1;
+    if (suffix[0] != '/') {
+        snprintf(why, why_capacity, "依赖子目录必须从 / 开始");
+        return 0;
+    }
+    const char *segment = suffix + 1;
+    if (!*segment) {
+        snprintf(why, why_capacity, "依赖子目录不能为空");
+        return 0;
+    }
+    char current[PATH_MAX];
+    if (snprintf(current, sizeof current, "%s", deps_real) >= (int)sizeof current) {
+        snprintf(why, why_capacity, "依赖目录路径太长");
+        return 0;
+    }
+    for (;;) {
+        const char *end = segment;
+        while (*end && *end != '/') end++;
+        if (!deps_segment_ok(segment, (size_t)(end - segment))) {
+            snprintf(why, why_capacity, "依赖子目录里有不合规矩的路径段");
+            return 0;
+        }
+        char next[PATH_MAX];
+        int written = snprintf(next, sizeof next, "%s/%.*s", current, (int)(end - segment), segment);
+        if (written < 0 || (size_t)written >= sizeof next) {
+            snprintf(why, why_capacity, "依赖子目录路径太长");
+            return 0;
+        }
+        if (lstat(next, &info) == 0) {
+            if (S_ISLNK(info.st_mode)) {
+                snprintf(why, why_capacity, "依赖子目录是软链，不认");
+                return 0;
+            }
+            if (!S_ISDIR(info.st_mode)) {
+                snprintf(why, why_capacity, "依赖子目录不是目录");
+                return 0;
+            }
+        } else if (errno == ENOENT) {
+            if (mkdir(next, 0700) != 0) {
+                snprintf(why, why_capacity, "建不出依赖子目录（%s）", strerror(errno));
+                return 0;
+            }
+        } else {
+            snprintf(why, why_capacity, "看不到依赖子目录（%s）", strerror(errno));
+            return 0;
+        }
+        char next_real[PATH_MAX];
+        if (!realpath(next, next_real) || !same_or_under(next_real, cache_real)) {
+            snprintf(why, why_capacity, "依赖子目录不在项目缓存目录下面");
+            return 0;
+        }
+        snprintf(current, sizeof current, "%s", next_real);
+        if (*end == 0) return 1;
+        segment = end + 1;
+        if (!*segment) {
+            snprintf(why, why_capacity, "依赖子目录不能以 / 结尾");
+            return 0;
+        }
+    }
+}
+
+/**
+ * 文件型 depsEnv（目前是 FONTCONFIG_FILE）：只把父目录逐级建好（0700、拒软链/非目录），
+ * 最后一段是文件，不创建；已经存在时必须是普通文件（目录、软链都拒绝）。
+ */
+static int ensure_deps_file_path(const char *deps, const char *project_cache, const char *suffix,
+                                 char *why, size_t why_capacity) {
+    if (!suffix || suffix[0] != '/') {
+        snprintf(why, why_capacity, "文件型依赖路径必须从 / 开始");
+        return 0;
+    }
+    size_t suffix_length = strlen(suffix);
+    if (suffix_length == 1 || suffix[suffix_length - 1] == '/') {
+        snprintf(why, why_capacity, "文件型依赖路径不能是空路径或以 / 结尾");
+        return 0;
+    }
+    const char *leaf = strrchr(suffix, '/');
+    if (!leaf || !leaf[1]) {
+        snprintf(why, why_capacity, "文件型依赖路径缺文件名");
+        return 0;
+    }
+    size_t parent_length = (size_t)(leaf - suffix);
+    if (parent_length >= PATH_MAX) {
+        snprintf(why, why_capacity, "文件型依赖路径太长");
+        return 0;
+    }
+    if (!deps_segment_ok(leaf + 1, strlen(leaf + 1))) {
+        snprintf(why, why_capacity, "文件型依赖路径的文件名不合规矩");
+        return 0;
+    }
+    char parent_suffix[PATH_MAX];
+    memcpy(parent_suffix, suffix, parent_length);
+    parent_suffix[parent_length] = 0;
+    if (!ensure_deps_directory(deps, project_cache, parent_suffix, why, why_capacity)) return 0;
+    char parent_path[PATH_MAX], parent_real[PATH_MAX], leaf_path[PATH_MAX];
+    int written = snprintf(parent_path, sizeof parent_path, "%s%s", deps, parent_suffix);
+    if (written < 0 || (size_t)written >= sizeof parent_path || !realpath(parent_path, parent_real)) {
+        snprintf(why, why_capacity, "文件型依赖路径的父目录解析不出真实路径");
+        return 0;
+    }
+    written = snprintf(leaf_path, sizeof leaf_path, "%s/%s", parent_real, leaf + 1);
+    if (written < 0 || (size_t)written >= sizeof leaf_path) {
+        snprintf(why, why_capacity, "文件型依赖路径太长");
+        return 0;
+    }
+    struct stat info;
+    if (lstat(leaf_path, &info) == 0) {
+        if (S_ISLNK(info.st_mode)) {
+            snprintf(why, why_capacity, "文件型依赖路径是软链，不认");
+            return 0;
+        }
+        if (!S_ISREG(info.st_mode)) {
+            snprintf(why, why_capacity, "文件型依赖路径已存在但不是普通文件");
+            return 0;
+        }
+        return 1;
+    }
+    if (errno == ENOENT) return 1;
+    snprintf(why, why_capacity, "看不到文件型依赖路径（%s）", strerror(errno));
+    return 0;
+}
+
+/** xdgDeps 的三个项目级目录：config / data / cache（工具家只留 tmp；不再把 XDG_CONFIG_HOME 留家）。 */
+static int build_xdg_deps_paths(const char *deps, char *config, size_t config_capacity,
+                                char *data, size_t data_capacity, char *cache, size_t cache_capacity,
+                                char *why, size_t why_capacity) {
+    if (!deps || deps[0] != '/') {
+        snprintf(why, why_capacity, "项目依赖目录必须是绝对路径");
+        return 0;
+    }
+    if (snprintf(config, config_capacity, "%s/config", deps) >= (int)config_capacity
+        || snprintf(data, data_capacity, "%s/data", deps) >= (int)data_capacity
+        || snprintf(cache, cache_capacity, "%s/cache", deps) >= (int)cache_capacity) {
+        snprintf(why, why_capacity, "XDG 项目依赖目录路径太长");
+        return 0;
+    }
+    return 1;
 }
 
 /**
@@ -690,6 +1109,16 @@ static int system_timezone_field(const char *tool_open, const char *tool_close) 
     return -1;
 }
 
+/** 规则里这个工具的 xdgDeps 字段（可选，1.7.5）：没写或 false 返回 0；true 返回 1；写了别的值返回 -1。 */
+static int xdg_deps_field(const char *tool_open, const char *tool_close) {
+    const char *value = zc_json_key(tool_open, tool_close, "xdgDeps");
+    if (!value) return 0;
+    while (*value == ' ' || *value == '\t' || *value == '\n' || *value == '\r') value++;
+    if (strncmp(value, "true", 4) == 0) return 1;
+    if (strncmp(value, "false", 5) == 0) return 0;
+    return -1;
+}
+
 /**
  * 清单里声明了 passwd 的工具要设的 ZC_PASSWD（1.7.4）：<用户名>:<家>:<shell>。
  * 用户名固定 zcode（本地用户信息只决定 ssh 的默认远端用户名和 ~ 展开；远端用户名由 -l / user@host 给），
@@ -915,13 +1344,35 @@ static int parent_is_tool_process(const char *launcher_dir, const char *tools) {
 static int ensure_project_cache(const char *projects_root, const char *workspace_raw, char *dir, size_t capacity) {
     char hash[17];
     zc_sha256_hex16(workspace_raw, hash);
-    if (mkdir(projects_root, 0700) != 0 && errno != EEXIST) return 0;
+    struct stat info;
+    if (lstat(projects_root, &info) == 0) {
+        if (S_ISLNK(info.st_mode) || !S_ISDIR(info.st_mode)) return 0;
+    } else if (errno == ENOENT) {
+        if (mkdir(projects_root, 0700) != 0 && errno != EEXIST) return 0;
+        if (lstat(projects_root, &info) != 0 || S_ISLNK(info.st_mode) || !S_ISDIR(info.st_mode)) return 0;
+    } else {
+        return 0;
+    }
     int length = snprintf(dir, capacity, "%s/%s", projects_root, hash);
     if (length <= 0 || (size_t)length >= capacity) return 0;
-    if (mkdir(dir, 0700) != 0 && errno != EEXIST) return 0;
+    if (lstat(dir, &info) == 0) {
+        if (S_ISLNK(info.st_mode) || !S_ISDIR(info.st_mode)) return 0;
+    } else if (errno == ENOENT) {
+        if (mkdir(dir, 0700) != 0 && errno != EEXIST) return 0;
+        if (lstat(dir, &info) != 0 || S_ISLNK(info.st_mode) || !S_ISDIR(info.st_mode)) return 0;
+    } else {
+        return 0;
+    }
+    char project_real[PATH_MAX], cache_real[PATH_MAX];
+    if (!realpath(dir, cache_real)) return 0;
     char marker[PATH_MAX], temporary[PATH_MAX], wanted[PATH_MAX], current[PATH_MAX];
     if (snprintf(marker, sizeof marker, "%s/project", dir) >= (int)sizeof marker) return 0;
     if (snprintf(wanted, sizeof wanted, "%s\n", workspace_raw) >= (int)sizeof wanted) return 0;
+    if (lstat(marker, &info) == 0) {
+        if (S_ISLNK(info.st_mode) || !S_ISREG(info.st_mode)) return 0;
+    } else if (errno != ENOENT) {
+        return 0;
+    }
     FILE *file = fopen(marker, "rb");
     if (file) {
         size_t got = fread(current, 1, sizeof current - 1, file);
@@ -930,6 +1381,12 @@ static int ensure_project_cache(const char *projects_root, const char *workspace
         if (strcmp(current, wanted) == 0) return 1;
     }
     if (snprintf(temporary, sizeof temporary, "%s/project.tmp", dir) >= (int)sizeof temporary) return 0;
+    if (lstat(temporary, &info) == 0) {
+        if (S_ISDIR(info.st_mode)) return 0;
+        unlink(temporary);
+    } else if (errno != ENOENT) {
+        return 0;
+    }
     file = fopen(temporary, "wb");
     if (!file) return 0;
     size_t wanted_length = strlen(wanted);
@@ -938,6 +1395,7 @@ static int ensure_project_cache(const char *projects_root, const char *workspace
         unlink(temporary);
         return 0;
     }
+    if (!realpath(dir, project_real) || !same_or_under(project_real, cache_real)) return 0;
     return 1;
 }
 
@@ -1211,6 +1669,34 @@ int main(int argc, char **argv) {
         const char *cursor = zc_json_skip_space(user_base_value, tool_close);
         user_base = cursor < tool_close && strncmp(cursor, "true", 4) == 0;
     }
+    // 1.7.5：xdgDeps / depsEnv。规则文件是引擎按清单生成的，这里仍按防御式再核一遍；写错不运行（126）。
+    int xdg_deps = xdg_deps_field(tool_open, tool_close);
+    if (xdg_deps < 0) {
+        fprintf(stderr, "libzccli：规则里这个工具的 xdgDeps 不对（只能是 true / false），不运行「%s」。\n", name);
+        free(rules_text);
+        return 126;
+    }
+    if ((xdg_deps > 0 || zc_json_key(tool_open, tool_close, "depsEnv")) && !deps_subdir[0]) {
+        fprintf(stderr, "libzccli：这个工具声明了 xdgDeps / depsEnv，却没有 depsSubdir，不运行「%s」。\n", name);
+        free(rules_text);
+        return 126;
+    }
+    char deps_env_names[DEPS_ENV_MAX][DEPS_NAME_CAP];
+    char deps_env_values[DEPS_ENV_MAX][DEPS_VALUE_CAP];
+    int deps_env_count = 0;
+    const char *deps_env_value = zc_json_key(tool_open, tool_close, "depsEnv");
+    if (deps_env_value) {
+        const char *deps_env_open = NULL, *deps_env_close = NULL;
+        char deps_why[256] = "";
+        if (!zc_json_object(deps_env_value, tool_close, &deps_env_open, &deps_env_close)
+            || (deps_env_count = parse_deps_env_object(deps_env_open, deps_env_close, deps_env_names, deps_env_values,
+                                                        DEPS_ENV_MAX, deps_why, sizeof deps_why)) <= 0) {
+            fprintf(stderr, "libzccli：规则里这个工具的 depsEnv 不对（%s），不运行「%s」。\n",
+                    deps_why[0] ? deps_why : "必须是对象且至少一条", name);
+            free(rules_text);
+            return 126;
+        }
+    }
     // 清单里给这个工具钉死的 pub 源（外置 Dart 的 PUB_HOSTED_URL，见文件头）：只认规则文件里的值，模型和工具都改不了。
     char pub_hosted[256] = "";
     const char *pub_hosted_value = zc_json_key(tool_open, tool_close, "pubHosted");
@@ -1409,6 +1895,7 @@ int main(int argc, char **argv) {
     setenv("ZCODE_PROJECT_DIR", project_dir, 1);
     // 本项目依赖目录里属于这个工具的那一块：建好 <projects>/<哈希>/ 并记上 project 文件；
     // 工具装的第三方包（外置 Python 的 pip --user）就落在这里，和 node_modules、Go、JDK 一起在「项目管理 → 项目依赖」里管。
+    char deps_root[PATH_MAX] = "";
     if (deps_subdir[0]) {
         char projects_root[PATH_MAX], cache_dir[PATH_MAX], deps[PATH_MAX];
         if (snprintf(projects_root, sizeof projects_root, "%s/files/home/.zcode/projects", data_dir) >= (int)sizeof projects_root
@@ -1416,6 +1903,46 @@ int main(int argc, char **argv) {
             || !zc_project_deps(projects_root, project_dir, deps_subdir, deps, sizeof deps)) {
             fprintf(stderr, "libzccli：建不出这个项目的依赖目录（%s）。\n", projects_root);
             return 126;
+        }
+        snprintf(deps_root, sizeof deps_root, "%s", deps);
+        for (int i = 0; i < deps_env_count; i++) {
+            char expanded[DEPS_VALUE_CAP], why[256] = "";
+            if (!expand_deps_env_value(deps_env_names[i], deps_env_values[i], deps,
+                                       expanded, sizeof expanded, why, sizeof why)) {
+                fprintf(stderr, "libzccli：这个工具的 %s 展开失败（%s），不运行「%s」。\n",
+                        deps_env_names[i], why, name);
+                return 126;
+            }
+            const char *target = expanded;
+            if (strcmp(deps_env_names[i], "MAVEN_OPTS") == 0) target += strlen("-Dmaven.repo.local=");
+            size_t deps_length = strlen(deps);
+            if (strncmp(target, deps, deps_length) != 0) {
+                fprintf(stderr, "libzccli：这个工具的 %s 不在项目依赖目录下面，不运行「%s」。\n", deps_env_names[i], name);
+                return 126;
+            }
+            const char *suffix = target + deps_length;
+            if (deps_env_is_file_var(deps_env_names[i])) {
+                if (!ensure_deps_file_path(deps, cache_dir, suffix, why, sizeof why)) {
+                    fprintf(stderr, "libzccli：这个工具的 %s 文件路径不可用（%s），不运行「%s」。\n",
+                            deps_env_names[i], why, name);
+                    return 126;
+                }
+            } else if (!ensure_deps_directory(deps, cache_dir, suffix, why, sizeof why)) {
+                fprintf(stderr, "libzccli：这个工具的 %s 目录建不出来（%s），不运行「%s」。\n",
+                        deps_env_names[i], why, name);
+                return 126;
+            }
+            snprintf(deps_env_values[i], sizeof deps_env_values[i], "%s", expanded);
+        }
+        if (xdg_deps > 0) {
+            const char *xdg_suffixes[] = {"/data", "/cache", "/config"};
+            for (size_t i = 0; i < sizeof xdg_suffixes / sizeof xdg_suffixes[0]; i++) {
+                char why[256] = "";
+                if (!ensure_deps_directory(deps, cache_dir, xdg_suffixes[i], why, sizeof why)) {
+                    fprintf(stderr, "libzccli：这个工具的 XDG 依赖目录建不出来（%s），不运行「%s」。\n", why, name);
+                    return 126;
+                }
+            }
         }
         setenv("ZCODE_CLI_DEPS", deps, 1);
         if (user_base) {
@@ -1470,6 +1997,21 @@ int main(int argc, char **argv) {
     // 清单里钉死的环境变量（只有规则里带 env 的工具才有）：同样设死。这些名字不会是上面那些启动器自己的
     // （env_name_forbidden 已经把它们筛掉了），所以盖不掉护栏、加载器、家目录、临时目录那些。
     for (int i = 0; i < env_count; i++) setenv(env_names[i], env_values[i], 1);
+    // 1.7.5：depsEnv 排在静态 env 之后；xdgDeps 把三个 XDG 目录都放到项目依赖下（工具家只留启动器需要的 tmp）。
+    for (int i = 0; i < deps_env_count; i++) setenv(deps_env_names[i], deps_env_values[i], 1);
+    char xdg_config_path[PATH_MAX] = "", xdg_data_path[PATH_MAX] = "", xdg_cache_path[PATH_MAX] = "";
+    if (xdg_deps > 0 && deps_root[0]) {
+        char xdg_why[256] = "";
+        if (!build_xdg_deps_paths(deps_root, xdg_config_path, sizeof xdg_config_path,
+                                  xdg_data_path, sizeof xdg_data_path, xdg_cache_path, sizeof xdg_cache_path,
+                                  xdg_why, sizeof xdg_why)) {
+            fprintf(stderr, "libzccli：这个工具的 XDG 路径建不出来（%s），不运行「%s」。\n", xdg_why, name);
+            return 126;
+        }
+        setenv("XDG_CONFIG_HOME", xdg_config_path, 1);
+        setenv("XDG_DATA_HOME", xdg_data_path, 1);
+        setenv("XDG_CACHE_HOME", xdg_cache_path, 1);
+    }
     // 设备的时区（只有声明了 systemTimezone 的工具；见文件头 1.7.2）：排在清单的 env 之后——声明了「跟设备走」就以设备为准。
     // 时区库在引擎目录的 zoneinfo/，和上面核对 glibc 目录是同一个口径：必须在这个 App 的 files/engine/ 下面、解析后的真实路径一字不差。
     char tz_zone[64] = "";
@@ -1565,6 +2107,27 @@ int main(int argc, char **argv) {
         checked = getenv(env_names[i]);
         if (!checked || strcmp(checked, env_values[i]) != 0) {
             fprintf(stderr, "libzccli：这个工具的环境变量 %s 设不上（没有变成要求的值），不运行 %s。\n", env_names[i], name);
+            return 126;
+        }
+    }
+    // depsEnv / xdgDeps 设不上同样不运行，避免工具悄悄退回工具家或别处。
+    for (int i = 0; i < deps_env_count; i++) {
+        checked = getenv(deps_env_names[i]);
+        if (!checked || strcmp(checked, deps_env_values[i]) != 0) {
+            fprintf(stderr, "libzccli：这个工具的依赖环境变量 %s 设不上（没有变成要求的值），不运行 %s。\n",
+                    deps_env_names[i], name);
+            return 126;
+        }
+    }
+    if (xdg_deps > 0) {
+        const char *xdg_config = getenv("XDG_CONFIG_HOME");
+        const char *xdg_data = getenv("XDG_DATA_HOME");
+        const char *xdg_cache = getenv("XDG_CACHE_HOME");
+        if (!xdg_config || !xdg_data || !xdg_cache
+            || strcmp(xdg_config, xdg_config_path) != 0
+            || strcmp(xdg_data, xdg_data_path) != 0
+            || strcmp(xdg_cache, xdg_cache_path) != 0) {
+            fprintf(stderr, "libzccli：这个工具的 XDG 项目依赖目录设不上（XDG_CONFIG_HOME / XDG_DATA_HOME / XDG_CACHE_HOME），不运行 %s。\n", name);
             return 126;
         }
     }

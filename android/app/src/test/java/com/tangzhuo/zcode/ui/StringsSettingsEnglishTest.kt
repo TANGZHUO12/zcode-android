@@ -16,6 +16,7 @@ import com.tangzhuo.zcode.ui.settings.cliInstalledDate
 import com.tangzhuo.zcode.ui.settings.cliInstallProgressText
 import com.tangzhuo.zcode.ui.settings.cliInstalledMetaLine
 import com.tangzhuo.zcode.ui.settings.cliJobBanner
+import com.tangzhuo.zcode.ui.settings.cliModeExplanationLines
 import com.tangzhuo.zcode.ui.settings.cliRemoveConfirmDialog
 import com.tangzhuo.zcode.ui.settings.cliToolDetail
 import com.tangzhuo.zcode.ui.settings.parseCliListToPageModel
@@ -52,6 +53,10 @@ class StringsSettingsEnglishTest {
         assertEquals("省着用", StringsSettings.CLI_MODE_NECESSARY_NAME)
         assertEquals("（默认）", StringsSettings.CLI_DEFAULT_MODE_MARK)
         assertEquals("Python（外置）", StringsSettings.CLI_NAME_PYTHON)
+        assertEquals("ffmpeg（外置）", StringsSettings.CLI_NAME_FFMPEG)
+        assertEquals("curl（外置）", StringsSettings.CLI_NAME_CURL)
+        assertEquals("R工程（外置）", StringsSettings.CLI_NAME_R)
+        assertEquals("科学计算（外置）", StringsSettings.CLI_NAME_OCTAVE)
         assertEquals("项目依赖", StringsSettings.DEP_TITLE)
         assertEquals("还没有连上服务端", StringsSettings.SERVER_NOT_CONNECTED)
         // 占位符原样保留，在用的地方替换。
@@ -66,6 +71,10 @@ class StringsSettingsEnglishTest {
         assertEquals("As needed", StringsSettings.CLI_MODE_NECESSARY_NAME)
         assertEquals(" (default)", StringsSettings.CLI_DEFAULT_MODE_MARK)
         assertEquals("Python (external)", StringsSettings.CLI_NAME_PYTHON)
+        assertEquals("ffmpeg (external)", StringsSettings.CLI_NAME_FFMPEG)
+        assertEquals("curl (external)", StringsSettings.CLI_NAME_CURL)
+        assertEquals("R Projects (external)", StringsSettings.CLI_NAME_R)
+        assertEquals("Scientific Computing (external)", StringsSettings.CLI_NAME_OCTAVE)
         assertEquals("Dependencies", StringsSettings.DEP_TITLE)
         assertEquals("Not connected to the server yet", StringsSettings.SERVER_NOT_CONNECTED)
         assertEquals("Delete “{name}”?", StringsSettings.CLI_REMOVE_TITLE)
@@ -89,6 +98,8 @@ class StringsSettingsEnglishTest {
     fun `the offline cli defaults are english`() {
         AppLanguage.current = AppLanguage.EN_US
         assertEquals("JDK (external)", CliStore.defaultDisplayName("jdk", null))
+        assertEquals("ffmpeg (external)", CliStore.defaultDisplayName("ffmpeg", null))
+        assertEquals("curl (external)", CliStore.defaultDisplayName("curl", null))
         // 引擎给了名字就用引擎的。
         assertEquals("Custom", CliStore.defaultDisplayName("jdk", " Custom "))
         assertEquals("libtv", CliStore.defaultDisplayName("libtv", null))
@@ -105,14 +116,14 @@ class StringsSettingsEnglishTest {
             "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace.",
             CliStore.defaultSummary("dart"),
         )
-        // R 的名字不带「(external)」；简介和引擎英文表里的 catalog.r.description 逐字一样。
-        assertEquals("R Projects", CliStore.defaultDisplayName("r", null))
+        // R 的名字带「(external)」；简介和引擎英文表里的 catalog.r.description 逐字一样。
+        assertEquals("R Projects (external)", CliStore.defaultDisplayName("r", null))
         assertEquals(
             "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler).",
             CliStore.defaultSummary("r"),
         )
-        // Octave 在界面上叫 Scientific Computing（和引擎英文表的 catalog.octave.displayName 一样）；简介和 catalog.octave.description 逐字一样。
-        assertEquals("Scientific Computing", CliStore.defaultDisplayName("octave", null))
+        // Octave 在界面上叫 Scientific Computing (external)（中文是「科学计算（外置）」）；简介和 catalog.octave.description 逐字一样。
+        assertEquals("Scientific Computing (external)", CliStore.defaultDisplayName("octave", null))
         assertEquals(
             "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python.",
             CliStore.defaultSummary("octave"),
@@ -196,7 +207,7 @@ class StringsSettingsEnglishTest {
         val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"r","version":"4.5.1","hasAuth":false}]}""").available.single()
         assertEquals("About 86 MB download · About 146 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
         val detail = cliToolDetail(item)
-        assertEquals("R Projects", detail.title)
+        assertEquals("R Projects (external)", detail.title)
         assertEquals("v4.5.1 · Official Linux build · GPL-2.0-or-later / GPL-3.0", detail.subtitle)
         assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
         val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
@@ -204,13 +215,13 @@ class StringsSettingsEnglishTest {
         assertTrue(body, body.contains("Newer packages can't be installed"))
         assertTrue(body, body.contains("no display server"))
         val install = cliInstallConfirmDialog(item)
-        assertEquals("Install “R Projects”?", install.title)
+        assertEquals("Install “R Projects (external)”?", install.title)
         assertTrue(install.description, install.description.startsWith("Downloads about 86 MB over the network and takes about 146 MB once installed (the download is deleted automatically afterwards)."))
         assertTrue(install.description, install.description.contains(StringsSettings.CLI_MEMORY_ADVICE_R + " It works as soon as it's installed"))
         assertTrue(install.description, install.description.contains("no modes"))
         assertFalse(install.description, install.description.contains("As needed"))
-        val remove = cliRemoveConfirmDialog(CliStore.Tool("r", "R Projects", "4.5.1", true, null, emptyList(), false, 0L, 1000L, null))
-        assertEquals("Delete “R Projects”?", remove.title)
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("r", "R Projects (external)", "4.5.1", true, null, emptyList(), false, 0L, 1000L, null))
+        assertEquals("Delete “R Projects (external)”?", remove.title)
         assertEquals(StringsSettings.CLI_REMOVE_DESC_R, remove.description)
     }
 
@@ -221,7 +232,7 @@ class StringsSettingsEnglishTest {
         val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"octave","version":"6.2.0","hasAuth":false}]}""").available.single()
         assertEquals("About 40 MB download · About 112 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
         val detail = cliToolDetail(item)
-        assertEquals("Scientific Computing", detail.title)
+        assertEquals("Scientific Computing (external)", detail.title)
         assertEquals("v6.2.0 · Official Linux build · GPL-3.0-or-later", detail.subtitle)
         assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
         val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
@@ -230,13 +241,13 @@ class StringsSettingsEnglishTest {
         assertTrue(body, body.contains("octave --eval") && body.contains("octave script.m"))
         assertTrue(body, body.contains("no linprog") && body.contains("no Simulink"))
         val install = cliInstallConfirmDialog(item)
-        assertEquals("Install “Scientific Computing”?", install.title)
+        assertEquals("Install “Scientific Computing (external)”?", install.title)
         assertTrue(install.description, install.description.startsWith("Downloads about 40 MB over the network and takes about 112 MB once installed (the download is deleted automatically afterwards)."))
         assertTrue(install.description, install.description.contains(StringsSettings.CLI_MEMORY_ADVICE_OCTAVE + " It works as soon as it's installed"))
         assertTrue(install.description, install.description.contains("no modes"))
         assertFalse(install.description, install.description.contains("As needed"))
-        val remove = cliRemoveConfirmDialog(CliStore.Tool("octave", "Scientific Computing", "6.2.0", true, null, emptyList(), false, 0L, 1000L, null))
-        assertEquals("Delete “Scientific Computing”?", remove.title)
+        val remove = cliRemoveConfirmDialog(CliStore.Tool("octave", "Scientific Computing (external)", "6.2.0", true, null, emptyList(), false, 0L, 1000L, null))
+        assertEquals("Delete “Scientific Computing (external)”?", remove.title)
         assertEquals(StringsSettings.CLI_REMOVE_DESC_OCTAVE, remove.description)
     }
 
@@ -407,6 +418,110 @@ class StringsSettingsEnglishTest {
     }
 
     @Test
+    fun `the ocr mode descriptions and fallback install notice are english`() {
+        AppLanguage.current = AppLanguage.EN_US
+        assertEquals(
+            "For the occasional image, let a vision-capable model look at it directly first; use OCR (external) only when you need stable line-by-line text with coordinates, or the model can't read it clearly.",
+            CliStore.defaultModeShortDesc("ocr", CliStore.MODE_NECESSARY),
+        )
+        assertEquals(
+            "Batch images, multi-page scans and repeated recognition go straight to OCR (external); a single image the model can read clearly can still be read by the model.",
+            CliStore.defaultModeShortDesc("ocr", CliStore.MODE_HEAVY),
+        )
+        val available = CliStore.Available("ocr", "OCR (external)", "5.0.0a18", "", 0L, 0L, false, null, null, null)
+        assertEquals(
+            "“OCR (external)” (v5.0.0a18) is installed, and its skill is now available. It defaults to “As needed” and can be used right away.",
+            CliStore.installSuccessNoticeFallback("ocr", available),
+        )
+        val tool = CliStore.parseList(
+            """{"ok":true,"installed":[{"name":"ocr","version":"5.0.0a18","enabled":true,"modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":97807232}],"available":[]}""",
+        ).tools.single()
+        assertEquals(
+            listOf(
+                "As needed: For the occasional image, let a vision-capable model look at it directly first; use OCR (external) only when you need stable line-by-line text with coordinates, or the model can't read it clearly.",
+                "Heavy jobs first: Batch images, multi-page scans and repeated recognition go straight to OCR (external); a single image the model can read clearly can still be read by the model.",
+            ),
+            cliModeExplanationLines(tool),
+        )
+        assertEquals(
+            "“OCR (external)” (v5.0.0a18) is installed, and its skill is now available. It defaults to “As needed” and can be used right away.",
+            CliStore.installSuccessNotice(tool),
+        )
+    }
+
+    @Test
+    fun `the ocr cards and dialogs are english and explain python prerequisite project deps and modes`() {
+        AppLanguage.current = AppLanguage.EN_US
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"ocr","version":"5.0.0a18","hasAuth":false}]}""").available.single()
+        assertEquals("OCR (external)", item.displayName)
+        assertEquals("python", item.requires)
+        assertEquals("python", item.runtime)
+        assertEquals("About 93 MB download · About 94 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("OCR (external)", detail.title)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("PP-OCRv6 small"))
+        assertTrue(body, body.contains("Python (external)") && body.contains("Python (external) must be installed and switched on first"))
+        assertTrue(body, body.contains("167 MB") && body.contains("ocr-site"))
+        assertTrue(body, body.contains("can't read PDFs directly"))
+        assertTrue(body, body.contains("defaults to “As needed”") && body.contains("“Heavy jobs first”"))
+        assertTrue(body, body.contains("deleting OCR doesn't delete each project's dependencies") && body.contains("Settings → Project Management → Dependencies"))
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “OCR (external)”?", install.title)
+        assertTrue(
+            install.description,
+            install.description.startsWith("Downloads about 93 MB over the network and takes about 94 MB once installed (the download is deleted automatically afterwards). " + StringsSettings.CLI_MEMORY_ADVICE_OCR),
+        )
+        assertTrue(install.description, install.description.contains("Python (external) must be installed and switched on first"))
+        assertTrue(install.description, install.description.contains("defaults to “As needed”"))
+        assertTrue(install.description, install.description.contains("deleting it doesn't delete each project's dependencies") && install.description.contains("Settings → Project Management → Dependencies"))
+        val remove = cliRemoveConfirmDialog(
+            CliStore.Tool("ocr", "OCR (external)", "5.0.0a18", true, "necessary", emptyList(), false, 0L, 97_807_232L, null, requires = "python", runtime = "python"),
+        )
+        assertEquals("Delete “OCR (external)”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_OCR, remove.description)
+        assertTrue(remove.description, remove.description.contains("ocr-site") && remove.description.contains("Settings → Project Management → Dependencies"))
+        assertTrue(CliStore.removeSuccessNotice("ocr", "OCR (external)", broken = false).contains("ocr-site"))
+    }
+
+    @Test
+    fun `the latex cards and dialogs are english and explain python prerequisite project deps and switch only`() {
+        AppLanguage.current = AppLanguage.EN_US
+        val item = CliStore.parseList("""{"ok":true,"installed":[],"available":[{"name":"latex","version":"2020.20210202-3","hasAuth":false}]}""").available.single()
+        assertEquals("LaTeX (external)", item.displayName)
+        assertEquals("python", item.requires)
+        assertEquals("python", item.runtime)
+        assertEquals("About 122 MB download · About 141 MB installed · No sign-in needed · Tap for details", cliAvailableFooterLine(item))
+        val detail = cliToolDetail(item)
+        assertEquals("LaTeX (external)", detail.title)
+        assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body, body.contains("XeLaTeX") && body.contains("ctex") && body.contains("Fandol"))
+        assertTrue(body, body.contains("Python (external)") && body.contains("Python (external) must be installed and switched on first"))
+        assertTrue(body, body.contains("latex-texmf") && body.contains("87 MB") && body.contains("xelatex.fmt"))
+        assertTrue(body, body.contains("tikz / pgf") && body.contains("biblatex") && body.contains("no way to install packages over the network"))
+        assertTrue(body, body.contains("it just has a switch and no “As needed” / “Heavy jobs first” modes"))
+        assertTrue(body, body.contains("deleting LaTeX doesn't delete each project's dependencies") && body.contains("Settings → Project Management → Dependencies"))
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("Install “LaTeX (external)”?", install.title)
+        assertTrue(
+            install.description,
+            install.description.startsWith("Downloads about 122 MB over the network and takes about 141 MB once installed (the download is deleted automatically afterwards). " + StringsSettings.CLI_MEMORY_ADVICE_LATEX),
+        )
+        assertTrue(install.description, install.description.contains("Python (external) must be installed and switched on first"))
+        assertTrue(install.description, install.description.contains("it just has a switch and no modes"))
+        assertTrue(install.description, install.description.contains("deleting it doesn't delete each project's dependencies") && install.description.contains("Settings → Project Management → Dependencies"))
+        val remove = cliRemoveConfirmDialog(
+            CliStore.Tool("latex", "LaTeX (external)", "2020.20210202-3", true, null, emptyList(), false, 0L, 147_734_115L, null, requires = "python", runtime = "python"),
+        )
+        assertEquals("Delete “LaTeX (external)”?", remove.title)
+        assertEquals(StringsSettings.CLI_REMOVE_DESC_LATEX, remove.description)
+        assertTrue(remove.description, remove.description.contains("latex-texmf") && remove.description.contains("Settings → Project Management → Dependencies"))
+        assertTrue(CliStore.removeSuccessNotice("latex", "LaTeX (external)", broken = false).contains("latex-texmf"))
+    }
+
+    @Test
     fun `the sqlline cards and dialogs are english and explain jdk prerequisite and two modes`() {
         AppLanguage.current = AppLanguage.EN_US
         // 引擎只报了名字和版本：显示名、简介、大小、许可、内存建议都从离线默认表补，跟着界面语言走。
@@ -461,17 +576,25 @@ class StringsSettingsEnglishTest {
     }
 
     @Test
-    fun `the sqlline sub option and jdk detail line are paired in both languages`() {
+    fun `the sub option titles and hints follow the parent in both languages`() {
         AppLanguage.current = AppLanguage.ZH_CN
-        assertEquals("JDK 的可选扩展", StringsSettings.CLI_SUBOPTION_TITLE)
-        assertEquals("需要先打开 JDK（外置）才能使用", StringsSettings.CLI_SUBOPTION_NEEDS_JDK)
+        assertEquals("{name} 的可选扩展", StringsSettings.CLI_SUBOPTION_TITLE)
+        assertEquals("需要先打开 {name}才能使用", StringsSettings.CLI_SUBOPTION_NEEDS_PARENT)
         assertEquals("建议 12 GB 内存及以上的手机使用。", StringsSettings.CLI_MEMORY_ADVICE_SQLINE)
         val zhJdkDetail = cliToolDetail(CliStore.Available("jdk", "JDK（外置）", "21.0.13.1", "", 206_031_041L, 362_366_641L, false, null, null, null))
         assertTrue(zhJdkDetail.sections.flatMap { it.paragraphs }.joinToString("\n").contains("装好之后，还可以在它底下加装 SQLLine（外置）"))
+        // JDK 装着但关着时，标题和子项提示按 JDK 生成。
+        val zhPage = parseCliListToPageModel(
+            """{"ok":true,"installed":[{"name":"jdk","version":"21.0.13.1","enabled":false,"modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":362366641}],"available":[{"name":"sqlline","version":"1.12.0","hasAuth":false}]}""",
+        )
+        val zhJdkCard = zhPage.installedCards.single()
+        assertEquals("JDK 的可选扩展", zhJdkCard.subOptionTitle)
+        assertEquals("需要先打开 JDK（外置）才能使用", zhJdkCard.subOptions.single().hint)
+        assertEquals("SQLLine（外置）", zhJdkCard.subOptions.single().available?.displayName)
 
         AppLanguage.current = AppLanguage.EN_US
-        assertEquals("Optional add-on for the JDK", StringsSettings.CLI_SUBOPTION_TITLE)
-        assertEquals("Switch on JDK (external) first to use it", StringsSettings.CLI_SUBOPTION_NEEDS_JDK)
+        assertEquals("Optional add-ons for {name}", StringsSettings.CLI_SUBOPTION_TITLE)
+        assertEquals("Switch on {name} first to use it", StringsSettings.CLI_SUBOPTION_NEEDS_PARENT)
         assertEquals("Recommended for phones with 12 GB of RAM or more.", StringsSettings.CLI_MEMORY_ADVICE_SQLINE)
         val enJdkDetail = cliToolDetail(CliStore.Available("jdk", "JDK (external)", "21.0.13.1", "", 206_031_041L, 362_366_641L, false, null, null, null))
         assertTrue(enJdkDetail.sections.flatMap { it.paragraphs }.joinToString("\n").contains("After installing it, you can add SQLLine (external) underneath it"))
@@ -479,8 +602,20 @@ class StringsSettingsEnglishTest {
         val page = parseCliListToPageModel(
             """{"ok":true,"installed":[{"name":"jdk","version":"21.0.13.1","enabled":false,"modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":362366641}],"available":[{"name":"sqlline","version":"1.12.0","hasAuth":false}]}""",
         )
-        assertEquals("Switch on JDK (external) first to use it", page.installedCards.single().subOption?.hint)
-        assertEquals("SQLLine (external)", page.installedCards.single().subOption?.available?.displayName)
+        val jdkCard = page.installedCards.single()
+        assertEquals("Optional add-ons for JDK", jdkCard.subOptionTitle)
+        assertEquals("Switch on JDK (external) first to use it", jdkCard.subOptions.single().hint)
+        assertEquals("SQLLine (external)", jdkCard.subOptions.single().available?.displayName)
+
+        // Python 父工具同样动态生成（两个子项 ocr / latex 共用同一句父工具提示）。
+        val pythonPage = parseCliListToPageModel(
+            """{"ok":true,"installed":[{"name":"python","version":"3.13.18","enabled":false,"modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":78643200}],"available":[{"name":"ocr","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"},{"name":"latex","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"}]}""",
+        )
+        val pythonCard = pythonPage.installedCards.single()
+        assertEquals("Python (external)", pythonCard.displayName)
+        assertEquals("Optional add-ons for Python", pythonCard.subOptionTitle)
+        assertEquals(listOf("ocr", "latex"), pythonCard.subOptions.map { it.item?.name })
+        assertTrue(pythonCard.subOptions.all { it.hint == "Switch on Python (external) first to use it" })
     }
 
     @Test
@@ -620,7 +755,13 @@ class StringsSettingsEnglishTest {
             cliInstallConfirmDialog(plain).description,
         )
         val withNote = plain.copy(memoryNote = "Recommended for phones with 12 GB of RAM or more.")
-        assertTrue(cliInstallConfirmDialog(withNote).description.contains("afterwards).Recommended for phones with 12 GB of RAM or more. It works"))
+        assertEquals(
+            "Downloads about 8 MB over the network and takes about 15 MB once installed (the download is deleted automatically afterwards). " +
+                "Recommended for phones with 12 GB of RAM or more. It works as soon as it's installed, with no engine restart; a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted.",
+            cliInstallConfirmDialog(withNote).description,
+        )
+        assertFalse(cliInstallConfirmDialog(withNote).description.contains("afterwards).Recommended"))
+        assertFalse(cliInstallConfirmDialog(withNote).description.contains("  ")) // 句子之间只有一个空格
     }
 
     @Test
@@ -652,15 +793,36 @@ class StringsSettingsEnglishTest {
             "“ffmpeg” is being installed. Wait for it to finish; only one install can run at a time.",
             cliBusyInstallConflictText(downloading, listOf(CliStore.Available("ffmpeg", "ffmpeg", "9.1", "", 0L, 0L, false, null, null, null)), emptyList()),
         )
-        // 下载总时限：dotnet 20 分钟，其它工具 10 分钟。
+        // 下载总时限：dotnet 20 分钟，ocr 15 分钟，latex 30 分钟，其它工具 10 分钟。
         assertEquals(
             "Large packages may take up to 20 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed.",
             cliJobBanner(CliStore.InstallJob("dotnet", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
         )
         assertEquals(
+            "Large packages may take up to 15 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed.",
+            cliJobBanner(CliStore.InstallJob("ocr", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
+        )
+        assertEquals(
+            "Large packages may take up to 30 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed.",
+            cliJobBanner(CliStore.InstallJob("latex", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
+        )
+        assertEquals(
             "Large packages may take up to 10 minutes to download; the download is deleted automatically once the checksum is verified and the tool is installed.",
             cliJobBanner(CliStore.InstallJob("php", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
         )
+        // 列表里带 downloadTimeoutMs（毫秒）时优先用它。
+        val ocrWithTimeout = CliStore.Available(
+            "ocr", "OCR (external)", "5.0.0a18", "", 0L, 0L, false, null, null, null,
+            requires = "python", runtime = "python", downloadTimeoutMs = 25 * 60_000L,
+        )
+        assertTrue(
+            cliJobBanner(CliStore.InstallJob("ocr", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), listOf(ocrWithTimeout), emptyList())
+                .hintText.contains("25 minutes"),
+        )
+        val parsedTimeout = CliStore.parseList(
+            """{"ok":true,"installed":[],"available":[{"name":"latex","version":"2020.20210202-3","downloadTimeoutMs":1800000}]}""",
+        ).available.single()
+        assertEquals(1_800_000L, parsedTimeout.downloadTimeoutMs)
     }
 
     // ── 项目依赖：带数量的那一句走单复数 ────────────────────────────────────────

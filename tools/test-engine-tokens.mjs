@@ -86,6 +86,8 @@ write(join(engineDir, 'cli', 'http.mjs'), [
 write(join(engineDir, 'cli', 'server.mjs'), 'export function registerCliServer() {}\n')
 // 1.7.4：常驻 serve 管理器在 startCliHttp / registerCliServer 之前启动（缺了它整个 CLI 块会被跳过）。
 write(join(engineDir, 'cli', 'serve.mjs'), 'export async function startServeManager() { return null; }\n')
+// 1.7.5：启动时的旧依赖清理（这个测试只关心令牌，不需要真的清）。
+write(join(engineDir, 'cli', 'home-cleanup.mjs'), 'export async function cleanupLegacyCliHomes() {}\n')
 write(join(engineDir, 'cli-tools.mjs'), 'export function prepareCliTools() {}\n')
 write(join(engineDir, 'cli', 'skills.mjs'), 'export function syncCliToolSkills() {}\n')
 

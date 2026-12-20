@@ -2101,9 +2101,12 @@ static int builtin_main(int argc, char **argv) {
  * 规则文件里 cliPolicy.runtimeLaunch.<工具名>（engine/guard-rules.cjs 从清单算出，和 jdk-launch.mjs /
  * runtime-launch.mjs 同一份定义）：
  *   { jvm: [...], classpath: "...", main: "...", defaults: [[名字, 值], ...], locale: "C.UTF-8" }
- * cli_run 和 shell 函数已经拼好时参数里带着 main（主类）；入口看到 main 就一个字节都不改。
- * 否则按顺序补：jvm（用户参数带了 -Xmx / -Xms / -XX:MaxRAM* 就不补规则里的 -Xmx）→ -cp <classpath> → main
- * → 用户没给（--名字 / --名字=…）的 defaults，最后才是用户参数；同时把 LC_ALL 设成规则里的 locale。
+ * Java 模式（SQLLine）：jvm 是 JVM 通用参数 + launch.jvm，classpath 非空，main 是主类名。
+ * Python 模式（OCR / LaTeX 借外置 Python）：沿用这些字段——jvm 只装清单 launch.args，classpath 是空串（或缺失），
+ * main 是入口脚本的绝对路径；入口看到 classpath 缺失或空串就不拼 -cp，jvm 数组照原样当通用前缀。
+ * cli_run 和 shell 函数已经拼好时参数里带着 main（主类 / 入口脚本）；入口看到 main 就一个字节都不改。
+ * 否则按顺序补：jvm（用户参数带了 -Xmx / -Xms / -XX:MaxRAM* 就不补规则里的 -Xmx）→ -cp <classpath>（有才拼）
+ * → main → 用户没给（--名字 / --名字=…）的 defaults，最后才是用户参数；同时把 LC_ALL 设成规则里的 locale。
  * 这里只算计划（不 exec、不碰环境），main 和电脑上的纯逻辑测试都调它。 */
 #define ZC_RUNTIME_MAX_JVM 32
 #define ZC_RUNTIME_MAX_DEFAULTS 16
@@ -2164,6 +2167,85 @@ static int runtime_user_has_option(const char *name, char *const user_args[], in
     return 0;
 }
 
+/** App 数据目录的两种写法归一到 /data/data/<包名>（和 guard.c 的 canonical_alias 同一规矩；只认确定的别名）。 */
+static int runtime_alias_normalize(const char *path, char *out, size_t capacity) {
+    if (!path || !out || capacity == 0) return 0;
+    static const char from[] = "/data/user/0";
+    size_t from_length = sizeof from - 1;
+    if (strncmp(path, from, from_length) == 0 && (path[from_length] == '/' || path[from_length] == 0)) {
+        int written = snprintf(out, capacity, "/data/data%s", path + from_length);
+        return written > 0 && (size_t)written < capacity;
+    }
+    int written = snprintf(out, capacity, "%s", path);
+    return written > 0 && (size_t)written < capacity;
+}
+
+/** App 数据目录写法里去掉 /data/data/<包名>/ 或 /data/user/<号>/<包名>/ 前缀，返回工具目录后面的相对部分。 */
+static const char *runtime_after_package(const char *path) {
+    if (!path) return NULL;
+    static const char data[] = "/data/data/";
+    size_t data_length = sizeof data - 1;
+    if (strncmp(path, data, data_length) == 0) {
+        const char *package = path + data_length;
+        const char *slash = strchr(package, '/');
+        return slash && slash[1] ? slash + 1 : NULL;
+    }
+    static const char user[] = "/data/user/";
+    size_t user_length = sizeof user - 1;
+    if (strncmp(path, user, user_length) == 0) {
+        const char *cursor = path + user_length;
+        if (*cursor < '0' || *cursor > '9') return NULL;
+        while (*cursor >= '0' && *cursor <= '9') cursor++;
+        if (*cursor != '/') return NULL;
+        cursor++;
+        const char *slash = strchr(cursor, '/');
+        return slash && slash[1] ? slash + 1 : NULL;
+    }
+    return NULL;
+}
+
+/**
+ * 用户参数里是不是已经带着规则里的 main（cli_run / shell 函数拼好的整串）：
+ *   - main 不是绝对路径（SQLLine 的主类名）：只认逐字相同，行为和以前一样；
+ *   - main 是绝对路径（Python 入口脚本）：逐字相同、/data/user/0 与 /data/data 别名归一后相同、
+ *     两边 realpath 都成功时真实路径相同，都算已经带着 main；
+ *   - 有一边解析不了真实路径、但两边去掉 App 目录前缀后的相对路径完全相同：无法确认是不是同一个脚本，
+ *     宁可不补（重复补 main 会把 Python 的参数顺序搞坏）。
+ */
+static int runtime_main_present(const char *main_path, char *const user_args[], int count) {
+    if (!main_path || !main_path[0]) return 0;
+    int path_main = main_path[0] == '/';
+    char main_alias[PATH_MAX] = "";
+    int main_alias_ok = path_main && runtime_alias_normalize(main_path, main_alias, sizeof main_alias);
+    const char *main_use = main_alias_ok ? main_alias : main_path;
+    char main_real[PATH_MAX] = "";
+    int main_real_ok = path_main && realpath(main_use, main_real) != NULL;
+    const char *main_relative = runtime_after_package(main_use);
+    for (int i = 0; i < count; i++) {
+        const char *arg = user_args[i];
+        if (!arg) continue;
+        if (strcmp(arg, main_path) == 0) return 1;
+        if (!path_main || arg[0] != '/') continue;
+        char arg_alias[PATH_MAX] = "";
+        int arg_alias_ok = runtime_alias_normalize(arg, arg_alias, sizeof arg_alias);
+        const char *arg_use = arg_alias_ok ? arg_alias : arg;
+        if (strcmp(arg_use, main_use) == 0) return 1;
+        int both_real = 0;
+        if (main_real_ok) {
+            char arg_real[PATH_MAX] = "";
+            if (realpath(arg_use, arg_real)) {
+                if (strcmp(arg_real, main_real) == 0) return 1;
+                both_real = 1;  /* 两边真实路径都解析出来了而且不同：确定不是 main */
+            }
+        }
+        if (!both_real && main_relative) {
+            const char *arg_relative = runtime_after_package(arg_use);
+            if (arg_relative && strcmp(arg_relative, main_relative) == 0) return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * 读规则文件里的 cliPolicy.runtimeLaunch.<tool> 并算出要补的参数前缀：返回 0 成功（present / apply / prefix 填好）；
  * 规则里的 runtimeLaunch 写法不认识失败关闭，返回 126 并写一行中文原因。规则里没有这一项时 present=0、prefix 为空。
@@ -2203,13 +2285,14 @@ static int runtime_launch_plan(const char *rules_text, const char *tool,
         if (count <= 0) RUNTIME_FAIL("zc-tool：规则文件里「%s」的 runtimeLaunch.jvm 读不懂（或者太长、太多），不运行。\n", tool);
         plan->jvm_count = count;
     }
-    // classpath / main / locale：非空字符串。
+    // classpath：可选；Java 模式非空字符串，Python 模式允许缺失或空串（不拼 -cp）。写法不对（不是字符串、太长）失败关闭。
     const char *classpath_value = cc_json_member(entry_open, entry_close, "classpath");
-    if (!classpath_value || !zc_json_string(classpath_value, entry_close, plan->classpath, sizeof plan->classpath)
-        || !plan->classpath[0]) {
-        RUNTIME_FAIL("zc-tool：规则文件里「%s」的 runtimeLaunch.classpath 读不懂，不运行。\n", tool);
+    if (classpath_value) {
+        if (!zc_json_string(classpath_value, entry_close, plan->classpath, sizeof plan->classpath)) {
+            RUNTIME_FAIL("zc-tool：规则文件里「%s」的 runtimeLaunch.classpath 读不懂，不运行。\n", tool);
+        }
+        if (plan->classpath[0]) plan->has_classpath = 1;
     }
-    plan->has_classpath = 1;
     const char *main_value = cc_json_member(entry_open, entry_close, "main");
     if (!main_value || !zc_json_string(main_value, entry_close, plan->main, sizeof plan->main) || !plan->main[0]) {
         RUNTIME_FAIL("zc-tool：规则文件里「%s」的 runtimeLaunch.main 读不懂，不运行。\n", tool);
@@ -2267,10 +2350,8 @@ static int runtime_launch_plan(const char *rules_text, const char *tool,
         }
     }
     plan->present = 1;
-    // 用户参数里已经有 main（cli_run / shell 函数拼好了）：一个字节都不改。
-    for (int i = 0; i < user_arg_count; i++) {
-        if (user_args[i] && strcmp(user_args[i], plan->main) == 0) return 0;
-    }
+    // 用户参数里已经有 main（cli_run / shell 函数拼好了）：一个字节都不改（主类名逐字比；Python 脚本路径认 App 目录两种写法）。
+    if (runtime_main_present(plan->main, user_args, user_arg_count)) return 0;
     plan->apply = 1;
     int heap_given = runtime_user_has_heap(user_args, user_arg_count);
     for (int i = 0; i < plan->jvm_count; i++) {

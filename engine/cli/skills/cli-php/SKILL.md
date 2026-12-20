@@ -79,7 +79,7 @@ php 脚本.php 参数1 参数2
   php composer.phar require monolog/monolog
   ```
 
-  `vendor/`、`composer.json`、`composer.lock` 都落在当前工作区；**这个工具没有项目依赖目录**，不要把依赖装到工具家或别处。实测 Composer 2.11.4 能跑，`php composer.phar require psr/log` 可装（约 6.6 秒，峰值约 62 MB）。
+  `vendor/`、`composer.json`、`composer.lock` 都落在当前工作区；Composer 的下载缓存由启动器通过 `COMPOSER_CACHE_DIR` 指到**本项目依赖目录**的 `composer-cache`（`~/.zcode/projects/<哈希>/composer-cache`，在「设置 → 项目管理 → 项目依赖」里按项目清理）；工具自己的家只放 Composer 配置。不要把依赖装到工具家或别处。实测 Composer 2.11.4 能跑，`php composer.phar require psr/log` 可装（约 6.6 秒，峰值约 62 MB）。
 - **它需要的扩展都带了**：`openssl`、`zip`、`mbstring`、`phar`、`curl`、`dom`、`xml`、`json`、`tokenizer`、`filter` 一般能直接跑；如果包要 `ext-ffi`、`ext-pdo_mysql` 这类没带的扩展，Composer 会报缺扩展，如实告诉用户，不要绕过 `--ignore-platform-req` 硬装。
 - **两条路的 PATH**（Composer 调外部程序时）：命令行直接敲 `php` 时 PATH 是模型 shell 的（带着 App 的命令）；`cli_run` / `zc-tool run` 这条路 PATH 只有 `/system/bin:/system/xbin`，没有 `git` / `unzip`。Composer 调 `git` 已由第一批 `builtin` 覆盖（`git` 在白名单十个里，用隔离家目录、禁用钩子、**读不到用户的 git 凭据**，详见 `cli`）；`unzip` 不在白名单。纯 `dist` / `zip` 包安装不依赖 shell（优先 `--prefer-dist`）。
 - **装包要联网**：走 HTTPS，证书和 DNS 限制见第四节；`vendor/` 文件多，装之前先问清用户是否必须用 Composer。
@@ -135,7 +135,7 @@ PHP 的内置服务器这类常驻服务**不要拿 `cli_run` 跑**（它会等�
 ## 九、内存、耗时、窄权限与失败回话
 
 - **内存**：启动前过 45% 后台内存预算（按 **256 MB** 预留，不够退出码 **126**）；经 `cli_run` 跑有 **1 GB** 运行期看门狗（退出码 **125**，实测不限上限一直分配约 1.15 秒被停掉）。**PHP 自己的 `memory_limit` 保持默认 128M**；要更多用 `-d memory_limit=256M` 或 `ini_set('memory_limit', …)`（仍受 1 GB 看门狗限制）。**一次只跑一个大活**（别和媒体、ffmpeg、其他大编译、R / Octave 大计算同时跑）。大文件用 `fgets` / `fgetcsv` 逐行读、SQLite 用事务分批写、用完 `unset()`。`cli_run` 默认 120 秒、上限 600 秒。
-- **窄权限**：只能读写当前工作区、工具自己的家（`files/cli-home/php`，模型连读都不许）；只读自己的程序目录、glibc 2.41 运行库、CA 证书目录（`cli-certs`）、系统只读目录。**没有项目依赖目录**。即使开了「整个存储」仍走窄规则；**绝不让 PHP 直接读写 Download**；输入先拷进工作区，产物落工作区后出卡片，用户明确要求时再单独搬运。通用规则见 `cli`。
+- **窄权限**：只能读写当前工作区、工具自己的家（`files/cli-home/php`，模型连读都不许）；只读自己的程序目录、glibc 2.41 运行库、CA 证书目录（`cli-certs`）、系统只读目录；本项目可读写 `composer-cache`（`COMPOSER_CACHE_DIR`）。即使开了「整个存储」仍走窄规则；**绝不让 PHP 直接读写 Download**；输入先拷进工作区，产物落工作区后出卡片，用户明确要求时再单独搬运。通用规则见 `cli`。
 - **退出码**：0 正常；126 启动前被拒（停用 / 内存预算 / 工作区不合法 / 清单环境变量没设上）；127 没装或程序文件不在；124 / 125 超时 / 看门狗（只有 `cli_run` 报）；其它是 PHP 自己的退出码（`exit(n)`；语法错误 / 未捕获异常 255）。
 
 | 现象 / 报错 | 原因 | 怎么回话与处理 |

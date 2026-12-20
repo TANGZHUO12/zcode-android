@@ -285,6 +285,8 @@ object PythonHost {
             rule(File(app, "files/gcc").path, "deny"),
             // protoc 的标准 .proto 库（1.7.x）：和 GCC 的数据一样只许读不许写（名单跟着 engine/file-guard.cjs）。
             rule(File(app, "files/protoc").path, "deny"),
+            // GDB 的运行数据（1.7.5）：和 protoc 一样只由 App 安装，Python 不能改写。
+            rule(File(app, "files/gdb").path, "deny"),
             rule(File(app, "files/certs").path, "deny"),
             rule(File(app, "files/signing").path, "deny"),
             // 对外无线调试的本机钥匙和配对记录（1.6.5）：和签名密钥一个待遇，Python 里也碰不到。

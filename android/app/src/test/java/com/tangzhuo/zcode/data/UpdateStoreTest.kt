@@ -1,11 +1,19 @@
 package com.tangzhuo.zcode.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.IOException
+import java.util.UUID
 
 /**
  * 检查更新的纯逻辑（`UpdateStore`）：清单怎么解析、什么样的清单算「有新版本」、下载文件的文件名怎么清理。
@@ -118,5 +126,131 @@ class UpdateStoreTest {
         // 方屏版的清单在 apps/tuya-zcode/，上面的包是给两台方屏机的。竖屏版读到它会推错包，所以永远不能是它
         // （目录名只差一个后缀，改地址的时候最容易写错，所以单独钉一条）。
         assertFalse(UpdateStore.MANIFEST_URL.contains("/apps/tuya-zcode/"))
+    }
+
+    // ── 检查更新时触发使用上报（注入 fake，不联网）────────────────────────
+
+    private class FakeUsageTransport(private val failure: Throwable? = null) : UsageTransport {
+        val calls = mutableListOf<String>()
+
+        override fun post(endpoint: String, jsonBody: String) {
+            calls += jsonBody
+            failure?.let { throw it }
+        }
+    }
+
+    private class FakeInstallationIdStore(
+        var value: String? = null,
+        var writeResult: Boolean = true,
+    ) : InstallationIdStore {
+        val writes = mutableListOf<String>()
+
+        override fun read(): String? = value
+
+        override fun write(id: String): Boolean {
+            writes += id
+            if (writeResult) value = id
+            return writeResult
+        }
+    }
+
+    private class FakePromptStore(var record: Pair<Long?, Long?> = null to null) : UpdatePromptStore {
+        override fun read(): Pair<Long?, Long?> = record
+
+        override fun write(installed: Long, target: Long) {
+            record = installed to target
+        }
+    }
+
+    private fun bodyId(body: String): String {
+        val doc = Json.parseToJsonElement(body).jsonObject
+        assertEquals(setOf("installationId"), doc.keys)
+        return doc.getValue("installationId").jsonPrimitive.content
+    }
+
+    private fun updateStore(
+        transport: UsageTransport,
+        ids: InstallationIdStore = FakeInstallationIdStore(),
+        promptStore: FakePromptStore = FakePromptStore(),
+        manifestText: String = manifest(versionCode = 2026120701),
+        clock: () -> Long = { 0L },
+        installedVersion: Long = 2026120617L,
+    ): UpdateStore = UpdateStore(
+        usageReporter = UsageReporter(
+            store = ids,
+            transport = transport,
+            endpoint = "https://usage.example.test/v1/usage/report",
+            dispatcher = Dispatchers.Unconfined,
+        ),
+        manifestLoader = { manifestText },
+        promptStore = promptStore,
+        clock = clock,
+        versionCode = { installedVersion },
+    )
+
+    @Test
+    fun `automatic and manual update checks both report once and share the same installation id`() = runBlocking {
+        val ids = FakeInstallationIdStore()
+        val transport = FakeUsageTransport()
+        val store = updateStore(transport, ids)
+
+        store.checkOnLaunch()
+        assertEquals("自动检查触发一次上报", 1, transport.calls.size)
+        val firstId = bodyId(transport.calls[0])
+        UUID.fromString(firstId)
+        assertEquals(1, ids.writes.size)
+        assertEquals(UpdateStore.Phase.Idle, store.state.value.phase)
+        assertNotNull("自动检查仍然能弹出更新提示", store.prompt.value)
+
+        // 同一次打开里再调 checkOnLaunch 还是只查一次，不会多上报一次。
+        store.checkOnLaunch()
+        assertEquals(1, transport.calls.size)
+
+        store.check()
+        assertEquals("手动检查触发一次上报", 2, transport.calls.size)
+        assertEquals(UpdateStore.Phase.Available, store.state.value.phase)
+        assertEquals(firstId, bodyId(transport.calls[1]))
+
+        store.check()
+        assertEquals("反复手动检查每次都上报且编号不变", 3, transport.calls.size)
+        assertEquals(firstId, bodyId(transport.calls[2]))
+        assertEquals("编号只保存一次，不随检查重新生成", 1, ids.writes.size)
+        assertEquals("每条检查链只接一次线，不重复上报", 3, transport.calls.size)
+
+        // 重开 App（新的 UpdateStore）自动检查仍复用已保存的编号。
+        val relaunchTransport = FakeUsageTransport()
+        updateStore(relaunchTransport, ids).checkOnLaunch()
+        assertEquals(1, relaunchTransport.calls.size)
+        assertEquals(firstId, bodyId(relaunchTransport.calls[0]))
+        assertEquals(1, ids.writes.size)
+    }
+
+    @Test
+    fun `a failing usage report does not break either update check`() = runBlocking {
+        val transport = FakeUsageTransport(failure = IOException("offline"))
+        val store = updateStore(transport)
+
+        store.checkOnLaunch()
+        assertEquals(1, transport.calls.size)
+        assertNotNull("上报失败不影响自动检查的更新提示", store.prompt.value)
+
+        store.check()
+        assertEquals(2, transport.calls.size)
+        assertEquals(UpdateStore.Phase.Available, store.state.value.phase)
+        assertNull(store.state.value.error)
+        assertNotNull(store.state.value.info)
+    }
+
+    @Test
+    fun `an unsaved installation id skips reporting without breaking the update check`() = runBlocking {
+        val ids = FakeInstallationIdStore(writeResult = false)
+        val transport = FakeUsageTransport()
+        val store = updateStore(transport, ids)
+
+        store.check()
+        assertTrue("首次保存失败不发送", transport.calls.isEmpty())
+        assertEquals(UpdateStore.Phase.Available, store.state.value.phase)
+        assertNull(store.state.value.error)
+        assertEquals(1, ids.writes.size)
     }
 }

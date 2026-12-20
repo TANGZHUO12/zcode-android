@@ -398,15 +398,51 @@ class CliLogicTest {
             cliBusyInstallConflictText(downloading, available, emptyList()),
         )
 
-        // 下载总时限：dotnet 在清单里放宽到 20 分钟，其它工具照旧 10 分钟。
+        // 下载总时限：dotnet 20 分钟，ocr 15 分钟，latex 30 分钟，其它工具 10 分钟。
         assertEquals(
             "大包最多允许下载 20 分钟；核对校验值并装好后会自动删掉下载包。",
             cliJobBanner(CliStore.InstallJob("dotnet", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
         )
         assertEquals(
+            "大包最多允许下载 15 分钟；核对校验值并装好后会自动删掉下载包。",
+            cliJobBanner(CliStore.InstallJob("ocr", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
+        )
+        assertEquals(
+            "大包最多允许下载 30 分钟；核对校验值并装好后会自动删掉下载包。",
+            cliJobBanner(CliStore.InstallJob("latex", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
+        )
+        assertEquals(
             "大包最多允许下载 10 分钟；核对校验值并装好后会自动删掉下载包。",
             cliJobBanner(CliStore.InstallJob("php", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), emptyList()).hintText,
         )
+
+        // 清单 / 列表里带了 downloadTimeoutMs 时优先用它（毫秒换算成分钟）；字段也能从 JSON 里解析出来。
+        val ocrWithTimeout = CliStore.Available(
+            "ocr", "OCR（外置）", "5.0.0a18", "", 0L, 0L, false, null, null, null,
+            requires = "python", runtime = "python", downloadTimeoutMs = 15 * 60_000L,
+        )
+        val parsedTimeout = CliStore.parseList(
+            """{"ok":true,"installed":[{"name":"ocr","version":"5.0.0a18","downloadTimeoutMs":900000}],"available":[{"name":"latex","version":"2020","downloadTimeoutMs":1800000}]}""",
+        )
+        assertEquals(900_000L, parsedTimeout.tools.single().downloadTimeoutMs)
+        assertEquals(1_800_000L, parsedTimeout.available.single().downloadTimeoutMs)
+        val customTimeout = ocrWithTimeout.copy(downloadTimeoutMs = 25 * 60_000L)
+        assertTrue(
+            cliJobBanner(CliStore.InstallJob("ocr", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), listOf(customTimeout), emptyList())
+                .hintText.contains("25 分钟"),
+        )
+        val latexTool = CliStore.Tool(
+            "latex", "LaTeX（外置）", "2020.20210202-3", true, null, emptyList(), false, 0L, 147_734_115L, null,
+            requires = "python", runtime = "python", downloadTimeoutMs = 40 * 60_000L,
+        )
+        assertTrue(
+            cliJobBanner(CliStore.InstallJob("latex", CliStore.PHASE_DOWNLOAD, 0L, 0L, null), emptyList(), listOf(latexTool))
+                .hintText.contains("40 分钟"),
+        )
+        assertEquals(15, cliDownloadTimeoutMinutes("ocr"))
+        assertEquals(15, cliDownloadTimeoutMinutes("ocr", 900_000L))
+        assertEquals(30, cliDownloadTimeoutMinutes("latex"))
+        assertEquals(10, cliDownloadTimeoutMinutes("php"))
 
         // /cli/list 里已经 done 或 failed 的旧任务不挂进度横幅
         val doneList = """{"ok":true,"installed":[],"available":[],"job":{"name":"ffmpeg","phase":"done","received":1,"total":1}}"""
@@ -654,10 +690,10 @@ class CliLogicTest {
         val manifest = manifestFile.readText()
         val names = Regex("""^    name: "([a-z0-9-]+)",?$""", RegexOption.MULTILINE).findAll(manifest).map { it.groupValues[1] }.toList()
         val existingNames = listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet")
-        // 1.7.4 新加的 sqlline 和 ssh（位置可能在末尾或 jdk 旁边）：只要老工具的相对顺序不变就行。
-        val addedIn174 = listOf("sqlline", "ssh").filter { it in names }
-        assertEquals(existingNames, names.filter { it !in addedIn174 })
-        assertEquals((existingNames + addedIn174).sorted(), names.sorted())
+        // 1.7.4 加 sqlline / ssh，1.7.5 保留 ocr / latex（位置可能在末尾或父工具旁边）；老工具的相对顺序不变，Godot 本版撤下。
+        val addedLater = listOf("sqlline", "ssh", "ocr", "latex").filter { it in names }
+        assertEquals(existingNames, names.filter { it !in addedLater })
+        assertEquals((existingNames + addedLater).sorted(), names.sorted())
         for (name in names) {
             val entry = manifest.entry(name)
             assertEquals(
@@ -804,8 +840,8 @@ class CliLogicTest {
     @Test
     fun `r offline defaults match the manifest and finalized copy`() {
         // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 r 条目的 description 逐字一样）、下载与装好字节数。
-        // r 不配两档，没有两档的短说明；显示名不带「外置」，叫「R工程」。
-        assertEquals("R工程", CliStore.defaultDisplayName("r", null))
+        // r 不配两档，没有两档的短说明；显示名带「（外置）」，叫「R工程（外置）」。
+        assertEquals("R工程（外置）", CliStore.defaultDisplayName("r", null))
         assertEquals(
             "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。",
             CliStore.defaultSummary("r"),
@@ -826,7 +862,7 @@ class CliLogicTest {
         """.trimIndent()
         val page = parseCliListToPageModel(json)
         val card = page.installedCards.single()
-        assertEquals("R工程", card.displayName)
+        assertEquals("R工程（外置）", card.displayName)
         assertEquals("v4.5.1", card.versionLabel)
         assertFalse(card.showModeSelector) // 不配两档，卡片上没有「使用方式」
         assertFalse(card.showClearLogin)
@@ -836,19 +872,19 @@ class CliLogicTest {
         assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
 
         val rAvail = page.availableCards.single()
-        assertEquals("R工程", rAvail.displayName)
+        assertEquals("R工程（外置）", rAvail.displayName)
         assertEquals(CliStore.defaultSummary("r"), rAvail.summary)
         assertEquals("下载约 86 MB · 装好约 146 MB · 不用登录 · 点开看介绍", rAvail.footerLine)
 
         // 装好 / 删掉的提示：r 和 dart 一样没有两档，走「其它」那两条。
         assertEquals(
-            "已装好「R工程」（v4.5.1），对应的使用技能也已出现。现在就能用。",
+            "已装好「R工程（外置）」（v4.5.1），对应的使用技能也已出现。现在就能用。",
             CliStore.installSuccessNotice(card.tool),
         )
         assertEquals(CliStore.installSuccessNotice(card.tool), CliStore.installSuccessNoticeFallback("r", rAvail.item))
         assertEquals(
-            "已删除「R工程」：程序和对应技能都清掉了。以后要用可以随时重装。",
-            CliStore.removeSuccessNotice("r", "R工程", broken = false),
+            "已删除「R工程（外置）」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("r", "R工程（外置）", broken = false),
         )
     }
 
@@ -856,7 +892,7 @@ class CliLogicTest {
     fun `r detail and confirm dialogs say no new packages switch only and no login`() {
         val r = CliStore.Available(
             "r",
-            "R工程",
+            "R工程（外置）",
             "4.5.1",
             "R 4.5.1（CRAN 的 Debian 11 官方包）：统计计算、数据处理、建模和出图（png / svg / pdf）；预装 base 和 15 个推荐包，装不了新版本的包（没有编译器）。",
             89_226_950L,
@@ -868,7 +904,7 @@ class CliLogicTest {
         )
 
         val detail = cliToolDetail(r)
-        assertEquals("R工程", detail.title)
+        assertEquals("R工程（外置）", detail.title)
         assertEquals("v4.5.1 · 官方 Linux 版 · GPL-2.0-or-later / GPL-3.0", detail.subtitle)
         // 和 dart 一样没有「和内置工具什么关系」那一节（App 里没有内置 R）。
         assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
@@ -888,7 +924,7 @@ class CliLogicTest {
         // 安装确认框：大小、内存建议、「只有开关、不分两档」都要说清。
         val install = cliInstallConfirmDialog(r)
         assertFalse(install.danger)
-        assertEquals("安装「R工程」？", install.title)
+        assertEquals("安装「R工程（外置）」？", install.title)
         assertEquals("安装", install.confirmLabel)
         assertTrue(install.description.contains("86 MB") && install.description.contains("146 MB"))
         assertTrue(install.description.contains("8 GB"))
@@ -896,9 +932,9 @@ class CliLogicTest {
         assertFalse(install.description.contains("默认「省着用」"))
 
         // 卸载确认框：工作区里的文件不受影响。
-        val rTool = CliStore.Tool("r", "R工程", "4.5.1", true, null, emptyList(), false, 0L, 152_279_441L, null)
+        val rTool = CliStore.Tool("r", "R工程（外置）", "4.5.1", true, null, emptyList(), false, 0L, 152_279_441L, null)
         val remove = cliRemoveConfirmDialog(rTool)
-        assertEquals("删除「R工程」？", remove.title)
+        assertEquals("删除「R工程（外置）」？", remove.title)
         assertTrue(remove.danger)
         assertTrue(remove.description.contains("外置 R"))
         assertTrue(remove.description.contains("工作区里的文件不受影响"))
@@ -907,8 +943,8 @@ class CliLogicTest {
     @Test
     fun `octave offline defaults match the manifest and finalized copy`() {
         // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 octave 条目的 description 逐字一样）、下载与装好字节数。
-        // octave 不配两档；界面上不叫本名，叫「科学计算」。
-        assertEquals("科学计算", CliStore.defaultDisplayName("octave", null))
+        // octave 不配两档；界面上不叫本名，叫「科学计算（外置）」。
+        assertEquals("科学计算（外置）", CliStore.defaultDisplayName("octave", null))
         assertEquals(
             "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。",
             CliStore.defaultSummary("octave"),
@@ -929,7 +965,7 @@ class CliLogicTest {
         """.trimIndent()
         val page = parseCliListToPageModel(json)
         val card = page.installedCards.single()
-        assertEquals("科学计算", card.displayName)
+        assertEquals("科学计算（外置）", card.displayName)
         assertEquals("v6.2.0", card.versionLabel)
         assertFalse(card.showModeSelector) // 不配两档，卡片上没有「使用方式」
         assertFalse(card.showClearLogin)
@@ -938,19 +974,19 @@ class CliLogicTest {
         assertEquals(StringsSettings.CLI_DISABLED_HINT_OTHER, cliDisabledHint(card.tool.copy(enabled = false)))
 
         val octaveAvail = page.availableCards.single()
-        assertEquals("科学计算", octaveAvail.displayName)
+        assertEquals("科学计算（外置）", octaveAvail.displayName)
         assertEquals(CliStore.defaultSummary("octave"), octaveAvail.summary)
         assertEquals("下载约 40 MB · 装好约 112 MB · 不用登录 · 点开看介绍", octaveAvail.footerLine)
 
         // 装好 / 删掉的提示：octave 和 r 一样没有两档，走「其它」那两条。
         assertEquals(
-            "已装好「科学计算」（v6.2.0），对应的使用技能也已出现。现在就能用。",
+            "已装好「科学计算（外置）」（v6.2.0），对应的使用技能也已出现。现在就能用。",
             CliStore.installSuccessNotice(card.tool),
         )
         assertEquals(CliStore.installSuccessNotice(card.tool), CliStore.installSuccessNoticeFallback("octave", octaveAvail.item))
         assertEquals(
-            "已删除「科学计算」：程序和对应技能都清掉了。以后要用可以随时重装。",
-            CliStore.removeSuccessNotice("octave", "科学计算", broken = false),
+            "已删除「科学计算（外置）」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("octave", "科学计算（外置）", broken = false),
         )
     }
 
@@ -958,7 +994,7 @@ class CliLogicTest {
     fun `octave detail and confirm dialogs say not matlab compute only and no login`() {
         val octave = CliStore.Available(
             "octave",
-            "科学计算",
+            "科学计算（外置）",
             "6.2.0",
             "GNU Octave 6.2.0（开源软件，不是 MATLAB；语法和 MATLAB 高度兼容）：矩阵运算、解方程、FFT、拟合这类数值计算；只能算不能画图，要图就把结果存成 CSV 交给 Python 画。",
             41_898_946L,
@@ -970,7 +1006,7 @@ class CliLogicTest {
         )
 
         val detail = cliToolDetail(octave)
-        assertEquals("科学计算", detail.title)
+        assertEquals("科学计算（外置）", detail.title)
         assertEquals("v6.2.0 · 官方 Linux 版 · GPL-3.0-or-later", detail.subtitle)
         // 和 r 一样的五节（App 里没有内置 Octave）。
         assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
@@ -993,7 +1029,7 @@ class CliLogicTest {
         // 安装确认框：大小、内存建议、「只有开关、不分两档」都要说清。
         val install = cliInstallConfirmDialog(octave)
         assertFalse(install.danger)
-        assertEquals("安装「科学计算」？", install.title)
+        assertEquals("安装「科学计算（外置）」？", install.title)
         assertEquals("安装", install.confirmLabel)
         assertTrue(install.description.contains("40 MB") && install.description.contains("112 MB"))
         assertTrue(install.description.contains("8 GB"))
@@ -1001,9 +1037,9 @@ class CliLogicTest {
         assertFalse(install.description.contains("默认「省着用」"))
 
         // 卸载确认框：工作区里的文件不受影响。
-        val octaveTool = CliStore.Tool("octave", "科学计算", "6.2.0", true, null, emptyList(), false, 0L, 116_549_412L, null)
+        val octaveTool = CliStore.Tool("octave", "科学计算（外置）", "6.2.0", true, null, emptyList(), false, 0L, 116_549_412L, null)
         val remove = cliRemoveConfirmDialog(octaveTool)
-        assertEquals("删除「科学计算」？", remove.title)
+        assertEquals("删除「科学计算（外置）」？", remove.title)
         assertTrue(remove.danger)
         assertTrue(remove.description.contains("外置 Octave"))
         assertTrue(remove.description.contains("工作区里的文件不受影响"))
@@ -1738,6 +1774,290 @@ class CliLogicTest {
         assertEquals(listOf("php"), withOther.availableCards.map { it.item.name })
         assertFalse(withOther.showAllInstalledNote)
         assertEquals("sqlline", withOther.installedCards.single().subOption?.item?.name)
+    }
+
+    @Test
+    fun `python parent attaches ocr and latex as multiple sub options`() {
+        val pythonInstalled = """{"name":"python","version":"3.13.18","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":78643200}"""
+        val ocrAvailable = """{"name":"ocr","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"}"""
+        val latexAvailable = """{"name":"latex","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"}"""
+
+        // Python 装着、开着，ocr / latex 都还没装：两个子项都挂在 Python 卡片底下，顶层「能装的」里没有它们。
+        val page = parseCliListToPageModel(
+            """{"ok":true,"installed":[$pythonInstalled],"available":[$ocrAvailable,$latexAvailable]}""",
+        )
+        assertEquals(listOf("python"), page.installedCards.map { it.tool.name })
+        val python = page.installedCards.single()
+        assertEquals("Python（外置）", python.displayName)
+        assertEquals("Python 的可选扩展", python.subOptionTitle)
+        assertEquals(listOf("ocr", "latex"), python.subOptions.map { it.item?.name })
+        assertTrue(python.subOptions.all { it.installed == null && it.available != null && it.hint == null })
+        assertTrue(page.availableCards.isEmpty())
+        assertFalse(page.showAllInstalledNote)
+        // 两个子项的详情都按各自 item 拿到（不在顶层重复列）。
+        page.installedCards.single().subOptions.forEach { sub ->
+            assertNotNull(cliToolDetail(sub.item!!))
+        }
+
+        // 引擎没报子项的 requires 时，CliStore 的离线默认表也能把它们挂到 Python 底下。
+        val fallback = parseCliListToPageModel(
+            """{"ok":true,"installed":[$pythonInstalled],"available":[{"name":"ocr","version":"1.0.0","hasAuth":false},{"name":"latex","version":"1.0.0","hasAuth":false}]}""",
+        )
+        assertEquals(listOf("ocr", "latex"), fallback.installedCards.single().subOptions.map { it.item?.name })
+        assertEquals("python", CliStore.defaultRequires("ocr"))
+        assertEquals("python", CliStore.defaultRuntime("latex"))
+    }
+
+    @Test
+    fun `python parent mixes one installed child and one available child`() {
+        val pythonInstalled = """{"name":"python","version":"3.13.18","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":78643200}"""
+        val ocrInstalled = """{"name":"ocr","version":"1.0.0","enabled":true,"modes":[],"hasAuth":false,"homeBytes":0,"installedBytes":1024,"requires":"python","runtime":"python"}"""
+        val latexAvailable = """{"name":"latex","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"}"""
+
+        val page = parseCliListToPageModel(
+            """{"ok":true,"installed":[$pythonInstalled,$ocrInstalled],"available":[$latexAvailable]}""",
+        )
+        assertEquals(listOf("python"), page.installedCards.map { it.tool.name })
+        val subOptions = page.installedCards.single().subOptions
+        assertEquals(2, subOptions.size)
+        assertEquals("ocr", subOptions[0].tool?.name)
+        assertNull(subOptions[0].available)
+        assertNull(subOptions[0].hint)
+        assertEquals("latex", subOptions[1].item?.name)
+        assertNull(subOptions[1].installed)
+        assertNull(subOptions[1].hint)
+        // 子项还能装（latex），「全装了」不出现。
+        assertTrue(page.availableCards.isEmpty())
+        assertFalse(page.showAllInstalledNote)
+    }
+
+    @Test
+    fun `python parent with both children installed shows both under the parent`() {
+        val pythonInstalled = """{"name":"python","version":"3.13.18","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":78643200}"""
+        val ocrInstalled = """{"name":"ocr","version":"1.0.0","enabled":true,"modes":[],"hasAuth":false,"homeBytes":0,"installedBytes":1024,"requires":"python","runtime":"python"}"""
+        val latexInstalled = """{"name":"latex","version":"1.0.0","enabled":true,"modes":[],"hasAuth":false,"homeBytes":0,"installedBytes":2048,"requires":"python","runtime":"python"}"""
+
+        val page = parseCliListToPageModel(
+            """{"ok":true,"installed":[$pythonInstalled,$ocrInstalled,$latexInstalled],"available":[]}""",
+        )
+        assertEquals(listOf("python"), page.installedCards.map { it.tool.name })
+        val python = page.installedCards.single()
+        assertEquals("Python 的可选扩展", python.subOptionTitle)
+        assertEquals(listOf("ocr", "latex"), python.subOptions.map { it.tool?.name })
+        assertTrue(python.subOptions.all { it.installed != null && it.available == null && it.hint == null })
+        assertTrue(page.availableCards.isEmpty())
+        assertTrue(page.showAllInstalledNote)
+    }
+
+    @Test
+    fun `python parent disabled hints every child and missing parent hides them`() {
+        val pythonEnabled = """{"name":"python","version":"3.13.18","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":78643200}"""
+        val pythonDisabled = """{"name":"python","version":"3.13.18","enabled":false,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":78643200}"""
+        val ocrInstalled = """{"name":"ocr","version":"1.0.0","enabled":true,"modes":[],"hasAuth":false,"homeBytes":0,"installedBytes":1024,"requires":"python","runtime":"python"}"""
+        val ocrAvailable = """{"name":"ocr","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"}"""
+        val latexAvailable = """{"name":"latex","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"}"""
+
+        // 父工具停用：装了的和没装的子项都带「先打开 Python（外置）」的提示。
+        val disabled = parseCliListToPageModel(
+            """{"ok":true,"installed":[$pythonDisabled,$ocrInstalled],"available":[$latexAvailable]}""",
+        )
+        val pythonOff = disabled.installedCards.single()
+        assertEquals(listOf("ocr", "latex"), pythonOff.subOptions.map { it.item?.name ?: it.tool?.name })
+        assertTrue(pythonOff.subOptions.all { it.hint == "需要先打开 Python（外置）才能使用" })
+        // 详情页里的同一提示也按父工具找。
+        val latexItem = pythonOff.subOptions.first { it.item?.name == "latex" }.item!!
+        assertEquals("需要先打开 Python（外置）才能使用", cliSubOptionBlockedHint(disabled, latexItem))
+
+        // 父工具没装：子项哪儿都不出现（连「能装的」里也没有），只留父工具自己可装。
+        val noParent = parseCliListToPageModel(
+            """{"ok":true,"installed":[$ocrInstalled],"available":[$pythonEnabled,$ocrAvailable,$latexAvailable]}""",
+        )
+        assertTrue(noParent.installedCards.isEmpty())
+        assertEquals(listOf("python"), noParent.availableCards.map { it.item.name })
+        assertTrue(noParent.installedCards.none { it.subOptions.isNotEmpty() })
+        assertFalse(noParent.showAllInstalledNote)
+    }
+
+    @Test
+    fun `jdk and python each keep their own sub options at the same time`() {
+        val jdkInstalled = """{"name":"jdk","version":"21.0.13.1","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":362366641}"""
+        val sqllineInstalled = """{"name":"sqlline","version":"1.12.0","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":20569863,"requires":"jdk","runtime":"jdk"}"""
+        val pythonInstalled = """{"name":"python","version":"3.13.18","enabled":true,"mode":"necessary","modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":78643200}"""
+        val ocrInstalled = """{"name":"ocr","version":"1.0.0","enabled":true,"modes":[],"hasAuth":false,"homeBytes":0,"installedBytes":1024,"requires":"python","runtime":"python"}"""
+        val latexInstalled = """{"name":"latex","version":"1.0.0","enabled":true,"modes":[],"hasAuth":false,"homeBytes":0,"installedBytes":2048,"requires":"python","runtime":"python"}"""
+        val sqllineAvailable = """{"name":"sqlline","version":"1.12.0","hasAuth":false,"requires":"jdk","runtime":"jdk"}"""
+        val latexAvailable = """{"name":"latex","version":"1.0.0","hasAuth":false,"requires":"python","runtime":"python"}"""
+
+        val allInstalled = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkInstalled,$sqllineInstalled,$pythonInstalled,$ocrInstalled,$latexInstalled],"available":[]}""",
+        )
+        assertEquals(listOf("jdk", "python"), allInstalled.installedCards.map { it.tool.name })
+        val jdkCard = allInstalled.installedCards.first { it.tool.name == "jdk" }
+        val pythonCard = allInstalled.installedCards.first { it.tool.name == "python" }
+        assertEquals("JDK 的可选扩展", jdkCard.subOptionTitle)
+        assertEquals(listOf("sqlline"), jdkCard.subOptions.map { it.tool?.name })
+        assertEquals("Python 的可选扩展", pythonCard.subOptionTitle)
+        assertEquals(listOf("ocr", "latex"), pythonCard.subOptions.map { it.tool?.name })
+        assertEquals("sqlline", jdkCard.subOption?.tool?.name)
+        assertTrue(allInstalled.showAllInstalledNote)
+
+        // 同时还有子项可装：按各自的 requires 归属，不串到另一张父卡片里。
+        val mixed = parseCliListToPageModel(
+            """{"ok":true,"installed":[$jdkInstalled,$pythonInstalled,$ocrInstalled],"available":[$sqllineAvailable,$latexAvailable]}""",
+        )
+        assertEquals(listOf("jdk", "python"), mixed.installedCards.map { it.tool.name })
+        assertEquals(
+            listOf("sqlline"),
+            mixed.installedCards.first { it.tool.name == "jdk" }.subOptions.map { it.item?.name ?: it.tool?.name },
+        )
+        assertEquals(
+            listOf("ocr", "latex"),
+            mixed.installedCards.first { it.tool.name == "python" }.subOptions.map { it.item?.name ?: it.tool?.name },
+        )
+        assertTrue(mixed.availableCards.isEmpty())
+        assertFalse(mixed.showAllInstalledNote)
+    }
+
+    @Test
+    fun `offline display names mark external tools with the external suffix`() {
+        assertEquals("ffmpeg（外置）", CliStore.defaultDisplayName("ffmpeg", null))
+        assertEquals("curl（外置）", CliStore.defaultDisplayName("curl", null))
+        assertEquals("R工程（外置）", CliStore.defaultDisplayName("r", null))
+        assertEquals("科学计算（外置）", CliStore.defaultDisplayName("octave", null))
+        // libtv 保持不动；引擎给了 displayName 就照引擎的。
+        assertEquals("libtv", CliStore.defaultDisplayName("libtv", null))
+        assertEquals("ffmpeg", CliStore.defaultDisplayName("ffmpeg", "ffmpeg"))
+
+        val available = CliStore.parseList(
+            """{"ok":true,"installed":[],"available":[{"name":"ffmpeg","version":"9.1","hasAuth":false},{"name":"curl","version":"7.74.0","hasAuth":false}]}""",
+        ).available
+        assertEquals(listOf("ffmpeg（外置）", "curl（外置）"), available.map { it.displayName })
+        assertEquals("安装「ffmpeg（外置）」？", cliInstallConfirmDialog(available[0]).title)
+        assertEquals("安装「curl（外置）」？", cliInstallConfirmDialog(available[1]).title)
+    }
+
+    @Test
+    fun `ocr mode descriptions and fallback install notice carry two modes`() {
+        assertEquals(
+            "平时零星图片先让支持读图的模型直接看；要稳定的逐行文字和坐标、或模型读不清时才用 OCR（外置）。",
+            CliStore.defaultModeShortDesc("ocr", CliStore.MODE_NECESSARY),
+        )
+        assertEquals(
+            "成批图片、多页扫描件、反复识别直接用 OCR（外置）；单张能直接看清的图仍可由模型读。",
+            CliStore.defaultModeShortDesc("ocr", CliStore.MODE_HEAVY),
+        )
+        assertEquals("", CliStore.defaultModeShortDesc("ocr", "unknown"))
+        val tool = CliStore.parseList(
+            """{"ok":true,"installed":[{"name":"ocr","version":"5.0.0a18","enabled":true,"modes":["necessary","heavy"],"hasAuth":false,"homeBytes":0,"installedBytes":97807232}],"available":[]}""",
+        ).tools.single()
+        assertEquals(
+            listOf(
+                "省着用：平时零星图片先让支持读图的模型直接看；要稳定的逐行文字和坐标、或模型读不清时才用 OCR（外置）。",
+                "大活优先：成批图片、多页扫描件、反复识别直接用 OCR（外置）；单张能直接看清的图仍可由模型读。",
+            ),
+            cliModeExplanationLines(tool),
+        )
+        val expectedNotice = "已装好「OCR（外置）」（v5.0.0a18），对应的使用技能也已出现。默认「省着用」，现在就能用。"
+        assertEquals(expectedNotice, CliStore.installSuccessNotice(tool))
+        val available = CliStore.Available("ocr", "OCR（外置）", "5.0.0a18", "", 0L, 0L, false, null, null, null)
+        assertEquals(expectedNotice, CliStore.installSuccessNoticeFallback("ocr", available))
+    }
+
+    @Test
+    fun `default install dialog keeps Chinese copy unchanged with and without memory note`() {
+        val item = CliStore.Available(
+            "custom", "自定义工具", "1.0.0", "简介", 1_000_000L, 2_000_000L, false, null, null, "建议 8 GB 内存及以上的手机使用。",
+        )
+        assertEquals(
+            "需要联网下载约 1 MB，装好约占 2 MB（装完自动删掉下载包）。建议 8 GB 内存及以上的手机使用。装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。",
+            cliInstallConfirmDialog(item).description,
+        )
+        assertEquals(
+            "需要联网下载约 1 MB，装好约占 2 MB（装完自动删掉下载包）。装完当场能用，不用重启引擎；「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失。",
+            cliInstallConfirmDialog(item.copy(memoryNote = null)).description,
+        )
+    }
+
+    @Test
+    fun `ocr detail install and remove explain python prerequisite project deps and modes`() {
+        val item = CliStore.parseList(
+            """{"ok":true,"installed":[],"available":[{"name":"ocr","version":"5.0.0a18","hasAuth":false}]}""",
+        ).available.single()
+        assertEquals("OCR（外置）", item.displayName)
+        assertEquals("python", item.requires)
+        assertEquals("python", item.runtime)
+        assertEquals(96_993_731L, item.downloadBytes)
+        assertEquals(97_807_232L, item.installedBytes)
+        val detail = cliToolDetail(item)
+        assertEquals("OCR（外置）", detail.title)
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("PP-OCRv6 small"))
+        assertTrue(body.contains("Python（外置）") && body.contains("要先装好并打开 Python（外置）"))
+        assertTrue(body.contains("167 MB") && body.contains("ocr-site"))
+        assertTrue(body.contains("不能直接读 PDF"))
+        assertTrue(body.contains("默认「省着用」") && body.contains("大活优先"))
+        assertTrue(body.contains("卸载 OCR 不删各项目依赖") && body.contains("设置 → 项目管理 → 项目依赖"))
+        assertTrue(detail.sections.first { it.heading == "占多大地方" }.paragraphs.single().contains("下载约 93 MB，装好约占 94 MB"))
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("安装「OCR（外置）」？", install.title)
+        assertTrue(install.description.contains("93 MB") && install.description.contains("94 MB"))
+        assertTrue(install.description.contains("建议 8 GB 内存及以上的手机使用；大图或多页建议分批，最长边限制 1600。"))
+        assertTrue(install.description.contains("要先装好并打开 Python（外置）"))
+        assertTrue(install.description.contains("默认「省着用」"))
+        assertTrue(install.description.contains("卸载不删各项目依赖") && install.description.contains("设置 → 项目管理 → 项目依赖"))
+        val tool = CliStore.Tool(
+            "ocr", "OCR（外置）", "5.0.0a18", true, "necessary", emptyList(), false, 0L, 97_807_232L, null,
+            requires = "python", runtime = "python",
+        )
+        val remove = cliRemoveConfirmDialog(tool)
+        assertEquals("删除「OCR（外置）」？", remove.title)
+        assertTrue(remove.description.contains("外置 OCR 程序"))
+        assertTrue(remove.description.contains("Python（外置）"))
+        assertTrue(remove.description.contains("ocr-site") && remove.description.contains("设置 → 项目管理 → 项目依赖"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+        assertTrue(CliStore.removeSuccessNotice("ocr", "OCR（外置）", broken = false).contains("ocr-site"))
+    }
+
+    @Test
+    fun `latex detail install and remove explain python prerequisite project deps and switch only`() {
+        val item = CliStore.parseList(
+            """{"ok":true,"installed":[],"available":[{"name":"latex","version":"2020.20210202-3","hasAuth":false}]}""",
+        ).available.single()
+        assertEquals("LaTeX（外置）", item.displayName)
+        assertEquals("python", item.requires)
+        assertEquals("python", item.runtime)
+        assertEquals(127_336_340L, item.downloadBytes)
+        assertEquals(147_734_115L, item.installedBytes)
+        val detail = cliToolDetail(item)
+        assertEquals("LaTeX（外置）", detail.title)
+        assertEquals(listOf("这是什么", "能干什么", "占多大地方", "设备内存建议", "要不要登录"), detail.sections.map { it.heading })
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("XeLaTeX") && body.contains("ctex") && body.contains("Fandol"))
+        assertTrue(body.contains("Python（外置）") && body.contains("要先装好并打开 Python（外置）"))
+        assertTrue(body.contains("latex-texmf") && body.contains("87 MB") && body.contains("xelatex.fmt"))
+        assertTrue(body.contains("tikz / pgf") && body.contains("biblatex") && body.contains("不能联网装宏包"))
+        assertTrue(body.contains("只有开关、不分「省着用 / 大活优先」两档"))
+        assertTrue(body.contains("卸载 LaTeX 不删各项目依赖") && body.contains("设置 → 项目管理 → 项目依赖"))
+        assertTrue(detail.sections.first { it.heading == "占多大地方" }.paragraphs.single().contains("下载约 122 MB，装好约占 141 MB"))
+        val install = cliInstallConfirmDialog(item)
+        assertEquals("安装「LaTeX（外置）」？", install.title)
+        assertTrue(install.description.contains("122 MB") && install.description.contains("141 MB"))
+        assertTrue(install.description.contains("建议 8 GB 内存及以上的手机使用；大文档编译期间不要并行 OCR / 大计算。"))
+        assertTrue(install.description.contains("要先装好并打开 Python（外置）"))
+        assertTrue(install.description.contains("只有开关、不分两档"))
+        assertTrue(install.description.contains("卸载不删各项目依赖") && install.description.contains("设置 → 项目管理 → 项目依赖"))
+        val tool = CliStore.Tool(
+            "latex", "LaTeX（外置）", "2020.20210202-3", true, null, emptyList(), false, 0L, 147_734_115L, null,
+            requires = "python", runtime = "python",
+        )
+        val remove = cliRemoveConfirmDialog(tool)
+        assertEquals("删除「LaTeX（外置）」？", remove.title)
+        assertTrue(remove.description.contains("外置 LaTeX 程序"))
+        assertTrue(remove.description.contains("Python（外置）"))
+        assertTrue(remove.description.contains("latex-texmf") && remove.description.contains("设置 → 项目管理 → 项目依赖"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+        assertTrue(CliStore.removeSuccessNotice("latex", "LaTeX（外置）", broken = false).contains("latex-texmf"))
     }
 
     /** 清单里 [name] 那一个条目的正文：从 `name: "x",` 这一行到这一个条目收尾的 `  },` 为止（条目里嵌套的对象缩进都更深，不会撞上）。 */

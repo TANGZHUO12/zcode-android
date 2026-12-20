@@ -70,6 +70,11 @@ ENGINE_FILES = [
     "cli/skills/cli-sqlline/SKILL.md",
     # 1.7.4：密码箱的网关 / 登记 / stdio 工具服务（模型只有存 / 列 / 删，没有读密码的入口）。
     "vault/protocol.mjs", "vault/gateway.mjs", "vault/server.mjs", "vault/register.mjs", "vault/agent-server.mjs",
+    # 1.7.5：项目级依赖环境、旧依赖清理、OCR / LaTeX 载荷、受控 GDB 服务。
+    "cli/home-cleanup.mjs", "cli/runtime-launch.mjs",
+    "cli/ocr-packages.mjs", "cli/ocr-support/payload.json", "cli/ocr-support/integrity.json", "cli/ocr-support/bin/ocr_main.py", "cli/ocr-support/SOURCES.txt", "cli/skills/cli-ocr/SKILL.md",
+    "cli/latex-packages.mjs", "cli/latex-support/bin/latex_main.py", "cli/latex-support/share/latex/deps-manifest.json", "cli/latex-support/SOURCES.txt", "cli/skills/cli-latex/SKILL.md",
+    "gdb/index.mjs", "gdb/protocol.mjs", "gdb/target.mjs", "gdb/sandbox.mjs", "gdb/mi.mjs", "gdb/session.mjs", "gdb/server.mjs", "gdb/broker.mjs", "gdb/agent-server.mjs", "gdb/register.mjs", "gdb/rules-writer.mjs", "gdb/write-rules.mjs",
     "zoneinfo/manifest.json", "zoneinfo/zone.tab", "zoneinfo/UTC", "zoneinfo/Asia/Shanghai",
     # 1.7.4：外置工具 cc 编纯 C 库用的 glibc 2.31 / 2.41 两套头。大小写冲突（8 对只差大小写的路径）在 macOS 上放不进
     # 普通目录，所以是确定性 tar.xz；关键头在压缩包里，下面 check_header_assets 会打开核对。R 4.5.1 的头是普通目录，
@@ -83,7 +88,9 @@ ENGINE_FILES = [
 for _set in SET_DIRS:
     ENGINE_FILES += [f"{_set['dir']}/{_set['loader']}", f"{_set['dir']}/libc.so.6"]
 NATIVE_LIBS = ["libld231.so", *[f"libld{item['id']}.so" for item in SET_DIRS], "libzccli.so", "libzcguard31.so", "libzcshim.so", "libzcguard.so", "libzcrun.so",
-               "libprotocbin.so", "libprotoc.so", "libabsl_log_initialize.so", "libprotocgenupb.so", "libprotocgenupbminitable.so", "libprotocgenupbdefs.so"]
+               "libprotocbin.so", "libprotoc.so", "libabsl_log_initialize.so", "libprotocgenupb.so", "libprotocgenupbminitable.so", "libprotocgenupbdefs.so",
+               "libzcgdb.so", "libzcgdbfs.so"]
+GDB_ASSETS = ["gdb/gdb-runtime.tar.xz", "gdb/gdb-version.txt", "gdb/SOURCES.txt", "gdb/gdb-manifest.json"]
 
 # 两套 glibc 头在引擎包里是 tar.xz，关键头必须能在包里找到（engine/glibc-include/manifest.json 的 members 里有全部文件）。
 HEADER_ARCHIVES = {
@@ -191,6 +198,12 @@ def main():
         for lib in NATIVE_LIBS:
             if lib not in libs:
                 problems.append(f"APK 的安装库里没有 {lib}（CLI 环境起不来）")
+                continue
+            # 不只看「有」：每个原生库都必须和本次源码重编出的那一份逐字节一致。
+            packaged = "lib/arm64-v8a/" + lib
+            local = ROOT / "android" / "prebuilts" / "jniLibs" / "arm64-v8a" / lib
+            if packaged in names and local.is_file() and sha256(apk.read(packaged)) != sha256(local.read_bytes()):
+                problems.append(f"APK 里的 {lib} 和本次构建的原生库对不上")
         # protoc 的标准 .proto 库（1.7.x）：assets 里的 protoc-include.zip，要和刚打的那份对得上。
         protoc_assets = [n for n in names if n.endswith("assets/protoc-include.zip") or n == "protoc-include.zip"]
         if len(protoc_assets) != 1:
@@ -204,6 +217,21 @@ def main():
                 got_include = sha256(apk.read(protoc_assets[0]))
                 if got_include != expected_include:
                     problems.append(f"APK 里的标准 .proto 库不是刚打的那份：APK 里是 {got_include[:16]}…，engine/out 里是 {expected_include[:16]}…")
+
+        # 1.7.5：GDB 运行数据、来源和全部许可清单都要是刚打的那份，不能只核 native .so。
+        gdb_local_root = ROOT / "android" / "app" / "src" / "main" / "assets" / "gdb"
+        for relative in GDB_ASSETS:
+            if not (gdb_local_root / relative.removeprefix("gdb/")).is_file():
+                problems.append(f"找不到本地的 {relative}（先跑 python3 -I tools/build-gdb.py）")
+        for local in sorted(gdb_local_root.rglob("*")):
+            if not local.is_file():
+                continue
+            relative = local.relative_to(gdb_local_root).as_posix()
+            asset_name = "assets/gdb/" + relative
+            if asset_name not in names:
+                problems.append(f"APK 里没有 {asset_name}（GDB 运行数据 / 许可不完整）")
+            elif sha256(apk.read(asset_name)) != sha256(local.read_bytes()):
+                problems.append(f"APK 里的 {asset_name} 和本地刚打的那份对不上")
 
         with zipfile.ZipFile(__import__("io").BytesIO(engine_bytes)) as engine:
             engine_names = set(engine.namelist())

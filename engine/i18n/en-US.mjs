@@ -79,8 +79,8 @@ const messages = {
   "cli.zip.broken": "The installer is not a readable zip file. Details: {error}",
 
   // —— 清单里给设置页看的字段（cli/catalog-text.mjs）：每个工具四条，中文在 zh-CN.mjs（和 CATALOG 逐字一样）。
-  // 名字：外置的 python / rust / jdk / dart 写「(external)」，外置 R 暂定「R Projects」；本来就是英文名的（libtv / ffmpeg / curl）不动。
-  // 许可名原样；内存提醒统一一句（外置 R 是 8 GB）。
+  // 名字：除 libtv 外都带「(external)」，和中文「除 libtv 外都带（外置）」是同一规矩。
+  // 许可名原样；内存提醒统一一句（外置 R / Octave 是 8 GB）。
   "catalog.libtv.displayName": "libtv",
   "catalog.libtv.description": "LibTV command line: work with LibTV canvases, generate images / videos, and download the results. Run its own --help for usage.",
   "catalog.libtv.license": "LibTV official terms",
@@ -89,11 +89,11 @@ const messages = {
   "catalog.python.description": "External Python 3.13 (supports pip packages, subprocesses, and libraries the built-in environment does not have).",
   "catalog.python.license": "PSF-2.0",
   "catalog.python.memoryNote": "Recommended for phones with 12 GB of RAM or more.",
-  "catalog.ffmpeg.displayName": "ffmpeg",
+  "catalog.ffmpeg.displayName": "ffmpeg (external)",
   "catalog.ffmpeg.description": "External ffmpeg 9.1: covers what the built-in media tools cannot do, such as lossless trimming, MP3/GIF/MKV, soft subtitle tracks, 4K, and pitch-preserving speed changes.",
   "catalog.ffmpeg.license": "GPL-3.0-or-later",
   "catalog.ffmpeg.memoryNote": "Recommended for phones with 12 GB of RAM or more, especially for high-resolution video.",
-  "catalog.curl.displayName": "curl",
+  "catalog.curl.displayName": "curl (external)",
   "catalog.curl.description": "External curl 7.74.0 (official Debian 11 package): a complete command-line HTTP / HTTPS client that can upload, resume downloads, send cookies, and show response headers and handshake timings, going beyond the built-in fetch.",
   "catalog.curl.license": "curl license (MIT-style) + each dependency's license, see LICENSES/ inside the package",
   "catalog.curl.memoryNote": "",
@@ -109,11 +109,11 @@ const messages = {
   "catalog.dart.description": "Official Dart SDK 3.13.7: write, build, and run Dart programs (dart run / compile / pub / analyze / test); the executables you build can run directly in the current workspace.",
   "catalog.dart.license": "BSD-3-Clause",
   "catalog.dart.memoryNote": "Recommended for phones with 12 GB of RAM or more.",
-  "catalog.r.displayName": "R Projects",
+  "catalog.r.displayName": "R Projects (external)",
   "catalog.r.description": "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler).",
   "catalog.r.license": "GPL-2.0-or-later / GPL-3.0",
   "catalog.r.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
-  "catalog.octave.displayName": "Scientific Computing",
+  "catalog.octave.displayName": "Scientific Computing (external)",
   "catalog.octave.description": "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python.",
   "catalog.octave.license": "GPL-3.0-or-later",
   "catalog.octave.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
@@ -137,6 +137,14 @@ const messages = {
   "catalog.ssh.description": "OpenSSH 10.0p2 client (official Debian 13 package): ssh / scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent — run commands on remote hosts, transfer files, set up port forwarding, and let git use SSH; key-based authentication only, no interactive terminal, IPv4 only. About 5 MB to download and about 15 MB installed.",
   "catalog.ssh.license": "OpenSSH license (BSD-style) + dependency licenses in LICENSES/",
   "catalog.ssh.memoryNote": "",
+  "catalog.ocr.displayName": "OCR (external)",
+  "catalog.ocr.description": "PP-OCRv6 small Chinese / English OCR (Apache-2.0, no OpenCV): recognize images in the workspace and return text or JSON with coordinates. It runs on external Python 3.13, so install and switch on Python (external) first. About 93 MB to download; the first run in a project unpacks about 167 MB offline into the project dependency directory.",
+  "catalog.ocr.license": "Apache-2.0 (RapidOCRLite code / PP-OCRv6 small det/rec + PP-OCRv4 mobile direction classification / PaddleOCR) + MIT (onnxruntime) + dependency licenses in LICENSES/",
+  "catalog.ocr.memoryNote": "Recommended for phones with 8 GB of RAM or more; split large images or batches, with the longest side limited to 1600.",
+  "catalog.latex.displayName": "LaTeX (external)",
+  "catalog.latex.description": "XeLaTeX + ctex + Fandol Chinese typesetting (TeX Live 2020): compile .tex files in the workspace into PDFs with selectable text, with formulas and common packages. It runs on external Python 3.13, so install and switch on Python (external) first. About 122 MB to download and about 141 MB installed; the first run in a project unpacks about 87 MB offline.",
+  "catalog.latex.license": "TeX Live collection licenses (LPPL / GPL / OFL and others, per package in LICENSES/)",
+  "catalog.latex.memoryNote": "Recommended for phones with 8 GB of RAM or more; do not run OCR or other heavy jobs in parallel with large document builds.",
 
   // —— 解包时的安全检查（cli/tar.mjs）
   "tar.sizeOutOfRange": "The archive contains a file size out of range",

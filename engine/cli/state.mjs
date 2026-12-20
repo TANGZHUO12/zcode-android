@@ -33,12 +33,26 @@ import {
   SSH_PACKAGES_SHA256,
   SSH_VERSION,
 } from "./ssh-packages.mjs";
+// 外置 OCR / LaTeX（1.7.5，两个都借外置 Python）：包清单由各自生成器产出，不要手改。
+import { OCR_DOWNLOAD_BYTES, OCR_INSTALLED_BYTES, OCR_PACKAGES, OCR_PACKAGES_SHA256, OCR_VERSION } from "./ocr-packages.mjs";
+import {
+  LATEX_DEPS_ENV,
+  LATEX_DEPS_SUBDIR,
+  LATEX_DOWNLOAD_BYTES,
+  LATEX_ENV,
+  LATEX_INSTALLED_BYTES,
+  LATEX_PACKAGES_SHA256,
+  LATEX_PAYLOAD_PACKAGES,
+  LATEX_RUNTIME_PACKAGES,
+  LATEX_VERSION,
+} from "./latex-packages.mjs";
 
 const MB = 1024 * 1024;
 
 function makeUrls(officialUrl, mirrors = []) {
   return [officialUrl, ...mirrors];
 }
+
 
 const LIBTV_URL = "https://liblibai-web-static.liblib.cloud/cli/1.2.0/libtv-linux-arm64.zip";
 const LIBTV_MIRRORS = [];
@@ -1484,7 +1498,7 @@ export const CATALOG = [
     // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
     // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
     systemTimezone: true,
-    displayName: "ffmpeg",
+    displayName: "ffmpeg（外置）",
     kind: "glibc",
     version: "n9.1-7-gb19b76de55",
     displayVersion: "9.1",
@@ -1520,7 +1534,7 @@ export const CATALOG = [
     // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
     // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
     systemTimezone: true,
-    displayName: "curl",
+    displayName: "curl（外置）",
     kind: "glibc",
     version: "7.74.0",
     displayVersion: "7.74.0",
@@ -1634,6 +1648,12 @@ export const CATALOG = [
     memoryMb: 1024,
     rssLimitKb: 3_145_728,
     depsSubdir: "jdk-cache",
+    // 1.7.5：项目级依赖环境变量。{deps} 由启动器按当前工作区展开，规则文件里保留字面量。
+    depsEnv: {
+      GRADLE_USER_HOME: "{deps}/gradle-home",
+      MAVEN_OPTS: "-Dmaven.repo.local={deps}/maven-repository",
+      ANDROID_USER_HOME: "{deps}/android-home",
+    },
     // 会编译：启动器放行「当前工作区里编出来的 glibc 程序」（jlink 生成的镜像里的 bin/java 是工作区里的 glibc 程序）。
     builds: true,
     // 嵌套启动（JVM 起 javac 的子进程、Gradle daemon 起 JVM）时原样传给子进程的环境变量前缀；
@@ -1668,6 +1688,9 @@ export const CATALOG = [
     // 只有一个入口：子命令写成 dart <子命令>（dart run / compile / pub / analyze / test …）。
     executable: "bin/dart",
     hasAuth: false,
+    // 1.7.5：pub 缓存按项目隔离。
+    depsSubdir: "pub-cache",
+    depsEnv: { PUB_CACHE: "{deps}" },
     skill: "cli-dart",
     // 手机内置没有 Dart，没有「和内置工具重叠」要仲裁的对象：和 curl / Rust / libtv 一样只有开关、不配两档。
     modes: null,
@@ -1691,7 +1714,7 @@ export const CATALOG = [
     // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
     // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
     systemTimezone: true,
-    displayName: "R工程",
+    displayName: "R工程（外置）",
     kind: "glibc",
     version: "4.5.1",
     displayVersion: "4.5.1",
@@ -1721,10 +1744,12 @@ export const CATALOG = [
       R_HOME: "{tool}/usr/lib/R",
       R_SHARE_DIR: "{tool}/usr/share/R/share",
       R_LIBS_SITE: "{tool}/usr/lib/R/library",
-      R_LIBS_USER: "{home}/library",
       FONTCONFIG_PATH: "{tool}/etc/fonts",
       LC_ALL: "C.UTF-8",
     },
+    // 1.7.5：R_LIBS_USER 从静态 env 挪到 depsEnv（启动器在静态 env 之后设，避免旧值盖新值）。
+    depsSubdir: "r-lib",
+    depsEnv: { R_LIBS_USER: "{deps}" },
     // 手机内置没有 R，没有「和内置工具重叠」要仲裁的对象：和 curl / Dart 一样只有开关、不配两档。
     // 不编译（没有编译器），不给 passthrough（环境面越小越好，和 Dart 一样）。
     hasAuth: false, skill: "cli-r", modes: null, defaultMode: null,
@@ -1745,7 +1770,7 @@ export const CATALOG = [
     // 1.7.2（用户定：全部老工具一起开）：本地时区跟设备走。启动器读系统的 persist.sys.timezone，设 TZ，并把引擎目录里
     // 共用的时区库（engine/zoneinfo）交给它（TZDIR / PYTHONTZPATH）。没声明这个字段的工具行为不变。
     systemTimezone: true,
-    displayName: "科学计算",
+    displayName: "科学计算（外置）",
     kind: "glibc",
     version: "6.2.0",
     displayVersion: "6.2.0",
@@ -1802,6 +1827,9 @@ export const CATALOG = [
     // （扩展目录、要开的扩展、证书、临时目录；安装时 {tool} / {home} 换成真实路径）、公共 CA 根证书包 etc/ssl/cacert.pem、SOURCES.txt。
     support: "php-support",
     hasAuth: false,
+    // 1.7.5：Composer 下载缓存按项目隔离；Composer 配置/认证仍留在工具家。
+    depsSubdir: "composer-cache",
+    depsEnv: { COMPOSER_CACHE_DIR: "{deps}" },
     skill: "cli-php",
     modes: null,
     defaultMode: null,
@@ -1924,6 +1952,12 @@ export const CATALOG = [
     // 只有一个入口，就在工具目录的根上；子命令写成 dotnet <子命令>。
     executable: "dotnet",
     hasAuth: false,
+    // 1.7.5：NuGet 包和 HTTP 缓存按项目隔离；NuGet.Config 仍在工具家。
+    depsSubdir: "nuget",
+    depsEnv: {
+      NUGET_PACKAGES: "{deps}/packages",
+      NUGET_HTTP_CACHE_PATH: "{deps}/http-cache",
+    },
     skill: "cli-dotnet",
     // App 里没有内置 .NET，不配两档。
     modes: null,
@@ -2060,6 +2094,81 @@ export const CATALOG = [
     upstream: "https://www.openssh.com/",
     memoryNote: "",
     cc: { headers: [] },
+  },
+  {
+    // OCR（外置，1.7.5）：借外置 Python；14 个 wheel + 4 个模型随载荷带齐（det / rec / 字典是 PP-OCRv6 small，
+    // 方向分类是 PP-OCRv4 mobile，不是同一个模型代际），不运行时下载；静态 env LC_ALL=C.UTF-8 让三条启动路一致。
+    name: "ocr",
+    displayName: "OCR（外置）",
+    kind: "glibc",
+    version: OCR_VERSION,
+    displayVersion: OCR_VERSION,
+    description:
+      "PP-OCRv6 small 中文 / 英文 OCR（Apache-2.0，不用 OpenCV）：识别工作区里的图片，输出文本或带坐标的 JSON；借外置 Python 3.13 运行，要先装好并打开 Python（外置）。下载约 93 MB，首次在项目里运行会离线解压约 167 MB 到项目依赖目录。",
+    archive: "files",
+    packages: OCR_PACKAGES,
+    sha256: OCR_PACKAGES_SHA256,
+    bytes: OCR_DOWNLOAD_BYTES,
+    downloadBytes: OCR_DOWNLOAD_BYTES,
+    installedBytes: OCR_INSTALLED_BYTES,
+    executable: "bin/ocr_main.py",
+    runtime: "python",
+    requires: "python",
+    launch: { mode: "python", program: "bin/python3.13", args: ["-I"], main: "bin/ocr_main.py", defaults: [] },
+    env: { LC_ALL: "C.UTF-8" },
+    depsSubdir: "ocr-site",
+    support: "ocr-support",
+    hasAuth: false,
+    skill: "cli-ocr",
+    modes: ["necessary", "heavy"],
+    defaultMode: "necessary",
+    memoryMb: 768,
+    rssLimitKb: 1572864,
+    builds: false,
+    systemTimezone: true,
+    downloadTimeoutMs: 15 * 60_000,
+    license: "Apache-2.0（RapidOCRLite 代码 / PP-OCRv6 small det/rec + PP-OCRv4 mobile 方向分类 / PaddleOCR）+ MIT（onnxruntime）+ 各依赖许可见 LICENSES/",
+    upstream: "https://github.com/RapidAI/RapidOCRLite",
+    memoryNote: "建议 8 GB 内存及以上的手机使用；大图或多页建议分批，最长边限制 1600。",
+    cc: { headers: [], unavailable: "这个工具没有 C 开发头，不支持 cc" },
+  },
+  {
+    // LaTeX（外置，1.7.5）：Debian 11 的 TeX Live 2020，借外置 Python；宏包 / 字体载荷首次离线解到项目依赖。
+    name: "latex",
+    displayName: "LaTeX（外置）",
+    kind: "glibc",
+    version: LATEX_VERSION,
+    displayVersion: LATEX_VERSION,
+    description:
+      "XeLaTeX + ctex + Fandol 中文排版（TeX Live 2020）：把工作区里的 .tex 编成文字可选中的 PDF，支持公式和常用宏包；借外置 Python 3.13 运行，要先装好并打开 Python（外置）。下载约 122 MB、装好约 141 MB，首次项目运行再离线解出约 87 MB。",
+    archive: "files",
+    packages: LATEX_PAYLOAD_PACKAGES,
+    extraPackages: LATEX_RUNTIME_PACKAGES,
+    sha256: LATEX_PACKAGES_SHA256,
+    bytes: LATEX_DOWNLOAD_BYTES,
+    downloadBytes: LATEX_DOWNLOAD_BYTES,
+    installedBytes: LATEX_INSTALLED_BYTES,
+    executable: "bin/latex_main.py",
+    runtime: "python",
+    requires: "python",
+    launch: { mode: "python", program: "bin/python3.13", args: ["-I"], main: "bin/latex_main.py", defaults: [] },
+    depsSubdir: LATEX_DEPS_SUBDIR,
+    depsEnv: LATEX_DEPS_ENV,
+    env: LATEX_ENV,
+    support: "latex-support",
+    hasAuth: false,
+    skill: "cli-latex",
+    modes: null,
+    defaultMode: null,
+    memoryMb: 512,
+    rssLimitKb: 1572864,
+    builds: false,
+    systemTimezone: true,
+    downloadTimeoutMs: 30 * 60_000,
+    license: "TeX Live 汇编许可（LPPL / GPL / OFL 等，逐包见 LICENSES/）",
+    upstream: "https://tug.org/texlive/",
+    memoryNote: "建议 8 GB 内存及以上的手机使用；大文档编译期间不要并行 OCR / 大计算。",
+    cc: { headers: [], unavailable: "这个工具没有 C 开发头，不支持 cc" },
   },
 ];
 
