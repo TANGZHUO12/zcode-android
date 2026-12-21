@@ -573,6 +573,10 @@ try {
     assert.doesNotMatch(skill, /`audio_probe`[^。\n]*不用用户点确认/, "audio_probe 要用户点确认（它不在免确认清单里），技能里别写它不用确认");
     // 路径可以写 ~/…、$TMPDIR/…；多写的参数会在回话最后提醒。
     for (const words of ["`~/", "`$TMPDIR/", "这个工具不认，没有生效"]) assert.ok(skill.includes(words), `技能里缺「${words}」`);
+    // 1.7.6：工具数是 17（15 个处理工具 + media_status / media_cancel）；文件范围和 path-judge 的 storage 档一致。
+    for (const words of ["17 个工具", "15 个处理工具", "media_status", "media_cancel", "整个存储", "受保护的目录仍拒绝"]) {
+      assert.ok(skill.includes(words), `技能里缺「${words}」`);
+    }
     // 「出问题怎么判断」的表里：封顶那两样不算问题、要转告；多写参数的提醒也有一行。
     const table = skill.slice(skill.indexOf("## 出问题时怎么判断"), skill.indexOf("## 做不到的"));
     assert.match(table, /\| `输入是 X×Y，已按 1080p 输出`[^\n]*\| \*\*不是问题\*\*[^\n]*转告用户/);

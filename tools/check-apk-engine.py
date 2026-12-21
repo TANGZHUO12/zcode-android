@@ -22,6 +22,8 @@
 import hashlib
 import io
 import json
+import re
+import subprocess
 import sys
 import tarfile
 import zipfile
@@ -84,13 +86,36 @@ ENGINE_FILES = [
     "cli/r-include/R_ext/Rdynload.h", "cli/r-include/R_ext/GraphicsEngine.h",
     # protoc 的 shell 函数（1.7.x）：少了它模型命令里就没有 protoc 函数。
     "protoc-tools.mjs",
+    # 1.7.6：CMake / CTest / Ninja 的默认 shell 包装与 YQ 技能所有权标记都不能漏。
+    "cmake-tools.mjs",
+    # 1.7.6：首次接管 yq 技能名时靠它识别本机内置副本，漏打包会削弱旧用户同名内容的保护。
+    "skills/yq/.zcode-builtin-owner",
 ]
 for _set in SET_DIRS:
     ENGINE_FILES += [f"{_set['dir']}/{_set['loader']}", f"{_set['dir']}/libc.so.6"]
 NATIVE_LIBS = ["libld231.so", *[f"libld{item['id']}.so" for item in SET_DIRS], "libzccli.so", "libzcguard31.so", "libzcshim.so", "libzcguard.so", "libzcrun.so",
                "libprotocbin.so", "libprotoc.so", "libabsl_log_initialize.so", "libprotocgenupb.so", "libprotocgenupbminitable.so", "libprotocgenupbdefs.so",
-               "libzcgdb.so", "libzcgdbfs.so"]
+               "libzcgdb.so", "libzcgdbfs.so",
+               # 1.7.6：CMake / CTest / Ninja、受控并行包装器与稳定编译器 / 项目环境入口。
+               "libzccmake.so", "libzcctest.so", "libzcninja.so", "libzcninjawrap.so",
+               "libzcwrap.so", "libzcodebuildenv.so", "libzcprojectenv.so",
+               # 1.7.6：内置 yq（libyq.so）也要和本地刚构建的那一份逐字节一致。
+               "libyq.so"]
 GDB_ASSETS = ["gdb/gdb-runtime.tar.xz", "gdb/gdb-version.txt", "gdb/SOURCES.txt", "gdb/gdb-manifest.json"]
+CMAKE_RUNTIME_FILES = [
+    "share/cmake-4.5/Modules/CMake.cmake",
+    "share/zcode-cmake/zcode-toolchain.cmake",
+    "share/zcode-cmake/Platform/ZCode.cmake",
+    "share/zcode-cmake/ZCodeHelpers.cmake",
+    "share/zcode-cmake/android-prefix/include/android/api-level.h",
+    "doc/cmake-4.5/LICENSE.rst",
+    "doc/ninja-1.13.2/COPYING",
+    "doc/ninja-1.13.2/ANDROID-SHELL-PATH.patch",
+]
+GUOFENG_APK_FILES = {
+    "assets/licenses/LXGWWenKaiGB-OFL.txt": ROOT / "android" / "app" / "src" / "main" / "assets" / "licenses" / "LXGWWenKaiGB-OFL.txt",
+    # 字体由 check_guofeng_resources 按资源表逻辑名核对；正式资源优化会缩短 APK 内实际路径。
+}
 
 # 两套 glibc 头在引擎包里是 tar.xz，关键头必须能在包里找到（engine/glibc-include/manifest.json 的 members 里有全部文件）。
 HEADER_ARCHIVES = {
@@ -117,6 +142,53 @@ HEADER_ARCHIVES = {
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def check_cmake_runtime_assets(apk, names, problems):
+    """核对 APK 里的 CMake 运行时：是刚打的那份，关键资源、许可和工具链源码逐字节一致。"""
+    entries = [n for n in names if n.endswith("assets/cmake-runtime.zip") or n == "cmake-runtime.zip"]
+    if len(entries) != 1:
+        problems.append(f"APK 里应当正好有一份 CMake 运行时（assets/cmake-runtime.zip），现在有 {len(entries)} 份：{entries}")
+        return 0
+    expected_sha_file = ROOT / "engine" / "out" / "cmake-runtime.sha256"
+    expected_zip = ROOT / "engine" / "out" / "cmake-runtime.zip"
+    if not expected_sha_file.is_file() or not expected_zip.is_file():
+        problems.append(
+            f"找不到刚打的 CMake 运行时校验值/包：{expected_zip} / {expected_sha_file}"
+            "（先准备 android/prebuilts/cmake 并跑 python3 -I tools/pack-cmake-runtime.py）"
+        )
+        return 0
+    expected = expected_sha_file.read_text(encoding="utf-8").split()[0]
+    payload = apk.read(entries[0])
+    got = sha256(payload)
+    if got != expected:
+        problems.append(f"APK 里的 cmake-runtime.zip 不是刚打的那份：APK 里 {got[:16]}…，engine/out 里 {expected[:16]}…")
+    if sha256(expected_zip.read_bytes()) != expected:
+        problems.append("engine/out/cmake-runtime.zip 和 cmake-runtime.sha256 对不上")
+    sha_entries = [n for n in names if n.endswith("assets/cmake-runtime.sha256") or n == "cmake-runtime.sha256"]
+    if len(sha_entries) != 1:
+        problems.append(f"APK 里应当正好有一份 cmake-runtime.sha256，现在有 {len(sha_entries)} 份：{sha_entries}")
+    for n in sha_entries:
+        fields = apk.read(n).decode("utf-8", "replace").split()
+        if not fields or fields[0] != expected:
+            problems.append(f"APK 里的 {n} 和 cmake-runtime.zip 对不上")
+    try:
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            members = set(archive.namelist())
+            for relative in CMAKE_RUNTIME_FILES:
+                if relative not in members:
+                    problems.append(f"cmake-runtime.zip 里缺少 {relative}")
+            if any(name.startswith("bin/") for name in members):
+                problems.append("cmake-runtime.zip 里不应带 bin/ 可执行文件（程序在 jniLibs 的 libzccmake.so 等）")
+            source_root = ROOT / "android" / "prebuilts" / "cmake"
+            for relative in ("share/zcode-cmake/zcode-toolchain.cmake", "share/zcode-cmake/Platform/ZCode.cmake", "share/zcode-cmake/ZCodeHelpers.cmake"):
+                local = source_root / relative
+                if relative in members and local.is_file() and archive.read(relative) != local.read_bytes():
+                    problems.append(f"cmake-runtime.zip 里的 {relative} 和仓库资产源不一致")
+            return len(members)
+    except zipfile.BadZipFile as error:
+        problems.append(f"APK 里的 cmake-runtime.zip 打不开：{error}")
+        return 0
 
 
 def check_header_assets(engine, engine_names, problems):
@@ -168,6 +240,77 @@ def check_header_assets(engine, engine_names, problems):
     return len(r_in_zip), glibc_counts
 
 
+def check_guofeng_resources(apk, problems):
+    """经 aapt2 资源表核对图标密度、两种字体及真实字节，不能依赖 APK 短文件名。"""
+    properties = ROOT / "android" / "local.properties"
+    sdk = None
+    if properties.is_file():
+        for line in properties.read_text(encoding="utf-8").splitlines():
+            if line.startswith("sdk.dir="):
+                sdk = Path(line.split("=", 1)[1].strip())
+                break
+    candidates = [] if sdk is None else list((sdk / "build-tools").glob("*/aapt2"))
+    if not candidates:
+        problems.append("找不到 SDK build-tools 里的 aapt2，无法核对国风 / 涂鸦资源的名称和密度")
+        return 0, 0
+    aapt2 = sorted(candidates, key=lambda p: tuple(int(part) for part in p.parent.name.split(".")))[-1]
+    try:
+        result = subprocess.run(
+            [str(aapt2), "dump", "resources", str(apk.filename)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60,
+        )
+    except Exception as error:  # noqa: BLE001
+        problems.append(f"aapt2 读取 APK 资源表失败：{error}")
+        return 0, 0
+    if result.returncode != 0:
+        problems.append(f"aapt2 读取 APK 资源表失败：{result.stderr[-1000:]}")
+        return 0, 0
+
+    entries = {}
+    current = None
+    resource_pattern = re.compile(r"^\s*resource\s+0x[0-9a-f]+\s+(drawable/(?:ukiyoe|doodle)_\S+|font/zcode_guofeng_(?:regular|medium))\s*$")
+    file_pattern = re.compile(r"^\s*\((xhdpi|xxhdpi|xxxhdpi)?\)\s+\(file\)\s+(\S+)\s*$")
+    for line in result.stdout.splitlines():
+        if re.match(r"^\s*resource\s+0x[0-9a-f]+\s+", line):
+            resource = resource_pattern.match(line)
+            current = resource.group(1) if resource else None
+            continue
+        file_entry = file_pattern.match(line)
+        if current and file_entry:
+            density, packaged = file_entry.groups()
+            entries[(current, density or "default")] = packaged
+
+    counts = []
+    resource_root = ROOT / "android" / "app" / "src" / "main" / "res"
+    for prefix in ("ukiyoe", "doodle"):
+        expected = []
+        for density in ("xhdpi", "xxhdpi", "xxxhdpi"):
+            directory = resource_root / f"drawable-{density}"
+            expected.extend((path, density) for path in directory.glob(f"{prefix}_*.webp"))
+        count = len([key for key in entries if key[0].startswith("drawable/" + prefix + "_")])
+        counts.append(count)
+        if len(expected) != 153 or count != 153:
+            problems.append(f"{prefix} 应有 153 个图标资源（51×3），本地 / APK 资源表分别是 {len(expected)} / {count}")
+        for local, density in expected:
+            logical = "drawable/" + local.name.removesuffix(".webp")
+            packaged = entries.get((logical, density))
+            if packaged is None:
+                problems.append(f"APK 资源表缺少 {logical} 的 {density} 资源")
+            elif sha256(apk.read(packaged)) != sha256(local.read_bytes()):
+                problems.append(f"APK 里的 {logical}（{density}）与本地资源字节不一致")
+    for weight in ("regular", "medium"):
+        logical = f"font/zcode_guofeng_{weight}"
+        local = resource_root / "font" / f"zcode_guofeng_{weight}.ttf"
+        packaged = entries.get((logical, "default"))
+        if not local.is_file():
+            problems.append(f"本地缺少 {logical}")
+        elif packaged is None:
+            problems.append(f"APK 资源表缺少 {logical}")
+        elif sha256(apk.read(packaged)) != sha256(local.read_bytes()):
+            problems.append(f"APK 里的 {logical} 与本地字体字节不一致")
+    return tuple(counts)
+
+
 def main():
     apk_path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_APK
     problems = []
@@ -182,6 +325,12 @@ def main():
 
     with zipfile.ZipFile(apk_path) as apk:
         names = apk.namelist()
+        host_cmake_assets = [n for n in names if n == "assets/host-cmake" or n.startswith("assets/host-cmake/")]
+        if host_cmake_assets:
+            problems.append(
+                f"APK 里不应带宿主 CMake 工具（assets/host-cmake/** 有 {len(host_cmake_assets)} 个条目；"
+                "宿主产物应在 engine/.cache/host-cmake，不入 assets）"
+            )
         engine_entries = [n for n in names if n.endswith("assets/engine.zip") or n == "engine.zip"]
         if len(engine_entries) != 1:
             print(f"APK 里应当正好有一份引擎包，现在有 {len(engine_entries)} 份：{engine_entries}", file=sys.stderr)
@@ -218,6 +367,9 @@ def main():
                 if got_include != expected_include:
                     problems.append(f"APK 里的标准 .proto 库不是刚打的那份：APK 里是 {got_include[:16]}…，engine/out 里是 {expected_include[:16]}…")
 
+        # 1.7.6：CMake 运行时资产（资源、工具链配置、许可）要和刚打的那份逐字节一致。
+        cmake_runtime_members = check_cmake_runtime_assets(apk, names, problems)
+
         # 1.7.5：GDB 运行数据、来源和全部许可清单都要是刚打的那份，不能只核 native .so。
         gdb_local_root = ROOT / "android" / "app" / "src" / "main" / "assets" / "gdb"
         for relative in GDB_ASSETS:
@@ -232,6 +384,32 @@ def main():
                 problems.append(f"APK 里没有 {asset_name}（GDB 运行数据 / 许可不完整）")
             elif sha256(apk.read(asset_name)) != sha256(local.read_bytes()):
                 problems.append(f"APK 里的 {asset_name} 和本地刚打的那份对不上")
+
+        # 1.7.6：国风简约的两种字重、OFL 和 153 个图标必须进 APK；原涂鸦资源也不能被替换或裁掉。
+        for asset_name, local in GUOFENG_APK_FILES.items():
+            if not local.is_file():
+                problems.append(f"找不到本地的国风资产 {local}")
+            elif asset_name not in names:
+                problems.append(f"APK 里没有 {asset_name}（国风字体或许可不完整）")
+            elif sha256(apk.read(asset_name)) != sha256(local.read_bytes()):
+                problems.append(f"APK 里的 {asset_name} 和本地国风资产对不上")
+        # YQ 的 MIT、Go 依赖许可和来源记录必须实际随 APK 分发，而不是只留在开发目录。
+        yq_root = ROOT / "android" / "app" / "src" / "main" / "assets" / "licenses" / "yq"
+        yq_expected = {
+            "assets/licenses/yq/" + path.relative_to(yq_root).as_posix(): path
+            for path in yq_root.rglob("*") if path.is_file()
+        } if yq_root.is_dir() else {}
+        yq_packaged = {n for n in names if n.startswith("assets/licenses/yq/") and not n.endswith("/")}
+        for name in sorted(set(yq_expected) - yq_packaged):
+            problems.append(f"APK 里没有 {name}（YQ 许可 / 来源记录不完整）")
+        for name in sorted(yq_packaged - set(yq_expected)):
+            problems.append(f"APK 里的 {name} 不在当前 YQ 许可资产源里")
+        for name, local in yq_expected.items():
+            if name in yq_packaged and sha256(apk.read(name)) != sha256(local.read_bytes()):
+                problems.append(f"APK 里的 {name} 与当前 YQ 许可资产不一致")
+        yq_asset_count = len(set(yq_expected) & yq_packaged)
+
+        guofeng_icons, doodle_icons = check_guofeng_resources(apk, problems)
 
         with zipfile.ZipFile(__import__("io").BytesIO(engine_bytes)) as engine:
             engine_names = set(engine.namelist())
@@ -275,8 +453,9 @@ def main():
     else:
         header_summary = f"R 头 {r_headers} 个"
     print(f"ok：APK 里的引擎包就是刚打的那份（sha256 {expected[:16]}…，{len(engine_bytes)} 字节，"
-          f"{skills} 份内置技能、{cli_skills} 份随行技能、glibc 运行库（{glibc_summary}）、{header_summary}）；"
-          f"安装库里的 {len(NATIVE_LIBS)} 个原生文件都在，标准 .proto 库也在")
+          f"{skills} 份内置技能、{cli_skills} 份随行技能、国风/涂鸦图标 {guofeng_icons}/{doodle_icons} 个、glibc 运行库（{glibc_summary}）、{header_summary}）；"
+          f"安装库里的 {len(NATIVE_LIBS)} 个原生文件都在，标准 .proto 库也在，YQ 许可 {yq_asset_count} 个文件，"
+          f"CMake 运行时资产 {cmake_runtime_members} 个文件也在")
     return 0
 
 

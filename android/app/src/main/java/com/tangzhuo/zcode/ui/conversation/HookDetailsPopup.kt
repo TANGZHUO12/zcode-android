@@ -50,6 +50,7 @@ import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 
@@ -99,10 +100,10 @@ private fun HookDetailsCard(items: List<HookDetailItem>) {
     val width = minOf(320.dp, LocalConfiguration.current.screenWidthDp.dp - 32.dp)
     Column(
         Modifier
-            .shadow(4.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
+            .shadow(4.dp, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
+            .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .background(colors.menu)
-            .border(1.dp, material.outline, RoundedCornerShape(12.dp))
+            .border(1.dp, material.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .width(width),
     ) {
         Text(

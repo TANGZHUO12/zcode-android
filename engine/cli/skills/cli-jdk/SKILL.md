@@ -41,7 +41,7 @@ when_to_use: "手机上已安装并开启外置 JDK，且任务涉及编译或�
 { "name": "jdk", "program": "jdk-javac", "args": ["Hello.java"], "timeoutMs": 300000 }
 ```
 
-**脚本 / 构建系统写法**：交互 shell 的 `jdk*` 函数不在时，走统一入口 `zc-tool run --program bin/java`。**第一期入口不会自动补 JVM 参数和 `LC_ALL`**，要自己写全（参数顺序：JVM 参数 → 入口前置参数 → 用户参数；`-m` 之后的全是程序参数）：
+**脚本 / 构建系统写法**：交互 shell 的 `jdk*` 函数不在时，走统一入口 `zc-tool run --program bin/java`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本仍推荐完整路径）。**第一期入口不会自动补 JVM 参数和 `LC_ALL`**，要自己写全（参数顺序：JVM 参数 → 入口前置参数 → 用户参数；`-m` 之后的全是程序参数）：
 
 ```bash
 JVM_TMP="$ZCODE_P26_APP_DIR/files/cli-home/jdk/tmp"
@@ -101,14 +101,14 @@ static { System.load(new java.io.File("lib/libfoo.so").getAbsolutePath()); }
 
 ## 六、内置命令、转递与 `ProcessBuilder`
 
-- **`builtin` 只放行第一批十个**：`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。Java 程序 / 构建脚本里可能用到 `git`、`make`、`node`、`zip`、`xz`、`7zz`、`jq`、`rg`、`tree`、`patch`；工具进程 PATH 没有 `files/bin`，**`ProcessBuilder` 必须显式写成**：
+- **`builtin` 只放行第一批十个**：`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。Java 程序 / 构建脚本里可能用到 `git`、`make`、`node`、`zip`、`xz`、`7zz`、`jq`、`rg`、`tree`、`patch`；工具进程 `PATH` 是 `<App>/files/bin:/system/bin:/system/xbin`（`files/bin` 有这些命令），但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，`builtin` 也不是自动拦截器；**`ProcessBuilder` 仍必须显式写成**：
 
   ```java
   new ProcessBuilder("$ZCODE_NATIVE_DIR/libzctool.so", "builtin", "git", "status")
   ```
 
   内置子进程跑整机护栏，白名单不是隔离。
-- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如 Java 程序里起 `bash` / `cc`；Gradle 调 `node` 已由 `builtin` 覆盖），如实说「改成模型分步做」。
+- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的不能保证成功（如 Java 程序里起 `bash` / `cc`；Gradle 调 `node` 不会自动走 `builtin`——工具进程 `PATH` 里有 `files/bin/node`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，`builtin` 不是自动拦截器），需要时显式用 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin node …` 或改成模型分步做。
 
 ---
 

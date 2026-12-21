@@ -28,6 +28,7 @@ import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDivider
 import com.tangzhuo.zcode.ui.plural
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +91,7 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
     // 靠每行自己的卡片底色做分隔线），塞自定义内容会没有底色、全挤在一起（2026-12-07 用户截图里就是叠成一团）。
     // 这一页的「建议卡片」也是这么写的。
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card).padding(12.dp),
+        Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(ZCodeTheme.colors.card).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

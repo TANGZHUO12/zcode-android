@@ -8,7 +8,7 @@ when_to_use: "用户装了并打开外置 SSH，且任务要连远程主机（ss
 
 你看到这份技能，说明用户已经在「设置 → CLI」里装了并打开了「SSH（外置）」（没装或开关关掉时这份技能不存在）。
 
-- **装了什么**：OpenSSH **10.0p2**（Debian 13 trixie 官方包 `openssh-client 1:10.0p1-7+deb13u4`，linux/arm64，用引擎已有的第二套 glibc 2.41）。18 个 Debian 包，下载约 5 MB、装好约 15 MB（48 个文件，另带 `SOURCES.txt` 和 `LICENSES/`）。全部可执行文件都装了（外置工具清单共 17 个；OpenSSH 版本钉死 10.0p2，不升版，新能力另立新工具）：
+- **装了什么**：OpenSSH **10.0p2**（Debian 13 trixie 官方包 `openssh-client 1:10.0p1-7+deb13u4`，linux/arm64，用引擎已有的第二套 glibc 2.41）。18 个 Debian 包，下载约 5 MB、装好约 15 MB（48 个文件，另带 `SOURCES.txt` 和 `LICENSES/`）。全部可执行文件都装了（外置工具清单共 16 个；OpenSSH 版本钉死 10.0p2，不升版，新能力另立新工具）：
   - 主入口 `ssh`，另有 `scp`、`sftp`、`ssh-keygen`、`ssh-keyscan`、`ssh-add`、`ssh-agent`（`cli_run` 的 `program` 选，或直接写同名命令）；
   - 磁盘上还有 `ssh-argv0`、`ssh-copy-id`（`#!` 脚本，经启动器跑不了，**不要调用**）和 `lib/openssh/` 下三个 helper（只落盘）；
   - `etc/ssh/ssh_config`（系统配置默认不读，命令里建议 `-F /dev/null`）。
@@ -82,7 +82,7 @@ ssh-keygen -l -f "$HOME/../../files/cli-home/ssh/.ssh/id_ed25519.pub"   # SHA256
   ssh -F /dev/null -N -o ExitOnForwardFailure=yes -L 8080:127.0.0.1:80 user@host
   ```
   主入口是 `ssh`；`scp` / `sftp` / `ssh-keygen` / `ssh-keyscan` / `ssh-add` / `ssh-agent` 各有同名 shell 函数；`zc_cli ssh …` 等价于主入口。
-- **写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径）；子入口用 `--program` 选，`scp` / `sftp` 的 `-S` 指向工具目录里的 ssh（`"$ZCODE_P26_APP_DIR/files/cli/ssh/bin/ssh"`）：
+- **写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径）；子入口用 `--program` 选，`scp` / `sftp` 的 `-S` 指向工具目录里的 ssh（`"$ZCODE_P26_APP_DIR/files/cli/ssh/bin/ssh"`）：
 
   ```bash
   "$ZCODE_NATIVE_DIR/libzctool.so" run ssh -F /dev/null -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new user@host 'uname -a'
@@ -142,5 +142,5 @@ ssh-keygen -l -f "$HOME/../../files/cli-home/ssh/.ssh/id_ed25519.pub"   # SHA256
 | `Permission denied` 读写某个路径 | 触发了窄权限（不碰 `Download`、别的项目、App 配置） | 绝不绕过；输入从工作区来、输出落工作区 |
 
 - **不要做**：不要为了能连而关掉主机密钥检查（`StrictHostKeyChecking=no` 只用于你自己清楚风险的测试，不建议）；不要用 `-A`；不要把私钥打进对话 / 日志；不要在服务器上留下比需要更大的权限；不要把 `scp` / `sftp` 的目标指向 `Download` 或其他项目。
-- **`cc` / `builtin` / `serve`**：`cc ssh` 没有专属头（只按通用 C 库带 glibc 头），SSH 命令行不加载 `.so`，用不上；`cc` 也不能当工具内部编译器。`builtin` 十个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`）里和 SSH 相关的是 `git`（走 `GIT_SSH_COMMAND` 调 `"$ZCODE_NATIVE_DIR/libzctool.so" run ssh`，用隔离家目录、禁用钩子、读不到用户凭据）以及传文件前打包用的 `zip` / `xz` / `7zz`、`tree` / `rg` / `jq` / `patch` / `make` / `node`；在工具子进程里要调内置命令必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`（整机护栏，白名单不是隔离）。**其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。**`serve` 只支持 php / python，不含 SSH**；`sftp` 的 `!命令` 起的本地命令只有整机护栏，不要用。
+- **`cc` / `builtin` / `serve`**：`cc ssh` 没有专属头（只按通用 C 库带 glibc 头），SSH 命令行不加载 `.so`，用不上；`cc` 也不能当工具内部编译器。`builtin` 十个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`）里和 SSH 相关的是 `git`（走 `GIT_SSH_COMMAND` 调 `"$ZCODE_NATIVE_DIR/libzctool.so" run ssh`，用隔离家目录、禁用钩子、读不到用户凭据）以及传文件前打包用的 `zip` / `xz` / `7zz`、`tree` / `rg` / `jq` / `patch` / `make` / `node`；在工具子进程里要调内置命令必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`（整机护栏，白名单不是隔离）。**其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。**`serve` 只支持 php / python，不含 SSH**；`sftp` 的 `!命令` 起的本地命令只有整机护栏，不要用。
 - 其它工具的分工：git 的 https、令牌、提交身份等见 `git` 技能；外置工具通用规矩见 `cli` 技能；用户自己的 SSH 远程主机功能与这里无关。

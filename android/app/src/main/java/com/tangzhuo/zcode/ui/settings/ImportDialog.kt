@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +37,7 @@ import com.tangzhuo.zcode.ui.components.ZLinkButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
@@ -171,7 +171,7 @@ fun ImportDialog(model: AppModel, category: String, copy: ImportCopy, workspaceP
         error?.let { InlineNoticeBar(it, NoticeTone.Error) }
         when (phase) {
             ImportPhase.Scanning -> Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
                 Text(copy.scanning, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             }
 
@@ -226,7 +226,7 @@ fun ImportDialog(model: AppModel, category: String, copy: ImportCopy, workspaceP
             }
 
             ImportPhase.Importing -> Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
                 Text(copy.importing, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             }
 

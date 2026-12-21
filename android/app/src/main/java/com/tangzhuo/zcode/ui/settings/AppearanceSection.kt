@@ -1,6 +1,8 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.data.ArtStyle
 import com.tangzhuo.zcode.data.FontMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,8 +51,9 @@ import com.tangzhuo.zcode.ui.theme.ZCodeType
 fun AppearanceSection(model: AppModel) {
     val prefs = model.uiPrefs
     val theme by prefs.theme.collectAsStateWithLifecycle()
+    val artStyle by prefs.artStyle.collectAsStateWithLifecycle()
     val uiFontSizePx by prefs.uiFontSizePx.collectAsStateWithLifecycle()
-    val font by prefs.font.collectAsStateWithLifecycle()
+    val fontOverride by prefs.fontOverride.collectAsStateWithLifecycle()
     val language by prefs.language.collectAsStateWithLifecycle()
     val engineState by model.engine.state.collectAsStateWithLifecycle()
     val lightCodeTheme by prefs.lightCodeTheme.collectAsStateWithLifecycle()
@@ -74,18 +77,38 @@ fun AppearanceSection(model: AppModel) {
                     icon = { key -> if (key == ThemeMode.System.key) ZIcons.Monitor else if (key == ThemeMode.Dark.key) ZIcons.Moon else ZIcons.Sun },
                 )
             }
+            // 美术风格（1.7.6，安卓自有；用户定的位置：界面主题下面、界面字号上面）：时尚涂鸦（默认）或国风简约。
+            // 改风格只写 zcode-ui-art-style，不动显式选过的字体；没选过字体的人实际字体跟着风格默认。
+            SettingsRow(StringsSettings.APPEARANCE_ART_STYLE, description = StringsSettings.APPEARANCE_ART_STYLE_DESCRIPTION, wide = true) {
+                ZSelect(
+                    value = artStyle.key,
+                    options = listOf(
+                        ArtStyle.Doodle.key to StringsSettings.APPEARANCE_ART_STYLE_DOODLE,
+                        ArtStyle.Guofeng.key to StringsSettings.APPEARANCE_ART_STYLE_GUOFENG,
+                    ),
+                    onSelect = { key -> prefs.setArtStyle(ArtStyle.fromKey(key)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             SettingsRow(Zh.SETTINGS_UI_FONT_SIZE, description = Zh.SETTINGS_UI_FONT_SIZE_DESCRIPTION) {
                 FontSizeInput(uiFontSizePx) { prefs.setUiFontSizePx(it) }
             }
-            // 界面字体（安卓自有的设置，上游没有）：涂鸦体，或者系统自己的字体。
+            // 界面字体（安卓自有的设置，上游没有；1.7.6 加新国风体）：涂鸦体 / 跟随系统 / 新国风体，只有三项，
+            // 没有第四项「跟随风格」。当前值显示显式选择，没选过就显示当前风格的默认字体；选了就存成显式覆盖，切风格不改它。
             SettingsRow(Texts.SETTINGS_UI_FONT, description = Texts.SETTINGS_UI_FONT_DESCRIPTION, wide = true) {
                 ZSelect(
-                    value = font.key,
+                    value = (fontOverride ?: artStyle.defaultFont).key,
                     options = listOf(
                         FontMode.Doodle.key to Texts.SETTINGS_UI_FONT_DOODLE,
                         FontMode.System.key to Texts.SETTINGS_UI_FONT_SYSTEM,
+                        FontMode.Guofeng.key to Texts.SETTINGS_UI_FONT_GUOFENG,
                     ),
-                    onSelect = { key -> prefs.setFont(FontMode.fromKey(key)) },
+                    onSelect = { key ->
+                        // 点一下当前显示的默认字体不算显式覆盖；否则只是打开菜单再点原项，也会永久失去风格默认联动。
+                        if (key != (fontOverride ?: artStyle.defaultFont).key) {
+                            FontMode.overrideFromKey(key)?.let(prefs::setFont)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

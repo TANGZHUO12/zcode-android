@@ -44,6 +44,8 @@ import com.tangzhuo.zcode.ui.components.ZRadiusXl
 import com.tangzhuo.zcode.ui.components.ZSizes
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -82,9 +84,9 @@ private fun InteractionCard(modifier: Modifier = Modifier, content: @Composable 
         modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(ZRadiusXl)
+            .clip(rememberArtStyleShape(12.dp, ZRadiusXl))
             .background(ZCodeTheme.colors.card)
-            .border(1.dp, MaterialTheme.colorScheme.outline, ZRadiusXl)
+            .border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, ZRadiusXl))
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -101,7 +103,7 @@ private fun AwaitingBadge(text: String) {
         text,
         style = ZCodeType.uiXs,
         color = colors.interactionConfirmationForeground,
-        modifier = Modifier.clip(RoundedCornerShape(ZSizes.radiusSm)).background(colors.interactionConfirmationSurface).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = Modifier.clip(rememberArtStyleShape(ZSizes.radiusSm, RoundedCornerShape(ZSizes.radiusSm))).background(colors.interactionConfirmationSurface).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
@@ -274,15 +276,20 @@ private fun UserInputCard(interaction: JsonObject, payload: JsonObject, session:
 @Composable
 private fun OptionRow(label: String, description: String?, selected: Boolean, onClick: () -> Unit) {
     val colors = ZCodeTheme.colors
+    val roles = LocalResolvedArtStyle.current.roles
+    // 选中边框/文字由主题角色提供：涂鸦 activeTabBorder 为 null（仍用原 foregroundSubtle）、文字仍是 onSurface；
+    // 国风是朱红线和朱红字。没有「非 Doodle 走 else」的分支。
+    val selectedBorder = if (selected) roles.activeTabBorder ?: colors.foregroundSubtle else MaterialTheme.colorScheme.outline
+    val labelColor = if (selected) roles.activeTabText else MaterialTheme.colorScheme.onSurface
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(ZSizes.radiusLg))
-            .zClickable(shape = RoundedCornerShape(ZSizes.radiusLg), selected = selected, onClick = onClick)
-            .border(1.dp, if (selected) colors.foregroundSubtle else MaterialTheme.colorScheme.outline, RoundedCornerShape(ZSizes.radiusLg))
+            .clip(rememberArtStyleShape(ZSizes.radiusLg, RoundedCornerShape(ZSizes.radiusLg)))
+            .zClickable(shape = rememberArtStyleShape(ZSizes.radiusLg, RoundedCornerShape(ZSizes.radiusLg)), selected = selected, onClick = onClick)
+            .border(1.dp, selectedBorder, rememberArtStyleShape(ZSizes.radiusLg, RoundedCornerShape(ZSizes.radiusLg)))
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(label, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = ZCodeType.uiBaseMedium, color = labelColor)
         if (!description.isNullOrBlank()) Text(description, style = ZCodeType.uiSm, color = colors.foregroundSubtle)
     }
 }

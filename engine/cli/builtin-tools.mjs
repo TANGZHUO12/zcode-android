@@ -6,14 +6,14 @@
 //
 // 只放行第一批十个（用户 2026-12-18 定）：make、git、node、jq、rg、tree、patch、zip、xz、7zz。
 // 第二批（bash、go、gofmt、java 系、cc/tcc/ar/ranlib/zc-run）和只有 shell 函数的（zc、aapt2、d8、apksigner、
-// gradle、kotlinc、pnpm、sqlite3、go-run、go-test）一律不放行，改由模型转递（写在技能里）。
+// gradle、kotlinc、pnpm、sqlite3、go-run、go-test、cmake、ctest、ninja）一律不放行，改由模型转递（写在技能里）。
 //
 // 必须知道的三件事（不是缺陷）：
 //   1. 内置子进程跑的是**整机护栏**（rw 含 App 目录和 Download，能读引擎、别的项目），比外置工具自己的窄权限宽。
 //   2. 白名单**不是隔离**：放行 make / node 之后，它们的子孙照样能按 PATH 或绝对路径执行 files/bin 里任何程序。
 //   3. builtin **不改工具进程的 PATH**：工具必须显式调入口——cli_run 起的进程里 PATH 没有 files/bin，
 //      要写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /** 只放行第一批十个；顺序和 zc-tool 的报错里列的一样。 */
@@ -129,17 +129,39 @@ function isDirectory(path) {
 
 /**
  * Makefile 用的 5 个 GCC 路径参数（和 engine/gcc-tools.mjs:103 的 ZCODE_GCC_FLAGS 同式）：
- * 数据根取 files/run/gcc-home（有内容就用它，不回落），否则取 files/gcc/<版本>/ 里 mtime 最新的；
+ * 数据根优先取 files/gcc/current 稳定视图（无效也不回落旧 marker）；旧安装没有 current 时再按
+ * ZCODE_GCC_HOME / ZCODE_GCC_ROOT（有效才用）→ files/run/gcc-home → files/gcc/<版本>/ 里 mtime 最新的；
  * 根里必须有 lib/gcc/aarch64-linux-android/16。算不出来返回 null（规则里不写这一项，不写空值）。
+ * [files] 是 files 根目录（builtin 用 <app>/files；gcc-tools 用与 zc_gcc_files 同式的路径）。
  */
-export function builtinGccFlags(appDir) {
+export function builtinGccFlagsForFiles(files, env = {}) {
   try {
-    const files = join(appDir, "files");
     let root = "";
+    const currentLink = join(files, "gcc", "current");
+    let currentExists = false;
     try {
-      root = readFileSync(join(files, "run", "gcc-home"), "utf8").replace(/[\r\n]+$/, "");
+      lstatSync(currentLink);
+      currentExists = true;
     } catch {
-      root = "";
+      currentExists = false;
+    }
+    if (currentExists) {
+      if (!isDirectory(join(currentLink, "lib", "gcc", "aarch64-linux-android", "16"))) return null;
+      root = currentLink;
+    } else {
+      const gccHome = typeof env.ZCODE_GCC_HOME === "string" ? env.ZCODE_GCC_HOME : "";
+      const gccRoot = typeof env.ZCODE_GCC_ROOT === "string" ? env.ZCODE_GCC_ROOT : "";
+      if (gccHome && isDirectory(join(gccHome, "lib", "gcc", "aarch64-linux-android", "16"))) {
+        root = gccHome;
+      } else if (gccRoot && isDirectory(join(gccRoot, "lib", "gcc", "aarch64-linux-android", "16"))) {
+        root = gccRoot;
+      } else {
+        try {
+          root = readFileSync(join(files, "run", "gcc-home"), "utf8").replace(/[\r\n]+$/, "");
+        } catch {
+          root = "";
+        }
+      }
     }
     if (!root) {
       let bestName = null;
@@ -151,7 +173,7 @@ export function builtinGccFlags(appDir) {
         entries = [];
       }
       for (const entry of entries) {
-        if (entry.name.startsWith(".")) continue;
+        if (entry.name.startsWith(".") || entry.name === "current") continue;
         const candidate = join(files, "gcc", entry.name);
         let info;
         try {
@@ -179,4 +201,8 @@ export function builtinGccFlags(appDir) {
   } catch {
     return null;
   }
+}
+
+export function builtinGccFlags(appDir, env = {}) {
+  return builtinGccFlagsForFiles(join(appDir, "files"), env);
 }

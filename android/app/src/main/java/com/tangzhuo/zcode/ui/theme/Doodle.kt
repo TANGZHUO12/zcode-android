@@ -9,9 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.tangzhuo.zcode.data.ArtStyle
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -98,7 +101,7 @@ internal val DarkDoodle = DoodleColors(
     selectedInk = Color(0xFFE6E4DC).copy(alpha = 0.10f),
 )
 
-val LocalDoodleColors = staticCompositionLocalOf { LightDoodle }
+val LocalDoodleColors = compositionLocalOf { LightDoodle }
 
 object DoodleTheme {
     val colors: DoodleColors
@@ -226,14 +229,28 @@ fun sketchCircle(seed: Int = 1, wobble: Dp = 1.dp): Shape = object : Shape {
     }
 }
 
-/** 记住一个手绘形状：同一个种子不要每次重组都造一个新的（新对象会让底色和描边重画）。 */
+/**
+ * 记住一个形状：同一个种子不要每次重组都造一个新的（新对象会让底色和描边重画）。
+ * 按当前 [ArtStyleSpec] 分发：涂鸦是原来的手绘形状，国风是干净切角。
+ * 缓存键包含完整的 artStyle 和 spec 对象，切换美术风格不会继续用旧形状。
+ */
 @Composable
-fun rememberSketchShape(radius: Dp, seed: Int = 1, wobble: Dp = 1.dp): Shape =
-    remember(radius, seed, wobble) { sketchShape(radius, seed, wobble) }
+fun rememberSketchShape(radius: Dp, seed: Int = 1, wobble: Dp = 1.dp): Shape {
+    val artStyle = LocalArtStyle.current
+    val spec = LocalArtStyleSpec.current
+    return remember(artStyle, spec, radius, seed, wobble) {
+        spec.shape(radius, seed, wobble)
+    }
+}
 
 @Composable
-fun rememberSketchCircle(seed: Int = 1, wobble: Dp = 1.dp): Shape =
-    remember(seed, wobble) { sketchCircle(seed, wobble) }
+fun rememberSketchCircle(seed: Int = 1, wobble: Dp = 1.dp): Shape {
+    val artStyle = LocalArtStyle.current
+    val spec = LocalArtStyleSpec.current
+    return remember(artStyle, spec, seed, wobble) {
+        spec.circle(seed, wobble)
+    }
+}
 
 private fun Shape.toPath(size: Size, direction: LayoutDirection, density: Density): Path =
     when (val outline = createOutline(size, direction, density)) {
@@ -243,15 +260,25 @@ private fun Shape.toPath(size: Size, direction: LayoutDirection, density: Densit
     }
 
 /**
- * 手绘双笔描边：贴着 [shape] 描一圈主笔，再在旁边补一道更细更淡、略偏一点的补笔，像手绘时重描的那一笔。
- * 两笔都收在形状里面，不会被边界裁掉。
+ * 描边：按当前 [ArtStyleSpec] 分发。
+ * 涂鸦是原来的手绘双笔（主笔 + 更细更淡的补笔）；国风是干净的一笔墨线（不手抖、不补笔，echo 忽略）。
+ * 两套都收在形状里面，不会被边界裁掉。
  */
+@Composable
 fun Modifier.sketchBorder(
     shape: Shape,
     color: Color,
     width: Dp = 1.2.dp,
     echo: Color? = null,
     seed: Int = 1,
+): Modifier = LocalArtStyleSpec.current.border(this, shape, color, width, echo, seed)
+
+private fun Modifier.doodleSketchBorder(
+    shape: Shape,
+    color: Color,
+    width: Dp,
+    echo: Color?,
+    seed: Int,
 ): Modifier = this.drawWithCache {
     val path = shape.toPath(size, layoutDirection, this)
     val w = width.toPx()
@@ -276,13 +303,25 @@ fun Modifier.sketchBorder(
     }
 }
 
-/** 给一个矩形区域画墨线框（最常用的样子：圆角 12 的手绘框）。 */
+/**
+ * 给一个矩形区域画墨线框（最常用的样子：圆角 12 的手绘框）。
+ * 按当前 [ArtStyleSpec] 分发：涂鸦是手绘双笔框；国风是干净切角的一笔墨线（不补笔）。
+ */
+@Composable
 fun Modifier.sketchFrame(
     radius: Dp = 12.dp,
     color: Color,
     width: Dp = 1.2.dp,
     echo: Color? = null,
     seed: Int = 1,
+): Modifier = LocalArtStyleSpec.current.frame(this, radius, color, width, echo, seed)
+
+private fun Modifier.doodleSketchFrame(
+    radius: Dp,
+    color: Color,
+    width: Dp,
+    echo: Color?,
+    seed: Int,
 ): Modifier = this.drawWithCache {
     val path = sketchPath(size, min(with(this) { radius.toPx() }, min(size.width, size.height) / 2f), with(this) { 1.dp.toPx() }, seed)
     val w = width.toPx()
@@ -306,17 +345,33 @@ fun Modifier.sketchFrame(
 }
 
 /**
- * 马克笔高亮：在控件背后画一道圆头的宽笔，两端和上下边都略有不齐，像用荧光笔划过。
- * 通常比文字宽一点、矮一点，所以调用方在文字外面留出上下各一点余量。
+ * 选中高亮：按当前 [ArtStyleSpec] 分发。
+ * 涂鸦是原来的马克笔高亮（毛边、略不齐）；国风是干净的平涂切角底（朱砂/玉绿），没有马克笔圈和手抖。
  */
-fun Modifier.markerHighlight(color: Color, seed: Int = 1, radius: Dp = 6.dp): Modifier = this.drawBehind {
+@Composable
+fun Modifier.markerHighlight(color: Color, seed: Int = 1, radius: Dp = 6.dp): Modifier =
+    LocalArtStyleSpec.current.highlight(this, color, seed, radius)
+
+/**
+ * 标签页 / 设置分区顶栏的选中高亮。[corner] 是国风切角底使用的圆角预算；
+ * 涂鸦保持原来的默认马克笔半径，不因调用方传入不同 corner 改变旧行为。
+ */
+@Composable
+fun Modifier.selectionHighlight(color: Color, seed: Int = 1, corner: Dp = 6.dp): Modifier =
+    LocalArtStyleSpec.current.selectionHighlight(this, color, seed, corner)
+
+private fun Modifier.doodleMarkerHighlight(color: Color, seed: Int, radius: Dp): Modifier = this.drawBehind {
     val r = min(with(this) { radius.toPx() }, min(size.width, size.height) / 2f)
     val path = sketchPath(size, r, min(size.height * 0.09f, with(this) { 1.2.dp.toPx() }), seed)
     drawPath(path, color)
 }
 
 /** 手画的下划线（标题下面那一道略弯的线）。[progress] 用来做成动画：从左往右画出来。 */
+@Composable
 fun Modifier.squiggleUnderline(color: Color, width: Dp = 1.4.dp, amplitude: Dp = 1.dp, seed: Int = 1, progress: Float = 1f): Modifier =
+    LocalArtStyleSpec.current.underline(this, color, width, amplitude, seed, progress)
+
+private fun Modifier.doodleSquiggleUnderline(color: Color, width: Dp, amplitude: Dp, seed: Int, progress: Float): Modifier =
     this.drawBehind {
         val w = size.width
         val h = size.height
@@ -335,10 +390,16 @@ fun Modifier.squiggleUnderline(color: Color, width: Dp = 1.4.dp, amplitude: Dp =
     }
 
 /**
- * 一个慢速的手绘转圈：任务运行中用它代替 Material 的转圈。线是断续的两段弧，旋转一周约 1.6 秒。
+ * 一个转圈 loading：任务运行中、设置刷新中用它代替 Material 的转圈。
+ * 按当前 [ArtStyleSpec] 分发：涂鸦是慢速手绘转圈（两段断续弧、略随机大小）；国风是简洁的一笔墨弧（干净的圆环 + 一段弧）。
  */
 @Composable
 fun DoodleSpinner(modifier: Modifier = Modifier, color: Color = DoodleTheme.colors.ink, size: Dp = 16.dp, strokeWidth: Dp = 1.6.dp) {
+    LocalArtStyleSpec.current.spinner(modifier, color, size, strokeWidth)
+}
+
+@Composable
+private fun DoodleSketchSpinner(modifier: Modifier, color: Color, size: Dp, strokeWidth: Dp) {
     val transition = rememberInfiniteTransition(label = "doodle-spinner")
     val angle by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "angle")
     val scale = remember { 0.9f + 0.2f * noise(21, (size.value * 10).toInt()) }
@@ -349,6 +410,116 @@ fun DoodleSpinner(modifier: Modifier = Modifier, color: Color = DoodleTheme.colo
         // 两段不等长的弧，中间的缺口一大一小，看着像随手画的。
         drawArc(color, startAngle = start, sweepAngle = 150f, useCenter = false, style = Stroke(stroke, cap = StrokeCap.Round), topLeft = Offset(center.x - r, center.y - r), size = Size(r * 2, r * 2))
         drawArc(color.copy(alpha = color.alpha * 0.45f), startAngle = start + 190f, sweepAngle = 95f, useCenter = false, style = Stroke(stroke, cap = StrokeCap.Round), topLeft = Offset(center.x - r, center.y - r), size = Size(r * 2, r * 2))
+    }
+}
+
+/**
+ * 时尚涂鸦的完整主题实现：原来的色板、Material 配色、皮肤色、手绘形状、双笔描边、马克笔高亮、
+ * 手绘分隔线/下划线、手绘转圈、涂鸦体默认字体和 doodle_* 图标解析都在这里，不靠别的主题兜底。
+ */
+internal object DoodleArtStyleSpec : ArtStyleSpec {
+    override val artStyle = ArtStyle.Doodle
+    override val defaultFont = DoodleDisplay
+    override val icons = ArtIconResolver { icon -> icon.res }
+
+    override fun resolve(dark: Boolean): ResolvedArtStyle {
+        val zcode = if (dark) DarkZCode else LightZCode
+        val scheme = material(dark)
+        val doodle = if (dark) DarkDoodle else LightDoodle
+        val ink = doodle.ink
+        return ResolvedArtStyle(
+            spec = this,
+            artStyle = artStyle,
+            dark = dark,
+            zcode = zcode,
+            material = scheme,
+            skin = doodle,
+            nativeSkin = ArtNativeSkin.Doodle(doodle),
+            roles = ArtStyleRoles(
+                menuBorder = ink.copy(alpha = ink.alpha * 0.55f),
+                menuSelectedCheck = scheme.onSurface,
+                fieldBorderIdle = doodle.inkSoft,
+                fieldBorderFocused = doodle.ink,
+                checkboxCheckedFill = doodle.ink,
+                checkboxUncheckedFill = scheme.background,
+                checkboxCheckedBorder = doodle.ink,
+                checkboxUncheckedBorder = doodle.ink,
+                checkboxCheckTint = if (doodle.isDark) Color(0xFF1F2A44) else doodle.paper,
+                switchTrackOn = doodle.blue,
+                switchTrackOff = doodle.inkFaint.copy(alpha = doodle.inkFaint.alpha * 0.45f),
+                switchThumb = doodle.paper,
+                dockActiveFill = doodle.selectedInk,
+                dockActiveStroke = doodle.blue,
+                dockActiveEcho = doodle.inkEcho,
+                dockActiveText = doodle.ink,
+                dockInactiveText = doodle.inkFaint,
+                activeTabFill = doodle.highlight,
+                activeTabBorder = null,
+                activeTabText = scheme.onSurface,
+                navDivider = doodle.inkSoft,
+                dividerLine = doodle.inkSoft,
+                dividerAccent = doodle.red,
+            ),
+            selectionColors = TextSelectionColors(
+                handleColor = zcode.iconBlue,
+                backgroundColor = zcode.iconBlue.copy(alpha = if (dark) 0.30f else 0.22f),
+            ),
+            navigationBarScrim = if (dark) Color(0x801B1B1B) else Color(0xE6FFFFFF),
+        )
+    }
+
+    override fun shape(radius: Dp, seed: Int, wobble: Dp): Shape = sketchShape(radius, seed, wobble)
+    override fun circle(seed: Int, wobble: Dp): Shape = sketchCircle(seed, wobble)
+    override fun roleShape(radius: Dp, fallback: Shape): Shape = fallback
+    override fun border(modifier: Modifier, shape: Shape, color: Color, width: Dp, echo: Color?, seed: Int): Modifier =
+        modifier.doodleSketchBorder(shape, color, width, echo, seed)
+    override fun frame(modifier: Modifier, radius: Dp, color: Color, width: Dp, echo: Color?, seed: Int): Modifier =
+        modifier.doodleSketchFrame(radius, color, width, echo, seed)
+    override fun highlight(modifier: Modifier, color: Color, seed: Int, radius: Dp): Modifier =
+        modifier.doodleMarkerHighlight(color, seed, radius)
+    override fun selectionHighlight(modifier: Modifier, color: Color, seed: Int, corner: Dp): Modifier =
+        modifier.doodleMarkerHighlight(color, seed, 6.dp)
+    override fun underline(modifier: Modifier, color: Color, width: Dp, amplitude: Dp, seed: Int, progress: Float): Modifier =
+        modifier.doodleSquiggleUnderline(color, width, amplitude, seed, progress)
+
+    override fun drawVerticalDivider(scope: DrawScope, resolved: ResolvedArtStyle, color: Color) {
+        with(scope) {
+            val wavelength = 26.dp.toPx()
+            val amplitude = 0.7.dp.toPx()
+            val steps = max(8, (size.height / (wavelength / 8)).toInt())
+            val path = Path()
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                val y = size.height * t
+                val x = size.width / 2f + amplitude * sin(2.0 * PI * y / wavelength).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color, style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round))
+        }
+    }
+
+    override fun drawHorizontalDivider(scope: DrawScope, resolved: ResolvedArtStyle, color: Color) {
+        with(scope) {
+            val wavelength = 26.dp.toPx()
+            val amplitude = 0.7.dp.toPx()
+            val steps = max(8, (size.width / (wavelength / 8)).toInt())
+            val path = Path()
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                val x = size.width * t
+                val y = size.height / 2f + amplitude * sin(2.0 * PI * x / wavelength).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color, style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round))
+        }
+    }
+
+    override val spinner: @Composable (Modifier, Color, Dp, Dp) -> Unit = { modifier, color, size, strokeWidth ->
+        DoodleSketchSpinner(modifier, color, size, strokeWidth)
+    }
+
+    override val progressIndicator: @Composable (Modifier, Color, Dp, Dp) -> Unit = { modifier, color, size, strokeWidth ->
+        CircularProgressIndicator(modifier.size(size), strokeWidth = strokeWidth, color = color)
     }
 }
 

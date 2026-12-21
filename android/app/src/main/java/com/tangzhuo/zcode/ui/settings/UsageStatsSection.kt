@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,8 +47,10 @@ import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZRadius
 import com.tangzhuo.zcode.ui.components.zClickable
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
@@ -324,7 +325,7 @@ private fun QuotaCardView(card: QuotaCard, barColor: Color) {
         )
         LinearProgressIndicator(
             progress = { card.remainingRatio ?: 0f }, color = barColor, trackColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(rememberArtStyleShape(4.dp, CircleShape)),
         )
         resetTimeLabel(card.resetAt)?.let { Text(it, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle) }
     }
@@ -364,8 +365,8 @@ private fun DetailLegend(
 @Composable
 private fun LegendChip(text: String, color: Color?, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.clip(CircleShape).background(if (selected) MaterialTheme.colorScheme.background else Color.Transparent)
-            .zClickable(shape = CircleShape, onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.clip(rememberArtStyleShape(8.dp, CircleShape)).background(if (selected) MaterialTheme.colorScheme.background else Color.Transparent)
+            .zClickable(shape = rememberArtStyleShape(8.dp, CircleShape), onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         color?.let { Box(Modifier.size(10.dp).background(it, CircleShape)) }
@@ -459,10 +460,10 @@ private fun HeatmapBlock(weeks: List<JsonObject>, byTools: Boolean) {
 @Composable
 private fun LoadingCard(title: String, description: String) {
     Row(
-        Modifier.fillMaxWidth().clip(ZRadius).background(ZCodeTheme.colors.surface).border(1.dp, MaterialTheme.colorScheme.outline, ZRadius).padding(16.dp, 12.dp),
+        Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, ZRadius)).background(ZCodeTheme.colors.surface).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(8.dp, ZRadius)).padding(16.dp, 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = ZCodeTheme.colors.foregroundSubtle)
+        LocalArtStyleSpec.current.progressIndicator(Modifier, ZCodeTheme.colors.foregroundSubtle, 16.dp, 1.5.dp)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(description, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle)

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.components.ZSizes
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import androidx.compose.foundation.background
@@ -111,7 +112,7 @@ fun MentionPanel(
 ) {
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(ZSizes.radius2xl)
+    val shape = rememberArtStyleShape(ZSizes.radius2xl, RoundedCornerShape(ZSizes.radius2xl))
     val listState = rememberLazyListState()
     val selectedRow = rows.indexOfFirst { it is PanelRow.Option && it.index == selectedIndex }
     // 键盘上下选的时候，把选中项滚到可见范围内。
@@ -169,7 +170,7 @@ fun MentionPanel(
 private fun ShortcutHint(key: String, label: String) {
     val colors = ZCodeTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(20.dp).clip(RoundedCornerShape(ZSizes.radiusSm)).background(colors.tag), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(20.dp).clip(rememberArtStyleShape(ZSizes.radiusSm, RoundedCornerShape(ZSizes.radiusSm))).background(colors.tag), contentAlignment = Alignment.Center) {
             Text(key, style = ZCodeType.uiSm.copy(fontFamily = ZCodeType.mono), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
         Text(label, style = ZCodeType.uiSm, color = colors.foregroundSubtle)
@@ -191,13 +192,13 @@ private fun PanelStatusRow(kind: PanelStatusKind, text: String) {
     when (kind) {
         PanelStatusKind.Loading -> repeat(4) {
             Row(Modifier.height(32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceHover))
-                Box(Modifier.width(112.dp).height(12.dp).clip(RoundedCornerShape(2.dp)).background(colors.surfaceHover))
+                Box(Modifier.size(20.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).background(colors.surfaceHover))
+                Box(Modifier.width(112.dp).height(12.dp).clip(rememberArtStyleShape(2.dp, RoundedCornerShape(2.dp))).background(colors.surfaceHover))
             }
         }
 
         PanelStatusKind.Error -> Box(
-            Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(12.dp)).background(material.error).padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(material.error).padding(horizontal = 20.dp, vertical = 8.dp),
         ) { Text(text, style = ZCodeType.uiBase, color = material.onError) }
 
         PanelStatusKind.Notice -> Row(
@@ -215,7 +216,7 @@ private fun PanelStatusRow(kind: PanelStatusKind, text: String) {
 @Composable
 private fun PanelOptionRow(selected: Boolean, disabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     val colors = ZCodeTheme.colors
-    val shape = RoundedCornerShape(12.dp)
+    val shape = rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))
     Row(
         Modifier
             .fillMaxWidth()
@@ -272,7 +273,7 @@ fun SkillOptionContent(item: MentionItem) = IconLabelDetail(icon = ZIcons.WandSp
 fun PluginOptionContent(item: MentionItem) {
     val colors = ZCodeTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(colors.pluginNodeBackground), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(20.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).background(colors.pluginNodeBackground), contentAlignment = Alignment.Center) {
             Icon(ZIcons.Cable, contentDescription = null, tint = colors.pluginNode, modifier = Modifier.size(12.dp))
         }
         Text(item.displayLabel ?: item.label, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)

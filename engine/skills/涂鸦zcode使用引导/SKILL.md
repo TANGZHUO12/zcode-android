@@ -11,11 +11,11 @@ description: 在涂鸦zcode（安卓手机上的 ZCode）里干活之前先看�
 ## 一句话版
 
 命令直接写名字（`ls`、`cat`、`grep`、`sed`、`awk`、`find`、`tar`……），不用加 `/system/bin/`。能用的有 App 自带的
-`bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`，
-C 编译器 `cc` / `tcc` / `ar` 和 GNU GCC（`gcc` / `g++`），1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`），1.6.0 起的
+`bash`、`node`、`rg`，系统自带的两百来个命令，后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`yq`、`7zz`，
+C 编译器 `cc` / `tcc` / `ar` 和 GNU GCC（`gcc` / `g++`），1.7.6 起的 CMake / CTest / Ninja（`cmake`、`ctest`、`ninja`），1.5.9 起随安装包带的 Go 工具链（`go`、`gofmt`），1.6.0 起的
 Java / Kotlin / Gradle（`java`、`javac`、`kotlinc`、`gradle`），1.6.2 起的真 `git`，以及 `sqlite3`、`pnpm` 这两个
 只在模型命令里有的函数（见下面）。没有 `wget`；`ssh` 内置没有，只有在「设置 → CLI」里装了并打开「SSH（外置）」后才有（见 `cli` 技能和 `cli-ssh` 技能）。（`curl` 有的机器系统自带，别依赖）。
-下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩解压用 `7zz`（要压 `.zst` 用 node 的 `zlib.zstdCompressSync`）。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以；名单里那几个原生包见 npm-packages 技能）。
+下载用 node 的 `fetch`，写脚本用 node 或 bash，压缩解压用 `7zz`（要压 `.zst` 用 node 的 `zlib.zstdCompressSync`）。YAML / JSON / XML / TOML / CSV / Properties 的查询、格式互转和受控修改用内置 `yq`（1.7.6 起随安装包带，直接写 `yq`；**不是外置 CLI**，不在「设置 → CLI」，也不在 `zc-tool builtin` 名单；安全限制和与 jq / PyYAML / Node / `read_document` 的分工见 `yq` 技能）。装第三方 JS 库用 `pnpm add`（纯 JS 的包可以；名单里那几个原生包见 npm-packages 技能）。
 做版本管理、推到 GitHub / Gitee 直接用 `git` 命令（1.6.2 起是真的 git；1.6.1 那套 `git_` 工具已经退役）。只能读写 App 自己的目录（工作区都在里面）和 `Download` 文件夹。
 Python 脚本用 `python_run` 跑，是真的 CPython 3.13（见 python-run 技能）。要写安卓 App 又有 Kotlin / Compose / AndroidX 的，
 用 `zc init 名字 --gradle` 建 Kotlin + Compose 工程，之后一律 `gradle assembleDebug` 编（见 java-projects 技能）。
@@ -29,12 +29,12 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 - **能读写**：App 自己的目录（所有工作区都在里面，`~` 也算）和手机的 `Download` 文件夹。
 - **你做的产物放当前工作区，不要放 `Download`**：写的脚本、生成的图片、导出的表格、改过的报告，都留在你干活的那个项目目录里（相对路径就行）。`Download` 是用户的文件区——只在两种情况用它：① 用户明确说「放到我能找到的地方 / 放到下载文件夹」；② 用户给的素材本来就在那里（那只是读）。2026-12-07 用户实测发现模型把生成的图片放进了 Download，就是技能里的示例写错了路径。
 - **工具生成的中间产物在 `<工作区>/.zcode/artifacts/<会话ID>/`**（浏览器截图、录屏、转 PDF、文档截图都在这里），你自己的中间文件也放这里，别写公共下载文件夹——那里的图片会被手机相册、媒体库收进去。没有会话时工具退回 App 专属外部目录 `Android/data/…/files/Download/涂鸦zcode浏览器/`，媒体库不扫。媒体工具（`media` 技能）不写 `out` 的产物另放在 `<工作区>/.zcode/artifacts/media/` 下。
-- **只读**（能读、不能写）：引擎代码、自带的程序、安卓构建工具包、Go 工具链、GCC 的头文件和运行库、运行状态、日志、
+- **只读**（能读、不能写）：引擎代码、自带的程序、安卓构建工具包、Go 工具链、GCC 的头文件和运行库、CMake / protoc / GDB 的受保护资源、运行状态、日志、
   内置 Python 的运行时和随包带的包、外置命令行工具的程序目录、App 自己的库目录——
-  也就是 `files/engine`、`files/bin`、`files/build-tools`、`files/go`、`files/gcc`、`files/run`、`files/logs`、
+  也就是 `files/engine`、`files/bin`、`files/build-tools`、`files/go`、`files/gcc`、`files/cmake`、`files/share`、`files/protoc`、`files/gdb`、`files/run`（其中 `files/run/private` 连读都不许）、`files/logs`、
   `files/chaquopy`、`files/chaquopy-ext`、`files/cli`、`lib` 这几处。往里写会被拒；**命令里只要提到这些路径**，整条命令也不执行。
-- **连读都不许**：签名密钥、给 Node 用的证书清单、对外无线调试的钥匙、外置命令行工具自己的家（登录凭据、缓存）、界面进程的偏好和数据库——
-  `files/signing`、`files/certs`、`files/adbw`、`files/cli-home`、`shared_prefs`、`databases`。这几个命令里 `cat` 也读不到（原生护栏拦读），
+- **连读都不许**：签名密钥、给 Node 用的证书清单、对外无线调试的钥匙、外置命令行工具自己的家（登录凭据、缓存）、密码箱、私有运行状态、界面进程的偏好和数据库——
+  `files/signing`、`files/certs`、`files/adbw`、`files/cli-home`、`files/vault`、`files/run/private`、`shared_prefs`、`databases`。这几个命令里 `cat` 也读不到（原生护栏拦读），
   命令里提到同样整条不执行；里面是令牌、密钥、凭据、证书这类东西。
 - **别的地方都不行**：别的 App 的目录、`/sdcard` 下除 Download 以外的文件夹、`/data/local/tmp` 这些，读写都不行。
   系统目录（`/system`、`/vendor`、`/proc` 这些）**能读、不能写**——读 `/system/fonts` 里的字体就是这么用的；
@@ -50,8 +50,8 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`、系统的 `/system/bin`、`/system/xbin`（通常是空的）。
 
 1. **App 自带**（都在 `files/bin`）：`node`（24.x）、`rg`（ripgrep）、`bash`（5.3，Termux 为安卓编译的动态版），
-   工具链的入口 `cc` / `tcc` / `ar`、`gcc` / `g++` / `gcc-ar`、`go` / `gofmt`、`git`，Java 的启动器入口 `java` / `javac` / `jar` / `keytool` / `jshell`（这里只有指向启动器的链接，JDK 本体是项目级依赖、不随安装包带，见下面），
-   以及后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用；7-Zip 是 1.6.1 起）；`zc-tool` 是外置工具的统一入口（见 `cli` 技能）。
+   工具链的入口 `cc` / `tcc` / `ar`、`gcc` / `g++` / `gcc-ar`、`zc-gcc` / `zc-g++`、`cmake` / `ctest` / `ninja`、`zcode-build-env`、`go` / `gofmt`、`git`，Java 的启动器入口 `java` / `javac` / `jar` / `keytool` / `jshell`（这里只有指向启动器的链接，JDK 本体是项目级依赖、不随安装包带，见下面），
+   以及后加的 `patch`、`make`、`tree`、`zip`、`xz`、`jq`、`7zz`（1.5.4 起，Termux 编的程序，直接写名字就能用，脚本里也能用；7-Zip 是 1.6.1 起），和内置 `yq`（1.7.6 起，官方源码按 Android/arm64 重建的受限程序，直接写名字就能用，**不是外置 CLI、不在「设置 → CLI」、不在 `zc-tool builtin` 名单**，见 `yq` 技能）；`zc-tool` 是外置工具的统一入口（见 `cli` 技能）。
 2. **安卓系统自带** `/system/bin`：toybox 提供约两百个常用命令（`ls`、`cat`、`cp`、`mv`、`rm`、`mkdir`、`head`、`tail`、`wc`、`grep`、`sed`、`find`、`sort`、`uniq`、`cut`、`tr`、`date`、`df`、`du`、`stat`、`xargs`、`tar`、`gzip`、`diff`、`base64`、`md5sum`、`strings`、`od`、`timeout`、`env`、`uname`、`which`、`realpath`、`printf`、`seq`、`file`、`vi`…），外加独立的 `awk`、`unzip`、`sh`，以及 `pm`、`settings`、`getprop`、`logcat` 这些安卓命令。
 
 上面这些命令都在 App 的进程里实测过，直接写名字就能执行。
@@ -70,6 +70,8 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
     zip -r 包.zip 目录          # 简单的打包也能用 zip -r / tar -czf
     xz -d 文件.xz
     jq '.foo' 文件.json
+    yq '.foo' 文件.yaml                       # 内置 yq：YAML / JSON 等查询、转换，详见 yq 技能
+    yq -p=json -o=yaml '.foo' 文件.json > 文件.yaml
     sqlite3 库.db "SELECT * FROM 表 LIMIT 10"    # 查 SQLite 数据库；建表脚本：sqlite3 库.db < 建表.sql（python-run 技能）
 
 `patch -e` 需要一个 `ed` 编辑器，那个没有，别用 `-e`。
@@ -80,11 +82,12 @@ PATH 是三段拼起来的（顺序也是这个）：App 自带的 `files/bin`�
   **直接写 `tcc` 得到的是普通可执行文件，手机上跑不了**，`tcc` 只适合 `-c`）；
   `gcc` / `g++` 是 **GNU GCC 16.2**（完整 C17 / C++17、`-O2`、`as` / `ld` / `gcc-ar`，产物编成共享库用 `zc-run` 跑）。
   要标准、要优化、写 C++ 用 `gcc` / `g++`；改一行看一眼用 `cc`。细节见 c-go-projects 技能。写 C 程序要断点调试时用受控 GDB（16 个 `gdb_*` 工具，只调自己启动的当前工作区内置 bionic `.so`，需 `gcc -g -O0`、不要 strip；没有 `gdb` 命令，详见 c-go-projects 技能）。
+- **CMake / Ninja / CTest**（1.7.6 起，整套随安装包带）：模型命令里的 `cmake`、`ninja`、`ctest` 函数默认带 Ninja 生成器、受保护工具链和稳定 ninja，并行按内存预算保守 1/2 路（连 1 路都不够时安全失败，直接 `files/bin/ninja`/`$ZCODE_NINJA` 也受控），下载依赖/源码缓存按项目隔离（`~/.zcode/projects/<项目哈希>/cmake/fetchcontent`、`cmake/cpm`，在「设置 → 项目管理」清理）；独立脚本用导出的 `ZCODE_CMAKE` / `ZCODE_CMAKE_TOOLCHAIN` 等稳定变量。首版只支持内置 bionic 工程 + Ninja，外置 glibc 原生扩展不自动支持，细节见 c-go-projects 技能。
 - **Go**（1.5.9 起，整套随安装包带）：`go`、`gofmt` 在 PATH 上；`go build`（交叉编译给 `linux/amd64`、`linux/arm64`）、`gofmt`、`go vet` 直接用；`go-run <包>`、`go-test [参数]` 两个函数把程序编成 wasm、交给 App 自带的 Node 用 WASI 跑。**编出来的原生程序在手机上不能运行**，不支持 cgo。缓存（下载的依赖、编译的中间结果）是项目级的，清理在「设置 → 项目管理」。细节见 c-go-projects 技能。
 - **Java / Kotlin / Gradle / 安卓 App**（1.6.0）：`java`、`javac`、`jar`、`keytool`、`jshell`、`kotlinc`、`gradle`，以及 `zc init` / `zc build` / `zc install` 和单步工具 `aapt2` / `javac` / `d8` / `apksigner`。JDK、Kotlin、Gradle 是**项目级依赖**：第一次用自动下载（下载约 92 / 87 / 129MB，JDK 转换后约 148MB）；安卓 SDK 骨架也是项目级的（约 1.5MB，从安装包当场拼出来，不用下载）。一个项目装一份，在「设置 → 项目管理」里清理。这里的 JDK 是 **17 的裁剪版**；**另有一套外置 JDK 21**（完整版，在「设置 → CLI」里装「JDK（外置）」），不接管上面这些名字，只走 `jdk`（就是 java）和 `jdk-javac` 等带前缀的入口。细节见 java-projects 技能，外置 JDK 的用法见随行技能 `cli-jdk`。
 
 `zc`、`aapt2`、`d8`、`apksigner`、`sqlite3`、`pnpm`、`java` / `javac` / `jar` / `keytool` / `jshell`、`kotlinc`、`gradle`、
-`gcc` / `g++` / `zc-run`、`go` / `go-run` / `go-test`、`zc_dep_dir` / `zc_dep_ensure` / `zc_dep_install` / `zc_dep_status` /
+`gcc` / `g++` / `zc-run`、`cmake` / `ctest` / `ninja`（脚本里用 `ZCODE_CMAKE` / `ZCODE_CTEST` / `ZCODE_NINJA` / `ZCODE_CMAKE_TOOLCHAIN` / `ZCODE_CMAKE_MAKE_PROGRAM` 等导出变量，见 c-go-projects 技能）、`go` / `go-run` / `go-test`、`zc_dep_dir` / `zc_dep_ensure` / `zc_dep_install` / `zc_dep_status` /
 `zc_dep_sources`、`zc_project_cache`、`libtv` / `python` / `ffmpeg` / `curl` / `rustc` / `cargo` / `jdk` / `jdk-javac` 等 `jdk-*` 入口 / `dart` / `r` / `r-script` / `octave` / `php` / `imagemagick` / `convert` / `identify` / `mogrify` 等 ImageMagick 入口 / `dotnet` / `sqlline` / `ssh` / `scp` / `sftp` / `ssh-keygen` / `ssh-keyscan` / `ssh-add` / `ssh-agent` / `ocr` / `latex` / `zc_cli`（外置命令行工具）这些都是 shell 函数，只在模型的命令里存在；`npm` / `npx` / `yarn` 也是函数，但只回一句
 「这台手机上没有，用 pnpm」。**写进脚本文件时要按各技能里给的路径调**，不能直接写函数名：外置工具一律走统一入口 `zc-tool run`（`"$ZCODE_NATIVE_DIR/libzctool.so" run <工具名> …`，见 `cli` 技能），内置工具比如
 `node "$ZCODE_BUILD_TOOLS_CLI" javac …`、`node "$ZCODE_ENGINE_DIR/sql-cli.mjs" 库.db "…"`、
@@ -141,13 +144,14 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；下载用 `node
 ## 专门的技能（按需要看）
 
 - 写 Java / Kotlin、用 Gradle，或者在手机上编安卓 App（`java`、`javac`、`kotlinc`、`gradle`、`zc init` / `zc build` / `zc install`）→ `java-projects`
-- 写 C 程序（`cc` / `make` / 静态库），用 Go 工具链（`go build` 交叉编译、`gofmt`、`go vet`、`go-run` / `go-test` 跑 wasm）→ `c-go-projects`
+- 写 C 程序（`cc` / `make` / 静态库）、CMake / Ninja / CTest 工程，用 Go 工具链（`go build` 交叉编译、`gofmt`、`go vet`、`go-run` / `go-test` 跑 wasm）→ `c-go-projects`
 - 用内置浏览器打开网页、读内容、点击、输入、截图、转 PDF → `zcode-browser`
 - 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；图表用 matplotlib（Octave 算出来的数据同样存 CSV 再画）；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；**能转 PDF**（`document_pdf`，图片型 PDF、文字不能选中；纸型 / 横竖 / 缩放 / 页码范围都能给）；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份；**改用户已有的 Word / PPT** 用 `python_run` 里的 python-docx / python-pptx（先 `zc_dep_ensure py-office`，版式保留）→ `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7 / 8、vitest 3、TypeScript 这些前端工具也能用；带原生模块的包只有名单里的 lightningcss、@tailwindcss/oxide、rolldown 三个放行）→ `npm-packages`
 - 跑 Python 脚本（真的 CPython 3.13，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`；Octave 算出来的数据也在这里画图）→ `python-run`
 - 查数据库、写 SQL（顺手查一条、改几行：本地的用 `sqlite3` 命令或 Python 的 `sqlite3`；连 MySQL / PostgreSQL / Redis 先 `zc_dep_ensure py-db`；改远程库之前先问用户）→ `python-run`
 - 看 SQLite 表结构（`!tables` / `!columns` 等）、成批跑 SQL、要 csv / json 输出或跑 `.sql` 脚本（装了「SQLLine（外置）」时；它是「JDK（外置）」的可选子项，必须先装并打开 JDK；平时查一条 SQLite 仍用内置 `python_run` 的 `sqlite3`）→ `cli`（随行技能 `cli-sqlline`）
+- 用 `yq` 查询 / 转换 / 受控修改 YAML / JSON / XML / TOML / CSV / Properties（含多文档、`-i`；**内置命令**，不是外置 CLI、不在「设置 → CLI」、不在 `zc-tool builtin` 名单；安全限制、路径门禁、与 `jq` / PyYAML / Node / `read_document` 的分工和工作区交接见 `yq` 技能）→ `yq`
 - 做版本管理、和 GitHub / Gitee 上的仓库同步（真 `git` 命令，http / https 都行；装了外置 SSH 后 ssh 也行；推送要先告诉用户、得到同意）→ `git`
 - 连远程主机执行命令、`scp` / `sftp` 传文件、端口转发（装了「SSH（外置）」时；只能密钥认证、没有交互终端、只能连 IPv4）→ `cli`（随行技能 `cli-ssh`）
 - 手机确实做不了的重活，借 NAS 干（工具表里有 `nas_*` 才是连上了）→ `nas`

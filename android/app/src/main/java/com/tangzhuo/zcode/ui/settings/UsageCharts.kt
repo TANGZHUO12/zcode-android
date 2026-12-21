@@ -40,9 +40,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.theme.ArtNativeSkin
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
+import com.tangzhuo.zcode.ui.theme.LocalUiFont
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlin.math.cos
@@ -156,7 +160,7 @@ private fun roundedTop(rect: Rect, radius: Float): Path = Path().apply {
 }
 
 private val ChartTickStyle: TextStyle
-    @Composable get() = TextStyle(fontSize = 10.sp, color = ZCodeTheme.colors.foregroundSubtlest)
+    @Composable get() = TextStyle(fontFamily = LocalUiFont.current, fontSize = 10.sp, color = ZCodeTheme.colors.foregroundSubtlest)
 
 /** 折线图（每日 Token 趋势、系统健康度）。Y 轴不画，上限取所有值的最大；点一下选中一列，下面列出这一列的数值（只列不为 0 的线）。 */
 @Composable
@@ -236,6 +240,9 @@ internal fun UsageDonutChart(slices: List<PieSlice>, colors: List<Color>, modifi
     val outline = ZCodeTheme.colors.card
     val emphasis = MaterialTheme.colorScheme.onSurface
     val subtle = ZCodeTheme.colors.foregroundSubtle
+    // 图表里的文字也要跟着界面字体（LocalUiFont）走；行高保持未指定，不改变环心文字的测量高度。
+    val bigStyle = ZCodeType.uiBaseSemiBold.copy(fontSize = 14.sp, lineHeight = TextUnit.Unspecified, color = emphasis)
+    val smallStyle = ZCodeType.uiSm.copy(fontSize = 12.sp, lineHeight = TextUnit.Unspecified, color = subtle)
     Canvas(modifier.size(diameter)) {
         val outlineWidth = 2.dp.toPx()
         val outer = (size.minDimension - outlineWidth) / 2
@@ -265,8 +272,8 @@ internal fun UsageDonutChart(slices: List<PieSlice>, colors: List<Color>, modifi
                 edge += (slice.share / totalShare * 360f).toFloat()
             }
         }
-        val big = textMeasurer.measure(AnnotatedString(compactTokens(slices.sumOf { it.tokens })), TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = emphasis))
-        val small = textMeasurer.measure(AnnotatedString(Zh.SETTINGS_USAGE_TOKEN_UNIT), TextStyle(fontSize = 12.sp, color = subtle))
+        val big = textMeasurer.measure(AnnotatedString(compactTokens(slices.sumOf { it.tokens })), bigStyle)
+        val small = textMeasurer.measure(AnnotatedString(Zh.SETTINGS_USAGE_TOKEN_UNIT), smallStyle)
         drawText(big, topLeft = Offset((size.width - big.size.width) / 2, size.height / 2 - big.size.height - 1.dp.toPx()))
         drawText(small, topLeft = Offset((size.width - small.size.width) / 2, size.height / 2 + 1.dp.toPx()))
     }
@@ -284,7 +291,12 @@ internal fun UsageHeatmapChart(heatmap: UsageHeatmap, picked: Int, modifier: Mod
     val base = colors.card
     val tint = colors.usageChart1
     val dark = colors.isDark
-    val top = if (dark) Color(0xFF80BEFF) else Color(0xFF0066DD)
+    // 涂鸦沿用原来的蓝色热力档（主题里的 iconBlue）；国风用第一个图表色（朱红），不再写死蓝色。
+    // 取当前主题已解析的原生皮肤并做穷尽 when：新增风格若不补分支会在编译期失败，不会走 else 错配。
+    val top = when (LocalResolvedArtStyle.current.nativeSkin) {
+        is ArtNativeSkin.Doodle -> colors.iconBlue
+        is ArtNativeSkin.Guofeng -> colors.usageChart1
+    }
     val emptyColor = lerp(base, colors.foregroundSubtlest, 0.10f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val gap = 2.dp

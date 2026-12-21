@@ -11,7 +11,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 安装包自带的内置技能（engine/skills 下那十四份）在界面上的英文介绍（EngineBuiltinSkills，1.6.9）：介绍是从 SKILL.md 读来的中文，
+ * 安装包自带的内置技能（engine/skills 下那十五份）在界面上的英文介绍（EngineBuiltinSkills，1.6.9）：介绍是从 SKILL.md 读来的中文，
  * 英文界面下换成表里的英文（设置 → 技能的列表行和详情、/、$、@ 面板里的技能）；中文界面下、不在表里的技能都照旧用服务端给的。
  */
 class EngineBuiltinSkillsTest {
@@ -21,8 +21,8 @@ class EngineBuiltinSkillsTest {
         AppLanguage.current = AppLanguage.ZH_CN
     }
 
-    /** 引擎目录里现有的十四份内置技能，也就是表里的键（名单以 tools/test-builtin-skills.cjs 为准）。 */
-    private val names = listOf("c-go-projects", "cli", "documents", "dynamic-workflows", "git", "java-projects", "media", "nas", "npm-packages", "protobuf", "python-run", "vault", "zcode-browser", "涂鸦zcode使用引导")
+    /** 引擎目录里现有的十五份内置技能，也就是表里的键（名单以 tools/test-builtin-skills.cjs 为准）。 */
+    private val names = listOf("c-go-projects", "cli", "documents", "dynamic-workflows", "git", "java-projects", "media", "nas", "npm-packages", "protobuf", "python-run", "vault", "yq", "zcode-browser", "涂鸦zcode使用引导")
 
     /** engine/skills/ 下带着 SKILL.md 的目录（测试的工作目录是 android/app，从别处跑时再往上一级找一次）。 */
     private val engineSkills: Set<String> =
@@ -37,7 +37,7 @@ class EngineBuiltinSkillsTest {
         jsonObj("id" to "u:$folder", "name" to folder.substringAfter('/'), "description" to description, "path" to "$home/.zcode/skills/$folder/SKILL.md", "scope" to scope)
 
     @Test
-    fun `the fourteen builtin skills each have an english description`() {
+    fun `the fifteen builtin skills each have an english description`() {
         // 名单先和引擎目录对上：引擎加了一份内置技能、这里没跟着补，先红在这条。
         assertEquals(names.toSet(), engineSkills)
         assertEquals(names, EngineBuiltinSkills.descriptionsEn.keys.toList())
@@ -113,9 +113,37 @@ class EngineBuiltinSkillsTest {
     }
 
     @Test
+    fun `the yq description covers built-in routing security limits and workspace handoff`() {
+        val text = EngineBuiltinSkills.descriptionsEn.getValue("yq")
+        for (needle in listOf(
+            "built-in yq", "v4.55.1", "Android/arm64", "not an external CLI tool", "Settings → CLI", "zc-tool builtin", "ten commands",
+            "workspace model relay", "--security-*", "system operator", "write-any-path", "unsafe shell", "Lua / shell / sh",
+            "--from-file", "--split-exp-file", "--front-matter", ".yq", "regular non-symlink", "canonical paths", "split-exp",
+            "-p / -o", "without colors", "-e", "jq", "PyYAML", "Node", "read_document", "workspace handoff",
+        )) {
+            assertTrue("$needle missing from yq description: $text", text.contains(needle))
+        }
+        assertFalse(text.contains("Godot"))
+        val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
+        assertTrue("cli description should mention built-in yq routing: $cli", cli.contains("built-in yq command is not one of the 16 external tools"))
+        assertTrue("cli description should say yq is not in zc-tool builtin: $cli", cli.contains("not in zc-tool builtin"))
+        val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
+        assertTrue("guide description should mention built-in yq routing: $guide", guide.contains("built-in yq command"))
+        assertTrue("guide description should say yq is not an external CLI tool: $guide", guide.contains("not an external CLI tool"))
+    }
+
+    @Test
     fun `the c-go description covers the controlled gdb tools and their limits`() {
         val text = EngineBuiltinSkills.descriptionsEn.getValue("c-go-projects")
         for (needle in listOf("16", "gdb_start", "gdb_break", "gdb_continue", "gdb_locals", "-g -O0", "strip", "bionic", "attach", "arbitrary GDB/MI commands", "Python/Guile", "external tools", "approval")) {
+            assertTrue("$needle missing from c-go-projects description: $text", text.contains(needle))
+        }
+    }
+
+    @Test
+    fun `the c-go description covers built-in CMake Ninja CTest and the bionic Ninja limit`() {
+        val text = EngineBuiltinSkills.descriptionsEn.getValue("c-go-projects")
+        for (needle in listOf("CMake", "Ninja", "CTest", "Ninja generator", "bionic")) {
             assertTrue("$needle missing from c-go-projects description: $text", text.contains(needle))
         }
     }

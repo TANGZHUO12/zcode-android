@@ -1,0 +1,57 @@
+Android-only shell path adaptation for Ninja 1.13.2
+====================================================
+
+Date: 2026-12-21
+Target: Ninja 1.13.2 (upstream source SHA-256 recorded in the source manifest)
+Scope: Android (__ANDROID__) only; all other platforms are unchanged.
+
+Reason:
+  Android devices do not guarantee a /bin/sh symlink or binary. bionic's
+  shell is provided at /system/bin/sh. Ninja's subprocess launcher used a
+  hard-coded /bin/sh for posix_spawn(), which would fail with ENOENT on
+  Android environments without compatibility symlinks. This adaptation selects
+  /system/bin/sh only when __ANDROID__ is defined; host/other builds keep
+  the upstream /bin/sh behavior.
+
+License:
+  The modified file keeps its original Apache License 2.0 copyright and
+  license header. The modification is explicitly marked in the source
+  file and in this patch. Upstream copyright remains with the Ninja
+  authors; see COPYING in the source tree.
+
+Apply from the Ninja 1.13.2 source root with:
+  patch -p1 < /path/to/0001-android-shell-path.patch
+
+--- a/src/subprocess-posix.cc
++++ b/src/subprocess-posix.cc
+@@ -11,6 +11,12 @@
+ // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
++//
++// ZCode Android modification (2026-12-21):
++// Android devices do not guarantee a /bin/sh symlink; bionic's shell lives at
++// /system/bin/sh. Use /system/bin/sh only when compiling for Android
++// (__ANDROID__); all other platforms keep the upstream /bin/sh behavior.
++// See the ZCode Android build documentation and this distributed patch.
+ 
+ #include "exit_status.h"
+ #include "subprocess.h"
+@@ -129,8 +135,15 @@
+   if (err != 0)
+     Fatal("posix_spawnattr_setflags: %s", strerror(err));
+ 
+-  const char* spawned_args[] = { "/bin/sh", "-c", command.c_str(), NULL };
+-  err = posix_spawn(&pid_, "/bin/sh", &action, &attr,
++  // ZCode Android modification (2026-12-21): select the shell path at
++  // compile time; non-Android builds keep the upstream /bin/sh path.
++#if defined(__ANDROID__)
++  const char* shell_path = "/system/bin/sh";
++#else
++  const char* shell_path = "/bin/sh";
++#endif
++  const char* spawned_args[] = { shell_path, "-c", command.c_str(), NULL };
++  err = posix_spawn(&pid_, shell_path, &action, &attr,
+         const_cast<char**>(spawned_args), environ);
+   if (err != 0)
+     Fatal("posix_spawn: %s", strerror(err));

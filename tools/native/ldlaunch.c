@@ -1342,8 +1342,10 @@ static int parent_is_tool_process(const char *launcher_dir, const char *tools) {
  * （和 shell 函数 zc_project_cache 一样，界面「项目管理 → 项目依赖」靠这个文件把目录对回项目）。
  */
 static int ensure_project_cache(const char *projects_root, const char *workspace_raw, char *dir, size_t capacity) {
+    char normalized_root[PATH_MAX];
+    if (!zc_project_root_normalize(workspace_raw, normalized_root, sizeof normalized_root)) return 0;
     char hash[17];
-    zc_sha256_hex16(workspace_raw, hash);
+    zc_sha256_hex16(normalized_root, hash);
     struct stat info;
     if (lstat(projects_root, &info) == 0) {
         if (S_ISLNK(info.st_mode) || !S_ISDIR(info.st_mode)) return 0;
@@ -1367,7 +1369,7 @@ static int ensure_project_cache(const char *projects_root, const char *workspace
     if (!realpath(dir, cache_real)) return 0;
     char marker[PATH_MAX], temporary[PATH_MAX], wanted[PATH_MAX], current[PATH_MAX];
     if (snprintf(marker, sizeof marker, "%s/project", dir) >= (int)sizeof marker) return 0;
-    if (snprintf(wanted, sizeof wanted, "%s\n", workspace_raw) >= (int)sizeof wanted) return 0;
+    if (snprintf(wanted, sizeof wanted, "%s\n", normalized_root) >= (int)sizeof wanted) return 0;
     if (lstat(marker, &info) == 0) {
         if (S_ISLNK(info.st_mode) || !S_ISREG(info.st_mode)) return 0;
     } else if (errno != ENOENT) {

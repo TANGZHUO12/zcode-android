@@ -28,11 +28,20 @@ fi
 # 自带的 esbuild 程序（Vite、vitest 要用）：文件、钉死的版本和校验值对不上就不出包（见 tools/fetch-esbuild.mjs）。
 python3 -I tools/patch-node-global.py --check
 node tools/fetch-esbuild.mjs --check
+# 内置 YQ 程序（1.7.6，yq 命令的真身 libyq.so，由 tools/build-yq.py 从官方源码按 Android/arm64 重建）：
+# 文件、哈希、ELF / 16KB / linker64 / faccessat2 等检查对不上就不出包。
+python3 -I tools/build-yq.py --check
 # 外置 CLI 工具用的公共 CA 根证书包（engine/cli-certs/cacert.pem）：文件、字节数和 sha256 对不上就不出包。
 node tools/fetch-ca-bundle.mjs --check
 # 安装库目录的校验清单：目录里每个 .so 都要在清单里、sha256 都对得上，对不上就不出包（见 tools/jni-manifest.py）。
 python3 -I tools/jni-manifest.py --check
-# 我们自己写的十个原生程序（护栏、启动器、垫片…）：源码改了没重编就不出包（1.6.8 起 --check 会重算源码的哈希；
+# CMake 运行时资产（1.7.6）：assets/cmake-runtime.zip 和 .sha256 必须和固定清单/资产源一致、资源/许可齐全。
+python3 -I tools/pack-cmake-runtime.py --check
+# 固定源码包、补丁、宿主与 Android 产物的复现链也要先通过；--check 不联网、不重建。
+bash tools/build-cmake-toolchain.sh --check
+# CMake / CTest / Ninja 接线与 shell 参数专项测试（1.7.6）：函数、预算、项目缓存、链接/安装器源码和资产打包。
+node tools/test-cmake-tools.mjs
+# 我们自己写的十六个原生程序（护栏、启动器、垫片…）：源码改了没重编就不出包（1.6.8 起 --check 会重算源码的哈希；
 # 以前只比 .fp 文件和二进制里嵌的指纹串，漏编了它照样报 ok）。
 bash tools/build-native.sh --check
 # 精简 GDB 18.1（无 Python/Guile）和它的运行数据：产物哈希、ELF、许可、专用沙箱都要和构建脚本一致。
@@ -66,6 +75,8 @@ python3 -I tools/build-gfortran-wheel.py --check
 # 给设备用的两份 Python 自检脚本（护栏穿透体检、全量功能自检）自身没坏：拼起来语法对、检查名字不重复。
 # 要用构建机那个 3.13（脚本里有 match、类型参数这些语法，系统自带的 3.9 解析不了）。
 "${ZCODE_BUILD_PYTHON:-python3}" -I tools/check-selfchecks.py
+# 1.7.6 双美术风格：普通页面不能绕过 ArtStyleSpec 直接写死形状、颜色、字体、loading 或涂鸦资源。
+python3 -I tools/check-theme-coverage.py
 # 内部版本号：今天的日期加两位序号（2026120401），同一天再出一次就加一。只在构建成功之后才记下来。
 state="$HOME/.zcode-android/last-version-code"
 if [ ${#DIAG[@]} -gt 0 ]; then

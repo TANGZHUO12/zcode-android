@@ -36,7 +36,7 @@ cargo check
 cargo build
 ```
 
-- `cargo` / `rustc` 是交互 shell 里的函数，只在直接敲的命令里有；写进独立 `.sh` 脚本、构建系统，或在工具子进程里调用时，用统一入口 `zc-tool run`（脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径），两个入口用 `--program` 选：
+- `cargo` / `rustc` 是交互 shell 里的函数，只在直接敲的命令里有；写进独立 `.sh` 脚本、构建系统，或在工具子进程里调用时，用统一入口 `zc-tool run`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径），两个入口用 `--program` 选：
 
   ```bash
   "$ZCODE_NATIVE_DIR/libzctool.so" run --program bin/cargo-shim rust cargo build --release
@@ -100,8 +100,8 @@ cargo check --offline        # 本项目已拉过依赖时，离线更快
 
 ## 六、内置命令、转递与 `cc`
 
-- **工具里要用内置命令**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。Rust 工程 / build.rs 里可能用到 `make`、`git`、`patch`、`rg`、`jq`、`zip`、`xz`、`7zz`、`node`。工具进程 PATH 没有 `files/bin`，必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`；内置子进程跑整机护栏，白名单不是隔离。
-- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。**`cargo` 的 `build.rs` 调 `cc` 这类工具内部自己调的命令会失败，改成模型分步做**。
+- **工具里要用内置命令**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。Rust 工程 / build.rs 里可能用到 `make`、`git`、`patch`、`rg`、`jq`、`zip`、`xz`、`7zz`、`node`。工具进程 `PATH` 是 `<App>/files/bin:/system/bin:/system/xbin`（`files/bin` 有这些命令），但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，`builtin` 也不是自动拦截器；必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`；内置子进程跑整机护栏，白名单不是隔离。
+- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。**`cargo` 的 `build.rs` 调 `cc` 这类工具内部自己调的命令会失败，改成模型分步做**。
 - **`cc rust` 编通用 C 库给 FFI**：`cc rust` 没有 Rust 专属头（只用 glibc 头），可以编一个纯 C 共享库（零依赖、无解释器），再在 Rust 侧用 `extern "C"` 声明后链接或运行时 `dlopen` 加载（`.so` 放工作区，用绝对路径）：
 
   ```bash

@@ -35,7 +35,7 @@ const READ_TOOL = {
   inputSchema: {
     type: "object",
     properties: {
-      path: { type: "string", description: "文件的绝对路径（工作区或 Download 里；外置工具的产物必须先落工作区 / Download，不认 $TMPDIR、工具家、App 主目录）" },
+      path: { type: "string", description: "文件的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（工作区或 Download 里；外置工具的产物必须先落工作区 / Download，不认 $TMPDIR、工具家、App 主目录）" },
       pages: { type: "string", description: "页码范围，如 \"1-10\"：PDF、epub 的页/章都认；默认前 10 页" },
       sheet: { type: "string", description: "xlsx：工作表名或序号（从 1 起）。不给就读第一张，并列出所有表名" },
       slide: { type: "string", description: "pptx：幻灯片范围，如 \"1-10\"；默认前 10 页" },
@@ -57,7 +57,7 @@ function lintTool(kind, label, checks) {
       "。查的是能从文件里确定的东西，不评价内容写得好不好；不做渲染（要看效果用 document_screenshot）。",
     inputSchema: {
       type: "object",
-      properties: { path: { type: "string", description: `文档的绝对路径（工作区或下载文件夹里的 .${kind}；外置工具的产物先落工作区 / Download，不认 $TMPDIR）` } },
+      properties: { path: { type: "string", description: `文档的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（工作区或下载文件夹里的 .${kind}；外置工具的产物先落工作区 / Download，不认 $TMPDIR）` } },
       required: ["path"],
     },
   };
@@ -71,7 +71,7 @@ function calcTool({ name, description }) {
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "xlsx 文件的绝对路径（工作区或 Download 里；不认 $TMPDIR、工具家、App 主目录）。只认 .xlsx" },
+        path: { type: "string", description: "xlsx 文件的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（工作区或 Download 里；不认 $TMPDIR、工具家、App 主目录）。只认 .xlsx" },
         sheet: { type: "string", description: "只列这张工作表的结果（表名或从 1 起的序号）。别的表照算，因为可能被引用到" },
         maxRows: { type: "number", description: `最多列多少格的结果，默认 ${LIMITS.calcDefaultRows}，上限 ${LIMITS.calcMaxRows}` },
         timeoutMs: { type: "number", description: `最多算多久（毫秒），默认 ${LIMITS.calcTimeoutMs}，上限 ${LIMITS.calcMaxTimeoutMs}` },

@@ -57,6 +57,7 @@ import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.composer.thoughtLabel
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
@@ -286,7 +287,7 @@ private fun SubagentRow(
                 // 插件带来的：图标槽里是插件的图标，右下角再叠一张身份小脸。
                 Box {
                     Icon(ZIcons.Blocks, contentDescription = null, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(16.dp))
-                    Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(RoundedCornerShape(6.dp)).background(ZCodeTheme.colors.card).padding(1.dp)) {
+                    Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).background(ZCodeTheme.colors.card).padding(1.dp)) {
                         AgentFace(color, Modifier.fillMaxWidth())
                     }
                 }
@@ -346,7 +347,7 @@ private fun InlineModelControls(modelView: JsonObject?, selection: JsonObject?, 
  */
 @Composable
 private fun AgentFace(color: AgentColor, modifier: Modifier = Modifier) {
-    Canvas(modifier.clip(RoundedCornerShape(6.dp))) {
+    Canvas(modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp)))) {
         drawRoundRect(Color(color.argb), cornerRadius = CornerRadius(6.dp.toPx()))
         val unit = size.minDimension / 20f
         val eye = Size(4f * unit, 6f * unit)
@@ -418,10 +419,10 @@ private fun SubagentFormView(
                     Box(
                         Modifier
                             .size(if (color == form.color) 28.dp else 24.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
                             .background(MaterialTheme.colorScheme.background)
                             .padding(2.dp)
-                            .zClickable(shape = RoundedCornerShape(8.dp)) { form = form.copy(color = color) },
+                            .zClickable(shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))) { form = form.copy(color = color) },
                         contentAlignment = Alignment.Center,
                     ) {
                         AgentFace(color, Modifier.size(if (color == form.color) 24.dp else 18.dp))
@@ -482,7 +483,7 @@ private fun SubagentFormView(
                         SUBAGENT_TOOLS.forEach { tool ->
                             val checked = tool in form.selectedTools
                             Row(
-                                Modifier.clip(RoundedCornerShape(6.dp)).zClickable { form = form.copy(selectedTools = if (checked) form.selectedTools - tool else form.selectedTools + tool) },
+                                Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { form = form.copy(selectedTools = if (checked) form.selectedTools - tool else form.selectedTools + tool) },
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 ZCheckbox(checked = checked, onCheckedChange = { on -> form = form.copy(selectedTools = if (on) form.selectedTools + tool else form.selectedTools - tool) })
@@ -498,7 +499,7 @@ private fun SubagentFormView(
         FormField(Zh.SETTINGS_SUBAGENTS_FORM_SYSTEM_PROMPT_LABEL, error = if (showErrors) form.promptError() else null) {
             ZTextField(form.systemPrompt, { form = form.copy(systemPrompt = it) }, Modifier.fillMaxWidth().heightIn(min = 96.dp), placeholder = Zh.SETTINGS_SUBAGENTS_FORM_SYSTEM_PROMPT_PLACEHOLDER, singleLine = false, minLines = 4)
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(Zh.SETTINGS_SUBAGENTS_FORM_INJECT_AGENTS_MD_LABEL, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             ZSwitch(checked = form.injectAgentsMd, onCheckedChange = { form = form.copy(injectAgentsMd = it) })
         }

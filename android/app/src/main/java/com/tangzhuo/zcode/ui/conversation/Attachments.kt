@@ -51,6 +51,7 @@ import com.tangzhuo.zcode.ui.components.ZRadiusMd
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.composer.AttachmentMetadata
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
@@ -263,7 +264,7 @@ private fun ImageAttachmentCard(attachment: ComposerAttachment, onRemove: (Compo
     val thumbnail by produceState<Bitmap?>(initialValue = null, attachment.id) { value = decodeThumbnail(attachment.bytes) }
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Box(Modifier.size(96.dp).clip(shape).background(colors.tag).border(1.dp, material.outline, shape)) {
         val bitmap = thumbnail
         if (bitmap != null) {
@@ -273,7 +274,7 @@ private fun ImageAttachmentCard(attachment: ComposerAttachment, onRemove: (Compo
         }
         when (attachment.status) {
             UploadStatus.Failed -> Box(
-                Modifier.align(Alignment.Center).size(28.dp).clip(CircleShape).background(colors.destructiveSurface).zClickable { onRetry(attachment) },
+                Modifier.align(Alignment.Center).size(28.dp).clip(rememberArtStyleShape(8.dp, CircleShape)).background(colors.destructiveSurface).zClickable { onRetry(attachment) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(ZIcons.RotateCw, contentDescription = Texts.UPLOAD_RETRY, tint = colors.destructiveSurfaceForeground, modifier = Modifier.size(14.dp))
@@ -281,7 +282,7 @@ private fun ImageAttachmentCard(attachment: ComposerAttachment, onRemove: (Compo
 
             UploadStatus.Uploading, UploadStatus.Committing -> CircularProgressIndicator(
                 progress = { attachment.progress / 100f },
-                modifier = Modifier.align(Alignment.Center).size(28.dp).background(colors.toast, CircleShape).padding(3.dp),
+                modifier = Modifier.align(Alignment.Center).size(28.dp).background(colors.toast, rememberArtStyleShape(8.dp, CircleShape)).padding(3.dp),
                 strokeWidth = 2.dp,
                 color = material.onSurface,
             )
@@ -289,7 +290,7 @@ private fun ImageAttachmentCard(attachment: ComposerAttachment, onRemove: (Compo
             else -> Unit
         }
         Box(
-            Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp).clip(CircleShape).background(colors.toast.copy(alpha = 0.9f))
+            Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp).clip(rememberArtStyleShape(8.dp, CircleShape)).background(colors.toast.copy(alpha = 0.9f))
                 .zClickable { onRemove(attachment) },
             contentAlignment = Alignment.Center,
         ) { Icon(ZIcons.X, contentDescription = Texts.REMOVE_ATTACHMENT, tint = material.onSurface, modifier = Modifier.size(12.dp)) }
@@ -306,9 +307,9 @@ private fun FileAttachmentChip(attachment: ComposerAttachment, onRemove: (Compos
         Modifier
             .heightIn(min = 32.dp)
             .widthIn(max = 260.dp)
-            .clip(ZRadiusMd)
+            .clip(rememberArtStyleShape(6.dp, ZRadiusMd))
             .background(material.background)
-            .border(1.dp, if (failed) material.error else material.outline, ZRadiusMd)
+            .border(1.dp, if (failed) material.error else material.outline, rememberArtStyleShape(6.dp, ZRadiusMd))
             .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -355,7 +356,7 @@ fun SentAttachmentCard(ref: JsonObject, loadAttachment: suspend (JsonObject) -> 
         Image(
             bitmap.asImageBitmap(),
             contentDescription = ref.str("fileName"),
-            modifier = Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, material.outline, RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(96.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).border(1.dp, material.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))),
             contentScale = ContentScale.Crop,
         )
         return
@@ -364,8 +365,8 @@ fun SentAttachmentCard(ref: JsonObject, loadAttachment: suspend (JsonObject) -> 
         Modifier
             .heightIn(min = 32.dp)
             .widthIn(max = 260.dp)
-            .clip(ZRadiusMd)
-            .border(1.dp, material.outline, ZRadiusMd)
+            .clip(rememberArtStyleShape(6.dp, ZRadiusMd))
+            .border(1.dp, material.outline, rememberArtStyleShape(6.dp, ZRadiusMd))
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

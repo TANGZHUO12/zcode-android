@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,8 +55,10 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import java.io.File
 
 /**
@@ -85,7 +86,7 @@ fun ViewerPane(model: AppModel) {
                     Text(
                         file.substringAfterLast('/'),
                         style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                        modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp)))
                             .zClickable { model.openPreview(file) }.padding(horizontal = 6.dp, vertical = 4.dp),
                     )
                 }
@@ -166,7 +167,7 @@ fun ViewerPane(model: AppModel) {
                 Text(content, style = ZCodeType.monoSm, color = material.onSurface, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp))
             }
             else -> Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
             }
         }
     }
@@ -195,7 +196,7 @@ private fun DocumentView(path: String, allowedRoots: () -> List<String>) {
         DisposableEffect(webView) { onDispose { webView.destroy() } }
         when (val current = state) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = ZCodeTheme.colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier, ZCodeTheme.colors.foregroundSubtle, 16.dp, 1.5.dp)
             }
             is DocumentViewer.Failed -> Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
                 Text(current.message, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle)

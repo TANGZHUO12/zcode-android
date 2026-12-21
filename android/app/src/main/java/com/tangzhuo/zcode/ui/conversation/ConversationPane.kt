@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -21,6 +20,7 @@ import com.tangzhuo.zcode.data.TopicFeed
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.serialization.json.JsonObject
 
 /** 主内容区：新建任务的空白页（见 DraftEmptyState.kt），或一个打开的会话。 */
@@ -50,7 +50,7 @@ private fun SessionPane(model: AppModel, modifier: Modifier = Modifier) {
             }
 
             conversation == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.padding(8.dp), color = ZCodeTheme.colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier.padding(8.dp), ZCodeTheme.colors.foregroundSubtle, 40.dp, 4.dp)
             }
 
             else -> {

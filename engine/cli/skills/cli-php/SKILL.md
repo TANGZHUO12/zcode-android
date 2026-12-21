@@ -33,7 +33,7 @@ php 脚本.php 参数1 参数2
 { "name": "php", "args": ["脚本.php", "参数1"], "timeoutMs": 300000 }
 ```
 
-**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径）：
+**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径）：
 
 ```bash
 "$ZCODE_NATIVE_DIR/libzctool.so" run php 脚本.php 参数1
@@ -81,7 +81,7 @@ php 脚本.php 参数1 参数2
 
   `vendor/`、`composer.json`、`composer.lock` 都落在当前工作区；Composer 的下载缓存由启动器通过 `COMPOSER_CACHE_DIR` 指到**本项目依赖目录**的 `composer-cache`（`~/.zcode/projects/<哈希>/composer-cache`，在「设置 → 项目管理 → 项目依赖」里按项目清理）；工具自己的家只放 Composer 配置。不要把依赖装到工具家或别处。实测 Composer 2.11.4 能跑，`php composer.phar require psr/log` 可装（约 6.6 秒，峰值约 62 MB）。
 - **它需要的扩展都带了**：`openssl`、`zip`、`mbstring`、`phar`、`curl`、`dom`、`xml`、`json`、`tokenizer`、`filter` 一般能直接跑；如果包要 `ext-ffi`、`ext-pdo_mysql` 这类没带的扩展，Composer 会报缺扩展，如实告诉用户，不要绕过 `--ignore-platform-req` 硬装。
-- **两条路的 PATH**（Composer 调外部程序时）：命令行直接敲 `php` 时 PATH 是模型 shell 的（带着 App 的命令）；`cli_run` / `zc-tool run` 这条路 PATH 只有 `/system/bin:/system/xbin`，没有 `git` / `unzip`。Composer 调 `git` 已由第一批 `builtin` 覆盖（`git` 在白名单十个里，用隔离家目录、禁用钩子、**读不到用户的 git 凭据**，详见 `cli`）；`unzip` 不在白名单。纯 `dist` / `zip` 包安装不依赖 shell（优先 `--prefer-dist`）。
+- **Composer 调外部程序与 `PATH`**：工具进程的 `PATH` 是 `<App>/files/bin:/system/bin:/system/xbin`，`files/bin` 里有 `git`、`/system/bin` 里有 `unzip`。但外置 PHP 是 glibc 进程、走窄权限，`files/bin` 不在它的只读名单里，跨 bionic/glibc 或权限不保证 Composer 能直接调起这些程序；`builtin` **不是自动拦截器**，Composer 不会自动改走 `builtin`。Composer 调 `git` 需要时显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin git …`（`git` 在白名单十个里，用隔离家目录、禁用钩子、**读不到用户的 git 凭据**，详见 `cli`）；`unzip` 不在白名单，解压用 PHP 自带 `zip` 扩展或交给模型分步转递。纯 `dist` / `zip` 包安装不依赖 shell（优先 `--prefer-dist`）。
 - **装包要联网**：走 HTTPS，证书和 DNS 限制见第四节；`vendor/` 文件多，装之前先问清用户是否必须用 Composer。
 
 ---
@@ -100,8 +100,8 @@ php 脚本.php 参数1 参数2
 
 - 安卓有 `/bin/sh`；PHP 的 `exec()`、`shell_exec()`、反引号、`proc_open()`（字符串和数组两种写法）实测都能用，能拿到正常输出和退出码。
 - **但 PHP 起的子进程只有整机护栏、没有这个工具的窄权限**（能读到项目日志、App 配置等）——**不要**拿 `exec` / `shell_exec` / `proc_open` 去读下载文件夹、别的项目、App 配置与凭据或工具的家，也不要用它绕过窄权限。读写文件用 PHP 自己的 `fopen` / `file_get_contents` / `file_put_contents` / `SplFileObject` / PDO SQLite。
-- **工具里要用内置命令**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`；PHP 脚本里可能用到 `zip`、`xz`、`7zz`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`make`。工具进程 PATH 没有 `files/bin`，要显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`；内置子进程跑整机护栏，白名单不是隔离。
-- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（`composer` 调 `git` 已由 `builtin` 覆盖；`unzip` 等不在白名单的改成模型分步做），如实说「改成模型分步做」。
+- **工具里要用内置命令**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`；PHP 脚本里可能用到 `zip`、`xz`、`7zz`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`make`。工具进程 `PATH` 是 `<App>/files/bin:/system/bin:/system/xbin`（`files/bin` 有这些命令），但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，`builtin` 也不是自动拦截器；要显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`；内置子进程跑整机护栏，白名单不是隔离。
+- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的不能保证成功（`composer` 调 `git`、`unzip` 不会自动改走 `builtin`，`builtin` 不是自动拦截器且 `unzip` 不在白名单里），如实说「改成模型分步做」，或改用显式 `builtin git` / 工作区转递。
 - `mail()` 例外：它经 `popen` 找 `/usr/sbin/sendmail`（安卓没有），失败并在 stderr 留一行 `sh: /usr/sbin/sendmail: inaccessible or not found`——预期，不是脚本坏了。
 
 ---

@@ -54,6 +54,22 @@ class ProjectCachesTest {
     }
 
     @Test
+    fun `data user zero and data data aliases normalize to the same project hash and marker`() {
+        val root = temporary.newFolder("projects")
+        val userPath = "/data/user/0/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-cmake176-main"
+        val dataPath = "/data/data/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-cmake176-main"
+        assertEquals("/data/data", ProjectCaches.normalizeProjectPath("/data/user/0"))
+        assertEquals(dataPath, ProjectCaches.normalizeProjectPath(userPath))
+        assertEquals(dataPath, ProjectCaches.normalizeProjectPath(dataPath))
+        assertEquals("/data/user/01/x", ProjectCaches.normalizeProjectPath("/data/user/01/x"))
+        bucket(root, names[0], userPath)
+        bucket(root, names[1], dataPath)
+        val entries = ProjectCaches.forProject(root, dataPath)
+        assertEquals(listOf(names[0], names[1]).sorted(), entries.map { it.dir.name }.sorted())
+        assertEquals(entries.size, ProjectCaches.forProject(root, userPath).size)
+    }
+
+    @Test
     fun `caches whose project is gone are orphans, and the default bucket is not`() {
         val root = temporary.newFolder("projects")
         val living = temporary.newFolder("ws-1")
@@ -139,5 +155,24 @@ class ProjectCachesTest {
     fun `an unused bucket has no size`() {
         assertEquals(0L, ProjectCaches.size(ProjectCaches.Entry(File(temporary.root, "还没有"), null)))
         assertEquals(0L, ProjectCaches.clean(ProjectCaches.Entry(File(temporary.root, "还没有"), null)))
+    }
+
+    @Test
+    fun `cmake fetchcontent and cpm caches inside a project bucket are counted and cleaned with the bucket`() {
+        // CMake 的依赖根在同一个项目桶下的 cmake/{fetchcontent,cpm}（由 zcode-project-env 准备，1.7.6）；
+        // 「设置 → 项目管理」按桶整体统计和清理，清理后 project 标记要留着。
+        val root = temporary.newFolder("projects")
+        val dir = bucket(
+            root,
+            names[0],
+            "/p/cmake-project",
+            "cmake/fetchcontent/dep/source.tar.gz" to "source".toByteArray(),
+            "cmake/cpm/lib/include.h" to "header".toByteArray(),
+        )
+        val entry = ProjectCaches.forProject(root, "/p/cmake-project").single()
+        assertEquals("source".length + "header".length.toLong(), ProjectCaches.size(entry))
+        assertEquals(ProjectCaches.size(entry), ProjectCaches.clean(entry))
+        assertEquals(listOf("project"), dir.list()!!.toList())
+        assertEquals("/p/cmake-project", File(dir, "project").readText())
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.CodeThemes
 import com.tangzhuo.zcode.ui.theme.LocalCodeStyle
 import com.tangzhuo.zcode.ui.theme.LocalUiFontScale
@@ -166,9 +167,9 @@ fun ZCodeBlock(code: String, language: String?, streaming: Boolean, modifier: Mo
         modifier
             .fillMaxWidth()
             .padding(vertical = 16.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .background(colors.card)
-            .border(1.dp, material.outline, RoundedCornerShape(12.dp)),
+            .border(1.dp, material.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))),
     ) {
         // 顶栏（语言标签与操作按钮）不进正文选区，避免拖选或全选代码时把语言标签带进剪贴板。
         DisableSelection {
@@ -222,9 +223,9 @@ fun CodePreviewCard(dark: Boolean, title: String, themeId: String, active: Boole
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .background(colors.card)
-            .border(1.dp, material.outline, RoundedCornerShape(12.dp)),
+            .border(1.dp, material.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -246,7 +247,7 @@ fun CodePreviewCard(dark: Boolean, title: String, themeId: String, active: Boole
                 style = ZCodeType.uiXs.copy(fontWeight = FontWeight.Medium),
                 color = if (active) material.onSurface else colors.foregroundSubtle,
                 maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (active) colors.selected else colors.surface).padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).background(if (active) colors.selected else colors.surface).padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
         // 头部和代码之间的一条线。

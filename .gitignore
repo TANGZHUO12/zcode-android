@@ -11,6 +11,7 @@ __pycache__/
 /android/build/
 /android/app/build/
 /android/local.properties
+/.build/
 /engine/.build/
 /engine/.cache/
 /tools/usage-analytics/mac/.build/
@@ -42,6 +43,10 @@ __pycache__/
 # Q25 版的素材：LibTV 生成的原图（每个 2MB）和字体原件（8MB）不进仓库，需要时按 docs/03「贴图和字体」重新生成或下载
 /素材/raw/
 /素材/fonts/*.ttf
+
+# 国风浮世绘流水线：LibTV 原始大图（约 78MB）和生成/下载日志不进仓库；处理后的 out/ 与 manifest/ 保留
+/素材/ukiyoe/raw/
+/素材/ukiyoe/logs/
 
 # LibTV 命令行在本目录的绑定（画布是哪个）
 /.libtv/

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,8 +32,10 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -109,16 +110,16 @@ fun PluginDetailView(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(rememberArtStyleShape(24.dp, RoundedCornerShape(24.dp)))
                             .background(Color.Black.copy(alpha = 0.75f))
-                            .zClickable(shape = RoundedCornerShape(24.dp)) { onUsePrompt(item, prompt) }
+                            .zClickable(shape = rememberArtStyleShape(24.dp, RoundedCornerShape(24.dp))) { onUsePrompt(item, prompt) }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(item.displayName, style = ZCodeType.uiBaseMedium, color = Color.White.copy(alpha = 0.70f), modifier = Modifier.weight(1f, fill = false), maxLines = 1)
                         Text(prompt, style = ZCodeType.uiBase, color = Color.White, modifier = Modifier.weight(2f))
-                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(32.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(999.dp))).background(Color.White.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
                             Icon(ZIcons.ArrowRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -128,11 +129,11 @@ fun PluginDetailView(
 
         when {
             item.info == null && describe !is PluginStore.DescribeEntry.Error && groups.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 14.dp, 1.5.dp)
                 Text(Zh.SETTINGS_PLUGINS_MARKETPLACE_COMPONENTS_LOADING, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             }
             item.info == null && describe is PluginStore.DescribeEntry.Error -> Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.warning.copy(alpha = 0.10f)).border(1.dp, colors.warning.copy(alpha = 0.30f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.warning.copy(alpha = 0.10f)).border(1.dp, colors.warning.copy(alpha = 0.30f), rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -174,7 +175,7 @@ fun PluginDetailView(
 /** 详情页的大头像：64 的圆角方框，底色是卡片底色，中间一个 28 的图标。 */
 @Composable
 internal fun PluginDetailAvatar() {
-    Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(ZCodeTheme.colors.surface), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(64.dp).clip(rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp))).background(ZCodeTheme.colors.surface), contentAlignment = Alignment.Center) {
         PluginAvatarIcon(size = 28.dp)
     }
 }
@@ -215,7 +216,7 @@ private fun ComponentSection(group: PluginComponentGroup) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
         group.items.forEach { (name, description) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(colors.surface), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(28.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.surface), contentAlignment = Alignment.Center) {
                     Icon(sectionIcon(group.kind), contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -253,7 +254,7 @@ private fun PluginStoreExtensionNotice(item: StorePluginItem) {
                 Zh.EXTENSIONS_GRANTS_DIALOG_FULL_ACCESS_BODY,
                 style = ZCodeType.uiBase,
                 color = colors.warningSurfaceForeground,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.warningSurface).padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.warningSurface).padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
         Text(Zh.SETTINGS_PLUGINS_STORE_EXTENSION_CONSENT_NOTE, style = ZCodeType.uiSm, color = colors.foregroundSubtle)

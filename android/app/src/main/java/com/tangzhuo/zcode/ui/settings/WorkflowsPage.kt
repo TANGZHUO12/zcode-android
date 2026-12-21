@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,9 +56,11 @@ import com.tangzhuo.zcode.ui.components.ZRadiusXl
 import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -272,7 +273,7 @@ private fun WorkflowListPage(
             )
             when {
                 global == null || (globalState == null && globalError == null) -> Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                    LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
                 }
                 globalError != null -> Text(
                     (if (globalError.contains("-32602")) Zh.WORKFLOWS_HUB_GLOBAL_UNSUPPORTED else Zh.WORKFLOWS_HUB_GLOBAL_NO_LOCAL_RUNTIME) + " $globalError",
@@ -383,7 +384,7 @@ private fun WorkflowCard(entry: JsonObject, lastRun: JsonObject?, now: Long, bus
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().clip(ZRadiusXl).background(colors.card).border(1.dp, material.outline, ZRadiusXl).zClickable(onClick = onOpen).padding(12.dp),
+        Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, ZRadiusXl)).background(colors.card).border(1.dp, material.outline, rememberArtStyleShape(12.dp, ZRadiusXl)).zClickable(onClick = onOpen).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -448,7 +449,7 @@ private fun WorkflowMenu(
 @Composable
 private fun InvalidFiles(invalid: List<JsonObject>) {
     val colors = ZCodeTheme.colors
-    Column(Modifier.fillMaxWidth().clip(ZRadiusMd).border(1.dp, colors.warning.copy(alpha = 0.4f), ZRadiusMd).padding(10.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(6.dp, ZRadiusMd)).border(1.dp, colors.warning.copy(alpha = 0.4f), rememberArtStyleShape(6.dp, ZRadiusMd)).padding(10.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(Zh.WORKFLOWS_HUB_INVALID.replace("{count}", invalid.size.toString()), style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
         for (file in invalid) {
             Text("${file.str("path").orEmpty()} — ${file.str("reason").orEmpty()}", style = ZCodeType.uiXs.copy(fontFamily = ZCodeType.mono), color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -460,7 +461,7 @@ private fun InvalidFiles(invalid: List<JsonObject>) {
 private fun WorkflowEmptyCard(onCreate: () -> Unit) {
     val material = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().height(226.dp).clip(ZRadiusXl).border(1.dp, material.outline, ZRadiusXl).padding(16.dp),
+        Modifier.fillMaxWidth().height(226.dp).clip(rememberArtStyleShape(12.dp, ZRadiusXl)).border(1.dp, material.outline, rememberArtStyleShape(12.dp, ZRadiusXl)).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
         Text(Zh.WORKFLOWS_HUB_EMPTY_TITLE, style = ZCodeType.uiBaseMedium, color = material.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)

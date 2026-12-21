@@ -6,7 +6,7 @@ description: 在这台手机上用真正的 git 命令做版本管理、和 GitH
 # 版本管理（真 git）
 
 这台手机上有**真的 `git` 命令**（2.56.1，随安装包带；版本钉死、不升版）。1.6.1 及之前的九个 `git_*` 工具已经退役，不要再用它们。
-命令直接写 `git …`；脚本、Makefile 里也能用。这里说的是**模型 shell 里的 `git`**（能读 `~/.gitconfig`、`~/.git-credentials`）；外置工具进程里要调 git，必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin git …`（见下面「`builtin git` 的边界」），不会自动继承你的 PATH 和 `~/.gitconfig`。
+命令直接写 `git …`；脚本、Makefile 里也能用。这里说的是**模型 shell 里的 `git`**（能读 `~/.gitconfig`、`~/.git-credentials`）。外置工具进程的 `PATH` 也是 `<App>/files/bin:/system/bin:/system/xbin`（`files/bin` 里有 `git`），但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；外置工具里要调内置 git 必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin git …`（见下面「`builtin git` 的边界」；`builtin` 不是自动拦截器），它不会继承你的 `~/.gitconfig` / `~/.git-credentials`。
 
 ## 常用命令
 
@@ -116,16 +116,16 @@ git 直接 execve 钩子只会失败。1.6.2 把 git 的远端助手和自带脚
 
 ## `builtin git` 的边界
 
-外置工具（或 `composer` 之类的构建工具）在工具进程里调 git，走统一入口的 `builtin`：
+外置工具（或 `composer` 之类的构建工具）在工具进程里要调内置 git，显式走统一入口的 `builtin`：
 
     "$ZCODE_NATIVE_DIR/libzctool.so" builtin git status
 
 - `builtin` 只放行第一批 10 个内置命令（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`）；`builtin git` 用**隔离空家** `<App>/cache/builtin/git/home`，`GIT_CONFIG_GLOBAL=/dev/null`、禁用钩子、提交身份固定为「涂鸦zcode <zcode@localhost>」、`GIT_TERMINAL_PROMPT=0`——**读不到用户的 `~/.gitconfig` / `~/.git-credentials`**，代理 / 别名 / 凭据都要在命令里显式给。
-- 内置子进程跑的是**整机护栏**（比外置工具的窄权限宽），**白名单不是隔离**；它不改工具进程的 PATH，必须显式写上面那行完整路径。
+- 内置子进程跑的是**整机护栏**（比外置工具的窄权限宽），**白名单不是隔离**；`builtin` **不是自动拦截器**，工具进程 `PATH` 里本来就有 `files/bin/git`，但不会自动走 `builtin`，要调内置 git 必须显式写上面那行完整路径；`builtin git` 的隔离空家只保证不继承用户的 `~/.gitconfig` / `~/.git-credentials`。
 - 普通的分支 / 提交 / 推送仍在模型 shell 里用 `git …` 做（模型 shell 里的 `git` 读得到 `~/.gitconfig` 和 `~/.git-credentials`）。失败码：125 用法 / 126 不在白名单或规则不对 / 127 规则没写出来或内置 git 不在。
 
 ## 和其它工具配合
 
 - 写完文档要版本管理：`git add` + `commit` 就行；产物在 `.zcode/artifacts/<会话ID>/` 的别提交（写进 `.gitignore`）。
-- 用 `pnpm` 装 `git+https://` 依赖现在能工作了（要靠这个 git）；子模块同理。脚本 / 构建系统里要调外置工具（如外置 JDK / Python）走 `zc-tool run`（见 `cli` 技能）。
+- 用 `pnpm` 装 `git+https://` 依赖现在能工作了（要靠这个 git）；子模块同理。脚本 / 构建系统里要调外置工具（如外置 JDK / Python）走 `zc-tool run`（工具进程 `PATH` 是 `<App>/files/bin:/system/bin:/system/xbin`，但仍需写完整路径，见 `cli` 技能）。
 - 这个仓库里的 `.git` 和普通电脑上的一模一样，用户在电脑上接着用没有问题。

@@ -38,9 +38,13 @@ object EngineInstaller {
         BuildToolsInstaller.install(context)
         // Go 工具链的标准库源码和工具链接，见 GoToolchain。安装包里没带 Go 时什么也不做。
         GoToolchain.install(context)
-        // GCC 16.2.0 的数据树（assets/gcc/gcc-runtime.tar.xz → files/gcc/<版本>/）和 files/bin 里的链接，
-        // 见 GccToolchain。安装包里没带 GCC 时什么也不做；解压失败只记日志，不影响引擎启动。
+        // GCC 16.2.0 的数据树（assets/gcc/gcc-runtime.tar.xz → files/gcc/<版本>/）、files/gcc/current 和
+        // files/bin 里的链接，见 GccToolchain。安装包里没带 GCC 时什么也不做；解压失败只记日志，不影响引擎启动。
         GccToolchain.install(context)
+        // CMake 4.5 / CTest / Ninja 的资源（assets/cmake-runtime.zip → files/cmake/<版本>/）与稳定视图
+        // files/share/cmake-4.5、files/share/zcode-cmake，见 CmakeToolchain。必须在 GCC 之后装：
+        // 工具链文件依赖 files/gcc/current 和 files/bin/zc-gcc / zc-g++。
+        CmakeToolchain.install(context)
         // 精简 GDB 的运行数据（assets/gdb/gdb-runtime.tar.xz → files/gdb/<版本>/），见 GdbToolchain。
         // 不建 files/bin/gdb：模型只能经引擎里的结构化 gdb_* 工具使用，拿不到 GDB 命令行。
         GdbToolchain.install(context)
@@ -57,27 +61,42 @@ object EngineInstaller {
      * 把 assets 里的一对文件（`[name].zip`、`[name].sha256`）解压到 [root]/<指纹的前 16 位>，每个版本只解一次；
      * 换了版本就把别的版本的目录删掉。解完留一个 `.installed` 标记。引擎包和「在手机上编安卓 App」的工具包都走这里。
      */
-    internal fun installAssetZip(context: Context, name: String, root: File, label: String): File {
+    internal fun installAssetZip(
+        context: Context,
+        name: String,
+        root: File,
+        label: String,
+        deleteOld: Boolean = true,
+    ): File {
         val version = context.assets.open("$name.sha256").bufferedReader().readText().trim().take(16)
         val dir = File(root, version)
         val marker = File(dir, ".installed")
         if (!marker.exists()) {
             Log.i(TAG, "installing $label $version")
             root.mkdirs()
-            root.listFiles()?.filter { it.name != version }?.forEach { it.deleteRecursively() }
-            dir.deleteRecursively()
+            // 先解到版本目录，成功写好 .installed 之后才删旧版本（deleteOld=true 时）；失败时旧版本和稳定链接都还在。
+            ToolchainLinks.deleteTree(dir)
             dir.mkdirs()
-            ZipInputStream(context.assets.open("$name.zip").buffered()).use { zip ->
-                generateSequence { zip.nextEntry }.forEach { e ->
-                    val out = File(dir, e.name).canonicalFile
-                    require(out.path.startsWith(dir.canonicalPath)) { "bad entry ${e.name}" }
-                    if (e.isDirectory) out.mkdirs() else {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { zip.copyTo(it) }
+            try {
+                ZipInputStream(context.assets.open("$name.zip").buffered()).use { zip ->
+                    generateSequence { zip.nextEntry }.forEach { e ->
+                        val out = File(dir, e.name).canonicalFile
+                        val base = dir.canonicalPath.trimEnd(File.separatorChar)
+                        require(out.path == base || out.path.startsWith(base + File.separator)) { "bad entry ${e.name}" }
+                        if (e.isDirectory) out.mkdirs() else {
+                            out.parentFile?.mkdirs()
+                            out.outputStream().use { zip.copyTo(it) }
+                        }
                     }
                 }
+                marker.writeText(version)
+            } catch (error: Throwable) {
+                ToolchainLinks.deleteTree(dir)
+                throw error
             }
-            marker.writeText(version)
+            if (deleteOld) {
+                root.listFiles()?.filter { it.name != version }?.forEach { ToolchainLinks.deleteTree(it) }
+            }
             Log.i(TAG, "$label $version installed")
         }
         return dir
@@ -122,6 +141,10 @@ object EngineInstaller {
             "zip" to "libzipbin.so",
             "xz" to "libxzbin.so",
             "jq" to "libjqbin.so",
+            // 内置 YQ（1.7.6，tools/build-yq.py 从官方 v4.55.1 源码按 Android/arm64 重建的 libyq.so）：
+            // 受限入口随二进制生效；不是外置 CLI、不在「设置 → CLI」，也不进 zc-tool builtin 名单。
+            // 覆盖安装换 nativeLibraryDir 后，上面的死链清理会把旧链接删掉，下面这一轮再重建 files/bin/yq。
+            "yq" to "libyq.so",
             // 7-Zip（1.6.1）：压缩解压 7z / zip 等，也能解 rar / zstd，只带包里的 7zz 一个程序（见 tools/fetch-build-tools.py）。
             "7zz" to "lib7zz.so",
             // protoc（Protocol Buffers 的编译器，1.7.x）：和上面这些同一条流水线取的 Termux 程序（tools/fetch-build-tools.py）。
@@ -162,6 +185,21 @@ object EngineInstaller {
             "git-remote-https" to "libzcgitremote.so",
             "git-remote-http" to "libzcgitremote.so",
             "git-submodule" to "libzcgitremote.so",
+            // CMake / CTest / Ninja（1.7.6）：和上面同一种摆法，程序本体都是 PIE ELF，按 jniLibs 规则改名成 lib*.so。
+            // cmake、ctest 必须从 files/bin 启动（CMake 按 argv[0] 推出 <prefix>/bin 再找 share/cmake-4.5）。
+            // ninja 入口是受控 wrapper（libzcninjawrap.so），真正 Ninja 仍是安装库目录里的 libzcninja.so。
+            "cmake" to "libzccmake.so",
+            "ctest" to "libzcctest.so",
+            "ninja" to "libzcninjawrap.so",
+            // 稳定编译器入口（1.7.6）：同一个 wrapper 按被叫的名字分派到 libzcgcc.so / libzcgpp.so，
+            // 运行时读 files/gcc/current 稳定视图（原来 files/bin/gcc / g++ 仍由 GccToolchain 建）。
+            "zc-gcc" to "libzcwrap.so",
+            "zc-g++" to "libzcwrap.so",
+            // 并行/内存预算入口（libzcodebuildenv.so）：直接输出 0/1/2，供 CMake 工具链、shell 函数和 Ninja wrapper 读取。
+            "zcode-build-env" to "libzcodebuildenv.so",
+            // 项目依赖目录助手（libzcprojectenv.so）：CMake 工具链用它校验项目根/桶/标记并准备
+            // files/home/.zcode/projects/<hash>/cmake/{fetchcontent,cpm}。
+            "zcode-project-env" to "libzcprojectenv.so",
         ).forEach { (name, lib) ->
             val link = File(bin, name)
             val target = File(nativeDir, lib)

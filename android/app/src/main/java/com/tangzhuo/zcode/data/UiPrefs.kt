@@ -6,12 +6,73 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** 界面字体（安卓自有的设置，上游没有；用户 2026-12-08 提的「增加一个跟随系统」）：涂鸦体（默认）或者系统自己的字体。 */
+/**
+ * 界面字体（安卓自有的设置，上游没有；用户 2026-12-08 提的「增加一个跟随系统」，1.7.6 加新国风体）：
+ * 涂鸦体（时尚涂鸦的默认）、跟随系统、新国风体（国风简约的默认）。
+ * `zcode-ui-font` 里存的是用户的**显式选择**；键不存在或值认不出都算没选过，实际字体由美术风格的默认字体决定。
+ */
 enum class FontMode(val key: String) {
-    Doodle("doodle"), System("system");
+    Doodle("doodle"), System("system"), Guofeng("guofeng");
 
     companion object {
-        fun fromKey(key: String?): FontMode = entries.firstOrNull { it.key == key } ?: Doodle
+        /**
+         * 读 `zcode-ui-font`：只有明确存过的这三种才算显式选择；键不存在（null）或认不出的坏值都返回 null（没有覆盖）。
+         * 不能沿用「认不出回落 Doodle」的旧解析——那会把所有没选过字体的老用户都当成显式涂鸦体，切风格时字体就不跟着换了。
+         */
+        fun overrideFromKey(key: String?): FontMode? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * 美术风格（1.7.6，用户 2026-12-21 定）：时尚涂鸦（默认，保持原来的界面）或者国风简约。
+ * 每种风格带一个默认字体（[defaultFont]）；用户在「界面字体」里显式选过就用用户的，没选过才跟这个默认。
+ * 存的值按改造方案是 `doodle` / `ukiyoe`（国风资源也统一用 ukiyoe 前缀）。
+ */
+enum class ArtStyle(val key: String, val defaultFont: FontMode) {
+    Doodle("doodle", FontMode.Doodle),
+    Guofeng("ukiyoe", FontMode.Guofeng);
+
+    companion object {
+        /** 读 `zcode-ui-art-style`：老用户没有这个键、或者存的值认不出，都保持默认的时尚涂鸦。 */
+        fun fromKey(key: String?): ArtStyle = entries.firstOrNull { it.key == key } ?: Doodle
+    }
+}
+
+/**
+ * 美术风格和界面字体的纯解析模型（不依赖 Android；[UiPrefs] 的读写也走这里的规则，纯 JVM 测试直接测它）。
+ *
+ * - [artStyle]：存下来的风格，认不出回落 [ArtStyle.Doodle]；
+ * - [fontOverride]：用户显式选过的字体，键不存在或值认不出是 null；
+ * - [effectiveFont]：显式覆盖 ?: 风格的默认字体（不持久化算好的结果，每次启动现算）。
+ *
+ * 两个偏好各存各的键：换风格不写字体键（用户显式选过的字体不被切风格覆盖），换字体也不写风格键。
+ */
+data class ArtStylePreference(
+    val artStyle: ArtStyle,
+    val fontOverride: FontMode?,
+) {
+    val effectiveFont: FontMode get() = fontOverride ?: artStyle.defaultFont
+
+    /** 换美术风格：只改风格，字体覆盖原样保留。 */
+    fun withArtStyle(style: ArtStyle): ArtStylePreference = copy(artStyle = style)
+
+    /** 换字体：只改字体覆盖，美术风格不动。 */
+    fun withFont(font: FontMode): ArtStylePreference = copy(fontOverride = font)
+
+    companion object {
+        /** 偏好键名（[UiPrefs] 读写用，测试也按这两个键核对）。 */
+        const val KEY_ART_STYLE = "zcode-ui-art-style"
+        const val KEY_UI_FONT = "zcode-ui-font"
+
+        /** 从两个键的原值解析（键不存在传 null）。 */
+        fun fromKeys(artStyleKey: String?, fontKey: String?): ArtStylePreference =
+            ArtStylePreference(ArtStyle.fromKey(artStyleKey), FontMode.overrideFromKey(fontKey))
+
+        /** 换风格时要写的唯一一个键值：只有风格键，绝不带字体键。 */
+        fun artStyleWrite(style: ArtStyle): Pair<String, String> = KEY_ART_STYLE to style.key
+
+        /** 换字体时要写的唯一一个键值：只有字体键，绝不带风格键。 */
+        fun fontWrite(font: FontMode): Pair<String, String> = KEY_UI_FONT to font.key
     }
 }
 
@@ -52,8 +113,8 @@ const val MAX_FONT_SIZE_PX = 20
 const val BASE_UI_FONT_SIZE_PX = 14
 
 /**
- * 只属于这台设备的界面偏好——上游存在浏览器 localStorage 里的那些：界面主题、界面字号、代码主题和显示方式、
- * 任务通知。它们只决定界面上怎么显示、要不要发通知，不参与服务端的行为，所以和服务端的设置（[SettingsStore]）分开存。
+ * 只属于这台设备的界面偏好——上游存在浏览器 localStorage 里的那些：界面主题、美术风格、界面字体、界面字号、
+ * 代码主题和显示方式、任务通知。它们只决定界面上怎么显示、要不要发通知，不参与服务端的行为，所以和服务端的设置（[SettingsStore]）分开存。
  * 每一项都是改完即存、立刻生效。
  */
 class UiPrefs(context: Context) {
@@ -62,8 +123,18 @@ class UiPrefs(context: Context) {
     private val _theme = MutableStateFlow(ThemeMode.fromKey(prefs.getString(KEY_THEME, null)))
     val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
 
-    private val _font = MutableStateFlow(FontMode.fromKey(prefs.getString(KEY_UI_FONT, null)))
-    val font: StateFlow<FontMode> = _font.asStateFlow()
+    // 美术风格和界面字体一起解析：字体键没存过（老用户）是 null，实际字体由风格的默认字体决定；
+    // 显式选过（旧版的 doodle / system 也算）就保留覆盖，切风格不改它。
+    private val initialStylePreference = ArtStylePreference.fromKeys(
+        prefs.getString(ArtStylePreference.KEY_ART_STYLE, null),
+        prefs.getString(ArtStylePreference.KEY_UI_FONT, null),
+    )
+
+    private val _artStyle = MutableStateFlow(initialStylePreference.artStyle)
+    val artStyle: StateFlow<ArtStyle> = _artStyle.asStateFlow()
+
+    private val _fontOverride = MutableStateFlow(initialStylePreference.fontOverride)
+    val fontOverride: StateFlow<FontMode?> = _fontOverride.asStateFlow()
 
     // 界面语言（安卓自有的设置，上游没有切换项）：存的是 tag（zh-CN / en-US），认不出的回落默认中文。
     // 读出来同时恢复进全局语言状态（AppLanguage.current）：语言是全 App 的唯一事实源，Compose 组合和
@@ -102,9 +173,21 @@ class UiPrefs(context: Context) {
         prefs.edit().putString(KEY_THEME, mode.key).apply()
     }
 
+    /**
+     * 换美术风格：只写 `zcode-ui-art-style`，绝不写字体键——用户显式选过的字体不能被切风格冲掉；
+     * 没选过字体的（fontOverride = null）下次解析自然跟随新风格的默认字体。
+     */
+    fun setArtStyle(style: ArtStyle) {
+        _artStyle.value = style
+        val (key, value) = ArtStylePreference.artStyleWrite(style)
+        prefs.edit().putString(key, value).apply()
+    }
+
+    /** 换界面字体：只写 `zcode-ui-font`，不动美术风格。 */
     fun setFont(mode: FontMode) {
-        _font.value = mode
-        prefs.edit().putString(KEY_UI_FONT, mode.key).apply()
+        _fontOverride.value = mode
+        val (key, value) = ArtStylePreference.fontWrite(mode)
+        prefs.edit().putString(key, value).apply()
     }
 
     /** 界面语言：先改内存里的值（全局语言状态，界面立刻跟着变），再落到本地。 */
@@ -150,8 +233,8 @@ class UiPrefs(context: Context) {
 
     companion object {
         // 主题这一项沿用了最早的键名（已经装机的用户选过的不丢）；其余键名照上游 localStorage 里那一份的子字段拆开存。
+        // 美术风格和界面字体的两个键名在 ArtStylePreference 里（纯模型和 UiPrefs 共用，测试也按它们核对）。
         private const val KEY_THEME = "theme"
-        private const val KEY_UI_FONT = "zcode-ui-font"
         private const val KEY_UI_LANGUAGE = "zcode-ui-language"
         private const val KEY_UI_FONT_SIZE = "zcode-ui-font-size-px"
         private const val KEY_LIGHT_CODE_THEME = "zcode-code-preview-light-theme"

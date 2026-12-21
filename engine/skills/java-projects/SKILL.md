@@ -68,12 +68,13 @@ description: 在这台安卓手机上写、编译、运行 Java / Kotlin / Gradl
 | `zc doctor` | 体检：工具、JDK 链接、SDK 骨架、aapt2、改道镜像、内存预算 |
 | `aapt2`、`d8`、`apksigner` | 单步工具，用法和官方的一样（`javac` 是项目级 JDK 17 的 javac，外置 JDK 21 的那个是 `jdk-javac`；单独编安卓代码时把 android.jar 放进类路径：`javac -cp "$ZCODE_BUILD_TOOLS_DIR/jars/android.jar" …`） |
 
-纯 Java 这条路能做的：Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的**安卓 `.so`**（用内置 GCC / TinyCC 编，见 c-go-projects；`zc build` 会校验它是不是安卓产物——**外置 JDK 的 JNI 库不是这一套**，那是 glibc 库、用 `zc-tool cc jdk` 编、由 `System.load` 加载，不要放进 jniLibs）。
+纯 Java 这条路能做的：Java + XML + 安卓系统 API（minSdk 默认 24），可以带 `jniLibs/arm64-v8a/` 里的**安卓 `.so`**（用内置 GCC / TinyCC 编，见 c-go-projects；内置 CMake 工程的 `zcode_add_jni_library` 默认也输出到**项目根** `jniLibs/arm64-v8a`，正好是 `zc build` 的输入目录；`zc build` 会校验它是不是安卓产物——**外置 JDK 的 JNI 库不是这一套**，那是 glibc 库、用 `zc-tool cc jdk` 编、由 `System.load` 加载，不要放进 jniLibs）。
+如果用内置 CMake 为 Gradle 工程出 JNI 库，显式传 `-DZCODE_JNI_OUT_DIR=<项目根>/app/src/main/jniLibs/arm64-v8a`（或在包含 `ZCodeHelpers.cmake` 前设置）；不要把外置 glibc 的 `.so` 混进 jniLibs。
 **不能做** Kotlin、Compose、AndroidX、注解处理器、多模块——要这些就走下面的 Gradle。
 
 ### JNI：给外置 JDK 编原生库（`zc-tool cc jdk`）
 
-外置 JDK 是 glibc 进程，内置 GCC / TinyCC 编的安卓 `.so` 它加载不了；JNI 库要用统一入口的 `cc` 编（自动带 JDK 的 `include` 和 `include/linux` 头，产物零依赖）：
+外置 JDK 是 glibc 进程，内置 GCC / TinyCC / CMake 编的安卓 bionic `.so` 它加载不了；给外置 JDK 的 JNI 库要用统一入口的 `cc` 编（自动带 JDK 的 `include` 和 `include/linux` 头，产物零依赖，不能放进 jniLibs）：
 
     jdk-javac -h include Hello.java                 # 生成 JNI 头
     zc-tool cc jdk -Iinclude -Iinclude/linux native.c -o libnative.so

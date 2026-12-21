@@ -78,6 +78,8 @@ try {
   // 程序（要做符号链接的那个）和它依赖的库。
   const programs = {
     patch: 'libpatch.so', make: 'libmake.so', tree: 'libtreebin.so', zip: 'libzipbin.so', xz: 'libxzbin.so', jq: 'libjqbin.so',
+    // 1.7.6：内置 yq（tools/build-yq.py 从官方源码按 Android/arm64 重建的受限程序）。
+    yq: 'libyq.so',
     '7zz': 'lib7zz.so',
     bash: 'libbash.so', tcc: 'libtccbin.so',
     cc: 'libzccc.so', gcc: 'libzccc.so', ar: 'libzcar.so', ranlib: 'libzcar.so', 'zc-run': 'libzcrun.so',
@@ -98,7 +100,7 @@ try {
   const gccLibraries = ['libestdc++.so', 'libegcc.so']
   const libraries = ['libjq.so', 'libonig.so', 'libbz2.so', 'liblzma.so', 'libandroid-support.so', 'libreadline.so', 'libncursesw.so', 'libiconv.so', 'libtcc.so', 'libzcguard.so']
   // 我们自己编的这几个只依赖系统自带的库，不需要 RUNPATH（有也只认 $ORIGIN）。
-  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so', 'libzcgo.so', 'libzcgofmt.so', 'libzcgit.so', ...Object.values(goTools), ...Object.values(gccPrograms), ...gccLibraries])
+  const noRunpathNeeded = new Set(['libzccc.so', 'libzcar.so', 'libzcrun.so', 'libzcguard.so', 'libzcgo.so', 'libzcgofmt.so', 'libzcgit.so', 'libyq.so', ...Object.values(goTools), ...Object.values(gccPrograms), ...gccLibraries])
   let passed = 0
   for (const [name, file] of [...Object.entries(programs), ...libraries.map((l) => [l, l])]) {
     const full = path.join(jni, file)
@@ -172,6 +174,23 @@ try {
   }
   assert.match(installer, /GccToolchain\.install\(context\)/, 'EngineInstaller.kt 没有调用 GccToolchain.install')
   assert.ok(!Object.values(gccPrograms).includes('libzcar.so'), 'GCC 的程序不能覆盖 TinyCC 的 ar（libzcar.so）')
+  passed++
+
+  // 内置 yq（1.7.6）：Go 交叉编译的 Android/arm64 受限程序。必须是 PIE、解释器 /system/bin/linker64、
+  // 16KB 对齐、没有 RUNPATH，也不能带 faccessat2（Go 的 Linux 构建会带，App 进程里会被系统 SIGSYS 杀掉）。
+  // 链接由 EngineInstaller.linkTools 建；覆盖安装换 nativeLibraryDir 后按原有死链清理 + 重建机制重链。
+  const yqFile = path.join(jni, 'libyq.so')
+  assert.ok(fs.existsSync(yqFile), 'libyq.so 不在 jniLibs 里（先跑 python3 -I tools/build-yq.py）')
+  const yqData = fs.readFileSync(yqFile)
+  const yqInfo = elfInfo(yqData)
+  assert.ok(yqInfo.aligns.length > 0 && Math.min(...yqInfo.aligns) >= 0x4000, 'libyq.so 的加载段对齐不到 16KB（16KB 页的手机上装不上）')
+  assert.deepEqual(yqInfo.runpaths, [], `libyq.so 的 RUNPATH 是 ${JSON.stringify(yqInfo.runpaths)}：它只依赖系统库，不该有 RUNPATH`)
+  assert.equal(yqData.readUInt16LE(16), 3, 'libyq.so 的 ELF 类型不是 PIE（应为 ET_DYN=3）')
+  assert.equal(yqData.readUInt16LE(18), 183, 'libyq.so 不是 AArch64 程序')
+  const yqShape = elfShape(yqData)
+  assert.ok(yqShape.types.includes(3), 'libyq.so 没有解释器：不是带系统加载器的可执行文件，在安卓上执行不了')
+  assert.equal(yqShape.interpreter, '/system/bin/linker64', `libyq.so 的解释器是 ${JSON.stringify(yqShape.interpreter)}，应为 /system/bin/linker64`)
+  assert.ok(!yqData.includes(Buffer.from('faccessat2')), 'libyq.so 里有 faccessat2：它不是为安卓编的，App 里执行会被系统杀掉')
   passed++
 
   // aapt2（1.6.5）：安卓插件是直接执行 <安装库目录>/libaapt2.so 的，没人替它设 LD_LIBRARY_PATH。

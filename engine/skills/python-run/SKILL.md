@@ -30,7 +30,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 
 - **asyncio 可以用**：`import asyncio`、`asyncio.run(...)` 都行（运行时有 `_contextvars`、`_asyncio`，护栏也没禁它）；
   但用 `asyncio.create_subprocess_*` 起子进程的照样被拒（见下面「不能起子进程」）。
-- **改已有的 Word / PPT 用 Python**：`zc_dep_ensure py-office` 装一组包（lxml + python-docx + python-pptx，约 3 MB），
+- **改已有的 Word / PPT 用 Python**：`zc_dep_ensure py-office` 装一组包（7 个 wheel：lxml（带 libxml2 / libxslt 两个原生库 wheel）、python-docx、python-pptx、typing_extensions、XlsxWriter，约 3 MB），
   之后 `from docx import Document`、`from pptx import Presentation` 改文字、换图、调页序、复制模板页都行，版式保留得比重新生成好。
   **前提是原生护栏开着**（设置 → 权限 → 命令行增强保护，默认开）：lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒——
   这是有意的（「文件访问范围」选「整个存储」时这一层也不装，lxml 同样用不了）。lxml 的依赖库（libxml2 / libxslt）已在 1.6.5
@@ -40,8 +40,8 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 - **不能起子进程**：`subprocess.run/Popen`、`os.system`、`os.fork`、`os.posix_spawn` 都会被拒（`subprocess` 模块本身能 import，只是起不了进程）。
 - **不能用 ctypes、gc、Java 互调**（`import ctypes`、`import gc`、`import java` 都会被拒）。numpy、pandas 不受影响，照常导入；只是依赖 ctypes 的那几个功能用不了（`ndarray.ctypes`、`pd.read_clipboard` 这类）。要调系统的东西走 Node 那边。**外置 Python 可以用 ctypes**：给它编纯 C 库用 `zc-tool cc python ext.c -o ext.so`（自动带 `include/python3.13` 和 glibc 头，产物零依赖），再 `ctypes.CDLL("…/ext.so")` 加载；不能当工具内部编译器（`pip` 里带 C 扩展的包装不了），细节见 `cli-python` 和 `cli` 技能。
 - **multiprocessing 用不了**：`import multiprocessing` 能过，但起不了进程（这个 Python 没带 `_multiprocessing`）。要并行就分成几次跑，或者交给 Node 那边（装了外置 Python 的话按 `cli-python` 开几个独立进程）。
-- **文件只能在 App 自己的目录和 Download 里读写**，和别的工具一样：`files/engine`、`files/bin`、`files/run`、`files/build-tools`、
-  `files/go`、`files/gcc`、`files/certs`、`files/adbw`、`files/logs`、`files/signing`、`files/cli`、`files/cli-home`（外置命令行工具的程序目录和它们的家）、`~/.zcode/v2`、`shared_prefs`、`databases`、`lib`
+- **文件只能在 App 自己的目录和 Download 里读写**，和别的工具一样：受保护 / 秘密目录读写都不行（Python 护栏对它们一律拒绝）——`files/engine`、`files/bin`、`files/run`、`files/run/private`（秘密目录：访问令牌和引擎状态）、`files/build-tools`、
+  `files/go`、`files/gcc`、`files/cmake`、`files/share`、`files/protoc`、`files/gdb`、`files/certs`、`files/adbw`、`files/logs`、`files/signing`、`files/cli`、`files/cli-home`（外置命令行工具的程序目录和它们的家）、`files/vault`（密码箱，秘密目录）、`~/.zcode/v2`、`shared_prefs`、`databases`、`lib`
   这几处读写都不行；`files/chaquopy`、`files/chaquopy-ext`（Python 自己的运行时和包）只许读。
   **系统目录是只读的**（`/system`、`/vendor`、`/product`、`/odm`、`/oem`、`/apex`、`/data/app`、`/proc`）：
   读允许、写会被拒——读 `/system/fonts` 里的中文字体就是这么用的。

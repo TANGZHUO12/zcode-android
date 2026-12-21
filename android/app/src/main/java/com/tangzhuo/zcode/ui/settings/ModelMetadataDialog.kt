@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,8 +58,10 @@ import com.tangzhuo.zcode.ui.components.ZHelpIcon
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -220,9 +221,9 @@ fun ModelMetadataDialog(
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
                 .heightIn(max = (configuration.screenHeightDp - 32).dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp)))
                 .background(colors.card)
-                .border(1.dp, material.outline, RoundedCornerShape(16.dp))
+                .border(1.dp, material.outline, rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp)))
                 .padding(16.dp),
         ) {
             Box(Modifier.fillMaxWidth()) {
@@ -234,7 +235,7 @@ fun ModelMetadataDialog(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.CenterStart).padding(end = 32.dp),
                 )
-                Box(Modifier.align(Alignment.CenterEnd).size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable(enabled = !saving, shape = RoundedCornerShape(6.dp), onClick = onDismiss), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.CenterEnd).size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(enabled = !saving, shape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp)), onClick = onDismiss), contentAlignment = Alignment.Center) {
                     Icon(ZIcons.X, contentDescription = Zh.COMMON_CLOSE, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))
                 }
             }
@@ -279,7 +280,7 @@ fun ModelMetadataDialog(
                     help = Zh.SETTINGS_MODEL_PROVIDER_HELP_MAX_OUTPUT_TOKENS,
                     trailing = if (form.smart && resolving) {
                         {
-                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                            LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 14.dp, 1.5.dp)
                         }
                     } else null,
                 ) {
@@ -297,7 +298,7 @@ fun ModelMetadataDialog(
 
                 // 高级配置：默认收起。
                 Column {
-                    val shape = RoundedCornerShape(4.dp)
+                    val shape = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))
                     Row(
                         Modifier.clip(shape).zClickable(shape = shape) { advancedOpen = !advancedOpen }.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -347,7 +348,7 @@ fun ModelMetadataDialog(
                 val failure = error != null
                 val tone = if (failure) material.error else colors.success
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).background(tone.copy(alpha = 0.10f)).border(1.dp, tone.copy(alpha = 0.30f), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(tone.copy(alpha = 0.10f)).border(1.dp, tone.copy(alpha = 0.30f), rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -362,7 +363,7 @@ fun ModelMetadataDialog(
                     style = ZCodeType.uiSm,
                     color = colors.foregroundSubtle,
                     textDecoration = TextDecoration.Underline,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).zClickable(enabled = !saving, shape = RoundedCornerShape(4.dp), onClick = ::reset).padding(vertical = 2.dp),
+                    modifier = Modifier.clip(rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))).zClickable(enabled = !saving, shape = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp)), onClick = ::reset).padding(vertical = 2.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ZButton(Zh.COMMON_CANCEL, enabled = !saving, onClick = onDismiss)
@@ -394,8 +395,8 @@ private fun Field(label: String, help: String? = null, trailing: (@Composable ()
 private fun CheckOption(label: String, checked: Boolean, locked: Boolean = false, overridden: Boolean = false, enabled: Boolean = true, onCheckedChange: ((Boolean) -> Unit)? = null) {
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
-    val box = RoundedCornerShape(4.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
+    val box = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))
     Row(
         Modifier
             .height(36.dp)
@@ -468,7 +469,7 @@ private fun ReasoningLevelEditor(text: String, inherited: List<String>, enabled:
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             levels.forEachIndexed { index, level ->
                 if (editingIndex == index) {
-                    Row(Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(32.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).border(1.dp, MaterialTheme.colorScheme.primary, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         ZTextField(
                             value = value,
                             onValueChange = { value = it },
@@ -476,12 +477,12 @@ private fun ReasoningLevelEditor(text: String, inherited: List<String>, enabled:
                                 .onFocusChanged { if (it.isFocused) focusedOnce = true else if (focusedOnce) commit() },
                             onSearch = { keyboard.clearFocus() },
                         )
-                        Icon(ZIcons.ArrowLeft, contentDescription = null, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(24.dp).zClickable(enabled = enabled && index > 0, shape = RoundedCornerShape(4.dp)) { editingIndex = null; move(index, -1) }.padding(5.dp))
-                        Icon(ZIcons.ArrowRight, contentDescription = null, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(24.dp).zClickable(enabled = enabled && index < levels.lastIndex, shape = RoundedCornerShape(4.dp)) { editingIndex = null; move(index, 1) }.padding(5.dp))
+                        Icon(ZIcons.ArrowLeft, contentDescription = null, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(24.dp).zClickable(enabled = enabled && index > 0, shape = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))) { editingIndex = null; move(index, -1) }.padding(5.dp))
+                        Icon(ZIcons.ArrowRight, contentDescription = null, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(24.dp).zClickable(enabled = enabled && index < levels.lastIndex, shape = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))) { editingIndex = null; move(index, 1) }.padding(5.dp))
                     }
                 } else {
                     Row(
-                        Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)).padding(start = 8.dp),
+                        Modifier.height(32.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).padding(start = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -489,7 +490,7 @@ private fun ReasoningLevelEditor(text: String, inherited: List<String>, enabled:
                             style = ZCodeType.uiBase,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).zClickable(enabled = enabled, shape = RoundedCornerShape(4.dp)) {
+                            modifier = Modifier.clip(rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))).zClickable(enabled = enabled, shape = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))) {
                                 editingIndex = index
                                 value = level
                             }.padding(vertical = 4.dp),
@@ -498,7 +499,7 @@ private fun ReasoningLevelEditor(text: String, inherited: List<String>, enabled:
                             ZIcons.X,
                             contentDescription = Zh.SETTINGS_MODEL_PROVIDER_REASONING_LEVEL_DELETE,
                             tint = ZCodeTheme.colors.foregroundSubtle.copy(alpha = if (levels.size > 1) 1f else 0.3f),
-                            modifier = Modifier.size(24.dp).zClickable(enabled = enabled && levels.size > 1, shape = RoundedCornerShape(4.dp)) { onChange(levels.filterIndexed { i, _ -> i != index }) }.padding(5.dp),
+                            modifier = Modifier.size(24.dp).zClickable(enabled = enabled && levels.size > 1, shape = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))) { onChange(levels.filterIndexed { i, _ -> i != index }) }.padding(5.dp),
                         )
                     }
                 }
@@ -514,7 +515,7 @@ private fun ReasoningLevelEditor(text: String, inherited: List<String>, enabled:
                 )
             } else {
                 Box(
-                    Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)).zClickable(enabled = enabled, shape = RoundedCornerShape(8.dp)) {
+                    Modifier.size(32.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).zClickable(enabled = enabled, shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))) {
                         editingIndex = -1
                         value = ""
                     },

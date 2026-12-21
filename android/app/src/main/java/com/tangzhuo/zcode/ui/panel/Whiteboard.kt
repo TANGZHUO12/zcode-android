@@ -57,6 +57,7 @@ import com.tangzhuo.zcode.ui.conversation.AttachmentScope
 import com.tangzhuo.zcode.ui.conversation.ComposerAttachment
 import com.tangzhuo.zcode.ui.composer.AttachmentMetadata
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -149,7 +150,7 @@ fun WhiteboardDialog(model: AppModel) {
     }
 
     Dialog(onDismissRequest = model::closeWhiteboard, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val shape = RoundedCornerShape(16.dp)
+        val shape = rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp))
         Column(
             Modifier
                 .fillMaxHeight(DIALOG_FRACTION)
@@ -190,7 +191,7 @@ fun WhiteboardDialog(model: AppModel) {
                 // 画布保持 16:10，在剩下的区域里缩到放得下。
                 val canvasWidth = minOf(maxWidth, maxHeight * (CANVAS_WIDTH / CANVAS_HEIGHT))
                 val canvasHeight = canvasWidth * (CANVAS_HEIGHT / CANVAS_WIDTH)
-                val canvasShape = RoundedCornerShape(8.dp)
+                val canvasShape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
                 Canvas(
                     Modifier
                         .size(canvasWidth, canvasHeight)

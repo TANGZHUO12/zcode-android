@@ -99,6 +99,12 @@ const APP_PROTECTED_ROOTS = Object.freeze([
   'files/go',
   // GCC 的头文件、启动文件、运行库（1.6.0）：同一个理由。要执行的编译程序在安装库目录里，本来就写不了
   'files/gcc',
+  // CMake / CTest / Ninja 的版本化资源（1.7.6）：Modules/Templates/工具链文件都是可执行脚本或受信配置，改坏了
+  // 以后每次配置/构建都是模型塞进去的东西。只许读不许写。
+  'files/cmake',
+  // 受保护的稳定视图（1.7.6）：files/share/cmake-4.5、files/share/zcode-cmake 的软链指向当前版本实际目录；
+  // 模型改了软链就能把 CMake 指到自己的模块，或改工具链文件绕过受保护路径。
+  'files/share',
   // protoc 的标准 .proto 库（1.7.x）：模型编 .proto 时要读它，但改坏了以后每次生成的都是它塞进去的东西。
   // 标准 .proto 目录，只许读不许写（防模型改坏）。
   'files/protoc',

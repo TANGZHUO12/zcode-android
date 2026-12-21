@@ -125,7 +125,7 @@ node node_modules/typescript/bin/tsc --noEmit          # 类型检查
 node "$ZCODE_ENGINE_DIR/npm/launch.mjs" add lodash
 ```
 
-脚本 / 构建系统里要调外置工具（已装且开着的）走统一入口（`cli_run` 那条路的 PATH 里没有 `files/bin`，要写完整路径；模型 shell 里 `files/bin` 在 PATH 上，可写 `zc-tool run`）：
+脚本 / 构建系统里要调外置工具（已装且开着的）走统一入口（模型 shell、`cli_run` 和工具进程的 `PATH` 都是 `<App>/files/bin:/system/bin:/system/xbin`；但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，脚本 / 构建系统仍推荐写完整路径 `"$ZCODE_NATIVE_DIR/libzctool.so"`）：
 
 ```bash
 "$ZCODE_NATIVE_DIR/libzctool.so" run python 脚本.py      # 输入 / 产物都放工作区

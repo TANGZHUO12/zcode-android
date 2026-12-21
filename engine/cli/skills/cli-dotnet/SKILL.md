@@ -37,7 +37,7 @@ dotnet nuget list source
 { "name": "dotnet", "args": ["test"], "timeoutMs": 600000 }
 ```
 
-**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径）：
+**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径）：
 
 ```bash
 "$ZCODE_NATIVE_DIR/libzctool.so" run dotnet build
@@ -122,7 +122,7 @@ dotnet nuget list source       # 看 NuGet 源（安装时已配好，不要改�
 
 ## 六、内置命令、转递与 `Process.Start` / MSBuild `Exec`
 
-- **`builtin` 只放行第一批十个**：`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。C# 程序或 MSBuild 目标里可能用到 `git`、`make`、`node`、`zip`、`xz`、`7zz`、`jq`、`rg`、`tree`、`patch`。工具进程 PATH 没有 `files/bin`，**`Process.Start` 和 MSBuild `<Exec>` 必须显式写成**：
+- **`builtin` 只放行第一批十个**：`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。C# 程序或 MSBuild 目标里可能用到 `git`、`make`、`node`、`zip`、`xz`、`7zz`、`jq`、`rg`、`tree`、`patch`。工具进程 `PATH` 是 `<App>/files/bin:/system/bin:/system/xbin`（`files/bin` 有这些命令），但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，`builtin` 也不是自动拦截器；**`Process.Start` 和 MSBuild `<Exec>` 仍必须显式写成**：
 
   ```csharp
   new ProcessStartInfo("$ZCODE_NATIVE_DIR/libzctool.so", "builtin git --version")
@@ -133,7 +133,7 @@ dotnet nuget list source       # 看 NuGet 源（安装时已配好，不要改�
   ```
 
   内置子进程跑整机护栏，白名单不是隔离。
-- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如 MSBuild 目标里调 `bash` / `cc`、`dotnet watch`），如实说「改成模型分步做」。
+- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如 MSBuild 目标里调 `bash` / `cc`、`dotnet watch`），如实说「改成模型分步做」。
 
 ---
 

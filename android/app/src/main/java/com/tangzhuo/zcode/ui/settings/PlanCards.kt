@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,8 +53,10 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.formatDate
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 
 /**
  * 一家的头部（上游 ProviderFamilyHeader）：图标 20 加名称，右边是「连接方式」。
@@ -100,11 +101,11 @@ internal fun ConnectionModeSwitch(model: AppModel, family: String, settings: Jso
 @Composable
 internal fun PlanLoadingCard() {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.surface).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(12.dp),
+        Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(ZCodeTheme.colors.surface).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = ZCodeTheme.colors.foregroundSubtle)
+        LocalArtStyleSpec.current.progressIndicator(Modifier, ZCodeTheme.colors.foregroundSubtle, 16.dp, 1.5.dp)
         Text(Zh.COMMON_LOADING, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle)
     }
 }
@@ -112,7 +113,7 @@ internal fun PlanLoadingCard() {
 /** 这家还没有可显示的服务商配置时的占位（上游 PresetProviderPlaceholderCard）。 */
 @Composable
 internal fun PlanPlaceholderCard(title: String, message: String) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.background.copy(alpha = 0.5f)).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp))).background(MaterialTheme.colorScheme.background.copy(alpha = 0.5f)).padding(12.dp)) {
         Text(title, style = ZCodeType.uiLg, color = MaterialTheme.colorScheme.onSurface)
         Text(message, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.padding(top = 4.dp))
     }
@@ -266,7 +267,7 @@ internal fun PlanStatusCard(
 
             else -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isChecking) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                    if (isChecking) LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 12.dp, 1.5.dp)
                     if (isNotPurchased) Icon(ZIcons.Info, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(12.dp))
                     MetaText(statusBadge)
                 }
@@ -279,7 +280,7 @@ internal fun PlanStatusCard(
     val title = codingPlanCardTitle(state, startPlan)
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).border(1.dp, material.outline, RoundedCornerShape(12.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.surface).border(1.dp, material.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column {
@@ -346,7 +347,7 @@ private fun UsageMetricCard(model: AppModel, card: PlanUsageCard, color: Color, 
     val colors = ZCodeTheme.colors
     val remaining = limitRemainingPercent(card.limit)
     val models = if (card.showModels) limitModels(card.limit) else ""
-    Column(modifier.clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.title, style = ZCodeType.uiBaseMedium, color = material.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             // 官方 MCP 那条的说明触屏上没有悬停：点信息图标用提示说明。
@@ -355,7 +356,7 @@ private fun UsageMetricCard(model: AppModel, card: PlanUsageCard, color: Color, 
                     ZIcons.Info,
                     contentDescription = Zh.SIDEBAR_USAGE_PLAN_ZCODE_MCP_DESCRIPTION,
                     tint = colors.foregroundSubtle,
-                    modifier = Modifier.size(16.dp).clip(CircleShape).zClickable(shape = CircleShape) { model.store.notify(Notice.Message(Zh.SIDEBAR_USAGE_PLAN_ZCODE_MCP_DESCRIPTION)) },
+                    modifier = Modifier.size(16.dp).clip(rememberArtStyleShape(4.dp, CircleShape)).zClickable(shape = rememberArtStyleShape(4.dp, CircleShape)) { model.store.notify(Notice.Message(Zh.SIDEBAR_USAGE_PLAN_ZCODE_MCP_DESCRIPTION)) },
                 )
             }
         }
@@ -368,7 +369,7 @@ private fun UsageMetricCard(model: AppModel, card: PlanUsageCard, color: Color, 
         quotaResetLabel(card.limit.long("nextResetTime"), card.resetFormat)?.let { reset ->
             Text(reset, style = ZCodeType.uiSm, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.tag)) {
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))).background(colors.tag)) {
             Box(Modifier.widthIn(min = if ((remaining ?: 0.0) > 0) 6.dp else 0.dp).fillMaxWidth(((remaining ?: 0.0) / 100).toFloat().coerceIn(0f, 1f)).fillMaxHeight().background(color))
         }
     }
@@ -394,13 +395,13 @@ private fun StartPlanMeta(state: CodingPlanState, entitlement: EntitlementState,
             if (pending != null) MetaDot()
             val colors = ZCodeTheme.colors
             Row(
-                Modifier.clip(RoundedCornerShape(20.dp)).background(colors.success.copy(alpha = 0.14f)).border(1.dp, colors.success.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
-                    .zClickable(shape = RoundedCornerShape(20.dp), enabled = !entitlement.loading) { onRefresh() }
+                Modifier.clip(rememberArtStyleShape(20.dp, RoundedCornerShape(20.dp))).background(colors.success.copy(alpha = 0.14f)).border(1.dp, colors.success.copy(alpha = 0.30f), rememberArtStyleShape(20.dp, RoundedCornerShape(20.dp)))
+                    .zClickable(shape = rememberArtStyleShape(20.dp, RoundedCornerShape(20.dp)), enabled = !entitlement.loading) { onRefresh() }
                     .padding(horizontal = 10.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (entitlement.loading) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.success)
+                if (entitlement.loading) LocalArtStyleSpec.current.progressIndicator(Modifier, colors.success, 12.dp, 1.5.dp)
                 else Icon(ZIcons.RefreshCw, contentDescription = null, tint = colors.success, modifier = Modifier.size(12.dp))
                 Text(Zh.SETTINGS_MODEL_PROVIDER_START_PLAN_REFRESH_ENTITLEMENT, style = ZCodeType.uiBaseMedium, color = colors.success)
             }
@@ -432,13 +433,13 @@ private fun StartPlanBalance(snapshot: JsonObject?, checking: Boolean) {
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(Zh.SETTINGS_MODEL_PROVIDER_START_PLAN_BALANCE_TITLE, style = ZCodeType.uiBaseMedium, color = material.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
-            if (checking) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+            if (checking) LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 14.dp, 1.5.dp)
         }
         limits.forEach { limit ->
             val total = limit.long("number") ?: limit.long("unit") ?: 0L
             val remaining = limit.long("remaining") ?: 0L
             val ratio = if (total > 0) (remaining.toDouble() / total).coerceIn(0.0, 1.0) else 0.0
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(limitModels(limit).ifBlank { limit.str("type").orEmpty() }, style = ZCodeType.uiBaseMedium, color = material.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(
@@ -456,7 +457,7 @@ private fun StartPlanBalance(snapshot: JsonObject?, checking: Boolean) {
                     )
                     quotaResetLabel(limit.long("nextResetTime"), "date")?.let { Text(it, style = ZCodeType.uiXs, color = colors.foregroundSubtle, maxLines = 1) }
                 }
-                Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.tag)) {
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))).background(colors.tag)) {
                     Box(Modifier.fillMaxWidth(ratio.toFloat()).fillMaxHeight().background(colors.success))
                 }
             }
@@ -468,7 +469,7 @@ private fun StartPlanBalance(snapshot: JsonObject?, checking: Boolean) {
 @Composable
 internal fun PlanAccessBanner(title: String, description: String) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.surface).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(ZCodeTheme.colors.surface).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(16.dp),
     ) {
         Text(title, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(description, style = ZCodeType.uiSm.copy(lineHeight = 24.sp), color = ZCodeTheme.colors.foregroundSubtle)

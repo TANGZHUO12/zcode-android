@@ -74,8 +74,10 @@ import com.tangzhuo.zcode.ui.composer.parseContextUsage
 import com.tangzhuo.zcode.ui.composer.thoughtLabel
 import com.tangzhuo.zcode.ui.composer.thoughtProgress
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.serialization.json.JsonObject
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,7 +89,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.shadow
@@ -231,7 +232,7 @@ internal fun ModeButton(
                 .height(ZSizes.control)
                 .then(if (compact) Modifier.width(ZSizes.control) else Modifier.padding(start = 8.dp, end = 8.dp))
                 .semantics { contentDescription = Zh.CHAT_TOOLBAR_MODE_LABEL }
-                .zClickable(shape = ZRadius) { open = true },
+                .zClickable(shape = rememberArtStyleShape(8.dp, ZRadius)) { open = true },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -283,7 +284,7 @@ private fun ModeMenuRow(selected: Boolean, checked: Boolean, icon: ImageVector, 
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .zClickable(shape = ZRadiusMd, onClick = onClick)
+            .zClickable(shape = rememberArtStyleShape(6.dp, ZRadiusMd), onClick = onClick)
             .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -311,7 +312,7 @@ internal fun PlanMarker(onRemove: () -> Unit, compact: Boolean) {
                 .height(ZSizes.control)
                 .then(if (compact) Modifier.width(ZSizes.control) else Modifier.padding(start = 8.dp, end = 8.dp))
                 .semantics { contentDescription = Zh.CHAT_PLAN_REMOVE_MARKER }
-                .zClickable(shape = ZRadius, onClick = onRemove),
+                .zClickable(shape = rememberArtStyleShape(8.dp, ZRadius), onClick = onRemove),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -336,7 +337,7 @@ internal fun ContextUsageButton(model: AppModel, usage: ContextUsage, modifier: 
             Modifier
                 .size(ZSizes.control)
                 .semantics { contentDescription = label }
-                .zClickable(shape = ZRadius) { open = true },
+                .zClickable(shape = rememberArtStyleShape(8.dp, ZRadius)) { open = true },
             contentAlignment = Alignment.Center,
         ) {
             ContextRing(usage.percent, Modifier.size(14.dp))
@@ -349,10 +350,10 @@ internal fun ContextUsageButton(model: AppModel, usage: ContextUsage, modifier: 
             ) {
                 Column(
                     Modifier
-                        .shadow(4.dp, RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
+                        .shadow(4.dp, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
+                        .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
                         .background(ZCodeTheme.colors.menu)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
                         .widthIn(max = 320.dp)
                         .padding(12.dp),
                 ) {
@@ -440,7 +441,7 @@ private fun ContextUsagePanel(model: AppModel, usage: ContextUsage) {
             )
         }
         // 分段的进度条：有来源明细就按来源分段，没有就整条。
-        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.surface)) {
+        Row(Modifier.fillMaxWidth().height(8.dp).clip(rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))).background(colors.surface)) {
             val segments = if (usage.segments.isEmpty()) listOf(ContextSegment("", 1f, 0)) else usage.segments
             segments.forEach { segment ->
                 Box(Modifier.weight(segment.share.coerceAtLeast(0.02f)).fillMaxHeight().background(segmentColor(segment.tone)))
@@ -450,7 +451,7 @@ private fun ContextUsagePanel(model: AppModel, usage: ContextUsage) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 usage.segments.forEach { segment ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(segmentColor(segment.tone)).border(1.dp, material.outline, RoundedCornerShape(2.dp)))
+                        Box(Modifier.size(8.dp).clip(rememberArtStyleShape(2.dp, RoundedCornerShape(2.dp))).background(segmentColor(segment.tone)).border(1.dp, material.outline, rememberArtStyleShape(2.dp, RoundedCornerShape(2.dp))))
                         Text(breakdownLabel(segment.source), style = ZCodeType.uiSm, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text(formatPercent(segment.share), style = mono, color = material.onSurface)
                     }
@@ -531,7 +532,7 @@ private fun QuotaSection(model: AppModel) {
             Text(Zh.SIDEBAR_USAGE_PLAN_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // 「更多」：去设置的使用统计，直接落在「个人套餐」那一页（上游剩余额度面板标题行上的链接按钮）。
             Row(
-                Modifier.clip(RoundedCornerShape(6.dp)).zClickable { model.openUsageStats(codingPlan = true) }.padding(horizontal = 4.dp, vertical = 2.dp),
+                Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { model.openUsageStats(codingPlan = true) }.padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(Zh.SIDEBAR_USAGE_PLAN_OPEN, style = ZCodeType.uiSm, color = colors.foregroundSubtle)
@@ -539,7 +540,7 @@ private fun QuotaSection(model: AppModel) {
             }
             when {
                 entitlement.loading -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                    LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 14.dp, 1.5.dp)
                 }
 
                 showUpdated -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -548,7 +549,7 @@ private fun QuotaSection(model: AppModel) {
 
                 // 有旧快照但这次没更新成功：一个警告图标。触屏没有悬停提示，点一下用提示条说明原因。
                 entitlement.failed && snapshot != null -> Box(
-                    Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable { model.store.notify(Notice.Message(Zh.SIDEBAR_USAGE_PLAN_UPDATE_FAILED)) },
+                    Modifier.size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { model.store.notify(Notice.Message(Zh.SIDEBAR_USAGE_PLAN_UPDATE_FAILED)) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(ZIcons.Info, contentDescription = Zh.SIDEBAR_USAGE_PLAN_UPDATE_FAILED, tint = colors.warning, modifier = Modifier.size(14.dp))
@@ -557,7 +558,7 @@ private fun QuotaSection(model: AppModel) {
         }
         when {
             entitlement.loading && snapshot == null -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 14.dp, 1.5.dp)
                 Text(Zh.SIDEBAR_USAGE_PLAN_LOADING, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             }
 
@@ -579,13 +580,13 @@ private fun QuotaSection(model: AppModel) {
 private fun QuotaNotice(model: AppModel, message: String) {
     val colors = ZCodeTheme.colors
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.surface).padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(ZIcons.Info, contentDescription = null, tint = colors.warning, modifier = Modifier.size(14.dp))
         Text(message, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable { model.providers.refreshEntitlement(force = true) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { model.providers.refreshEntitlement(force = true) }, contentAlignment = Alignment.Center) {
             Icon(ZIcons.RefreshCw, contentDescription = Zh.SIDEBAR_USAGE_PLAN_REFRESH, tint = colors.foregroundSubtle, modifier = Modifier.size(14.dp))
         }
     }
@@ -613,7 +614,7 @@ private fun QuotaMeterCard(model: AppModel, meter: QuotaMeter, modifier: Modifie
                     ZIcons.Info,
                     contentDescription = Zh.SIDEBAR_USAGE_PLAN_ZCODE_MCP_DESCRIPTION,
                     tint = colors.foregroundSubtle,
-                    modifier = Modifier.size(14.dp).clip(CircleShape).zClickable { model.store.notify(Notice.Message(Zh.SIDEBAR_USAGE_PLAN_ZCODE_MCP_DESCRIPTION)) },
+                    modifier = Modifier.size(14.dp).clip(rememberArtStyleShape(4.dp, CircleShape)).zClickable { model.store.notify(Notice.Message(Zh.SIDEBAR_USAGE_PLAN_ZCODE_MCP_DESCRIPTION)) },
                 )
             }
         }
@@ -643,7 +644,7 @@ private fun QuotaMeterCard(model: AppModel, meter: QuotaMeter, modifier: Modifie
             )
         }
         val fraction = ((remaining ?: 0f) / 100f).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.surfaceHover)) {
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))).background(colors.surfaceHover)) {
             if (fraction > 0f) Box(Modifier.widthIn(min = 6.dp).fillMaxWidth(fraction).fillMaxHeight().background(color))
         }
     }
@@ -674,7 +675,7 @@ internal fun ModelButton(
                 .height(ZSizes.control)
                 .then(Modifier.padding(start = 8.dp, end = 6.dp))
                 .semantics { contentDescription = Zh.CHAT_TOOLBAR_MODEL_LABEL }
-                .zClickable(shape = ZRadius) { open = true },
+                .zClickable(shape = rememberArtStyleShape(8.dp, ZRadius)) { open = true },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -691,7 +692,7 @@ internal fun ModelButton(
             }
             if (level >= ToolbarLevel.CompactThought) {
                 // 窄的时候思考档位用一个 4×16 的小竖条表示：从下往上按档位填绿色（上游 ComposerThoughtIndicator）。
-                Box(Modifier.size(4.dp, 16.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))) {
+                Box(Modifier.size(4.dp, 16.dp).clip(rememberArtStyleShape(2.dp, RoundedCornerShape(2.dp))).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight(progress).align(Alignment.BottomStart).background(ZCodeTheme.colors.success))
                 }
             } else {
@@ -808,7 +809,7 @@ private fun ModelMenuModels(
 @Composable
 private fun ModelMenuRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 32.dp).zClickable(shape = ZRadiusMd, onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 32.dp).zClickable(shape = rememberArtStyleShape(6.dp, ZRadiusMd), onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

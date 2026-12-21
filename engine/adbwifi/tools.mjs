@@ -127,7 +127,7 @@ export function remotePathOf(value) {
  */
 function localPathOf(value, label, writing, pathRules) {
   const text = String(value ?? "").trim();
-  if (!text) throw new Error(`缺少 ${label} 参数：本机文件的路径（工作区或 Download 里）。`);
+  if (!text) throw new Error(`缺少 ${label} 参数：本机文件的路径（默认工作区或 Download 里；「整个存储」档放宽，但受保护的目录仍拒绝）。`);
   if (text.includes("\0")) throw new Error("本机路径不能包含 \\0。");
   const resolved = resolve(text);
   checkLocalPath(resolved, label, writing, pathRules);
@@ -366,12 +366,12 @@ export const TOOLS = [
     name: "adbw_push",
     description:
       "把本机文件推到那台已配对的设备上，返回实际写过去的字节数。" +
-      "remotePath 不以 / 开头时当作设备的 /data/local/tmp 目录下；不给就用本地文件名。本地文件要在工作区或 Download 里。" +
+      "remotePath 不以 / 开头时当作设备的 /data/local/tmp 目录下；不给就用本地文件名。本地文件默认在工作区或 Download 里；「设置 → 权限 → 文件访问范围」选「整个存储」时按同一判定放宽，但受保护的目录仍拒绝。" +
       "这会在对方设备上留下东西：先说清楚推什么、放哪、多大，得到用户同意再做；往 /sdcard 写要让用户知道（那是他的文件区）。推到 /data/local/tmp 最稳。",
     inputSchema: {
       type: "object",
       properties: {
-        localPath: { type: "string", description: "本机文件的路径（工作区或下载文件夹里）" },
+        localPath: { type: "string", description: "本机文件的路径（默认工作区或下载文件夹里；「整个存储」档放宽，但受保护的目录仍拒绝）" },
         remotePath: { type: "string", description: "设备上的路径；不以 / 开头当作 /data/local/tmp 下；不给就用文件名" },
         timeoutMs: { type: "number", description: "最多等多久，默认 120000，上限 300000" },
       },
@@ -382,13 +382,13 @@ export const TOOLS = [
     name: "adbw_pull",
     description:
       "把那台已配对的设备上的文件拉到本机，返回实际拉到的字节数。" +
-      "remotePath 不以 / 开头时当作设备的 /data/local/tmp 目录下；localPath 要在工作区或 Download 里，目录要先建好。" +
+      "remotePath 不以 / 开头时当作设备的 /data/local/tmp 目录下；localPath 默认在工作区或 Download 里（「设置 → 权限 → 文件访问范围」选「整个存储」时按同一判定放宽，但受保护的目录仍拒绝），目录要先建好。" +
       "二进制文件（截图、数据库、APK）原样拉，不做编码转换。",
     inputSchema: {
       type: "object",
       properties: {
         remotePath: { type: "string", description: "设备上的文件路径" },
-        localPath: { type: "string", description: "存到本机的路径（工作区或下载文件夹里）" },
+        localPath: { type: "string", description: "存到本机的路径（默认工作区或下载文件夹里；「整个存储」档放宽，但受保护的目录仍拒绝）" },
         timeoutMs: { type: "number", description: "最多等多久，默认 120000，上限 300000" },
       },
       required: ["remotePath", "localPath"],
@@ -398,12 +398,12 @@ export const TOOLS = [
     name: "adbw_install",
     description:
       "把本机的 APK 装到那台已配对的设备上：先推到 /data/local/tmp，执行 pm install -r，再删掉临时文件（失败也会清）。" +
-      "APK 路径要在工作区或 Download 里。装应用会在对方设备上留下东西，执行前先告诉用户、得到确认。" +
+      "APK 路径默认在工作区或 Download 里（「设置 → 权限 → 文件访问范围」选「整个存储」时按同一判定放宽，但受保护的目录仍拒绝）。装应用会在对方设备上留下东西，执行前先告诉用户、得到确认。" +
       "返回 pm install 的输出和退出码，如实报给用户。",
     inputSchema: {
       type: "object",
       properties: {
-        apkPath: { type: "string", description: "本机 APK 文件的路径" },
+        apkPath: { type: "string", description: "本机 APK 文件的路径（默认工作区或下载文件夹里；「整个存储」档放宽，但受保护的目录仍拒绝）" },
         timeoutMs: { type: "number", description: "推送加安装的总时间，默认 120000，上限 300000" },
       },
       required: ["apkPath"],

@@ -12,7 +12,7 @@
 //   6. 写错的表（危险名 / 白名单外命令 / 不认识的占位符 / 控制字符 / 超容量）抛 CatalogError；
 //   7. 这十个命令在 EngineInstaller.kt 的链接表里真实存在。
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,6 +118,12 @@ try {
     }
   });
 
+  test("yq 不在 builtin 白名单：仍是原有十个命令，外置协作只走工作区模型转递", () => {
+    assert.equal(BUILTIN_COMMANDS.includes("yq"), false, "yq 不能加入 BUILTIN_COMMANDS");
+    assert.equal("yq" in BUILTIN_ENV, false, "yq 不能出现在 BUILTIN_ENV");
+    assert.equal(BUILTIN_COMMANDS.length, 10, "builtin 白名单必须保持原有十个命令");
+  });
+
   test("危险变量名：用户定的名单全部命中；表里合法的配置名字（PATH / HOME / ZCODE_ENGINE_DIR / ZCODE_GCC_FLAGS 等）不命中", () => {
     const forbidden = [
       "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "LD_DEBUG", "LD_", "LD_BIND_NOW",
@@ -214,6 +220,16 @@ try {
     rmSync(lib16New, { recursive: true, force: true });
     assert.equal(builtinGccFlags(appReal), null);
     mkdirSync(lib16New, { recursive: true });
+    // files/gcc/current 稳定视图优先于 marker / mtime 最新目录；current 无效时不回落旧 marker。
+    writeFileSync(marker, `${rootOld}\n`);
+    const current = join(files, "gcc", "current");
+    symlinkSync("16.9.0", current);
+    assert.ok(builtinGccFlags(appReal).includes(`-B${current}/lib/gcc/aarch64-linux-android/16/`), "files/gcc/current 应优先");
+    rmSync(current);
+    symlinkSync("missing-version", current);
+    assert.equal(builtinGccFlags(appReal), null, "current 无效时不应回落 marker");
+    rmSync(current);
+    writeFileSync(marker, `${rootOld}\n`);
     // guard-rules：有 GCC 数据时 make 的 env 多一条 ZCODE_GCC_FLAGS，值就是这 5 个参数。
     writeFileSync(marker, `${rootOld}\n`);
     const file = writeGuardRules({

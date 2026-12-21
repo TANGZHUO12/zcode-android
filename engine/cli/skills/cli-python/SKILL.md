@@ -48,7 +48,7 @@ python script.py
 python -m pip --version
 ```
 
-- `python`（以及 `zc_cli`）是交互 shell 里的函数，只在直接敲的命令里有。写进独立 `.sh` 脚本、构建系统，或在另一个工具里调用时，用统一入口 `zc-tool run`（模型 shell 里写 `"$ZCODE_NATIVE_DIR/libzctool.so" run python …`；`cli_run` 起的外置进程里 PATH 没有 `files/bin`，也必须写完整路径）：
+- `python`（以及 `zc_cli`）是交互 shell 里的函数，只在直接敲的命令里有。写进独立 `.sh` 脚本、构建系统，或在另一个工具里调用时，用统一入口 `zc-tool run`（模型 shell、`cli_run` 和工具进程的 `PATH` 都是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，脚本 / 构建系统仍写完整路径 `"$ZCODE_NATIVE_DIR/libzctool.so"`）：
 
   ```bash
   "$ZCODE_NATIVE_DIR/libzctool.so" run python script.py
@@ -88,8 +88,8 @@ python script.py
 ## 四、子进程、内置命令与转递
 
 - 外置 Python 可以正常起子进程（`subprocess`），但**安卓系统的程序**（`/system/bin/` 下的 `sh`、`cat`、`ls`、`touch` 等 bionic 程序）跑的是**整机护栏**，不是这个工具的窄权限——它们能读写 App 目录和下载文件夹等更宽的范围（不是「没有护栏」）。所以**永远不要**用它们去读工具的家、引擎目录、下载文件夹、别的项目或 App 凭据；读文件用 Python 自己的 `open()`（受窄护栏保护）。
-- **工具里要用内置命令**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。子进程里不要直接写命令名（PATH 没有 `files/bin`），也不要用 `builtin` 调白名单之外的；必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。内置子进程跑的是整机护栏；白名单不是隔离。
-- **其余一律走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）在工具里**不要直接调名字**（会失败），也不要用 `builtin`（不提供）。走转递：输入、中间产物、输出一律放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如源码包构建时 `pip` 自己调编译器、脚本里起 `bash` / `cc`），如实说「改成模型分步做」。
+- **工具里要用内置命令**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。工具进程 `PATH` 里虽能看到 `files/bin` 的命令，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，`builtin` 也不是自动拦截器；不要用 `builtin` 调白名单之外的，要调内置命令必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。内置子进程跑的是整机护栏；白名单不是隔离。
+- **其余一律走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）在工具里**不要直接调名字**（会失败），也不要用 `builtin`（不提供）。走转递：输入、中间产物、输出一律放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如源码包构建时 `pip` 自己调编译器、脚本里起 `bash` / `cc`），如实说「改成模型分步做」。
 
 ---
 

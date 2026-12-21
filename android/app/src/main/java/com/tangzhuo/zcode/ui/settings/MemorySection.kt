@@ -39,6 +39,7 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.plural
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
@@ -154,7 +155,7 @@ private fun MemoryViewer(model: AppModel) {
                         Text(Zh.SETTINGS_MEMORY_VIEWER_FILES, style = ZCodeType.uiBaseMedium, color = material.onSurface, modifier = Modifier.weight(1f))
                         SettingsRefreshButton(refreshing = catalog.loading, label = Zh.SETTINGS_MEMORY_VIEWER_REFRESH) { scope.launch { model.memory.refresh() } }
                     }
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)) {
+                    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.surface)) {
                         files.forEachIndexed { index, file ->
                             if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(material.outline.copy(alpha = 0.5f)))
                             MemoryFileRow(file, now)
@@ -173,7 +174,7 @@ private fun MemoryFileRow(file: JsonObject, now: Long) {
     val material = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
-            Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp).size(36.dp).clip(RoundedCornerShape(12.dp)).background(material.background),
+            Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp).size(36.dp).clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(material.background),
             contentAlignment = Alignment.Center,
         ) {
             Icon(ZIcons.FileText, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))

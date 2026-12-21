@@ -35,7 +35,7 @@ latex prepare           # 只把载荷离线解到项目依赖目录（通常不
 { "name": "latex", "args": ["which", "ctex.sty"] }
 ```
 
-如果模型 shell 里有同名 `latex` 函数，写法一样。**写进独立 `.sh` 脚本 / 构建系统**时函数不在，用统一入口（脚本和工具子进程里 PATH 没有 `files/bin`，写完整路径）：
+如果模型 shell 里有同名 `latex` 函数，写法一样。**写进独立 `.sh` 脚本 / 构建系统**时函数不在，用统一入口（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径）：
 
 ```bash
 "$ZCODE_NATIVE_DIR/libzctool.so" run --program bin/python3.13 latex build report.tex
@@ -43,7 +43,7 @@ latex prepare           # 只把载荷离线解到项目依赖目录（通常不
 
 退出码 125 用法 / 126 拒绝（外置 Python 或 LaTeX 被停用 / 没装） / 127 缺东西；工具自己的退出码：**路径 / 用法错误（找不到输入的 `.tex`、输入或输出越过工作区、输出目录不合法、文件名不合规矩）固定是 2，真正的编译 / 运行 / 文件系统错误固定是 1**（文件系统 `OSError` 会包装成「无法创建输出目录 / 无法写入文件…」这类中文一句话，不会打出 Python traceback）。`cli_run` 的 stdout、stderr 各截断 200 KB，编译失败时工具已经只把 `.log` 尾部约 40 行打出来。
 
-- **子项与统一入口边界**：LaTeX（外置）挂在「Python（外置）」卡片下，Python 没装或停用时 `cli_run` / 统一入口会被拒（126）。这个工具**没有 C 开发头**，`zc-tool cc latex` 会直接 127；`builtin` 只放行第一批十个命令（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`），且跑的是整机护栏、白名单不是隔离，工具子进程里要显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`；其余命令（第二批 `bash`/`go`/`gofmt`/`java` 系/`cc`/`tcc`/`ar`/`ranlib`/`zc-run`，以及只有 shell 函数的 `zc`/`aapt2`/`d8`/`apksigner`/`gradle`/`kotlinc`/`pnpm`/`sqlite3`/`go-run`/`go-test`）走**模型转递**（输入 / 中间产物 / 输出放工作区）；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。
+- **子项与统一入口边界**：LaTeX（外置）挂在「Python（外置）」卡片下，Python 没装或停用时 `cli_run` / 统一入口会被拒（126）。这个工具**没有 C 开发头**，`zc-tool cc latex` 会直接 127；`builtin` 只放行第一批十个命令（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`），且跑的是整机护栏、白名单不是隔离，工具子进程里要显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`；其余命令（第二批 `bash`/`go`/`gofmt`/`java` 系/`cc`/`tcc`/`ar`/`ranlib`/`zc-run`，以及只有 shell 函数的 `zc`/`aapt2`/`d8`/`apksigner`/`gradle`/`kotlinc`/`pnpm`/`sqlite3`/`go-run`/`go-test`/`cmake`/`ctest`/`ninja`）走**模型转递**（输入 / 中间产物 / 输出放工作区）；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。
 
 四条硬规矩：
 

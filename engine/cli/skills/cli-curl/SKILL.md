@@ -51,7 +51,7 @@ when_to_use: "手机上已安装并开启外置 curl，且任务涉及命令行 
   ```
 
   `curl`（以及 `zc_cli`）是交互 shell 里的函数，只在直接敲的命令里有。
-- **写进 `.sh` 脚本 / 构建系统 / 在别的工具里跨工具调用**：用统一入口 `zc-tool run`（脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径）：
+- **写进 `.sh` 脚本 / 构建系统 / 在别的工具里跨工具调用**：用统一入口 `zc-tool run`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径）：
 
   ```bash
   "$ZCODE_NATIVE_DIR/libzctool.so" run curl -q -sS -I --max-time 30 https://example.com
@@ -86,7 +86,7 @@ when_to_use: "手机上已安装并开启外置 curl，且任务涉及命令行 
 ## 五、内置命令、转递与 `cc`
 
 - **`builtin` 白名单不含 curl**：工具里要调 curl 时走 `"$ZCODE_NATIVE_DIR/libzctool.so" run curl …`，不能写成 `builtin curl`（会被拒）。`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`；curl 相关脚本里可能配合 `jq`、`zip`、`xz`、`7zz`、`tree`、`rg`、`patch`、`make`、`node`、`git`，工具内部要调时必须显式 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`（内置子进程跑整机护栏，白名单不是隔离）。
-- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败，如实说「改成模型分步做」。
+- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败，如实说「改成模型分步做」。
 - **`cc` 与本工具无关**：`cc curl` 没有 libcurl 开发头（只按通用 C 库带 glibc 头），curl 命令行本身不加载 `.so`；要写 C 调 HTTP 不在本工具范围。`cc` 也不能当工具内部编译器（窄权限读不到工具链）。
 
 ---

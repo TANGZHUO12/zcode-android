@@ -1,16 +1,13 @@
 package com.tangzhuo.zcode.ui.theme
 
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
@@ -20,6 +17,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.tangzhuo.zcode.R
+import com.tangzhuo.zcode.data.ArtStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 
@@ -29,10 +27,11 @@ import androidx.compose.ui.unit.sp
  * 色值取自 ZCode 源码 `packages/ui/src/styles.css` 的 `.theme-zai-light` / `.theme-zai-dark`；
  * 字号对应它强制的 `text-ui-*` 刻度（基准 14px）。这样原生界面和桌面版的观感一致。
  * 清单见 `docs/design/02-ZCode桌面版界面清单.md` §1。
+ *
+ * 1.7.6 起主题多带一个美术风格维度（[ArtStyle]）：时尚涂鸦和国风简约是两套真正并行的完整主题，
+ * 各自通过 [ArtStyleSpec] 提供全部色板、材质、角色色、形状/描边/高亮/分隔/loading、默认字体和图标解析；
+ * 根 [ZCodeTheme] 只解析并注入契约（见 [ArtStyleSpec.kt]）。
  */
-
-private fun hex(value: Long) = Color(value.toInt())
-private fun rgba(value: Long, alpha: Float) = Color(value.toInt()).copy(alpha = alpha)
 
 /** Material 之外还需要语义色，按 ZCode 的 token 原样命名（去掉 `--color-` 前缀）。 */
 @Immutable
@@ -98,178 +97,27 @@ data class ZCodeColors(
     val sessionNodeBackground: Color,
     val pluginNode: Color,
     val pluginNodeBackground: Color,
+    /**
+     * 是否深色主题。显式保存，不在读取时拿 [brand] 是否白色来猜：
+     * 国风的品牌色是朱红/亮朱红，深色下也不可能是白色。
+     *
+     * 默认值按旧的构造方式推断（浅色 brand 是黑、深色 brand 是白），
+     * 老实例不传这个字段时 isDark 行为和原来一致；内置的两套涂鸦色板都显式传入。
+     */
+    val dark: Boolean = brand == Color.White,
 ) {
-    val isDark: Boolean get() = brand == Color.White
+    val isDark: Boolean get() = dark
 }
 
-private val Neutral900 = hex(0xFF171717)
-private val Neutral600 = hex(0xFF525252)
-private val Neutral300 = hex(0xFFD4D4D4)
-private val Neutral100 = hex(0xFFF5F5F5)
-
-private fun material(dark: Boolean): ColorScheme {
-    val background = if (dark) hex(0xFF161616) else hex(0xFFF8F8F8)
-    val foreground = if (dark) Neutral100 else Neutral900
-    val border = if (dark) rgba(0xFFFFFF, 0.10f) else rgba(0x0D0D0D, 0.10f)
-    val borderHover = if (dark) rgba(0xFFFFFF, 0.15f) else rgba(0x0D0D0D, 0.15f)
-    val builder = if (dark) darkColorScheme(primary = hex(0xFFFFFFFF), onPrimary = hex(0xFF000000))
-    else lightColorScheme(primary = hex(0xFF000000), onPrimary = hex(0xFFFFFFFF))
-    return builder
-        .copy(
-            primaryContainer = if (dark) hex(0xFF363636) else hex(0xFFE6E6E6),
-            onPrimaryContainer = foreground,
-            secondaryContainer = if (dark) hex(0xFF363636) else hex(0xFFE6E6E6),
-            onSecondaryContainer = foreground,
-            tertiary = if (dark) hex(0xFF80BEFF) else hex(0xFF0066DD),
-            onTertiary = if (dark) hex(0xFF000000) else hex(0xFFFFFFFF),
-            tertiaryContainer = if (dark) hex(0xFF001D3D) else hex(0xFFEBF4FF),
-            onTertiaryContainer = if (dark) hex(0xFF80BEFF) else hex(0xFF0066DD),
-            error = if (dark) hex(0xFFFF5C5C) else hex(0xFFE03131),
-            onError = hex(0xFFFFFFFF),
-            errorContainer = if (dark) rgba(0xFF5C5C, 0.16f) else rgba(0xE03131, 0.10f),
-            onErrorContainer = if (dark) hex(0xFFFF8585) else hex(0xFFB42020),
-            background = background,
-            onBackground = foreground,
-            surface = if (dark) hex(0xFF2B2B2B) else hex(0xFFFFFFFF),
-            onSurface = foreground,
-            surfaceVariant = if (dark) hex(0xFF161616) else hex(0xFFF0F0F0),
-            onSurfaceVariant = if (dark) Neutral300 else Neutral600,
-            outline = border,
-            outlineVariant = borderHover,
-            inverseSurface = foreground,
-            inverseOnSurface = background,
-            surfaceTint = Color.Transparent,
-            surfaceBright = if (dark) hex(0xFF2B2B2B) else hex(0xFFFFFFFF),
-            surfaceDim = background,
-            surfaceContainerLowest = if (dark) hex(0xFF111111) else hex(0xFFFFFFFF),
-            surfaceContainerLow = if (dark) hex(0xFF1B1B1B) else hex(0xFFFAFAFA),
-            surfaceContainer = if (dark) hex(0xFF202020) else hex(0xFFF0F0F0),
-            surfaceContainerHigh = if (dark) hex(0xFF2B2B2B) else hex(0xFFE6E6E6),
-            surfaceContainerHighest = if (dark) hex(0xFF363636) else hex(0xFFE0E0E0),
-        )
-}
-
-private val LightZCode = ZCodeColors(
-    brand = hex(0xFF000000),
-    accent = hex(0xFFEBF4FF),
-    accentForeground = hex(0xFF0066DD),
-    surface = rgba(0x0D0D0D, 0.03f),
-    surfaceHover = rgba(0x0D0D0D, 0.05f),
-    hover = rgba(0x0D0D0D, 0.05f),
-    selected = rgba(0x0D0D0D, 0.05f),
-    userMessageBubble = rgba(0x0D0D0D, 0.05f),
-    panel = hex(0xFFFFFFFF),
-    card = hex(0xFFFFFFFF),
-    tab = hex(0xFFF0F0F0),
-    tabActive = hex(0xFFFFFFFF),
-    tag = hex(0xFFE6E6E6),
-    menu = hex(0xFFFFFFFF),
-    menuHover = hex(0xFFF0F0F0),
-    tooltip = hex(0xFFF0F0F0),
-    toast = hex(0xFFFFFFFF),
-    foregroundSubtle = Neutral900.copy(alpha = 0.70f),
-    foregroundSubtlest = Neutral900.copy(alpha = 0.40f),
-    borderHover = rgba(0x0D0D0D, 0.15f),
-    success = hex(0xFF1E8A3E),
-    successForeground = hex(0xFFFFFFFF),
-    successSurface = hex(0xFFEAF7EE),
-    successSurfaceForeground = hex(0xFF166B32),
-    warning = hex(0xFFE07B00),
-    warningForeground = hex(0xFFFFFFFF),
-    warningSurface = rgba(0xE07B00, 0.12f),
-    warningSurfaceForeground = hex(0xFF914E00),
-    destructiveSurface = rgba(0xE03131, 0.10f),
-    destructiveSurfaceForeground = hex(0xFFB42020),
-    interactionConfirmationSurface = hex(0xFFEAF7EE),
-    interactionConfirmationForeground = hex(0xFF166B32),
-    interactionAskSurface = hex(0xFFEBF4FF),
-    interactionAskForeground = hex(0xFF0066DD),
-    idleTask = hex(0xFF9E77ED),
-    idleTaskSurface = hex(0xFFF5F3FF),
-    markdownInlineCode = rgba(0x0D0D0D, 0.06f),
-    iconBlue = hex(0xFF0066DD),
-    iconPurple = hex(0xFF7453B0),
-    terminal = hex(0xFF1B1B1F),
-    fileNode = hex(0xFF1A70B8),
-    fileNodeBackground = rgba(0x1A70B8, 0.10f),
-    skillNode = hex(0xFF7453B0),
-    skillNodeBackground = rgba(0x7453B0, 0.10f),
-    commandNode = hex(0xFF566270),
-    commandNodeBackground = rgba(0x566270, 0.10f),
-    subagentNode = hex(0xFF6F7A2F),
-    subagentNodeBackground = rgba(0x6F7A2F, 0.10f),
-    sessionNode = hex(0xFF14807A),
-    sessionNodeBackground = rgba(0x14807A, 0.10f),
-    pluginNode = hex(0xFFB87A1A),
-    pluginNodeBackground = rgba(0xB87A1A, 0.10f),
-    tooltipForeground = hex(0xFF0D0D0D),
-    usageChart1 = hex(0xFF0B7FFF),
-    usageChart2 = hex(0xFF1E8A3E),
-    usageChart3 = hex(0xFF9E77ED),
-    usageChart4 = hex(0xFFE03131),
-    usageChart5 = hex(0xFFE07B00),
-)
-
-private val DarkZCode = LightZCode.copy(
-    brand = hex(0xFFFFFFFF),
-    accent = hex(0xFF001D3D),
-    accentForeground = hex(0xFF80BEFF),
-    surface = rgba(0xFFFFFF, 0.05f),
-    surfaceHover = rgba(0xFFFFFF, 0.10f),
-    hover = rgba(0xFFFFFF, 0.05f),
-    selected = rgba(0xFFFFFF, 0.10f),
-    userMessageBubble = rgba(0xFFFFFF, 0.08f),
-    panel = hex(0xFF202020),
-    card = hex(0xFF2B2B2B),
-    tab = hex(0xFF202020),
-    tabActive = hex(0xFF161616),
-    tag = hex(0xFF363636),
-    menu = hex(0xFF2B2B2B),
-    menuHover = hex(0xFF363636),
-    tooltip = hex(0xFF2B2B2B),
-    toast = hex(0xFF2B2B2B),
-    foregroundSubtle = Neutral300.copy(alpha = 0.60f),
-    foregroundSubtlest = Neutral300.copy(alpha = 0.30f),
-    borderHover = rgba(0xFFFFFF, 0.15f),
-    success = hex(0xFF46BF72),
-    successForeground = hex(0xFF000000),
-    successSurface = rgba(0x46BF72, 0.16f),
-    successSurfaceForeground = hex(0xFF87D9A4),
-    warning = hex(0xFFFF8A30),
-    warningForeground = hex(0xFF000000),
-    warningSurface = rgba(0xFF8A30, 0.16f),
-    warningSurfaceForeground = hex(0xFFFFA159),
-    destructiveSurface = rgba(0xFF5C5C, 0.16f),
-    destructiveSurfaceForeground = hex(0xFFFF8585),
-    interactionConfirmationSurface = rgba(0x46BF72, 0.16f),
-    interactionConfirmationForeground = hex(0xFF87D9A4),
-    interactionAskSurface = hex(0xFF001D3D),
-    interactionAskForeground = hex(0xFF80BEFF),
-    idleTask = hex(0xFF7B5CE5),
-    idleTaskSurface = hex(0xFF160D38),
-    markdownInlineCode = rgba(0xFFFFFF, 0.08f),
-    iconBlue = hex(0xFF80BEFF),
-    iconPurple = hex(0xFFBDA5E6),
-    terminal = hex(0xFF161616),
-    fileNode = hex(0xFF8FC5EF),
-    fileNodeBackground = rgba(0x70AEE0, 0.16f),
-    skillNode = hex(0xFFBDA5E6),
-    skillNodeBackground = rgba(0xA689DA, 0.16f),
-    commandNode = hex(0xFFB5C0CC),
-    commandNodeBackground = rgba(0x9AA6B4, 0.14f),
-    subagentNode = hex(0xFFC8CD90),
-    subagentNodeBackground = rgba(0xB7BD75, 0.16f),
-    sessionNode = hex(0xFF93D8D2),
-    sessionNodeBackground = rgba(0x68C4BC, 0.16f),
-    pluginNode = hex(0xFFEFC58F),
-    pluginNodeBackground = rgba(0xE0AE70, 0.16f),
-    tooltipForeground = hex(0xFFF8F8F8),
-    usageChart1 = hex(0xFF4099FF),
-    usageChart2 = hex(0xFF46BF72),
-    usageChart3 = hex(0xFF7B5CE5),
-    usageChart4 = hex(0xFFFF5C5C),
-    usageChart5 = hex(0xFFFF8A30),
-)
+/**
+ * 当前美术风格。由根 [ZCodeTheme] 注入；默认时尚涂鸦（老用户没有风格键时保持原界面）。
+ * 具体实现由 [LocalArtStyleSpec] / [LocalResolvedArtStyle] 提供；这里保留可跟踪的 ArtStyle 值，
+ * 供图标解析的穷尽 `when` 和形状缓存键使用，不再让各控件自己猜风格。
+ *
+ * 用可跟踪的 [compositionLocalOf]：同一 Activity 运行中切换美术风格时，只读它的形状/图标/loading
+ * 必须收到变化并重组，不能依赖其它颜色的变化顺带带动。
+ */
+val LocalArtStyle = compositionLocalOf { ArtStyle.Doodle }
 
 val LocalZCodeColors = staticCompositionLocalOf { LightZCode }
 
@@ -359,35 +207,37 @@ object ZCodeTheme {
  * @param uiFontScale 界面字号的缩放（界面字号 ÷ [com.tangzhuo.zcode.data.BASE_UI_FONT_SIZE_PX]）。所有用 sp 的文字跟着变，
  * dp 的图标和间距不变；
  * 代码块自己把这个缩放抵消掉（`CodeText`）。
- * @param uiFont 界面用的字：涂鸦体（默认）或系统字体（外观页的「界面字体」）。
+ * @param uiFont 界面用的字；不传时用当前美术风格 spec 提供的默认字体（涂鸦→涂鸦体，国风→新国风体）。
+ * @param artStyle 美术风格：时尚涂鸦（默认）或国风简约；主题只消费 [ArtStyleSpec] 解析出的契约。
  */
 @Composable
 fun ZCodeTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     uiFontScale: Float = 1f,
-    uiFont: FontFamily = DoodleDisplay,
+    uiFont: FontFamily? = null,
+    artStyle: ArtStyle = ArtStyle.Doodle,
     content: @Composable () -> Unit,
 ) {
-    val zcode = if (darkTheme) DarkZCode else LightZCode
+    val spec = artStyle.spec()
+    val resolved = remember(spec, darkTheme) { spec.resolve(darkTheme) }
+    val font = uiFont ?: spec.defaultFont
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * uiFontScale),
         LocalUiFontScale provides uiFontScale,
-        LocalUiFont provides uiFont,
-        LocalZCodeColors provides zcode,
-        LocalDoodleColors provides if (darkTheme) DarkDoodle else LightDoodle,
+        LocalUiFont provides font,
+        LocalArtStyle provides artStyle,
+        LocalArtStyleSpec provides spec,
+        LocalResolvedArtStyle provides resolved,
+        LocalZCodeColors provides resolved.zcode,
+        LocalDoodleColors provides resolved.skin,
+        LocalUkiyoeColors provides (resolved.nativeSkin as? ArtNativeSkin.Guofeng)?.colors,
     ) {
-        MaterialTheme(colorScheme = material(darkTheme), typography = zCodeTypography()) {
-            // MaterialTheme 内部会用 colorScheme.primary（纯黑/纯白）覆写 LocalTextSelectionColors，
-            // 所以必须在 MaterialTheme 内部再提供一套清晰可读的选区配色。
-            val selectionColors = remember(zcode, darkTheme) {
-                TextSelectionColors(
-                    handleColor = zcode.iconBlue,
-                    backgroundColor = zcode.iconBlue.copy(alpha = if (darkTheme) 0.30f else 0.22f),
-                )
-            }
+        MaterialTheme(colorScheme = resolved.material, typography = zCodeTypography()) {
+            // MaterialTheme 内部会用 colorScheme.primary 覆写 LocalTextSelectionColors，
+            // 所以必须在 MaterialTheme 内部再提供一套清晰可读的选区配色（由当前主题契约提供）。
             CompositionLocalProvider(
-                LocalTextSelectionColors provides selectionColors,
+                LocalTextSelectionColors provides resolved.selectionColors,
                 content = content,
             )
         }

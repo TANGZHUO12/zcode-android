@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +29,8 @@ import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.ArtNativeSkin
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import java.io.ByteArrayInputStream
 
@@ -61,7 +65,15 @@ fun TerminalPane(model: AppModel, modifier: Modifier = Modifier) {
         }
     }
 
-    val webView = host.webView(context)
+    // 终端页还没加载出来时 WebView 的底色：涂鸦保持原来的深色；国风用主题的墨夜/终端底色，避免闪出一块不属于当前主题的底。
+    // 读当前主题已解析的原生皮肤，穷尽 when 无 else；新增风格必须显式补自己的底色。
+    // 在创建 WebView 之前就传进去，构造期的初始底色也来自当前解析主题。
+    val shellBackground = when (LocalResolvedArtStyle.current.nativeSkin) {
+        is ArtNativeSkin.Doodle -> 0xFF171717.toInt()
+        is ArtNativeSkin.Guofeng -> LocalResolvedArtStyle.current.zcode.terminal.toArgb()
+    }
+    val webView = host.webView(context, shellBackground)
+    SideEffect { webView.setBackgroundColor(shellBackground) }
     Box(modifier.fillMaxSize()) {
         if (ready == null || ready.terminalPort <= 0) {
             // 引擎还没起来（或者这个安装包里没有终端网关）：说清楚，不显示一个空白页。
@@ -124,8 +136,12 @@ class TerminalHost {
         }
     }
 
+    /** 当前解析主题的终端底色；TerminalPane 在建 WebView 前传入，重建时沿用同一份。 */
+    private var background: Int? = null
+
     @SuppressLint("SetJavaScriptEnabled")
-    fun webView(context: android.content.Context): WebView {
+    fun webView(context: android.content.Context, background: Int): WebView {
+        this.background = background
         webView?.let { return it }
         val view = WebView(context.applicationContext).apply {
             settings.javaScriptEnabled = true
@@ -134,7 +150,7 @@ class TerminalHost {
             settings.allowContentAccess = false
             settings.setSupportMultipleWindows(false)
             // 和内置浏览器一样：WebView 只在自己 bounds 里画，不然它的上层会清出一片白（用户看到顶上一条白条）。
-            setBackgroundColor(0xFF171717.toInt())
+            setBackgroundColor(background)
             addOnLayoutChangeListener { view, _, _, right, bottom, _, _, _, _ -> view.clipBounds = android.graphics.Rect(0, 0, right, bottom) }
             // 终端页是我们自己的：不许跳到别处（真跳了也只会停在这个假来源里）。
             webViewClient = object : WebViewClient() {
@@ -158,11 +174,14 @@ class TerminalHost {
                 }
             }
             addJavascriptInterface(Bridge(), "ZcodeTerminal")
-            setBackgroundColor(0xFF171717.toInt())
         }
         webView = view
         return view
     }
+
+    /** 已创建就复用；还没创建时用 TerminalPane 最近一次传入的解析底色。 */
+    private fun ensureWebView(context: android.content.Context): WebView =
+        webView ?: webView(context, checkNotNull(background) { "TerminalPane 必须先传入当前主题解析出的终端底色" })
 
     /** 配置变了就重新加载页面（页面会按新配置重连；旧终端在网关那边随连接断开回收）。 */
     fun configure(
@@ -187,7 +206,7 @@ class TerminalHost {
             }
             append("}}")
         }
-        val view = webView(context)
+        val view = ensureWebView(context)
         if (!loaded) {
             loaded = true
             view.loadUrl("http://$HOST/index.html")
@@ -203,7 +222,7 @@ class TerminalHost {
         runCatching { old.destroy() }
         webView = null
         loaded = false
-        webView(context)
+        ensureWebView(context)
     }
 
     fun destroy() {

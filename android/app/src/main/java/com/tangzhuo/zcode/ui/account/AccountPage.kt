@@ -45,6 +45,7 @@ import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.settings.SettingsCard
 import com.tangzhuo.zcode.ui.settings.SettingsRow
 import com.tangzhuo.zcode.ui.settings.SettingsSegmentedTabs
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.LocalUiFont
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -99,7 +100,7 @@ fun AccountPage(model: AppModel) {
                                 style = ZCodeType.uiXs,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(colors.tag).padding(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.clip(rememberArtStyleShape(10.dp, RoundedCornerShape(10.dp))).background(colors.tag).padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -107,8 +108,8 @@ fun AccountPage(model: AppModel) {
                     if (id != null) {
                         Row(
                             Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .zClickable(shape = RoundedCornerShape(4.dp)) { clipboard.setText(AnnotatedString(id)) }
+                                .clip(rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp)))
+                                .zClickable(shape = rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))) { clipboard.setText(AnnotatedString(id)) }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),

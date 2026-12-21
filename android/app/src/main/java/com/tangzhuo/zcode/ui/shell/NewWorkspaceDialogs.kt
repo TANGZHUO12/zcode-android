@@ -39,6 +39,7 @@ import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.settings.readSystemGrants
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,7 @@ fun NewWorkspaceDialog(model: AppModel, onDismiss: () -> Unit) {
     val grants = remember(inForeground) { readSystemGrants(context) }
     // 能不能导入、从哪里开始选，跟着文件访问权限走。
     val importRoot = WorkspaceCreator.importRoot(grants.allFiles, fileScope)
+    val importRowShape = rememberArtStyleShape(8.dp, MaterialTheme.shapes.small)
 
     fun create() {
         busy = Texts.NEW_WORKSPACE_CREATING
@@ -116,7 +118,7 @@ fun NewWorkspaceDialog(model: AppModel, onDismiss: () -> Unit) {
             )
         }
         if (importRoot != null) {
-            Row(Modifier.fillMaxWidth().zClickable(shape = MaterialTheme.shapes.small) { if (busy == null) importing = !importing }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().zClickable(shape = importRowShape) { if (busy == null) importing = !importing }, verticalAlignment = Alignment.CenterVertically) {
                 ZCheckbox(checked = importing, onCheckedChange = { importing = it }, enabled = busy == null)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(Texts.NEW_WORKSPACE_IMPORT, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)

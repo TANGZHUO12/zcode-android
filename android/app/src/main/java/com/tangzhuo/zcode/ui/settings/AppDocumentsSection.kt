@@ -56,6 +56,7 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.shell.TaskPresentation
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.Dispatchers
@@ -151,7 +152,7 @@ private fun WorkspaceList(workspaces: List<AppWorkspace>, onOpen: (String) -> Un
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (workspace in workspaces) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card).padding(12.dp),
+                Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(ZCodeTheme.colors.card).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -263,7 +264,7 @@ private fun WorkspaceFiles(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         // 只有最后一段占满剩下的宽度；前面的段不设权重（weight 传 0 会直接抛异常，20 分钟前就是这样崩的）。
-                        modifier = (if (index == crumbs.lastIndex) Modifier.weight(1f) else Modifier).clip(RoundedCornerShape(6.dp)).zClickable { notice = null; shownCount = PAGE; onFolder(path) }.padding(horizontal = 4.dp, vertical = 4.dp),
+                        modifier = (if (index == crumbs.lastIndex) Modifier.weight(1f) else Modifier).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { notice = null; shownCount = PAGE; onFolder(path) }.padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
                 if (index < crumbs.lastIndex) Text("/", style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtlest)
@@ -288,7 +289,7 @@ private fun WorkspaceFiles(
         when {
             entries.isEmpty() && query.isNotBlank() -> SettingsDashedNotice(Texts.APP_DOCS_NO_MATCH)
             entries.isEmpty() -> SettingsDashedNotice(Texts.APP_DOCS_EMPTY_FOLDER)
-            else -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card)) {
+            else -> Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(ZCodeTheme.colors.card)) {
                 entries.take(shownCount).forEach { entry ->
                     FileRowView(
                         entry = entry,

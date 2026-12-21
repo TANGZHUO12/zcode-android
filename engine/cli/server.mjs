@@ -157,7 +157,7 @@ export function toolDefinitions(appDir) {
         "PHP（php）只有一个入口，子命令跟在后面（php 脚本.php、php -r '…'）；没有档位，用法见 cli-php 技能。要长期常驻的 PHP / Python 服务用 cli_serve（只支持 php / python，不套 600 秒）。" +
         "SQLLine（sqlline）是 JDBC 控制台，自带 SQLite / MySQL / PostgreSQL 三个驱动：`sqlline -d org.sqlite.JDBC -u \"jdbc:sqlite:<工作区里的库>\" -e \"<SQL>;\"`，执行完就退出（标准输入不是终端，不能交互）；用法见 cli-sqlline 技能。它借外置 JDK 的 java 运行，JDK（外置）要先装好并打开。" +
         "SSH（ssh）是 OpenSSH 客户端，主入口 ssh，另有 scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent 入口（用 program 选）；只能密钥认证、没有交互终端、只能连 IPv4，密钥和 known_hosts 在它自己的家（~/.ssh），用法见 cli-ssh 技能。" +
-        `外置 Python、ffmpeg、JDK、ImageMagick、SQLLine 和 SSH 各自和内置工具分工：按下面的档位说明选。外置工具调第一批内置命令（make / git / node / jq / rg / tree / patch / zip / xz / 7zz）用 zc-tool builtin，第二批和只有 shell 函数的走模型转递。工具版本钉死、不升版。\n${status}`,
+        `外置 Python、ffmpeg、JDK、ImageMagick、SQLLine、SSH 和 OCR（外置）各自和内置工具分工：按下面的档位说明选。外置工具调第一批内置命令（make / git / node / jq / rg / tree / patch / zip / xz / 7zz）用 zc-tool builtin，第二批和只有 shell 函数的走模型转递。工具版本钉死、不升版。\n${status}`,
       inputSchema: {
         type: "object",
         properties: {

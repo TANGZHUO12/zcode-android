@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,8 +54,10 @@ import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 
 private const val TERMS_URL = "https://zcode.z.ai/terms"
 private const val PRIVACY_URL = "https://zcode.z.ai/privacy"
@@ -94,7 +95,7 @@ fun WelcomeScreen(model: AppModel, onClose: () -> Unit) {
     val material = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(material.background).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
-        val cardShape = RoundedCornerShape(16.dp)
+        val cardShape = rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp))
         Column(
             Modifier
                 .fillMaxWidth()
@@ -121,14 +122,14 @@ fun WelcomeScreen(model: AppModel, onClose: () -> Unit) {
                             Modifier
                                 .fillMaxWidth()
                                 .height(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
                                 .background(colors.surface)
-                                .border(1.dp, material.outline, RoundedCornerShape(8.dp))
+                                .border(1.dp, material.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
                                 .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = material.onSurface)
+                            LocalArtStyleSpec.current.progressIndicator(Modifier, material.onSurface, 16.dp, 2.dp)
                             Text(Zh.LOGIN_SINGLE_LOGIN_WAITING, style = ZCodeType.uiBase, color = material.onSurface)
                         }
                         SecondaryButton(Zh.LOGIN_OAUTH_CANCEL, Modifier.padding(top = 10.dp)) { account.cancelLogin() }
@@ -210,6 +211,7 @@ private fun ApiKeyForm(model: AppModel, onCancel: () -> Unit, onComplete: () -> 
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     val label = if (choice == "zai") Zh.LOGIN_API_KEY_PROVIDER_ZAI else Zh.LOGIN_API_KEY_PROVIDER_BIGMODEL
+    // 主色底上的字跟随已解析主题的 onPrimary：涂鸦是原来的黑/白反色，国风是 onCinnabar。
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(Zh.LOGIN_API_KEY_TITLE, style = ZCodeType.uiBase.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = material.onSurface)
@@ -219,13 +221,13 @@ private fun ApiKeyForm(model: AppModel, onCancel: () -> Unit, onComplete: () -> 
                 Text(
                     text,
                     style = ZCodeType.uiBase,
-                    color = if (selected) (if (colors.isDark) Color.Black else Color.White) else material.onSurface,
+                    color = if (selected) material.onPrimary else material.onSurface,
                     modifier = Modifier
                         .weight(1f)
                         .height(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
                         .background(if (selected) colors.brand else Color.Transparent)
-                        .border(1.dp, if (selected) colors.brand else material.outline, RoundedCornerShape(8.dp))
+                        .border(1.dp, if (selected) colors.brand else material.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
                         .clickable { choice = id }
                         .wrapContentSize(Alignment.Center),
                 )
@@ -281,8 +283,8 @@ private fun PasswordField(value: String, onValueChange: (String) -> Unit, placeh
         Modifier
             .fillMaxWidth()
             .height(40.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, material.outline, RoundedCornerShape(8.dp))
+            .clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
+            .border(1.dp, material.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -309,7 +311,7 @@ private fun PasswordField(value: String, onValueChange: (String) -> Unit, placeh
 /** 标志：64 的圆角方块，深色渐变底、一圈很淡的描边，中间是白色的 Z。 */
 @Composable
 private fun ZCodeLogoBadge() {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp))
     Box(
         Modifier
             .size(64.dp)
@@ -348,14 +350,14 @@ private fun NoticeBox(spinning: Boolean, text: String) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .background(colors.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .padding(horizontal = 16.dp, vertical = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (spinning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
+        if (spinning) LocalArtStyleSpec.current.progressIndicator(Modifier, MaterialTheme.colorScheme.onSurface, 16.dp, 2.dp)
         Text(text, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
     }
 }
@@ -367,9 +369,9 @@ private fun WarningNotice(text: String) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .background(colors.warning.copy(alpha = 0.10f))
-            .border(1.dp, colors.warning.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+            .border(1.dp, colors.warning.copy(alpha = 0.40f), rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -382,12 +384,13 @@ private fun WarningNotice(text: String) {
 @Composable
 private fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = ZCodeTheme.colors
-    val label = if (colors.isDark) Color.Black else Color.White
+    // 主色底上的字跟随已解析主题的 onPrimary：涂鸦是原来的黑/白反色，国风是 onCinnabar。
+    val label = MaterialTheme.colorScheme.onPrimary
     Box(
         modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
             .background(if (enabled) colors.brand else colors.tag)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -404,8 +407,8 @@ private fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled
         modifier
             .fillMaxWidth()
             .height(40.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, material.outline, RoundedCornerShape(8.dp))
+            .clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
+            .border(1.dp, material.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

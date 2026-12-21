@@ -51,7 +51,10 @@ android {
     //        JDK 装好并打开之后才出现在 JDK 卡片底下）。
     // 1.7.5：OCR / LaTeX 两个 Python 子项、受控 GDB 调试；外置工具依赖与缓存统一按项目管理；
     //        除 libtv 外显示名统一带「外置」；诊断探针控制文件收进秘密目录。
-    versionName = "1.7.5"
+    // 1.7.6：外观新增「美术风格」：时尚涂鸦 / 国风简约；新增开源霞鹜文楷 GB 作为新国风体；
+    //        内置 YQ v4.55.1（真实 files/bin/yq，不是外置 CLI），CMake / CTest / Ninja 与 GCC、zc-run、项目依赖联动。
+    //        CMake / CTest / Ninja 使用稳定 GCC 入口 files/gcc/current，资源受保护，FetchContent / CPM 缓存进入项目管理。
+    versionName = "1.7.6"
         ndk { abiFilters += "arm64-v8a" }
     }
 

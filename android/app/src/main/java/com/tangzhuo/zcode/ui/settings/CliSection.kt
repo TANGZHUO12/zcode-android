@@ -50,6 +50,7 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
@@ -343,7 +344,7 @@ private fun CliToolIcon(name: String, size: Dp = 28.dp) {
 @Composable
 private fun CliSuccessBanner(message: String) {
     val color = ZCodeTheme.colors.success
-    val rounded = RoundedCornerShape(8.dp)
+    val rounded = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -375,13 +376,13 @@ private fun CliInstallProgressCard(banner: CliJobBanner) {
         if (fraction != null) {
             LinearProgressIndicator(
                 progress = { fraction },
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
                 color = ZCodeTheme.colors.brand,
                 trackColor = MaterialTheme.colorScheme.outline,
             )
         } else {
             LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
                 color = ZCodeTheme.colors.brand,
                 trackColor = MaterialTheme.colorScheme.outline,
             )
@@ -800,13 +801,13 @@ private fun CliToolDetailDialog(
                 if (fraction != null) {
                     LinearProgressIndicator(
                         progress = { fraction },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
                         color = ZCodeTheme.colors.brand,
                         trackColor = MaterialTheme.colorScheme.outline,
                     )
                 } else {
                     LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
                         color = ZCodeTheme.colors.brand,
                         trackColor = MaterialTheme.colorScheme.outline,
                     )

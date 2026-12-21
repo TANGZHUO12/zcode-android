@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.DoodleSpinner
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.objects
@@ -112,7 +113,7 @@ private fun ProjectMenuRow(project: JsonObject, selected: Boolean, onClick: () -
         Modifier
             .fillMaxWidth()
             .height(ZSizes.control)
-            .zClickable(shape = ZRadiusMd, onClick = onClick)
+            .zClickable(shape = rememberArtStyleShape(6.dp, ZRadiusMd), onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -148,7 +149,7 @@ fun PickerTrigger(
     leading: (@Composable () -> Unit)? = null,
 ) {
     val doodle = DoodleTheme.colors
-    val shape = RoundedCornerShape(10.dp)
+    val shape = rememberArtStyleShape(10.dp, RoundedCornerShape(10.dp))
     Row(
         modifier
             .height(32.dp.scaled())
@@ -198,7 +199,7 @@ fun WaitingBadge(count: Int) {
         color = if (single) colors.interactionConfirmationForeground else colors.success,
         maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rememberArtStyleShape(10.dp, RoundedCornerShape(10.dp)))
             .background(if (single) colors.interactionConfirmationSurface else colors.success.copy(alpha = 0.14f))
             .padding(horizontal = 8.dp, vertical = 1.dp),
     )

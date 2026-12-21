@@ -55,11 +55,14 @@ import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.panel.PanelBar
 import com.tangzhuo.zcode.ui.panel.PanelContent
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.scaled
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
-import com.tangzhuo.zcode.ui.theme.markerHighlight
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
+import com.tangzhuo.zcode.ui.theme.selectionHighlight
+import com.tangzhuo.zcode.ui.theme.sketchBorder
 
 /** 一个标签页：哪一页、用什么图标、叫什么。 */
 private class TabEntry(val tab: AppModel.ProjectTab, val icon: DoodleIcon, val label: String)
@@ -144,11 +147,10 @@ fun ProjectsPage(model: AppModel) {
     }
 }
 
-/** 第二层的三个标签页。选中的那一个背后划了一道马克笔。 */
+/** 第二层的三个标签页。涂鸦选中时背后划一道马克笔；国风选中时是一方干净的朱砂印框。 */
 @Composable
 private fun ProjectTabs(model: AppModel, selected: AppModel.ProjectTab, modifier: Modifier = Modifier) {
-    val doodle = DoodleTheme.colors
-    val material = MaterialTheme.colorScheme
+    val roles = LocalResolvedArtStyle.current.roles
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val terminalOn by model.terminalEnabled.collectAsStateWithLifecycle()
         // 标签名跟着界面语言变：语言（或者终端开没开）一变，这个 remember 的键就变，列表跟着重取；平时不重新分配。
@@ -160,7 +162,16 @@ private fun ProjectTabs(model: AppModel, selected: AppModel.ProjectTab, modifier
                 Modifier
                     .weight(1f)
                     .height(32.dp.scaled())
-                    .then(if (active) Modifier.markerHighlight(doodle.highlight, seed = 30 + entry.tab.ordinal) else Modifier)
+                    .then(
+                        if (active) {
+                            Modifier.selectionHighlight(roles.activeTabFill, seed = 30 + entry.tab.ordinal, corner = 10.dp)
+                        } else Modifier,
+                    )
+                    .then(
+                        if (active) {
+                            roles.activeTabBorder?.let { Modifier.sketchBorder(shape, it, width = 1.dp) } ?: Modifier
+                        } else Modifier,
+                    )
                     .zClickable(shape = shape) { model.selectProjectTab(entry.tab) }
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +181,7 @@ private fun ProjectTabs(model: AppModel, selected: AppModel.ProjectTab, modifier
                 Text(
                     entry.label,
                     style = ZCodeType.uiBaseMedium,
-                    color = if (active) material.onSurface else ZCodeTheme.colors.foregroundSubtle,
+                    color = if (active) roles.activeTabText else ZCodeTheme.colors.foregroundSubtle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -286,11 +297,12 @@ private fun TaskPicker(model: AppModel, projectId: String?, currentTask: JsonObj
 /** 下拉菜单里的一行任务：状态位、名字，右边是相对时间（或者在等确认的胶囊）。 */
 @Composable
 private fun TaskMenuRow(task: JsonObject, activity: Map<String, JsonObject>, selected: Boolean, onClick: () -> Unit) {
+    val itemShape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))
     Row(
         Modifier
             .fillMaxWidth()
             .height(34.dp.scaled())
-            .zClickable(shape = RoundedCornerShape(6.dp), selected = selected, onClick = onClick)
+            .zClickable(shape = itemShape, selected = selected, onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

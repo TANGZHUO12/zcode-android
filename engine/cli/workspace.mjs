@@ -18,8 +18,8 @@ export function defaultWorkspace(appDir) {
 
 /**
  * [raw] 是不是一个合法的工作区。是就返回 { raw, dir }：
- *   raw 是原始字符串（项目依赖目录的哈希按它算——和 shell 函数 zc_project_cache 一样，算的是 $ZCODE_PROJECT_DIR 本身），
- *   dir 是解析后的真实路径（工具的 cwd 用它）。不是就返回 null。
+ *   raw 是原始字符串（项目依赖目录的哈希按归一化后的根算——/data/user/0 统一成 /data/data，
+ *   和 shell 函数 zc_project_cache / project-deps.mjs / CMake 工具链一致），dir 是解析后的真实路径（工具的 cwd 用它）。不是就返回 null。
  */
 export function resolveWorkspace(appDir, raw) {
   if (typeof raw !== "string" || !raw.startsWith("/")) return null;

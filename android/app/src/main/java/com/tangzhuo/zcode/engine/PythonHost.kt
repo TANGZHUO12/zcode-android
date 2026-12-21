@@ -283,6 +283,9 @@ object PythonHost {
             // 2026-12-11 补：GCC 的头文件和运行库、给 Node 用的证书清单。名单只有一份（engine/file-guard.cjs 的
             // APP_PROTECTED_ROOTS），这里必须跟着它——tools/test-file-guard.cjs 对着这段源码钉着两边一致。
             rule(File(app, "files/gcc").path, "deny"),
+            // CMake / CTest / Ninja 的版本化资源和受保护稳定视图（1.7.6）：和 GCC 数据一样只许读不许写。
+            rule(File(app, "files/cmake").path, "deny"),
+            rule(File(app, "files/share").path, "deny"),
             // protoc 的标准 .proto 库（1.7.x）：和 GCC 的数据一样只许读不许写（名单跟着 engine/file-guard.cjs）。
             rule(File(app, "files/protoc").path, "deny"),
             // GDB 的运行数据（1.7.5）：和 protoc 一样只由 App 安装，Python 不能改写。

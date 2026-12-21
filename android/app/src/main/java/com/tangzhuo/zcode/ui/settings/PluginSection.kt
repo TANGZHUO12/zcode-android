@@ -43,6 +43,8 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -133,13 +135,17 @@ fun PluginSection(model: AppModel) {
 @Composable
 private fun PluginTabPill(tab: PluginTab, count: Int, active: Boolean, onClick: () -> Unit) {
     val colors = ZCodeTheme.colors
-    val shape = RoundedCornerShape(999.dp)
+    val resolved = LocalResolvedArtStyle.current
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(999.dp))
+    // 选中底读主题 zcode.selected（涂鸦原样）；选中文字读 activeTabText（涂鸦 onSurface，国风朱红）。
+    val fill = if (active) resolved.zcode.selected else Color.Transparent
+    val labelColor = if (active) resolved.roles.activeTabText else colors.foregroundSubtle
     Row(
-        Modifier.clip(shape).background(if (active) colors.selected else Color.Transparent).zClickable(shape = shape, onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.clip(shape).background(fill).zClickable(shape = shape, onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(tab.label, style = ZCodeType.uiBaseMedium, color = if (active) MaterialTheme.colorScheme.onSurface else colors.foregroundSubtle, maxLines = 1)
+        Text(tab.label, style = ZCodeType.uiBaseMedium, color = labelColor, maxLines = 1)
         Text(count.toString(), style = ZCodeType.uiSm, color = if (active) colors.foregroundSubtle else colors.foregroundSubtlest)
     }
 }

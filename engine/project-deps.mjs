@@ -46,6 +46,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { INSTRUMENT, convertTermuxDeb, extractDebMember, fileSha256Sync, patchRunpath } from "./deps/termux-deb.mjs";
 import { installWheels, validateWheel } from "./deps/python-wheels.mjs";
+import { normalizeProjectRoot } from "./project-tools.mjs";
 
 const TERMUX_DEBS = "https://packages.termux.dev/apt/termux-main/";
 const TERMUX_TUNA = "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/";
@@ -233,9 +234,12 @@ export function depById(id) {
   return DEPS.find((item) => item.id === id) ?? null;
 }
 
-/** 当前项目的依赖目录：和 zc_project_cache 同一个算法（项目根目录的 sha256 前 16 位）。[root] 一般来自 ZCODE_PROJECT_DIR。 */
+/**
+ * 当前项目的依赖目录：和 zc_project_cache 同一个算法（项目根目录归一化后取 sha256 前 16 位）。
+ * [root] 一般来自 ZCODE_PROJECT_DIR；/data/user/0 与 /data/data 是同一处，统一成 /data/data。
+ */
 export function depsRoot({ home = homedir(), env = process.env, cwd = process.cwd() } = {}) {
-  const root = String(env.ZCODE_PROJECT_DIR || cwd);
+  const root = normalizeProjectRoot(String(env.ZCODE_PROJECT_DIR || cwd));
   const name = createHash("sha256").update(root).digest("hex").slice(0, 16);
   return join(home, ".zcode", "projects", name, "deps");
 }
@@ -1193,7 +1197,7 @@ async function downloadWheel(dep, wheel, target, options) {
  */
 function writeProjectFile({ home, env, cwd, log }) {
   const cache = dirname(depsRoot({ home, env, cwd }));
-  const root = String(env.ZCODE_PROJECT_DIR || cwd);
+  const root = normalizeProjectRoot(String(env.ZCODE_PROJECT_DIR || cwd));
   const file = join(cache, "project");
   try {
     if (!existsSync(file) || readFileSync(file, "utf8").trim() !== root) writeFileSync(file, `${root}\n`);

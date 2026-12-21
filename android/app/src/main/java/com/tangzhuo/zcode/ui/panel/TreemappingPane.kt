@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.sp
 import com.tangzhuo.zcode.data.ConversationModel
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
+import com.tangzhuo.zcode.ui.theme.ArtNativeSkin
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.flow.flowOf
@@ -69,7 +72,12 @@ fun TreemappingPane(model: AppModel) {
     val success = colors.success
     val warning = colors.warning
     val error = material.error
-    val viewed = Color(0xFF5B9BD5)
+    // 「只看过」的颜色：涂鸦保留原来的蓝；国风用主题的青玉色，不再写死蓝色。
+    // 用当前主题已解析的原生皮肤做穷尽 when（无 else），不是 ArtStyle != Doodle 的兜底分支。
+    val viewed = when (LocalResolvedArtStyle.current.nativeSkin) {
+        is ArtNativeSkin.Doodle -> Color(0xFF5B9BD5)
+        is ArtNativeSkin.Guofeng -> colors.iconBlue
+    }
     val accent = colors.accent
     val textMeasurer = rememberTextMeasurer()
     val nameStyle = TextStyle(fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = material.onSurface)
@@ -136,7 +144,7 @@ fun TreemappingPane(model: AppModel) {
             }
             picked?.let { activity ->
                 Column(
-                    Modifier.fillMaxWidth().border(1.dp, material.outline, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().border(1.dp, material.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

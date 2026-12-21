@@ -41,7 +41,17 @@ object ProjectCaches {
         }
     }
 
-    private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
+    /** 安卓上 /data/user/0/<包名> 与 /data/data/<包名> 是同一处：统一成 /data/data 写法再比较/记录。 */
+    internal fun normalizeProjectPath(path: String): String {
+        if (path == "/data/user/0") return "/data/data"
+        if (path.startsWith("/data/user/0/")) return "/data/data" + path.removePrefix("/data/user/0")
+        return path
+    }
+
+    private fun canonical(path: String): String {
+        val normalized = normalizeProjectPath(path)
+        return runCatching { File(normalized).canonicalPath }.getOrDefault(normalized)
+    }
 
     /** 属于 [projectPath] 这个项目的缓存目录。 */
     fun forProject(root: File, projectPath: String): List<Entry> {
@@ -57,7 +67,7 @@ object ProjectCaches {
         val known = living.map(::canonical).toSet()
         return all(root).filter { entry ->
             val owner = entry.project ?: return@filter false
-            canonical(owner) !in known || !File(owner).exists()
+            canonical(owner) !in known || !File(normalizeProjectPath(owner)).exists()
         }
     }
 

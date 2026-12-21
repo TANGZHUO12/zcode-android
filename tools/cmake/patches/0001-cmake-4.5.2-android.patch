@@ -1,0 +1,139 @@
+Android cross-build adaptation for CMake 4.5.2
+==============================================
+
+Date: 2026-12-21
+Target: CMake 4.5.2 (official source archive SHA-256
+  643d30d1e939eaf827a9a8c4f1ec3ff67c2f6df9f8b90dc523f2c37eb545a2a7)
+Scope: Android only (__ANDROID__ / CMAKE_SYSTEM_NAME=Android). Other platforms
+  keep the upstream behavior.
+
+Reason:
+  - execute_process() and long custom-command scripts invoke a shell. Android
+    bionic does not guarantee a /bin/sh symlink; its shell is /system/bin/sh.
+    Select /system/bin/sh only when __ANDROID__ is defined, in both
+    cmExecProgramCommand.cxx and cmLocalNinjaGenerator.cxx.
+  - Bundled libuv only matched CMAKE_SYSTEM_NAME "Linux" for its Linux source
+    branch; Android toolchains set "Android". Include Android in that branch,
+    but append only dl because the NDK API 29 sysroot has no librt.
+  - Bundled libuv process.c calls pthread_setaffinity_np(), which bionic does
+    not provide. Use the existing sched_setaffinity(pthread_gettid_np(...))
+    path for Android/OHOS, matching libuv thread.c.
+  - Bundled libarchive includes android_lf.h (not vendored by CMake's source
+    tree) when __LIBARCHIVE_BUILD && __ANDROID__. On LP64 bionic off_t is
+    always 64-bit, so restrict that include to !__LP64__ (32-bit Android is
+    not supported by this patch).
+
+License:
+  CMake is distributed under the OSI-approved BSD 3-Clause License; see the
+  upstream LICENSE.rst and CONTRIBUTORS.rst. The modified files retain their
+  original copyright and license headers. Upstream copyright remains with
+  the respective authors. Each change is marked
+  "ZCode Android modification (2026-12-21)" in the source file and described
+  in this patch.
+
+Apply from the CMake 4.5.2 source root with:
+  patch -p1 < /path/to/0001-cmake-4.5.2-android.patch
+
+diff -ruN a/Source/cmExecProgramCommand.cxx b/Source/cmExecProgramCommand.cxx
+--- a/Source/cmExecProgramCommand.cxx
++++ b/Source/cmExecProgramCommand.cxx
+@@ -205,7 +205,16 @@
+   }
+   fflush(stdout);
+   fflush(stderr);
+-  char const* cmd[] = { "/bin/sh", "-c", command.c_str(), nullptr };
++  char const* cmd[] = {
++#if defined(__ANDROID__)
++    // ZCode Android modification (2026-12-21): Android/bionic uses
++    // /system/bin/sh instead of the upstream /bin/sh.
++    "/system/bin/sh",
++#else
++    "/bin/sh",
++#endif
++    "-c", command.c_str(), nullptr
++  };
+   cmsysProcess_SetCommand(cp, cmd);
+ #endif
+ 
+diff -ruN a/Source/cmLocalNinjaGenerator.cxx b/Source/cmLocalNinjaGenerator.cxx
+--- a/Source/cmLocalNinjaGenerator.cxx
++++ b/Source/cmLocalNinjaGenerator.cxx
+@@ -531,7 +531,13 @@
+         cmdLines, outputConfig, commandConfig, customStep, target);
+       std::string cmd
+ #ifndef _WIN32
++#  if defined(__ANDROID__)
++        // ZCode Android modification (2026-12-21): long custom command
++        // scripts use the Android system shell instead of upstream /bin/sh.
++        = "/system/bin/sh "
++#  else
+         = "/bin/sh "
++#  endif
+ #endif
+         ;
+       cmd += this->ConvertToOutputFormat(
+diff -ruN a/Utilities/cmlibarchive/libarchive/archive.h b/Utilities/cmlibarchive/libarchive/archive.h
+--- a/Utilities/cmlibarchive/libarchive/archive.h
++++ b/Utilities/cmlibarchive/libarchive/archive.h
+@@ -117,7 +117,8 @@
+ #endif
+ 
+ /* Large file support for Android */
+-#if defined(__LIBARCHIVE_BUILD) && defined(__ANDROID__)
++/* ZCode Android modification (2026-12-21): LP64 bionic already has 64-bit off_t. */
++#if defined(__LIBARCHIVE_BUILD) && defined(__ANDROID__) && !defined(__LP64__)
+ #include "android_lf.h"
+ #endif
+ 
+diff -ruN a/Utilities/cmlibarchive/libarchive/archive_entry.h b/Utilities/cmlibarchive/libarchive/archive_entry.h
+--- a/Utilities/cmlibarchive/libarchive/archive_entry.h
++++ b/Utilities/cmlibarchive/libarchive/archive_entry.h
+@@ -127,7 +127,8 @@
+ #endif
+ 
+ /* Large file support for Android */
+-#if defined(__LIBARCHIVE_BUILD) && defined(__ANDROID__)
++/* ZCode Android modification (2026-12-21): LP64 bionic already has 64-bit off_t. */
++#if defined(__LIBARCHIVE_BUILD) && defined(__ANDROID__) && !defined(__LP64__)
+ #include "android_lf.h"
+ #endif
+ 
+diff -ruN a/Utilities/cmlibuv/CMakeLists.txt b/Utilities/cmlibuv/CMakeLists.txt
+--- a/Utilities/cmlibuv/CMakeLists.txt
++++ b/Utilities/cmlibuv/CMakeLists.txt
+@@ -209,8 +209,13 @@
+     )
+ endif()
+ 
+-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+-  list(APPEND uv_libraries dl rt)
++# ZCode Android modification (2026-12-21): include Android in the Linux branch; Android has no librt.
++if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
++  if(CMAKE_SYSTEM_NAME STREQUAL "Android")
++    list(APPEND uv_libraries dl)
++  else()
++    list(APPEND uv_libraries dl rt)
++  endif()
+   list(APPEND uv_headers
+     include/uv/linux.h
+     )
+diff -ruN a/Utilities/cmlibuv/src/unix/process.c b/Utilities/cmlibuv/src/unix/process.c
+--- a/Utilities/cmlibuv/src/unix/process.c
++++ b/Utilities/cmlibuv/src/unix/process.c
+@@ -481,7 +481,16 @@
+       }
+     }
+ 
++/* ZCode Android modification (2026-12-21): bionic lacks pthread_setaffinity_np(). */
++#if defined(__ANDROID__) || defined(__OHOS__)
++    if (sched_setaffinity(pthread_gettid_np(pthread_self()),
++                          sizeof(cpuset), &cpuset))
++      r = -errno;
++    else
++      r = 0;
++#else
+     r = -pthread_setaffinity_np(pthread_self(), sizeof(cpuset), &cpuset);
++#endif
+     if (r != 0) {
+       uv__write_int(error_fd, r);
+       _exit(127);

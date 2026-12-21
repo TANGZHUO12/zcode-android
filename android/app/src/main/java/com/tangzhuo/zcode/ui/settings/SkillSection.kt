@@ -51,6 +51,7 @@ import com.tangzhuo.zcode.ui.composer.MentionData
 import com.tangzhuo.zcode.ui.composer.MentionItem
 import com.tangzhuo.zcode.ui.composer.MentionMarkdown
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -284,7 +285,7 @@ private fun SkillDiagnostics(diagnostics: List<JsonObject>) {
     val colors = ZCodeTheme.colors
     val errors = diagnostics.count { it.str("severity") == "error" }
     val warnings = diagnostics.size - errors
-    val rounded = RoundedCornerShape(8.dp)
+    val rounded = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Column(Modifier.fillMaxWidth().clip(rounded).background(colors.warning.copy(alpha = 0.10f))) {
         Row(
             Modifier.fillMaxWidth().zClickable(shape = rounded) { expanded = !expanded }.padding(horizontal = 12.dp, vertical = 8.dp),

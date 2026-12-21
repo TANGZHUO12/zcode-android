@@ -114,7 +114,13 @@ try {
   // 转文档在桥那边的超时是 180 秒（界面侧 175 秒先动手）；别的工具照旧。
   assert.equal(commandTimeoutMs("document_pdf"), 180_000);
   assert.equal(commandTimeoutMs("browser_open"), 30_000);
-  assert.match(readFileSync(join(home, ".zcode", "skills", "zcode-browser", "SKILL.md"), "utf8"), /browser_open/);
+  const browserSkill = readFileSync(join(home, ".zcode", "skills", "zcode-browser", "SKILL.md"), "utf8");
+  assert.match(browserSkill, /browser_open/);
+  // 1.7.6：文档工具只读固定的四处（工作区、Download、Android/data/<包名>/files、Android/obb/<包名>），不跟整个存储档放宽。
+  assert.match(browserSkill, /Android\/data\/<包名>\/files/);
+  assert.match(browserSkill, /Android\/obb\/<包名>/);
+  assert.match(browserSkill, /固定的 roots/);
+  assert.match(browserSkill, /不会无限放宽/);
 
   // 2. 令牌不对的连接被拒。
   const bad = await connect(bridge.port, "wrong", "ui");
@@ -186,6 +192,16 @@ try {
   assert.match(tools.browser_tabs.description, /not_owned/);
   assert.match(tools.browser_open.description, /不会被切走/);
   assert.match(tools.browser_open.description, /127\.0\.0\.1/);
+  // 1.7.6：browser_open 本地 HTML 范围和 browserLocalAccess 一致；文档工具读固定的四处，不跟整个存储档放宽。
+  for (const text of [tools.browser_open.description, properties("browser_open").url.description]) {
+    for (const needed of ["App 自己的目录", "所有文件访问", "Download", "整个存储"]) assert.ok(text.includes(needed), `browser_open 的说明缺「${needed}」`);
+  }
+  for (const name of ["document_screenshot", "document_pdf"]) {
+    for (const text of [tools[name].description, properties(name).path.description]) {
+      for (const needed of ["Android/data/<包名>/files", "Android/obb/<包名>", "Download"]) assert.ok(text.includes(needed), `${name} 的说明缺「${needed}」`);
+    }
+    assert.match(tools[name].description, /不会因为设置里选「整个存储」放宽/);
+  }
   assert.ok(!("browser_record" in tools), "录屏是用户用的按钮，不该是模型的工具");
   for (const tool of listed.result.tools) {
     assert.equal(tool.inputSchema.type, "object", `${tool.name} 的参数要是对象`);

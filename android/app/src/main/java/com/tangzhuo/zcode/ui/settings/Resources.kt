@@ -64,6 +64,7 @@ import com.tangzhuo.zcode.ui.components.ZMenuItem
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.serialization.json.JsonObject
@@ -95,9 +96,9 @@ fun ScopeMenuButton(scope: SettingsScope, projects: List<JsonObject>, modifier: 
         Row(
             Modifier
                 .height(28.dp)
-                .clip(CircleShape)
-                .border(1.dp, material.outline, CircleShape)
-                .zClickable(enabled = enabled, shape = CircleShape) { open = true }
+                .clip(rememberArtStyleShape(14.dp, CircleShape))
+                .border(1.dp, material.outline, rememberArtStyleShape(14.dp, CircleShape))
+                .zClickable(enabled = enabled, shape = rememberArtStyleShape(14.dp, CircleShape)) { open = true }
                 .padding(start = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -248,7 +249,7 @@ fun ResourceGroupHeader(title: String, count: Int?, modifier: Modifier = Modifie
 fun MoreActionsButton(content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val outline = MaterialTheme.colorScheme.outline
-    val shape = RoundedCornerShape(8.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Box(Modifier.size(28.dp).clip(shape).border(1.dp, outline, shape).zClickable(shape = shape) { open = true }, contentAlignment = Alignment.Center) {
         Icon(ZIcons.MoreHorizontal, contentDescription = Zh.SETTINGS_RESOURCE_ACTIONS_MORE, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
     }
@@ -264,7 +265,7 @@ fun MoreActionsButton(content: @Composable ColumnScope.(close: () -> Unit) -> Un
 @Composable
 fun ResourceList(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
         verticalArrangement = Arrangement.spacedBy(1.dp),
         content = content,
     )
@@ -301,7 +302,7 @@ fun ResourceListRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(material.background), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(36.dp).clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(material.background), contentAlignment = Alignment.Center) {
                 if (iconContent != null) {
                     iconContent()
                 } else if (icon != null) {
@@ -384,7 +385,7 @@ fun InlineNoticeBar(message: String, tone: NoticeTone, modifier: Modifier = Modi
     val material = MaterialTheme.colorScheme
     val colors = ZCodeTheme.colors
     val foreground = if (tone == NoticeTone.Error) material.error else colors.warning
-    val rounded = RoundedCornerShape(8.dp)
+    val rounded = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Row(
         modifier
             .fillMaxWidth()
@@ -455,7 +456,7 @@ fun ResourceFormView(
             Text(title, style = ZCodeType.uiXl, color = MaterialTheme.colorScheme.onSurface)
             Text(description, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, outline, RoundedCornerShape(12.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).border(1.dp, outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onDelete != null) {
                 ZButton(Zh.COMMON_DELETE, danger = true, icon = ZIcons.Trash2, enabled = !saving, onClick = onDelete)

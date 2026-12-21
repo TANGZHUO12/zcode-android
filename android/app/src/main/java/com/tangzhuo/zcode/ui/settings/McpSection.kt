@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +55,7 @@ import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -260,7 +260,7 @@ private fun StatusDot(tone: McpStatusTone) {
         McpStatusTone.Attention -> colors.warning
         McpStatusTone.Idle -> colors.foregroundSubtlest
     }
-    if (tone == McpStatusTone.Connecting) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = color) else Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
+    if (tone == McpStatusTone.Connecting) LocalArtStyleSpec.current.progressIndicator(Modifier, color, 12.dp, 1.5.dp) else Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
 }
 
 /**

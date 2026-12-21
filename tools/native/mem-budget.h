@@ -179,7 +179,9 @@ static inline int zc_memory_budget_allows(long need_kb, long *used_kb, long *bud
     *used_kb = used;
     *budget_kb = budget;
     if (need_kb < 0) need_kb = 0;
-    return used + need_kb <= budget ? 1 : 0;
+    /* 不用 used + need_kb（可能加法溢出）：先排除已超预算，再比较剩余额度。 */
+    if (used > budget || need_kb > budget - used) return 0;
+    return 1;
 }
 
 #endif

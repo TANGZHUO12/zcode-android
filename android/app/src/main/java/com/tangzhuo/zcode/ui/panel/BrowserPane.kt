@@ -71,6 +71,7 @@ import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CompletableDeferred
@@ -291,7 +292,7 @@ private fun TabChip(tab: BrowserTab, active: Boolean, canClose: Boolean, onActiv
     val title = tab.controller.title ?: tab.controller.url ?: ""
     val favicon = tab.controller.favicon
     Row(
-        modifier.clip(RoundedCornerShape(6.dp)).background(if (active) colors.card else colors.panel).zClickable(onClick = onActivate).padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+        modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).background(if (active) colors.card else colors.panel).zClickable(onClick = onActivate).padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

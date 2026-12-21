@@ -315,7 +315,7 @@ async function main() {
       helperFile: helperCopy,
       home: guardedHome,
       extra: {
-        NODE_OPTIONS: `--require ${guard}`,
+        NODE_OPTIONS: `--require=${JSON.stringify(guard)}`,
         ZCODE_P26_FILE_SCOPE: 'downloads',
         ZCODE_P26_FILE_GUARD_ROOTS: 'sdcard,storage,data',
         ZCODE_P26_APP_DIR: appDir,

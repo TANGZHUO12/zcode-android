@@ -48,6 +48,8 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.delay
@@ -151,7 +153,7 @@ private fun ColumnScope.ScrollablePanel(content: @Composable () -> Unit) {
 private fun Panel(content: @Composable () -> Unit) {
     val colors = ZCodeTheme.colors
     Column(
-        Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(12.dp)).background(colors.card).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(12.dp),
+        Modifier.widthIn(max = 560.dp).clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.card).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) { content() }
 }
@@ -290,22 +292,29 @@ private fun StopButton(onClick: () -> Unit) {
         ZIcons.CircleStop,
         contentDescription = Zh.CHAT_STATUS_PANEL_RUNNING_STOP,
         tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).zClickable(onClick = onClick).padding(6.dp),
+        modifier = Modifier.size(28.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(onClick = onClick).padding(6.dp),
     )
 }
 
 @Composable
 private fun Capsule(icon: ImageVector, iconTint: Color, label: String, secondary: String?, selected: Boolean, onClick: () -> Unit) {
     val colors = ZCodeTheme.colors
-    val shape = RoundedCornerShape(14.dp)
+    val resolved = LocalResolvedArtStyle.current
+    val roles = resolved.roles
+    val shape = rememberArtStyleShape(14.dp, RoundedCornerShape(14.dp))
+    // 选中底仍读主题的 zcode.selected（涂鸦原样）；选中文字和可选印框读角色：涂鸦无印框、文字 onSurface，
+    // 国风是朱红线和朱红字。不在这里按 ArtStyle 写 else 分支。
+    val fill = if (selected) resolved.zcode.selected else colors.card
+    val border = if (selected) roles.activeTabBorder ?: MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outline
+    val labelColor = if (selected) roles.activeTabText else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.height(28.dp).clip(shape).background(if (selected) colors.selected else colors.card).border(1.dp, MaterialTheme.colorScheme.outline, shape)
+        Modifier.height(28.dp).clip(shape).background(fill).border(1.dp, border, shape)
             .zClickable(shape = shape, onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(14.dp))
-        Text(label, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+        Text(label, style = ZCodeType.uiSm, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
         if (secondary != null) Text(secondary, style = ZCodeType.uiXs, color = colors.foregroundSubtlest, maxLines = 1)
     }
 }

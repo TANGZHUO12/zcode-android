@@ -994,6 +994,13 @@ await testAsync("MCP：initialize、tools/list、read_document、三个自检", 
     // 工具的说明里要教模型：扫描页和图片怎么办；内置不认的图片格式指路 media / 外置 ImageMagick。
     assert.match(listed.result.tools[0].description, /document_screenshot 的 page 参数逐页看/);
     assert.match(listed.result.tools[0].description, /cli-imagemagick/);
+    // 1.7.6：所有文档工具的 path 说明支持工作区相对路径和绝对路径，不再写死只能绝对路径。
+    for (const tool of listed.result.tools) {
+      const description = tool.inputSchema.properties.path.description;
+      assert.match(description, /相对路径/, `${tool.name} 的 path 说明要支持工作区相对路径`);
+      assert.match(description, /绝对路径/, `${tool.name} 的 path 说明也支持绝对路径`);
+      assert.ok(!/(文件的|文档的|xlsx 文件的)绝对路径/.test(description), `${tool.name} 的 path 说明不能写死只能绝对路径`);
+    }
     // 1.6.8：read_document 读带缓存值的公式格，给的是缓存值（回归，走的是真正的工具）。
     const formulas = await io.call("read_document", { path: files.formulas });
     assert.equal(formulas.text.split("\n")[6], "| 999 | 30 | #DIV/0! | TRUE | FALSE | 10-x |");

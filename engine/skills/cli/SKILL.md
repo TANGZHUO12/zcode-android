@@ -13,7 +13,7 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 - `cli_serve` / `cli_stop` / `cli_services`：受控常驻服务的启动 / 停止 / 列出（前两个需确认，`cli_services` 只读免确认；见下面「统一入口」）。
 **工具版本钉死、绝不升版**：装好的工具没有升级这回事；以后要新能力就另立新工具。
 
-**不主动劝装**：手头的活如果内置 Python（`python_run` + 四个项目包组）或内置 15 个媒体工具本来就能办好，直接用内置工具办完，**不要**主动劝用户去装外置工具。
+**不主动劝装**：手头的活如果内置 Python（`python_run` + 四个项目包组）或内置媒体工具（15 个处理工具，另有 `media_status` / `media_cancel`，共 17 个 MCP 工具）本来就能办好，直接用内置工具办完，**不要**主动劝用户去装外置工具。
 
 ## 清单里有什么（以及随行技能）
 
@@ -25,7 +25,7 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 - **`curl`**（界面名「curl（外置）」）：Debian 11 官方包重打包的完整 curl 7.74.0（HTTP / HTTPS 客户端：上传、断点续传、带 cookie、看响应头）；不用登录；只配开关，无档位；没装或停用时，命令行里的 `curl` 回落到系统自带的那个（有的手机没有）。
 - **`rust`**（界面名「Rust（外置）」）：官方 Rust 1.100.1 工具链（`rustc` / `cargo` / 标准库），装好约 500 MB、建议 12 GB 内存及以上的手机；不用登录；只配开关，无档位；它编出来的程序可以在当前工作区里直接运行（`cargo run` / `cargo test`）。
 - **`jdk`**（界面名「JDK（外置）」）：完整版 OpenJDK 21.0.13.1 LTS（Temurin / Adoptium，`javac` / `jar` / `javap` / `javadoc` / `jlink` / `jmod` / `jshell` 全套都在），下载约 196 MB、装好约 346 MB，建议 12 GB 内存及以上的手机；不用登录；带两档（默认「省着用」/「大活优先」，两档只是给你选 JDK 的建议，不改权限也不改参数）。主入口 `jdk` 就是 `bin/java`（`jdk -version`、`jdk Hello`、`jdk -jar app.jar`），其余工具各有一个带前缀的入口：`jdk-javac`、`jdk-jar`、`jdk-javap`、`jdk-javadoc`、`jdk-jmod`、`jdk-jlink`、`jdk-keytool`、`jdk-jshell`；Gradle / Maven / Android 用户缓存按项目放在 `jdk-cache` 下（`GRADLE_USER_HOME` / `MAVEN_OPTS` / `ANDROID_USER_HOME`）。
-- **`dart`**（界面名「Dart（外置）」）：官方 Dart SDK 3.13.7（版本钉死：Dart 3.14 起要 glibc 2.32–2.34，在这台手机上加载不了），`run` / `compile` / `pub` / `analyze` / `test` 这些子命令都在 `dart` 这一个入口里（写成 `dart <子命令>`）；下载约 226 MB、装好约 644 MB，建议 12 GB 内存及以上的手机；不用登录；只配开关，无档位；pub 源由启动器设成国内镜像（模型改不了）；**通过 `cli_run` 跑时工具的 PATH 里没有 `git`**（命令行函数那条路保留模型 shell 的 PATH）；pub 缓存按项目放在 `pub-cache`（`PUB_CACHE`）；它编出来的程序（`dart compile exe`）要在当前工作区里、经启动器运行。
+- **`dart`**（界面名「Dart（外置）」）：官方 Dart SDK 3.13.7（版本钉死：Dart 3.14 起要 glibc 2.32–2.34，在这台手机上加载不了），`run` / `compile` / `pub` / `analyze` / `test` 这些子命令都在 `dart` 这一个入口里（写成 `dart <子命令>`）；下载约 226 MB、装好约 644 MB，建议 12 GB 内存及以上的手机；不用登录；只配开关，无档位；pub 源由启动器设成国内镜像（模型改不了）；工具进程的 `PATH` 是 `<App>/files/bin:/system/bin:/system/xbin`（`files/bin` 里有 `git`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；`builtin` 不是自动拦截器，git 依赖仍不能保证可用）；pub 缓存按项目放在 `pub-cache`（`PUB_CACHE`）；它编出来的程序（`dart compile exe`）要在当前工作区里、经启动器运行。
 - **`r`**（界面名「R工程（外置）」）：CRAN 给 Debian 11 编的 R 4.5.1（统计计算、数据处理、建模、出图），预装 base 和 15 个推荐包；**没有编译器，需要编译的包仍装不了**（纯 R 包安装未真机验证，不要承诺）——内置 GCC 编出来的是安卓版（bionic）、和外置 R 对不上，而且没带 R 的开发头；要给它编纯 C 扩展用 `zc-tool cc r`（自动带 R 头，产物 `dyn.load`，见下面「统一入口」）。R 库目录 `R_LIBS_USER` 按项目放在 `r-lib`；下载约 86 MB、装好约 146 MB；建议 8 GB 内存及以上的手机；不用登录；只配开关，无档位；没有显示服务器开不了窗口，图用 `png()` / `svg()` / `pdf()`（要中文的 PDF 用 `cairo_pdf()`）存到当前工作区，图里的中文直接能显示；`system()` 能起外部命令，但子进程只有整机护栏、没有这个工具的窄权限。两个入口：`r`（就是 R 本体，后面全是 R 自己的参数）和 `r-script`（`R --slave --no-echo -f`，脚本后面要带参数得写 `--args`）。
 - **`octave`**（界面名「科学计算（外置）」）：GNU Octave 6.2.0（**不是 MATLAB，是开源的那个**，语法和 MATLAB 高度兼容；Debian 11 官方包），只做数值计算（矩阵、线性方程、FFT、拟合、常微分方程、线性规划、凸包 / 三角化）；**不能画图**，要图把结果用 `csvwrite` 存成 CSV，交给内置 Python 的 matplotlib；装不了 Octave 的扩展包（没有 `linprog`，线性规划用 `glpk`；也没带 Octave 开发包，`.oct` 是 C++ ABI，`zc-tool cc octave` 直接 127）；`system()` / `unix()` / `popen()` 能用，但子进程只有整机护栏、没有这个工具的窄权限；下载约 40 MB、装好约 112 MB；建议 8 GB 内存及以上的手机；不用登录；只配开关，无档位；没有专属依赖子目录；一个入口 `octave`（就是 `octave-cli`，写成 `octave 脚本.m` 或 `octave --eval "…"`）。
 - **`php`**（界面名「PHP（外置）」）：PHP 8.4.29（Debian 13 官方包，命令行 `php`；用第二套 glibc 2.41），带 29 个扩展（含 curl / sqlite3 / gd / intl / zip 等）；没有 fpm / apache / pear / pecl / mysqli，不能用 `mail()` / System V IPC / FFI；不会编译——内置 GCC 编出来是安卓版、和外置 PHP 对不上，且没带 PHP 开发包（`zc-tool cc php` 直接 127）；Composer 下载缓存按项目放在 `composer-cache`（`COMPOSER_CACHE_DIR`），`vendor/` 在当前工作区；下载约 35 MB、装好约 111 MB；建议 8 GB 内存及以上的手机；不用登录；只配开关，无档位；一个入口 `php`（写成 `php 脚本.php` 或 `php -r "…"`）。
@@ -35,6 +35,8 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 - **`ssh`**（界面名「SSH（外置）」）：OpenSSH 10.0p2 客户端（Debian 13 官方包，18 个包，用第二套 glibc 2.41）；`ssh` / `scp` / `sftp` / `ssh-keygen` / `ssh-keyscan` / `ssh-add` / `ssh-agent` 7 个入口（`ssh-copy-id` 是 `#!` 脚本、经启动器跑不了，不要调）；**只能密钥认证、没有伪终端**（密码、口令、未知主机确认都做不了，未知主机直接拒、不挂起）；**只能连 IPv4**；密钥和 `known_hosts` 在工具自己的家 `files/cli-home/ssh/.ssh/`（模型用 `ssh-keygen` 生成，公钥打给用户去加，不要导出私钥）；下载约 5 MB、装好约 15 MB；不用登录；只配开关、无档位；启动前预留 64 MB、没有运行期看门狗；能跑远端命令、`scp` / `sftp` 传文件、`-L` / `-R` / `-D` 端口转发；装了并打开时引擎给 git 预置 `GIT_SSH_COMMAND` / `GIT_SSH_VARIANT=ssh`，git 走 `git@…` / `ssh://` 也能用；护栏管文件不管网络、远端权限 = 那把密钥在服务器上的权限，用法和风险见随行技能 `cli-ssh`。
 - **`ocr`**（界面名「OCR（外置）」）：PP-OCRv6 small 中文 / 英文 OCR（Apache-2.0，不用 OpenCV），**本地模型、不联网**；**「Python（外置）」卡片下的子项，必须先装好并打开「Python（外置）」**；识别工作区里的图片，输出逐行文本或带坐标 JSON（`--json`），默认最长边 1600，不能直接读 PDF（先转图片）；项目依赖 `ocr-site`（首次离线解压约 167 MB）；下载约 93 MB；建议 8 GB 内存及以上的手机；带两档（默认「省着用」/「大活优先」）；一个入口 `ocr`。
 - **`latex`**（界面名「LaTeX（外置）」）：XeLaTeX + ctex + Fandol 中文排版（Debian 11 的 TeX Live 2020）；**「Python（外置）」卡片下的子项，必须先装好并打开「Python（外置）」**；把工作区里的 `.tex` 编成文字可选中的 PDF（默认输出 `.zcode/artifacts/latex/`）；能用的宏包和明确缺的宏包（tikz、tcolorbox、enumitem、biblatex 等没有，不能联网装宏包）以随行技能 `cli-latex` 正文为准；项目依赖 `latex-texmf`（首次离线解压约 87 MB）；下载约 122 MB、装好约 141 MB；建议 8 GB 内存及以上的手机；不用登录；只配开关、无档位；一个入口 `latex`（写成 `latex build 报告.tex`）。
+
+**内置 `yq` 不是外置 CLI**：1.7.6 起随安装包带内置 `yq`（官方 v4.55.1 源码按 Android/arm64 重建，见 `yq` 技能），在模型命令里直接写 `yq`，**不占这 16 个外置工具的名额**，不在「设置 → CLI」里，也没有 `cli-yq` 随行技能；它**不在 `zc-tool builtin` 名单里**（`builtin` 仍只放行下面那第一批 10 个，`zc-tool builtin yq` 返回 126）。外置工具和内置 YQ 协作只走工作区模型转递：外置工具读 / 写当前工作区文件 → 模型在自己的命令里运行受限 `yq` → 结果写回工作区 → 再把路径交给外置工具；不要把 `$TMPDIR`、工具家或 Download 当默认交接位置。
 
 **平台差异**：PHP、ImageMagick、C# 和 SSH 用第二套 glibc（2.41），其余工具（含借外置 JDK 运行、用 glibc 2.31 的 SQLLine，和借外置 Python 运行的 OCR / LaTeX）照旧用 2.31，各走各的、互不影响。时区：1.7.2 起全部老工具（libtv / Python / ffmpeg / curl / Rust / JDK / Dart / R / Octave）、SQLLine、C#、OCR 和 LaTeX 都跟设备时区走（启动器设 `TZ`，并把引擎目录里共用的时区库通过 `TZDIR` / `PYTHONTZPATH` 交给工具），本地时间和时区换算正确；PHP 不读 `TZ`、默认 UTC（自带时区数据库，需要本地时间用 `date_default_timezone_set`），ImageMagick 不涉及本地时间，SSH 不声明时区（不设 `TZ` / 时区库）。`/proc/self/exe` 只有 C# 这个工具让垫片如实回答；本地用户信息只有 SSH 让垫片按 `ZC_PASSWD` 如实回答（`getpwuid` / `getpwnam`，安卓没有 `/etc/passwd`），别的工具不变。
 
@@ -105,9 +107,9 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 
 ### `run`：脚本 / 构建系统 / 跨工具互调
 
-- **脚本、构建系统（Makefile / package.json scripts）、跨工具互调**一律写 `"$ZCODE_NATIVE_DIR/libzctool.so" run <工具名> …`（模型 shell 里 `files/bin` 在 PATH 上，也可以直接写 `zc-tool run …`；`cli_run` 起的进程 PATH 只有系统目录，必须写完整路径）。
+- **脚本、构建系统（Makefile / package.json scripts）、跨工具互调**一律写 `"$ZCODE_NATIVE_DIR/libzctool.so" run <工具名> …`（模型 shell、`cli_run` 和工具进程的 `PATH` 都是 `<App>/files/bin:/system/bin:/system/xbin`，`files/bin` 里有 `git` / `node` / `protoc` 等；但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，脚本 / 构建系统仍推荐写完整路径；模型 shell 里也可直接写 `zc-tool run …`）。
 - 多入口或借运行时工具用 `--program <相对工具目录的路径>`：例如 `zc-tool run --program bin/cargo rust build`、`zc-tool run --program bin/jdk-javac jdk …`、`zc-tool run --program bin/java sqlline …`。
-- 自己推环境：入口把启动器要的环境、`PATH`（含 `files/bin`）、规则位置和**按目标工具重算的工具家**拼好；跨工具互调**不再 126**。
+- 自己推环境：入口把启动器要的环境、`PATH`（`<App>/files/bin:/system/bin:/system/xbin`）、规则位置和**按目标工具重算的工具家**拼好；跨工具互调**不再 126**。
 - **借别的工具启动的工具，入口会按规则补齐启动参数**（规则文件 `cliPolicy.runtimeLaunch` 是唯一来源）：短写法 `zc-tool run --program bin/java sqlline …` 入口会补 JVM 参数、`-cp`、主类、默认参数和 `LC_ALL=C.UTF-8`；`cli_run` 和 shell 函数已经拼过（参数里带主类）时入口一个字节都不改。
 - **它不解决**：直接按绝对路径执行工具程序仍然是 127 / 126（必须走入口）；JVM 自动补参（`-Xmx`、`LC_ALL=C.UTF-8` 等）要自己写全参数——`--program` 选 `jdk-*` 时入口不替你补，SQLLine 这类借工具启动的例外由入口按清单拼好。
 - 失败码：125 用法错；126 拒绝（停用、工具名或 `--program` 不合法、规则不对、启动失败）；127 没装、程序文件缺失、规则文件还没写出来；71 内存不够。
@@ -129,11 +131,11 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 
 ### `builtin`：外置工具调内置命令
 
-外置工具进程里要调内置命令时写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> [参数…]`（模型 shell 里可写 `zc-tool builtin …`）。只放行**第一批 10 个**：`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`；别的名字（`bash`、`go`、`java` 系、`gcc` 全家等）直接 126。
+外置工具进程里要调内置命令时写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> [参数…]`（模型 shell 里可写 `zc-tool builtin …`）。只放行**第一批 10 个**：`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`；别的名字（`bash`、`go`、`java` 系、`gcc` 全家等）直接 126。**内置 `yq` 不在这批名单里**（仍是 10 个），外置工具要处理 YAML 等数据时走下面的工作区转递，不要用 `builtin yq`。
 
 - **`git` 用隔离空家**（`<App>/cache/builtin/git/home`）、禁用钩子、提交身份固定，**读不到用户的 `~/.gitconfig` / `~/.git-credentials`**。
 - **内置子进程跑的是整机护栏**（能读写 App 目录和 `Download`、能读引擎和别的项目），比外置工具的窄权限宽；**白名单不是隔离**：放行 `make` / `node` 之后，它们的子孙照样能按 PATH 或绝对路径执行 `files/bin` 里任何程序。只在确实需要内置命令时用。
-- **它不改工具进程的 PATH**：`cli_run` 起的进程 PATH 没有 `files/bin`，工具必须显式调上面那行完整路径。
+- **工具进程的 `PATH` 与自动拦截**：`cli_run` 等工具进程的 `PATH` 本来就是 `<App>/files/bin:/system/bin:/system/xbin`（有 `git` / `node` / `protoc` 等），但 `builtin` **不是自动拦截器**——PATH 里能看见不等于工具内部敲 `git` / `node` 会自动走 `builtin`，跨 bionic/glibc 或窄权限也不保证直接调得动；工具要调内置命令仍显式写上面那行完整路径。
 - 失败码：125 用法错；126 命令不在白名单、规则缺条目、HOME / TMPDIR 不对；127 规则文件没写出来或内置程序不在；71 内存不够。
 
 ### `serve`：受控常驻服务（MCP 工具）
@@ -145,19 +147,19 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 `builtin` 只放行第一批 10 个。下面两类**一律走模型转递**（工具把输入放工作区 → 模型在自己的命令行里跑 → 输出放工作区 → 工具再读）：
 
 - **第二批**：`bash`、`go`、`gofmt`、`java` / `javac` / `jar` / `keytool` / `jshell`、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`。
-- **只有 shell 函数的**：`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`。
+- **只有 shell 函数的**：`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`。其中 `cmake` / `ctest` / `ninja` 是 1.7.6 内置的 shell 函数，**不是新增的 `builtin` 命令**，外置工具需要时同样走模型转递；项目依赖 `cmake/fetchcontent`、`cmake/cpm` 按项目管理（见 `c-go-projects` 技能）。
 
 三条规矩：
 
 1. 工具里需要这些命令时**不要直接调名字**（会失败），也**不要用 `builtin`**（不提供）。
 2. 输入、中间产物、输出**一律放工作区**（建议 `.zcode/artifacts/`）；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。
-3. 工具**内部自己**调的（不会停下来等）会失败：`composer` 调 git、Gradle 调 node 已由第一批 `builtin` 覆盖；`cargo` 的 `build.rs` 调 cc、R 的 `install.packages()` 调编译器这类，如实说「改成模型分步做」（或等以后的外置全量版 GCC）。
+3. 工具**内部自己**调的（不会停下来等）不能指望自动走 `builtin`：`builtin` 不是自动拦截器，`PATH` 里有 `files/bin`（含 `git` / `node` 等）也不等于跨 bionic/glibc 或权限都能直接调；`composer` 调 git、Gradle 调 node 这类仍可能失败，需要时显式用 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin git/node …` 或模型转递；`cargo` 的 `build.rs` 调 cc、R 的 `install.packages()` 调编译器这类，如实说「改成模型分步做」（或等以后的外置全量版 GCC）。
 
 ### 跨侧交接：一律走工作区
 
 - 模型 shell 的 `$TMPDIR` 是 App 缓存，外置工具没权限；外置工具的 `$TMPDIR` 是它自己家里的临时目录，模型也读写不到。**两边交接只能用当前工作区里的文件**（建议 `.zcode/artifacts/`），产物也落工作区，再按需要由你在工作区与 `Download` 之间搬运。
 - **内置媒体工具、文档工具、内置 Python 不会自动调外置工具**（这一版没有做桥，媒体「窄桥」也没做）：需要外置能力时，由你单独跑外置工具，把输入从工作区交给它、产物读回工作区。内置 Python 仍保持隔离：审计钩子硬拒子进程，也不能用 ctypes / Java 互调。
-- 内置命令和工具互调：脚本 / 构建系统调外置工具走 `zc-tool run`；外置工具调第一批内置命令走 `zc-tool builtin <命令>`；其余走模型转递。
+- 内置命令和工具互调：脚本 / 构建系统调外置工具走 `zc-tool run`；外置工具调第一批内置命令走 `zc-tool builtin <命令>`；其余走模型转递。内置 `yq` 不是外置 CLI、也不在 `builtin` 名单里，和外置工具只按上面的工作区转递协作（模型 shell 里直接运行受限 `yq`，输入 / 输出都在当前工作区）。
 
 ### 失败码（统一入口）
 

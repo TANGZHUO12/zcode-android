@@ -653,6 +653,12 @@ object StringsSettingsTable {
     const val CLI_INSTALL_DESC_LATEX = "需要联网下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。{advice}装完当场能用，不用重启引擎；它是「Python（外置）」卡片下的子项，借外置 Python 3.13 运行，要先装好并打开 Python（外置）；首次在项目里运行会离线解出约 87 MB 到项目依赖目录；App 里没有内置的 LaTeX，它只有开关、不分两档，「技能」里会多出一份使用说明，关掉开关或卸载时会一起消失；卸载不删各项目依赖，仍在「设置 → 项目管理 → 项目依赖」里按项目清理。"
     const val CLI_REMOVE_DESC_LATEX = "会把外置 LaTeX 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。Python（外置）和工作区里的文件不受影响；各项目首次运行时解出的 LaTeX 依赖（项目依赖 latex-texmf）不会被删，仍留在「设置 → 项目管理 → 项目依赖」里按项目清理，以后要用可以随时在这里重装。"
     const val CLI_REMOVED_NOTICE_LATEX = "已删除「{name}」：程序和对应技能都清掉了。Python（外置）不受影响，各项目的 LaTeX 项目依赖（latex-texmf）不删，仍在「设置 → 项目管理 → 项目依赖」里按项目清理；以后要用可以随时重装。"
+
+    // ---- 设置 → 外观：美术风格（1.7.6「国风简约」；用户 2026-12-21 定，放在界面主题下面、界面字号上面）----
+    const val APPEARANCE_ART_STYLE = "美术风格"
+    const val APPEARANCE_ART_STYLE_DESCRIPTION = "选择界面和控件的视觉风格；界面字体可在下面单独设置。"
+    const val APPEARANCE_ART_STYLE_DOODLE = "时尚涂鸦"
+    const val APPEARANCE_ART_STYLE_GUOFENG = "国风简约"
 }
 
 /** 设置页文案的英文。 */
@@ -1222,6 +1228,12 @@ object StringsSettingsEn {
     const val CLI_INSTALL_DESC_LATEX = "Downloads about {dlMb} MB over the network and takes about {instMb} MB once installed (the download is deleted automatically afterwards). {advice} It works as soon as it's installed, with no engine restart; it is a sub-item under the Python (external) card and runs on external Python 3.13, so Python (external) must be installed and switched on first; the first run in a project unpacks about 87 MB offline into the project dependency directory; there's no built-in LaTeX in the app, so it just has a switch and no modes, and a set of instructions is added to “Skills” and disappears when the switch is turned off or the tool is deleted; deleting it doesn't delete each project's dependencies, which stay under “Settings → Project Management → Dependencies” to be cleaned up per project."
     const val CLI_REMOVE_DESC_LATEX = "This deletes the external LaTeX program, the data in its own directory, and its instructions in “Skills”. Python (external) and files in the workspace are not affected; the LaTeX dependency unpacked in each project on first run (the latex-texmf project dependency) is not deleted and stays under “Settings → Project Management → Dependencies” to be cleaned up per project, and you can reinstall here any time you need it."
     const val CLI_REMOVED_NOTICE_LATEX = "Deleted “{name}”: the program and its skill are cleared. Python (external) is unaffected, and each project's LaTeX project dependency (latex-texmf) is kept and stays under “Settings → Project Management → Dependencies” to be cleaned up per project; reinstall it any time you need it later."
+
+    // ---- 设置 → 外观：美术风格（1.7.6「国风简约」；用户 2026-12-21 定，放在界面主题下面、界面字号上面）----
+    const val APPEARANCE_ART_STYLE = "Art style"
+    const val APPEARANCE_ART_STYLE_DESCRIPTION = "Choose the visual style of the interface and controls; the UI font can be set separately below."
+    const val APPEARANCE_ART_STYLE_DOODLE = "Doodle Chic"
+    const val APPEARANCE_ART_STYLE_GUOFENG = "Guofeng Minimal"
 }
 
 /** 设置页文案入口：调用点一律从这里取，切语言不用改调用点。 */
@@ -1758,4 +1770,10 @@ object StringsSettings {
     val CLI_INSTALL_DESC_LATEX get() = uiText(StringsSettingsTable.CLI_INSTALL_DESC_LATEX, StringsSettingsEn.CLI_INSTALL_DESC_LATEX)
     val CLI_REMOVE_DESC_LATEX get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_LATEX, StringsSettingsEn.CLI_REMOVE_DESC_LATEX)
     val CLI_REMOVED_NOTICE_LATEX get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_LATEX, StringsSettingsEn.CLI_REMOVED_NOTICE_LATEX)
+
+    // ---- 设置 → 外观：美术风格（1.7.6）----
+    val APPEARANCE_ART_STYLE get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE, StringsSettingsEn.APPEARANCE_ART_STYLE)
+    val APPEARANCE_ART_STYLE_DESCRIPTION get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE_DESCRIPTION, StringsSettingsEn.APPEARANCE_ART_STYLE_DESCRIPTION)
+    val APPEARANCE_ART_STYLE_DOODLE get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE_DOODLE, StringsSettingsEn.APPEARANCE_ART_STYLE_DOODLE)
+    val APPEARANCE_ART_STYLE_GUOFENG get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE_GUOFENG, StringsSettingsEn.APPEARANCE_ART_STYLE_GUOFENG)
 }

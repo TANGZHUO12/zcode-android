@@ -36,6 +36,7 @@ import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.findChildOfType
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 
 /**
  * 对话里的表格（替换渲染库自带的那一个）。
@@ -65,7 +66,7 @@ fun ZMarkdownTable(content: String, node: ASTNode, style: TextStyle, modifier: M
     if (columns == 0) return
     val alignment = remember(node) { columnAlignments(node.findChildOfType(GFMTokenTypes.TABLE_SEPARATOR), content, columns) }
 
-    BoxWithConstraints(modifier = modifier.background(colors.tableBackground, RoundedCornerShape(TABLE_CORNER))) {
+    BoxWithConstraints(modifier = modifier.background(colors.tableBackground, rememberArtStyleShape(TABLE_CORNER, RoundedCornerShape(TABLE_CORNER)))) {
         // 可用宽度要从滚动容器外面拿：滚动容器里面的最大宽度是无限的。
         val availablePx = with(density) { maxWidth.roundToPx() }
         val grid = remember { TableGrid() }

@@ -49,6 +49,7 @@ import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.plural
 import com.tangzhuo.zcode.ui.shell.NewWorkspaceDialog
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -122,7 +123,7 @@ fun ProjectManagementSection(model: AppModel) {
 
         // 建议卡片：有疑似不再使用的项目时提示，点「复核」切到那个筛选并把它们都选上。
         if (filter == ProjectFilter.All && unused.total > 0 && tree != null) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ZCodeTheme.colors.card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(ZCodeTheme.colors.card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(countMessage(unused.total, Zh.PROJECT_MANAGEMENT_SUGGESTION_TITLE, Zh.PROJECT_MANAGEMENT_SUGGESTION_TITLE_ONE), style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (unused.missing > 0) Text(countMessage(unused.missing, Zh.PROJECT_MANAGEMENT_SUGGESTION_MISSING, Zh.PROJECT_MANAGEMENT_SUGGESTION_MISSING_ONE), style = ZCodeType.uiSm, color = ZCodeTheme.colors.warning)
@@ -201,7 +202,7 @@ fun ProjectManagementSection(model: AppModel) {
 
         // 已移除的项目（默认收起）：每一行可以恢复。
         if (removed.isNotEmpty()) {
-            val rounded = RoundedCornerShape(12.dp)
+            val rounded = rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))
             Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(rounded).background(ZCodeTheme.colors.card)) {
                 Row(Modifier.fillMaxWidth().zClickable(shape = rounded) { removedOpen = !removedOpen; if (!removedOpen) removedShown = REMOVED_FIRST }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(ZIcons.FolderX, contentDescription = null, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(16.dp))
@@ -312,7 +313,7 @@ private fun ProjectRowView(row: ProjectRow, now: Long, selected: Boolean, busy: 
                             label,
                             style = ZCodeType.uiSm,
                             color = if (row.reason == ProjectUnusedReason.Missing) colors.warning else colors.foregroundSubtle,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                            modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
                 }

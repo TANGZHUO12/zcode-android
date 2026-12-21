@@ -4,7 +4,7 @@
 //   node tools/test-builtin-skills.cjs
 //
 // 守住这些事：
-//   1. 十四份技能都在，文件头的 name 和目录名一致，我们自己写的那些 description 不为空、不超过 250 字符、单个文件不超过 350 行。
+//   1. 十五份技能都在，文件头的 name 和目录名一致，我们自己写的那些 description 不为空、不超过 250 字符、单个文件不超过 350 行。
 //      从上游原样复制的 dynamic-workflows 不按这几条查（它本来就长、文件头多一项），只核对她和 NOTICE.md 里记的哈希一致。
 //   2. 装到用户的技能目录之后和项目里的文件一字不差；已经一样时不重写；被改过或删掉会在下次启动时还原。
 //   3. names 参数只装指定的那几份（browser-bridge.mjs 和 build-tools.mjs 各自只管自己那一份）。
@@ -21,7 +21,7 @@ const skillsRoot = path.join(engineDir, 'skills')
 const { builtinSkills, installBuiltinSkills } = require(path.join(engineDir, 'builtin-skills.mjs'))
 
 // 无线调试没有单独的一份（1.6.5 开发期间有过，后来退役）：规矩写在六个 adbw_ 工具自己的说明里。
-const EXPECTED = ['c-go-projects', 'cli', 'java-projects', 'documents', 'dynamic-workflows', 'git', 'media', 'nas', 'npm-packages', 'protobuf', 'python-run', 'vault', 'zcode-browser', '涂鸦zcode使用引导']
+const EXPECTED = ['c-go-projects', 'cli', 'java-projects', 'documents', 'dynamic-workflows', 'git', 'media', 'nas', 'npm-packages', 'protobuf', 'python-run', 'vault', 'yq', 'zcode-browser', '涂鸦zcode使用引导']
 // 原样从上游复制来的技能（1.6.0 的 dynamic-workflows）：它很长、文件头比我们的多一项，是上游教模型写工作流的完整说明。
 // 不按「我们自己写的技能」的规矩查它，只钉住「没人动过」——哈希记在它目录里的 NOTICE.md。
 const VENDORED = ['dynamic-workflows']
@@ -39,7 +39,7 @@ try {
   const skills = builtinSkills(engineDir)
   const byName = Object.fromEntries(skills.map(skill => [skill.name, skill]))
 
-  test('十四份内置技能都在；我们自己写的文件头规范、单个文件不超过 350 行', () => {
+  test('十五份内置技能都在；我们自己写的文件头规范、单个文件不超过 350 行', () => {
     assert.deepEqual(skills.map(skill => skill.name).sort((a, b) => a.localeCompare(b, 'en')), [...EXPECTED].sort((a, b) => a.localeCompare(b, 'en')))
     for (const skill of skills) {
       assert.match(skill.content, new RegExp('^---\\nname: ' + escape(skill.name) + '\\n'), `${skill.name}：name 要和目录名一致`)
@@ -107,19 +107,64 @@ try {
       assert.ok(!guide.includes(stale), `使用引导里还有 1.6.6 过时说法：「${stale}」`)
     }
     assert.ok(guide.includes('默认只有内置 `python_run`'), '使用引导要写明默认只有内置 python_run，装了外置 Python 才有命令行 python')
+    // 使用引导的目录名单必须跟着唯一护栏名单补齐；private 不能只被概括成“只读”。
+    for (const needed of ['files/protoc', 'files/gdb', 'files/vault', 'files/run/private', '其中 `files/run/private` 连读都不许']) {
+      assert.ok(guide.includes(needed), `使用引导的受保护 / 秘密目录名单缺少「${needed}」`)
+    }
+  })
+
+  test('yq：内置命令不是外置 CLI、不在 builtin；固定安全限制、路径门禁、机器调用、分工和工作区交接齐全', () => {
+    const yq = byName['yq'].content
+    for (const needed of [
+      '`yq`', '内置命令', '不是外置 CLI 工具', '不在「设置 → CLI」', '没有 `cli-yq` 随行技能', '不在 `zc-tool builtin` 白名单',
+      '`zc-tool builtin yq` 会返回 126', '--security-disable-env-ops=true', '--security-disable-file-ops=true',
+      '不能传任何 `--security-*` 参数', 'system', 'allow-write-any-path', 'unsafe shell',
+      'Lua / shell / sh 输入输出已经在编译时移除', 'yq_nolua,yq_noshell,yq_nosh',
+      '--from-file', '--split-exp-file', '--front-matter', '-f...', '.yq 表达式文件',
+      '普通输入文件和 `-i` 目标', '当前项目目录', 'Download', '普通非符号链接文件', 'canonical path 不得越界',
+      '`split-exp` 只能在当前目录内', '`-i` 仍由 YQ', '-p=...', '-o=...', '--no-colors', '不要随意加 `-e`',
+      'stdout 放数据', 'stderr 放错误', 'jq', 'PyYAML', 'Node', 'js-yaml', 'read_document', '工作区', '模型转递', '.zcode/artifacts/',
+      '--version', '--help', '项目管理 → 项目依赖', '没有运行期下载',
+    ]) {
+      assert.ok(yq.includes(needed), `yq 技能里缺少「${needed}」`)
+    }
+    // 危险能力必须明确写成禁止，而不是写成可用的做法。
+    for (const needed of ['不得打开 system 操作', '不得放宽写路径', '不得使用 unsafe shell 输出', '都不可用']) {
+      assert.ok(yq.includes(needed), `yq 技能里缺少禁止说明「${needed}」`)
+    }
+    // 不新增外置随行技能、不把 yq 混进内置名单的随行技能。
+    assert.ok(!fs.existsSync(path.join(engineDir, 'cli', 'skills', 'cli-yq')), '不应新增 cli-yq 随行技能')
+    assert.ok(!fs.existsSync(path.join(engineDir, 'cli', 'skills', 'yq')), '不应新增 yq 外置随行技能')
+    // 使用引导和 cli 技能都要有真实路由：内置、不是外置 CLI、不是 builtin。
+    const guide = byName['涂鸦zcode使用引导'].content
+    for (const needed of ['内置 `yq`', '不是外置 CLI', '不在「设置 → CLI」', '不在 `zc-tool builtin` 名单', '`yq` 技能', 'yq -p=json -o=yaml']) {
+      assert.ok(guide.includes(needed), `使用引导里缺少 yq 路由「${needed}」`)
+    }
+    const cli = byName['cli'].content
+    for (const needed of ['内置 `yq` 不是外置 CLI', '不占这 16 个外置工具的名额', '不在 `zc-tool builtin` 名单里', '第一批 10 个', '工作区模型转递', '`zc-tool builtin yq` 返回 126']) {
+      assert.ok(cli.includes(needed), `cli 技能里缺少 yq 路由「${needed}」`)
+    }
   })
 
   test('cli：16 个外置工具、显示名、统一入口/转递/builtin/cc/serve、1.7.5 项目依赖与 OCR/LaTeX 限制；Godot 本版撤下', () => {
     const cli = byName['cli'].content
     // 1.7.5：16 个工具；显示名带（外置）的按清单，libtv 不动；项目依赖按项目隔离并在项目管理清理。
     // 保留 OCR / LaTeX：它们是 Python 卡片下的子项，先装并开 Python；serve 只支持 php / python。Godot 撤下。
-    for (const needed of ['cli_list', 'cli_run', 'cli_serve', 'cli_stop', 'cli_services', 'zc-tool', 'builtin', '转递', 'libtv', 'Python（外置）', 'ffmpeg（外置）', 'curl（外置）', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程（外置）', '科学计算（外置）', 'OCR（外置）', 'LaTeX（外置）', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'cli-ocr', 'cli-latex', 'jdk-javac', 'jdk-cache', 'GRADLE_USER_HOME', 'MAVEN_OPTS', 'ANDROID_USER_HOME', '"program": "cargo"', 'dart <子命令>', 'dart compile exe', 'PUB_CACHE', '"program": "r-script"', '`r-script`', 'R_LIBS_USER', 'r-lib', '纯 R 包安装未真机验证', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装', '`octave`', 'cli-octave', 'PHP（外置）', 'cli-php', '`php`', 'php --version', 'PHP 8.4.29', 'Debian 13 官方包', '8 GB', '35 MB', '111 MB', 'COMPOSER_CACHE_DIR', 'composer-cache', '第二套 glibc', '不会编译', 'ImageMagick（外置）', '`imagemagick`', 'cli-imagemagick', 'imagemagick -version', 'Ghostscript', 'C#（外置）', '`dotnet`', 'cli-dotnet', 'dotnet --version', '.NET 10', '只有微软', 'NuGet', 'NUGET_PACKAGES', 'NUGET_HTTP_CACHE_PATH', 'nuget', 'SQLLine（外置）', '`sqlline`', 'cli-sqlline', 'JDBC', 'SQLite', 'sqlite-jdbc 3.55.0.0', '19 MB', '20 MB', '12 GB', '256 MB', '1 GB', '可选子项', '借了运行时的工具', 'SSH（外置）', '`ssh`', 'cli-ssh', 'OpenSSH 10.0p2', 'passwd', '5 MB', '15 MB', '只能密钥认证', '只能连 IPv4', 'PP-OCRv6 small', '不联网', 'ocr-site', 'LaTeX', 'XeLaTeX', 'TeX Live 2020', 'latex-texmf', '项目管理', '没有专属依赖子目录', 'cc ocr', 'cc latex', '16 个外置工具']) {
+    for (const needed of ['cli_list', 'cli_run', 'cli_serve', 'cli_stop', 'cli_services', 'zc-tool', 'builtin', '转递', 'libtv', 'Python（外置）', 'ffmpeg（外置）', 'curl（外置）', 'Rust（外置）', 'JDK（外置）', 'Dart（外置）', 'R工程（外置）', '科学计算（外置）', 'OCR（外置）', 'LaTeX（外置）', 'cli-libtv', 'cli-python', 'cli-ffmpeg', 'cli-curl', 'cli-rust', 'cli-jdk', 'cli-dart', 'cli-r', 'cli-ocr', 'cli-latex', 'jdk-javac', 'jdk-cache', 'GRADLE_USER_HOME', 'MAVEN_OPTS', 'ANDROID_USER_HOME', '"program": "cargo"', 'dart <子命令>', 'dart compile exe', 'PUB_CACHE', '"program": "r-script"', '`r-script`', 'R_LIBS_USER', 'r-lib', '纯 R 包安装未真机验证', '设置 → CLI', '没有安装', 'Download', '整个存储', '已停用', '126', 'SSL_CERT_FILE', '不主动劝装', '`octave`', 'cli-octave', 'PHP（外置）', 'cli-php', '`php`', 'php --version', 'PHP 8.4.29', 'Debian 13 官方包', '8 GB', '35 MB', '111 MB', 'COMPOSER_CACHE_DIR', 'composer-cache', '第二套 glibc', '不会编译', 'ImageMagick（外置）', '`imagemagick`', 'cli-imagemagick', 'imagemagick -version', 'Ghostscript', 'C#（外置）', '`dotnet`', 'cli-dotnet', 'dotnet --version', '.NET 10', '只有微软', 'NuGet', 'NUGET_PACKAGES', 'NUGET_HTTP_CACHE_PATH', 'nuget', 'SQLLine（外置）', '`sqlline`', 'cli-sqlline', 'JDBC', 'SQLite', 'sqlite-jdbc 3.55.0.0', '19 MB', '20 MB', '12 GB', '256 MB', '1 GB', '可选子项', '借了运行时的工具', 'SSH（外置）', '`ssh`', 'cli-ssh', 'OpenSSH 10.0p2', 'passwd', '5 MB', '15 MB', '只能密钥认证', '只能连 IPv4', 'PP-OCRv6 small', '不联网', 'ocr-site', 'LaTeX', 'XeLaTeX', 'TeX Live 2020', 'latex-texmf', '项目管理', '没有专属依赖子目录', 'cc ocr', 'cc latex', 'cmake', 'ctest', 'ninja', '不是新增的 `builtin`', 'cmake/fetchcontent', 'cmake/cpm', '16 个外置工具', '<App>/files/bin:/system/bin:/system/xbin', '`files/bin` 里有 `git` / `node` / `protoc` 等', 'PATH 可见不等于跨 bionic/glibc 或权限都能直接调', '`builtin` **不是自动拦截器**', '15 个处理工具', 'media_status', 'media_cancel', '17 个 MCP 工具']) {
       assert.ok(cli.includes(needed), `cli 技能里缺少「${needed}」`)
     }
+    // 1.7.6：cmake / ctest / ninja 是内置 shell 函数、不是新增 builtin；外置需要时走模型转递，项目依赖按项目管理。
+    const shellOnlyLine = cli.split('\n').find(line => line.startsWith('- **只有 shell 函数的**')) ?? ''
+    for (const needed of ['`cmake`', '`ctest`', '`ninja`']) {
+      assert.ok(shellOnlyLine.includes(needed), `cli 的只有 shell 函数名单缺少 ${needed}`)
+    }
+    const builtinLine = cli.split('\n').find(line => line.includes('只放行**第一批 10 个**')) ?? ''
+    assert.ok(builtinLine.length > 0, 'cli 里找不到 builtin 第一批十个的说明')
+    assert.ok(!/(?:`cmake`|`ctest`|`ninja`)/.test(builtinLine), 'cli 的 builtin 白名单还是第一批十个，不能把 cmake / ctest / ninja 写进去')
     // 写死「七个 / 八个 / 九个 / 十个」的地方要跟着改成十三个。
     assert.ok(!/(?<!十)(七个|八个|九个|十个|十一个|十二个|十三个|十四个)/.test(cli), 'cli 技能里还写着「七个 / 八个 / 九个 / 十个 / 十一个 / 十二个 / 十三个 / 十四个」工具')
     // 模型不再有 cli_install；libtv 专属内容已迁到随行技能 cli-libtv。
-    for (const stale of ['cli_install', '清单里现在只有', 'libtv login', 'libtv download', '.libtv/project.json', '--watermark', 'libtv-login.log', '没有项目依赖目录', '装不了新的 CRAN 包', 'Dart 的 pub 缓存在它自己的家里', 'R 的 `R_LIBS_USER` 在它家里']) {
+    for (const stale of ['cli_install', '清单里现在只有', 'libtv login', 'libtv download', '.libtv/project.json', '--watermark', 'libtv-login.log', '没有项目依赖目录', '装不了新的 CRAN 包', 'Dart 的 pub 缓存在它自己的家里', 'R 的 `R_LIBS_USER` 在它家里', '`go-run`、`go-test`）。', 'PATH 只有系统目录', 'PATH 里没有 `git`', '已由第一批 `builtin` 覆盖', '15 个媒体工具', '它不改工具进程的 PATH']) {
       assert.ok(!cli.includes(stale), `cli 技能里不该再出现：「${stale}」`)
     }
     // 随行技能在 engine/cli/skills/，不该混进内置 12 份名单。
@@ -136,15 +181,15 @@ try {
     assert.ok(!/PHP|cli-php|\.php/.test(media), 'media 技能里不该出现 PHP 指路（PHP 的 gd 不是媒体工具）')
   })
 
-  test('c-go-projects：C 和 Go 的能力都是这一版的（1.5.9）；C# 工程指到外置 C#', () => {
+  test('c-go-projects：C 和 Go 的能力都是这一版的（1.5.9）；builtin make 注入同源 ZCODE_GCC_FLAGS、PATH 有 files/bin，但仍整机护栏 / bionic / 不放行 gcc 全家；C# 工程指到外置 C#', () => {
     const cgo = byName['c-go-projects'].content
-    for (const needed of ['cc', 'tcc', 'Makefile', 'go build', 'gofmt', 'go vet', 'go-run', 'go-test', 'wasm', 'cgo', '项目管理', 'C#', '`.csproj`', 'cli-dotnet']) {
+    for (const needed of ['cc', 'tcc', 'Makefile', 'CMake', 'ctest', 'ninja', 'cmake/fetchcontent', 'cmake/cpm', 'go build', 'gofmt', 'go vet', 'go-run', 'go-test', 'wasm', 'cgo', '项目管理', 'C#', '`.csproj`', 'cli-dotnet', 'guard-rules 会把同一套 `ZCODE_GCC_FLAGS` 注入它的固定规则环境', '`PATH` 有 `files/bin`', '整机护栏', 'bionic 安卓产物', '外置 glibc 库仍走 `zc-tool cc`', '永久不放行', '引擎启动时把与函数同源的 `ZCODE_GCC_FLAGS` 放进进程环境', '`~/.zcode/gcc-tools.sh` 也同源导出', '普通外置工具进程的环境过白名单']) {
       assert.ok(cgo.includes(needed), `c-go-projects 里缺少「${needed}」`)
     }
     // 编出来的原生程序不能运行，这条必须如实写。
     assert.ok(/不能运行|Permission denied/.test(cgo), 'c-go-projects 没写「编出来的原生程序不能运行」')
-    // 过时的说法不许写回来：Go 不是只能借 NAS，手机上能编 Go。
-    for (const stale of ['Go 只能借 NAS', '手机上不能编 Go', '没有 numpy']) {
+    // 过时的说法不许写回来：Go 不是只能借 NAS，手机上能编 Go；手机上也已经有 CMake / Ninja / CTest；builtin make 不是被剥掉 GCC 参数。
+    for (const stale of ['Go 只能借 NAS', '手机上不能编 Go', '没有 numpy', '没有 CMake', '不支持 CMake', '而且 **`ZCODE_GCC_FLAGS` 在工具进程里会被剥掉**', '不要指望 `make` / `builtin`', '不要塞进 `zc-tool builtin make`', '函数文件里已经导出']) {
       assert.ok(!cgo.includes(stale), `c-go-projects 里出现了过时的说法：「${stale}」`)
     }
     // 1.7.5：受控 GDB 并进这一份，16 个工具和真实限制要写全。
@@ -197,18 +242,31 @@ try {
     }
   })
 
-  test('npm-packages：写文档的两个库不用装（1.5.9）', () => {
+  test('npm-packages：写文档的两个库不用装（1.5.9）；脚本里外置工具 PATH 写实际值、不写没有 files/bin', () => {
     const npm = byName['npm-packages'].content
-    for (const needed of ['vite@7', 'vitest@3', 'pnpm add -D typescript', 'wasm', 'lightningcss', '6.x', 'http://127.0.0.1', 'pnpm dlx', 'pnpm exec', 'require("docx")', 'require("pptxgenjs")', '不要 `pnpm add`']) {
+    for (const needed of ['vite@7', 'vitest@3', 'pnpm add -D typescript', 'wasm', 'lightningcss', '6.x', 'http://127.0.0.1', 'pnpm dlx', 'pnpm exec', 'require("docx")', 'require("pptxgenjs")', '不要 `pnpm add`', '<App>/files/bin:/system/bin:/system/xbin', 'PATH 可见不等于跨 bionic/glibc 或权限都能直接调']) {
       assert.ok(npm.includes(needed), `npm-packages 里缺少「${needed}」`)
     }
     // esbuild 已经由 App 自带，不许再把它列进「装不了」的那一串里。
     assert.ok(!/常见的：[^。]*\besbuild\b/.test(npm), 'npm-packages 里还把 esbuild 列成装不了的包')
+    for (const stale of ['`cli_run` 那条路的 PATH 里没有 `files/bin`', 'PATH 里没有', 'PATH 没有 `files/bin`']) {
+      assert.ok(!npm.includes(stale), `npm-packages 里还有错误 PATH 说法：「${stale}」`)
+    }
+  })
+
+  test('git：工具进程 PATH 里有 files/bin/git；builtin git 只否认继承用户凭据 / ~/.gitconfig，不否认 PATH', () => {
+    const git = byName['git'].content
+    for (const needed of ['<App>/files/bin:/system/bin:/system/xbin', '`files/bin` 里有 `git`', 'PATH 可见不等于跨 bionic/glibc 或权限都能直接调', '`builtin` **不是自动拦截器**', '`builtin git`', '隔离空家', '`~/.gitconfig` / `~/.git-credentials`']) {
+      assert.ok(git.includes(needed), `git 技能里缺少「${needed}」`)
+    }
+    for (const stale of ['不会自动继承你的 PATH', '不改工具进程的 PATH', 'PATH 里没有 `git`', 'PATH 没有 `files/bin`']) {
+      assert.ok(!git.includes(stale), `git 技能里还有错误 PATH 说法：「${stale}」`)
+    }
   })
 
   test('python-run：numpy / pandas / matplotlib 的说法是对的（1.6.1）', () => {
     const py = byName['python-run'].content
-    for (const needed of ['Pillow', 'WebP', 'chaquopy-ext', 'numpy 1.26.2', 'pandas 2.1.3', 'zc_dep_ensure py-data', 'Agg', 'fontManager.addfont']) {
+    for (const needed of ['Pillow', 'WebP', 'chaquopy-ext', 'numpy 1.26.2', 'pandas 2.1.3', 'zc_dep_ensure py-data', 'Agg', 'fontManager.addfont', 'files/cmake', 'files/share']) {
       assert.ok(py.includes(needed), `python-run 里缺少「${needed}」`)
     }
     // 这版唯一的硬冲突：以前写着「没有 numpy / pandas / matplotlib」，现在必须没有这句话。
@@ -254,11 +312,11 @@ try {
 
   test('nas：什么时候该上 NAS 是按这一版的能力分的；手机上的 PHP / ImageMagick / C# 也属于不要推给 NAS 的那一类', () => {
     const nas = byName['nas'].content
-    for (const needed of ['apt-get', 'cgo', 'ffmpeg', 'Playwright', 'pandas', 'go build', 'PHP（外置）', 'cli-php', 'composer.json', 'ImageMagick（外置）', 'cli-imagemagick', 'C#（外置）', 'cli-dotnet', 'SQLLine（外置）', 'cli-sqlline', 'SQLite', 'OCR（外置）', 'cli-ocr', 'LaTeX（外置）', 'cli-latex', '不联网', 'composer-cache', '项目依赖']) {
+    for (const needed of ['apt-get', 'cgo', 'ffmpeg', 'Playwright', 'pandas', 'go build', 'CMake', 'Ninja', 'CTest', 'Ninja 生成器', 'bionic', 'PHP（外置）', 'cli-php', 'composer.json', 'ImageMagick（外置）', 'cli-imagemagick', 'C#（外置）', 'cli-dotnet', 'SQLLine（外置）', 'cli-sqlline', 'SQLite', 'OCR（外置）', 'cli-ocr', 'LaTeX（外置）', 'cli-latex', '不联网', 'composer-cache', '项目依赖']) {
       assert.ok(nas.includes(needed), `nas 里缺少「${needed}」`)
     }
-    // 手机能做的事不许再推给 NAS。
-    for (const stale of ['Go 只能借 NAS', 'pandas 只能', '手机上做不了 pandas']) {
+    // 手机能做的事不许再推给 NAS；CMake / Ninja / CTest 已经是手机内置能力（只支持 bionic / Ninja 工程）。
+    for (const stale of ['Go 只能借 NAS', 'pandas 只能', '手机上做不了 pandas', '没有 CMake', '手机上装不了 CMake', 'CMake 只能借 NAS']) {
       assert.ok(!nas.includes(stale), `nas 里出现了过时的说法：「${stale}」`)
     }
     // 手机上现在有 TinyCC 和 GCC 16.2；文档截图也能用 page 看任意一页。
@@ -418,6 +476,69 @@ try {
     assert.ok(fs.existsSync(path.join(mine, 'SKILL.md')), '用户自己的技能不该被动')
     for (const name of ['android-cli', 'c-projects', '无线调试']) {
       assert.ok(!builtinSkills(engineDir).some(skill => skill.name === name), `${name} 还在内置技能里，不该列在退役名单里`)
+    }
+  })
+
+  test('新增 yq 技能第一次接管名字：旧版用户的同名目录原样保留，之后正常更新内置版本', () => {
+    const home = path.join(root, 'home-yq-existing-user')
+    const skills = path.join(home, '.zcode', 'skills')
+    const custom = path.join(skills, 'yq')
+    fs.mkdirSync(path.join(custom, 'references'), { recursive: true })
+    fs.writeFileSync(path.join(custom, 'SKILL.md'), '用户自己的 yq 技能')
+    fs.writeFileSync(path.join(custom, 'references', 'mine.md'), '不能丢的用户内容')
+    // 已经有一个备份名时也必须避让，不能覆盖上一次保留的内容。
+    const existingBackup = path.join(skills, 'yq-user')
+    fs.mkdirSync(existingBackup)
+    fs.writeFileSync(path.join(existingBackup, 'SKILL.md'), '上一次保留的内容')
+
+    const first = installBuiltinSkills({ home, engineDir, names: ['yq'], log: () => {} })
+    assert.equal(first.length, 1)
+    assert.ok(first[0].changed)
+    const preserved = path.join(skills, 'yq-user-2')
+    assert.equal(fs.readFileSync(path.join(preserved, 'SKILL.md'), 'utf8'), '用户自己的 yq 技能')
+    assert.equal(fs.readFileSync(path.join(preserved, 'references', 'mine.md'), 'utf8'), '不能丢的用户内容')
+    assert.equal(fs.readFileSync(path.join(existingBackup, 'SKILL.md'), 'utf8'), '上一次保留的内容')
+    assert.equal(fs.readFileSync(path.join(custom, 'SKILL.md'), 'utf8'), byName.yq.content)
+    assert.ok(fs.existsSync(path.join(custom, '.zcode-builtin-owner')), '内置 yq 要带来源标记，下次才能和旧版用户内容区分')
+
+    const before = fs.readdirSync(skills).sort()
+    const second = installBuiltinSkills({ home, engineDir, names: ['yq'], log: () => {} })
+    assert.ok(!second[0].changed, '内置版本已经装过后，第二次启动不该再备份或重写')
+    assert.deepEqual(fs.readdirSync(skills).sort(), before, '第二次启动不能新增重复的用户备份')
+  })
+
+  test('yq 首次接管也保护普通文件、符号链接和内容不符的同名标记', () => {
+    const install = home => installBuiltinSkills({ home, engineDir, names: ['yq'], log: () => {} })
+    for (const kind of ['file', 'symlink', 'wrong-marker']) {
+      const home = path.join(root, `home-yq-${kind}`)
+      const skills = path.join(home, '.zcode', 'skills')
+      const target = path.join(skills, 'yq')
+      const external = path.join(home, 'external')
+      fs.mkdirSync(skills, { recursive: true })
+      fs.mkdirSync(external)
+      fs.writeFileSync(path.join(external, 'SKILL.md'), `用户内容-${kind}`)
+      if (kind === 'file') {
+        fs.writeFileSync(target, '用户内容-file')
+      } else if (kind === 'symlink') {
+        fs.symlinkSync(external, target, 'dir')
+      } else {
+        fs.mkdirSync(target)
+        fs.writeFileSync(path.join(target, 'SKILL.md'), '用户内容-wrong-marker')
+        fs.writeFileSync(path.join(target, '.zcode-builtin-owner'), '这不是 App 的所有权标记')
+      }
+
+      install(home)
+      const preserved = path.join(skills, 'yq-user')
+      if (kind === 'symlink') {
+        assert.equal(fs.readlinkSync(preserved), external, '软链备份必须保留链接本身，不能跟随或改写目标')
+      } else if (kind === 'file') {
+        assert.equal(fs.readFileSync(preserved, 'utf8'), '用户内容-file')
+      } else {
+        assert.equal(fs.readFileSync(path.join(preserved, 'SKILL.md'), 'utf8'), '用户内容-wrong-marker')
+        assert.equal(fs.readFileSync(path.join(preserved, '.zcode-builtin-owner'), 'utf8'), '这不是 App 的所有权标记')
+      }
+      assert.equal(fs.readFileSync(path.join(external, 'SKILL.md'), 'utf8'), `用户内容-${kind}`)
+      assert.equal(fs.readFileSync(path.join(target, 'SKILL.md'), 'utf8'), byName.yq.content)
     }
   })
 

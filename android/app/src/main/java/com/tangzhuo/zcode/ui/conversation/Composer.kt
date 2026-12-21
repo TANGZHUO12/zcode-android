@@ -71,6 +71,7 @@ import com.tangzhuo.zcode.ui.composer.buildSlashPanel
 import com.tangzhuo.zcode.ui.composer.buildTriggerPanel
 import com.tangzhuo.zcode.ui.composer.mentionColor
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeColors
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
@@ -390,7 +391,7 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
             }
         }
 
-        // 涂鸦皮肤：输入框是一张手画了边的卡片（主笔加补笔）。
+        // 形状和描边由当前 ArtStyleSpec 分发：涂鸦是手画卡片（主笔加补笔），国风是干净切角、一笔墨线。
         val shape = rememberSketchShape(ZSizes.radius2xl, seed = 4, wobble = 1.dp)
         val doodle = DoodleTheme.colors
         Column(
@@ -479,10 +480,12 @@ fun Composer(model: AppModel, modifier: Modifier = Modifier, onOpenWhiteboard: (
                                 scope.launch { session?.stop(conversation.foregroundExecutionId) }
                             }
                         }
+                        // 主色底上的字跟随已解析主题的 onPrimary：涂鸦是原来的黑/白反色，国风是 onCinnabar。
+                        val sendTint = if (canSend) MaterialTheme.colorScheme.onPrimary else ZCodeTheme.colors.foregroundSubtlest
                         CircleButton(
                             ZIcons.ArrowUp,
                             if (canSend) ZCodeTheme.colors.brand else ZCodeTheme.colors.tag,
-                            if (canSend) (if (ZCodeTheme.colors.isDark) Color.Black else Color.White) else ZCodeTheme.colors.foregroundSubtlest,
+                            sendTint,
                             if (running && hasDraft) Texts.ENQUEUE else Texts.SEND,
                             canSend,
                         ) { submit() }
@@ -581,7 +584,7 @@ private fun EditBar(text: String, canResetFiles: Boolean, resetEnabled: Boolean,
 private fun NoModelBanner(modifier: Modifier = Modifier, onConfigure: () -> Unit) {
     val colors = ZCodeTheme.colors
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(ZSizes.radiusXl)).background(colors.destructiveSurface).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().clip(rememberArtStyleShape(ZSizes.radiusXl, RoundedCornerShape(ZSizes.radiusXl))).background(colors.destructiveSurface).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(Texts.NOTICE_NO_MODEL, style = ZCodeType.uiBase, color = colors.destructiveSurfaceForeground, modifier = Modifier.weight(1f))
@@ -592,7 +595,7 @@ private fun NoModelBanner(modifier: Modifier = Modifier, onConfigure: () -> Unit
 @Composable
 private fun CircleButton(icon: ImageVector, background: Color, tint: Color, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(32.dp).clip(CircleShape).background(background).zClickable(enabled = enabled, shape = CircleShape, onClick = onClick),
+        Modifier.size(32.dp).clip(rememberArtStyleShape(12.dp, CircleShape)).background(background).zClickable(enabled = enabled, shape = rememberArtStyleShape(12.dp, CircleShape), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(16.dp))

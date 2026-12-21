@@ -43,6 +43,7 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -70,15 +71,15 @@ fun QueuePanel(model: AppModel, conversation: ConversationModel, session: Conver
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .clip(rememberArtStyleShape(16.dp, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)))
             .background(colors.surface)
-            .border(1.dp, material.outline, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .border(1.dp, material.outline, rememberArtStyleShape(16.dp, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)))
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (!conversation.queueAutoDrain) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, material.outline, RoundedCornerShape(12.dp))
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).border(1.dp, material.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
                     .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -103,7 +104,7 @@ fun QueuePanel(model: AppModel, conversation: ConversationModel, session: Conver
                 Modifier
                     .fillMaxWidth()
                     .height(ROW_HEIGHT)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
                     .background(if (editingHere) colors.hover else colors.surface)
                     .alpha(if (editingHere) 0.6f else 1f)
                     .padding(start = 4.dp, end = 4.dp),

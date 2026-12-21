@@ -139,6 +139,17 @@ test('受保护的目录', () => {
   assert.throws(() => rules.check(proto, 'rw', 'open'), error => error.code === 'EACCES')
   assert.throws(() => rules.check(proto, 'rw', 'writeFile'), error => error.code === 'EACCES')
   assert.throws(() => rules.check(proto, 'rw', 'unlink'), error => error.code === 'EACCES')
+  // CMake / CTest / Ninja 的版本化资源和受保护稳定视图（1.7.6）：Modules/Templates/工具链和软链只许读。
+  for (const relative of [
+    'files/cmake/0123456789abcdef/share/cmake-4.5/Modules/CMake.cmake',
+    'files/share/cmake-4.5',
+    'files/share/zcode-cmake/zcode-toolchain.cmake',
+  ]) {
+    const target = path.join(appDir, relative)
+    assert.equal(rules.isProtected(rules.realPath(target)), true, relative)
+    assert.throws(() => rules.check(target, 'rw', 'writeFile'), error => error.code === 'EACCES', relative)
+    assert.throws(() => rules.check(target, 'rw', 'unlink'), error => error.code === 'EACCES', relative)
+  }
   // 命令行工具（1.6.6）：装好的程序（files/cli/<名字>、清单 registry.json）只许读——改一个字节，下次「跑这个工具」跑的就是
   // 被改过的东西。它的家（files/cli-home）读归秘密名单管（上面那条测试），这里也要在受保护名单里，写才拦得住。
   assert.equal(rules.isProtected(rules.realPath(path.join(appDir, 'files', 'cli', 'registry.json'))), true)

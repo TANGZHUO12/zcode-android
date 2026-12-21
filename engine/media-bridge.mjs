@@ -1,6 +1,6 @@
 // 媒体处理的桥（1.6.6）。和 Python 那条桥同一个写法，只是对端换成了 App 的 :media 进程。
 //
-//   media-mcp.mjs（stdio 的 MCP 服务，15 个工具）
+//   media-mcp.mjs（stdio 的 MCP 服务，17 个工具：15 个处理工具 + media_status / media_cancel）
 //        → 本模块监听的回环 socket（每条命令先过文件护栏，再转发）
 //        → 界面进程里绑着的 :media 服务（MediaHost 连上来，role = "media"）
 //
@@ -41,7 +41,7 @@ import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "./zcode-conf
 
 const HOST = "127.0.0.1";
 export const MCP_SERVER_NAME = "zcode_media";
-/** 给模型的 15 个处理工具（名字和 tools 里的一致）。查进度、取消（media_status、media_cancel）不碰文件，不在这个名单里。 */
+/** 给模型的 15 个处理工具（名字和 tools 里的一致；加上不碰文件的 media_status / media_cancel 共 17 个）。 */
 export const MEDIA_TOOLS = [
   "media_info",
   "image_convert",

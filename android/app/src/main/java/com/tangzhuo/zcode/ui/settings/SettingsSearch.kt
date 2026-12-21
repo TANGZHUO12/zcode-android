@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 
@@ -29,6 +30,7 @@ fun settingsSearchIndex(): List<SettingsSearchEntry> = SettingsSection.entries.f
  */
 private fun settingsSearchItems(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(SettingsSection.Appearance, "settings.themeMode", Zh.SETTINGS_THEME_MODE, Zh.SETTINGS_THEME_MODE_DESCRIPTION),
+    SettingsSearchEntry(SettingsSection.Appearance, "settings.artStyle", StringsSettings.APPEARANCE_ART_STYLE, StringsSettings.APPEARANCE_ART_STYLE_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.uiFontSize", Zh.SETTINGS_UI_FONT_SIZE, Zh.SETTINGS_UI_FONT_SIZE_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.uiFont", Texts.SETTINGS_UI_FONT, Texts.SETTINGS_UI_FONT_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.Appearance, "settings.locale", Zh.SETTINGS_LOCALE, Zh.SETTINGS_LOCALE_DESCRIPTION),

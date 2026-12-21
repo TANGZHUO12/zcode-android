@@ -355,6 +355,16 @@ test("引擎接口：initialize / tools/list 是六个工具，说明里带着�
     assert.match(tools.adbw_shell.description, /不要换写法/);
     assert.match(tools.adbw_push.description, /得到用户同意/);
     assert.match(tools.adbw_install.description, /先告诉用户/);
+    // 1.7.6：localPath / apkPath 默认工作区或 Download；整个存储档按同一判定放宽，但受保护目录仍拒绝。
+    for (const [name, field] of [["adbw_push", "localPath"], ["adbw_pull", "localPath"], ["adbw_install", "apkPath"]]) {
+      const description = tools[name].description;
+      const property = tools[name].inputSchema.properties[field].description;
+      assert.match(description, /默认在工作区或 Download 里|默认工作区或 Download 里/, `${name} 说明要写默认范围`);
+      assert.match(description, /整个存储/, `${name} 说明要写整个存储档`);
+      assert.match(description, /受保护的目录仍拒绝/, `${name} 说明要写受保护目录仍拒绝`);
+      assert.match(property, /整个存储/, `${name}.${field} 说明要写整个存储档`);
+      assert.match(property, /受保护的目录仍拒绝/, `${name}.${field} 说明要写受保护目录仍拒绝`);
+    }
     const unknown = await rpc("tools/call", { name: "adbw_pair", arguments: {} });
     assert.equal(unknown.error.code, -32602, "配对不是工具：模型调不到");
     assert.match(unknown.error.message, /adbw_devices/);
@@ -976,6 +986,53 @@ test("本机路径的范围判定：push / pull / install 的本机路径要过�
     } finally {
       currentServer = previous;
       blind.close();
+    }
+  } finally {
+    server.close();
+    currentServer = null;
+  }
+});
+
+test("本机路径的范围判定：「整个存储」档按 path-judge 放宽，但受保护的目录仍拒绝", async () => {
+  const appDir = join(root, "path-storage-app");
+  const prefs = join(appDir, "shared_prefs");
+  const outsideDir = join(root, "path-storage-outside");
+  const outsideWrite = join(outsideDir, "out");
+  mkdirSync(prefs, { recursive: true });
+  mkdirSync(outsideWrite, { recursive: true });
+  writeFileSync(join(prefs, "engine.xml"), "<x/>");
+  writeFileSync(join(outsideDir, "ok.txt"), "ok");
+  const { borrowPathRules } = await import("../engine/path-judge.mjs");
+  const borrowed = borrowPathRules({
+    engineDir,
+    env: { ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: "storage", HOME: join(appDir, "files/home"), TMPDIR: join(appDir, "cache/tmp") },
+  });
+  assert.ok(borrowed.rules && borrowed.scope === "storage", `判定函数没借出来：${borrowed.error}`);
+  const home = tempHome("home-paths-storage");
+  paired(home);
+  const server = createAdbwServer({ home, log: () => {}, scanOptions: TINY_SCAN, pathRules: borrowed });
+  currentServer = server;
+  const token = "f".repeat(64);
+  try {
+    // 范围外但不是受保护目录：过了路径判定（往下走到连接失败，不是路径的拒绝）。
+    for (const [name, args] of [
+      ["adbw_push", { localPath: join(outsideDir, "ok.txt"), remotePath: "/sdcard/x" }],
+      ["adbw_pull", { remotePath: "/sdcard/x", localPath: join(outsideWrite, "x") }],
+      ["adbw_install", { apkPath: join(outsideDir, "ok.txt") }],
+    ]) {
+      const outcome = await callOverHttp(token, name, args);
+      assert.ok(!/读不了|写不了|受保护的目录/.test(outcome.text), `${name}：整个存储档下不受保护的路径不该被路径判定拒：${outcome.text}`);
+    }
+    // 受保护目录仍然拒绝（读、写都一样）。
+    for (const [name, args, why] of [
+      ["adbw_push", { localPath: join(prefs, "engine.xml"), remotePath: "/sdcard/x" }, "读不了"],
+      ["adbw_install", { apkPath: join(prefs, "engine.xml") }, "读不了"],
+      ["adbw_pull", { remotePath: "/sdcard/x", localPath: join(prefs, "x") }, "写不了"],
+    ]) {
+      const outcome = await callOverHttp(token, name, args);
+      assert.equal(outcome.isError, true, name);
+      assert.match(outcome.text, new RegExp(why), name);
+      assert.match(outcome.text, /受保护的目录/, name);
     }
   } finally {
     server.close();

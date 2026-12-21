@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,8 +52,10 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -177,7 +178,7 @@ internal fun WorkflowDetailPage(
             } else {
                 when {
                     detail == null && failed == null -> Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                        LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
                     }
                     failed != null -> Text(Zh.WORKFLOWS_HUB_DETAIL_LOAD_ERROR.replace("{reason}", failed.orEmpty()), style = ZCodeType.uiBase, color = material.error)
                     readyDetail == null -> Text(
@@ -272,7 +273,7 @@ private fun MetaForm(baseline: JsonObject?, saving: Boolean, onSave: suspend (Js
             ZButton(Zh.WORKFLOWS_HUB_DETAIL_ARGS_ADD, onClick = { rows += ArgSpec("", ArgType.STRING, required = false, defaultText = null, description = "") }, secondary = true, icon = ZIcons.Plus)
         }
         if (dirty) {
-            Row(Modifier.fillMaxWidth().clip(ZRadius).background(colors.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, ZRadius)).background(colors.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(Zh.WORKFLOWS_HUB_DETAIL_META_NOTE, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.weight(1f))
                 ZButton(Zh.WORKFLOWS_HUB_DETAIL_META_DISCARD, onClick = { description = base.description; whenToUse = base.whenToUse; rows.clear(); rows.addAll(base.args); showErrors = false }, outline = true, enabled = !saving)
                 ZButton(Zh.WORKFLOWS_HUB_DETAIL_META_SAVE, onClick = {
@@ -295,7 +296,7 @@ private fun MetaForm(baseline: JsonObject?, saving: Boolean, onSave: suspend (Js
 private fun ArgRow(index: Int, row: ArgSpec, error: ArgRowError?, onChange: (ArgSpec) -> Unit, onRemove: () -> Unit) {
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().clip(ZRadiusMd).border(1.dp, material.outline, ZRadiusMd).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(6.dp, ZRadiusMd)).border(1.dp, material.outline, rememberArtStyleShape(6.dp, ZRadiusMd)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ZTextField(row.name, { onChange(row.copy(name = it)) }, Modifier.weight(1f), placeholder = Zh.WORKFLOWS_HUB_DETAIL_ARGS_NAME, mono = true)
             ZIconButton(ZIcons.X, onClick = onRemove, size = 28.dp, iconSize = 16.dp, tint = material.onSurface, contentDescription = Zh.WORKFLOWS_HUB_DETAIL_ARGS_REMOVE)
@@ -348,7 +349,7 @@ private fun ScriptBlock(name: String, script: String, onCopy: (String) -> Unit) 
             Text(Zh.WORKFLOWS_HUB_DETAIL_SCRIPT, style = ZCodeType.uiBaseMedium, color = material.onSurface)
             Text(Zh.WORKFLOWS_HUB_DETAIL_SCRIPT_NOTE, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.weight(1f))
         }
-        Column(Modifier.fillMaxWidth().clip(ZRadius).border(1.dp, material.outline, ZRadius)) {
+        Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, ZRadius)).border(1.dp, material.outline, rememberArtStyleShape(8.dp, ZRadius))) {
             Row(Modifier.fillMaxWidth().background(colors.surface).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("$name.dwf.ts · TypeScript", style = ZCodeType.monoSm, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 ZIconButton(ZIcons.Copy, onClick = { onCopy(script) }, size = 32.dp, iconSize = 14.dp, tint = material.onSurface, contentDescription = Zh.WORKFLOWS_HUB_DETAIL_SCRIPT_COPY)
@@ -362,7 +363,7 @@ private fun ScriptBlock(name: String, script: String, onCopy: (String) -> Unit) 
                 Text(
                     if (clipped) Texts.SHOW_ALL_LINES else Texts.SHOW_FEWER_LINES,
                     style = ZCodeType.uiSm, color = material.onSurface,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clip(ZRadiusMd).zClickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clip(rememberArtStyleShape(6.dp, ZRadiusMd)).zClickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 4.dp),
                 )
             }
         }

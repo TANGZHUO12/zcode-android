@@ -1,0 +1,39 @@
+# Theme coverage exception manifest (TSV: path-glob <TAB> category <TAB> line-regex <TAB> reason)
+# Categories: shape | color | font | resource | loading. Keep this list short and content/brand-specific.
+# System definitions (ui/theme/*.kt, ui/icons/*.kt) are skipped by the checker and are not listed here.
+
+# ── Content / brand / technical exceptions ───────────────────────────────────
+account/WelcomeScreen.kt	color	Color\(0xFF000000\)|Color\(0xFF151718\)|Color\.White\.copy\(alpha = 0\.10f\), shape|drawPath\(path, Color\.White\)	ZCode logo badge: own brand mark (black tile + white Z); shape is themed elsewhere
+components/CodeBlock.kt	color	Color\(0xFF161616\)|Color\(0xFFF8F8F8\)|Color\(0xFFFFFFFF\)|Color\(0xFF0D0D0D\)	code theme preview card is intentionally fixed light/dark (content exception); syntax colors live in CodeThemes
+conversation/DraftEmptyState.kt	color	Color\(0x99444444\)|Brush\.verticalGradient\(0f to Color\.Black	big Z watermark stroke gradient / DstIn alpha mask (brand watermark + technical mask)
+conversation/Timeline.kt	color	BlendMode\.DstIn	Color.Black used only as gradient alpha mask for streaming-text edge fade (not a visual color)
+panel/DocumentViewer.kt	color	drawColor\(android\.graphics\.Color\.WHITE\)	document viewing page background (document content exception)
+panel/DocumentPdfExport.kt	color	drawColor\(Color\.WHITE\)	PDF export page background (document content exception)
+panel/TreemappingPane.kt	color	Color\(0xFF5B9BD5\)	Doodle-parity "viewed" blue; guofeng uses ZCodeTheme.iconBlue (jade)
+panel/Whiteboard.kt	color	Color\(0xFF111827\)|Color\(0xFF2563EB\)|Color\(0xFF16A34A\)|Color\(0xFFDC2626\)|Color\(0xFFCA8A04\)|Color\(0xFF7C3AED\)	whiteboard brush palette (brush/content exception)
+panel/Whiteboard.kt	color	val BACKGROUND = Color\.White	whiteboard canvas paper (brush/content exception)
+settings/PluginDetailView.kt	color	Color\.Black\.copy\(alpha = 0\.75f\)|Color\.White	prompt pills use a deliberate dark translucent card + white text over plugin banner (content exception); pill shapes are themed
+settings/SubagentsSection.kt	color	AgentFaceEye\s*=\s*Color\(0xB30D0D0D\)	subagent avatar face illustration eye color (content/avatar palette exception)
+settings/UsageCharts.kt	color	lerp\(base, Color\.(Black|White)	chart segment tonal shading derived from a theme token (not a fixed visual color)
+
+# ── Status / legend / swatch / PIN indicator dots (round by role) ─────────────
+panel/Whiteboard.kt	shape	CircleShape	brush color swatches are circular color chips (brush content exception)
+settings/McpSection.kt	shape	RoundedCornerShape\(50\)	MCP status dot and its circular badge backing are status indicators
+settings/SubagentsSection.kt	shape	CircleShape	mutating-tool warning dot (6dp status indicator)
+settings/UsageCharts.kt	shape	CircleShape	chart legend color dot (8dp content indicator)
+settings/UsageStatsSection.kt	shape	CircleShape	chart legend color dots (10dp content indicators); progress bar and legend chip are themed
+shell/ProjectPickers.kt	shape	CircleShape	task list status dots (error red / unread blue)
+vault/VaultPinDialog.kt	shape	CircleShape	PIN entry indicator dots (secure input content)
+
+# ── Shared files owned by the parallel theme/shell contract ──────────────────
+components/Controls.kt	shape	^val ZRadius(?:Md|Sm|Xl)? = RoundedCornerShape	shared Doodle shape tokens; theme-aware call sites wrap them with rememberArtStyleShape
+components/Controls.kt	shape	shape: Shape = ZRadiusMd,|\.clip\(ZRadiusMd\)|\.zClickable\(shape = ZRadiusMd\)	shared zClickable default / ZSelect trigger owned by parallel theme contract (do not edit in this change)
+settings/SettingsParts.kt	shape	role = Role\.Switch, shape = CircleShape	shared switch tap/ripple shape owned by parallel theme contract; track/thumb visuals are themed
+shell/Dock.kt	shape	CircleShape	dock attention badge dot drawn over icons (status indicator)
+
+# ── Monospace content readouts in Canvas ─────────────────────────────────────
+panel/TreemappingPane.kt	font	TextStyle\(fontSize = (10|9)\.sp, fontFamily = FontFamily\.Monospace	treemap file-name / diff labels are path/content readouts kept monospace
+panel/TerminalPane.kt	font	val fontFamily = EnginePrefs\.terminalFont\(context\)	terminal content font follows the terminal preference (terminal/ANSI content exception)
+
+# ── Loading / progress exceptions ─────────────────────────────────────────────
+conversation/Attachments.kt	loading	CircularProgressIndicator\(	determinate upload progress ring inside the image attachment thumbnail (content progress, not an indeterminate loading spinner)

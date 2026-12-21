@@ -1,5 +1,5 @@
 #!/bin/bash
-# 编我们自己写的十二个原生程序（源码在 tools/native/）→ android/prebuilts/jniLibs/arm64-v8a/
+# 编我们自己写的十六个原生程序（源码在 tools/native/）→ android/prebuilts/jniLibs/arm64-v8a/
 #
 #   libzcguard.so   原生护栏（LD_PRELOAD 进模型的命令、终端、编出来的 C 程序）
 #   libzcrun.so     启动器（zc-run）：加载编成共享库的 C 程序、调它的 main
@@ -15,6 +15,10 @@
 #   libzcguard31.so glibc 版的护栏（1.6.6）：同一份 guard.c 用 Debian 11 的头文件编，跑在 glibc 2.31 的工具里
 #   libzcshim.so    glibc 版的垫片（1.6.6）：SIGSYS、路径重定向、DNS（见 glibc-shim.c）
 #   libzcgdbfs.so   GDB 专用文件/目标沙箱（1.7.x）：只预载进引擎托管的 GDB 子进程（见 gdb-sandbox.c）
+#   libzcwrap.so    稳定 GCC/g++ 入口（1.7.6，见 zcode-gcc-wrapper.c）：读 files/gcc/current 与 nativeLibraryDir 的驱动
+#   libzcodebuildenv.so 并行/内存预算入口（1.7.6，见 zcode-build-env.c）：复用 mem-budget.h 的 45% PSS 预算，输出 0/1/2
+#   libzcprojectenv.so  项目依赖目录助手（1.7.6，见 zcode-project-env.c）：准备/校验项目的 cmake/{fetchcontent,cpm}
+#   libzcninjawrap.so   稳定 Ninja 入口（1.7.6，见 zcode-ninja-wrapper.c）：预算注入/透传，真 Ninja 仍是 libzcninja.so
 #
 #   tools/build-native.sh            编
 #   tools/build-native.sh --check    只核对：编出来的和源码对得上（每个二进制里记着源码的指纹）
@@ -42,6 +46,10 @@ sources_of() {
     zcguard31) SOURCES=("$src/guard.c" "$src/cli-policy.h" "$src/next-symbol.h") ;;
     zcshim) SOURCES=("$src/glibc-shim.c" "$src/next-symbol.h" "$src/path-redirect.h") ;;
     zcgdbfs) SOURCES=("$src/gdb-sandbox.c" "$src/gdb-sandbox-policy.h") ;;
+    zcwrap) SOURCES=("$src/zcode-gcc-wrapper.c") ;;
+    zcenv) SOURCES=("$src/zcode-build-env.c" "$src/mem-budget.h") ;;
+    zcprojenv) SOURCES=("$src/zcode-project-env.c" "$src/cli-policy.h") ;;
+    zcninjawrap) SOURCES=("$src/zcode-ninja-wrapper.c") ;;
     *) echo "sources_of：没有 $1" >&2; return 1 ;;
   esac
 }
@@ -52,21 +60,25 @@ if [ "${1:-}" = "--check" ]; then
   # 旧值对旧值，照样报 ok（交接文档写「--check 会拦」，实际不会）。现在把源码现在的指纹也算一遍，三样都要一致。
   # 只用 shasum 和 strings，不需要 NDK。
   bad=0
-  for name in zcguard zcrun zccc zcar zcjava zcpython zcgitremote zccli zctool zcguard31 zcshim zcgdbfs; do
+  for name in zcguard zcrun zccc zcar zcjava zcpython zcgitremote zccli zctool zcguard31 zcshim zcgdbfs zcwrap zcenv zcprojenv zcninjawrap; do
     sources_of "$name"
     now=$(fingerprint)
     recorded=$(cat "$src/$name.fp" 2>/dev/null || echo missing)
-    got=$(strings -a "$out/lib$name.so" 2>/dev/null | grep -m1 -o 'zc-native-fp: [0-9a-f]*' | cut -d' ' -f2 || true)
+    binary="$out/lib$name.so"
+    # 少数源码短名和正式库名不同，不能拿短名盲拼二进制路径。
+    if [ "$name" = zcenv ]; then binary="$out/libzcodebuildenv.so"; fi
+    if [ "$name" = zcprojenv ]; then binary="$out/libzcprojectenv.so"; fi
+    got=$(strings -a "$binary" 2>/dev/null | grep -m1 -o 'zc-native-fp: [0-9a-f]*' | cut -d' ' -f2 || true)
     if [ -z "$got" ]; then
-      echo "lib${name}.so 里没有源码指纹（没编过？）：跑一次 tools/build-native.sh" >&2; bad=1
+      echo "$(basename "$binary") 里没有源码指纹（没编过？）：跑一次 tools/build-native.sh" >&2; bad=1
     elif [ "$got" != "$recorded" ]; then
-      echo "lib${name}.so（${got}）和 ${name}.fp（${recorded}）对不上：跑一次 tools/build-native.sh" >&2; bad=1
+      echo "$(basename "$binary")（${got}）和 ${name}.fp（${recorded}）对不上：跑一次 tools/build-native.sh" >&2; bad=1
     elif [ "$now" != "$got" ]; then
-      echo "lib${name}.so 是用旧源码编的：源码改了没重编（源码现在 ${now}，二进制里 ${got}）。跑一次 tools/build-native.sh" >&2; bad=1
+      echo "$(basename "$binary") 是用旧源码编的：源码改了没重编（源码现在 ${now}，二进制里 ${got}）。跑一次 tools/build-native.sh" >&2; bad=1
     fi
   done
   [ "$bad" = 0 ] || exit 1
-  echo "ok：十二个原生程序都和源码对得上"
+  echo "ok：十六个原生程序都和源码对得上"
   exit 0
 fi
 if [ ! -x "$compiler" ]; then echo "找不到 NDK 的编译器：$compiler（可以用 ZCODE_NDK 指定别的版本）" >&2; exit 1; fi
@@ -115,8 +127,13 @@ glibc_flags=(-O2 -Wall -Wextra -std=gnu11 -fPIC -fvisibility=hidden -fno-stack-p
 "$compiler" "${glibc_flags[@]}" -D__NO_INLINE__ "$(stamp zcshim)" "$src/glibc-shim.c" -o "$out/libzcshim.so"
 # 10. GDB 专用文件/目标沙箱（1.7.x）：只由引擎托管的 GDB 子进程预载；不编进 guard.c 那三个库。
 "$compiler" "${flags[@]}" "$(stamp zcgdbfs)" -shared "$src/gdb-sandbox.c" -o "$out/libzcgdbfs.so" -ldl
-chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzctool.so "$out"/libzcguard31.so "$out"/libzcshim.so "$out"/libzcgdbfs.so
-ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzctool.so "$out"/libzcguard31.so "$out"/libzcshim.so "$out"/libzcgdbfs.so | awk '{print $5, $9}'
+# 11. CMake 工具链的自写原生入口（1.7.6）：稳定编译器 wrapper、并行预算、项目依赖目录助手、Ninja wrapper。
+"$compiler" "${flags[@]}" "$(stamp zcwrap)" -fPIE -pie "$src/zcode-gcc-wrapper.c" -o "$out/libzcwrap.so"
+"$compiler" "${flags[@]}" "$(stamp zcenv)" -fPIE -pie "$src/zcode-build-env.c" -o "$out/libzcodebuildenv.so"
+"$compiler" "${flags[@]}" "$(stamp zcprojenv)" -fPIE -pie "$src/zcode-project-env.c" -o "$out/libzcprojectenv.so"
+"$compiler" "${flags[@]}" "$(stamp zcninjawrap)" -fPIE -pie "$src/zcode-ninja-wrapper.c" -o "$out/libzcninjawrap.so"
+chmod 755 "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzctool.so "$out"/libzcguard31.so "$out"/libzcshim.so "$out"/libzcgdbfs.so "$out"/libzcwrap.so "$out"/libzcodebuildenv.so "$out"/libzcprojectenv.so "$out"/libzcninjawrap.so
+ls -la "$out"/libzcguard.so "$out"/libzcrun.so "$out"/libzccc.so "$out"/libzcar.so "$out"/libzcjava.so "$out"/libzcpython.so "$out"/libzcgitremote.so "$out"/libzccli.so "$out"/libzctool.so "$out"/libzcguard31.so "$out"/libzcshim.so "$out"/libzcgdbfs.so "$out"/libzcwrap.so "$out"/libzcodebuildenv.so "$out"/libzcprojectenv.so "$out"/libzcninjawrap.so | awk '{print $5, $9}'
 # 校验清单（android/prebuilts/jniLibs/SHA256SUMS.txt）：编出来的文件变了，清单跟着重算。清单只有一份、只有一个地方写。
 python3 -I "$root/tools/jni-manifest.py"
 echo "完成。"

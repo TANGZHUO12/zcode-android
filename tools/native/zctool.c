@@ -27,7 +27,7 @@
 //            ZCODE_CLI_TOOLS=<App>/files/cli、ZCODE_CLI_HOME=<App>/files/cli-home/<目标工具名>（按参数里的工具名重算，
 //            绝不沿用调用方的）、ZCODE_GUARD_RULES=<App>/files/run/guard-rules.json、ZCODE_P26_APP_DIR / ZCODE_ENGINE_DIR /
 //            ZCODE_NATIVE_DIR。
-//      继承：ZCODE_PROJECT_DIR（原样传，不校验不改写：原始写法影响项目依赖目录哈希）、LC_*、LANG、TZ、TERM、SHELL、
+//      继承：ZCODE_PROJECT_DIR（原样传，不校验不改写；项目依赖哈希会先把 /data/user/0 归一成 /data/data）、LC_*、LANG、TZ、TERM、SHELL、
 //            USER、LOGNAME、PWD、代理四项大小写、ZC_DNS、ANDROID_ROOT、ANDROID_DATA、
 //            ZCODE_PROTOC / ZCODE_PROTOC_INCLUDE（内置 protoc 的路径；和启动器、run.mjs 同一份口径）。
 //      不带：调用方的 ZCODE_CLI_* / ZCODE_P26_* / ZCODE_GUARD_RULES / ZCODE_GUARD_MODE / ZCODE_CLI_TOOL / LD_* /
@@ -1107,11 +1107,11 @@ static int cc_newest_gcc_dir(const char *files_dir, char *out, size_t capacity) 
     int found = 0;
     struct dirent *entry;
     while ((entry = readdir(directory)) != NULL) {
-        if (entry->d_name[0] == '.') continue;
+        if (entry->d_name[0] == '.' || strcmp(entry->d_name, "current") == 0) continue;
         char candidate[PATH_MAX];
         if (snprintf(candidate, sizeof candidate, "%s/%s", base, entry->d_name) >= (int)sizeof candidate) continue;
         struct stat info;
-        if (stat(candidate, &info) != 0 || !S_ISDIR(info.st_mode)) continue;
+        if (lstat(candidate, &info) != 0 || !S_ISDIR(info.st_mode)) continue;
         if (!found || info.st_mtime > best_time
             || (info.st_mtime == best_time && strcmp(entry->d_name, best) > 0)) {
             found = 1;
@@ -1126,8 +1126,10 @@ static int cc_newest_gcc_dir(const char *files_dir, char *out, size_t capacity) 
 }
 
 /**
- * GCC 数据根：files/run/gcc-home 里记的（有内容就用它，不回落），或者 files/gcc/<版本>/ 里最新的；
- * 同时要求 <files>/bin/gcc 可执行 和 <root>/lib/gcc/aarch64-linux-android/16/ 存在。缺就 127，绝不回落 TinyCC。
+ * GCC 数据根：优先读 files/gcc/current 稳定视图（和 CMake 的 zc-gcc/zc-g++ wrapper 一致）；
+ * current 存在但目标无效时不回落旧 marker。旧安装没有 current 时才回退到 files/run/gcc-home，
+ * 再否则取 files/gcc/<版本>/ 里最新的；同时要求 <files>/bin/gcc 可执行 和
+ * <root>/lib/gcc/aarch64-linux-android/16/ 存在。缺就 127，绝不回落 TinyCC。
  */
 static int cc_find_gcc(const char *app_dir, char *gcc_bin, size_t gcc_bin_capacity,
                        char *gcc_root, size_t gcc_root_capacity,
@@ -1147,23 +1149,45 @@ static int cc_find_gcc(const char *app_dir, char *gcc_bin, size_t gcc_bin_capaci
         cc_format(message, message_capacity, "zc-tool：路径太长（%s/run/gcc-home）。\n", files_dir);
         return 127;
     }
-    read_out_of_memory = 0;
-    char *marker = read_whole_file(marker_path);
-    if (!marker && read_out_of_memory) {
-        cc_format(message, message_capacity, "zc-tool：内存不够\n");
-        return 71;
-    }
-    if (marker) {
-        cc_trim_marker(marker);
-        if (marker[0] && snprintf(gcc_root, gcc_root_capacity, "%s", marker) >= (int)gcc_root_capacity) {
-            gcc_root[0] = 0;
-            free(marker);
-            cc_format(message, message_capacity, "zc-tool：gcc-home 里的路径太长。\n");
-            return 127;
+    char current_root[PATH_MAX];
+    int current_present = 0;
+    if (cc_concat(current_root, sizeof current_root, files_dir, "/gcc/current")) {
+        struct stat current_info;
+        if (lstat(current_root, &current_info) == 0) {
+            current_present = 1;
+            char current_lib[PATH_MAX];
+            if (!cc_concat(current_lib, sizeof current_lib, current_root, "/" ZC_CC_GCC_SUBDIR)
+                || !zc_is_directory(current_lib)) {
+                cc_format(message, message_capacity,
+                          "zc-tool：files/gcc/current 稳定视图无效（缺少 " ZC_CC_GCC_SUBDIR "），不回落旧 gcc-home。\n");
+                return 127;
+            }
+            if (snprintf(gcc_root, gcc_root_capacity, "%s", current_root) >= (int)gcc_root_capacity) {
+                gcc_root[0] = 0;
+                cc_format(message, message_capacity, "zc-tool：files/gcc/current 路径太长。\n");
+                return 127;
+            }
         }
-        free(marker);
     }
-    if (!gcc_root[0] && !cc_newest_gcc_dir(files_dir, gcc_root, gcc_root_capacity)) gcc_root[0] = 0;
+    if (!current_present) {
+        read_out_of_memory = 0;
+        char *marker = read_whole_file(marker_path);
+        if (!marker && read_out_of_memory) {
+            cc_format(message, message_capacity, "zc-tool：内存不够\n");
+            return 71;
+        }
+        if (marker) {
+            cc_trim_marker(marker);
+            if (marker[0] && snprintf(gcc_root, gcc_root_capacity, "%s", marker) >= (int)gcc_root_capacity) {
+                gcc_root[0] = 0;
+                free(marker);
+                cc_format(message, message_capacity, "zc-tool：gcc-home 里的路径太长。\n");
+                return 127;
+            }
+            free(marker);
+        }
+        if (!gcc_root[0] && !cc_newest_gcc_dir(files_dir, gcc_root, gcc_root_capacity)) gcc_root[0] = 0;
+    }
     struct stat bin_info;
     int bin_ok = stat(gcc_bin, &bin_info) == 0 && S_ISREG(bin_info.st_mode) && access(gcc_bin, X_OK) == 0;
     char target_dir[PATH_MAX] = "";

@@ -28,6 +28,7 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.settings.SettingsSection
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 
@@ -49,7 +50,7 @@ internal fun WorkspaceHookPendingBanner(model: AppModel, sessionId: String, admi
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, bottom = 2.dp).clip(RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, bottom = 2.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
             .background(colors.warning.copy(alpha = 0.12f)).padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -60,11 +61,11 @@ internal fun WorkspaceHookPendingBanner(model: AppModel, sessionId: String, admi
         }
         Text(
             Zh.CHAT_WORKSPACE_HOOK_PENDING_REVIEW, style = ZCodeType.uiSm, color = material.onSurface,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).zClickable { model.openSettings(SettingsSection.Hooks) }.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { model.openSettings(SettingsSection.Hooks) }.padding(horizontal = 8.dp, vertical = 6.dp),
         )
         Text(
             Zh.CHAT_WORKSPACE_HOOK_PENDING_DISMISS, style = ZCodeType.uiSm, color = colors.foregroundSubtle,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).zClickable { dismissedKeys = dismissedKeys + key; dismissed = true }.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { dismissedKeys = dismissedKeys + key; dismissed = true }.padding(horizontal = 8.dp, vertical = 6.dp),
         )
     }
 }

@@ -4,6 +4,10 @@ import android.content.Context
 import android.system.Os
 import android.util.Log
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 /**
  * GCC 16.2.0 工具链（1.6.0；用户 2026-12-09 定：交叉编好、真机验证过的 GCC 进安装包）。
@@ -24,7 +28,8 @@ import java.io.File
  *
  * 解出来的这棵树只是「资源」：里面没有任何要执行的东西（bin/、libexec/、aarch64-linux-android/bin/ 打包时就去掉了）。
  * GCC 驱动靠 realpath(argv[0]) 推前缀，推不到 files/ 这里，所以编译时那 5 个 -B / --sysroot / -isystem 必须显式给，
- * 见 engine/gcc-tools.mjs。解出来的绝对路径写进 files/run/gcc-home，那个 shell 函数照着它拼参数。
+ * 见 engine/gcc-tools.mjs。CMake 的 zc-gcc/zc-g++ 与 shell 的 gcc/g++ 入口统一读 files/gcc/current 稳定视图；
+ * files/run/gcc-home 只作为旧安装的兼容记录保留，写入失败会回滚 current，不让两个入口分裂。
  *
  * 失败只记日志、不阻塞引擎启动：GCC 用不了不该把 ZCode 本身也拖死。
  */
@@ -60,19 +65,136 @@ object GccToolchain {
     /** 安装包里带没带 GCC（以 libzcgcc.so 在不在为准）。 */
     fun shipped(context: Context): Boolean = File(context.applicationInfo.nativeLibraryDir, "libzcgcc.so").exists()
 
-    /** 当前版本的 GCC 根目录（files/gcc/<版本>）；没装或没解压过返回 null。 */
+    /** 当前版本的 GCC 根目录（优先解析 files/gcc/current 稳定视图）；没装或没解压过返回 null。 */
     fun home(context: Context): File? {
+        val link = currentLink(context)
+        if (ToolchainLinks.isSymlink(link)) {
+            val target = ToolchainLinks.linkTarget(link)?.let { File(root(context), it) }
+            if (target != null && target.isDirectory && File(target, ".installed").isFile) return target
+        }
         val current = version(context) ?: return null
         val home = File(root(context), current)
         return home.takeIf { File(it, ".installed").isFile }
     }
 
-    /** 写 files/run/gcc-home（内容没变就不动）。 */
-    fun homeMarker(context: Context): File = File(context.filesDir, "run/gcc-home")
+    /** 写 files/run/gcc-home（兼容旧安装；内容没变就不动，拒绝软链）。 */
+    fun homeMarker(context: Context): File = homeMarker(context.filesDir)
+
+    internal fun homeMarker(filesDir: File): File = File(filesDir, "run/gcc-home")
+
+    /** 稳定视图 files/gcc/current：指向当前版本目录（相对软链，内容就是版本名）。所有入口都读它。 */
+    fun currentLink(context: Context): File = currentLink(context.filesDir)
+
+    fun currentLink(filesDir: File): File = File(filesDir, "gcc/current")
+
+    internal data class Prepared(val home: File, val readOnlyFiles: Int)
 
     /**
-     * 解压（第一次）、设成只读、建好符号链接、写下数据目录的位置。返回 GCC 根目录；安装包里没带 GCC 时返回 null。
-     * 解压失败返回 null（只记日志），下次启动再试。
+     * 测试和安装共用的核心：准备版本目录 files/gcc/<版本>/（第一次解压、写 .installed、设只读），
+     * 但不切换 current、不删旧版本——由调用方在成功后切换。解压失败返回 null，旧版本目录原样保留。
+     */
+    internal fun prepareData(filesDir: File, version: String, extractData: (File) -> Boolean): Prepared? {
+        if (version.isEmpty() || version == "." || version == "..") return null
+        val root = File(filesDir, "gcc")
+        // 拒绝沿父软链/非目录写入或删除：files/gcc 本身必须是真实目录，不能是软链或普通文件。
+        if (ToolchainLinks.isSymlink(root)) {
+            Log.w(TAG, "files/gcc is a symlink; refusing to install GCC data")
+            return null
+        }
+        if (root.exists() && !root.isDirectory) {
+            Log.w(TAG, "files/gcc is not a directory; refusing to install GCC data")
+            return null
+        }
+        if (!root.isDirectory && !root.mkdirs()) {
+            Log.w(TAG, "cannot create files/gcc; GCC data is not installed")
+            return null
+        }
+        if (ToolchainLinks.isSymlink(root) || !root.isDirectory) {
+            Log.w(TAG, "files/gcc is not a plain directory; refusing to install GCC data")
+            return null
+        }
+        val home = File(root, version)
+        val marker = File(home, ".installed")
+        var fresh = false
+        if (!marker.exists()) {
+            Log.i(TAG, "installing GCC $version")
+            ToolchainLinks.deleteTree(home)
+            home.mkdirs()
+            if (!extractData(home)) {
+                ToolchainLinks.deleteTree(home)
+                return null
+            }
+            marker.writeText(version)
+            fresh = true
+            Log.i(TAG, "GCC $version installed")
+        }
+        val count = try {
+            ToolchainLinks.makeFilesReadOnly(home, setOf(".installed"))
+        } catch (error: Throwable) {
+            Log.w(TAG, "GCC data $version contains a symlink or unsafe entry: ${error.message}")
+            if (fresh) ToolchainLinks.deleteTree(home)
+            return null
+        }
+        return Prepared(home, count)
+    }
+
+    /** 原子切换 files/gcc/current → 当前版本目录（相对目标就是版本名）；已有普通文件/目录不覆盖。 */
+    internal fun switchCurrent(filesDir: File, home: File): Boolean {
+        val link = currentLink(filesDir)
+        if (ToolchainLinks.isSymlink(link) && ToolchainLinks.linkTarget(link) == home.name) return true
+        return ToolchainLinks.replace(link, home.name)
+    }
+
+    /**
+     * 清掉旧版本目录。只留下 [keep]；遇到 `current` 软链或任何软链只删链接本身、绝不跟随，
+     * 所以不会误删 current 指向的目录或外部文件。返回删除的条目数。
+     */
+    internal fun cleanupOldVersions(root: File, keep: String): Int {
+        if (!root.isDirectory || ToolchainLinks.isSymlink(root)) return 0
+        var removed = 0
+        for (entry in root.listFiles().orEmpty()) {
+            if (entry.name == keep || entry.name == "current") continue
+            if (ToolchainLinks.deleteTree(entry)) removed++
+        }
+        return removed
+    }
+
+    /**
+     * 切换 current 并写兼容 marker；任一步失败都把 current 回滚到旧目标，保留旧可用状态。
+     * [switchCurrent] / [writeMarker] 可注入用于测试失败分支。成功才清理旧版本并返回 home。
+     */
+    internal fun activate(
+        filesDir: File,
+        home: File,
+        switchCurrent: (File, File) -> Boolean = ::switchCurrent,
+        writeMarker: (File, File) -> Boolean = ::writeHomeMarker,
+    ): File? {
+        val link = currentLink(filesDir)
+        val previous = if (ToolchainLinks.isSymlink(link)) ToolchainLinks.linkTarget(link) else null
+        if (!switchCurrent(filesDir, home)) {
+            Log.w(TAG, "cannot update ${link.path}; keeping the previous GCC state")
+            return null
+        }
+        if (!writeMarker(filesDir, home)) {
+            Log.w(TAG, "cannot write ${homeMarker(filesDir).path}; rolling back ${link.path}")
+            val rolledBack = if (previous != null) {
+                ToolchainLinks.replace(link, previous)
+            } else if (ToolchainLinks.isSymlink(link)) {
+                runCatching { link.delete() }.getOrDefault(false)
+            } else {
+                true
+            }
+            if (!rolledBack) Log.w(TAG, "rolling back ${link.path} failed")
+            return null
+        }
+        val removed = cleanupOldVersions(File(filesDir, "gcc"), home.name)
+        Log.i(TAG, "GCC current switched to ${home.name} (removed $removed old versions)")
+        return home
+    }
+
+    /**
+     * 解压（第一次）、设成只读、建好符号链接、切换 files/gcc/current、写下数据目录的位置。返回 GCC 根目录；
+     * 安装包里没带 GCC 时返回 null。解压/切换/marker 失败都返回 null（只记日志），旧版本与 current 原样保留，下次启动再试。
      */
     fun install(context: Context): File? {
         if (!shipped(context)) return null
@@ -80,30 +202,12 @@ object GccToolchain {
             Log.w(TAG, "assets/$VERSION_ASSET is missing or too short; GCC is not installed")
             return null
         }
-        val root = root(context).apply { mkdirs() }
-        val home = File(root, current)
-        val marker = File(home, ".installed")
-        if (!marker.exists()) {
-            Log.i(TAG, "installing GCC $current")
-            root.listFiles()?.filter { it.name != current }?.forEach { it.deleteRecursively() }
-            home.deleteRecursively()
-            home.mkdirs()
-            if (!extract(context, home)) {
-                home.deleteRecursively()
-                return null
-            }
-            marker.writeText(current)
-            Log.i(TAG, "GCC $current installed")
-        }
-        var count = 0
-        home.walkTopDown().filter { it.isFile && it.name != ".installed" && it.canWrite() }.forEach { file ->
-            file.setReadOnly()
-            count++
-        }
+        val prepared = prepareData(context.filesDir, current) { home -> extract(context, home) } ?: return null
+        val home = prepared.home
         linkPrograms(context, home)
-        writeHomeMarker(context, home)
-        Log.i(TAG, "GCC ready at ${home.name} ($count files made read-only)")
-        return home
+        val activated = activate(context.filesDir, home) ?: return null
+        Log.i(TAG, "GCC ready at ${activated.name} (${prepared.readOnlyFiles} files made read-only)")
+        return activated
     }
 
     /** `bash -c 'xz -dc | tar -xf - -C <home>'`，整包从 assets 流进 xz 的标准输入。 */
@@ -160,13 +264,46 @@ object GccToolchain {
         Log.i(TAG, "GCC programs linked ($linked)")
     }
 
-    /** files/run/gcc-home 记着解出来的位置，engine/gcc-tools.mjs 的 gcc / g++ 函数照它拼参数。 */
-    private fun writeHomeMarker(context: Context, home: File) {
-        runCatching {
-            val marker = homeMarker(context)
-            marker.parentFile?.mkdirs()
-            val text = home.path + "\n"
-            if (!marker.isFile || marker.readText() != text) marker.writeText(text)
-        }.onFailure { Log.w(TAG, "writing ${homeMarker(context).path} failed", it) }
+    /**
+     * files/run/gcc-home 兼容旧入口（新入口优先读 files/gcc/current）。拒绝软链；原子替换，失败保留旧 marker。
+     */
+    internal fun writeHomeMarker(filesDir: File, home: File): Boolean {
+        val marker = homeMarker(filesDir)
+        val parent = marker.parentFile ?: return false
+        if (ToolchainLinks.isSymlink(marker)) {
+            Log.w(TAG, "$marker is a symlink; refusing to write through it")
+            return false
+        }
+        if (ToolchainLinks.isSymlink(parent) || (parent.exists() && !parent.isDirectory)) {
+            Log.w(TAG, "$parent is not a plain directory; refusing to write GCC marker")
+            return false
+        }
+        if (!parent.exists() && !parent.mkdirs()) {
+            Log.w(TAG, "cannot create $parent; cannot write GCC marker")
+            return false
+        }
+        if (ToolchainLinks.isSymlink(parent) || !parent.isDirectory) return false
+        val text = home.path + "\n"
+        if (marker.isFile && marker.readText() == text) return true
+        return runCatching {
+            val tmp = File(parent, ".gcc-home.tmp-${UUID.randomUUID()}")
+            try {
+                tmp.writeText(text)
+                try {
+                    Files.move(
+                        tmp.toPath(),
+                        marker.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE,
+                    )
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(tmp.toPath(), marker.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } catch (error: Throwable) {
+                runCatching { if (tmp.isFile && !ToolchainLinks.isSymlink(tmp)) tmp.delete() }
+                throw error
+            }
+            true
+        }.onFailure { Log.w(TAG, "writing ${marker.path} failed", it) }.getOrDefault(false)
     }
 }

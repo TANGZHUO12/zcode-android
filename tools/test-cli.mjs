@@ -1390,6 +1390,9 @@ async function main() {
     const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
     assert.match(byName.cli_list.description, /没有安装或删除工具/);
     assert.match(byName.cli_list.description, /不要主动劝/);
+    // 1.7.6：两档分工说明补上 OCR，规则和 MODE_RULES 一致。
+    assert.match(byName.cli_run.description, /OCR（外置）/);
+    for (const mode of ["necessary", "heavy"]) assert.ok(modeRule("ocr", mode).includes("OCR（外置）"), `OCR 的 ${mode} 档规则要提到 OCR（外置）`);
     assert.match(byName.cli_serve.description, /php 和 python/);
     assert.match(byName.cli_serve.description, /127\.0\.0\.1/);
     assert.match(byName.cli_serve.description, /600 秒/);
@@ -2271,6 +2274,14 @@ async function main() {
     // project 文件被改过就改回来。
     writeFileSync(join(first.dir, "project"), "stale\n");
     assert.equal(logic.cache(projects, otherWorkspace).project, otherWorkspace);
+    // /data/user/0 与 /data/data 归一成同一个哈希与 project 标记。
+    const userWorkspace = "/data/user/0/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-1";
+    const dataWorkspace = "/data/data/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-1";
+    const alias = logic.cache(projects, userWorkspace);
+    assert.equal(alias.dir, join(projects, sha(dataWorkspace).slice(0, 16)));
+    assert.equal(alias.deps, join(projects, sha(dataWorkspace).slice(0, 16), "py-ext"));
+    assert.equal(alias.project, dataWorkspace);
+    assert.equal(readFileSync(join(alias.dir, "project"), "utf8"), `${dataWorkspace}\n`);
   });
 
   await test("启动器（原生）：depsEnv 解析/展开/建目录、xdg/readDeps 规则字段和错误输入", () => {
@@ -3459,6 +3470,18 @@ async function main() {
     const markerWins = planFor("libtv", "a.c", "-o", "build/libtv.so");
     assert.equal(markerWins.code, "0", markerWins.message);
     assert.ok(markerWins.arg.includes(`-B${gccLib16}/`), "gcc-home 记的该优先");
+    // files/gcc/current 优先于 marker / mtime 最新；current 无效时不回落旧 marker。
+    const currentLink = join(files, "gcc", "current");
+    symlinkSync("16.9.0", currentLink);
+    const currentWins = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(currentWins.code, "0", currentWins.message);
+    assert.ok(currentWins.arg.includes(`-B${currentLink}/lib/gcc/aarch64-linux-android/16/`), "files/gcc/current 应优先");
+    rmSync(currentLink);
+    symlinkSync("missing-version", currentLink);
+    const brokenCurrent = planFor("libtv", "a.c", "-o", "build/libtv.so");
+    assert.equal(brokenCurrent.code, "127", "current 无效应失败，不回落旧 marker");
+    assert.match(brokenCurrent.message, /files\/gcc\/current 稳定视图无效/);
+    rmSync(currentLink);
     rmSync(newerRoot, { recursive: true, force: true });
 
     // 规则缺失 / 缺 cc 表 / 缺 workspaceRoot：127。

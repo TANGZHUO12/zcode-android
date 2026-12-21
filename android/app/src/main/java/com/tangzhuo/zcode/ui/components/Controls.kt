@@ -59,7 +59,10 @@ import androidx.compose.ui.window.Dialog
 import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
 import com.tangzhuo.zcode.ui.theme.sketchBorder
 import com.tangzhuo.zcode.ui.theme.ZCodeType
@@ -143,10 +146,12 @@ fun ZIconButton(
     enabled: Boolean = true,
     contentDescription: String? = null,
 ) {
+    // 涂鸦保持原来的 6dp 圆角；国风换成同语言的干净切角。
+    val shape = rememberArtStyleShape(ZSizes.radiusMd, ZRadiusMd)
     Box(
         modifier = modifier
             .size(size)
-            .zClickable(enabled = enabled, selected = selected, onClick = onClick)
+            .zClickable(enabled = enabled, selected = selected, shape = shape, onClick = onClick)
             .padding((size - iconSize) / 2),
         contentAlignment = Alignment.Center,
     ) {
@@ -170,10 +175,11 @@ fun DoodleIconButton(
     selected: Boolean = false,
     contentDescription: String? = null,
 ) {
+    val shape = rememberArtStyleShape(ZSizes.radiusMd, ZRadiusMd)
     Box(
         modifier = modifier
             .size(size)
-            .zClickable(enabled = enabled, selected = selected, onClick = onClick)
+            .zClickable(enabled = enabled, selected = selected, shape = shape, onClick = onClick)
             .padding((size - iconSize) / 2),
         contentAlignment = Alignment.Center,
     ) {
@@ -202,6 +208,7 @@ fun ZButton(
     /** 大一号（上游 size=lg）：高 32、图标 16。套餐卡的主操作、弹窗的按钮用这种。 */
     large: Boolean = false,
 ) {
+    val spec = LocalArtStyleSpec.current
     val zcode = ZCodeTheme.colors
     val material = androidx.compose.material3.MaterialTheme.colorScheme
     val background = when {
@@ -212,7 +219,8 @@ fun ZButton(
     }
     val foreground = when {
         danger -> material.onError
-        primary -> if (zcode.isDark) Color.Black else Color.White
+        // 主按钮文字由各主题的 Material onPrimary 提供：涂鸦是黑/白反色，国风是墨夜/米白字。
+        primary -> material.onPrimary
         else -> material.onSurface
     }
     val iconSize = if (large) ZSizes.icon else ZSizes.iconSm
@@ -230,7 +238,7 @@ fun ZButton(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         when {
-            loading -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(iconSize), strokeWidth = 1.5.dp, color = foreground)
+            loading -> spec.progressIndicator(Modifier, foreground, iconSize, 1.5.dp)
             icon != null -> Icon(icon, contentDescription = contentDescription, tint = foreground, modifier = Modifier.size(iconSize))
         }
         Text(text, style = ZCodeType.uiBaseMedium, color = foreground.copy(alpha = if (enabled) 1f else 0.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -318,14 +326,15 @@ fun ZSelect(
 @Composable
 fun ZLinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val material = androidx.compose.material3.MaterialTheme.colorScheme
+    val shape = rememberArtStyleShape(ZSizes.radiusSm, ZRadiusSm)
     Text(
         text,
         style = ZCodeType.uiBaseMedium,
         color = material.primary.copy(alpha = if (enabled) 1f else 0.5f),
         maxLines = 1,
         modifier = modifier
-            .clip(ZRadiusSm)
-            .zClickable(enabled = enabled, shape = ZRadiusSm, onClick = onClick)
+            .clip(shape)
+            .zClickable(enabled = enabled, shape = shape, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 2.dp),
     )
 }
@@ -399,9 +408,10 @@ fun ZDivider(modifier: Modifier = Modifier) {
 
 @Composable
 fun ZBadge(text: String, modifier: Modifier = Modifier) {
+    val shape = rememberArtStyleShape(ZSizes.radiusSm, ZRadiusSm)
     Text(
         text,
-        modifier = modifier.clip(ZRadiusSm).background(ZCodeTheme.colors.tag).padding(horizontal = 6.dp).defaultMinSize(minHeight = 16.dp),
+        modifier = modifier.clip(shape).background(ZCodeTheme.colors.tag).padding(horizontal = 6.dp).defaultMinSize(minHeight = 16.dp),
         style = ZCodeType.uiXs,
         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -425,20 +435,24 @@ fun ZMenuItem(
     onClick: () -> Unit,
 ) {
     val material = androidx.compose.material3.MaterialTheme.colorScheme
+    val roles = LocalResolvedArtStyle.current.roles
+    val itemShape = rememberArtStyleShape(ZSizes.radiusMd, ZRadiusMd)
+    // 选中项的对勾颜色由主题角色直接提供（涂鸦主文字色，国风朱红小印）。
+    val selectedTint = roles.menuSelectedCheck
     val rich = description != null
     val iconSize = if (rich) 18.dp else ZSizes.iconSm
     Row(
         modifier
             .fillMaxWidth()
             .then(if (rich) Modifier else Modifier.height(ZSizes.control))
-            .zClickable(enabled = enabled, shape = ZRadiusMd, onClick = onClick)
+            .zClickable(enabled = enabled, shape = itemShape, onClick = onClick)
             .alpha(if (enabled) 1f else 0.4f)
             .padding(horizontal = 8.dp, vertical = if (rich) 6.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(if (rich) 18.dp else ZSizes.icon), contentAlignment = Alignment.Center) {
             when {
-                selected -> Icon(ZIcons.Check, contentDescription = null, tint = material.onSurface, modifier = Modifier.size(iconSize))
+                selected -> Icon(ZIcons.Check, contentDescription = null, tint = selectedTint, modifier = Modifier.size(iconSize))
                 icon != null -> Icon(icon, contentDescription = null, tint = if (danger) material.error else ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(iconSize))
             }
         }
@@ -463,22 +477,26 @@ fun ZMenuItem(
  */
 @Composable
 fun ZCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val doodle = DoodleTheme.colors
-    // 涂鸦皮肤：一个手画的小方框，勾上就是涂实了。
+    val roles = LocalResolvedArtStyle.current.roles
+    // 涂鸦皮肤：一个手画的小方框，勾上就是涂实了；国风是切角小印，勾上盖一方朱印。
     val shape = rememberSketchShape(3.dp, seed = 9, wobble = 0.5.dp)
+    val fill = if (checked) roles.checkboxCheckedFill else roles.checkboxUncheckedFill
+    val border = if (checked) roles.checkboxCheckedBorder else roles.checkboxUncheckedBorder
+    // 对勾颜色由主题角色提供：涂鸦是纸色/墨色，国风用 onCinnabar（浅色宣纸 / 深色墨夜），对比度 ≥ 5.5。
+    val checkTint = roles.checkboxCheckTint
     Box(
         modifier
             .padding(12.dp)
             .size(16.dp)
             .clip(shape)
-            .background(if (checked) doodle.ink else androidx.compose.material3.MaterialTheme.colorScheme.background)
-            .sketchBorder(shape, doodle.ink, width = 1.2.dp)
+            .background(fill)
+            .sketchBorder(shape, border, width = 1.2.dp)
             .then(
                 if (onCheckedChange != null) Modifier.zClickable(enabled = enabled, role = Role.Checkbox, shape = shape) { onCheckedChange(!checked) } else Modifier,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (checked) Icon(ZIcons.Check, contentDescription = null, tint = if (doodle.isDark) Color(0xFF1F2A44) else doodle.paper, modifier = Modifier.size(12.dp))
+        if (checked) Icon(ZIcons.Check, contentDescription = null, tint = checkTint, modifier = Modifier.size(12.dp))
     }
 }
 
@@ -491,13 +509,15 @@ fun ZMenuDivider() {
 /** 下拉菜单的外壳：菜单底色、8 的圆角、一圈边框，内边距和项间距照 ZCode 的规范。 */
 @Composable
 fun ZMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val ink = DoodleTheme.colors.ink
+    val roles = LocalResolvedArtStyle.current.roles
+    // 涂鸦保持原来 55% 墨色细边；国风是一圈干净的墨线（≥ 3:1）。
+    val borderColor = roles.menuBorder
     androidx.compose.material3.DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         shape = rememberSketchShape(ZSizes.radiusLg, seed = 7, wobble = 0.8.dp),
         containerColor = ZCodeTheme.colors.menu,
-        border = BorderStroke(1.dp, ink.copy(alpha = ink.alpha * 0.55f)),
+        border = BorderStroke(1.dp, borderColor),
         tonalElevation = 0.dp,
         shadowElevation = 4.dp,
     ) {
@@ -562,7 +582,7 @@ fun ZTextField(
 ) {
     val colors = ZCodeTheme.colors
     val material = androidx.compose.material3.MaterialTheme.colorScheme
-    val doodle = DoodleTheme.colors
+    val roles = LocalResolvedArtStyle.current.roles
     val fieldShape = rememberSketchShape(ZSizes.radiusLg, seed = 6, wobble = 0.6.dp)
     val interaction = remember { MutableInteractionSource() }
     val isFocused by interaction.collectIsFocusedAsState()
@@ -613,8 +633,12 @@ fun ZTextField(
             .then(if (singleLine) Modifier.height(ZSizes.input) else Modifier)
             .clip(fieldShape)
             .background(colors.card)
-            // 涂鸦皮肤：输入框的边是墨线，聚焦时这一笔加重。
-            .sketchBorder(fieldShape, if (isFocused) doodle.ink else doodle.inkSoft, width = if (isFocused) 1.5.dp else 1.1.dp),
+            // 边线颜色由主题角色提供：涂鸦墨线（聚焦加重），国风静置细墨线、聚焦玉绿线。
+            .sketchBorder(
+                fieldShape,
+                if (isFocused) roles.fieldBorderFocused else roles.fieldBorderIdle,
+                width = if (isFocused) 1.5.dp else 1.1.dp,
+            ),
     )
 }
 

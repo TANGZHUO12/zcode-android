@@ -57,11 +57,13 @@ import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
-import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
-import com.tangzhuo.zcode.ui.theme.markerHighlight
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
+import com.tangzhuo.zcode.ui.theme.selectionHighlight
+import com.tangzhuo.zcode.ui.theme.sketchBorder
 import com.tangzhuo.zcode.ui.theme.scaled
 
 /** 面包屑里的一级。[onClick] 为空表示就是当前位置，点不动。 */
@@ -171,6 +173,7 @@ fun SettingsPage(model: AppModel) {
 private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier, onSelect: (SettingsSection) -> Unit) {
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
+    val roles = LocalResolvedArtStyle.current.roles
     val groups = SettingsGroup.entries
     val sections = remember(groups) { groups.flatMap { group -> SettingsSection.entries.filter { it.group == group } } }
     val state = rememberLazyListState()
@@ -187,14 +190,25 @@ private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier
         itemsIndexed(sections, key = { _, item -> item.key }) { index, item ->
             val firstOfGroup = index == 0 || sections[index - 1].group != item.group
             if (index > 0 && firstOfGroup) {
-                Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(30.dp).background(DoodleTheme.colors.inkSoft))
+                // 涂鸦：原来那道淡墨竖线；国风：极细的装饰线（发丝线），把分组轻轻分开。
+                Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(30.dp).background(roles.navDivider))
             }
             val active = item == selected
             val shape = rememberSketchShape(12.dp, seed = 50 + item.ordinal, wobble = 0.6.dp)
             Column(
                 Modifier
                     .width(60.dp.scaled())
-                    .then(if (active) Modifier.markerHighlight(DoodleTheme.colors.highlight, seed = 50 + item.ordinal) else Modifier)
+                    .then(
+                        // 涂鸦：马克笔划一道；国风：干净的朱砂底（盖一方小印，不再用马克笔圈）。
+                        if (active) {
+                            Modifier.selectionHighlight(roles.activeTabFill, seed = 50 + item.ordinal, corner = 12.dp)
+                        } else Modifier,
+                    )
+                    .then(
+                        if (active) {
+                            roles.activeTabBorder?.let { Modifier.sketchBorder(shape, it, width = 1.dp) } ?: Modifier
+                        } else Modifier,
+                    )
                     .zClickable(shape = shape) { onSelect(item) }
                     .padding(top = 3.dp, bottom = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -203,7 +217,8 @@ private fun SettingsNav(selected: SettingsSection, modifier: Modifier = Modifier
                 Text(
                     item.navLabel,
                     style = ZCodeType.uiXs,
-                    color = if (active) material.onSurface else colors.foregroundSubtle,
+                    // 国风当前分区用朱红字配朱砂印框；涂鸦保持原来的主文字色。
+                    color = if (active) roles.activeTabText else colors.foregroundSubtle,
                     maxLines = 1,
                     // 标签在格子里居中（1.6.9）。短标签的文字框比格子窄，本来由上面 Column 的居中摆正；放不下的（以后出现长词、
                     // 字号调大）文字框被压到格子宽，默认靠左、右边被裁，看着偏左——这里让它居中，单行省略兜底。
@@ -227,7 +242,9 @@ private fun SettingsSearchDialog(onDismiss: () -> Unit, onSelect: (SettingsSearc
     val colors = ZCodeTheme.colors
     val focus = remember { FocusRequester() }
     val keyboard = LocalFocusManager.current
-    val rounded = RoundedCornerShape(12.dp)
+    // 涂鸦保持原来的 12dp 圆角；国风用切角卡片，搜索结果的 6dp 小行也换成同语言的切角。
+    val rounded = rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))
+    val resultShape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))
     val configuration = LocalConfiguration.current
     val dialogView = LocalView.current
     // 面板还没画出来时请求聚焦会抛异常，等一帧。
@@ -264,7 +281,7 @@ private fun SettingsSearchDialog(onDismiss: () -> Unit, onSelect: (SettingsSearc
                 } else {
                     items(results, key = { it.section.key + ":" + (it.item ?: "") }) { entry ->
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).zClickable(shape = RoundedCornerShape(6.dp)) { onSelect(entry) }.padding(horizontal = 8.dp, vertical = 8.dp),
+                            Modifier.fillMaxWidth().clip(resultShape).zClickable(shape = resultShape) { onSelect(entry) }.padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(entry.label, style = ZCodeType.uiBase, color = material.onSurface)

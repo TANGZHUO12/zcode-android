@@ -30,6 +30,7 @@
 //   python-mcp.mjs                python_run 的 MCP 工具服务
 //   media-paths.mjs               媒体工具的路径参数表：桥（media-bridge.mjs）和工具服务（media-mcp.mjs）共用，两头都 import 它，少了引擎起不来
 //   vendor/                        第三方的单文件：pnpm 本体（vendor/pnpm）、写文档和算公式的库（vendor/office）
+//   cmake-tools.mjs                CMake / CTest / Ninja 的 shell 函数（1.7.6；资源和工具链在 assets/cmake-runtime.zip）
 //   bashrc.mjs                     ~/.bashrc 里由引擎维护的那几段（build-tools 和 npm-tools 共用）
 //   allowlist.mjs                  免确认清单：引擎自带的 MCP 工具里哪些不用每次点「允许」（浏览器、文档两个登记模块和 git-tools.mjs 共用）
 //   zcode-config.mjs               ZCode 配置的读写：读不懂时绝不覆盖（浏览器、Python、文档、无线调试四个登记模块共用）
@@ -42,7 +43,7 @@
 //                                  tools/fetch-glibc.py + tools/fetch-glibc-sets.py）
 //   glibc-include/                 外置工具 cc 编纯 C 库用的 glibc 2.31 / 2.41 两套头（tar.xz，设备上解压）和 R 头清单
 //                                  （tools/build-glibc-include.py 生成，出包前 --check）
-//   skills/<名字>/SKILL.md         内置技能的正文，十四份（见 builtin-skills.mjs）
+//   skills/<名字>/SKILL.md         内置技能的正文，十五份（见 builtin-skills.mjs）
 //
 // 另外还产出两份 assets：一份工具包 build-tools.zip（+ build-tools.sha256），App 启动时解压到
 // files/build-tools/<版本>/：d8、apksigner（已转成 dex 的 jar）、android.jar。ECJ 从 1.6.0 起不再带（编 Java 用项目 JDK，A75）。
@@ -202,6 +203,26 @@ async function packGo() {
   log(`go.zip: ${((await stat(zip)).size / 1e6).toFixed(1)} MB  sha256 ${actual.slice(0, 16)}`);
 }
 
+/**
+ * CMake 运行时资产（1.7.6）：android/prebuilts/cmake/ → engine/out/cmake-runtime.zip + .sha256，作为 assets 打进 APK，
+ * App 首次启动时解到 files/cmake/<版本>/（CmakeToolchain.kt）。内容：share/cmake-4.5、share/zcode-cmake、
+ * doc/cmake-4.5 与许可。资产源由主会话从 POC 复制（见 docs/poc-app-integration.md）；打包和校验共用
+ * tools/pack-cmake-runtime.py，--check 核对确定性 zip 与资产源逐字节一致。
+ */
+async function packCmakeRuntime() {
+  const script = join(projectRoot, "tools", "pack-cmake-runtime.py");
+  await assertFile(script, "CMake 运行时打包脚本");
+  const result = spawnSync("python3", ["-I", script], { stdio: "inherit" });
+  if (result.status !== 0) {
+    throw new Error("CMake 运行时资产打包失败（先按 docs/poc-app-integration.md 复制 POC 资产源，再跑 python3 -I tools/pack-cmake-runtime.py）");
+  }
+  const zip = join(outDir, "cmake-runtime.zip");
+  const shaFile = join(outDir, "cmake-runtime.sha256");
+  await assertFile(zip, "CMake 运行时资产包");
+  await assertFile(shaFile, "CMake 运行时资产校验值");
+  log(`cmake-runtime.zip: ${((await stat(zip)).size / 1e6).toFixed(1)} MB  sha256 ${(await readFile(shaFile, "utf8")).trim().slice(0, 16)}`);
+}
+
 async function walkSizes(dir) {
   const sizes = {};
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -223,6 +244,17 @@ async function main() {
   // 省得构建到最后才发现对不上。tools/build-release.sh --no-engine 时不走这里，那个脚本里另有一步同样的核对。
   const esbuildProblem = await verifyEsbuildBinary();
   if (esbuildProblem) throw new Error(esbuildProblem);
+  // 内置 YQ 程序（打进 APK 的原生库目录，不在这个引擎包里；yq 命令的真身 libyq.so）：先跑和
+  // tools/build-yq.py --check 同样的前置检查，产物 / 哈希 / ELF 对不上就提前失败（不改上游补丁）。
+  const yqCheck = spawnSync("python3", ["-I", join(projectRoot, "tools", "build-yq.py"), "--check"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  if (yqCheck.error) throw new Error(`yq 前置检查运行失败：${yqCheck.error.message}`);
+  if (yqCheck.status !== 0) {
+    const detail = (yqCheck.stderr || yqCheck.stdout || "").trim();
+    throw new Error(detail || `python3 -I tools/build-yq.py --check 退出码 ${yqCheck.status}`);
+  }
   // 外置 CLI 工具用的公共 CA 证书包（engine/cli-certs/cacert.pem，tools/fetch-ca-bundle.mjs 生成）：同样先核对。
   const caProblem = await verifyCaBundle();
   if (caProblem) throw new Error(caProblem);
@@ -288,7 +320,7 @@ async function main() {
   await cp(join(engineDir, "python-mcp.mjs"), join(stageDir, "python-mcp.mjs"));
   // Python 子进程的入口（1.6.4）：由 App 执行的启动器带着护栏跑它。
   await cp(join(engineDir, "python-worker.py"), join(stageDir, "python-worker.py"));
-  // 媒体（1.6.6）：桥 + 15 个工具的 MCP 服务。真正干活的是 App 里的 :media 进程，这里只有通道和工具说明。
+  // 媒体（1.6.6）：桥 + 17 个工具（15 个处理工具 + media_status / media_cancel）的 MCP 服务。真正干活的是 App 里的 :media 进程，这里只有通道和工具说明。
   await cp(join(engineDir, "media-bridge.mjs"), join(stageDir, "media-bridge.mjs"));
   await cp(join(engineDir, "media-mcp.mjs"), join(stageDir, "media-mcp.mjs"));
   await cp(join(engineDir, "media-paths.mjs"), join(stageDir, "media-paths.mjs")); // 两头共用的路径参数表：少了它，上面两个文件都 import 不了
@@ -337,6 +369,8 @@ async function main() {
   await cp(join(engineDir, "go-tools.mjs"), join(stageDir, "go-tools.mjs"));
   // GCC（1.6.0）：模型命令里的 gcc / g++ / zc-run 函数（数据包在 android/app/src/main/assets/gcc，不在引擎包里）。
   await cp(join(engineDir, "gcc-tools.mjs"), join(stageDir, "gcc-tools.mjs"));
+  // CMake / CTest / Ninja（1.7.6）：模型命令里的 cmake / ctest / ninja 函数（资源在 assets/cmake-runtime.zip，不在引擎包里）。
+  await cp(join(engineDir, "cmake-tools.mjs"), join(stageDir, "cmake-tools.mjs"));
   // protoc（1.7.x）：模型命令里的 protoc 函数（标准 .proto 库在 assets/protoc-include.zip，不在引擎包里）。
   await cp(join(engineDir, "protoc-tools.mjs"), join(stageDir, "protoc-tools.mjs"));
   // Java / Kotlin / Gradle（1.6.0）：java / javac / kotlinc / gradle 函数，和「项目级依赖」的下载安装、校验、解压。
@@ -372,7 +406,7 @@ async function main() {
   // 自己重编的 Python 原生库（1.6.5）：libxml2 / libxslt 的 16KB 对齐版，随安装包带、装 py-office 时不用下载。
   // 官方那份是 4KB 对齐的，16KB 内存页的手机上加载不了；我们不往自己的服务器上放依赖，所以只能随包。
   await cp(join(engineDir, "python-libs"), join(stageDir, "python-libs"), { recursive: true });
-  // 内置技能（十四份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
+  // 内置技能（十五份，名单见 builtin-skills.mjs）：正文是项目里的正式文件，引擎启动时原样装到用户的技能目录。
   await cp(join(engineDir, "skills"), join(stageDir, "skills"), { recursive: true });
 
   const rootPackage = JSON.parse(await readFile(join(upstream, "package.json"), "utf8"));
@@ -401,6 +435,7 @@ async function main() {
 
   await packBuildTools();
   await packGo();
+  await packCmakeRuntime();
   const zip = zipDirectory(stageDir, join(outDir, "engine.zip"));
   const sha256 = createHash("sha256").update(await readFile(zip)).digest("hex");
   await writeFile(join(outDir, "engine.sha256"), `${sha256}\n`);

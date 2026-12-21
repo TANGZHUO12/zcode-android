@@ -49,6 +49,8 @@ import com.tangzhuo.zcode.ui.components.ZDivider
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -251,7 +253,7 @@ fun PluginStorePage(model: AppModel) {
                     // 已安装且有更新：详情顶上一条更新横幅。
                     updateBannerText(detailItem)?.let { banner ->
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                            Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -329,13 +331,17 @@ fun PluginStorePage(model: AppModel) {
 @Composable
 private fun SegmentPill(label: String, active: Boolean, onClick: () -> Unit) {
     val colors = ZCodeTheme.colors
-    val shape = RoundedCornerShape(999.dp)
+    val resolved = LocalResolvedArtStyle.current
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(999.dp))
+    // 选中底读主题 zcode.selected（涂鸦原样）；选中文字读 activeTabText（涂鸦 onSurface，国风朱红）。
+    val fill = if (active) resolved.zcode.selected else Color.Transparent
+    val labelColor = if (active) resolved.roles.activeTabText else colors.foregroundSubtle
     Text(
         label,
         style = ZCodeType.uiBase.copy(fontWeight = FontWeight.Medium),
-        color = if (active) MaterialTheme.colorScheme.onSurface else colors.foregroundSubtle,
+        color = labelColor,
         maxLines = 1,
-        modifier = Modifier.clip(shape).background(if (active) colors.selected else Color.Transparent).zClickable(shape = shape, onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.clip(shape).background(fill).zClickable(shape = shape, onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }
 
@@ -360,7 +366,7 @@ private fun CardColumn(items: List<StorePluginItem>, state: PluginStore.State, a
 @Composable
 private fun CardGroup(groupKey: String, items: List<StorePluginItem>, collapsed: Boolean, onToggle: () -> Unit, state: PluginStore.State, actions: PluginActions) {
     val colors = ZCodeTheme.colors
-    val toggleShape = RoundedCornerShape(12.dp)
+    val toggleShape = rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))
     Column {
         CardColumn(if (collapsed) items.take(CATEGORY_VISIBLE_LIMIT) else items, state, actions)
         val hidden = if (collapsed) items.drop(CATEGORY_VISIBLE_LIMIT) else emptyList()
@@ -378,7 +384,7 @@ private fun CardGroup(groupKey: String, items: List<StorePluginItem>, collapsed:
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     hidden.take(3).forEach {
-                        Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(colors.surface), contentAlignment = Alignment.Center) { PluginAvatarIcon(size = 12.dp) }
+                        Box(Modifier.size(20.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).background(colors.surface), contentAlignment = Alignment.Center) { PluginAvatarIcon(size = 12.dp) }
                     }
                 }
                 Text(label, style = ZCodeType.uiBase, color = colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)

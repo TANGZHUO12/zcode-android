@@ -312,15 +312,33 @@ static inline int zc_workspace_real(const char *raw, const char *workspace_root,
 }
 
 /**
- * 本项目依赖目录里属于这个工具的那一块：<projects_root>/<sha256(工作区原始路径) 前 16 位>/<subdir>。
- * 哈希的输入是「原始字符串」（和 shell 函数 zc_project_cache 一样：它算的是 $ZCODE_PROJECT_DIR 本身），
+ * 项目根目录归一化：把安卓的 /data/user/0 别名写成 /data/data（只改确定的别名，其它路径原样），
+ * 和 engine/project-tools.mjs / project-deps.mjs / ProjectCaches.kt / zcode-toolchain.cmake 一致。
+ */
+static inline int zc_project_root_normalize(const char *raw, char *out, size_t capacity) {
+    if (!raw || !out || capacity == 0) return 0;
+    static const char from[] = "/data/user/0";
+    size_t from_length = sizeof from - 1;
+    if (strncmp(raw, from, from_length) == 0 && (raw[from_length] == '/' || raw[from_length] == 0)) {
+        int written = snprintf(out, capacity, "/data/data%s", raw + from_length);
+        return written > 0 && (size_t)written < capacity;
+    }
+    int written = snprintf(out, capacity, "%s", raw);
+    return written > 0 && (size_t)written < capacity;
+}
+
+/**
+ * 本项目依赖目录里属于这个工具的那一块：<projects_root>/<sha256(归一化工作区路径) 前 16 位>/<subdir>。
+ * 哈希的输入是归一化后的项目根字符串（和 shell 函数 zc_project_cache / project-deps.mjs 一样），
  * 不是解析后的路径——两处不一致就会算出两个目录。
  */
 static inline int zc_project_deps(const char *projects_root, const char *workspace_raw, const char *subdir, char *out, size_t capacity) {
     if (!projects_root || !projects_root[0] || !workspace_raw || !workspace_raw[0] || !subdir || !subdir[0]
         || strchr(subdir, '/') || strcmp(subdir, ".") == 0 || strcmp(subdir, "..") == 0) return 0;
+    char root[PATH_MAX];
+    if (!zc_project_root_normalize(workspace_raw, root, sizeof root)) return 0;
     char hash[17];
-    zc_sha256_hex16(workspace_raw, hash);
+    zc_sha256_hex16(root, hash);
     int length = snprintf(out, capacity, "%s/%s/%s", projects_root, hash, subdir);
     return length > 0 && (size_t)length < capacity;
 }
@@ -354,8 +372,10 @@ static inline int zc_project_relative_deps(const char *projects_root, const char
             if (!*scan) return 0;
         }
     }
+    char root[PATH_MAX];
+    if (!zc_project_root_normalize(workspace_raw, root, sizeof root)) return 0;
     char hash[17];
-    zc_sha256_hex16(workspace_raw, hash);
+    zc_sha256_hex16(root, hash);
     int length = snprintf(out, capacity, "%s/%s/%s", projects_root, hash, rel);
     return length > 0 && (size_t)length < capacity;
 }

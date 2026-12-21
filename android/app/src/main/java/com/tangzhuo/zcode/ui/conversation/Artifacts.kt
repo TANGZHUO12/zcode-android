@@ -28,6 +28,7 @@ import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.panel.rememberFileActions
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.Dispatchers
@@ -142,8 +143,8 @@ internal fun ArtifactCards(app: AppModel, text: String, workspace: String?) {
     val material = MaterialTheme.colorScheme
     val fileActions = rememberFileActions()
     Column(
-        Modifier.widthIn(max = 720.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(colors.card).border(1.dp, material.outline.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+        Modifier.widthIn(max = 720.dp).fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
+            .background(colors.card).border(1.dp, material.outline.copy(alpha = 0.35f), rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

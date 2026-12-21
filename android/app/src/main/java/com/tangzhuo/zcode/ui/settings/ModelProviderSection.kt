@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,8 +51,10 @@ import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZRadius
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.launch
 
 /** 上游 OFFICIAL_PROVIDER_TEMPLATE_IDS：「添加供应商」里归到「智谱」一组的模板，顺序固定。 */
@@ -191,10 +192,10 @@ private fun SectionHeader(refreshing: Boolean, onRefresh: () -> Unit, onAdd: () 
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
-                Modifier.size(28.dp).clip(ZRadius).border(1.dp, MaterialTheme.colorScheme.outline, ZRadius).zClickable(enabled = !refreshing, shape = ZRadius, onClick = onRefresh),
+                Modifier.size(28.dp).clip(rememberArtStyleShape(8.dp, ZRadius)).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(8.dp, ZRadius)).zClickable(enabled = !refreshing, shape = rememberArtStyleShape(8.dp, ZRadius), onClick = onRefresh),
                 contentAlignment = Alignment.Center,
             ) {
-                if (refreshing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                if (refreshing) LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
                 else Icon(ZIcons.RefreshCcw, contentDescription = Zh.SETTINGS_MODEL_PROVIDER_REFRESH, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
             }
             ZButton(Zh.SETTINGS_MODEL_PROVIDER_ADD_PROVIDER_ACTION, icon = ZIcons.Plus, primary = true, onClick = onAdd)
@@ -262,7 +263,7 @@ private fun ProviderListPage(model: AppModel, view: JsonObject?, families: List<
 /** 列表里的一行：图标 16、名称、状态点。 */
 @Composable
 private fun ProviderRow(logo: JsonObject?, label: String, statusProvider: JsonObject?, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(shape).border(1.dp, Color.Transparent, shape).zClickable(shape = shape, onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +398,7 @@ private fun ProviderTemplatePicker(model: AppModel, feedback: FeedbackList, onBa
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable(shape = RoundedCornerShape(6.dp), onClick = onBack), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(shape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp)), onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(ZIcons.ArrowLeft, contentDescription = Zh.SETTINGS_MODEL_PROVIDER_TEMPLATE_PICKER_BACK, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(16.dp))
             }
             Text(Zh.SETTINGS_MODEL_PROVIDER_TEMPLATE_PICKER_TITLE, style = ZCodeType.uiLg, color = MaterialTheme.colorScheme.onSurface)
@@ -430,13 +431,13 @@ private fun TemplateGroup(title: String, customLabel: String?, templates: List<J
 @Composable
 private fun TemplateRow(label: String, logo: JsonObject?, disabled: Boolean, onClick: () -> Unit) {
     val colors = ZCodeTheme.colors
-    val shape = RoundedCornerShape(8.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outline, shape).background(colors.surface).zClickable(enabled = !disabled, shape = shape, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).then(if (logo == null) Modifier.background(colors.hover) else Modifier), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).then(if (logo == null) Modifier.background(colors.hover) else Modifier), contentAlignment = Alignment.Center) {
             if (logo == null) Icon(ZIcons.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
             else ProviderLogo(logo, Modifier.size(32.dp))
         }

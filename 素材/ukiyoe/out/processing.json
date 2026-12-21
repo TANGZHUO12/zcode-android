@@ -1,0 +1,1685 @@
+{
+  "browser-record": {
+    "contentBoxInRaw": [
+      194,
+      398,
+      1345,
+      1144
+    ],
+    "contentSizeInOut": [
+      215,
+      139
+    ],
+    "iconId": "browser-record",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 22284,
+    "outSha256": "dd560519663be0171dbe41845a5e01db502156bcca578586aed95743e7c2f371",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      58
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-browser-record-1.png",
+    "rawSha256": "efc452a5fd6273a2ef77a658c39f0dc7f90011afb6988d0551ed7d68c646a104",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "browser-screenshot": {
+    "contentBoxInRaw": [
+      293,
+      281,
+      1260,
+      1255
+    ],
+    "contentSizeInOut": [
+      213,
+      215
+    ],
+    "iconId": "browser-screenshot",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 32832,
+    "outSha256": "74e2ff8ff74b4c4ecc4447873ac0b26323aae7bd50ab5add79b221e093876a2c",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      21,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-browser-screenshot-1.png",
+    "rawSha256": "d08ec9ae18d1182d843a27559ac448ec31cc2981a9898675ec4019c8aef1c752",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "dock-account": {
+    "contentBoxInRaw": [
+      278,
+      270,
+      1260,
+      1269
+    ],
+    "contentSizeInOut": [
+      211,
+      215
+    ],
+    "iconId": "dock-account",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 34944,
+    "outSha256": "b63b5aee36b311712bdeea01c2d619ad677e8c6ec47e1714acbda1e09aaba8dd",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      22,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-dock-account-1.png",
+    "rawSha256": "5a6ce557f6f59d29a67369dcc0afdaf23cdb1d42acf1662c30c8f27e74194fb8",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "dock-market": {
+    "contentBoxInRaw": [
+      180,
+      294,
+      1358,
+      1247
+    ],
+    "contentSizeInOut": [
+      215,
+      174
+    ],
+    "iconId": "dock-market",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 37280,
+    "outSha256": "a507fbefddddcc208f5331d0833e27334b79ba84e459dd6beb35c42a5713128c",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      41
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-dock-market-1.png",
+    "rawSha256": "299177bb391b10e9286a8f54ea3e8a90554baeefdb0165f3d8176e398ff976ea",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "dock-new-task": {
+    "contentBoxInRaw": [
+      178,
+      237,
+      1414,
+      1290
+    ],
+    "contentSizeInOut": [
+      215,
+      183
+    ],
+    "iconId": "dock-new-task",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 28310,
+    "outSha256": "f02f0cb5ee64416e84cf298e0bb7cc3d9cb3a50701161f8906f8a5b3cb476bfd",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      36
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-dock-new-task-1.png",
+    "rawSha256": "f98cb972792543eb87804108fd53432156c32716e45037908133dd54f8270bec",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "dock-projects": {
+    "contentBoxInRaw": [
+      279,
+      264,
+      1299,
+      1237
+    ],
+    "contentSizeInOut": [
+      215,
+      205
+    ],
+    "iconId": "dock-projects",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 33702,
+    "outSha256": "80545483b6dc6cf2abeedeedc612292ae8cb6af5222304d057dbbc75b1ef8046",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      25
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-dock-projects-1.png",
+    "rawSha256": "6ed2b81f1b097b9fd4f5304315d32a32f86a44fdd780d658a8f21f7fdfe0ad6b",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "dock-settings": {
+    "contentBoxInRaw": [
+      24,
+      23,
+      1511,
+      1513
+    ],
+    "contentSizeInOut": [
+      215,
+      215
+    ],
+    "iconId": "dock-settings",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 43132,
+    "outSha256": "6f3f49fbe279e2cfe67ea7b4121c16ffdcbbd97d985f25162959d3263fe7abc0",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-dock-settings-1.png",
+    "rawSha256": "a15e677b8a01e9f0d9c43612ce207f4c8aed59f88de8325deb892fceb7308850",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "dock-workflow": {
+    "contentBoxInRaw": [
+      210,
+      230,
+      1317,
+      1303
+    ],
+    "contentSizeInOut": [
+      215,
+      208
+    ],
+    "iconId": "dock-workflow",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 15934,
+    "outSha256": "269e8ad5af3103935248923b34449f4fac359316a7594721d1bbf4e4f09bd3e3",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      24
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-dock-workflow-1.png",
+    "rawSha256": "05c64f07e1730cca1207618c3e3ddb08cc2892a2935d5ed9dbcc4448ff785d36",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-appearance": {
+    "contentBoxInRaw": [
+      197,
+      356,
+      1368,
+      1179
+    ],
+    "contentSizeInOut": [
+      215,
+      151
+    ],
+    "iconId": "set-appearance",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 24492,
+    "outSha256": "2ae6fb92a423006ccbe5a62184bdd0ae487fa8e6bf20dc1fe3aca67f3481060c",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      52
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-appearance-1.png",
+    "rawSha256": "49c7fdb187e67cbab850648d28fea61ffb11d333fde4cc558a747e662b818173",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-archives": {
+    "contentBoxInRaw": [
+      226,
+      334,
+      1285,
+      1154
+    ],
+    "contentSizeInOut": [
+      215,
+      166
+    ],
+    "iconId": "set-archives",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 28512,
+    "outSha256": "e5ac43ab34f6479160f00ad161abb79918e3ae6fd92706d1995259715f53297f",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      45
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-archives-1.png",
+    "rawSha256": "dd0267d9e85ccac93fe6aa1606f296b5b6661bc0001be93971cb28f5cb0f92ce",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-behavior": {
+    "contentBoxInRaw": [
+      396,
+      168,
+      1140,
+      1365
+    ],
+    "contentSizeInOut": [
+      134,
+      215
+    ],
+    "iconId": "set-behavior",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 26276,
+    "outSha256": "d00a82bbe481dede0e37f670adced0e91abbb3bf554867c90485366915b31b16",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      61,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-behavior-1.png",
+    "rawSha256": "f27d4925a087627d5aeb5ea3e1e259a83ec83d50212925497d93fc272969026e",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-browser": {
+    "contentBoxInRaw": [
+      342,
+      192,
+      1201,
+      1349
+    ],
+    "contentSizeInOut": [
+      160,
+      215
+    ],
+    "iconId": "set-browser",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 32852,
+    "outSha256": "ba727ad5f38536cfa74157b306c6e2fb18da73d28a122f3f40aefb7fa8be13b9",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      48,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-browser-1.png",
+    "rawSha256": "1d29d1cea1708a292ff4efe467c6f97f6f12fca1a0e5465a735e9b601ae60b3d",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-cli": {
+    "contentBoxInRaw": [
+      188,
+      308,
+      1355,
+      1235
+    ],
+    "contentSizeInOut": [
+      215,
+      171
+    ],
+    "iconId": "set-cli",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 26934,
+    "outSha256": "0d3a841205540371d63e89bd65d61cbc94f2d8a7996b4a1b63471491d4bdc26c",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      42
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-cli-1.png",
+    "rawSha256": "a2c018a382095a76537e5431bd0a420dc54e1d4c5560a5e7146eca3ea0d366f3",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-commands": {
+    "contentBoxInRaw": [
+      180,
+      340,
+      1356,
+      1186
+    ],
+    "contentSizeInOut": [
+      215,
+      155
+    ],
+    "iconId": "set-commands",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 24498,
+    "outSha256": "8434467f87d3cedfcdf6cd8e26f826626b20237bf49e4a7b90eee099cab010ed",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      50
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-commands-1.png",
+    "rawSha256": "96709de057ae44e1a3d9ba7b77df8d77876db5bc697c794d3e5ae2619c30193b",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-documents": {
+    "contentBoxInRaw": [
+      237,
+      198,
+      1335,
+      1348
+    ],
+    "contentSizeInOut": [
+      205,
+      215
+    ],
+    "iconId": "set-documents",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 32202,
+    "outSha256": "0f2553022555eda3a70905470fb6fa561d3e7a6082800a361dc80dc1d5dba691",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      25,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-documents-1.png",
+    "rawSha256": "1efd03bec1d6079d81e929f7cbcf492fb0b9edbd3c416065d2287a59d1bd780f",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-feedback": {
+    "contentBoxInRaw": [
+      231,
+      391,
+      1309,
+      1142
+    ],
+    "contentSizeInOut": [
+      215,
+      150
+    ],
+    "iconId": "set-feedback",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 24804,
+    "outSha256": "5c9cd0198cbc6317c0bba5e044e9360af8abdc78bbd32998ca9ef20fdcf25fc2",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      53
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-feedback-1.png",
+    "rawSha256": "5e81a8b5d915791a7c97edc0b4118294c4c576849f7fff60f84e6394beee4104",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-general": {
+    "contentBoxInRaw": [
+      218,
+      341,
+      1318,
+      1194
+    ],
+    "contentSizeInOut": [
+      215,
+      167
+    ],
+    "iconId": "set-general",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 27810,
+    "outSha256": "bec2469b677f9d6234bda30c5e9763ab1933f54e9e5dde0c9d864b7eb2eff2dd",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      44
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-general-1.png",
+    "rawSha256": "69b57773e7928e5517fecca3630b7d20bcd1cdb1895cdc39a90659f653112382",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-hooks": {
+    "contentBoxInRaw": [
+      325,
+      192,
+      1211,
+      1344
+    ],
+    "contentSizeInOut": [
+      165,
+      215
+    ],
+    "iconId": "set-hooks",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 16532,
+    "outSha256": "aeca6480f2ac6d8f995326a45268037ed2df913a386e87ed52ebc8e7e6fa27d5",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      45,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-hooks-1.png",
+    "rawSha256": "b732fe2169450706bfcf60bac0e38318516f9f81f33664b51c6b2ff095c03af9",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-mcp": {
+    "contentBoxInRaw": [
+      318,
+      258,
+      1195,
+      1272
+    ],
+    "contentSizeInOut": [
+      186,
+      215
+    ],
+    "iconId": "set-mcp",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 17320,
+    "outSha256": "5cba4ab39af934bfe21cd5461f21c1476c23237905d6e0fd1c4eed798928fd15",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      35,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-mcp-1.png",
+    "rawSha256": "96eccb3e0fd2eec605cf6a1457615a5e0d4caa8d5c36672fcea8e5d97a8ffcab",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-memory": {
+    "contentBoxInRaw": [
+      218,
+      222,
+      1318,
+      1313
+    ],
+    "contentSizeInOut": [
+      215,
+      213
+    ],
+    "iconId": "set-memory",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 36700,
+    "outSha256": "f4535322f7e4322b2c0d4945891ab3c86ffc22600d63a1d61fbdaa420653b722",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      21
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-memory-1.png",
+    "rawSha256": "1927328e58aa96f96a6496c8940aaef8b59518301ae92f3e4818f80847fe4fe2",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-model": {
+    "contentBoxInRaw": [
+      182,
+      197,
+      1349,
+      1342
+    ],
+    "contentSizeInOut": [
+      215,
+      211
+    ],
+    "iconId": "set-model",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 28642,
+    "outSha256": "8c3c53d6f8f476d78997faadd35ad8b223d08360be0ee9a3616962e217a905f0",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      22
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-model-1.png",
+    "rawSha256": "183338020ec24c0ab9cdf85208f5a39b2772a463838aad77c62f34cc27dcde47",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-nas": {
+    "contentBoxInRaw": [
+      201,
+      159,
+      1336,
+      1352
+    ],
+    "contentSizeInOut": [
+      205,
+      215
+    ],
+    "iconId": "set-nas",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 32354,
+    "outSha256": "c5f6955b23879162d11282a54a34eed58e274410af4ca31164db05696bb97f9e",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      25,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-nas-1.png",
+    "rawSha256": "02fbfc4a466338d847778478174c7845cac12fbe1dcc36e13f56dc51ad2418bb",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-permissions": {
+    "contentBoxInRaw": [
+      232,
+      215,
+      1280,
+      1302
+    ],
+    "contentSizeInOut": [
+      207,
+      215
+    ],
+    "iconId": "set-permissions",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 18686,
+    "outSha256": "a4ecb08a7b48d801a67b5fd103ea66cce1f697a5955f49f25d5f253a86618640",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      24,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-permissions-1.png",
+    "rawSha256": "6bd3399242a85b6550977d31a7de19c34d01342387814a467d4a82e008e75866",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-personalization": {
+    "contentBoxInRaw": [
+      210,
+      232,
+      1363,
+      1293
+    ],
+    "contentSizeInOut": [
+      215,
+      198
+    ],
+    "iconId": "set-personalization",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 33690,
+    "outSha256": "a406a7a263a60469d45064171dab8824fb7f1edf360f46ec944f8d049f63980b",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      29
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-personalization-1.png",
+    "rawSha256": "4db7f41e0b7aa4eb52b0f21f2f696965899791ec9301864a6af186e633d8098b",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-plugin": {
+    "contentBoxInRaw": [
+      201,
+      411,
+      1333,
+      1118
+    ],
+    "contentSizeInOut": [
+      215,
+      134
+    ],
+    "iconId": "set-plugin",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 24106,
+    "outSha256": "35cbe9c9053bd6b7700d0ec1f0f3f734c6147a29c9aee8d5828b05a3c4a58018",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      61
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-plugin-1.png",
+    "rawSha256": "246a966e7102d0adc0ada282e07c53f584fc9b4b500ea8c28e1febce7566d84f",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-projects": {
+    "contentBoxInRaw": [
+      225,
+      247,
+      1311,
+      1288
+    ],
+    "contentSizeInOut": [
+      215,
+      206
+    ],
+    "iconId": "set-projects",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 35584,
+    "outSha256": "38ade111da977ddbf752c199c1a4ba6281fe26bbe72c848e07132e826e118f0d",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      25
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-projects-1.png",
+    "rawSha256": "b9027e3671e8f620235f9fe92d8626506505010d4f9520bd221004b4cbfb3ac0",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-skill": {
+    "contentBoxInRaw": [
+      311,
+      310,
+      1222,
+      1227
+    ],
+    "contentSizeInOut": [
+      214,
+      215
+    ],
+    "iconId": "set-skill",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 11938,
+    "outSha256": "8111b231c4e42a9f555b870d5b3390ec687f9a2e2d0a747d2c339971c5343836",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      21,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-skill-1.png",
+    "rawSha256": "1f2f9deb23ed67870a3d3c85ba84aa5ade9308f20529e2324022df61ec363c17",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-subagents": {
+    "contentBoxInRaw": [
+      272,
+      296,
+      1262,
+      1235
+    ],
+    "contentSizeInOut": [
+      215,
+      204
+    ],
+    "iconId": "set-subagents",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 47072,
+    "outSha256": "fc19bb96baabde0a60aa40c4b75afe02635e6854b6e5ac32405bda482b0ef6d6",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      26
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-subagents-1.png",
+    "rawSha256": "6d02009cd4fccfba645db4143564723f74dc665ead87dae65b981f21ab8c517e",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-terminal": {
+    "contentBoxInRaw": [
+      150,
+      356,
+      1384,
+      1086
+    ],
+    "contentSizeInOut": [
+      215,
+      127
+    ],
+    "iconId": "set-terminal",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 22454,
+    "outSha256": "75bccb99b95cc6dd4a9539318e5004013f52200e8ed030c5333ec61e6b348b5f",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      64
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-terminal-1.png",
+    "rawSha256": "54ff3a292d82b2f9a6166dd12e14c366fcf86f43b7615027bfd163bd65e2eaca",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-usage": {
+    "contentBoxInRaw": [
+      257,
+      261,
+      1277,
+      1251
+    ],
+    "contentSizeInOut": [
+      215,
+      209
+    ],
+    "iconId": "set-usage",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 19254,
+    "outSha256": "337a73c108f392cc9d4f730eecde537ae5b98bb7511e83a9ba987ca9c6dbf263",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      23
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-usage-1.png",
+    "rawSha256": "7191c83fd236c144ce87d0de1ca721d22a29a01a9354275f365f0cfc9e2122c1",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "set-vault": {
+    "contentBoxInRaw": [
+      233,
+      257,
+      1304,
+      1279
+    ],
+    "contentSizeInOut": [
+      215,
+      205
+    ],
+    "iconId": "set-vault",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 39882,
+    "outSha256": "0d39a57ec8d03636be271fdb0d0863dbc17cefd513763227867ec902c5f279a6",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      25
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-set-vault-1.png",
+    "rawSha256": "e5de845893c64dd168442fd5ae120d20fcc32d66ae19636c3bf698abb810f093",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tab-chat": {
+    "contentBoxInRaw": [
+      138,
+      226,
+      1397,
+      1310
+    ],
+    "contentSizeInOut": [
+      215,
+      185
+    ],
+    "iconId": "tab-chat",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 25980,
+    "outSha256": "ea53e8ceaee6b53d76e1f561e1b7b837367695361810c4dce9f5a51d7659a35b",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      35
+    ],
+    "rawAttempt": 2,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tab-chat-2.png",
+    "rawSha256": "742c5caa0e3c6396b4cbd361eee4c96804616139407122f54ed099a924538ba0",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tab-files": {
+    "contentBoxInRaw": [
+      340,
+      181,
+      1198,
+      1297
+    ],
+    "contentSizeInOut": [
+      165,
+      215
+    ],
+    "iconId": "tab-files",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 24922,
+    "outSha256": "b577ce9509480fe14fa6661ffea48c8a9b6cbd67b0e7d77dc4e09547bf5113f0",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      45,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tab-files-1.png",
+    "rawSha256": "84e6db6026d4b1c0b0d0aa01975bbfae21660d2b7d15ebe0832c564bea5b3fe6",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tab-preview": {
+    "contentBoxInRaw": [
+      178,
+      436,
+      1363,
+      1071
+    ],
+    "contentSizeInOut": [
+      215,
+      115
+    ],
+    "iconId": "tab-preview",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 16704,
+    "outSha256": "4244b3354908c65f12d2f223518a1d3e3369a3c92865deccc7a46b88ca8450b2",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      70
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tab-preview-1.png",
+    "rawSha256": "b9c3fb587e61cf7535456758f48ea8ab152037bd77fc436860047d99cd4f1211",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tab-terminal": {
+    "contentBoxInRaw": [
+      215,
+      283,
+      1326,
+      1266
+    ],
+    "contentSizeInOut": [
+      215,
+      190
+    ],
+    "iconId": "tab-terminal",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 29708,
+    "outSha256": "9abd6efd64d00b4836be009f96adfa6c69812acf75a1312361f46624bf19eedf",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      33
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tab-terminal-1.png",
+    "rawSha256": "cb165ab762759ce39056038dc9d9db813c0214c9e09f7ab1e4abf52f03cc7109",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-curl": {
+    "contentBoxInRaw": [
+      161,
+      235,
+      1374,
+      1292
+    ],
+    "contentSizeInOut": [
+      215,
+      187
+    ],
+    "iconId": "tool-curl",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 20550,
+    "outSha256": "a6c6d9fc87364c8e691c04c4a35a78f6aa71f435911fe0ef2b952f8a7f2ccaa7",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      34
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-curl-1.png",
+    "rawSha256": "620cee553f1e87c579ef976a0948d977c4b209a35fef27b4c3d9a57e14137cf5",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-dart": {
+    "contentBoxInRaw": [
+      225,
+      223,
+      1312,
+      1306
+    ],
+    "contentSizeInOut": [
+      215,
+      214
+    ],
+    "iconId": "tool-dart",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 38174,
+    "outSha256": "80c8d2cba496a9cfde4cc5c6d8812b6658e55bb8b2038eef7251158e2e1291bc",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      21
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-dart-1.png",
+    "rawSha256": "c69b110ff3f07cce06aadda14111868f5dd12c64ee4210bcfcf6a7a5e8cd18fb",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-dotnet": {
+    "contentBoxInRaw": [
+      235,
+      244,
+      1305,
+      1295
+    ],
+    "contentSizeInOut": [
+      215,
+      211
+    ],
+    "iconId": "tool-dotnet",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 33622,
+    "outSha256": "7415cb9a1f90f65728e39d860c05da0a5c41141eca1e7376e41288af327b0be5",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      22
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-dotnet-1.png",
+    "rawSha256": "ee514618fe80639e79521df732f53a7238838196243fdd595633c858d1650d49",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-ffmpeg": {
+    "contentBoxInRaw": [
+      384,
+      185,
+      1153,
+      1351
+    ],
+    "contentSizeInOut": [
+      142,
+      215
+    ],
+    "iconId": "tool-ffmpeg",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 24358,
+    "outSha256": "c31996c02eb2a4772ab35e08efba6f4716cfc27b5b625929d18bbfbe9ac369a5",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      57,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-ffmpeg-1.png",
+    "rawSha256": "ad01786b5f4eb40ca75a834736ea277d03bc07c579ea25903a030468ef56318a",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-imagemagick": {
+    "contentBoxInRaw": [
+      189,
+      279,
+      1349,
+      1249
+    ],
+    "contentSizeInOut": [
+      215,
+      180
+    ],
+    "iconId": "tool-imagemagick",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 30832,
+    "outSha256": "8fcc6690de9d14a3fc3086c22d8d87fd1c071b4cf4b6ac8ce16dbd917d28c4f7",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      38
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-imagemagick-1.png",
+    "rawSha256": "acc3301fc3cd653a1adc030ea7a2bb66b9891bb4c8b76cc2f29827cad9cfc962",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-jdk": {
+    "contentBoxInRaw": [
+      219,
+      174,
+      1338,
+      1290
+    ],
+    "contentSizeInOut": [
+      215,
+      214
+    ],
+    "iconId": "tool-jdk",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 28444,
+    "outSha256": "a7cac6b282e9ed2939597fad33800f0669fc767b0b08c5df14b7cb82522d2e9b",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      21
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-jdk-1.png",
+    "rawSha256": "2b8def37afe559c7bf43fd0b44eea39915537b77dc16753648fb9674cedef09a",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-latex": {
+    "contentBoxInRaw": [
+      330,
+      244,
+      1260,
+      1324
+    ],
+    "contentSizeInOut": [
+      185,
+      215
+    ],
+    "iconId": "tool-latex",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 28780,
+    "outSha256": "c0d7ca74e4cbaeb12dba7e0bfe34ea2c1f4df864ee5d6da60a2f9be2fc3386a4",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      35,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-latex-1.png",
+    "rawSha256": "6aa219cd677b531b7f3c759c012099684c23b5f7ac530fbcd5df9444dfb13718",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-libtv": {
+    "contentBoxInRaw": [
+      253,
+      262,
+      1359,
+      1269
+    ],
+    "contentSizeInOut": [
+      215,
+      196
+    ],
+    "iconId": "tool-libtv",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 32554,
+    "outSha256": "926515ec427527d1b363412f888e742f668f71a551fd86cbcf3c5bc7a5281b3c",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      30
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-libtv-1.png",
+    "rawSha256": "fc6312b9010bd08932a36cf9c25bbb580828104ff54ff0d7aab4d7a35577d290",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-ocr": {
+    "contentBoxInRaw": [
+      192,
+      234,
+      1345,
+      1241
+    ],
+    "contentSizeInOut": [
+      215,
+      188
+    ],
+    "iconId": "tool-ocr",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 36388,
+    "outSha256": "797dcf97f98edef1756ad3a0f6d8f1d17a9d7811d12b2e6b157d8a1df0455e44",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      34
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-ocr-1.png",
+    "rawSha256": "9a0fa215bdedd41fb20d983c88cad445cc67127ef5083db301d5628204e6b98b",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-octave": {
+    "contentBoxInRaw": [
+      362,
+      156,
+      1175,
+      1379
+    ],
+    "contentSizeInOut": [
+      143,
+      215
+    ],
+    "iconId": "tool-octave",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 27436,
+    "outSha256": "3d181701347e95d3128facaeb49c343a63c25dab1551c29f593ef7c20bf798c7",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      56,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-octave-1.png",
+    "rawSha256": "1802ca5f655d384bac2a5847709d60db16c989f34cff42826fe3080b6cedeff1",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-php": {
+    "contentBoxInRaw": [
+      172,
+      365,
+      1365,
+      1187
+    ],
+    "contentSizeInOut": [
+      215,
+      148
+    ],
+    "iconId": "tool-php",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 23914,
+    "outSha256": "750412e598694e3f108cbb18d92c1e92db8ea2881a8a63910afb6a993c374d4f",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      54
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-php-1.png",
+    "rawSha256": "73a7d272bac929d7e7a7d84b2148476a9c1b7bcf861c5f6b2dce6c3cc630dc63",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-python": {
+    "contentBoxInRaw": [
+      251,
+      280,
+      1287,
+      1258
+    ],
+    "contentSizeInOut": [
+      215,
+      203
+    ],
+    "iconId": "tool-python",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 38544,
+    "outSha256": "6780a57c9f912f14590795c818e396466de3a9bdf866c7671a88ba508ce6e2ed",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      26
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-python-1.png",
+    "rawSha256": "aec0fa15ee9c5a14ee1eb5d5afb3978f148908e4e2096da3e8c9414e9ebe8941",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-r": {
+    "contentBoxInRaw": [
+      130,
+      449,
+      1405,
+      1089
+    ],
+    "contentSizeInOut": [
+      215,
+      108
+    ],
+    "iconId": "tool-r",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 13194,
+    "outSha256": "fe49a7f5769684c691c20baaff4d234f291176ca2c3cded961b30aeb3d12e6f1",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      74
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-r-1.png",
+    "rawSha256": "69ec52536c3c81277742b360febad99864c12fc418f1ea860d2d790bc514deae",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-rust": {
+    "contentBoxInRaw": [
+      256,
+      266,
+      1282,
+      1268
+    ],
+    "contentSizeInOut": [
+      215,
+      210
+    ],
+    "iconId": "tool-rust",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 31858,
+    "outSha256": "0ac8b95facd42aac71b7a8da7b825451dcb65e72d997409a2868117f4be96ef9",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      23
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-rust-1.png",
+    "rawSha256": "188528240a75a18962ad4a3bc951dc919a1293bedf72eaf464ba0fbd39444ea3",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-sqlline": {
+    "contentBoxInRaw": [
+      269,
+      261,
+      1223,
+      1266
+    ],
+    "contentSizeInOut": [
+      204,
+      215
+    ],
+    "iconId": "tool-sqlline",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 38034,
+    "outSha256": "e5a3f8826174ec66fcb3aaaefd73e5cf741c5d083e158386f35d793dd7acb0b3",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      26,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-sqlline-1.png",
+    "rawSha256": "d7c3e1fd475032adff6a6b5055363c48ab7ff71475197590f6ad457f0afc7e88",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  },
+  "tool-ssh": {
+    "contentBoxInRaw": [
+      123,
+      376,
+      1416,
+      1145
+    ],
+    "contentSizeInOut": [
+      215,
+      128
+    ],
+    "iconId": "tool-ssh",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 17472,
+    "outSha256": "2af8517e15827a10f004c232080c53ba5f6ca51d665db186a5d27c9f5ab3ac57",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      64
+    ],
+    "rawAttempt": 1,
+    "rawFile": "素材/ukiyoe/raw/ukiyoe-tool-ssh-1.png",
+    "rawSha256": "65f6cf829727de9bdc7daa653f609ea60e92e21823d05850b16214bbadff8aef",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "stickerBorder": false
+  }
+}

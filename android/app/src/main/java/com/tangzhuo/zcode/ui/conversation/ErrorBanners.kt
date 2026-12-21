@@ -45,6 +45,7 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
 import com.tangzhuo.zcode.ui.components.ZIconButton
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 
@@ -72,7 +73,7 @@ fun ChatErrorBanner(model: AppModel, conversation: ConversationModel, sessionId:
     }
     val detail = error.str("detail")?.takeIf { it.isNotBlank() }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.surface).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -106,7 +107,7 @@ fun RuntimeExitBanner(model: AppModel, modifier: Modifier = Modifier) {
     val current = cause ?: return
     val colors = ZCodeTheme.colors
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.surface).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

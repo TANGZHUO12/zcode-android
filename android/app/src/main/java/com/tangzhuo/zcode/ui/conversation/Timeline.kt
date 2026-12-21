@@ -27,7 +27,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.ui.composer.MentionMarkdown
 import com.tangzhuo.zcode.ui.composer.MentionPart
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,10 +78,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import com.tangzhuo.zcode.data.ConversationRow
 import com.tangzhuo.zcode.ui.Texts
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.components.ZMarkdown
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.scrollBy
@@ -231,10 +232,10 @@ fun Timeline(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 16.dp)
                     .size(28.dp)
-                    .clip(CircleShape)
+                    .clip(rememberArtStyleShape(14.dp, CircleShape))
                     .background(ZCodeTheme.colors.card)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                    .zClickable(shape = CircleShape) { following = true },
+                    .border(0.5.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(14.dp, CircleShape))
+                    .zClickable(shape = rememberArtStyleShape(14.dp, CircleShape)) { following = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(ZIcons.ArrowDown, contentDescription = Zh.CHAT_SCROLL_TO_BOTTOM, tint = ZCodeTheme.colors.foregroundSubtle, modifier = Modifier.size(16.dp))
@@ -427,7 +428,7 @@ private fun CollapsedToolGroup(
     val live = running && !open
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).zClickable { open = !open }.padding(horizontal = 6.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { open = !open }.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -467,7 +468,7 @@ private fun CollapsedToolGroup(
                     )
                 }
             } else {
-                if (active != null) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                if (active != null) LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 12.dp, 1.5.dp)
                 // 在跑的时候说人话（种类 + 简介），不显示工具名和原始命令。
                 Text(currentKind, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                 if (currentIntent.isNotBlank()) {
@@ -622,9 +623,9 @@ internal fun UserBubble(
             if (refs.isNotEmpty()) SentAttachments(refs, loadAttachment)
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomStart = 12.dp, bottomEnd = 12.dp)))
                     .background(colors.surface)
-                    .border(1.dp, material.outline, RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .border(1.dp, material.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomStart = 12.dp, bottomEnd = 12.dp)))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 SelectableBlock(onSelection) {
@@ -712,7 +713,7 @@ private fun ReasoningBlock(row: ConversationRow, nextCreatedAt: Long?, onSelecti
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
+                .clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp)))
                 .zClickable {
                     userToggled = true
                     expanded = !expanded
@@ -824,7 +825,7 @@ private fun ToolCallRow(app: AppModel, row: ConversationRow, session: Conversati
     }
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
         Row(
-            Modifier.clip(RoundedCornerShape(6.dp)).zClickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 6.dp),
+            Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -833,7 +834,7 @@ private fun ToolCallRow(app: AppModel, row: ConversationRow, session: Conversati
                 "error" -> Icon(ZIcons.CircleAlert, contentDescription = null, tint = material.error, modifier = Modifier.size(14.dp))
                 "cancelled" -> Icon(ZIcons.Minus, contentDescription = null, tint = colors.foregroundSubtlest, modifier = Modifier.size(14.dp))
                 "pendingApproval" -> Icon(ZIcons.CircleAlert, contentDescription = null, tint = colors.warning, modifier = Modifier.size(14.dp))
-                else -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                else -> LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 12.dp, 1.5.dp)
             }
             Text(kindLabel, style = ZCodeType.uiBaseMedium, color = material.onSurface)
             if (intent.isNotBlank()) {
@@ -849,7 +850,7 @@ private fun ToolCallRow(app: AppModel, row: ConversationRow, session: Conversati
                     style = ZCodeType.uiBaseMedium,
                     color = colors.brand,
                     maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).zClickable { app.pluginUi.open(pluginUi.second) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { app.pluginUi.open(pluginUi.second) }.padding(horizontal = 6.dp, vertical = 6.dp),
                 )
             }
         }
@@ -863,7 +864,7 @@ private fun ToolCallBody(row: ConversationRow, onSelection: (Any, Boolean) -> Un
     val mono = ZCodeType.monoSm.copy(color = MaterialTheme.colorScheme.onSurface)
     SelectableBlock(onSelection) {
         Column(
-            Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(12.dp),
+            Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.surface).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             row.errorMessage?.let { Text(it, style = mono, color = MaterialTheme.colorScheme.error) }
@@ -885,7 +886,7 @@ private fun SubagentRow(row: ConversationRow) {
 
 @Composable
 private fun SimpleRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
-    Row(Modifier.clip(RoundedCornerShape(6.dp)).zClickable { }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(icon, contentDescription = null, tint = ZCodeTheme.colors.foregroundSubtlest, modifier = Modifier.size(14.dp))
         Text(text, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -914,7 +915,7 @@ private fun MarkerRow(row: ConversationRow) {
 @Composable
 private fun WorkingIndicator() {
     Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = ZCodeTheme.colors.foregroundSubtle)
+        LocalArtStyleSpec.current.progressIndicator(Modifier, ZCodeTheme.colors.foregroundSubtle, 12.dp, 1.5.dp)
         Text(Texts.THINKING, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
     }
 }

@@ -1,0 +1,3127 @@
+{
+  "buckets": {
+    "xhdpi": 96,
+    "xxhdpi": 144,
+    "xxxhdpi": 192
+  },
+  "files": {
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_browser_record.webp": {
+      "bytes": 5072,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_browser_record.webp",
+      "sha256": "77a930e7a82039768680e7100853bc35e5e93a877d8912bbcceaec65633cd72d",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_browser_screenshot.webp": {
+      "bytes": 7054,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_browser_screenshot.webp",
+      "sha256": "9ee43018824a5751e502dba487aa2e816b3b6201c568c88c006f3368b5c0502e",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_account.webp": {
+      "bytes": 7500,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_account.webp",
+      "sha256": "a76e9f5731cfed3f8af07a3cf01f8109d0213843ed6029df971f615e40cffc56",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_market.webp": {
+      "bytes": 7864,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_market.webp",
+      "sha256": "a7d360ffc252d76fb9763734b60ff4ecc3b25314e4b629fb3d1ae28e5598db2c",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_new_task.webp": {
+      "bytes": 6148,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_new_task.webp",
+      "sha256": "07e3e28c02a168358fc9569368b9f7ccd9589d4ca3756d2f4231a09bf494a80a",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_projects.webp": {
+      "bytes": 6988,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_projects.webp",
+      "sha256": "77a97991c107b20d592c37b3e48f1342962ec9d6516fad61f62c09dedcadb3a8",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_settings.webp": {
+      "bytes": 9478,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_settings.webp",
+      "sha256": "2ff22e6e5a409bd3ddf8211fa5716e8042eb135f30f95eadd26cbb238bbbe1fc",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_workflow.webp": {
+      "bytes": 3628,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_workflow.webp",
+      "sha256": "7148965ef971adbe99850d9aa09e05a157a3480c2944ad2dd98b28588f4b2af1",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_appearance.webp": {
+      "bytes": 5554,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_appearance.webp",
+      "sha256": "4c8a465f23d47a087626886d8761d07165b86fe870dadc33522f820db972dce2",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_archives.webp": {
+      "bytes": 5906,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_archives.webp",
+      "sha256": "7e6de567dca16b3bdb2b961a817eb67ac90eea75b99012b937543d157af0bc14",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_behavior.webp": {
+      "bytes": 6210,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_behavior.webp",
+      "sha256": "d62ff405c1b54e7dd1a0abd55f244eb3c4273236c1d3d2ad032c0173b79b6537",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_browser.webp": {
+      "bytes": 7512,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_browser.webp",
+      "sha256": "5cf6add276073dec8e0c2e1eb69d57683b7d928ce9c3bbb3d8ee6acb10887f80",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_cli.webp": {
+      "bytes": 5274,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_cli.webp",
+      "sha256": "64a136dd693bb6218ff74f91a9cd029e24b4704f674b66a6afe191177fd4b7cd",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_commands.webp": {
+      "bytes": 4782,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_commands.webp",
+      "sha256": "3ab567fd7bc0edb6957fd4b980a03b63b8f145fa7240904451e043c9f76b903d",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_documents.webp": {
+      "bytes": 6582,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_documents.webp",
+      "sha256": "4e1245f09cb4cfac40f4fc4ce0384a184dcbe23dcf967656980afa0a5ab945f3",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_feedback.webp": {
+      "bytes": 4776,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_feedback.webp",
+      "sha256": "375cc7423f5bffa027976332790c4dc052b333699dcafc4e03d254cd97f339dd",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_general.webp": {
+      "bytes": 5748,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_general.webp",
+      "sha256": "237ed0e944a293e3b17a0f11e10043f4dd7511479623777aba4dd143144e3ee4",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_hooks.webp": {
+      "bytes": 4544,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_hooks.webp",
+      "sha256": "d98a978ef2a53cbae30511653b0afa168f44f42943beb77c0c20d759f66aec3f",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_mcp.webp": {
+      "bytes": 4738,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_mcp.webp",
+      "sha256": "f7f633ed5d3e0adf48091de756208fbefff4b9ddbab308f3f1da1fc9075a5a2f",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_memory.webp": {
+      "bytes": 8454,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_memory.webp",
+      "sha256": "04dcc2c5935f3771d38f7029fe40c323714d5f9469fe10a2604eb25485cdaa62",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_model.webp": {
+      "bytes": 6480,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_model.webp",
+      "sha256": "49e03fafebb87228564bae4991a9d1dd728b01cc09344034e81610b90b664877",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_nas.webp": {
+      "bytes": 7220,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_nas.webp",
+      "sha256": "5b25551c73e1782e38e6a42632b9c0750317c0b1d6f874cab1eb85a8f755a3b6",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_permissions.webp": {
+      "bytes": 4580,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_permissions.webp",
+      "sha256": "97ae9dd2e9ca5a42364e84a11f782ea9ae36575fa3a955808a308ba43889b905",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_personalization.webp": {
+      "bytes": 6344,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_personalization.webp",
+      "sha256": "0c030d06c10c47449c9fb452b81ced2228e30c71786c96060e7bc8762c11eb57",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_plugin.webp": {
+      "bytes": 5132,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_plugin.webp",
+      "sha256": "f2cccd30eaccbbb3443d60c0695d804a0e4ba3db43b0594d220a8e2e66acaf9f",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_projects.webp": {
+      "bytes": 6728,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_projects.webp",
+      "sha256": "0191da4e603ea0702368d94bd43cc7f5d3a3383135453c812867662fba355709",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_skill.webp": {
+      "bytes": 3232,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_skill.webp",
+      "sha256": "2cb74146ce3951e204d86ff56aa8b1e0e7e3ab45f98eaa9e65bf8a7e14a37432",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_subagents.webp": {
+      "bytes": 10790,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_subagents.webp",
+      "sha256": "79cc3ed13b147c46a62764729f673770f18f790766c4337c9f6fb4eaafc21e2c",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_terminal.webp": {
+      "bytes": 5314,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_terminal.webp",
+      "sha256": "2feb364f9fd1792d77b95ba832d1a39eebf7b2f0138aaf928ba447e9bf5c1163",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_usage.webp": {
+      "bytes": 4472,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_usage.webp",
+      "sha256": "96ee4a760526ad8d109c993069072101f628eeb1316c1bd2e02d86d3e7633774",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_vault.webp": {
+      "bytes": 8086,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_vault.webp",
+      "sha256": "ee3aec4aaa89df3e309a569ab879c9dafd5d48d6e6fa4101727b6ce89f0bea46",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_chat.webp": {
+      "bytes": 5432,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_chat.webp",
+      "sha256": "4a996aef06cdcaf75dbe5f7f3d58a4f64b118d830989e5a57996bfcd75e5e3a3",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_files.webp": {
+      "bytes": 4820,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_files.webp",
+      "sha256": "8020909aeb03b1c34ffa2a6d4bcd4e18a0a13fdd7fa49d30eab2835581c0b6bf",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_preview.webp": {
+      "bytes": 4158,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_preview.webp",
+      "sha256": "f82bf5f6989d67e6f10435d9c89e76aaf2c110d145e1c6abe33c0649ce4601a6",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_terminal.webp": {
+      "bytes": 5998,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_terminal.webp",
+      "sha256": "b5097646627b51cb588806099f587af1dbff415a8a9003ffe24d3dd351f6c981",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_curl.webp": {
+      "bytes": 4870,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_curl.webp",
+      "sha256": "98e28221480f923ba1695807eab57291b5918187582294110c1a7f75dbd038e1",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_dart.webp": {
+      "bytes": 8238,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_dart.webp",
+      "sha256": "ed610cbe2d23318b84161fe290188156cd61f82f996b8a4a41f411e7b05d5f2b",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_dotnet.webp": {
+      "bytes": 6970,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_dotnet.webp",
+      "sha256": "95ab4d529279723cbaaf01334a854f05f46dbf8142d397c9df995869da96ba8d",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ffmpeg.webp": {
+      "bytes": 5298,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ffmpeg.webp",
+      "sha256": "2725934bf51bcb0d311ba914d9e2d8374f2b0556a927a53103d966124f5545f1",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_imagemagick.webp": {
+      "bytes": 6826,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_imagemagick.webp",
+      "sha256": "d14b75b69e60608f65807eb4cc9d538fb18ab7f09a53bbc0afab575e14ec2a23",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_jdk.webp": {
+      "bytes": 6678,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_jdk.webp",
+      "sha256": "925b4e2d1e3334e48c1a200f8e71505705caa5cb9e4f1e5d1a30064db916a6f6",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_latex.webp": {
+      "bytes": 5910,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_latex.webp",
+      "sha256": "d44650d7443ca08fb9cabbc77c0ac994b3b1c4fbb4f685a9ea320d49a4fef92d",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_libtv.webp": {
+      "bytes": 6540,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_libtv.webp",
+      "sha256": "cf1128b57f80e369896f48f73552dbb700b3565481c2f033e60b6c48db83d15a",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ocr.webp": {
+      "bytes": 7892,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ocr.webp",
+      "sha256": "782323ec8ca832362f93cfac92cb570fba125017cfc0088964f62fa182837222",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_octave.webp": {
+      "bytes": 5790,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_octave.webp",
+      "sha256": "e553721caa8ef2ef9c098c106bc51d1cf86ec5c6684a2823f1845e64a622c5ab",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_php.webp": {
+      "bytes": 5804,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_php.webp",
+      "sha256": "62173c14b6cfd8c59c71266aa89226e09f46e81b85e3f4b94988e5919b832509",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_python.webp": {
+      "bytes": 7130,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_python.webp",
+      "sha256": "2874bdd94c32aa454734b88ee7194a437ddf9804d8063643cc94a3db85a327aa",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_r.webp": {
+      "bytes": 3150,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_r.webp",
+      "sha256": "738a32af9d18241344a1aa8e70be959222926180ceab02114fa050c9db6f54df",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_rust.webp": {
+      "bytes": 7168,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_rust.webp",
+      "sha256": "b154836c8085e9c2e046da874acbd3e1a4cb413375ddc39a23a0de12140165df",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_sqlline.webp": {
+      "bytes": 8586,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_sqlline.webp",
+      "sha256": "43ba7eaa13bd394a8b5b2953da0b1439fe9c2537c2d48423eaf14100563c25ef",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ssh.webp": {
+      "bytes": 4340,
+      "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ssh.webp",
+      "sha256": "2f8c9ea79650cf58cdf0174aeff9773bc0585613977826dbecec2c35865d35f9",
+      "size": [
+        96,
+        96
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_browser_record.webp": {
+      "bytes": 9380,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_browser_record.webp",
+      "sha256": "71996b0547e4ae772679abe5255dcff8ff8b7f474bb50cf61e8b627cee2ed64f",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_browser_screenshot.webp": {
+      "bytes": 13410,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_browser_screenshot.webp",
+      "sha256": "d4bb602b2304e97e36a52b4aaf825b8e7c24917180db643ad19dff77852f7fca",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_account.webp": {
+      "bytes": 14080,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_account.webp",
+      "sha256": "a5ea3c4291b21fd5e52c4345df1a1c7897b95ea10346e9bdf8c2130a4e8a5f0b",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_market.webp": {
+      "bytes": 14878,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_market.webp",
+      "sha256": "424c65ad351b6f8402d583283b40ab9fd02ba678dceaa9a5cb19c91494453934",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_new_task.webp": {
+      "bytes": 11554,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_new_task.webp",
+      "sha256": "a3f3fd8255cd88c883c4df9df0c79b8261ed5d92f48fa9857132e65cacbf8b9b",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_projects.webp": {
+      "bytes": 13484,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_projects.webp",
+      "sha256": "d2eda59ca6c7f461ccad1c47870fb5530cf73beca11f2cefc2b33eec13593e44",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_settings.webp": {
+      "bytes": 17924,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_settings.webp",
+      "sha256": "5f00950049abcead4efa5d20214e26725ba4bfcfe3b1c26c61dc10e8e59f623c",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_workflow.webp": {
+      "bytes": 6824,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_workflow.webp",
+      "sha256": "d2118f45a17fb4a40e327ee3bf61d3877fbbdedd303392ecf56a567ece800983",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_appearance.webp": {
+      "bytes": 10136,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_appearance.webp",
+      "sha256": "713ffffc5cbee423c5c1309fac67da0999cb445b2502dcd9977f47843398d1ae",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_archives.webp": {
+      "bytes": 11326,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_archives.webp",
+      "sha256": "07227d0b55f87cc0d70f93254448656c3ecdb54cc58b7230fed946358e577dca",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_behavior.webp": {
+      "bytes": 11460,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_behavior.webp",
+      "sha256": "f8f99efbd4e3dd24acd659671e1272331d08f68e8ad64253fd31774b8948d4ed",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_browser.webp": {
+      "bytes": 13806,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_browser.webp",
+      "sha256": "52a288e20b5f5de6441afbc3950c7a1e990f00623fe506478888fcecea82f683",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_cli.webp": {
+      "bytes": 10660,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_cli.webp",
+      "sha256": "d45a44ea2dcb8684f1e9de7b00979d2a3789ce90a9c005f97dbe530ada413188",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_commands.webp": {
+      "bytes": 9612,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_commands.webp",
+      "sha256": "07f4cc54b194f0ce2637ca973bb6f8fb28ab413df6b8795d6b04a3b14f0c2e2d",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_documents.webp": {
+      "bytes": 12744,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_documents.webp",
+      "sha256": "ad8de7d5ea21663816d80663c355106e9ddcab982115078c8ad4898575f62da2",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_feedback.webp": {
+      "bytes": 9642,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_feedback.webp",
+      "sha256": "a9b61a942642f76b45f5d64b469d0ad8605ea06c6c962373c330473b07fb897d",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_general.webp": {
+      "bytes": 11024,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_general.webp",
+      "sha256": "4fa7c496e9310bac1b683ff601e287dfaf61432292d527377b8b560b23996cba",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_hooks.webp": {
+      "bytes": 7660,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_hooks.webp",
+      "sha256": "b6e8131022ab472e20857eb01025301d0a210faadedba9286e549c15f3a209b1",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_mcp.webp": {
+      "bytes": 8198,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_mcp.webp",
+      "sha256": "c32ade0b51c3cdb7ec2efb74fe3991d599f322e0d5951f6bc2be5c41f66855a6",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_memory.webp": {
+      "bytes": 15596,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_memory.webp",
+      "sha256": "c2cf21861ea07a76cddfdf3afaed8c47e9f5afe9d9e94958f8b59391233695d5",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_model.webp": {
+      "bytes": 11856,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_model.webp",
+      "sha256": "ab560fee777b1c3af4db5b6bdacb3ee4aded18a092e4df2652b25faa55cfe446",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_nas.webp": {
+      "bytes": 13132,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_nas.webp",
+      "sha256": "4210bec5f5d48ff654530ca67922581511cc8ac40d0cc0ea7462945adb59ae62",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_permissions.webp": {
+      "bytes": 8138,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_permissions.webp",
+      "sha256": "34473305c50c6a4f5beaa34d4b6b998817fac23863c239c2a7370c93fde58d06",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_personalization.webp": {
+      "bytes": 12738,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_personalization.webp",
+      "sha256": "51c2e23af67f256baa30c9a890c803ca644239a44b1193df5c66c38670c6bc04",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_plugin.webp": {
+      "bytes": 9816,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_plugin.webp",
+      "sha256": "89b86d240528020acbd5256a8d6e0ab348432ff533491dc3e7fc0e0e660f9ae1",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_projects.webp": {
+      "bytes": 13228,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_projects.webp",
+      "sha256": "9e205cbf1d4bba9a1f0ee1202999369ec02d0d9fff5a5ab1dedee48077125ff0",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_skill.webp": {
+      "bytes": 5592,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_skill.webp",
+      "sha256": "05fe357aae8d398c7d96f169e09ef6c06b827b46e3f95a61733f3e155c09782e",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_subagents.webp": {
+      "bytes": 19962,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_subagents.webp",
+      "sha256": "9a7e061cec47886a57bee54cd1c46e9a37747cf9f919c394f1ad4c5cab99b505",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_terminal.webp": {
+      "bytes": 9598,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_terminal.webp",
+      "sha256": "7a807f43df8c54e5a07d4172f007c5f980a22de1e6cb87b40f106ec8ed124cb5",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_usage.webp": {
+      "bytes": 8206,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_usage.webp",
+      "sha256": "4898980794bc3cf487cb0ee2d5b8226f9008c74392a136b73fd5eedca5b55259",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_vault.webp": {
+      "bytes": 15874,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_vault.webp",
+      "sha256": "7150e228c2b91f37c0b7d391233cc75b663918d29656c11c1e1fc2fd7bc2bd8a",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_chat.webp": {
+      "bytes": 10510,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_chat.webp",
+      "sha256": "e235432cc2625800648e0f83e97744e85854e912cfd3379acf9c032046dded8f",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_files.webp": {
+      "bytes": 9688,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_files.webp",
+      "sha256": "56ea3717df3430d05b083682332138960370456c79af748ea32054f119a3d1a1",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_preview.webp": {
+      "bytes": 7290,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_preview.webp",
+      "sha256": "374adc6ee89358f97f0d255ebd9ae2ec72e6dd497c77006fceefbdc71c59f179",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_terminal.webp": {
+      "bytes": 11658,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_terminal.webp",
+      "sha256": "b68bc2d049a7a380c253d851166f4a249e63e6d63746ad019351f7238c6833ec",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_curl.webp": {
+      "bytes": 8820,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_curl.webp",
+      "sha256": "3b26ccfbf82903c0c015027420a4b5121c10c069b236e66a99a66cf075de8729",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_dart.webp": {
+      "bytes": 15526,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_dart.webp",
+      "sha256": "2626696e601775b4b395827459b73ccd52168bc8836eaae3c6aff1634874cfcd",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_dotnet.webp": {
+      "bytes": 13526,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_dotnet.webp",
+      "sha256": "be695a908fa14fcb3e363c7676babc4d8933f0fb1b9a9598a408f1ee6c5b7760",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ffmpeg.webp": {
+      "bytes": 9732,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ffmpeg.webp",
+      "sha256": "fff28e9413203cb57c974a859c7bbfde28cf480acf892a4d57942af3c381877e",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_imagemagick.webp": {
+      "bytes": 12902,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_imagemagick.webp",
+      "sha256": "79716146d04fef470f6e7738ef19624f3d7f12e779ea0e81cf33f29b3b1de901",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_jdk.webp": {
+      "bytes": 12318,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_jdk.webp",
+      "sha256": "ec4d85eb6d54339b1f8303de30e60e47fa315a68fdbfe0fa40cb05dad8d66c8a",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_latex.webp": {
+      "bytes": 11550,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_latex.webp",
+      "sha256": "91d2a961823c3bf4e9e1b0cfe608fc0e80b49cc87748cc81d799ca34d465f116",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_libtv.webp": {
+      "bytes": 12844,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_libtv.webp",
+      "sha256": "d88bbc6aaa9adf39429d05312365a06c03e81428413d6cf535401d4f458ea9cc",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ocr.webp": {
+      "bytes": 14882,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ocr.webp",
+      "sha256": "c5a10fad8f075409ff88248ac7c8280acf7afc076b18ce049d4e92239294f756",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_octave.webp": {
+      "bytes": 11042,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_octave.webp",
+      "sha256": "ed2ce3ddf2e00613b0bee86c69a726719cac1b09c36dcc863e342039b2c83bbf",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_php.webp": {
+      "bytes": 10198,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_php.webp",
+      "sha256": "ff6da109babbb3343f8996e6a7b09f42d2b2ca99487c9263d02fd95adab372a9",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_python.webp": {
+      "bytes": 14630,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_python.webp",
+      "sha256": "8429fc1f438db0a826fa2e9b533e88150a35fec4b68628cb3573e8ef4c2bdf28",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_r.webp": {
+      "bytes": 5714,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_r.webp",
+      "sha256": "d97bcf82fadc27037168bb7a6495bc117caf82b312bdf303a3debe0cd2b17da7",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_rust.webp": {
+      "bytes": 13440,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_rust.webp",
+      "sha256": "abe568a9bd72c5b16de0a3f6ae2329f9642b73100879ae45ef02f69ca18636d8",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_sqlline.webp": {
+      "bytes": 15578,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_sqlline.webp",
+      "sha256": "62a977e62043786c31f14c820b8ac91813863f5ebd8202fb1af6b72bc5b77f14",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ssh.webp": {
+      "bytes": 7658,
+      "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ssh.webp",
+      "sha256": "a88a3888e5e6b6b3608ad8354a386967f3fbf3d0e67dfd096435e8bc47f23269",
+      "size": [
+        144,
+        144
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_browser_record.webp": {
+      "bytes": 15106,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_browser_record.webp",
+      "sha256": "d035616dabf2efc06a4fd72170162309874ac9b0873e779209b2054ad8d55e63",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_browser_screenshot.webp": {
+      "bytes": 22068,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_browser_screenshot.webp",
+      "sha256": "92ad73d8756cee3f0f4b4ee5ea32fb632bb3562ec7ec6336522c0868aecf0600",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_account.webp": {
+      "bytes": 23258,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_account.webp",
+      "sha256": "c755b42a69bf68669a1d6c98c3793b38346ff32d00c47a335e2c467dd50b80fe",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_market.webp": {
+      "bytes": 24054,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_market.webp",
+      "sha256": "83e0916b11e3b543f2828651cf0b85132176d2a3ecccf70460176995142077ce",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_new_task.webp": {
+      "bytes": 18936,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_new_task.webp",
+      "sha256": "9c0b54221f3395423d68730cd117b4f31faf2eb2966f12f59b964c92805c2cfa",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_projects.webp": {
+      "bytes": 22704,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_projects.webp",
+      "sha256": "21da2ce8d36096d62840129d43575ee4781a0a783a0de146225b2a7bec27af8a",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_settings.webp": {
+      "bytes": 28348,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_settings.webp",
+      "sha256": "1fa1cf685cba554115585389731eebacd70f5525e6ad9324bec50ca31e4c9285",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_workflow.webp": {
+      "bytes": 11216,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_workflow.webp",
+      "sha256": "b7accc02c908a0bc366bcbbf13d30bd02c760961c838762aa3955f9aefd74061",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_appearance.webp": {
+      "bytes": 16558,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_appearance.webp",
+      "sha256": "e72ceb0b888c4ddba1278fb8976ffd08f694bda64ee3bb065fb36f803ecff070",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_archives.webp": {
+      "bytes": 18968,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_archives.webp",
+      "sha256": "0b2531001c57aa8a67efe7f2565f9eac499ff5c09fc498376b19a9809be58220",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_behavior.webp": {
+      "bytes": 17628,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_behavior.webp",
+      "sha256": "6e61a38152c54abb8be44a8631cf8ed529cdfccf8e25d412609c3e0e7a44cf97",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_browser.webp": {
+      "bytes": 21790,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_browser.webp",
+      "sha256": "36b81855a60c944a418ca064d7cf97eac58d6f1114234905dd4cec6ab57bae4f",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_cli.webp": {
+      "bytes": 18450,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_cli.webp",
+      "sha256": "c807b35728b013657ad1eaa0d1cf81e3684ca372bbbc495d5251617fbdb3a1a3",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_commands.webp": {
+      "bytes": 16448,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_commands.webp",
+      "sha256": "ccad6deb0ea986ab9ccd1c84b8e4fb56fb6024dc7383778029c9bf4ec730199c",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_documents.webp": {
+      "bytes": 21246,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_documents.webp",
+      "sha256": "395b273bcf7f531a5607c791ae4061b522b3aab03238632e26f2d725845ffa74",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_feedback.webp": {
+      "bytes": 16622,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_feedback.webp",
+      "sha256": "8501497c45781e97305f6738fc1bbad1337acc9f55a0a3866ee1578dc192b7e4",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_general.webp": {
+      "bytes": 18596,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_general.webp",
+      "sha256": "b2dea9e0e24c0a3f3b33ae60c3a41987812f37d36a340ed913eabdce31472171",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_hooks.webp": {
+      "bytes": 11752,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_hooks.webp",
+      "sha256": "3c19c0068b56301d2ce4da61520634cc1e35669c4fe03f558e63e51d9f51dd3e",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_mcp.webp": {
+      "bytes": 12758,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_mcp.webp",
+      "sha256": "67658744c17232a7132b63fb8ecd2c2af751994d16471c825b384c3c2fc8c07c",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_memory.webp": {
+      "bytes": 24704,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_memory.webp",
+      "sha256": "7ac658f5bb71f58022eaaed4a6205497480188cdaeb866792eb3776847448e04",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_model.webp": {
+      "bytes": 19044,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_model.webp",
+      "sha256": "f9b9b3cbb814f7f0e3d91a73c69d9edc7860330eeffe86f0b657b46e5608df4f",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_nas.webp": {
+      "bytes": 21656,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_nas.webp",
+      "sha256": "23e24138ad72c50661199d5d59790a57c290cb514c0d6b565eff50c70b8e0163",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_permissions.webp": {
+      "bytes": 12912,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_permissions.webp",
+      "sha256": "a188639bdf3c709f2c652f57453a7c33a402e00ce3dd4665a1e71528b495a45c",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_personalization.webp": {
+      "bytes": 21990,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_personalization.webp",
+      "sha256": "06c4aa18833ff38f11b1f4a966b9cbe44bfdb0271adcca9bd53d63f5e975c3f6",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_plugin.webp": {
+      "bytes": 15936,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_plugin.webp",
+      "sha256": "e5e0e184cd741fec820638193daa1664128c0647ea319a8a0ce8b387c989be63",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_projects.webp": {
+      "bytes": 23004,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_projects.webp",
+      "sha256": "e47c5e092942195a3112273f83863e29d795548cf5b4431547c5f26cfe24ac9e",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_skill.webp": {
+      "bytes": 8716,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_skill.webp",
+      "sha256": "b4a369beda0224302e85d1cb1f0efd355b6878f6054571aaeb6724285d0b12d8",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_subagents.webp": {
+      "bytes": 31160,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_subagents.webp",
+      "sha256": "2f3393d486d139ff549d76d70b4575b96d1e010d40debf7d7686d92cc1a8043c",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_terminal.webp": {
+      "bytes": 15068,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_terminal.webp",
+      "sha256": "e7a793230d7ae2f7eb652c4da1ccea03f9eb7ebc436f5b697aa8ed8624eabe98",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_usage.webp": {
+      "bytes": 13512,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_usage.webp",
+      "sha256": "cd081666ffbabc57d313f6a06915c043598004e17b9fbb0cc1040c0442165b4e",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_vault.webp": {
+      "bytes": 26526,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_vault.webp",
+      "sha256": "2927d4a1491afac48f9bd8c7afe71a51cad9d029891bebb758360b7e88afa745",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_chat.webp": {
+      "bytes": 17640,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_chat.webp",
+      "sha256": "550eb760937761cc56e158c989ed3a3ccfdb7485dbd6c6a9710befbcea10de02",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_files.webp": {
+      "bytes": 16922,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_files.webp",
+      "sha256": "5c3ad533b0f992a077f0c9dd8751af7055573dc8008cd1a2d5fb506c466b78a5",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_preview.webp": {
+      "bytes": 11420,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_preview.webp",
+      "sha256": "a9bf213beb02adfdddf35f891a958a6ebb91edf0156df36de691e74b9c00f746",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_terminal.webp": {
+      "bytes": 19774,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_terminal.webp",
+      "sha256": "80a6428ddf7d9361cc8b36ae1022ef2209843313a98fa3718cc16a51a4d560bd",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_curl.webp": {
+      "bytes": 14364,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_curl.webp",
+      "sha256": "da47e0bf424b50bd3b8c9a254b523dd64b5e07e9ef9d3089652823aac93e5951",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_dart.webp": {
+      "bytes": 25296,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_dart.webp",
+      "sha256": "774df813a91f8484c465943e93a00114e0f09673057622bb215443f2cf68e311",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_dotnet.webp": {
+      "bytes": 22378,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_dotnet.webp",
+      "sha256": "e9bae735ead2f7a4034f6b2a2aa8c241dd6720e8244facce51bdf72ef35ab447",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ffmpeg.webp": {
+      "bytes": 16902,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ffmpeg.webp",
+      "sha256": "8b6d957803172d08f6969b4030010dd6156c68daf63e34d0cf270b9996dad902",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_imagemagick.webp": {
+      "bytes": 20436,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_imagemagick.webp",
+      "sha256": "8e3a5eccaf41f662e3b27ff95c87b821e16ec59fa2737e6384dde34d29598ba3",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_jdk.webp": {
+      "bytes": 19530,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_jdk.webp",
+      "sha256": "3c208517c91bd7e5307eb33a1c5fc05ad6a7ac739f2d2e55f3655ff71816251a",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_latex.webp": {
+      "bytes": 19166,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_latex.webp",
+      "sha256": "86e6f78efaedaf1be5f52a0cc0e341d4147cd06075192f7c80bd7f0a54894db5",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_libtv.webp": {
+      "bytes": 21640,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_libtv.webp",
+      "sha256": "46a1fa619eb70f398d2429c9c0a302975c5f9543ca449674baecfb34134ec033",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ocr.webp": {
+      "bytes": 24184,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ocr.webp",
+      "sha256": "880b9c89cac5a26313dee97f92059ba8d217c3067a0eab250cd702f365fdeaec",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_octave.webp": {
+      "bytes": 18396,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_octave.webp",
+      "sha256": "1e7c5a2471216f476214437c0769ebe200df55454f88c7c2fb7f26797e924873",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_php.webp": {
+      "bytes": 16390,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_php.webp",
+      "sha256": "417d1db9bf7979cb2613f479dd4e00987364a0d47079ad9ce71334ae649056c0",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_python.webp": {
+      "bytes": 24760,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_python.webp",
+      "sha256": "766e68ee4202fe28c3982654a8656ca1b2dac288429bb4e0c10565033a677949",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_r.webp": {
+      "bytes": 9372,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_r.webp",
+      "sha256": "db3bf44faf39755f8dfa713ad9e859bd9f39c28a004be0b5930cf4dadf5e097b",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_rust.webp": {
+      "bytes": 21640,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_rust.webp",
+      "sha256": "d523914c222d483ed2b0e5ba31d5919b148168e89193881ddc8fff024eb541df",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_sqlline.webp": {
+      "bytes": 25290,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_sqlline.webp",
+      "sha256": "e6cefddf905f72d7e3626f902623aab3c73c3c65e464fa12de5fb70916a124dc",
+      "size": [
+        192,
+        192
+      ]
+    },
+    "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ssh.webp": {
+      "bytes": 12050,
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ssh.webp",
+      "sha256": "8ccb44e3e90ed6b4b07dd155af8a44f7ed237f1385e50ca0a3014f6bfa7cfe8a",
+      "size": [
+        192,
+        192
+      ]
+    }
+  },
+  "icons": {
+    "browser-record": {
+      "drawable": "ukiyoe_browser_record",
+      "enum": "BrowserRecord",
+      "outSha256": "dd560519663be0171dbe41845a5e01db502156bcca578586aed95743e7c2f371",
+      "res": {
+        "xhdpi": {
+          "bytes": 5072,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_browser_record.webp",
+          "sha256": "77a930e7a82039768680e7100853bc35e5e93a877d8912bbcceaec65633cd72d",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 9380,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_browser_record.webp",
+          "sha256": "71996b0547e4ae772679abe5255dcff8ff8b7f474bb50cf61e8b627cee2ed64f",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 15106,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_browser_record.webp",
+          "sha256": "d035616dabf2efc06a4fd72170162309874ac9b0873e779209b2054ad8d55e63",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "browser-screenshot": {
+      "drawable": "ukiyoe_browser_screenshot",
+      "enum": "BrowserScreenshot",
+      "outSha256": "74e2ff8ff74b4c4ecc4447873ac0b26323aae7bd50ab5add79b221e093876a2c",
+      "res": {
+        "xhdpi": {
+          "bytes": 7054,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_browser_screenshot.webp",
+          "sha256": "9ee43018824a5751e502dba487aa2e816b3b6201c568c88c006f3368b5c0502e",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 13410,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_browser_screenshot.webp",
+          "sha256": "d4bb602b2304e97e36a52b4aaf825b8e7c24917180db643ad19dff77852f7fca",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 22068,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_browser_screenshot.webp",
+          "sha256": "92ad73d8756cee3f0f4b4ee5ea32fb632bb3562ec7ec6336522c0868aecf0600",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "dock-account": {
+      "drawable": "ukiyoe_dock_account",
+      "enum": "DockAccount",
+      "outSha256": "b63b5aee36b311712bdeea01c2d619ad677e8c6ec47e1714acbda1e09aaba8dd",
+      "res": {
+        "xhdpi": {
+          "bytes": 7500,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_account.webp",
+          "sha256": "a76e9f5731cfed3f8af07a3cf01f8109d0213843ed6029df971f615e40cffc56",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 14080,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_account.webp",
+          "sha256": "a5ea3c4291b21fd5e52c4345df1a1c7897b95ea10346e9bdf8c2130a4e8a5f0b",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 23258,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_account.webp",
+          "sha256": "c755b42a69bf68669a1d6c98c3793b38346ff32d00c47a335e2c467dd50b80fe",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "dock-market": {
+      "drawable": "ukiyoe_dock_market",
+      "enum": "DockMarket",
+      "outSha256": "a507fbefddddcc208f5331d0833e27334b79ba84e459dd6beb35c42a5713128c",
+      "res": {
+        "xhdpi": {
+          "bytes": 7864,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_market.webp",
+          "sha256": "a7d360ffc252d76fb9763734b60ff4ecc3b25314e4b629fb3d1ae28e5598db2c",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 14878,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_market.webp",
+          "sha256": "424c65ad351b6f8402d583283b40ab9fd02ba678dceaa9a5cb19c91494453934",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 24054,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_market.webp",
+          "sha256": "83e0916b11e3b543f2828651cf0b85132176d2a3ecccf70460176995142077ce",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "dock-new-task": {
+      "drawable": "ukiyoe_dock_new_task",
+      "enum": "DockNewTask",
+      "outSha256": "f02f0cb5ee64416e84cf298e0bb7cc3d9cb3a50701161f8906f8a5b3cb476bfd",
+      "res": {
+        "xhdpi": {
+          "bytes": 6148,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_new_task.webp",
+          "sha256": "07e3e28c02a168358fc9569368b9f7ccd9589d4ca3756d2f4231a09bf494a80a",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11554,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_new_task.webp",
+          "sha256": "a3f3fd8255cd88c883c4df9df0c79b8261ed5d92f48fa9857132e65cacbf8b9b",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 18936,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_new_task.webp",
+          "sha256": "9c0b54221f3395423d68730cd117b4f31faf2eb2966f12f59b964c92805c2cfa",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "dock-projects": {
+      "drawable": "ukiyoe_dock_projects",
+      "enum": "DockProjects",
+      "outSha256": "80545483b6dc6cf2abeedeedc612292ae8cb6af5222304d057dbbc75b1ef8046",
+      "res": {
+        "xhdpi": {
+          "bytes": 6988,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_projects.webp",
+          "sha256": "77a97991c107b20d592c37b3e48f1342962ec9d6516fad61f62c09dedcadb3a8",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 13484,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_projects.webp",
+          "sha256": "d2eda59ca6c7f461ccad1c47870fb5530cf73beca11f2cefc2b33eec13593e44",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 22704,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_projects.webp",
+          "sha256": "21da2ce8d36096d62840129d43575ee4781a0a783a0de146225b2a7bec27af8a",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "dock-settings": {
+      "drawable": "ukiyoe_dock_settings",
+      "enum": "DockSettings",
+      "outSha256": "6f3f49fbe279e2cfe67ea7b4121c16ffdcbbd97d985f25162959d3263fe7abc0",
+      "res": {
+        "xhdpi": {
+          "bytes": 9478,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_settings.webp",
+          "sha256": "2ff22e6e5a409bd3ddf8211fa5716e8042eb135f30f95eadd26cbb238bbbe1fc",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 17924,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_settings.webp",
+          "sha256": "5f00950049abcead4efa5d20214e26725ba4bfcfe3b1c26c61dc10e8e59f623c",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 28348,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_settings.webp",
+          "sha256": "1fa1cf685cba554115585389731eebacd70f5525e6ad9324bec50ca31e4c9285",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "dock-workflow": {
+      "drawable": "ukiyoe_dock_workflow",
+      "enum": "DockWorkflow",
+      "outSha256": "269e8ad5af3103935248923b34449f4fac359316a7594721d1bbf4e4f09bd3e3",
+      "res": {
+        "xhdpi": {
+          "bytes": 3628,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_dock_workflow.webp",
+          "sha256": "7148965ef971adbe99850d9aa09e05a157a3480c2944ad2dd98b28588f4b2af1",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 6824,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_dock_workflow.webp",
+          "sha256": "d2118f45a17fb4a40e327ee3bf61d3877fbbdedd303392ecf56a567ece800983",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 11216,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_dock_workflow.webp",
+          "sha256": "b7accc02c908a0bc366bcbbf13d30bd02c760961c838762aa3955f9aefd74061",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-appearance": {
+      "drawable": "ukiyoe_set_appearance",
+      "enum": "SetAppearance",
+      "outSha256": "2ae6fb92a423006ccbe5a62184bdd0ae487fa8e6bf20dc1fe3aca67f3481060c",
+      "res": {
+        "xhdpi": {
+          "bytes": 5554,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_appearance.webp",
+          "sha256": "4c8a465f23d47a087626886d8761d07165b86fe870dadc33522f820db972dce2",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 10136,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_appearance.webp",
+          "sha256": "713ffffc5cbee423c5c1309fac67da0999cb445b2502dcd9977f47843398d1ae",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 16558,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_appearance.webp",
+          "sha256": "e72ceb0b888c4ddba1278fb8976ffd08f694bda64ee3bb065fb36f803ecff070",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-archives": {
+      "drawable": "ukiyoe_set_archives",
+      "enum": "SetArchives",
+      "outSha256": "e5ac43ab34f6479160f00ad161abb79918e3ae6fd92706d1995259715f53297f",
+      "res": {
+        "xhdpi": {
+          "bytes": 5906,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_archives.webp",
+          "sha256": "7e6de567dca16b3bdb2b961a817eb67ac90eea75b99012b937543d157af0bc14",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11326,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_archives.webp",
+          "sha256": "07227d0b55f87cc0d70f93254448656c3ecdb54cc58b7230fed946358e577dca",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 18968,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_archives.webp",
+          "sha256": "0b2531001c57aa8a67efe7f2565f9eac499ff5c09fc498376b19a9809be58220",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-behavior": {
+      "drawable": "ukiyoe_set_behavior",
+      "enum": "SetBehavior",
+      "outSha256": "d00a82bbe481dede0e37f670adced0e91abbb3bf554867c90485366915b31b16",
+      "res": {
+        "xhdpi": {
+          "bytes": 6210,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_behavior.webp",
+          "sha256": "d62ff405c1b54e7dd1a0abd55f244eb3c4273236c1d3d2ad032c0173b79b6537",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11460,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_behavior.webp",
+          "sha256": "f8f99efbd4e3dd24acd659671e1272331d08f68e8ad64253fd31774b8948d4ed",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 17628,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_behavior.webp",
+          "sha256": "6e61a38152c54abb8be44a8631cf8ed529cdfccf8e25d412609c3e0e7a44cf97",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-browser": {
+      "drawable": "ukiyoe_set_browser",
+      "enum": "SetBrowser",
+      "outSha256": "ba727ad5f38536cfa74157b306c6e2fb18da73d28a122f3f40aefb7fa8be13b9",
+      "res": {
+        "xhdpi": {
+          "bytes": 7512,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_browser.webp",
+          "sha256": "5cf6add276073dec8e0c2e1eb69d57683b7d928ce9c3bbb3d8ee6acb10887f80",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 13806,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_browser.webp",
+          "sha256": "52a288e20b5f5de6441afbc3950c7a1e990f00623fe506478888fcecea82f683",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 21790,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_browser.webp",
+          "sha256": "36b81855a60c944a418ca064d7cf97eac58d6f1114234905dd4cec6ab57bae4f",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-cli": {
+      "drawable": "ukiyoe_set_cli",
+      "enum": "SetCli",
+      "outSha256": "0d3a841205540371d63e89bd65d61cbc94f2d8a7996b4a1b63471491d4bdc26c",
+      "res": {
+        "xhdpi": {
+          "bytes": 5274,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_cli.webp",
+          "sha256": "64a136dd693bb6218ff74f91a9cd029e24b4704f674b66a6afe191177fd4b7cd",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 10660,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_cli.webp",
+          "sha256": "d45a44ea2dcb8684f1e9de7b00979d2a3789ce90a9c005f97dbe530ada413188",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 18450,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_cli.webp",
+          "sha256": "c807b35728b013657ad1eaa0d1cf81e3684ca372bbbc495d5251617fbdb3a1a3",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-commands": {
+      "drawable": "ukiyoe_set_commands",
+      "enum": "SetCommands",
+      "outSha256": "8434467f87d3cedfcdf6cd8e26f826626b20237bf49e4a7b90eee099cab010ed",
+      "res": {
+        "xhdpi": {
+          "bytes": 4782,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_commands.webp",
+          "sha256": "3ab567fd7bc0edb6957fd4b980a03b63b8f145fa7240904451e043c9f76b903d",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 9612,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_commands.webp",
+          "sha256": "07f4cc54b194f0ce2637ca973bb6f8fb28ab413df6b8795d6b04a3b14f0c2e2d",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 16448,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_commands.webp",
+          "sha256": "ccad6deb0ea986ab9ccd1c84b8e4fb56fb6024dc7383778029c9bf4ec730199c",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-documents": {
+      "drawable": "ukiyoe_set_documents",
+      "enum": "SetDocuments",
+      "outSha256": "0f2553022555eda3a70905470fb6fa561d3e7a6082800a361dc80dc1d5dba691",
+      "res": {
+        "xhdpi": {
+          "bytes": 6582,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_documents.webp",
+          "sha256": "4e1245f09cb4cfac40f4fc4ce0384a184dcbe23dcf967656980afa0a5ab945f3",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 12744,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_documents.webp",
+          "sha256": "ad8de7d5ea21663816d80663c355106e9ddcab982115078c8ad4898575f62da2",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 21246,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_documents.webp",
+          "sha256": "395b273bcf7f531a5607c791ae4061b522b3aab03238632e26f2d725845ffa74",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-feedback": {
+      "drawable": "ukiyoe_set_feedback",
+      "enum": "SetFeedback",
+      "outSha256": "5c9cd0198cbc6317c0bba5e044e9360af8abdc78bbd32998ca9ef20fdcf25fc2",
+      "res": {
+        "xhdpi": {
+          "bytes": 4776,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_feedback.webp",
+          "sha256": "375cc7423f5bffa027976332790c4dc052b333699dcafc4e03d254cd97f339dd",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 9642,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_feedback.webp",
+          "sha256": "a9b61a942642f76b45f5d64b469d0ad8605ea06c6c962373c330473b07fb897d",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 16622,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_feedback.webp",
+          "sha256": "8501497c45781e97305f6738fc1bbad1337acc9f55a0a3866ee1578dc192b7e4",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-general": {
+      "drawable": "ukiyoe_set_general",
+      "enum": "SetGeneral",
+      "outSha256": "bec2469b677f9d6234bda30c5e9763ab1933f54e9e5dde0c9d864b7eb2eff2dd",
+      "res": {
+        "xhdpi": {
+          "bytes": 5748,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_general.webp",
+          "sha256": "237ed0e944a293e3b17a0f11e10043f4dd7511479623777aba4dd143144e3ee4",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11024,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_general.webp",
+          "sha256": "4fa7c496e9310bac1b683ff601e287dfaf61432292d527377b8b560b23996cba",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 18596,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_general.webp",
+          "sha256": "b2dea9e0e24c0a3f3b33ae60c3a41987812f37d36a340ed913eabdce31472171",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-hooks": {
+      "drawable": "ukiyoe_set_hooks",
+      "enum": "SetHooks",
+      "outSha256": "aeca6480f2ac6d8f995326a45268037ed2df913a386e87ed52ebc8e7e6fa27d5",
+      "res": {
+        "xhdpi": {
+          "bytes": 4544,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_hooks.webp",
+          "sha256": "d98a978ef2a53cbae30511653b0afa168f44f42943beb77c0c20d759f66aec3f",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 7660,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_hooks.webp",
+          "sha256": "b6e8131022ab472e20857eb01025301d0a210faadedba9286e549c15f3a209b1",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 11752,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_hooks.webp",
+          "sha256": "3c19c0068b56301d2ce4da61520634cc1e35669c4fe03f558e63e51d9f51dd3e",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-mcp": {
+      "drawable": "ukiyoe_set_mcp",
+      "enum": "SetMcp",
+      "outSha256": "5cba4ab39af934bfe21cd5461f21c1476c23237905d6e0fd1c4eed798928fd15",
+      "res": {
+        "xhdpi": {
+          "bytes": 4738,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_mcp.webp",
+          "sha256": "f7f633ed5d3e0adf48091de756208fbefff4b9ddbab308f3f1da1fc9075a5a2f",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 8198,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_mcp.webp",
+          "sha256": "c32ade0b51c3cdb7ec2efb74fe3991d599f322e0d5951f6bc2be5c41f66855a6",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 12758,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_mcp.webp",
+          "sha256": "67658744c17232a7132b63fb8ecd2c2af751994d16471c825b384c3c2fc8c07c",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-memory": {
+      "drawable": "ukiyoe_set_memory",
+      "enum": "SetMemory",
+      "outSha256": "f4535322f7e4322b2c0d4945891ab3c86ffc22600d63a1d61fbdaa420653b722",
+      "res": {
+        "xhdpi": {
+          "bytes": 8454,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_memory.webp",
+          "sha256": "04dcc2c5935f3771d38f7029fe40c323714d5f9469fe10a2604eb25485cdaa62",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 15596,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_memory.webp",
+          "sha256": "c2cf21861ea07a76cddfdf3afaed8c47e9f5afe9d9e94958f8b59391233695d5",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 24704,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_memory.webp",
+          "sha256": "7ac658f5bb71f58022eaaed4a6205497480188cdaeb866792eb3776847448e04",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-model": {
+      "drawable": "ukiyoe_set_model",
+      "enum": "SetModel",
+      "outSha256": "8c3c53d6f8f476d78997faadd35ad8b223d08360be0ee9a3616962e217a905f0",
+      "res": {
+        "xhdpi": {
+          "bytes": 6480,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_model.webp",
+          "sha256": "49e03fafebb87228564bae4991a9d1dd728b01cc09344034e81610b90b664877",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11856,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_model.webp",
+          "sha256": "ab560fee777b1c3af4db5b6bdacb3ee4aded18a092e4df2652b25faa55cfe446",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 19044,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_model.webp",
+          "sha256": "f9b9b3cbb814f7f0e3d91a73c69d9edc7860330eeffe86f0b657b46e5608df4f",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-nas": {
+      "drawable": "ukiyoe_set_nas",
+      "enum": "SetNas",
+      "outSha256": "c5f6955b23879162d11282a54a34eed58e274410af4ca31164db05696bb97f9e",
+      "res": {
+        "xhdpi": {
+          "bytes": 7220,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_nas.webp",
+          "sha256": "5b25551c73e1782e38e6a42632b9c0750317c0b1d6f874cab1eb85a8f755a3b6",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 13132,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_nas.webp",
+          "sha256": "4210bec5f5d48ff654530ca67922581511cc8ac40d0cc0ea7462945adb59ae62",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 21656,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_nas.webp",
+          "sha256": "23e24138ad72c50661199d5d59790a57c290cb514c0d6b565eff50c70b8e0163",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-permissions": {
+      "drawable": "ukiyoe_set_permissions",
+      "enum": "SetPermissions",
+      "outSha256": "a4ecb08a7b48d801a67b5fd103ea66cce1f697a5955f49f25d5f253a86618640",
+      "res": {
+        "xhdpi": {
+          "bytes": 4580,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_permissions.webp",
+          "sha256": "97ae9dd2e9ca5a42364e84a11f782ea9ae36575fa3a955808a308ba43889b905",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 8138,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_permissions.webp",
+          "sha256": "34473305c50c6a4f5beaa34d4b6b998817fac23863c239c2a7370c93fde58d06",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 12912,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_permissions.webp",
+          "sha256": "a188639bdf3c709f2c652f57453a7c33a402e00ce3dd4665a1e71528b495a45c",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-personalization": {
+      "drawable": "ukiyoe_set_personalization",
+      "enum": "SetPersonalization",
+      "outSha256": "a406a7a263a60469d45064171dab8824fb7f1edf360f46ec944f8d049f63980b",
+      "res": {
+        "xhdpi": {
+          "bytes": 6344,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_personalization.webp",
+          "sha256": "0c030d06c10c47449c9fb452b81ced2228e30c71786c96060e7bc8762c11eb57",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 12738,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_personalization.webp",
+          "sha256": "51c2e23af67f256baa30c9a890c803ca644239a44b1193df5c66c38670c6bc04",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 21990,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_personalization.webp",
+          "sha256": "06c4aa18833ff38f11b1f4a966b9cbe44bfdb0271adcca9bd53d63f5e975c3f6",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-plugin": {
+      "drawable": "ukiyoe_set_plugin",
+      "enum": "SetPlugin",
+      "outSha256": "35cbe9c9053bd6b7700d0ec1f0f3f734c6147a29c9aee8d5828b05a3c4a58018",
+      "res": {
+        "xhdpi": {
+          "bytes": 5132,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_plugin.webp",
+          "sha256": "f2cccd30eaccbbb3443d60c0695d804a0e4ba3db43b0594d220a8e2e66acaf9f",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 9816,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_plugin.webp",
+          "sha256": "89b86d240528020acbd5256a8d6e0ab348432ff533491dc3e7fc0e0e660f9ae1",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 15936,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_plugin.webp",
+          "sha256": "e5e0e184cd741fec820638193daa1664128c0647ea319a8a0ce8b387c989be63",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-projects": {
+      "drawable": "ukiyoe_set_projects",
+      "enum": "SetProjects",
+      "outSha256": "38ade111da977ddbf752c199c1a4ba6281fe26bbe72c848e07132e826e118f0d",
+      "res": {
+        "xhdpi": {
+          "bytes": 6728,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_projects.webp",
+          "sha256": "0191da4e603ea0702368d94bd43cc7f5d3a3383135453c812867662fba355709",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 13228,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_projects.webp",
+          "sha256": "9e205cbf1d4bba9a1f0ee1202999369ec02d0d9fff5a5ab1dedee48077125ff0",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 23004,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_projects.webp",
+          "sha256": "e47c5e092942195a3112273f83863e29d795548cf5b4431547c5f26cfe24ac9e",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-skill": {
+      "drawable": "ukiyoe_set_skill",
+      "enum": "SetSkill",
+      "outSha256": "8111b231c4e42a9f555b870d5b3390ec687f9a2e2d0a747d2c339971c5343836",
+      "res": {
+        "xhdpi": {
+          "bytes": 3232,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_skill.webp",
+          "sha256": "2cb74146ce3951e204d86ff56aa8b1e0e7e3ab45f98eaa9e65bf8a7e14a37432",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 5592,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_skill.webp",
+          "sha256": "05fe357aae8d398c7d96f169e09ef6c06b827b46e3f95a61733f3e155c09782e",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 8716,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_skill.webp",
+          "sha256": "b4a369beda0224302e85d1cb1f0efd355b6878f6054571aaeb6724285d0b12d8",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-subagents": {
+      "drawable": "ukiyoe_set_subagents",
+      "enum": "SetSubagents",
+      "outSha256": "fc19bb96baabde0a60aa40c4b75afe02635e6854b6e5ac32405bda482b0ef6d6",
+      "res": {
+        "xhdpi": {
+          "bytes": 10790,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_subagents.webp",
+          "sha256": "79cc3ed13b147c46a62764729f673770f18f790766c4337c9f6fb4eaafc21e2c",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 19962,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_subagents.webp",
+          "sha256": "9a7e061cec47886a57bee54cd1c46e9a37747cf9f919c394f1ad4c5cab99b505",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 31160,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_subagents.webp",
+          "sha256": "2f3393d486d139ff549d76d70b4575b96d1e010d40debf7d7686d92cc1a8043c",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-terminal": {
+      "drawable": "ukiyoe_set_terminal",
+      "enum": "SetTerminal",
+      "outSha256": "75bccb99b95cc6dd4a9539318e5004013f52200e8ed030c5333ec61e6b348b5f",
+      "res": {
+        "xhdpi": {
+          "bytes": 5314,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_terminal.webp",
+          "sha256": "2feb364f9fd1792d77b95ba832d1a39eebf7b2f0138aaf928ba447e9bf5c1163",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 9598,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_terminal.webp",
+          "sha256": "7a807f43df8c54e5a07d4172f007c5f980a22de1e6cb87b40f106ec8ed124cb5",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 15068,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_terminal.webp",
+          "sha256": "e7a793230d7ae2f7eb652c4da1ccea03f9eb7ebc436f5b697aa8ed8624eabe98",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-usage": {
+      "drawable": "ukiyoe_set_usage",
+      "enum": "SetUsage",
+      "outSha256": "337a73c108f392cc9d4f730eecde537ae5b98bb7511e83a9ba987ca9c6dbf263",
+      "res": {
+        "xhdpi": {
+          "bytes": 4472,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_usage.webp",
+          "sha256": "96ee4a760526ad8d109c993069072101f628eeb1316c1bd2e02d86d3e7633774",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 8206,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_usage.webp",
+          "sha256": "4898980794bc3cf487cb0ee2d5b8226f9008c74392a136b73fd5eedca5b55259",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 13512,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_usage.webp",
+          "sha256": "cd081666ffbabc57d313f6a06915c043598004e17b9fbb0cc1040c0442165b4e",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "set-vault": {
+      "drawable": "ukiyoe_set_vault",
+      "enum": "SetVault",
+      "outSha256": "0d39a57ec8d03636be271fdb0d0863dbc17cefd513763227867ec902c5f279a6",
+      "res": {
+        "xhdpi": {
+          "bytes": 8086,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_set_vault.webp",
+          "sha256": "ee3aec4aaa89df3e309a569ab879c9dafd5d48d6e6fa4101727b6ce89f0bea46",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 15874,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_set_vault.webp",
+          "sha256": "7150e228c2b91f37c0b7d391233cc75b663918d29656c11c1e1fc2fd7bc2bd8a",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 26526,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_set_vault.webp",
+          "sha256": "2927d4a1491afac48f9bd8c7afe71a51cad9d029891bebb758360b7e88afa745",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tab-chat": {
+      "drawable": "ukiyoe_tab_chat",
+      "enum": "TabChat",
+      "outSha256": "ea53e8ceaee6b53d76e1f561e1b7b837367695361810c4dce9f5a51d7659a35b",
+      "res": {
+        "xhdpi": {
+          "bytes": 5432,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_chat.webp",
+          "sha256": "4a996aef06cdcaf75dbe5f7f3d58a4f64b118d830989e5a57996bfcd75e5e3a3",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 10510,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_chat.webp",
+          "sha256": "e235432cc2625800648e0f83e97744e85854e912cfd3379acf9c032046dded8f",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 17640,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_chat.webp",
+          "sha256": "550eb760937761cc56e158c989ed3a3ccfdb7485dbd6c6a9710befbcea10de02",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tab-files": {
+      "drawable": "ukiyoe_tab_files",
+      "enum": "TabFiles",
+      "outSha256": "b577ce9509480fe14fa6661ffea48c8a9b6cbd67b0e7d77dc4e09547bf5113f0",
+      "res": {
+        "xhdpi": {
+          "bytes": 4820,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_files.webp",
+          "sha256": "8020909aeb03b1c34ffa2a6d4bcd4e18a0a13fdd7fa49d30eab2835581c0b6bf",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 9688,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_files.webp",
+          "sha256": "56ea3717df3430d05b083682332138960370456c79af748ea32054f119a3d1a1",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 16922,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_files.webp",
+          "sha256": "5c3ad533b0f992a077f0c9dd8751af7055573dc8008cd1a2d5fb506c466b78a5",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tab-preview": {
+      "drawable": "ukiyoe_tab_preview",
+      "enum": "TabPreview",
+      "outSha256": "4244b3354908c65f12d2f223518a1d3e3369a3c92865deccc7a46b88ca8450b2",
+      "res": {
+        "xhdpi": {
+          "bytes": 4158,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_preview.webp",
+          "sha256": "f82bf5f6989d67e6f10435d9c89e76aaf2c110d145e1c6abe33c0649ce4601a6",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 7290,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_preview.webp",
+          "sha256": "374adc6ee89358f97f0d255ebd9ae2ec72e6dd497c77006fceefbdc71c59f179",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 11420,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_preview.webp",
+          "sha256": "a9bf213beb02adfdddf35f891a958a6ebb91edf0156df36de691e74b9c00f746",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tab-terminal": {
+      "drawable": "ukiyoe_tab_terminal",
+      "enum": "TabTerminal",
+      "outSha256": "9abd6efd64d00b4836be009f96adfa6c69812acf75a1312361f46624bf19eedf",
+      "res": {
+        "xhdpi": {
+          "bytes": 5998,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tab_terminal.webp",
+          "sha256": "b5097646627b51cb588806099f587af1dbff415a8a9003ffe24d3dd351f6c981",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11658,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tab_terminal.webp",
+          "sha256": "b68bc2d049a7a380c253d851166f4a249e63e6d63746ad019351f7238c6833ec",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 19774,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tab_terminal.webp",
+          "sha256": "80a6428ddf7d9361cc8b36ae1022ef2209843313a98fa3718cc16a51a4d560bd",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-curl": {
+      "drawable": "ukiyoe_tool_curl",
+      "enum": "ToolCurl",
+      "outSha256": "a6c6d9fc87364c8e691c04c4a35a78f6aa71f435911fe0ef2b952f8a7f2ccaa7",
+      "res": {
+        "xhdpi": {
+          "bytes": 4870,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_curl.webp",
+          "sha256": "98e28221480f923ba1695807eab57291b5918187582294110c1a7f75dbd038e1",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 8820,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_curl.webp",
+          "sha256": "3b26ccfbf82903c0c015027420a4b5121c10c069b236e66a99a66cf075de8729",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 14364,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_curl.webp",
+          "sha256": "da47e0bf424b50bd3b8c9a254b523dd64b5e07e9ef9d3089652823aac93e5951",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-dart": {
+      "drawable": "ukiyoe_tool_dart",
+      "enum": "ToolDart",
+      "outSha256": "80c8d2cba496a9cfde4cc5c6d8812b6658e55bb8b2038eef7251158e2e1291bc",
+      "res": {
+        "xhdpi": {
+          "bytes": 8238,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_dart.webp",
+          "sha256": "ed610cbe2d23318b84161fe290188156cd61f82f996b8a4a41f411e7b05d5f2b",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 15526,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_dart.webp",
+          "sha256": "2626696e601775b4b395827459b73ccd52168bc8836eaae3c6aff1634874cfcd",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 25296,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_dart.webp",
+          "sha256": "774df813a91f8484c465943e93a00114e0f09673057622bb215443f2cf68e311",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-dotnet": {
+      "drawable": "ukiyoe_tool_dotnet",
+      "enum": "ToolDotnet",
+      "outSha256": "7415cb9a1f90f65728e39d860c05da0a5c41141eca1e7376e41288af327b0be5",
+      "res": {
+        "xhdpi": {
+          "bytes": 6970,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_dotnet.webp",
+          "sha256": "95ab4d529279723cbaaf01334a854f05f46dbf8142d397c9df995869da96ba8d",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 13526,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_dotnet.webp",
+          "sha256": "be695a908fa14fcb3e363c7676babc4d8933f0fb1b9a9598a408f1ee6c5b7760",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 22378,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_dotnet.webp",
+          "sha256": "e9bae735ead2f7a4034f6b2a2aa8c241dd6720e8244facce51bdf72ef35ab447",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-ffmpeg": {
+      "drawable": "ukiyoe_tool_ffmpeg",
+      "enum": "ToolFfmpeg",
+      "outSha256": "c31996c02eb2a4772ab35e08efba6f4716cfc27b5b625929d18bbfbe9ac369a5",
+      "res": {
+        "xhdpi": {
+          "bytes": 5298,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ffmpeg.webp",
+          "sha256": "2725934bf51bcb0d311ba914d9e2d8374f2b0556a927a53103d966124f5545f1",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 9732,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ffmpeg.webp",
+          "sha256": "fff28e9413203cb57c974a859c7bbfde28cf480acf892a4d57942af3c381877e",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 16902,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ffmpeg.webp",
+          "sha256": "8b6d957803172d08f6969b4030010dd6156c68daf63e34d0cf270b9996dad902",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-imagemagick": {
+      "drawable": "ukiyoe_tool_imagemagick",
+      "enum": "ToolImagemagick",
+      "outSha256": "8fcc6690de9d14a3fc3086c22d8d87fd1c071b4cf4b6ac8ce16dbd917d28c4f7",
+      "res": {
+        "xhdpi": {
+          "bytes": 6826,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_imagemagick.webp",
+          "sha256": "d14b75b69e60608f65807eb4cc9d538fb18ab7f09a53bbc0afab575e14ec2a23",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 12902,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_imagemagick.webp",
+          "sha256": "79716146d04fef470f6e7738ef19624f3d7f12e779ea0e81cf33f29b3b1de901",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 20436,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_imagemagick.webp",
+          "sha256": "8e3a5eccaf41f662e3b27ff95c87b821e16ec59fa2737e6384dde34d29598ba3",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-jdk": {
+      "drawable": "ukiyoe_tool_jdk",
+      "enum": "ToolJdk",
+      "outSha256": "a7cac6b282e9ed2939597fad33800f0669fc767b0b08c5df14b7cb82522d2e9b",
+      "res": {
+        "xhdpi": {
+          "bytes": 6678,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_jdk.webp",
+          "sha256": "925b4e2d1e3334e48c1a200f8e71505705caa5cb9e4f1e5d1a30064db916a6f6",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 12318,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_jdk.webp",
+          "sha256": "ec4d85eb6d54339b1f8303de30e60e47fa315a68fdbfe0fa40cb05dad8d66c8a",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 19530,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_jdk.webp",
+          "sha256": "3c208517c91bd7e5307eb33a1c5fc05ad6a7ac739f2d2e55f3655ff71816251a",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-latex": {
+      "drawable": "ukiyoe_tool_latex",
+      "enum": "ToolLatex",
+      "outSha256": "c0d7ca74e4cbaeb12dba7e0bfe34ea2c1f4df864ee5d6da60a2f9be2fc3386a4",
+      "res": {
+        "xhdpi": {
+          "bytes": 5910,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_latex.webp",
+          "sha256": "d44650d7443ca08fb9cabbc77c0ac994b3b1c4fbb4f685a9ea320d49a4fef92d",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11550,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_latex.webp",
+          "sha256": "91d2a961823c3bf4e9e1b0cfe608fc0e80b49cc87748cc81d799ca34d465f116",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 19166,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_latex.webp",
+          "sha256": "86e6f78efaedaf1be5f52a0cc0e341d4147cd06075192f7c80bd7f0a54894db5",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-libtv": {
+      "drawable": "ukiyoe_tool_libtv",
+      "enum": "ToolLibtv",
+      "outSha256": "926515ec427527d1b363412f888e742f668f71a551fd86cbcf3c5bc7a5281b3c",
+      "res": {
+        "xhdpi": {
+          "bytes": 6540,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_libtv.webp",
+          "sha256": "cf1128b57f80e369896f48f73552dbb700b3565481c2f033e60b6c48db83d15a",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 12844,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_libtv.webp",
+          "sha256": "d88bbc6aaa9adf39429d05312365a06c03e81428413d6cf535401d4f458ea9cc",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 21640,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_libtv.webp",
+          "sha256": "46a1fa619eb70f398d2429c9c0a302975c5f9543ca449674baecfb34134ec033",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-ocr": {
+      "drawable": "ukiyoe_tool_ocr",
+      "enum": "ToolOcr",
+      "outSha256": "797dcf97f98edef1756ad3a0f6d8f1d17a9d7811d12b2e6b157d8a1df0455e44",
+      "res": {
+        "xhdpi": {
+          "bytes": 7892,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ocr.webp",
+          "sha256": "782323ec8ca832362f93cfac92cb570fba125017cfc0088964f62fa182837222",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 14882,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ocr.webp",
+          "sha256": "c5a10fad8f075409ff88248ac7c8280acf7afc076b18ce049d4e92239294f756",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 24184,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ocr.webp",
+          "sha256": "880b9c89cac5a26313dee97f92059ba8d217c3067a0eab250cd702f365fdeaec",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-octave": {
+      "drawable": "ukiyoe_tool_octave",
+      "enum": "ToolOctave",
+      "outSha256": "3d181701347e95d3128facaeb49c343a63c25dab1551c29f593ef7c20bf798c7",
+      "res": {
+        "xhdpi": {
+          "bytes": 5790,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_octave.webp",
+          "sha256": "e553721caa8ef2ef9c098c106bc51d1cf86ec5c6684a2823f1845e64a622c5ab",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 11042,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_octave.webp",
+          "sha256": "ed2ce3ddf2e00613b0bee86c69a726719cac1b09c36dcc863e342039b2c83bbf",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 18396,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_octave.webp",
+          "sha256": "1e7c5a2471216f476214437c0769ebe200df55454f88c7c2fb7f26797e924873",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-php": {
+      "drawable": "ukiyoe_tool_php",
+      "enum": "ToolPhp",
+      "outSha256": "750412e598694e3f108cbb18d92c1e92db8ea2881a8a63910afb6a993c374d4f",
+      "res": {
+        "xhdpi": {
+          "bytes": 5804,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_php.webp",
+          "sha256": "62173c14b6cfd8c59c71266aa89226e09f46e81b85e3f4b94988e5919b832509",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 10198,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_php.webp",
+          "sha256": "ff6da109babbb3343f8996e6a7b09f42d2b2ca99487c9263d02fd95adab372a9",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 16390,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_php.webp",
+          "sha256": "417d1db9bf7979cb2613f479dd4e00987364a0d47079ad9ce71334ae649056c0",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-python": {
+      "drawable": "ukiyoe_tool_python",
+      "enum": "ToolPython",
+      "outSha256": "6780a57c9f912f14590795c818e396466de3a9bdf866c7671a88ba508ce6e2ed",
+      "res": {
+        "xhdpi": {
+          "bytes": 7130,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_python.webp",
+          "sha256": "2874bdd94c32aa454734b88ee7194a437ddf9804d8063643cc94a3db85a327aa",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 14630,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_python.webp",
+          "sha256": "8429fc1f438db0a826fa2e9b533e88150a35fec4b68628cb3573e8ef4c2bdf28",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 24760,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_python.webp",
+          "sha256": "766e68ee4202fe28c3982654a8656ca1b2dac288429bb4e0c10565033a677949",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-r": {
+      "drawable": "ukiyoe_tool_r",
+      "enum": "ToolR",
+      "outSha256": "fe49a7f5769684c691c20baaff4d234f291176ca2c3cded961b30aeb3d12e6f1",
+      "res": {
+        "xhdpi": {
+          "bytes": 3150,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_r.webp",
+          "sha256": "738a32af9d18241344a1aa8e70be959222926180ceab02114fa050c9db6f54df",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 5714,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_r.webp",
+          "sha256": "d97bcf82fadc27037168bb7a6495bc117caf82b312bdf303a3debe0cd2b17da7",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 9372,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_r.webp",
+          "sha256": "db3bf44faf39755f8dfa713ad9e859bd9f39c28a004be0b5930cf4dadf5e097b",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-rust": {
+      "drawable": "ukiyoe_tool_rust",
+      "enum": "ToolRust",
+      "outSha256": "0ac8b95facd42aac71b7a8da7b825451dcb65e72d997409a2868117f4be96ef9",
+      "res": {
+        "xhdpi": {
+          "bytes": 7168,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_rust.webp",
+          "sha256": "b154836c8085e9c2e046da874acbd3e1a4cb413375ddc39a23a0de12140165df",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 13440,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_rust.webp",
+          "sha256": "abe568a9bd72c5b16de0a3f6ae2329f9642b73100879ae45ef02f69ca18636d8",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 21640,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_rust.webp",
+          "sha256": "d523914c222d483ed2b0e5ba31d5919b148168e89193881ddc8fff024eb541df",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-sqlline": {
+      "drawable": "ukiyoe_tool_sqlline",
+      "enum": "ToolSqlline",
+      "outSha256": "e5a3f8826174ec66fcb3aaaefd73e5cf741c5d083e158386f35d793dd7acb0b3",
+      "res": {
+        "xhdpi": {
+          "bytes": 8586,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_sqlline.webp",
+          "sha256": "43ba7eaa13bd394a8b5b2953da0b1439fe9c2537c2d48423eaf14100563c25ef",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 15578,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_sqlline.webp",
+          "sha256": "62a977e62043786c31f14c820b8ac91813863f5ebd8202fb1af6b72bc5b77f14",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 25290,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_sqlline.webp",
+          "sha256": "e6cefddf905f72d7e3626f902623aab3c73c3c65e464fa12de5fb70916a124dc",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    },
+    "tool-ssh": {
+      "drawable": "ukiyoe_tool_ssh",
+      "enum": "ToolSsh",
+      "outSha256": "2af8517e15827a10f004c232080c53ba5f6ca51d665db186a5d27c9f5ab3ac57",
+      "res": {
+        "xhdpi": {
+          "bytes": 4340,
+          "path": "android/app/src/main/res/drawable-xhdpi/ukiyoe_tool_ssh.webp",
+          "sha256": "2f8c9ea79650cf58cdf0174aeff9773bc0585613977826dbecec2c35865d35f9",
+          "size": [
+            96,
+            96
+          ]
+        },
+        "xxhdpi": {
+          "bytes": 7658,
+          "path": "android/app/src/main/res/drawable-xxhdpi/ukiyoe_tool_ssh.webp",
+          "sha256": "a88a3888e5e6b6b3608ad8354a386967f3fbf3d0e67dfd096435e8bc47f23269",
+          "size": [
+            144,
+            144
+          ]
+        },
+        "xxxhdpi": {
+          "bytes": 12050,
+          "path": "android/app/src/main/res/drawable-xxxhdpi/ukiyoe_tool_ssh.webp",
+          "sha256": "8ccb44e3e90ed6b4b07dd155af8a44f7ed237f1385e50ca0a3014f6bfa7cfe8a",
+          "size": [
+            192,
+            192
+          ]
+        }
+      }
+    }
+  },
+  "kt": {
+    "path": "android/app/src/main/java/com/tangzhuo/zcode/ui/icons/UkiyoeIcons.kt",
+    "sha256": "e358a91836d0a0b86713adc007d1d7e1909fb7423db28edd9e6df036d8c16fe8"
+  },
+  "orphansRemoved": []
+}

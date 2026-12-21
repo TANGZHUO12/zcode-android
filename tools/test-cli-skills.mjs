@@ -231,11 +231,15 @@ try {
     assert.ok(!ref.includes('PYTHONPATH="$(zc_project_cache)/py-ext"'), "errors-and-packages.md 不该再要求手设 PYTHONPATH");
   });
 
-  test("cli-ffmpeg：CA 证书已提供、无 ffprobe、字幕铁律、4K 内存预警、开关关闭指引、清除旧说法", () => {
+  test("cli-ffmpeg：CA 证书已提供、无 ffprobe、字幕铁律、4K 内存预警、媒体 15 个处理工具 + media_status/media_cancel 共 17 个 MCP 工具、开关关闭指引、清除旧说法", () => {
     const text = readFileSync(join(cliSkillsRoot, "cli-ffmpeg", "SKILL.md"), "utf8");
     for (const needed of [
       "没有 `ffprobe`",
       "ffmpeg（外置）",
+      "15 个处理工具",
+      "media_status",
+      "media_cancel",
+      "17 个 MCP 工具",
       "SSL_CERT_FILE",
       "cli-certs/cacert.pem",
       "-tls_verify 0",
@@ -264,6 +268,8 @@ try {
       "不能直接安全拉取 HTTPS 流",
       "默认 OpenSSL 校验必然失败",
       "$TMPDIR/",
+      "15 个媒体工具",
+      "PATH 里没有",
     ]) {
       assert.ok(!text.includes(stale), `cli-ffmpeg 里还有草稿旧说法：「${stale}」`);
     }
@@ -411,16 +417,22 @@ try {
       "builtin",
       "转递",
       "java-projects",
+      "<App>/files/bin:/system/bin:/system/xbin",
+      "`files/bin` 有这些命令",
+      "`builtin` 也不是自动拦截器",
+      "Gradle 调 `node` 不会自动走 `builtin`",
+      "`files/bin/node`",
+      "builtin node",
     ]) {
       assert.ok(text.includes(needed), `cli-jdk 缺少「${needed}」`);
     }
     // 草稿里的旧说法不许再出现：堆不是「按档位给」（档位只是建议，入口固定补 -Xmx1024m）；编码参数入口已经补了，不用用户加。
-    for (const stale of ["堆由入口按档位", "堆由入口按 45%", "输出中文要加 `-Dstdout.encoding=UTF-8`", "cli_install", "/Users/"]) {
+    for (const stale of ["堆由入口按档位", "堆由入口按 45%", "输出中文要加 `-Dstdout.encoding=UTF-8`", "cli_install", "/Users/", "工具进程 PATH 没有 `files/bin`", "Gradle 调 `node` 已由 `builtin` 覆盖", "PATH 里没有"]) {
       assert.ok(!text.includes(stale), `cli-jdk 里还有草稿旧说法：「${stale}」`);
     }
   });
 
-  test("cli-dart：版本钉死 3.13.7、唯一入口 dart、pub 源设死且改不了、PATH 里没有 git、compile exe 的产物在工作区里经启动器跑、1.5 GB 看门狗、只有开关、清除旧说法", () => {
+  test("cli-dart：版本钉死 3.13.7、唯一入口 dart、pub 源设死且改不了、git 依赖的 PATH 与权限边界、compile exe 的产物在工作区里经启动器跑、1.5 GB 看门狗、只有开关、清除旧说法", () => {
     const text = readFileSync(join(cliSkillsRoot, "cli-dart", "SKILL.md"), "utf8");
     for (const needed of [
       "3.13.7",
@@ -443,7 +455,11 @@ try {
       "PUB_CACHE",
       "项目依赖",
       "项目管理",
-      "工具的 PATH 里没有 `git`",
+      "<App>/files/bin:/system/bin:/system/xbin",
+      "`files/bin` 里有 `git`",
+      "PATH 可见不等于跨 bionic/glibc 或权限都能直接调",
+      "`builtin` 也不是自动拦截器",
+      "`dart pub` 不会自动改走它",
       "中文文件名",
       "没有两档",
       "512 MB",
@@ -468,7 +484,7 @@ try {
       assert.ok(text.includes(needed), `cli-dart 缺少「${needed}」`);
     }
     // Dart 没有档位、也没有 passthrough：别的工具的词和旧的工具家缓存说法不该出现在它这份里。
-    for (const stale of ["省着用", "大活优先", "待填", "depsSubdir", "passthrough", "cli_install", "/Users/", ".pub-cache", "没有项目依赖目录", "pub 缓存在工具的家"]) {
+    for (const stale of ["省着用", "大活优先", "待填", "depsSubdir", "passthrough", "cli_install", "/Users/", ".pub-cache", "没有项目依赖目录", "pub 缓存在工具的家", "工具的 PATH 里没有 `git`", "PATH 里没有 `git`", "只有系统 PATH", "这里拿不到", "`builtin` **不改工具 PATH**"]) {
       assert.ok(!text.includes(stale), `cli-dart 里不该出现：「${stale}」`);
     }
   });
@@ -575,11 +591,11 @@ try {
       "builtin",
       "转递",
       "版本钉死",
-      "17 个",
+      "16 个",
     ]) {
       assert.ok(text.includes(needed), `cli-ssh 缺少「${needed}」`);
     }
-    for (const stale of ["省着用", "大活优先", "cli_install", "/Users/", "Redmi", "HyperOS", "12 GB", "没有项目依赖目录"]) {
+    for (const stale of ["省着用", "大活优先", "cli_install", "/Users/", "Redmi", "HyperOS", "12 GB", "没有项目依赖目录", "外置工具清单共 17 个", "17 个"]) {
       assert.ok(!text.includes(stale), `cli-ssh 里不该出现：「${stale}」`);
     }
     assert.ok(!/(?<!ZCODE_)P26/i.test(text), "cli-ssh 里不该出现设备型号词");
@@ -726,6 +742,12 @@ try {
       "隔离家目录",
       "读不到用户的 git 凭据",
       "转递",
+      "<App>/files/bin:/system/bin:/system/xbin",
+      "`files/bin` 里有 `git`",
+      "`/system/bin` 里有 `unzip`",
+      "`builtin` **不是自动拦截器**",
+      "Composer 不会自动改走 `builtin`",
+      "显式写 `\"$ZCODE_NATIVE_DIR/libzctool.so\" builtin git",
     ]) {
       assert.ok(text.includes(needed), `cli-php 缺少「${needed}」`);
     }
@@ -753,6 +775,11 @@ try {
       "Debian 12",
       "让它跟启动器传下来的 `TZ` 走",
       "没有项目依赖目录",
+      "PATH 只有 `/system/bin:/system/xbin`",
+      "没有 `git` / `unzip`",
+      "Composer 调 `git` 已由第一批 `builtin` 覆盖",
+      "已由第一批 `builtin` 覆盖",
+      "PATH 里没有",
     ]) {
       assert.ok(!text.includes(stale), `cli-php 里不该出现：「${stale}」`);
     }
@@ -1002,7 +1029,7 @@ try {
       "zc-tool run --program bin/java sqlline",
       "runtime: jdk",
       "requires: jdk",
-      "17 个",
+      "16 个",
       "cc sqlline",
       "builtin",
       "转递",
@@ -1010,7 +1037,7 @@ try {
       assert.ok(text.includes(needed), `cli-sqlline 缺少「${needed}」`);
     }
     // 旧的「只带 SQLite 一个驱动」说法和旧的 15 / 16 MB 数字都清掉了；别的内置工具词、本机路径、管理工具名不许混进来。
-    for (const stale of ["只带 SQLite 一个驱动", "连不了 MySQL", "只带了 SQLite", "15 MB", "16 MB", "cli_install", "/Users/", "待填", "passthrough", "depsSubdir", "待真机核", "没有项目依赖目录"]) {
+    for (const stale of ["只带 SQLite 一个驱动", "连不了 MySQL", "只带了 SQLite", "15 MB", "16 MB", "cli_install", "/Users/", "待填", "passthrough", "depsSubdir", "待真机核", "没有项目依赖目录", "外置工具清单共 17 个", "17 个"]) {
       assert.ok(!text.includes(stale), `cli-sqlline 里不该出现：「${stale}」`);
     }
   });
@@ -1047,7 +1074,7 @@ try {
     }
   });
 
-  test("十六份随行技能每份都写了 zc-tool run / cc / builtin+转递 三样，且版本钉死不升版", () => {
+  test("十六份随行技能每份都写了 zc-tool run / cc / builtin+转递 三样，统一实际 PATH 与边界，且版本钉死不升版", () => {
     for (const name of EXPECTED_SKILLS) {
       const text = readFileSync(join(cliSkillsRoot, name, "SKILL.md"), "utf8");
       assert.ok(text.includes("zc-tool run"), `${name} 缺少经 zc-tool run 的脚本 / 构建写法`);
@@ -1056,6 +1083,11 @@ try {
       assert.ok(text.includes("builtin"), `${name} 缺少 builtin 白名单说明`);
       assert.ok(text.includes("转递"), `${name} 缺少模型转递说明`);
       assert.ok(/钉死|不升版/.test(text), `${name} 缺少版本钉死说明`);
+      assert.ok(text.includes("<App>/files/bin:/system/bin:/system/xbin"), `${name} 缺少实际 PATH=<App>/files/bin:/system/bin:/system/xbin 说明`);
+      assert.ok(text.includes("PATH 可见不等于跨 bionic/glibc 或权限都能直接调"), `${name} 缺少 PATH 可见不等于能直接调的边界说明`);
+      for (const stale of ["PATH 没有 `files/bin`", "PATH 里没有 `git`", "只有系统 PATH", "PATH 只有 `/system/bin:/system/xbin`", "cli_run` 起的进程里 PATH 没有"]) {
+        assert.ok(!text.includes(stale), `${name} 里还有错误 PATH 说法：「${stale}」`);
+      }
     }
   });
 

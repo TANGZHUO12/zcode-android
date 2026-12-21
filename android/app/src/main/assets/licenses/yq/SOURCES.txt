@@ -1,0 +1,28 @@
+YQ 内置 Android 构建记录
+============================
+upstream=github.com/mikefarah/yq/v4
+version=v4.55.1
+commit=c445872bc57a912fb752f753abb620fd249f8f09
+module_sum=h1:RJaETtB9f6nzWkGlRrBDnkjzp5hG8WxAqi/zhtVeCCg=
+go_version=1.27.4
+go_darwin_arm64_sha256=91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4
+go_os=android
+go_arch=arm64
+cgo_enabled=0
+build_mode=pie
+build_tags=yq_nolua,yq_noshell,yq_nosh
+build_flags=-trimpath -buildvcs=false -mod=readonly -ldflags=-s -w
+entry_source_sha256=1d8e27cbbd3e39374331408c3b3db0c4c3e8b70c53cd245b7c0c1ffd3de0249c
+license_files=28
+licenses_sha256=981ebc08e529acbfe5d81faca306bcd0588ce751a9e0b90588d370a8a227409a
+output=android/prebuilts/jniLibs/arm64-v8a/libyq.so
+output_bytes=14876966
+output_sha256=3169e307fe3d049ac052416646fc1f5bbde63338e4198f86e5a95b25bfcca46c
+output_mode=0755
+elf_type=3
+elf_interpreter=/system/bin/linker64
+elf_min_load_align=65536
+elf_needed=0
+contains_faccessat2=false
+重复构建字节一致=true
+官方模块由 Go sum db / go.sum 校验；自建 Android 产物不使用官方 Linux 二进制哈希代替。

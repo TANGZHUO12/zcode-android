@@ -39,7 +39,7 @@ r-script 分析.R --args 数据.csv 图.png
 { "name": "r", "program": "r-script", "args": ["分析.R", "--args", "数据.csv", "图.png"], "timeoutMs": 300000 }
 ```
 
-**写进 `.sh` 脚本或构建系统时**（函数不在，统一走 `zc-tool run`；脚本和工具子进程里写完整路径，`cli_run` 起的外置进程 PATH 没有 `files/bin`）：`--program` 填相对工具目录的程序路径，`r-script` 的前置参数第一期要自己写全：
+**写进 `.sh` 脚本或构建系统时**（函数不在，统一走 `zc-tool run`；工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，脚本 / 构建系统仍写完整路径）：`--program` 填相对工具目录的程序路径，`r-script` 的前置参数第一期要自己写全：
 
 ```bash
 "$ZCODE_NATIVE_DIR/libzctool.so" run --program usr/lib/R/bin/exec/R r --slave -e 'mean(1:10)'
@@ -92,8 +92,8 @@ R 的参数和函数以 **`r --help`**、`?函数名` 为准，不要凭记忆�
 ## 四、外部命令只调系统自带的，PSOCK 集群用不了
 
 - **`system()` / `system2()` / `pipe()` 能用，但子进程只有整机护栏**：安卓有 `/bin/sh`（`Sys.which("sh")` 给 `/system/bin/sh`），2026-12-17 真机实测 `system("ls")`、`system2("ls")`、`pipe("ls")` 都正常。**但它们起的子进程拿的是整机护栏规则，不是这个工具的窄权限**——收窄的那一层只管工具自己的进程。所以：读文件用 R 自己的 `read.csv()` / `readLines()` / `readRDS()`，写用 `write.csv()` / `saveRDS()` / `sink()`；真要调外部命令，只调系统自带的那几个（`ls` / `wc` / `sort` 之类），**绝不让它去读下载文件夹、别的项目、App 配置与凭据**。
-- **`system()` 里调外置工具走统一入口**：要调 Python / ffmpeg 这些，优先由你在 R 脚本外面分步做（R 存中间文件，你再用 `"$ZCODE_NATIVE_DIR/libzctool.so" run <工具> …` 调下一个）；必须在 R 内部调时，写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" run python script.py')`（注意引号，命令里不要直接写 `python` / `ffmpeg` 名字，PATH 没有 `files/bin`）。
-- **`system()` 里调内置命令要显式 `builtin`**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`，写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" builtin jq …')`；跑的是整机护栏，白名单不是隔离。**其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如 `install.packages()` 调编译器），如实说「改成模型分步做」。
+- **`system()` 里调外置工具走统一入口**：要调 Python / ffmpeg 这些，优先由你在 R 脚本外面分步做（R 存中间文件，你再用 `"$ZCODE_NATIVE_DIR/libzctool.so" run <工具> …` 调下一个）；必须在 R 内部调时，写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" run python script.py')`（注意引号，命令里不要直接写 `python` / `ffmpeg` 名字；工具进程 `PATH` 里有 `files/bin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，仍写完整入口）。
+- **`system()` 里调内置命令要显式 `builtin`**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`，写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" builtin jq …')`；跑的是整机护栏，白名单不是隔离。**其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如 `install.packages()` 调编译器），如实说「改成模型分步做」。
 - **`parallel::mclapply`（fork）可用**，`makeCluster()` 建 PSOCK 集群会挂住（2026-12-17 真机实测：4 分钟没返回、被超时杀掉），不要用。fork 出来的子进程算在同一个进程组里，一起受 `cli_run` 的 1.5 GB 看门狗管，`mc.cores` 不要开大。
 
 ---

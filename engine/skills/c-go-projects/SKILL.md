@@ -1,6 +1,6 @@
 ---
 name: c-go-projects
-description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc、gcc / g++、Makefile）和 Go（go build、gofmt、go vet、go-run / go-test）时用；说明能编/能跑什么、不支持什么。写 C 可用受控 GDB（16 个 gdb_* 工具，内置 GCC -g -O0、不 strip、只调自己启动的内置 bionic .so）。写 Rust 用 Rust（外置）见 cli-rust。
+description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc、gcc / g++、CMake / Ninja / CTest、Makefile）和 Go（go build、gofmt、go vet、go-run / go-test）时用；说明能编/能跑什么、不支持什么。写 C 可用受控 GDB（16 个 gdb_* 工具，内置 GCC -g -O0、不 strip、只调自己启动的内置 bionic .so）。写 Rust 用 Rust（外置）见 cli-rust。
 ---
 
 # 写 C / C++、用 Go
@@ -8,7 +8,7 @@ description: 在这台安卓手机上写、编译、运行 C/C++（cc / tcc、gc
 **先分清两件事：内置编译器编的是安卓产物，给不了外置工具；给外置工具编 C 库要用 `zc-tool cc`。**
 
 - 内置 `cc` / `tcc` / `gcc` / `g++` 是安卓版编译器（target `aarch64-linux-android`，bionic 头），编出来的是**安卓程序 / 共享库**（`./程序` 由 `zc-run` 接管、打包进 APK）——**不能给外置 glibc 工具加载**（它们要 glibc 2.31 / 2.41 的库，`DT_NEEDED` 和 ABI 都对不上）。
-- 给外置工具（R / 外置 Python / JDK / C# / Dart 等）编纯 C 库用内置 GCC 的另一个模式：**`zc-tool cc <工具名> …`**（换 glibc 的头、`-nostdinc`、`-shared -nostdlib`，产物零依赖、由宿主 `dlopen`）。用法见下面「五、给外置工具编 C 库」和 `cli` 技能。
+- 给外置工具（R / 外置 Python / JDK / C# / Dart 等）编纯 C 库用内置 GCC 的另一个模式：**`zc-tool cc <工具名> …`**（换 glibc 的头、`-nostdinc`、`-shared -nostdlib`，产物零依赖、由宿主 `dlopen`）。用法见下面「六、给外置工具编 C 库」和 `cli` 技能。
 - 外置工具里**不要**直接调 `gcc` / `cc` / `g++`，也不要用 `zc-tool builtin gcc`——`builtin` **永久不放行 gcc 全家**（ABI 不通 + 整机护栏下跑编译器风险高）。要用内置命令只放行第一批 10 个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`），其余走模型转递（见 `cli` 技能）。
 
 这台手机上有三套：
@@ -43,7 +43,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - 编译耗时和峰值内存这台手机没有记录，**要自己量**：`time gcc …` 看耗时；编的时候另开一条命令读 `/proc/<pid>/status` 的 `VmHWM`
   （pid 是 cc1 / cc1plus 的进程号，用 `ps -A` 找）。C 很轻；C++ 慢一些，工程大就按分钟算。
   长编译在 App 的前台服务里跑（引擎本来就是），不用管。
-- 产物是 arm64 的安卓程序（bionic），只能给这台手机（或同架构手机）用；不能给电脑编，**也不能给外置 glibc 工具加载**（要那种库用 `zc-tool cc`，见第五节）。
+- 产物是 arm64 的安卓程序（bionic），只能给这台手机（或同架构手机）用；不能给电脑编，**也不能给外置 glibc 工具加载**（要那种库用 `zc-tool cc`，见第六节）。
 
 ### 一定要编成共享库才能在手机上跑
 
@@ -68,7 +68,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 
 ### Makefile
 
-`gcc` / `g++` 是函数，传不进 make 起的 `/system/bin/sh`。把 5 个参数换成环境变量 `ZCODE_GCC_FLAGS`（函数文件里已经导出）：
+`gcc` / `g++` 是函数，传不进 make 起的 `/system/bin/sh`。把 5 个参数换成环境变量 `ZCODE_GCC_FLAGS`：引擎启动时把与函数同源的 `ZCODE_GCC_FLAGS` 放进进程环境（`prepareGccTools().env` 合并进 `process.env`），函数文件 `~/.zcode/gcc-tools.sh` 也同源导出：
 
     CC = gcc
     CFLAGS = -O2 -Wall $(ZCODE_GCC_FLAGS)
@@ -80,7 +80,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 注意：这样 `make` 出来的是普通可执行文件，**编得过但跑不了**。要跑就把链接那一步改成上面的共享库写法，
 测试也用 `zc-run`（比如 `make test` 的配方写 `zc-run ./测试.so`）。
 
-**外置工具里的 `make`（`zc-tool builtin make`）**：`builtin` 只放行第一批 10 个内置命令，`make` 在里面（`git` / `node` / `jq` / `rg` / `tree` / `patch` / `zip` / `xz` / `7zz` 也在）；但它跑的是**整机护栏**（比工具窄权限宽）、白名单不是隔离，而且 **`ZCODE_GCC_FLAGS` 在工具进程里会被剥掉**（工具进程的环境过白名单），Makefile 里 `CC = gcc` 会找不到或只指到系统/安卓版编译器；`gcc` / `cc` / `g++` 的函数本来就只在模型 shell 里。所以外置工具里要编 C 库，不要指望 `make` / `builtin`：用 `zc-tool cc` 直接编（见第五节），或者把编译步骤交给模型自己在 shell 里做（转递）。`builtin` **永久不放行**内置 `gcc` 全家。
+**外置工具里的 `make`（`zc-tool builtin make`）**：`builtin` 只放行第一批 10 个内置命令，`make` 在里面（`git` / `node` / `jq` / `rg` / `tree` / `patch` / `zip` / `xz` / `7zz` 也在）；它跑的是**整机护栏**（比工具窄权限宽）、白名单不是隔离。普通外置工具进程的环境过白名单，`ZCODE_GCC_FLAGS`（连同 `ZCODE_BUILD_TOOLS_*`、`GOROOT` 等）会被剥掉；但 `zc-tool builtin make` 不同：**guard-rules 会把同一套 `ZCODE_GCC_FLAGS` 注入它的固定规则环境**，而且它的 `PATH` 有 `files/bin`，Makefile 里 `CC = gcc` 能找到内置 GCC 并带上同样的 5 个路径参数。不过它编出来的仍是 **bionic 安卓产物**，不能给外置 glibc 工具加载；外置 glibc 库仍走 `zc-tool cc`（见第六节），或者把编译步骤交给模型自己在 shell 里做（转递）。`gcc` / `cc` / `g++` 函数不进 builtin，`builtin` **永久不放行**内置 `gcc` 全家。
 
 ### 静态库、汇编、查看产物
 
@@ -97,7 +97,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 ### 不能做什么
 
 - **产物不能直接 `./程序`**：`Permission denied`、退出码 126。用 `zc-run`（见上）或者打包成 APK。
-- **产物不能给外置工具加载**：编出来的是安卓 bionic 的 .so / 可执行文件；外置 R / Python / JDK / C# / Dart 是 glibc 进程，加载会失败。给它们编库用 `zc-tool cc`（第五节）。
+- **产物不能给外置工具加载**：编出来的是安卓 bionic 的 .so / 可执行文件；外置 R / Python / JDK / C# / Dart 是 glibc 进程，加载会失败。给它们编库用 `zc-tool cc`（第六节）。
 - **只能编 arm64 安卓**：没有 x86 / 电脑版。
 - **没有 LTO、OpenMP、sanitizer**：`-flto`、`-fopenmp`、`-fsanitize=*` 会报错或链接失败。要并行就用 `std::thread` / `pthread`。
 - C++ 是 libstdc++（`libestdc++`），不是 libc++；模板报错里的路径是 GCC 的。
@@ -121,7 +121,74 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - **不能编 C++**、不能编汇编；不做优化（`-O2` 被忽略），产物比 GCC 慢。
 - 报 `Permission denied` 时（「命令行增强保护」被关了，`./` 没有被接管）用 `zc-run ./程序`。
 
-## 三、Go：能编、能查、能跑 wasm
+## 三、CMake / Ninja / CTest（1.7.6 内置）
+
+`cmake`、`ninja`、`ctest` 是随安装包带的正式程序（CMake 4.5.2、Ninja 1.13.2），也是模型 shell 里的函数：
+函数只负责补默认参数，真正的构建规则由 CMake + 内置 GCC 完成。首版只支持 **Ninja 生成器** 和安卓 arm64/bionic，
+不支持 CPack、ccmake/cmake-gui、Gradle `externalNativeBuild` 自动接入，也不支持外置 glibc 工程的自动原生扩展。
+
+### 配置与构建
+
+    cmake -S . -B build -G Ninja        # 配置；函数已默认加 -G Ninja、受保护工具链、稳定 ninja
+    cmake --build build                  # 构建；并行预算由函数自动注入
+    zc-run build/hello.so 参数1 参数2    # 普通 add_executable 产物是导出 main 的共享库，由 zc-run 跑
+    ctest --test-dir build --output-on-failure
+    ninja -C build test                  # 也走正式的 CTest + zc-run emulator
+    ninja -C build clean                 # 清理构建产物（不要删用户源码和 build 目录之外的路径）
+
+- `cmake` 配置默认注入 `-DCMAKE_TOOLCHAIN_FILE=<files>/share/zcode-cmake/zcode-toolchain.cmake` 和
+  `-DCMAKE_MAKE_PROGRAM=<files>/bin/ninja`；**不用自己写路径，也不要换成宿主编译器/其它工具链**。
+  用户显式 `-G Ninja` / 同一个受保护工具链/稳定 ninja 不会重复加；换成别的生成器/工具链会被拒绝。
+- `--version`、`--help`、`-E`、`-P`、`--install` 等原样透传，不会误加工具链。
+- `add_executable(foo ...)` 默认产物是 `foo.so`（`-shared -fPIC -nostartfiles -Wl,-e,main`），用 `zc-run` 运行；
+  普通 `add_library(SHARED)` 保持正常共享库规则；`zcode_add_jni_library(target ...)` 默认输出到
+  `<项目根>/jniLibs/arm64-v8a/`（`zc build` 只扫项目根 `jniLibs`，可直接打包进 APK）；
+  要输出到 Gradle 的 `app/src/main/jniLibs/arm64-v8a` 时显式传 `-DZCODE_JNI_OUT_DIR=<绝对路径>`（或在包含
+  `ZCodeHelpers.cmake` 前设置该变量），不要改默认目录。
+- C/C++ 可执行目标和共享库都带 `-static-libgcc`，C++ 另外带 `-static-libstdc++`；工具链过滤掉 ZCode 的隐式
+  `gcc_s`/`gcc_s_asneeded`，产物不依赖未随 APK 打包的 `libegcc.so`/`libestdc++.so`。C++ 可执行目标还带 `__dso_handle=0`
+  和 `-pthread`；所有目标按 16KB 页对齐链接（`-Wl,-z,max-page-size=16384`）。`try_run` / `add_test` / 自定义命令经
+  `CMAKE_CROSSCOMPILING_EMULATOR=files/bin/zc-run` 真实执行，成功、失败、超时和退出码都如实回报，不伪造成功。
+- 编译器由工具链固定到稳定入口 `files/bin/zc-gcc` / `zc-g++`，sysroot、find 根和安装前缀都已收在工作区/稳定视图；
+  `find_package` / package registry 不读宿主全局注册表。
+- `CMAKE_BUILD_TYPE=Debug` 在当前规则里默认只追加 `-g`，没有显式 `-O` 时 GCC 默认就是 O0；需要把调优参数写死在构建记录里时，显式传 `CMAKE_C_FLAGS_DEBUG` / `CMAKE_CXX_FLAGS_DEBUG` 为 `-g -O0`，不要把“Debug”字样当成参数证明。
+
+### 并行预算与退出码
+
+- 并行入口是 `files/bin/zcode-build-env`：复用当前 App 的后台 PSS 内存预算（设备内存 45%），输出 `0` / `1` / `2`；
+  CMake 工具链用它决定 job pool 深度，`cmake --build` / `ninja` / `ctest` 函数和 `files/bin/ninja` wrapper 都按同一个结果注入 `-j`。
+- 输出 `0` 表示连 1 路预算都不够，配置/构建会安全失败（exit 2），不会启动无界并行；读不到 `/proc` 或 helper 失败按保守 **1 路**；
+  不接受 `ZCODE_BUILD_JOBS`、`CMAKE_BUILD_PARALLEL_LEVEL` 等环境变量抬高上限。
+- 直接调用 `files/bin/ninja` 或 `$ZCODE_NINJA` 也不能绕过预算（入口是 wrapper，真 Ninja 仍在安装库目录）；
+  `--version`/`--help`/`-t` 子工具原样透传。用户显式 `-j N` / `--parallel N` 优先，但非法值或超过预算会用退出码 2 拒绝开工。
+- `zcode-build-env --explain` 里的 **`jobs` 才是最终并行路数**；`allowed` 是“两路是否获准”的原始判定（1 / 0 / -1），不是路数，脚本不要拿 `allowed` 当 `-j` 的值。
+- 长构建用前台命令或放到后台任务并留日志；失败看第一条报错和退出码，不要靠手改 build.ninja / 产物。
+
+### 项目级依赖与缓存
+
+- 下载的源码/构建依赖归**当前项目依赖管理**：默认 `FETCHCONTENT_BASE_DIR` 为
+  `<files>/home/.zcode/projects/<项目哈希>/cmake/fetchcontent`，`CPM_SOURCE_CACHE` 为
+  `.../cmake/cpm`（设备上 `<files>` 就是 App 的 `files`，和 `~/.zcode/projects` 同一处）；目录里有 `project` 标记，
+  项目哈希是 `ZCODE_PROJECT_DIR`（没有时用真实当前目录）归一化后的 SHA-256 前 16 位（`/data/user/0` 与 `/data/data`
+  统一成 `/data/data`），和 Go/JDK 等工具的项目缓存同一个算法。工具链通过受保护的 `files/bin/zcode-project-env` 校验
+  项目根、缓存桶、标记和软链；显式 `FETCHCONTENT_BASE_DIR`/`CPM_SOURCE_CACHE` 只允许当前项目桶 `cmake` 下的安全子目录，
+  越界或软链会被拒绝。`ZCODE_PROJECT_DIR` 由环境保留，不要用构建目录或 `HOME` 顶替项目根。
+- 两个项目互相隔离，不写全局包缓存/家目录缓存；清理统一在「设置 → 项目管理」里按项目清理（会保留 `project` 标记），
+  不要自己 `rm -rf ~/.zcode/projects`。工具本体（CMake 资源、工具链文件）是受保护的 App 资产，模型不能改写。
+
+### 独立脚本和升级
+
+- `cmake` / `ninja` / `ctest` 是 shell 函数，脚本里用导出的稳定变量：
+  `"$ZCODE_CMAKE" -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ZCODE_CMAKE_TOOLCHAIN" -DCMAKE_MAKE_PROGRAM="$ZCODE_CMAKE_MAKE_PROGRAM"`；
+  其它变量：`ZCODE_CTEST`、`ZCODE_NINJA`、`ZCODE_ZC_GCC`、`ZCODE_ZC_GXX`、`ZCODE_BUILD_ENV`、`ZCODE_PROJECT_ENV`、`ZCODE_CMAKE_SHARE`、`ZCODE_CMAKE_PREFIX`。
+  首次配置时 CMake 的 Android 宿主检测会读 `$PREFIX/include/android/api-level.h`；`cmake-tools.sh` 顶层已把 `PREFIX` 导出成 `ZCODE_CMAKE_PREFIX`，
+  脚本只继承导出变量也能配置成功（不要手动换成别的前缀）。脚本里不要回调宿主 `cmake`/`ninja`，缺工具/预算时按真实报错处理。
+- 覆盖升级后旧构建目录仍可继续增量构建（CMake 缓存里都是 `files/bin`、`files/gcc/current`、`files/share` 稳定路径）；
+  改过 CMakeLists 后 Ninja 会自动重新配置。GCC 大版本升级（16 → 17）或工具链路径异常时，删掉自己的 build 目录重新
+  `cmake -S . -B build`（不要删源码；旧二进制/产物先确认是否需要保留）。
+- 报错提示缺 CMake/Ninja 资源或工具链时，如实告诉用户安装包/资产未就绪，不要下载第三方 CMake 或退回宿主工具。
+
+## 四、Go：能编、能查、能跑 wasm
 
 ### 有什么
 
@@ -173,13 +240,13 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
     node "$ZCODE_ENGINE_DIR/go-wasi.mjs" "$TMPDIR/程序.wasm" 参数
     GOOS=wasip1 GOARCH=wasm go test -exec="node $ZCODE_ENGINE_DIR/go-wasi.mjs" ./...
 
-    # GCC 的 5 个参数在脚本里直接用导出的变量（函数文件由 ~/.bashrc 引用）
+    # GCC 的 5 个参数在脚本里直接用导出的变量（引擎启动时把同源变量放进进程环境，函数文件 ~/.zcode/gcc-tools.sh 同源导出）
     gcc $ZCODE_GCC_FLAGS -O2 -c hello.c
     g++ $ZCODE_GCC_FLAGS -std=c++17 -shared -fPIC -nostartfiles -Wl,-e,main \
         -static-libstdc++ -static-libgcc -Wl,--defsym,__dso_handle=0 hello.cpp -o hello.so -pthread
     zc-run ./hello.so
 
-`go`、`gofmt`、`go vet` 在脚本里照写名字；只是脚本里没有按项目分缓存的包装。**注意 `ZCODE_GCC_FLAGS` 只在模型 shell / 脚本里有效**：外置工具进程（`cli_run` 或经启动器起的）的环境过白名单，`ZCODE_GCC_FLAGS`（连同 `ZCODE_BUILD_TOOLS_*`、`GOROOT` 等）会被剥掉；`gcc` / `g++` 本身也是 shell 函数，外置工具里调不到。需要在内置命令（如 `make`）里用 GCC 时要在模型 shell 的脚本里做，不要塞进 `zc-tool builtin make`。
+`go`、`gofmt`、`go vet` 在脚本里照写名字；只是脚本里没有按项目分缓存的包装。**注意 `ZCODE_GCC_FLAGS` 的来源与边界**：引擎启动时把与函数同源的 `ZCODE_GCC_FLAGS` 放进进程环境（`prepareGccTools().env` 合并进 `process.env`），函数文件 `~/.zcode/gcc-tools.sh` 也同源导出。普通外置工具进程（`cli_run` 或经启动器起的）的环境过白名单，`ZCODE_GCC_FLAGS`（连同 `ZCODE_BUILD_TOOLS_*`、`GOROOT` 等）会被剥掉；`gcc` / `g++` 本身也是 shell 函数，普通外置工具里调不到。但 `zc-tool builtin make` 由 guard-rules 注入同一套 `ZCODE_GCC_FLAGS` 且 `PATH` 有 `files/bin`，可以在 Makefile 里用 `CC = gcc` 调内置 GCC；它仍跑整机护栏、产物是 bionic，外置 glibc 库仍走 `zc-tool cc`。
 
 ### 出错了怎么办
 
@@ -195,13 +262,13 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 | `import "C"` / cgo 报错 | 手机不支持 cgo | 换纯 Go 写法，或说明要上电脑 |
 | `go-test` 报「没有 WebAssembly」 | 手机开着 `--jitless` | 只能编译和检查，看不了运行 |
 
-## 四、都适用的
+## 五、都适用的
 
 - 产物放当前工作区，不要放 `Download`（除非用户明确要求）。
 - 编不过先看第一条报错和退出码，不要一次改十处；改完重跑整条命令，不要手改产物。
 - 小 C 程序先用 `cc` 快速验证逻辑，再用 `gcc -O2` 出正式产物；C++ 直接用 `g++`。
 
-## 五、给外置工具编 C 库（`zc-tool cc`）
+## 六、给外置工具编 C 库（`zc-tool cc`）
 
 外置工具（glibc 进程）加载的 C 库要用统一入口的 `cc` 动作编，**不要用内置 `cc` / `gcc` 直接编**（那是安卓版，bionic ABI，外置工具加载不了）：
 
@@ -220,7 +287,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - **不能当工具内部（`R CMD SHLIB` / `build.rs` / `phpize`）的编译器**：工具内部自己调编译器的路不通（窄权限也读不到编译器和头）；`cargo` 的 `build.rs` 调 `cc`、R 的 `install.packages()` 调编译器这类，改成**模型分步做**：先在模型 shell 里 `zc-tool cc rust` / `zc-tool cc r` 编好库，再交给工具加载。
 - **失败码**：125 用法错 / 127 工具没装或不支持（含 Octave）/ 126 被停用或输出越出工作区 / 2 参数不合规矩 / 71 内存不够。通用说明和 `run` / `builtin` / `serve` 见 `cli` 技能。
 
-## 六、受控 GDB（16 个 `gdb_*` 工具）
+## 七、受控 GDB（16 个 `gdb_*` 工具）
 
 这台手机内置了受控 GDB（不是外置 CLI 工具，没有 `gdb` 命令、也不用在「设置 → CLI」装）：模型只能通过 16 个结构化工具调试，**每次调用（包括只读）都要用户在 App 里确认**，同一时刻只开一个会话：
 

@@ -3,7 +3,6 @@ package com.tangzhuo.zcode.ui.settings
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,12 +41,16 @@ import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZRadius
 import com.tangzhuo.zcode.ui.components.ZRadiusMd
 import com.tangzhuo.zcode.ui.components.ZRadiusXl
+import com.tangzhuo.zcode.ui.components.ZSizes
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.theme.markerHighlight
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
 import com.tangzhuo.zcode.ui.theme.sketchBorder
 import kotlinx.coroutines.CancellationException
@@ -147,6 +150,8 @@ fun SettingsSectionFrame(
     if (needsSettings) LaunchedEffect(Unit) { model.settings.refresh() }
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
+    val spec = LocalArtStyleSpec.current
+    val badgeShape = rememberArtStyleShape(ZSizes.radiusMd, ZRadiusMd)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = ZCodeType.settingsTitle, color = material.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -156,7 +161,7 @@ fun SettingsSectionFrame(
                     style = ZCodeType.uiXs.copy(fontWeight = FontWeight.SemiBold),
                     color = material.onSurface,
                     maxLines = 1,
-                    modifier = Modifier.border(1.dp, material.outline, ZRadiusMd).padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.border(1.dp, material.outline, badgeShape).padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
             if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
@@ -165,7 +170,7 @@ fun SettingsSectionFrame(
         when {
             !needsSettings || settings != null -> Column(verticalArrangement = Arrangement.spacedBy(32.dp), content = content)
             loading -> Row(Modifier.padding(vertical = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                spec.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
                 Text(Zh.COMMON_LOADING, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             }
 
@@ -215,28 +220,34 @@ fun CoroutineScope.saveSetting(model: AppModel, patch: JsonObject, errorMessage:
 /** 刷新按钮（上游 SettingsResourceHeaderActions 里的刷新）：28 的方框按钮；刷新中换成转圈、点不动。 */
 @Composable
 fun SettingsRefreshButton(refreshing: Boolean, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val spec = LocalArtStyleSpec.current
+    val shape = rememberArtStyleShape(ZSizes.radiusLg, ZRadius)
     Box(
         Modifier
             .size(28.dp)
-            .clip(ZRadius)
-            .sketchBorder(ZRadius, DoodleTheme.colors.ink, width = 1.1.dp)
-            .zClickable(enabled = enabled && !refreshing, shape = ZRadius, onClick = onClick),
+            .clip(shape)
+            .sketchBorder(shape, DoodleTheme.colors.ink, width = 1.1.dp)
+            .zClickable(enabled = enabled && !refreshing, shape = shape, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (refreshing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = ZCodeTheme.colors.foregroundSubtle)
-        else Icon(ZIcons.RefreshCcw, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+        if (refreshing) {
+            spec.progressIndicator(Modifier, ZCodeTheme.colors.foregroundSubtle, 16.dp, 1.5.dp)
+        } else {
+            Icon(ZIcons.RefreshCcw, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
 /** 徽标（上游 SettingsBadge）：浅底色的小标签，放在标题旁边。 */
 @Composable
 fun SettingsBadge(text: String, modifier: Modifier = Modifier) {
+    val shape = rememberArtStyleShape(ZSizes.radiusMd, ZRadiusMd)
     Text(
         text,
         style = ZCodeType.uiBaseMedium,
         color = ZCodeTheme.colors.foregroundSubtle,
         maxLines = 1,
-        modifier = modifier.clip(ZRadiusMd).background(ZCodeTheme.colors.surface).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = modifier.clip(shape).background(ZCodeTheme.colors.surface).padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
 
@@ -246,14 +257,17 @@ fun SettingsBadge(text: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun ZSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, small: Boolean = false) {
-    val material = MaterialTheme.colorScheme
+    val roles = LocalResolvedArtStyle.current.roles
     val trackWidth = if (small) 28.dp else 32.dp
     val trackHeight = if (small) 16.dp else 18.dp
     val thumb = if (small) 14.dp else 16.dp
     val offset by animateDpAsState(if (checked) trackWidth - thumb - 2.dp else 0.dp, label = "thumb")
-    val doodle = DoodleTheme.colors
     // 涂鸦皮肤：轨道是手画的一道，开着时是雾霭蓝的一笔，关着时是一道淡墨；滑块是一小团纸色。
+    // 国风：切角轨道，开着是玉绿、关着是墨线；滑块是一方小印（浅色纸/深色墨夜），对比度 ≥ 3。
     val trackShape = rememberSketchShape(9.dp, seed = 11, wobble = 0.4.dp)
+    val thumbShape = rememberArtStyleShape(4.dp, CircleShape)
+    val trackColor = if (checked) roles.switchTrackOn else roles.switchTrackOff
+    val thumbColor = roles.switchThumb
     Box(
         modifier
             .zClickable(enabled = enabled, role = Role.Switch, shape = CircleShape) { onCheckedChange(!checked) }
@@ -261,11 +275,11 @@ fun ZSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modi
     ) {
         Box(
             Modifier.size(trackWidth, trackHeight).clip(trackShape)
-                .background(if (checked) doodle.blue else doodle.inkFaint.copy(alpha = doodle.inkFaint.alpha * 0.45f))
+                .background(trackColor)
                 .padding(1.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.size(thumb).offset(x = offset).clip(CircleShape).background(doodle.paper))
+            Box(Modifier.size(thumb).offset(x = offset).clip(thumbShape).background(thumbColor))
         }
     }
 }
@@ -273,22 +287,24 @@ fun ZSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modi
 /** 分段切换（上游 SettingsSegmentedTabs）：高 32 的胶囊底，选中的一段是背景色加圆角。 */
 @Composable
 fun <T> SettingsSegmentedTabs(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
-    val material = MaterialTheme.colorScheme
+    val roles = LocalResolvedArtStyle.current.roles
     // 涂鸦皮肤：外框是手画的一道，选中的那一段背后划了一道马克笔。
+    // 国风：外框是切角墨线，选中段是干净的朱砂底 + 朱红字。
     val frame = rememberSketchShape(16.dp, seed = 12, wobble = 0.5.dp)
     val segment = rememberSketchShape(14.dp, seed = 13, wobble = 0.5.dp)
     Row(modifier.clip(frame).background(ZCodeTheme.colors.surface).sketchBorder(frame, DoodleTheme.colors.inkSoft, width = 1.dp).padding(2.dp)) {
         items.forEach { item ->
             val active = item == selected
+            val activeColor = roles.activeTabText
             Text(
                 label(item),
                 style = ZCodeType.uiBaseMedium,
-                color = if (active) material.onSurface else ZCodeTheme.colors.foregroundSubtle,
+                color = if (active) activeColor else ZCodeTheme.colors.foregroundSubtle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .clip(segment)
-                    .then(if (active) Modifier.markerHighlight(DoodleTheme.colors.highlight) else Modifier)
+                    .then(if (active) Modifier.markerHighlight(roles.activeTabFill) else Modifier)
                     .zClickable(shape = segment) { onSelect(item) }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )

@@ -551,6 +551,11 @@ try {
     assert.equal(listInstalled(options).length, 0);
     assert.equal(await ensureDep({ id: "alpha", onlyIfInstalled: true, ...options }), null);
     assert.ok(!existsSync(depsRoot(options)), "只查不装的时候连目录都不建");
+    // 安卓 /data/user/0 与 /data/data 是同一处：哈希目录必须一致（与 shell/CMake/native 一致）。
+    assert.equal(
+      depsRoot({ home: options.home, env: { ZCODE_PROJECT_DIR: "/data/user/0/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-1" } }),
+      depsRoot({ home: options.home, env: { ZCODE_PROJECT_DIR: "/data/data/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-1" } }),
+    );
     // ensureDep 是 async 的：没这个包时它给的是一个 rejected promise，不是同步异常。
     await assert.rejects(() => ensureDep({ id: "nope", ...options }), /没有叫「nope」的包/);
   });

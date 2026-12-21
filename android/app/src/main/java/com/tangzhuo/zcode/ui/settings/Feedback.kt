@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,8 +29,10 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.delay
 
 enum class FeedbackKind { Pending, Success, Failure }
@@ -111,16 +112,16 @@ private fun FeedbackBar(item: Feedback, onDismiss: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .background(background)
-            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .border(1.dp, border, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp)))
             .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
             when (item.kind) {
-                FeedbackKind.Pending -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = foreground)
+                FeedbackKind.Pending -> LocalArtStyleSpec.current.progressIndicator(Modifier, foreground, 16.dp, 1.5.dp)
                 FeedbackKind.Success -> Icon(ZIcons.CircleCheck, contentDescription = null, tint = foreground, modifier = Modifier.size(16.dp))
                 FeedbackKind.Failure -> Icon(ZIcons.CircleAlert, contentDescription = null, tint = foreground, modifier = Modifier.size(16.dp))
             }
@@ -129,7 +130,7 @@ private fun FeedbackBar(item: Feedback, onDismiss: () -> Unit) {
         if (item.actionLabel != null && item.onAction != null) {
             ZButton(item.actionLabel, onClick = item.onAction)
         }
-        Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable(shape = RoundedCornerShape(6.dp), onClick = onDismiss), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(shape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp)), onClick = onDismiss), contentAlignment = Alignment.Center) {
             Icon(ZIcons.X, contentDescription = Zh.COMMON_CLOSE, tint = foreground, modifier = Modifier.size(14.dp))
         }
     }

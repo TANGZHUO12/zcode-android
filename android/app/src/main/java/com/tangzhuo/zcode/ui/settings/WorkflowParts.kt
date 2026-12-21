@@ -45,6 +45,7 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
@@ -207,7 +208,7 @@ internal fun RunHistory(
         Text(Zh.WORKFLOWS_HUB_HISTORY_EMPTY, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
         return
     }
-    Column(Modifier.fillMaxWidth().clip(ZRadius).background(MaterialTheme.colorScheme.outline).padding(1.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, ZRadius)).background(MaterialTheme.colorScheme.outline).padding(1.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         for (run in runs.sortedByDescending { it.long("createdAt") ?: 0L }) {
             Column(Modifier.fillMaxWidth().background(colors.card).padding(12.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,7 +217,7 @@ internal fun RunHistory(
                     if (canOpenRun(run, project, projects)) {
                         Text(
                             Zh.WORKFLOWS_HUB_HISTORY_OPEN, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.clip(ZRadiusMd).zClickable { onOpenRun(run) }.padding(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.clip(rememberArtStyleShape(6.dp, ZRadiusMd)).zClickable { onOpenRun(run) }.padding(horizontal = 6.dp, vertical = 4.dp),
                         )
                     }
                 }
@@ -254,7 +255,7 @@ internal fun FlowText(chips: List<String>) {
         for (chip in chips) {
             Text(
                 chip, style = ZCodeType.uiXs.copy(fontFamily = ZCodeType.mono), color = ZCodeTheme.colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clip(ZRadiusMd).border(1.dp, MaterialTheme.colorScheme.outline, ZRadiusMd).padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.clip(rememberArtStyleShape(6.dp, ZRadiusMd)).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(6.dp, ZRadiusMd)).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }
@@ -289,7 +290,7 @@ private fun iconBadge(icon: ImageVector?, label: String, color: Color, extra: St
 internal fun OutlineTag(text: String, modifier: Modifier = Modifier) {
     Text(
         text, style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtlest, maxLines = 1,
-        modifier = modifier.clip(ZRadiusMd).border(1.dp, MaterialTheme.colorScheme.outline, ZRadiusMd).padding(horizontal = 6.dp, vertical = 1.dp),
+        modifier = modifier.clip(rememberArtStyleShape(6.dp, ZRadiusMd)).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(6.dp, ZRadiusMd)).padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }
 
@@ -298,6 +299,6 @@ internal fun OutlineTag(text: String, modifier: Modifier = Modifier) {
 internal fun NameChip(text: String) {
     Text(
         text, style = ZCodeType.uiXs.copy(fontFamily = ZCodeType.mono), color = ZCodeTheme.colors.foregroundSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clip(ZRadiusMd).border(1.dp, MaterialTheme.colorScheme.outline, ZRadiusMd).padding(horizontal = 6.dp, vertical = 2.dp).widthIn(max = 96.dp),
+        modifier = Modifier.clip(rememberArtStyleShape(6.dp, ZRadiusMd)).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(6.dp, ZRadiusMd)).padding(horizontal = 6.dp, vertical = 2.dp).widthIn(max = 96.dp),
     )
 }

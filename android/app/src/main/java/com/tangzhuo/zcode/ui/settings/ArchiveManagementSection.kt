@@ -49,6 +49,7 @@ import com.tangzhuo.zcode.ui.components.ZMenuItem
 import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
@@ -275,7 +276,7 @@ private fun ArchiveGroupCard(
     onUnarchiveAll: () -> Unit,
 ) {
     val colors = ZCodeTheme.colors
-    val rounded = RoundedCornerShape(12.dp)
+    val rounded = rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))
     Column(Modifier.fillMaxWidth().clip(rounded).background(colors.card)) {
         var menuOpen by remember { mutableStateOf(false) }
         Row(

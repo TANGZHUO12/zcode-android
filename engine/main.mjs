@@ -403,7 +403,7 @@ async function main() {
   // 就继承不到它。服务端起来后还会再清一遍两把令牌。
   delete process.env.ZCODE_CLI_ADMIN_TOKEN;
 
-  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十四份（名单见 builtin-skills.mjs）。
+  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十五份（名单见 builtin-skills.mjs）。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");
@@ -527,9 +527,19 @@ async function main() {
   // 函数照写；安装包里没带 GCC 时，执行 gcc / g++ 会明说没带（不要悄悄退回 TinyCC）。
   try {
     const { prepareGccTools } = await import("./gcc-tools.mjs");
-    prepareGccTools({ home, log });
+    const prepared = prepareGccTools({ home, log });
+    if (prepared?.env) Object.assign(process.env, prepared.env);
   } catch (error) {
     log("gcc tools preparation failed:", error && error.stack ? error.stack : error);
+  }
+  // CMake / CTest / Ninja（1.7.6）：模型命令里的 cmake / ctest / ninja 函数（见 cmake-tools.mjs）。
+  // 同样要在服务端启动之前做——必须在 GCC 之后（函数和工具链依赖 files/bin/zc-gcc / zc-g++、files/gcc/current）。
+  try {
+    const { prepareCmakeTools } = await import("./cmake-tools.mjs");
+    const prepared = prepareCmakeTools({ home, log });
+    if (prepared?.env) Object.assign(process.env, prepared.env);
+  } catch (error) {
+    log("cmake tools preparation failed:", error && error.stack ? error.stack : error);
   }
   // protoc（1.7.x）：模型命令里的 protoc 函数（见 protoc-tools.mjs）。同样要在服务端启动之前做。
   // 函数照写；安装包里没带 protoc 时，执行 protoc 会明说没带。

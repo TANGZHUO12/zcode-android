@@ -60,7 +60,7 @@ ocr 工作区图片.png --score 0.6 --max-side 1600 --output .zcode/artifacts/oc
 "$ZCODE_NATIVE_DIR/libzctool.so" run --program bin/python3.13 ocr 工作区图片.png
 ```
 
-- 直接写 `zc-tool run ocr …` 不带 `--program` 会被统一入口拒绝（126）；交互 shell 里的 `ocr` 函数和 `cli_run` 已经替你带好。
+- 直接写 `zc-tool run ocr …` 不带 `--program` 会被统一入口拒绝（126）；交互 shell 里的 `ocr` 函数和 `cli_run` 已经替你带好。工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，脚本 / 构建系统仍写完整路径。
 - 这个工具**没有 C 开发头**，`zc-tool cc ocr` 会直接 127；不要拿它编扩展。
 - 工具内部若需要别的命令，`builtin` 只放行第一批十个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`），且跑的是整机护栏；其余一律走**转递**（输入/输出放工作区，由模型在命令里做），不要拿 `system` / `shell` 绕。
 

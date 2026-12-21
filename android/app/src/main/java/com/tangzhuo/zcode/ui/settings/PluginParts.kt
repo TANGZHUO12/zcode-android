@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,8 +52,10 @@ import com.tangzhuo.zcode.ui.components.ZMenuItem
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -101,7 +102,7 @@ fun PluginAvatarIcon(modifier: Modifier = Modifier, size: Dp = 18.dp) {
 @Composable
 private fun Pill(text: String, icon: ImageVector, tint: Color, hint: String? = null) {
     var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(999.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(999.dp))
     Row(
         Modifier
             .clip(shape)
@@ -151,9 +152,9 @@ private fun MenuTrigger(outline: Boolean, busy: Boolean, label: String, onClick:
         ZIconButton(ZIcons.MoreHorizontal, onClick = onClick, enabled = !busy, tint = tint, contentDescription = label)
         return
     }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Box(Modifier.size(28.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outline, shape).zClickable(enabled = !busy, shape = shape, onClick = onClick), contentAlignment = Alignment.Center) {
-        if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = ZCodeTheme.colors.foregroundSubtle)
+        if (busy) LocalArtStyleSpec.current.progressIndicator(Modifier, ZCodeTheme.colors.foregroundSubtle, 14.dp, 1.5.dp)
         else Icon(ZIcons.MoreHorizontal, contentDescription = label, tint = tint, modifier = Modifier.size(16.dp))
     }
 }
@@ -223,7 +224,7 @@ fun PluginTrustButton(item: StorePluginItem, actions: PluginActions, busy: Plugi
 fun PluginCard(item: StorePluginItem, enabled: Boolean, actions: PluginActions, busy: PluginItemBusy = PluginItemBusy()) {
     ResourceListRow(
         name = item.displayName,
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)),
+        modifier = Modifier.clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))),
         iconContent = { PluginAvatarIcon() },
         badges = {
             PluginPaidPlanBadge(item)
@@ -296,7 +297,7 @@ fun PluginSourcesDialog(
                 val updating = isBusy(PluginStore.marketplaceOperationKey(id))
                 val removing = isBusy("marketplace:remove:$id")
                 val failure = marketplace.sub("refreshFailure")
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(resolveMarketplaceDisplayName(id, listOf(marketplace), Zh.SETTINGS_PLUGINS_MARKETPLACE_CLAUDE_CODE_PLUGINS), style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val meta = buildString {
@@ -338,7 +339,7 @@ fun AddMarketplaceSourceDialog(error: String?, adding: Boolean, onDismiss: () ->
             Zh.SETTINGS_PLUGINS_MARKETPLACES_RISK_WARNING,
             style = ZCodeType.uiBase,
             color = colors.warningSurfaceForeground,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.warningSurface).padding(12.dp),
+            modifier = Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.warningSurface).padding(12.dp),
         )
         if (error != null) {
             Text(error, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
@@ -363,7 +364,7 @@ private fun OptionSourceBadge(source: String) {
         else -> ZIcons.Settings2 to Zh.SETTINGS_SCOPE_DEFAULT
     }
     Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(ZCodeTheme.colors.surface).padding(horizontal = 6.dp, vertical = 1.dp),
+        Modifier.clip(rememberArtStyleShape(8.dp, RoundedCornerShape(999.dp))).background(ZCodeTheme.colors.surface).padding(horizontal = 6.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -451,7 +452,7 @@ fun PluginConfigControls(
 fun PluginAddMenu(creatorAvailable: Boolean, secondary: Boolean, large: Boolean, onCreate: () -> Unit, onAddMarketplace: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val material = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val shape = rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))
     Row(
         Modifier
             .height(if (large) 32.dp else 28.dp)
@@ -535,7 +536,7 @@ fun PluginWarningList(warnings: List<JsonObject>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         warnings.forEach { warning ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.warning.copy(alpha = 0.10f)).border(1.dp, colors.warning.copy(alpha = 0.40f), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.warning.copy(alpha = 0.10f)).border(1.dp, colors.warning.copy(alpha = 0.40f), rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(ZIcons.TriangleAlert, contentDescription = null, tint = colors.warning, modifier = Modifier.size(14.dp).padding(top = 1.dp))
@@ -552,14 +553,14 @@ fun PluginHookDetails(hooks: List<JsonObject>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(Zh.SETTINGS_PLUGINS_DETAIL_HOOKS, style = ZCodeType.uiXs.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface)
         if (hooks.isEmpty()) {
-            Text(Zh.SETTINGS_PLUGINS_DETAIL_NONE, style = ZCodeType.uiBase, color = colors.foregroundSubtle, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(horizontal = 12.dp, vertical = 8.dp))
+            Text(Zh.SETTINGS_PLUGINS_DETAIL_NONE, style = ZCodeType.uiBase, color = colors.foregroundSubtle, modifier = Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.surface).padding(horizontal = 12.dp, vertical = 8.dp))
         }
         hooks.forEach { hook ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)).background(colors.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(colors.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(hook.str("event").orEmpty(), style = ZCodeType.monoSm, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
-                    Text(hook.str("matcher") ?: Zh.SETTINGS_PLUGINS_DETAIL_HOOK_DEFAULT_MATCHER, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
-                    Text(if (hook.bool("runnable") == true) Zh.SETTINGS_PLUGINS_DETAIL_HOOK_RUNNABLE else Zh.SETTINGS_PLUGINS_DETAIL_HOOK_DIAGNOSTIC_ONLY, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(colors.tag).padding(horizontal = 6.dp, vertical = 2.dp))
+                    Text(hook.str("event").orEmpty(), style = ZCodeType.monoSm, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).padding(horizontal = 6.dp, vertical = 2.dp))
+                    Text(hook.str("matcher") ?: Zh.SETTINGS_PLUGINS_DETAIL_HOOK_DEFAULT_MATCHER, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).padding(horizontal = 6.dp, vertical = 2.dp))
+                    Text(if (hook.bool("runnable") == true) Zh.SETTINGS_PLUGINS_DETAIL_HOOK_RUNNABLE else Zh.SETTINGS_PLUGINS_DETAIL_HOOK_DIAGNOSTIC_ONLY, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).background(colors.tag).padding(horizontal = 6.dp, vertical = 2.dp))
                 }
                 val args = hook.strings("args")
                 PluginDetailValue(Zh.SETTINGS_PLUGINS_DETAIL_HOOK_COMMAND, listOf(hook.str("command").orEmpty(), args.joinToString(" ")).filter(String::isNotBlank).joinToString(" "))

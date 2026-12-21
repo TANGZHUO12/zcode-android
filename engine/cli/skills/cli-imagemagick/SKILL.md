@@ -76,7 +76,7 @@ mogrify -resize 1200x 图片目录/*.jpg
 { "name": "imagemagick", "program": "mogrify", "args": ["-resize", "1200x", "图片目录/*.jpg"], "timeoutMs": 300000 }
 ```
 
-**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径；映射入口写成往主入口传子命令）：
+**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径；映射入口写成往主入口传子命令）：
 
 ```bash
 "$ZCODE_NATIVE_DIR/libzctool.so" run imagemagick identify 图片.png
@@ -156,7 +156,7 @@ imagemagick -density 150 '文档.pdf[0]' 第1页.png
 - **窄权限**：只能读写当前工作区、工具自己的家（`files/cli-home/imagemagick`，模型连读都不许）；只读自己的程序目录（含 `bin/gs` 和字体 / 配置）、配套 glibc 2.41 运行库、CA 证书目录（`cli-certs`）、系统只读目录。它**没有专属依赖子目录**，**自身不带编译器、不编译扩展**。即使开了「整个存储」仍走窄规则；**绝不让 ImageMagick 直接读写 Download**；输入先拷进工作区，产物落工作区后出卡片。通用规则见 `cli`。
 - **临时文件**：工具进程的临时目录在工具家 `tmp/`；被看门狗杀掉时可能留下临时文件，发现后清理。**模型与工具交接不要用模型 shell 的 `$TMPDIR`**（App 缓存、外置工具没权限），放当前工作区（建议 `.zcode/artifacts/`），用完立刻删。
 - **`cc` 与本工具无关**：`cc imagemagick` 没有 ImageMagick 开发头（只按通用 C 库带 glibc 头），ImageMagick 命令行本身**不加载 `.so`**，模块也是 C++ ABI；`cc` 也不能当工具内部编译器（窄权限读不到工具链），用不上。
-- **内置命令、转递**：ImageMagick 自身被策略禁止起外部程序，`builtin` 十个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`）在它内部用不上；外部包装脚本要准备素材 / 打包时，在工具子进程里显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）一律走模型转递：不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。
+- **内置命令、转递**：ImageMagick 自身被策略禁止起外部程序，`builtin` 十个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`）在它内部用不上；外部包装脚本要准备素材 / 打包时，在工具子进程里显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）一律走模型转递：不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。
 - **退出码**：0 正常；126 被拒（预算 / 停用 / 工作区不合 / 环境变量没设上）；127 没装、`program` 写错或程序文件不在；124 / 125 超时 / 看门狗（只有 `cli_run` 报）；其它原样透传。
 
 | 现象 / 报错 | 原因 | 怎么回话与处理 |

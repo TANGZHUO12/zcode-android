@@ -24,7 +24,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 | `document_screenshot` | `path`；`page`（从 1 起，默认 1）；`width`（240–960，默认 960） | PNG 路径、宽高、页号，并把压过的图随结果发给你 |
 | `document_pdf` | `path`；`paper`（`a4` / `letter`，默认 a4）；`landscape`（默认竖版）；`scale`（0.5–2，默认 1）；`pages`（`"1-3"` / `"2"` / `"1,3,5-7"`，默认全部）；`quality`（1–3，默认 2） | PDF 路径、这次写了几页、总页数；一次最多 200 页、150 秒 |
 
-`document_screenshot` / `document_pdf` 只认 pdf / docx / xlsx / pptx 和图片（png / jpg / webp / gif / bmp）；odt / epub / rtf 用 `read_document` 读文字，看不了版面；旧版 `.doc` / `.xls` / `.ppt` 也看不了 / 转不了，先让用户另存。`document_pdf` 的 `pages` 写错或超出总页数会报错（截图那条会画最后一页）；对 Excel，`pages` 是切出来的 PDF 页号（按工作表顺序、同一张表先往右再往下），不是工作表序号。
+`document_screenshot` / `document_pdf` 只认 pdf / docx / xlsx / pptx 和图片（png / jpg / jpeg / webp / gif / bmp）；odt / epub / rtf 用 `read_document` 读文字，看不了版面；旧版 `.doc` / `.xls` / `.ppt` 也看不了 / 转不了，先让用户另存。`document_pdf` 的 `pages` 写错或超出总页数会报错（截图那条会画最后一页）；对 Excel，`pages` 是切出来的 PDF 页号（按工作表顺序、同一张表先往右再往下），不是工作表序号。
 
 ## 一、读文档
 

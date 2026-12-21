@@ -9,7 +9,7 @@ description: 用 App 内置的浏览器打开网页、读内容、点击、输�
 
 | 工具 | 做什么 | 参数 |
 |---|---|---|
-| `browser_open` | 打开一个网址，等页面加载完（最多等 15 秒，没加载完也按现状返回）。落在**你自己当前的标签**里；用户正在看自己的页面时不会被切走 | `url`（http / https 都可以，明文 http 也放行、公网优先 https；本地开发服务器 `http://127.0.0.1:<端口>`、`http://localhost:<端口>` 也行；或者本地 HTML 文件的绝对路径——只能在用户允许浏览器看的范围里：App 自己的目录、Download 文件夹，设置里选「整个存储」时不限）、`newTab`（可选：新开一个自己的标签） |
+| `browser_open` | 打开一个网址，等页面加载完（最多等 15 秒，没加载完也按现状返回）。落在**你自己当前的标签**里；用户正在看自己的页面时不会被切走 | `url`（http / https 都可以，明文 http 也放行、公网优先 https；本地开发服务器 `http://127.0.0.1:<端口>`、`http://localhost:<端口>` 也行；或者本地 HTML 文件的绝对路径——只能在浏览器允许的本地范围里：App 自己的目录；开了「所有文件访问」时的 Download 文件夹；文件访问范围选「整个存储」时不限）、`newTab`（可选：新开一个自己的标签） |
 | `browser_read` | 读页面的文字和能点的元素；每个元素带一个 `ref` | `maxChars`（可选，默认 8000） |
 | `browser_click` | 点一个元素 | `ref` 或 CSS `selector` |
 | `browser_type` | 往输入框里填字，可以顺手回车 | `ref` 或 `selector`、`text`、`submit` |
@@ -25,7 +25,7 @@ description: 用 App 内置的浏览器打开网页、读内容、点击、输�
 | `browser_dom` | 看页面摘要，或某个元素的属性/文本/盒模型/计算样式/截断的 `outerHTML`；`highlight` 可滚到元素并画临时高亮框（配合 `browser_screenshot`；离屏截图不带高亮） | `selector`（CSS 选择器或 `browser_read` 的 ref，如 `e3`；不给就是摘要）、`maxChars`（100–16000，默认 4000）、`highlight` |
 | `browser_eval` | 在当前页面主框架执行一段 JS（函数体，用 `return` 返回；同步、要能 JSON 序列化）；**每次都要用户确认**；能读 cookie / localStorage / 表单值，能改页面、发同源请求；三件套不够时再用 | `code`（必填，最多 8000 字）、`maxChars`（默认 8000，最大 16000） |
 | `document_pdf` | 把文档（Word / Excel / PPT / PDF）或图片（png / jpg / jpeg / webp / gif / bmp）转成一份 PDF（每一页是一张图，文字不能选中；纸型 A4/Letter、横竖、缩放、页码范围、清晰度都能给；一次最多 200 页）。产物在 `.zcode/artifacts/<本次会话ID>/` | `path`、`paper`、`landscape`、`scale`、`pages`、`quality` |
-| `document_screenshot` | 把一份文档（PDF / Word / Excel / PPT）的**某一页**、或者一张图片（png / jpg / jpeg / webp / gif / bmp），画成图给模型看，和在「查看」面板里看到的一样 | `path`（文档或图片的路径：工作区里的文件写相对路径，和 `read_document` 一样；Download 里的写绝对路径）、`page`（可选：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页——按分页标记切，可能和 Word 里显示的页码不同；不给是第一页）、`width`（可选，240–960，默认 960） |
+| `document_screenshot` | 把一份文档（PDF / Word / Excel / PPT）的**某一页**、或者一张图片（png / jpg / jpeg / webp / gif / bmp），画成图给模型看，和在「查看」面板里看到的一样 | `path`（文档或图片的路径：工作区里的文件写相对路径，和 `read_document` 一样；Download、`Android/data/<包名>/files`、`Android/obb/<包名>` 里的写绝对路径）、`page`（可选：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页——按分页标记切，可能和 Word 里显示的页码不同；不给是第一页）、`width`（可选，240–960，默认 960） |
 
 ## 基本做法
 
@@ -85,11 +85,11 @@ description: 用 App 内置的浏览器打开网页、读内容、点击、输�
 
 ## 看文档：`document_screenshot`
 
-- **写完 Word / Excel / PPT，或者要确认一份 PDF 长什么样**：用 `document_screenshot`，`path` 写文档的路径——工作区里的文件写相对路径（和 `read_document` 一样），Download 里的写绝对路径。它用「文件」标签里「查看」面板同一套库离屏渲染，把一页画成图，图直接随结果给你，同时存成一张 PNG。
+- **写完 Word / Excel / PPT，或者要确认一份 PDF 长什么样**：用 `document_screenshot`，`path` 写文档的路径——工作区里的文件写相对路径（和 `read_document` 一样）；Download、App 外部文件目录 `Android/data/<包名>/files`、OBB 目录 `Android/obb/<包名>` 里的写绝对路径。它用「文件」标签里「查看」面板同一套库离屏渲染，把一页画成图，图直接随结果给你，同时存成一张 PNG。
 - **`page` 指定看哪一页**（不给就是第一页）：PDF 的页码、Excel 的工作表序号、PPT 的幻灯片号、Word 的第几页（按分页标记切，可能和 Word 里显示的页码不同）。**一次只画一页**，要看几页就多调几次；超过总页数会画最后一页。
   `read_document` 说哪几页「没有文字层」（扫描页、纯图片）时，就用它逐页看那些页。这里**没有内置 OCR**：用户装了并打开「OCR（外置）」（「Python（外置）」卡片下的子项，先装开 Python）时可按 `cli-ocr` 识别扫描页（OCR 只吃图片，PDF 先截图或转图）；没装就如实说读不出图片里的字，不要主动劝装。
 - **图片文件**（png / jpg / jpeg / webp / gif / bmp）也能看：`path` 写图片的路径（不用给 `page`）。`read_document` 说图片太大、没法直接发给你时，就用它。
-- 文档只认 PDF、docx、xlsx、pptx；旧的 `.doc` / `.xls` / `.ppt` 画不出来，要让用户先另存为新格式。文件只能在**工作区或 Download** 里（和文件护栏同一套范围；设置里选「整个存储」时不限）。
+- 文档只认 PDF、docx、xlsx、pptx；旧的 `.doc` / `.xls` / `.ppt` 画不出来，要让用户先另存为新格式。文件只能在这几处**固定的 roots** 里：**当前工作区、Download、App 的外部文件目录 `Android/data/<包名>/files`、OBB 目录 `Android/obb/<包名>`**——这是文档工具自己的固定范围，**不跟着「文件访问范围」走**（设置里选「整个存储」也不会无限放宽，仍只这四处）；和 `browser_open` 打开本地 HTML 的范围（App 自己的目录；开了「所有文件访问」时的 Download；「整个存储」时不限）不是一套。
 - `width` 可选（240–960，默认 960），是画布宽度，不影响文件本身。
 - 它不碰网页和标签页：不用先 `browser_open`，也不占你的标签、不依赖面板显示。画不出来时会告诉你原因（文件不存在、格式不支持、路径不对），照它说的改。
 

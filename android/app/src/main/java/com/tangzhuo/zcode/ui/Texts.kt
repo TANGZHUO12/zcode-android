@@ -273,11 +273,12 @@ object TextsTable {
     const val MCP_JSON_NOT_SERVER = "JSON 内容不是有效的 MCP server 配置对象"
     const val MCP_JSON_NEED_NAME = "JSON 模式需要提供 server 名称"
 
-    // ---- 安卓自有的设置：界面字体（用户 2026-12-08 提的「增加一个跟随系统」） ----
+    // ---- 安卓自有的设置：界面字体（用户 2026-12-08 提的「增加一个跟随系统」；1.7.6 加新国风体） ----
     const val SETTINGS_UI_FONT = "界面字体"
-    const val SETTINGS_UI_FONT_DESCRIPTION = "界面上显示的字体；代码块不受影响。"
+    const val SETTINGS_UI_FONT_DESCRIPTION = "界面上显示的字体；代码块不受影响。没单独选过时跟随美术风格的默认字体。"
     const val SETTINGS_UI_FONT_DOODLE = "涂鸦体"
     const val SETTINGS_UI_FONT_SYSTEM = "跟随系统"
+    const val SETTINGS_UI_FONT_GUOFENG = "新国风体"
 
     // ---- 应用文档（设置里归档管理后面那一页；安卓自有，用户 2026-12-08 提的） ----
     const val SETTINGS_DOCUMENTS_TITLE = "应用文档"
@@ -671,9 +672,10 @@ object TextsEnTable {
     const val MCP_JSON_NOT_SERVER = "The JSON is not a valid MCP server configuration object"
     const val MCP_JSON_NEED_NAME = "JSON mode needs a server name"
     const val SETTINGS_UI_FONT = "UI font"
-    const val SETTINGS_UI_FONT_DESCRIPTION = "The font used in the interface; code blocks are not affected."
+    const val SETTINGS_UI_FONT_DESCRIPTION = "The font used in the interface; code blocks are not affected. When no font is chosen separately, it follows the art style's default font."
     const val SETTINGS_UI_FONT_DOODLE = "Doodle"
     const val SETTINGS_UI_FONT_SYSTEM = "System"
+    const val SETTINGS_UI_FONT_GUOFENG = "New Guofeng"
     const val SETTINGS_DOCUMENTS_TITLE = "App files"
     const val APP_DOCS_INTRO = "Manage files in your workspaces. The workspace itself, project config (.zcode), version history (.git) and dependencies (node_modules and the like) are protected and can't be deleted here; clean up dependencies in “Projects”."
     const val APP_DOCS_NO_WORKSPACES = "No workspaces yet."
@@ -1044,6 +1046,7 @@ object Texts {
     val SETTINGS_UI_FONT_DESCRIPTION get() = uiText(TextsTable.SETTINGS_UI_FONT_DESCRIPTION, TextsEnTable.SETTINGS_UI_FONT_DESCRIPTION)
     val SETTINGS_UI_FONT_DOODLE get() = uiText(TextsTable.SETTINGS_UI_FONT_DOODLE, TextsEnTable.SETTINGS_UI_FONT_DOODLE)
     val SETTINGS_UI_FONT_SYSTEM get() = uiText(TextsTable.SETTINGS_UI_FONT_SYSTEM, TextsEnTable.SETTINGS_UI_FONT_SYSTEM)
+    val SETTINGS_UI_FONT_GUOFENG get() = uiText(TextsTable.SETTINGS_UI_FONT_GUOFENG, TextsEnTable.SETTINGS_UI_FONT_GUOFENG)
     val SETTINGS_DOCUMENTS_TITLE get() = uiText(TextsTable.SETTINGS_DOCUMENTS_TITLE, TextsEnTable.SETTINGS_DOCUMENTS_TITLE)
     val APP_DOCS_INTRO get() = uiText(TextsTable.APP_DOCS_INTRO, TextsEnTable.APP_DOCS_INTRO)
     val APP_DOCS_NO_WORKSPACES get() = uiText(TextsTable.APP_DOCS_NO_WORKSPACES, TextsEnTable.APP_DOCS_NO_WORKSPACES)

@@ -13,7 +13,7 @@
 //   3. tools/pack-gcc-toolchain.py --check：ELF 对齐、无 Termux 路径、数据包无链接、crt 未 strip。
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installShellFunctions, prepareGccTools } from "../engine/gcc-tools.mjs";
@@ -75,6 +75,85 @@ function inBash(script, env, home) {
     env: { PATH: `${stubBin}:${process.env.PATH}`, HOME: home, ...env },
   });
   return { code: result.status, out: result.stdout, err: result.stderr };
+}
+
+const shellQuoteAlways = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
+
+/** 照上游 shell-init-snapshot.ts 生成只含函数/选项/别名/PATH 的快照：source ~/.bashrc → declare -F 过滤 → base64 eval。 */
+function makeUpstreamSnapshot(home, env, label) {
+  const snapshot = join(scratch, `snapshot-${label}-${Math.random().toString(16).slice(2)}.sh`);
+  const pathValue = "/usr/bin:/bin:/usr/sbin:/sbin";
+  const script = `
+SNAPSHOT_FILE=${shellQuoteAlways(snapshot)}
+source "$HOME/.bashrc" < /dev/null
+
+echo "# Snapshot file" >| "$SNAPSHOT_FILE"
+echo "# Unset all aliases to avoid conflicts with functions" >> "$SNAPSHOT_FILE"
+echo "unalias -a 2>/dev/null || true" >> "$SNAPSHOT_FILE"
+echo "# Functions" >> "$SNAPSHOT_FILE"
+declare -f > /dev/null 2>&1
+declare -F | cut -d' ' -f3 | grep -vE '^_[^_]' | while read func; do
+  encoded_func=$(declare -f "$func" | base64 )
+  echo "eval \\"\\$(echo '$encoded_func' | base64 -d)\\" > /dev/null 2>&1" >> "$SNAPSHOT_FILE"
+done
+echo "# Shell Options" >> "$SNAPSHOT_FILE"
+shopt -p | head -n 1000 >> "$SNAPSHOT_FILE"
+set -o | grep "on" | awk '{print "set -o " $1}' | head -n 1000 >> "$SNAPSHOT_FILE"
+echo "shopt -s expand_aliases" >> "$SNAPSHOT_FILE"
+echo "# Aliases" >> "$SNAPSHOT_FILE"
+alias | sed 's/^alias //g' | sed 's/^/alias -- /' | head -n 1000 >> "$SNAPSHOT_FILE"
+cat >> "$SNAPSHOT_FILE" << 'PATH_END_ZCODE_SHELL_INIT_SNAPSHOT'
+export PATH=${pathValue}
+PATH_END_ZCODE_SHELL_INIT_SNAPSHOT
+`;
+  const created = spawnSync("bash", ["-c", "-l", script], {
+    encoding: "utf8",
+    env: { PATH: pathValue, HOME: home, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(created.status, 0, `生成上游快照失败：${created.stderr}`);
+  return snapshot;
+}
+
+/**
+ * 从环境干净的全新 Node 进程起 bash：只 source 只含函数的快照，不预先 source 工具文件。
+ * stdin 用 ignore，和上游 node-execution-adapter-process.ts 的模型命令一致（避免 bash 因管道 stdin 读本地 rc）。
+ */
+function modelShellProbe(snapshot, env, script) {
+  const childEnv = { ...env, TEST_SNAPSHOT: snapshot, TEST_SCRIPT: script };
+  const runner = `
+const { spawnSync } = require("node:child_process");
+const env = { ...process.env };
+const snapshot = env.TEST_SNAPSHOT;
+const script = env.TEST_SCRIPT;
+delete env.TEST_SNAPSHOT;
+delete env.TEST_SCRIPT;
+const result = spawnSync("bash", ["-c", ". " + JSON.stringify(snapshot) + " 2>/dev/null || true\\n" + script], {
+  encoding: "utf8",
+  env,
+  stdio: ["ignore", "pipe", "pipe"],
+});
+process.stdout.write(JSON.stringify({ code: result.status, out: result.stdout || "", err: result.stderr || "" }));
+`;
+  const result = spawnSync(process.execPath, ["-e", runner], { encoding: "utf8", env: childEnv });
+  assert.equal(result.status, 0, `全新 Node 探针失败：${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).code, 0, `模型 shell 命令失败：${JSON.parse(result.stdout).err}`);
+  return JSON.parse(result.stdout);
+}
+
+function keyValues(result) {
+  return Object.fromEntries(
+    result.out.split("\n").filter(Boolean).map((line) => {
+      const at = line.indexOf("=");
+      return at > 0 ? [line.slice(0, at), line.slice(at + 1)] : [line, ""];
+    }),
+  );
+}
+
+function expectedGccFlags(app, root) {
+  return `-B${join(app, "files")}/bin/ -B${root}/lib/gcc/aarch64-linux-android/16/ --sysroot=${root}/sysroot`
+    + ` -isystem ${root}/aarch64-linux-android/include/c++/16`
+    + ` -isystem ${root}/aarch64-linux-android/include/c++/16/aarch64-linux-android`;
 }
 
 function argsOf(result) {
@@ -145,6 +224,75 @@ try {
     assert.equal(argsOf(inBash("gcc --version", { ZCODE_P26_APP_DIR: app }, appHome))[1], `-B${gccRoot}/lib/gcc/aarch64-linux-android/16/`);
   });
 
+  test("files/gcc/current 稳定视图优先于旧 run/gcc-home；current 无效时明确失败、不回落旧 marker", () => {
+    const { app, files, home: appHome } = fakeApp();
+    const newerVersion = "2222222222222222";
+    const newerRoot = join(files, "gcc", newerVersion);
+    mkdirSync(join(newerRoot, "lib", "gcc", "aarch64-linux-android", "16"), { recursive: true });
+    const current = join(files, "gcc", "current");
+    symlinkSync(newerVersion, current);
+    const result = inBash("gcc -c x.c", { ZCODE_P26_APP_DIR: app }, appHome);
+    assert.equal(result.code, 0, result.err);
+    const args = argsOf(result);
+    assert.equal(args[1], `-B${current}/lib/gcc/aarch64-linux-android/16/`, "current 应优先于 run/gcc-home");
+    assert.equal(args[2], `--sysroot=${current}/sysroot`);
+    assert.ok(args[3] === "-isystem" && args[4] === `${current}/aarch64-linux-android/include/c++/16`);
+
+    // current 存在但目标没有 lib/gcc/.../16：不回落旧 marker（否则 shell 与 CMake wrapper 分裂）。
+    rmSync(current);
+    symlinkSync("9999999999999999", current);
+    const broken = inBash("gcc -c x.c", { ZCODE_P26_APP_DIR: app }, appHome);
+    assert.equal(broken.code, 1);
+    assert.match(broken.err, /files\/gcc\/current 稳定视图无效/);
+  });
+
+  test("prepareGccTools 返回与 shell 同源的 ZCODE_GCC_FLAGS；current 无效不回落、写失败不丢", () => {
+    const { app, files, gccRoot, home: appHome } = fakeApp();
+    const expected = expectedGccFlags(app, gccRoot);
+    const prepared = prepareGccTools({ home: appHome, env: { ZCODE_P26_APP_DIR: app }, log: () => {} });
+    assert.equal(prepared.env.ZCODE_GCC_FLAGS, expected);
+    // 没有 ZCODE_P26_APP_DIR 时按 zc_gcc_files 的 fallback 取 HOME 的父目录。
+    assert.equal(prepareGccTools({ home: appHome, env: {}, log: () => {} }).env.ZCODE_GCC_FLAGS, expected);
+
+    // ZCODE_GCC_HOME / ZCODE_GCC_ROOT 优先（与 zc_gcc_root 一致）。
+    const other = join(scratch, "other-gcc-env");
+    mkdirSync(join(other, "lib", "gcc", "aarch64-linux-android", "16"), { recursive: true });
+    assert.equal(
+      prepareGccTools({ home: appHome, env: { ZCODE_P26_APP_DIR: app, ZCODE_GCC_HOME: other }, log: () => {} }).env.ZCODE_GCC_FLAGS,
+      expectedGccFlags(app, other),
+    );
+    assert.equal(
+      prepareGccTools({ home: appHome, env: { ZCODE_P26_APP_DIR: app, ZCODE_GCC_ROOT: other }, log: () => {} }).env.ZCODE_GCC_FLAGS,
+      expectedGccFlags(app, other),
+    );
+
+    // current 有效时优先于 marker；无效时不回落旧 marker（不写空值）。
+    const newerRoot = join(files, "gcc", "2222222222222222");
+    mkdirSync(join(newerRoot, "lib", "gcc", "aarch64-linux-android", "16"), { recursive: true });
+    const current = join(files, "gcc", "current");
+    symlinkSync("2222222222222222", current);
+    assert.equal(
+      prepareGccTools({ home: appHome, env: { ZCODE_P26_APP_DIR: app }, log: () => {} }).env.ZCODE_GCC_FLAGS,
+      expectedGccFlags(app, current),
+    );
+    rmSync(current);
+    symlinkSync("9999999999999999", current);
+    const broken = prepareGccTools({ home: appHome, env: { ZCODE_P26_APP_DIR: app }, log: () => {} });
+    assert.deepEqual(broken.env, {}, "current 无效时不能回落 marker 生成 ZCODE_GCC_FLAGS");
+
+    // 函数文件写失败只影响 functions，环境变量仍要返回。
+    const brokenHome = join(scratch, "gcc-broken-home");
+    mkdirSync(brokenHome, { recursive: true });
+    writeFileSync(join(brokenHome, ".zcode"), "not a directory\n");
+    const logs = [];
+    const clean = fakeApp();
+    const cleanExpected = expectedGccFlags(clean.app, clean.gccRoot);
+    const cleanFailed = prepareGccTools({ home: brokenHome, env: { ZCODE_P26_APP_DIR: clean.app }, log: (line) => logs.push(line) });
+    assert.equal(cleanFailed.functions, null);
+    assert.equal(cleanFailed.env.ZCODE_GCC_FLAGS, cleanExpected);
+    assert.match(logs.join("\n"), /cannot write the shell functions/);
+  });
+
   test("没有数据目录时明说没找到；没有 gcc 链接时说没带", () => {
     const noData = fakeApp({ withData: false });
     const missing = inBash("gcc --version", { ZCODE_P26_APP_DIR: noData.app }, noData.home);
@@ -171,12 +319,43 @@ try {
     assert.equal(outside.out.trim(), "zcr=");
   });
 
+  test("上游快照链路：函数在快照里，ZCODE_GCC_FLAGS 来自引擎 env，子 sh/bash 继承", () => {
+    const { app, gccRoot, home: appHome } = fakeApp();
+    const snapshot = makeUpstreamSnapshot(appHome, { ZCODE_P26_APP_DIR: app }, "gcc");
+    const baseEnv = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: appHome, ZCODE_P26_APP_DIR: app };
+    const functionKeys = ["gcc", "g++", "zc-run", "zc_gcc_root"];
+    const probe = [
+      ...functionKeys.map((name) => `printf "FN_${name}=%s\\n" "$(type -t ${name})"`),
+      'printf "ENV_ZCODE_GCC_FLAGS=%s\\n" "${ZCODE_GCC_FLAGS-}"',
+      'printf "CHILD_SH_GCC_FLAGS=%s\\n" "$(sh -c "printenv ZCODE_GCC_FLAGS")"',
+      'printf "CHILD_BASH_GCC_FLAGS=%s\\n" "$(bash -c "printenv ZCODE_GCC_FLAGS")"',
+    ].join("\n");
+
+    const before = keyValues(modelShellProbe(snapshot, baseEnv, probe));
+    for (const name of functionKeys) assert.equal(before[`FN_${name}`], "function", `快照里应有函数 ${name}`);
+    assert.equal(before.ENV_ZCODE_GCC_FLAGS ?? "", "", "没有引擎 env 时 ZCODE_GCC_FLAGS 应为空");
+    assert.equal(before.CHILD_SH_GCC_FLAGS, "");
+    assert.equal(before.CHILD_BASH_GCC_FLAGS, "");
+
+    const prepared = prepareGccTools({ home: appHome, env: baseEnv, log: () => {} });
+    const expected = expectedGccFlags(app, gccRoot);
+    const after = keyValues(modelShellProbe(snapshot, { ...baseEnv, ...prepared.env }, probe));
+    for (const name of functionKeys) assert.equal(after[`FN_${name}`], "function", `合并 env 后函数 ${name} 仍应在`);
+    assert.equal(after.ENV_ZCODE_GCC_FLAGS, expected);
+    assert.equal(after.CHILD_SH_GCC_FLAGS, expected);
+    assert.equal(after.CHILD_BASH_GCC_FLAGS, expected);
+    assert.equal(/^ZCODE_GCC_FLAGS=/m.test(readFileSync(snapshot, "utf8")), false, "快照文件本身不应包含 ZCODE_GCC_FLAGS 的赋值");
+  });
+
   // ── 2. 打包和接线 ──────────────────────────────────────────────────────────
   test("引擎包里有 gcc-tools.mjs，main.mjs 在 go-tools 之后、java-tools 之前调到，build-engine.mjs 会带上", () => {
     assert.ok(existsSync(join(engineDir, "gcc-tools.mjs")), "gcc-tools.mjs 不在 engine/ 里");
     const main = readFileSync(join(engineDir, "main.mjs"), "utf8");
     assert.match(main, /await import\("\.\/gcc-tools\.mjs"\)/);
     assert.match(main, /prepareGccTools\(\{ home, log \}\)/);
+    const at = main.indexOf("prepareGccTools({ home, log })");
+    const merge = main.indexOf("Object.assign(process.env", at);
+    assert.ok(merge > at && merge < main.indexOf("log(`starting ZCode server"), "prepareGccTools 返回的 env 要在服务端启动前合并进 process.env");
     assert.ok(main.indexOf('import("./go-tools.mjs")') < main.indexOf('import("./gcc-tools.mjs")'), "gcc-tools 要在 go-tools 之后准备");
     assert.ok(main.indexOf('import("./gcc-tools.mjs")') < main.indexOf('import("./java-tools.mjs")'), "gcc-tools 要在 java-tools 之前准备");
     const build = readFileSync(join(engineDir, "build-engine.mjs"), "utf8");

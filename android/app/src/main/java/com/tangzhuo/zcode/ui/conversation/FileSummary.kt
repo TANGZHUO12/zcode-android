@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,8 +54,10 @@ import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.composer.AttachmentMetadata
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.plural
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.launch
 
 /**
@@ -116,7 +117,7 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
 
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
         Row(
-            Modifier.clip(RoundedCornerShape(6.dp)).zClickable { expanded = !expanded; if (!expanded) Unit else if (details == null) loadDetails() }.padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { expanded = !expanded; if (!expanded) Unit else if (details == null) loadDetails() }.padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -130,7 +131,7 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
             Text("+${changes.long("additions") ?: 0}", style = ZCodeType.uiSm, color = colors.success)
             Text("-${changes.long("deletions") ?: 0}", style = ZCodeType.uiSm, color = material.error)
             if (reverted) {
-                Text(Zh.CHAT_CHANGE_SUMMARY_REVERTED, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.clip(ZRadius).background(colors.tag).padding(horizontal = 6.dp, vertical = 1.dp))
+                Text(Zh.CHAT_CHANGE_SUMMARY_REVERTED, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.clip(rememberArtStyleShape(8.dp, ZRadius)).background(colors.tag).padding(horizontal = 6.dp, vertical = 1.dp))
             }
             Spacer(Modifier.weight(1f))
             if (canRewind) {
@@ -145,7 +146,7 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
         if (expanded) {
             when {
                 loading && details == null -> Row(Modifier.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                    LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 12.dp, 1.5.dp)
                     Text(Zh.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_LOADING, style = ZCodeType.uiSm, color = colors.foregroundSubtle)
                 }
 
@@ -157,7 +158,7 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
                         val path = item.str("path").orEmpty()
                         // 点一行去预览面板看这个文件（上游是在编辑器里打开；手机上没有编辑器）。路径是相对工作区的就补全。
                         val absolute = if (path.startsWith("/")) path else session.workspacePath.trimEnd('/') + "/" + path
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).zClickable { model.openPreview(absolute) }.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable { model.openPreview(absolute) }.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(attachmentIcon("text/plain"), contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))
                             Text(AttachmentMetadata.fileName(path), style = ZCodeType.uiBaseMedium, color = material.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
                             Text(directoryOf(path), style = ZCodeType.uiBase, color = colors.foregroundSubtlest, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 4.dp))
@@ -178,7 +179,7 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
             val current = preview
             when {
                 previewState == "loading" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                    LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 14.dp, 1.5.dp)
                     Text(Zh.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_LOADING, style = ZCodeType.uiBase, color = material.onSurface)
                 }
 

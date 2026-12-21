@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,8 +60,10 @@ import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ProviderLogos
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -99,7 +100,7 @@ internal fun ProviderStatusDot(provider: JsonObject?, modifier: Modifier = Modif
         provider?.bool("executable") == true -> colors.success
         else -> colors.warning
     }
-    Box(modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
+    Box(modifier.size(8.dp).clip(rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))).background(color))
 }
 
 /** 字段上方的小标题（上游 `mb-1 block text-ui-base text-foreground-subtle`）。 */
@@ -115,9 +116,9 @@ private fun ReadOnlyValue(label: String, value: String) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = 32.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
             .background(ZCodeTheme.colors.card)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp)))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -156,10 +157,10 @@ private fun EmptyModels() {
 @Composable
 private fun RowIcon(icon: ImageVector, label: String, enabled: Boolean, loading: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable(enabled = enabled && !loading, shape = RoundedCornerShape(6.dp), onClick = onClick),
+        Modifier.size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(enabled = enabled && !loading, shape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp)), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (loading) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = ZCodeTheme.colors.foregroundSubtle)
+        if (loading) LocalArtStyleSpec.current.progressIndicator(Modifier, ZCodeTheme.colors.foregroundSubtle, 14.dp, 1.5.dp)
         else Icon(icon, contentDescription = label, tint = ZCodeTheme.colors.foregroundSubtle.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(14.dp))
     }
 }
@@ -167,7 +168,7 @@ private fun RowIcon(icon: ImageVector, label: String, enabled: Boolean, loading:
 /** 徽标（上下文窗口、视觉）：20 高的小标签，浅底色加一圈边。 */
 @Composable
 private fun Badge(text: String, modifier: Modifier = Modifier, mono: Boolean = false) {
-    val shape = RoundedCornerShape(if (mono) 6.dp else 10.dp)
+    val shape = rememberArtStyleShape(if (mono) 6.dp else 10.dp, RoundedCornerShape(if (mono) 6.dp else 10.dp))
     Text(
         text,
         style = if (mono) ZCodeType.uiSm.copy(fontFamily = ZCodeType.mono) else ZCodeType.uiXs.copy(fontWeight = FontWeight.Medium),
@@ -298,7 +299,7 @@ fun ProviderCard(
                         if (nameEditable || onDelete != null) {
                             var menu by remember { mutableStateOf(false) }
                             Box {
-                                Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable(shape = RoundedCornerShape(6.dp)) { menu = true }, contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(shape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))) { menu = true }, contentAlignment = Alignment.Center) {
                                     Icon(ZIcons.Ellipsis, contentDescription = Zh.COMMON_MORE, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))
                                 }
                                 ZMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -379,7 +380,7 @@ fun ProviderCard(
                             password = !visible,
                             onSearch = { keyboard.clearFocus() },
                         )
-                        Box(Modifier.align(Alignment.CenterEnd).size(24.dp).clip(RoundedCornerShape(6.dp)).zClickable(shape = RoundedCornerShape(6.dp)) { visible = !visible }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.align(Alignment.CenterEnd).size(24.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(shape = rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))) { visible = !visible }, contentAlignment = Alignment.Center) {
                             Icon(if (visible) ZIcons.EyeOff else ZIcons.Eye, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(14.dp))
                         }
                     }
@@ -397,7 +398,7 @@ fun ProviderCard(
                     EmptyModels()
                 } else {
                     // 行与行之间的细线是容器底色从 1dp 的行距里露出来的。
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(material.outline), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(material.outline), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         models.forEach { item ->
                             Column(Modifier.background(colors.card)) {
                                 ModelRow(

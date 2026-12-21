@@ -4,6 +4,8 @@
 // 为什么是 shell 函数而不是 PATH 里的命令：编译要带 5 个路径参数，而路径里有版本号（files/gcc/<sha 前 16 位>）。
 // 函数在这里现算，用户（模型）直接写 `gcc -O2 hello.c`、`g++ -std=c++17 main.cpp` 就行。和 pnpm（npm-tools.mjs）、
 // Go（go-tools.mjs）是同一个理由：上游给智能体的每条命令套一层「快照」，快照带着登录 shell 里定义的函数。
+// 数据根统一优先读 files/gcc/current（和 CMake 的 zc-gcc/zc-g++ 包装器一致）；旧安装没有 current 时才
+// 回退到 files/run/gcc-home / 最新版本目录。
 //
 // 那 5 个参数是探针在真机上验过的（gcc-probe/REPORT.md §7.2；§3.3 是只给两个 -B / --sysroot 时头文件全丢的现场）：
 //   -B<files>/bin/                                 cc1、cc1plus、collect2、as、ld 都在这里（指向安装库目录的符号链接）
@@ -19,8 +21,9 @@
 // zc-run 覆盖：C++ 产物动态链接 libestdc++.so / libegcc.so 时，把安装库目录加进 LD_LIBRARY_PATH 再交给启动器。
 // 推荐写 -static-libstdc++（不需要它们）；这里是给「坚持动态链接」的产物留一条路（真机上还没验，技能里写明了）。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { withMarkedBlock } from "./bashrc.mjs";
+import { builtinGccFlagsForFiles } from "./cli/builtin-tools.mjs";
 
 const BASHRC_MARKER = "# zcode-android-gcc-tools";
 
@@ -36,7 +39,17 @@ const FUNCTIONS = [
   '  if [ -n "$ZCODE_P26_APP_DIR" ]; then printf "%s\\n" "$ZCODE_P26_APP_DIR/files"; else printf "%s\\n" "${HOME%/*}"; fi',
   "}",
   "zc_gcc_root() {",
-  '  local root',
+  '  local files root',
+  '  files="$(zc_gcc_files)"',
+  '  root="$files/gcc/current"',
+  '  if [ -d "$root/lib/gcc/aarch64-linux-android/16" ]; then',
+  '    printf "%s\\n" "$root"',
+  "    return 0",
+  "  fi",
+  '  if [ -e "$root" ] || [ -L "$root" ]; then',
+  '    echo "gcc：files/gcc/current 稳定视图无效（软链目标缺少 lib/gcc/aarch64-linux-android/16），不回落旧 marker" >&2',
+  "    return 1",
+  "  fi",
   '  if [ -n "$ZCODE_GCC_HOME" ] && [ -d "$ZCODE_GCC_HOME/lib/gcc/aarch64-linux-android/16" ]; then',
   '    printf "%s\\n" "$ZCODE_GCC_HOME"',
   "    return 0",
@@ -45,9 +58,9 @@ const FUNCTIONS = [
   '    printf "%s\\n" "$ZCODE_GCC_ROOT"',
   "    return 0",
   "  fi",
-  '  root="$(cat "$(zc_gcc_files)/run/gcc-home" 2>/dev/null)" || root=""',
+  '  root="$(cat "$files/run/gcc-home" 2>/dev/null)" || root=""',
   '  if [ -z "$root" ]; then',
-  '    root="$(ls -dt "$(zc_gcc_files)/gcc"/*/ 2>/dev/null | head -n 1)" || root=""',
+  '    root="$(ls -dt "$files/gcc"/*/ 2>/dev/null | head -n 1)" || root=""',
   '    root="${root%/}"',
   "  fi",
   '  if [ -z "$root" ] || [ ! -d "$root/lib/gcc/aarch64-linux-android/16" ]; then',
@@ -124,13 +137,29 @@ export function installShellFunctions(home) {
   return { functions, bashrc, bashrcChanged: next !== existing };
 }
 
+/** 与 zc_gcc_files 同式：ZCODE_P26_APP_DIR 在时取 <app>/files，否则取 HOME 的父目录。 */
+export function gccFilesRoot({ home, env = process.env } = {}) {
+  return env.ZCODE_P26_APP_DIR ? join(env.ZCODE_P26_APP_DIR, "files") : dirname(home);
+}
+
+/** 与 gcc-tools.sh 顶层同式的 ZCODE_GCC_FLAGS；复用 builtinGccFlags 的 current / 旧 marker 规则，算不出来就不写。 */
+export function gccToolEnv({ home, env = process.env } = {}) {
+  const flags = builtinGccFlagsForFiles(gccFilesRoot({ home, env }), env);
+  return flags ? { ZCODE_GCC_FLAGS: flags } : {};
+}
+
 /**
  * 引擎启动时调用一次。函数照写：安装包里没带 GCC 时，执行 gcc / g++ 会给出「没带 / 没解出来」的提示，
  * 不要让它悄悄退回 TinyCC（gcc 这个名字在 1.5.8 是 TinyCC 的别名）。
  * 失败只记日志：装不了这几个函数不该影响 ZCode 本身启动。返回各步的结果（给验证脚本用）。
+ * env 在写文件之前算出，函数文件写失败也照样返回（模型 shell 的变量靠它进 process.env）。
  */
 export function prepareGccTools({ home, log = () => {}, env = process.env }) {
-  const result = { functions: null, shipped: Boolean(env.ZCODE_NATIVE_DIR && existsSync(join(env.ZCODE_NATIVE_DIR, "libzcgcc.so"))) };
+  const result = {
+    functions: null,
+    shipped: Boolean(env.ZCODE_NATIVE_DIR && existsSync(join(env.ZCODE_NATIVE_DIR, "libzcgcc.so"))),
+    env: gccToolEnv({ home, env }),
+  };
   try {
     result.functions = installShellFunctions(home);
     log(

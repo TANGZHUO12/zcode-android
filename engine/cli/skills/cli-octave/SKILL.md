@@ -32,7 +32,7 @@ octave 分析.m
 { "name": "octave", "args": ["分析.m"], "timeoutMs": 300000 }
 ```
 
-**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径）：
+**写进 `.sh` 脚本 / 构建系统**时函数不在，用统一入口 `zc-tool run`（工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调；脚本 / 构建系统仍写完整路径）：
 
 ```bash
 "$ZCODE_NATIVE_DIR/libzctool.so" run octave --eval "disp(1 + 1)"
@@ -92,8 +92,8 @@ octave 分析.m
 ## 四、外部命令、内置命令与转递
 
 - **`system()` / `unix()` / `popen()` 能用**（2026-12-17 真机实测：`system('echo hi')` 返回 0、拿到输出，退出码和 stderr 照常透传；`unix('ls')` 正常；`popen('…', 'r')` 能读）。**但它们起的子进程只有整机护栏，不是这个工具的窄权限**——收窄的那一层只管工具自己的进程。读文件用 Octave 自己的函数（`fopen` / `fprintf` / `csvread` / `csvwrite` / `dlmread` / `dlmwrite` / `load` / `save`）；真要调外部命令，只调系统自带的那几个（`ls` / `wc` / `sort` 之类），**绝不让它去读下载文件夹、别的项目、App 配置与凭据**。
-- **`system()` 里调外置工具走统一入口**：要调 Python / ffmpeg 这些，优先由你在 Octave 脚本外面分步做（Octave 存中间文件，你再用 `"$ZCODE_NATIVE_DIR/libzctool.so" run <工具> …` 调下一个）；必须在 Octave 内部调时写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" run python script.py')`（注意引号，命令里不要直接写工具名，PATH 没有 `files/bin`）。
-- **`system()` 里调内置命令要显式 `builtin`**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`，写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" builtin jq …')`；内置子进程跑整机护栏，白名单不是隔离。**其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如 `pkg install` 编译扩展），如实说「改成模型分步做」。
+- **`system()` 里调外置工具走统一入口**：要调 Python / ffmpeg 这些，优先由你在 Octave 脚本外面分步做（Octave 存中间文件，你再用 `"$ZCODE_NATIVE_DIR/libzctool.so" run <工具> …` 调下一个）；必须在 Octave 内部调时写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" run python script.py')`（注意引号，命令里不要直接写工具名；工具进程 `PATH` 里有 `files/bin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，仍写完整入口）。
+- **`system()` 里调内置命令要显式 `builtin`**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`，写成 `system('"$ZCODE_NATIVE_DIR/libzctool.so" builtin jq …')`；内置子进程跑整机护栏，白名单不是隔离。**其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如 `pkg install` 编译扩展），如实说「改成模型分步做」。
 - `popen2` 双向管道没细验过；要读写两头交互用 `system()` 或分步做。
 
 ---

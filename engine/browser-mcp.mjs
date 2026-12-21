@@ -47,11 +47,12 @@ const TOOLS = [
     description:
       "在 App 的内置浏览器里打开一个网址，等页面加载完。打开的是你自己那个标签里的页面：用户正在看自己的页面时不会被切走，" +
       "浏览器面板没开时会自动展开。同一个网站要开好几个页面时，先用 browser_tabs 看一眼，已有的就接着用，不要每次都新开。" +
-      "本地开发服务器（http://127.0.0.1:<端口>）也可以打开；受控常驻服务用 cli_serve（只支持已装的外置 php / python，必须显式绑 127.0.0.1；Vite / Node 开发服务器和 ASP.NET Core（C# 外置）不在 serve 白名单里，按各自随行技能在命令行起：cli-python / cli-php / cli-dotnet）。",
+      "本地开发服务器（http://127.0.0.1:<端口>）也可以打开；本地 HTML 文件写绝对路径也可以打开，但只能在浏览器允许的本地范围里：App 自己的目录；开了「所有文件访问」时的 Download 文件夹；文件访问范围选「整个存储」时不限。" +
+      "受控常驻服务用 cli_serve（只支持已装的外置 php / python，必须显式绑 127.0.0.1；Vite / Node 开发服务器和 ASP.NET Core（C# 外置）不在 serve 白名单里，按各自随行技能在命令行起：cli-python / cli-php / cli-dotnet）。",
     inputSchema: {
       type: "object",
       properties: {
-        url: { type: "string", description: "要打开的网址（http / https 都可以，公网网站优先用 https；本地开发服务器 http://127.0.0.1:<端口> 也行）；或者工作区里 HTML 文件的绝对路径" },
+        url: { type: "string", description: "要打开的网址（http / https 都可以，公网网站优先用 https；本地开发服务器 http://127.0.0.1:<端口> 也行）；或者本地 HTML 文件的绝对路径（只能在浏览器允许的本地范围里：App 自己的目录；开了「所有文件访问」时的 Download 文件夹；文件访问范围选「整个存储」时不限）" },
         newTab: { type: "boolean", description: "新开一个你自己的标签页来打开（默认在当前标签里打开）。标签页总数有上限，开不了会回 too_many_tabs" },
       },
       required: ["url"],
@@ -249,11 +250,11 @@ const TOOLS = [
       "page：PDF 是页码、PPT 是第几张幻灯片、Excel 是第几张工作表、Word 是第几页（按文档里的分页标记切，和 Word 里显示的页码可能不同）；不给就是第一页。一次只画一页，要看几页就多调几次。" +
       "旧版 Office 格式（.doc / .xls / .ppt）画不出来，先让用户另存为新格式。" +
       "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / PS / EPS 等）先按 media / cli-imagemagick 的指路转成 png / jpg 再读；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
-      "图存成 PNG（path），同一张图随结果给你看。只读工作区和下载文件夹里的文件（外置工具的产物先落工作区 / Download；不认 $TMPDIR、工具家、App 主目录）。",
+      "图存成 PNG（path），同一张图随结果给你看。只读固定这几处：当前工作区、Download、App 的外部文件目录（Android/data/<包名>/files）和 OBB 目录（Android/obb/<包名>）；不会因为设置里选「整个存储」放宽（外置工具的产物先落工作区 / Download；不认 $TMPDIR、工具家、App 主目录）。",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "文档或图片的路径：工作区里的文件可以用相对路径（和 read_document 一样），下载文件夹里的写绝对路径" },
+        path: { type: "string", description: "文档或图片的路径：工作区里的文件可以用相对路径（和 read_document 一样）或绝对路径；Download、Android/data/<包名>/files、Android/obb/<包名> 里的写绝对路径" },
         page: { type: "integer", description: "看第几页（从 1 起）：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页（按分页标记切）；不给就是第一页" },
         width: { type: "number", description: "画面宽度（CSS 像素），默认 960，范围 240–960；窄屏文档用 393 更像手机上看到的" },
       },
@@ -270,11 +271,11 @@ const TOOLS = [
       "一次最多转 200 页，超过就用 pages 分几段转。Excel 每张表只转前 2000 行 × 64 列（再多会截断），Word 按文档里的分页标记分页（没有分页标记的长文可能整篇算一页）。" +
       "旧版 Office 格式（.doc / .xls / .ppt）转不了，先让用户另存为新格式。" +
       "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / PS / EPS 等）先按 media / cli-imagemagick 的指路转成 png / jpg 再转；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
-      "产物存在当前会话的 .zcode/artifacts/<会话ID>/ 里（没有会话时在 App 专属的下载目录）。只读工作区和下载文件夹里的文件（外置工具的产物先落工作区 / Download；不认 $TMPDIR、工具家、App 主目录）。",
+      "产物存在当前会话的 .zcode/artifacts/<会话ID>/ 里（没有会话时在 App 专属的下载目录）。只读固定这几处：当前工作区、Download、App 的外部文件目录（Android/data/<包名>/files）和 OBB 目录（Android/obb/<包名>）；不会因为设置里选「整个存储」放宽（外置工具的产物先落工作区 / Download；不认 $TMPDIR、工具家、App 主目录）。",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "文档或图片的路径：工作区里的文件可以用相对路径（和 read_document 一样），下载文件夹里的写绝对路径" },
+        path: { type: "string", description: "文档或图片的路径：工作区里的文件可以用相对路径（和 read_document 一样）或绝对路径；Download、Android/data/<包名>/files、Android/obb/<包名> 里的写绝对路径" },
         paper: { type: "string", enum: ["a4", "letter"], description: "纸张，默认 a4（不认识的当 a4）" },
         landscape: { type: "boolean", description: "横版，默认竖版" },
         scale: { type: "number", description: "缩放，默认 1（0.5–2）：小于 1 一页装更多内容（Excel 列多时有用），大于 1 放大、页数变多" },

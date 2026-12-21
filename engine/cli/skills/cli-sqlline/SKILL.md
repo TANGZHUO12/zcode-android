@@ -10,7 +10,7 @@ when_to_use: "手机上已安装并开启「SQLLine（外置）」，且任务�
 
 - **装了什么**：SQLLine 1.12.0（JDBC 控制台，BSD-3-Clause；内含 JLine，BSD-3-Clause；jansi、JNA 等依赖）和三个纯 Java 的 JDBC 驱动：SQLite 的 sqlite-jdbc 3.55.0.0（Apache-2.0，内含 SQLite 3.55.0）、MySQL 的 mysql-connector-j 8.4.0（GPL-2.0 with FOSS License Exception）、PostgreSQL 的 postgresql 42.7.15（BSD-2-Clause）。它自己只有几个 jar，**借用外置 JDK（`jdk`）的 `bin/java` 运行**——清单里是 `runtime: jdk`、`requires: jdk`（外置 JDK 的可选子项）；必须先在「设置 → CLI」里装好并打开「JDK（外置）」；JDK 没装或被停用时，它装不了、也跑不了（`cli_run` 退出码 **126**，原因写在 stderr）。下载约 **19 MB**、装好约 **20 MB**。
 - **设备建议**：**建议 12 GB 内存及以上的手机使用**（内存建议同 JDK——它离不开外置 JDK 的 JVM）。
-- **控制权**：安装、卸载、开关和换档**全由用户在「设置 → CLI」里做**，你没有安装、卸载或改设置的工具。它**有两档**（默认「省着用」/「大活优先」），和内置 Python 的 `sqlite3` 重叠。外置工具清单共 17 个；SQLLine 版本钉死 1.12.0（不升版，新能力另立新工具）。
+- **控制权**：安装、卸载、开关和换档**全由用户在「设置 → CLI」里做**，你没有安装、卸载或改设置的工具。它**有两档**（默认「省着用」/「大活优先」），和内置 Python 的 `sqlite3` 重叠。外置工具清单共 16 个；SQLLine 版本钉死 1.12.0（不升版，新能力另立新工具）。
 - **已经验证的**：下面「能做什么」里的 SQLite 命令和输出格式都在 Mac 上用同版本 Temurin（21.0.13.1）+ 同一套 jar + SQLite 驱动 3.55.0.0 实跑通过（非交互 `-e`、相对路径、中文路径 / 表名 / 数据、输出格式、元命令、只读、WAL / busy_timeout、和内置 Python 的 `sqlite3` 互相读写同一个库文件）。**在 pad 的 App 自己的进程里（经启动器和 glibc 加载器、窄权限护栏）也逐一实测过**（2026-12-18）：能启动（加载器 `libld231.so`、glibc 2.31、护栏与垫片都在）；sqlite-jdbc 的 Linux aarch64 原生库（glibc 版，最高只要 GLIBC_2.17）从 `lib/native` 直接加载成功；建库、中文表名 / 数据 / 带空格的中文路径、五种输出格式、元命令、FTS5、事务、只读、脚本、多条语句、`--help` 退出码 1、SQL 出错退出码 2、stderr 默认干净，全过；窄权限逐条验过（自己的家可写；工作区外的库、别的工具的家、JDK 的目录只读、logs 目录都拦下）；JDK 被停用 / 没装时退出码 126。
   **MySQL / PostgreSQL 只带了纯 Java 驱动 jar（类路径里能加载 `com.mysql.cj.jdbc.Driver` / `org.postgresql.Driver`），这一轮没有在真机上连过这两种数据库（pad 上没有数据库服务端），连通性未实测**；用户真的让连时，照第四节给参数，报错就如实回话，不要说已经验证过。
 
@@ -81,7 +81,7 @@ sqlline -d org.postgresql.Driver -u "jdbc:postgresql://192.168.1.10:5432/app" -n
 1. **只有 `sqlline` 一个入口，不给 `program`**：没有 `sqlline-jdbc` 之类的入口名；`zc_cli sqlline …` 只等价于 `sqlline …`。
 2. **只能非交互**：用 `-e`（可多次）或 `-f <脚本>`；交互提示符 `sqlline>` 用不了。
 3. **不要自己拼参数去跑 jar 或 JDK 的 `bin/java`**：入口补的 classpath、`-Dorg.sqlite.lib.path`、JLine 哑终端参数、`--silent=true` 等一个都没有，会报建不了系统终端 / SQLite 原生库加载失败 / 表格为空 / 要读用户名密码。
-4. **写进独立 `.sh` 脚本 / 构建系统时函数就不在了**：用统一入口的短写法 `zc-tool run --program bin/java sqlline …` 就行（它借外置 JDK 的 `bin/java`；脚本和 `cli_run` 起的进程里 PATH 没有 `files/bin`，写完整路径 `"$ZCODE_NATIVE_DIR/libzctool.so"`）。**入口会按规则补齐 JVM 参数、`-cp`、主类、默认参数和 `LC_ALL=C.UTF-8`**：
+4. **写进独立 `.sh` 脚本 / 构建系统时函数就不在了**：用统一入口的短写法 `zc-tool run --program bin/java sqlline …` 就行（它借外置 JDK 的 `bin/java`；工具进程 `PATH` 实际是 `<App>/files/bin:/system/bin:/system/xbin`，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，脚本仍写完整路径 `"$ZCODE_NATIVE_DIR/libzctool.so"`）。**入口会按规则补齐 JVM 参数、`-cp`、主类、默认参数和 `LC_ALL=C.UTF-8`**：
 
    ```bash
    "$ZCODE_NATIVE_DIR/libzctool.so" run --program bin/java sqlline \
@@ -222,7 +222,7 @@ sqlline -d org.postgresql.Driver \
 
 - **`cc sqlline` 用不上**：SQLLine 没有专属 C 头（只按通用 C 库带 glibc 头），JVM / JDBC 控制台不加载 `.so`；真要写 JNI 库用 `cli-jdk` 的 `cc jdk`（`jdk-javac -h` → `cc jdk` → `System.load`）。`cc` 也不能当工具内部编译器（窄权限读不到工具链）。
 - **`builtin` 十个里** `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz` 和 SQLLine 自身无直接关系（SQLLine 是纯 JDBC 控制台，不调外部命令）；包装脚本若要调它们，工具子进程里显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`（内置子进程跑整机护栏，白名单不是隔离）。
-- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；`sqlite3` 命令行在工具里调不到，SQLite 请用 SQLLine 本身或内置 `python_run`。输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`）；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的（如 JDBC 驱动内部要起子进程）会失败，如实说「改成模型分步做」。
+- **其余走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）不要直接调名字（会失败），也不要用 `builtin`（不提供）；`sqlite3` 命令行在工具里调不到，SQLite 请用 SQLLine 本身或内置 `python_run`。输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`）；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的（如 JDBC 驱动内部要起子进程）会失败，如实说「改成模型分步做」。
 - **`serve` 不含 SQLLine**：`cli_serve` 只支持 `php` / `python`；SQLLine 只能非交互一次性执行（`-e` / `-f`）。
 
 ---

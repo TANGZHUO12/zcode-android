@@ -1,6 +1,5 @@
 package com.tangzhuo.zcode.ui
 
-import com.tangzhuo.zcode.data.FontMode
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -30,13 +28,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -60,9 +58,13 @@ import com.tangzhuo.zcode.ui.shell.AppShell
 import com.tangzhuo.zcode.ui.panel.WhiteboardDialog
 import com.tangzhuo.zcode.ui.settings.UpdatePromptDialog
 import com.tangzhuo.zcode.ui.theme.CodeStyle
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import com.tangzhuo.zcode.ui.theme.LocalCodeStyle
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.fontFamily
+import com.tangzhuo.zcode.ui.theme.spec
 import java.io.File
 
 /**
@@ -71,9 +73,6 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels { viewModelFactory { initializer { AppModel(application) } } }
 
-    /** App 现在是不是深色主题。系统栏图标的深浅跟着它走，见 [onCreate] 里 enableEdgeToEdge 那一段。 */
-    private val appDark = mutableStateOf(false)
-
     private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,13 +80,9 @@ class MainActivity : ComponentActivity() {
         takeOAuthCallback(intent)
         takeNotificationTask(intent)
         // 系统状态栏照常显示（时间、电量这些是系统的），不做全屏；App 的内容都在它下面（下面根布局的 safeDrawingPadding）。
-        // 系统栏的图标是深是浅跟着 App 自己的主题走，不跟系统走：App 设成深色而系统是浅色时，图标得是浅色的，
-        // 否则深色字压在深色底上看不见。方屏机没有状态栏，不受影响；竖屏手机上这一条才要紧。
-        // detectDarkMode 读的是 appDark（setContent 里按当前主题更新）：activity 库在系统配置变了之后会再问一次，两次回答要一致。
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { appDark.value },
-            navigationBarStyle = SystemBarStyle.auto(NAV_BAR_LIGHT_SCRIM, NAV_BAR_DARK_SCRIM) { appDark.value },
-        )
+        // 这里先开启 edge-to-edge 让首帧就铺满；具体状态栏/导航栏的图标深浅和导航条底色由 setContent 里按当前
+        // ArtStyle 解析出的系统栏样式更新（见下面 DisposableEffect），不写死成某套主题的颜色。
+        enableEdgeToEdge()
         setContent {
             // 主题跟用户的设置走（上游存在本地的 zcode-theme）：跟随系统，或者固定深色 / 浅色。
             val themeMode by model.themeMode.collectAsStateWithLifecycle()
@@ -106,20 +101,31 @@ class MainActivity : ComponentActivity() {
             val codeStyle = remember(lightCodeTheme, darkCodeTheme, wrapCodeLines, codeFontSizePx, dark) {
                 CodeStyle(if (dark) darkCodeTheme else lightCodeTheme, wrapCodeLines, codeFontSizePx)
             }
-            // 界面字体：涂鸦体（默认）或系统字体。换字体不用重启，重组一次就换过来。
-            val font by model.uiPrefs.font.collectAsStateWithLifecycle()
-            val uiFont = if (font == FontMode.System) FontFamily.Default else com.tangzhuo.zcode.ui.theme.DoodleDisplay
-            ZCodeTheme(darkTheme = dark, uiFontScale = uiFontSizePx / BASE_UI_FONT_SIZE_PX.toFloat(), uiFont = uiFont) {
+            // 美术风格和界面字体：字体显式选过就用显式选择，没选过跟当前美术风格 spec 提供的默认字体
+            // （时尚涂鸦→涂鸦体，国风简约→新国风体）。换字体/切风格不用重启，重组一次就换过来。
+            val artStyle by model.uiPrefs.artStyle.collectAsStateWithLifecycle()
+            val fontOverride by model.uiPrefs.fontOverride.collectAsStateWithLifecycle()
+            val artSpec = remember(artStyle) { artStyle.spec() }
+            val uiFont = fontOverride?.fontFamily() ?: artSpec.defaultFont
+            ZCodeTheme(darkTheme = dark, uiFontScale = uiFontSizePx / BASE_UI_FONT_SIZE_PX.toFloat(), uiFont = uiFont, artStyle = artStyle) {
                 CompositionLocalProvider(LocalCodeStyle provides codeStyle) {
-                    // 根布局铺的是 background 色，和各页面自己的底色是同一个：状态栏、导航条那两条露出来的就是它，
+                    // 根布局铺的是当前主题的 background 色，和各页面自己的底色是同一个：状态栏、导航条露出来的就是它，
                     // 不会和页面差一个色号（Surface 默认取的是 surface 色，比 background 亮一档）。
+                    val resolved = LocalResolvedArtStyle.current
                     val view = LocalView.current
-                    SideEffect {
-                        appDark.value = dark
+                    DisposableEffect(resolved.dark, resolved.navigationBarScrim, view) {
+                        // 系统栏按当前主题的解析结果更新：Light/Dark 图标深浅跟 resolved.dark，Android 10 的导航条
+                        // scrim 用当前主题的 navigationBarScrim（涂鸦保持原白/灰，国风用宣纸/墨夜底）。
+                        val scrim = resolved.navigationBarScrim.toArgb()
+                        enableEdgeToEdge(
+                            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { resolved.dark },
+                            navigationBarStyle = SystemBarStyle.auto(scrim, scrim) { resolved.dark },
+                        )
                         WindowCompat.getInsetsController(window, view).apply {
-                            isAppearanceLightStatusBars = !dark
-                            isAppearanceLightNavigationBars = !dark
+                            isAppearanceLightStatusBars = !resolved.dark
+                            isAppearanceLightNavigationBars = !resolved.dark
                         }
+                        onDispose {}
                     }
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ZCodeApp(model) }
                 }
@@ -178,10 +184,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Android 10 上导航条的底色（Android 11 起是透明的）：和 activity 库默认的两个值一样。 */
-        private val NAV_BAR_LIGHT_SCRIM = android.graphics.Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
-        private val NAV_BAR_DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1B, 0x1B, 0x1B)
-
         /** 任务通知被点击时带给这个界面的参数：要打开的任务 ID。 */
         const val EXTRA_TASK_ID = "com.tangzhuo.zcode.extra.TASK_ID"
     }
@@ -264,7 +266,8 @@ private fun StartupScreen(engine: EngineState, connection: ZCodeConnection.State
         if (stopped) {
             ZButton(StringsChat.STARTUP_START_ENGINE, primary = true, onClick = onStart, modifier = Modifier.padding(top = 24.dp))
         } else {
-            CircularProgressIndicator(Modifier.padding(top = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val spec = LocalArtStyleSpec.current
+            spec.progressIndicator(Modifier.padding(top = 24.dp), MaterialTheme.colorScheme.onSurfaceVariant, 40.dp, 4.dp)
         }
         Text(text, style = ZCodeType.body, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         if (detail != null) {

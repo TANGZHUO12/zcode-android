@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,8 +45,10 @@ import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.components.ZRadiusMd
 import com.tangzhuo.zcode.ui.components.ZTextField
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -124,7 +125,7 @@ fun FilesPane(model: AppModel) {
         val rootFailure = failures[root]
         when {
             !rootLoaded && rootFailure == null -> Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+                LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 16.dp, 1.5.dp)
             }
             rootFailure != null -> Text(StringsChat.FILES_READ_FAILED_DETAIL.replace("{message}", Zh.WORKSPACE_FILE_TREE_READ_FAILED).replace("{reason}", rootFailure), style = ZCodeType.uiSm, color = material.error, modifier = Modifier.padding(12.dp))
             else -> {
@@ -199,14 +200,14 @@ private fun FileRow(node: FileNode, depth: Int, loading: Boolean, failed: Boolea
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().height(28.dp).clip(ZRadiusMd).combinedClickable(onClick = onOpen, onLongClick = onMenu)
+        Modifier.fillMaxWidth().height(28.dp).clip(rememberArtStyleShape(6.dp, ZRadiusMd)).combinedClickable(onClick = onOpen, onLongClick = onMenu)
             .padding(start = 12.dp + 12.dp * depth, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(if (node.directory) ZIcons.ChevronRight else ZIcons.FileText, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(12.dp))
         Text(node.name, style = ZCodeType.uiSm, color = material.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         when {
-            loading -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.foregroundSubtle)
+            loading -> LocalArtStyleSpec.current.progressIndicator(Modifier, colors.foregroundSubtle, 12.dp, 1.5.dp)
             failed -> Icon(ZIcons.TriangleAlert, contentDescription = Zh.WORKSPACE_FILE_TREE_READ_FAILED, tint = material.error, modifier = Modifier.size(12.dp))
         }
     }
