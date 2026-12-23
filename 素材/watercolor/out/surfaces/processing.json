@@ -1,0 +1,1422 @@
+{
+  "accent_blue": {
+    "colorProfile": {
+      "coloredFraction": 0.6662,
+      "dominant": "blue",
+      "shares": {
+        "blue": 1.0
+      }
+    },
+    "declaredRatio": "16:9",
+    "inverted": false,
+    "kind": "stroke",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 11.3418,
+    "outBytes": 53202,
+    "outSha256": "28a6fc3508e2f042a25184ca7a653cafbe8d6b61b2fdbe0164e19c0e219388af",
+    "outSize": [
+      896,
+      79
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.792,
+      0.1016
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-accent_blue-1.png",
+    "rawImported": true,
+    "rawSha256": "37a88de422138fb6e24771529549b80fb66c791888779835f08311b45f40efdf",
+    "rawSize": [
+      2048,
+      1152
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_accent_blue",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "accent_blue",
+    "trimBoxInRaw": [
+      200,
+      504,
+      1850,
+      649
+    ],
+    "trimPadBasis": "height",
+    "trimPadPx": 14
+  },
+  "accent_green": {
+    "colorProfile": {
+      "coloredFraction": 0.8051,
+      "dominant": "green",
+      "shares": {
+        "green": 0.9717,
+        "teal": 0.0283
+      }
+    },
+    "declaredRatio": "16:9",
+    "inverted": false,
+    "kind": "stroke",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 8.6154,
+    "outBytes": 65080,
+    "outSha256": "eb97ea87b2f90791998f3b472f156c2e2e40ffb112f05688aa5733e52609548d",
+    "outSize": [
+      896,
+      104
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.7852,
+      0.1337
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-accent_green-1.png",
+    "rawImported": false,
+    "rawSha256": "bfaf89dc8823d079961ae1a48997d506c85d67f591d07effaa223126e4c8bc42",
+    "rawSize": [
+      2048,
+      1152
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_accent_green",
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿"
+    },
+    "surfaceId": "accent_green",
+    "trimBoxInRaw": [
+      203,
+      480,
+      1847,
+      670
+    ],
+    "trimPadBasis": "height",
+    "trimPadPx": 18
+  },
+  "accent_pink": {
+    "colorProfile": {
+      "coloredFraction": 0.6789,
+      "dominant": "pink",
+      "shares": {
+        "coral": 0.4711,
+        "pink": 0.5289
+      }
+    },
+    "declaredRatio": "16:9",
+    "inverted": false,
+    "kind": "stroke",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 12.4444,
+    "outBytes": 49842,
+    "outSha256": "2ee1bf61cdd3974d5389a6252949ccf2ad397232020e25a010e575138d4a46b3",
+    "outSize": [
+      896,
+      72
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.8516,
+      0.0998
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-accent_pink-1.png",
+    "rawImported": false,
+    "rawSha256": "95b1e3a52d86f202f38de4b5b7f844fadbc8d7d843c20beae27baac27461368a",
+    "rawSize": [
+      2048,
+      1152
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_accent_pink",
+    "semanticColor": {
+      "family": "pink",
+      "primary": "玫瑰粉"
+    },
+    "surfaceId": "accent_pink",
+    "trimBoxInRaw": [
+      139,
+      505,
+      1911,
+      648
+    ],
+    "trimPadBasis": "height",
+    "trimPadPx": 14
+  },
+  "accent_purple": {
+    "colorProfile": {
+      "coloredFraction": 0.4411,
+      "dominant": "purple",
+      "shares": {
+        "blue": 0.0001,
+        "pink": 0.1442,
+        "purple": 0.8557
+      }
+    },
+    "declaredRatio": "16:9",
+    "inverted": false,
+    "kind": "stroke",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 16.9057,
+    "outBytes": 40604,
+    "outSha256": "16d0cccdea07dcf8648affb97259b6ba650f6ab12af74137f8ac1804f2fba9c6",
+    "outSize": [
+      896,
+      53
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.8291,
+      0.0703
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-accent_purple-1.png",
+    "rawImported": false,
+    "rawSha256": "1d122524e6174ba61763e92e11005a82a829441dd36ccfe63cf228360e46666d",
+    "rawSize": [
+      2048,
+      1152
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_accent_purple",
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫"
+    },
+    "surfaceId": "accent_purple",
+    "trimBoxInRaw": [
+      165,
+      523,
+      1883,
+      624
+    ],
+    "trimPadBasis": "height",
+    "trimPadPx": 10
+  },
+  "accent_yellow": {
+    "colorProfile": {
+      "coloredFraction": 0.9267,
+      "dominant": "yellow",
+      "shares": {
+        "green": 0.057,
+        "yellow": 0.943
+      }
+    },
+    "declaredRatio": "16:9",
+    "inverted": false,
+    "kind": "stroke",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 12.274,
+    "outBytes": 49080,
+    "outSha256": "43a9849dbb39164e935e4c555e7939f0735c630db142160e391d1dc414af3b5b",
+    "outSize": [
+      896,
+      73
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.8062,
+      0.0955
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-accent_yellow-1.png",
+    "rawImported": false,
+    "rawSha256": "76f34753c46dbe1eeb7466a6d4a908ad3c2d29965e3e3098362e0987d3945e45",
+    "rawSize": [
+      2048,
+      1152
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_accent_yellow",
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄"
+    },
+    "surfaceId": "accent_yellow",
+    "trimBoxInRaw": [
+      186,
+      503,
+      1863,
+      639
+    ],
+    "trimPadBasis": "height",
+    "trimPadPx": 13
+  },
+  "button_danger": {
+    "colorProfile": {
+      "coloredFraction": 0.9992,
+      "dominant": "coral",
+      "shares": {
+        "apricot": 0.0213,
+        "coral": 0.9787
+      }
+    },
+    "declaredRatio": "21:9",
+    "inverted": false,
+    "kind": "button",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 2.3333,
+    "outBytes": 280054,
+    "outSha256": "60206c0b148eb0c817e173744781e9c3a4c3088217341d5a5c2e4350d9cd356c",
+    "outSize": [
+      896,
+      384
+    ],
+    "rawAttempt": 2,
+    "rawCoverageInCanvas": [
+      0.9881,
+      0.9018
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-button_danger-2.png",
+    "rawImported": false,
+    "rawSha256": "72ae316db329480fe0cb937917b35aeec512b655602830f93ceb1ca37c476b5b",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_button_danger",
+    "semanticColor": {
+      "family": "coral",
+      "primary": "珊瑚红"
+    },
+    "surfaceId": "button_danger",
+    "trimBoxInRaw": [
+      0,
+      0,
+      2352,
+      1008
+    ],
+    "trimPadBasis": "width",
+    "trimPadPx": 70
+  },
+  "button_danger_dark": {
+    "colorProfile": {
+      "coloredFraction": 1.0,
+      "dominant": "coral",
+      "shares": {
+        "apricot": 0.0006,
+        "coral": 0.9994
+      }
+    },
+    "declaredRatio": "21:9",
+    "inverted": false,
+    "kind": "button",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 2.3333,
+    "outBytes": 321500,
+    "outSha256": "d10eada8719bfbc20ecf339e0811aeccb5601057eefc2a66f41b5a3218c79631",
+    "outSize": [
+      896,
+      384
+    ],
+    "rawAttempt": 3,
+    "rawCoverageInCanvas": [
+      0.9864,
+      0.9603
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-button_danger_dark-3.png",
+    "rawImported": false,
+    "rawSha256": "6ed45fb5d1e3ea9480de255ada8457161958c8253aa74a5029e464b124d2e0e0",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_button_danger_dark",
+    "semanticColor": {
+      "family": "coral",
+      "primary": "珊瑚红"
+    },
+    "surfaceId": "button_danger_dark",
+    "trimBoxInRaw": [
+      0,
+      0,
+      2352,
+      1008
+    ],
+    "trimPadBasis": "width",
+    "trimPadPx": 70
+  },
+  "button_primary": {
+    "colorProfile": {
+      "coloredFraction": 0.6021,
+      "dominant": "blue",
+      "shares": {
+        "blue": 0.9999,
+        "purple": 0.0,
+        "teal": 0.0
+      }
+    },
+    "declaredRatio": "21:9",
+    "inverted": false,
+    "kind": "button",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 3.1773,
+    "outBytes": 173220,
+    "outSha256": "f5d05967c7cbf9b210455847489e306e0685663d6df629a6c9b68213d7c894a4",
+    "outSize": [
+      896,
+      282
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.7942,
+      0.5069
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-button_primary-1.png",
+    "rawImported": false,
+    "rawSha256": "30f5ff7f7a9e5f523b333a2a7fbf720bcc5534688e95e32ad9bf13d199dab7ad",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_button_primary",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "button_primary",
+    "trimBoxInRaw": [
+      187,
+      194,
+      2167,
+      817
+    ],
+    "trimPadBasis": "width",
+    "trimPadPx": 56
+  },
+  "button_primary_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.726,
+      "dominant": "blue",
+      "shares": {
+        "blue": 1.0
+      }
+    },
+    "declaredRatio": "21:9",
+    "inverted": false,
+    "kind": "button",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 2.3333,
+    "outBytes": 283518,
+    "outSha256": "4d1b811673e6f3185aaebf7d6d569f0d9f4b0599a0cd3624eb3a901b42eb8933",
+    "outSize": [
+      896,
+      384
+    ],
+    "rawAttempt": 2,
+    "rawCoverageInCanvas": [
+      0.9834,
+      0.9395
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-button_primary_dark-2.png",
+    "rawImported": false,
+    "rawSha256": "51dd4e82c2e3f9efd4c9ebd3ced592bfb2d7c003d4a6106434bc4a2770962fa7",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_button_primary_dark",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "button_primary_dark",
+    "trimBoxInRaw": [
+      0,
+      0,
+      2352,
+      1008
+    ],
+    "trimPadBasis": "width",
+    "trimPadPx": 69
+  },
+  "button_secondary": {
+    "colorProfile": {
+      "coloredFraction": 0.0001,
+      "dominant": "teal",
+      "shares": {
+        "coral": 0.0606,
+        "teal": 0.9394
+      }
+    },
+    "declaredRatio": "21:9",
+    "inverted": false,
+    "kind": "button",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 2.3333,
+    "outBytes": 256416,
+    "outSha256": "2765ca4a0794f04853cab21b56b295d21b115401a78adfa9c4decd5153913a2e",
+    "outSize": [
+      896,
+      384
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.9936,
+      0.9792
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-button_secondary-1.png",
+    "rawImported": false,
+    "rawSha256": "4e2af93db7c9cf467c9270750b91bdd99d5f1d746d2f2f06f2d9286c468fa1cf",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_button_secondary",
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿"
+    },
+    "surfaceId": "button_secondary",
+    "trimBoxInRaw": [
+      0,
+      0,
+      2352,
+      1008
+    ],
+    "trimPadBasis": "width",
+    "trimPadPx": 70
+  },
+  "button_secondary_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.0311,
+      "dominant": "teal",
+      "shares": {
+        "blue": 0.0013,
+        "teal": 0.9987
+      }
+    },
+    "declaredRatio": "21:9",
+    "inverted": false,
+    "kind": "button",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 3.3433,
+    "outBytes": 139106,
+    "outSha256": "802989f8d9d8ac37f531a19ed81dd8716125dd7dc14cfd897432a89c01937f0c",
+    "outSize": [
+      896,
+      268
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.861,
+      0.5149
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-button_secondary_dark-1.png",
+    "rawImported": false,
+    "rawSha256": "27f5fd92715735284492b8432f2669c71b5ec87fb529f4bd191a7de6ca904a28",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_button_secondary_dark",
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿"
+    },
+    "surfaceId": "button_secondary_dark",
+    "trimBoxInRaw": [
+      104,
+      185,
+      2251,
+      826
+    ],
+    "trimPadBasis": "width",
+    "trimPadPx": 61
+  },
+  "divider": {
+    "colorProfile": {
+      "coloredFraction": 0.5686,
+      "dominant": "green",
+      "shares": {
+        "apricot": 0.1947,
+        "blue": 0.0046,
+        "coral": 0.0024,
+        "green": 0.6424,
+        "pink": 0.0002,
+        "teal": 0.0032,
+        "yellow": 0.1524
+      }
+    },
+    "declaredRatio": "16:9",
+    "inverted": false,
+    "kind": "stroke",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 16.2909,
+    "outBytes": 22552,
+    "outSha256": "15288a0e38fd9197bc4e468e9565f20a0a0083dc02e5e13e1a4a95444dd715e0",
+    "outSize": [
+      896,
+      55
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.79,
+      0.0694
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-divider-1.png",
+    "rawImported": true,
+    "rawSha256": "49fa7ddebfca337fbdadd9e4d25b44665c1ba8ec3a67957668415461aba8b51c",
+    "rawSize": [
+      2048,
+      1152
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_divider",
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿"
+    },
+    "surfaceId": "divider",
+    "trimBoxInRaw": [
+      205,
+      526,
+      1843,
+      626
+    ],
+    "trimPadBasis": "height",
+    "trimPadPx": 10
+  },
+  "divider_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.6214,
+      "dominant": "green",
+      "shares": {
+        "apricot": 0.1779,
+        "green": 0.6504,
+        "teal": 0.0018,
+        "yellow": 0.17
+      }
+    },
+    "declaredRatio": "16:9",
+    "inverted": false,
+    "kind": "stroke",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 18.2857,
+    "outBytes": 23586,
+    "outSha256": "0bf2aa5cc54db0488a4b34b1696a8f4577eb9dc8ededc90ebdf980c41bfb4b06",
+    "outSize": [
+      896,
+      49
+    ],
+    "rawAttempt": 2,
+    "rawCoverageInCanvas": [
+      0.8394,
+      0.0668
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-divider_dark-2.png",
+    "rawImported": false,
+    "rawSha256": "ba972757754a8234b48632bf26688c13e66f7fc040ea1a841d73252cdba30cf4",
+    "rawSize": [
+      2048,
+      1152
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_divider_dark",
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿"
+    },
+    "surfaceId": "divider_dark",
+    "trimBoxInRaw": [
+      155,
+      529,
+      1892,
+      624
+    ],
+    "trimPadBasis": "height",
+    "trimPadPx": 9
+  },
+  "frame_card": {
+    "colorProfile": {
+      "coloredFraction": 0.2214,
+      "dominant": "blue",
+      "shares": {
+        "blue": 0.9599,
+        "coral": 0.004,
+        "pink": 0.0349,
+        "purple": 0.0012
+      }
+    },
+    "declaredRatio": "4:3",
+    "frameInsets": {
+      "bottom": 0.0385,
+      "left": 0.019,
+      "right": 0.019,
+      "top": 0.0407
+    },
+    "inverted": false,
+    "kind": "frame_clear",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 1.9186,
+    "outBytes": 64172,
+    "outSha256": "6e7855d6f5aeba8f0f46e31a3c1246d2c60e1a9400237a308092c3c52ab8329d",
+    "outSize": [
+      896,
+      467
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.8398,
+      0.567
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_card-1.png",
+    "rawImported": true,
+    "rawSha256": "e855ab5967b8cc0d933d55ed3cd861fe18b9f43812766d4e450b46cacc41e195",
+    "rawSize": [
+      1792,
+      1344
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_card",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "frame_card",
+    "trimBoxInRaw": [
+      120,
+      268,
+      1671,
+      1076
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 23
+  },
+  "frame_card_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.3652,
+      "dominant": "blue",
+      "shares": {
+        "blue": 0.9995,
+        "teal": 0.0005
+      }
+    },
+    "declaredRatio": "4:3",
+    "frameInsets": {
+      "bottom": 0.0364,
+      "left": 0.0234,
+      "right": 0.0223,
+      "top": 0.0281
+    },
+    "inverted": false,
+    "kind": "frame_clear",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 1.481,
+    "outBytes": 83304,
+    "outSha256": "5a237c4369531cf787f4d99267238a8358de8fe7a3ccfdc27ac1714bb05a6d23",
+    "outSize": [
+      896,
+      605
+    ],
+    "rawAttempt": 2,
+    "rawCoverageInCanvas": [
+      0.6546,
+      0.5811
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_card_dark-2.png",
+    "rawImported": false,
+    "rawSha256": "6477ac067c46314c860a564fa5b74a38122d41b1e74f8a20b72f1d1bdbbbe743",
+    "rawSize": [
+      1792,
+      1344
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_card_dark",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "frame_card_dark",
+    "trimBoxInRaw": [
+      289,
+      261,
+      1498,
+      1078
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 18
+  },
+  "frame_dialog": {
+    "colorProfile": {
+      "coloredFraction": 0.0559,
+      "dominant": "yellow",
+      "shares": {
+        "apricot": 0.289,
+        "green": 0.2962,
+        "yellow": 0.4148
+      }
+    },
+    "declaredRatio": "4:3",
+    "frameInsets": {
+      "bottom": 0.0321,
+      "left": 0.019,
+      "right": 0.0201,
+      "top": 0.0303
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 1.5971,
+    "outBytes": 345132,
+    "outSha256": "bc38f85c90f3f3665f5c301ea86ac6892f654f6d180b9c63d2a8223cb372c2ef",
+    "outSize": [
+      896,
+      561
+    ],
+    "rawAttempt": 2,
+    "rawCoverageInCanvas": [
+      0.7494,
+      0.6146
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_dialog-2.png",
+    "rawImported": false,
+    "rawSha256": "80b86730d07f8383d3ba0921836a73d89a7bd8b5e7f3e0008d1f5c5c558b7312",
+    "rawSize": [
+      1792,
+      1344
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_dialog",
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉"
+    },
+    "surfaceId": "frame_dialog",
+    "titleDivider": {
+      "bestCover": 0.9185,
+      "blockCount": 2,
+      "blocks": [
+        [
+          16,
+          25
+        ],
+        [
+          535,
+          544
+        ]
+      ],
+      "mode": "light",
+      "ok": false,
+      "titleZone": null
+    },
+    "trimBoxInRaw": [
+      207,
+      234,
+      1590,
+      1100
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 20
+  },
+  "frame_dialog_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.0917,
+      "dominant": "green",
+      "shares": {
+        "apricot": 0.3249,
+        "blue": 0.0,
+        "coral": 0.0005,
+        "green": 0.3402,
+        "teal": 0.0054,
+        "yellow": 0.329
+      }
+    },
+    "declaredRatio": "4:3",
+    "frameInsets": {
+      "bottom": 0.0322,
+      "left": 0.0179,
+      "right": 0.019,
+      "top": 0.0268
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 1.6029,
+    "outBytes": 309562,
+    "outSha256": "9d39a6a3918da1cd485b5be62bb3bb3a1b2cf13ced21df83d30aad2fa2c97e05",
+    "outSize": [
+      896,
+      559
+    ],
+    "rawAttempt": 2,
+    "rawCoverageInCanvas": [
+      0.8683,
+      0.7098
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_dialog_dark-2.png",
+    "rawImported": false,
+    "rawSha256": "ec8c08eb8d321418efc6882eefde83b7909fccd5ab0e24a8a65e9887c5490c92",
+    "rawSize": [
+      1792,
+      1344
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_dialog_dark",
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉"
+    },
+    "surfaceId": "frame_dialog_dark",
+    "titleDivider": {
+      "bestCover": 0.952,
+      "blockCount": 2,
+      "blocks": [
+        [
+          14,
+          44
+        ],
+        [
+          527,
+          542
+        ]
+      ],
+      "mode": "dark",
+      "ok": false,
+      "titleZone": null
+    },
+    "trimBoxInRaw": [
+      92,
+      171,
+      1694,
+      1171
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 23
+  },
+  "frame_input": {
+    "colorProfile": {
+      "coloredFraction": 0.0168,
+      "dominant": "teal",
+      "shares": {
+        "apricot": 0.0188,
+        "teal": 0.9812
+      }
+    },
+    "declaredRatio": "21:9",
+    "frameInsets": {
+      "bottom": 0.1653,
+      "left": 0.019,
+      "right": 0.0212,
+      "top": 0.1157
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 3.7025,
+    "outBytes": 130516,
+    "outSha256": "388704b66e586e626e23c7c3f9d0b728a907be6a42d96432507dd4f6f29d8776",
+    "outSize": [
+      896,
+      242
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.8729,
+      0.505
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_input-1.png",
+    "rawImported": false,
+    "rawSha256": "5f9678a523138e8ee20c4c92fc12af7011e6e5d3d74a55c603e9253935015838",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_input",
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿"
+    },
+    "surfaceId": "frame_input",
+    "trimBoxInRaw": [
+      123,
+      226,
+      2238,
+      797
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 31
+  },
+  "frame_input_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.0353,
+      "dominant": "teal",
+      "shares": {
+        "blue": 0.0095,
+        "teal": 0.9905
+      }
+    },
+    "declaredRatio": "21:9",
+    "frameInsets": {
+      "bottom": 0.1489,
+      "left": 0.0234,
+      "right": 0.0246,
+      "top": 0.133
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 4.766,
+    "outBytes": 97286,
+    "outSha256": "a9ad75efb54d0648dfde071ecbcb0f119948dcb4cb06b72fdced1fe60e815814",
+    "outSize": [
+      896,
+      188
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.773,
+      0.3363
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_input_dark-1.png",
+    "rawImported": false,
+    "rawSha256": "2941b288da005b63a1234ed2c5109eedc3ddac77fa479903be694f281c30d725",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_input_dark",
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿"
+    },
+    "surfaceId": "frame_input_dark",
+    "trimBoxInRaw": [
+      242,
+      307,
+      2114,
+      700
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 27
+  },
+  "frame_input_error": {
+    "colorProfile": {
+      "coloredFraction": 0.1799,
+      "dominant": "apricot",
+      "shares": {
+        "apricot": 0.5984,
+        "coral": 0.4016
+      }
+    },
+    "declaredRatio": "21:9",
+    "frameInsets": {
+      "bottom": 0.0593,
+      "left": 0.0212,
+      "right": 0.0212,
+      "top": 0.0475
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 2.6588,
+    "outBytes": 223486,
+    "outSha256": "7e21247f3688dfa03107b0e22f0ce081a3bbc028aff324a33649ac481c9e598a",
+    "outSize": [
+      896,
+      337
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.943,
+      0.7867
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_input_error-1.png",
+    "rawImported": false,
+    "rawSha256": "59cf7d95acb97b5717cb05dfe8e1db42a369183494e37e2da5d9e8758d04d917",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_input_error",
+    "semanticColor": {
+      "family": "coral",
+      "primary": "珊瑚红"
+    },
+    "surfaceId": "frame_input_error",
+    "trimBoxInRaw": [
+      34,
+      75,
+      2318,
+      934
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 33
+  },
+  "frame_input_error_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.212,
+      "dominant": "coral",
+      "shares": {
+        "apricot": 0.0484,
+        "coral": 0.9516
+      }
+    },
+    "declaredRatio": "21:9",
+    "frameInsets": {
+      "bottom": 0.1154,
+      "left": 0.0279,
+      "right": 0.0246,
+      "top": 0.1068
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 3.8291,
+    "outBytes": 154174,
+    "outSha256": "7fb15fc2e58260159f142404fce116a33a6daf77622e9a118571f6b9bd454316",
+    "outSize": [
+      896,
+      234
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.8695,
+      0.4841
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_input_error_dark-1.png",
+    "rawImported": false,
+    "rawSha256": "9acd60641fde5507022457ed936f54d5b0ee7c0b9b54ea940919dd81954a79f9",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_input_error_dark",
+    "semanticColor": {
+      "family": "coral",
+      "primary": "珊瑚红"
+    },
+    "surfaceId": "frame_input_error_dark",
+    "trimBoxInRaw": [
+      124,
+      228,
+      2231,
+      778
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 31
+  },
+  "frame_input_focus": {
+    "colorProfile": {
+      "coloredFraction": 0.1147,
+      "dominant": "blue",
+      "shares": {
+        "blue": 1.0
+      }
+    },
+    "declaredRatio": "21:9",
+    "frameInsets": {
+      "bottom": 0.0749,
+      "left": 0.0212,
+      "right": 0.0212,
+      "top": 0.0787
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 3.3558,
+    "outBytes": 165090,
+    "outSha256": "defe9b587f28896f12d8065013d099da89797cf627651e13e0cf5acef3b9e731",
+    "outSize": [
+      896,
+      267
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.8797,
+      0.5694
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_input_focus-1.png",
+    "rawImported": false,
+    "rawSha256": "54e49e3600f64506b7185f17f3da59544a850a13f89a4d7d4fe5bebd401d1a00",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_input_focus",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "frame_input_focus",
+    "trimBoxInRaw": [
+      108,
+      184,
+      2239,
+      820
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 31
+  },
+  "frame_input_focus_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.1576,
+      "dominant": "blue",
+      "shares": {
+        "blue": 1.0
+      }
+    },
+    "declaredRatio": "21:9",
+    "frameInsets": {
+      "bottom": 0.0828,
+      "left": 0.0234,
+      "right": 0.0223,
+      "top": 0.0764
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 2.8535,
+    "outBytes": 203174,
+    "outSha256": "fd505aa72c637e26c71465e5b85ea6f75968c96743bfb7540bc963ba56aecf22",
+    "outSize": [
+      896,
+      314
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.9039,
+      0.6984
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_input_focus_dark-1.png",
+    "rawImported": false,
+    "rawSha256": "ef289359237cb00b2c77f13570a3d7cb757fad466f6e72cd96b25a2cad71d27c",
+    "rawSize": [
+      2352,
+      1008
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_input_focus_dark",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "frame_input_focus_dark",
+    "trimBoxInRaw": [
+      81,
+      124,
+      2271,
+      892
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 32
+  },
+  "frame_menu": {
+    "colorProfile": {
+      "coloredFraction": 0.0352,
+      "dominant": "green",
+      "shares": {
+        "green": 0.9999,
+        "yellow": 0.0001
+      }
+    },
+    "declaredRatio": "3:4",
+    "frameInsets": {
+      "bottom": 0.0201,
+      "left": 0.0249,
+      "right": 0.0282,
+      "top": 0.0167
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 0.673,
+    "outBytes": 344542,
+    "outSha256": "cc197a9ec79f2dba5738460115d69a5a846477de71a45a9e381da4288a1dcd6f",
+    "outSize": [
+      603,
+      896
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.7068,
+      0.7997
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_menu-1.png",
+    "rawImported": false,
+    "rawSha256": "6b8edf021d6495abc30b6a36d07988fb6c90dbf502fda96616b58631bbb1c15c",
+    "rawSize": [
+      1344,
+      1792
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_menu",
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿"
+    },
+    "surfaceId": "frame_menu",
+    "trimBoxInRaw": [
+      176,
+      156,
+      1168,
+      1631
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 21
+  },
+  "frame_menu_dark": {
+    "colorProfile": {
+      "coloredFraction": 0.0303,
+      "dominant": "green",
+      "shares": {
+        "blue": 0.0009,
+        "green": 0.845,
+        "teal": 0.1541
+      }
+    },
+    "declaredRatio": "3:4",
+    "frameInsets": {
+      "bottom": 0.0223,
+      "left": 0.0315,
+      "right": 0.0315,
+      "top": 0.0234
+    },
+    "inverted": false,
+    "kind": "frame_fill",
+    "mode": "dark",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 0.7076,
+    "outBytes": 350284,
+    "outSha256": "9aa173df142bcae90498a274c2a5e89cd3116a07895d67ba8ec7adfb128dddaa",
+    "outSize": [
+      634,
+      896
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.6533,
+      0.7015
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-frame_menu_dark-1.png",
+    "rawImported": false,
+    "rawSha256": "d58ae3407c1d38947763450459e5c335c35eb394de3d800dc431ffb93881934f",
+    "rawSize": [
+      1344,
+      1792
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_frame_menu_dark",
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿"
+    },
+    "surfaceId": "frame_menu_dark",
+    "trimBoxInRaw": [
+      214,
+      250,
+      1130,
+      1545
+    ],
+    "trimPadBasis": "long",
+    "trimPadPx": 19
+  },
+  "loading": {
+    "colorProfile": {
+      "coloredFraction": 0.9232,
+      "dominant": "green",
+      "shares": {
+        "blue": 0.3033,
+        "green": 0.3955,
+        "yellow": 0.3012
+      }
+    },
+    "declaredRatio": "1:1",
+    "inverted": false,
+    "kind": "loading",
+    "mode": "light",
+    "noiseAlphaThreshold": 24,
+    "outAspect": 1.0,
+    "outBytes": 23202,
+    "outSha256": "48aa4176eea08c78051d60d49f4b01e9fe03cee7798c187d938d45d39fed0b60",
+    "outSize": [
+      256,
+      256
+    ],
+    "rawAttempt": 1,
+    "rawCoverageInCanvas": [
+      0.724,
+      0.724
+    ],
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-loading-1.png",
+    "rawImported": false,
+    "rawSha256": "81e0517c5465131a6398ff0a539ba6283d20eb91eb31ad67dd47b08786d25a01",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "resource": "watercolor_loading",
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝"
+    },
+    "surfaceId": "loading",
+    "trimBoxInRaw": [
+      78,
+      79,
+      1456,
+      1457
+    ],
+    "trimPadBasis": "width",
+    "trimPadPx": 133
+  }
+}

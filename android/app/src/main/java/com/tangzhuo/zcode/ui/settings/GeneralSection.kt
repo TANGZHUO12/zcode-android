@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +38,8 @@ import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
+import androidx.compose.foundation.layout.height
 
 /**
  * 设置里的「常规」（上游 `settingsPageHelpers.tsx` 的 GeneralSectionContent）。
@@ -137,8 +138,7 @@ private fun UpdateCard(model: AppModel) {
                 when {
                     state.phase == UpdateStore.Phase.Downloading -> Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                         val progress = state.progress
-                        if (progress >= 0) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LocalArtStyleSpec.current.linearProgress(Modifier.fillMaxWidth().height(4.dp), if (progress >= 0) progress else null, ZCodeTheme.colors.brand)
                         if (state.totalBytes > 0) {
                             Text(
                                 "${mb(state.downloadedBytes)} / ${mb(state.totalBytes)} MB",

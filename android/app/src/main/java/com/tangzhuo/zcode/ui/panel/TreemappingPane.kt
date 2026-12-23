@@ -72,11 +72,11 @@ fun TreemappingPane(model: AppModel) {
     val success = colors.success
     val warning = colors.warning
     val error = material.error
-    // 「只看过」的颜色：涂鸦保留原来的蓝；国风用主题的青玉色，不再写死蓝色。
-    // 用当前主题已解析的原生皮肤做穷尽 when（无 else），不是 ArtStyle != Doodle 的兜底分支。
+    // 「只看过」的颜色：涂鸦保留原来的蓝；水彩用主题的水蓝字色。
+    // 用当前主题已解析的原生皮肤做穷尽 when（无 else）。
     val viewed = when (LocalResolvedArtStyle.current.nativeSkin) {
         is ArtNativeSkin.Doodle -> Color(0xFF5B9BD5)
-        is ArtNativeSkin.Guofeng -> colors.iconBlue
+        is ArtNativeSkin.Watercolor -> colors.iconBlue
     }
     val accent = colors.accent
     val textMeasurer = rememberTextMeasurer()

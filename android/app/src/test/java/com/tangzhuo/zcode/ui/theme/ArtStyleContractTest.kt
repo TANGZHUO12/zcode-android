@@ -2,20 +2,20 @@ package com.tangzhuo.zcode.ui.theme
 
 import com.tangzhuo.zcode.data.ArtStyle
 import com.tangzhuo.zcode.ui.icons.DoodleIcon
-import com.tangzhuo.zcode.ui.icons.ukiyoe
+import com.tangzhuo.zcode.ui.icons.watercolor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.unit.dp
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 
 /**
- * 双主题并行契约的静态 + 单元检查：
- * - 两套主题各自提供完整 spec，新增第三种风格必须在穷尽 `when`/接口实现处编译期暴露；
- * - 共享 UI 不再按 ArtStyle 分支（也不再用「非 Doodle 当国风」的 else 兜底），DoodleImage 的图标解析穷尽；
- * - 根 ZCodeTheme 只消费契约，形状缓存键包含完整 artStyle + spec，LocalArtStyle/Spec 可跟踪重组。
+ * 两风格（时尚涂鸦 / 水彩极简）主题契约测试：优先直接调用 spec / 契约对象验证真实行为（含多线程并发解析），
+ * 再辅以少量边界守门（防止退役符号、直调 ProgressIndicator、贴图主线程解码、子树禁用 alpha 回流）。
  */
 class ArtStyleContractTest {
 
@@ -26,101 +26,11 @@ class ArtStyleContractTest {
         ).firstOrNull { it.isFile }?.readText()
             ?: error("找不到源文件 $relative（工作目录是 ${File(".").absolutePath}）")
 
-    private val themeFiles = listOf(
-        "ui/theme/ArtStyleSpec.kt",
-        "ui/theme/ArtStylePalette.kt",
-        "ui/theme/ArtStyleTheme.kt",
-        "ui/theme/Theme.kt",
-        "ui/theme/Doodle.kt",
-        "ui/theme/UkiyoeTheme.kt",
-    )
-
-    /** 这些共享页面/外壳文件完全不按 ArtStyle 分支，只读契约里的角色/形状/loading。 */
-    private val branchFreeSharedFiles = listOf(
-        "ui/components/Controls.kt",
-        "ui/settings/SettingsParts.kt",
-        "ui/settings/SettingsPage.kt",
-        "ui/shell/Dock.kt",
-        "ui/shell/PrimaryBar.kt",
-        "ui/shell/ProjectsPage.kt",
-        "ui/MainActivity.kt",
-    )
-
-    @Test
-    fun `both art styles map to distinct complete parallel specs and resolve completely in all four combinations`() {
-        val specs = ArtStyle.entries.associateWith { it.spec() }
-        assertEquals(2, specs.size)
-        assertNotEquals(specs.getValue(ArtStyle.Doodle), specs.getValue(ArtStyle.Guofeng))
-        for ((style, spec) in specs) {
-            assertSame(spec, style.spec())
-            assertEquals(style, spec.artStyle)
-            for (dark in listOf(false, true)) {
-                val resolved = spec.resolve(dark)
-                assertSame(spec, resolved.spec)
-                assertEquals(style, resolved.artStyle)
-                assertEquals(dark, resolved.dark)
-                when (style) {
-                    ArtStyle.Doodle -> assertTrue(resolved.nativeSkin is ArtNativeSkin.Doodle)
-                    ArtStyle.Guofeng -> assertTrue(resolved.nativeSkin is ArtNativeSkin.Guofeng)
-                }
-            }
-        }
-        // 每个语义图标的解析都由两套主题各自提供，且互不复用资源（新增图标若漏映射会在 ukiyoe() 的穷尽 when 处编译失败）。
-        for (icon in DoodleIcon.values()) {
-            val doodle = ArtStyle.Doodle.spec().icons.resolve(icon)
-            val guofeng = ArtStyle.Guofeng.spec().icons.resolve(icon)
-            assertEquals(icon.res, doodle)
-            assertEquals(icon.ukiyoe().res, guofeng)
-            assertNotEquals(doodle, guofeng)
-        }
-    }
-
-    @Test
-    fun `shared UI files never branch on ArtStyle or read guofeng tokens directly`() {
-        val enumAccess = Regex("""\bArtStyle\.[A-Za-z]""")
-        val directGuofeng = Regex("""\b(UkiyoeTheme|LocalUkiyoeColors)\b""")
-        for (file in branchFreeSharedFiles) {
-            val text = source(file)
-            assertFalse("$file 不应 import ArtStyle", text.contains("com.tangzhuo.zcode.data.ArtStyle"))
-            assertFalse("$file 不应直接比较/访问 ArtStyle 枚举", enumAccess.containsMatchIn(text))
-            assertFalse("$file 不应直接读国风 token", directGuofeng.containsMatchIn(text))
-            assertFalse("$file 不应有 if (…ArtStyle…)", Regex("""if\s*\([^)]*ArtStyle""").containsMatchIn(text))
-        }
-    }
-
-    @Test
-    fun `DoodleImage uses an exhaustive when and has no else fallback`() {
-        val text = source("ui/components/DoodleImage.kt")
-        assertTrue(text.contains("when (LocalArtStyle.current)"))
-        assertTrue(text.contains("ArtStyle.Doodle ->"))
-        assertTrue(text.contains("ArtStyle.Guofeng ->"))
-        assertFalse("DoodleImage 不能有 else 兜底", text.contains("else ->"))
-        assertFalse("DoodleImage 不能比较枚举", Regex("""(==|!=)\s*ArtStyle\.|ArtStyle\.[A-Za-z]+\s*(==|!=)""").containsMatchIn(text))
-    }
-
-    @Test
-    fun `theme dispatchers have no else fallback and spec mapping is exhaustive`() {
-        for (file in themeFiles) {
-            val text = source(file)
-            assertFalse("$file 不能有 else -> 兜底分支", Regex("""\belse\s*->""").containsMatchIn(text))
-        }
-        val spec = source("ui/theme/ArtStyleSpec.kt")
-        assertTrue(
-            "ArtStyle.spec 必须是穷尽 when",
-            spec.contains("fun ArtStyle.spec(): ArtStyleSpec = when (this)"),
-        )
-        assertTrue(spec.contains("ArtStyle.Doodle -> DoodleArtStyleSpec"))
-        assertTrue(spec.contains("ArtStyle.Guofeng -> GuofengArtStyleSpec"))
-        assertTrue(spec.contains("val LocalArtStyleSpec = compositionLocalOf"))
-        assertTrue(spec.contains("val LocalResolvedArtStyle = compositionLocalOf"))
-        assertTrue(source("ui/theme/Theme.kt").contains("val LocalArtStyle = compositionLocalOf"))
-    }
-
     private fun uiSources(): List<Pair<String, String>> {
         val uiRoot = listOf(
             File("src/main/java/com/tangzhuo/zcode/ui"),
             File("app/src/main/java/com/tangzhuo/zcode/ui"),
-        ).firstOrNull { it.isDirectory } ?: error("找不到 UI 源目录（工作目录是 ${File(".").absolutePath}）")
+        ).firstOrNull { it.isDirectory } ?: error("找不到 UI 源目录")
         return uiRoot.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .map { file -> file.relativeTo(uiRoot).path.replace('\\', '/') to file.readText() }
@@ -129,85 +39,168 @@ class ArtStyleContractTest {
     }
 
     @Test
-    fun `ordinary UI uses the loading contract instead of direct CircularProgressIndicator`() {
+    fun `two art styles resolve complete distinct contracts for light and dark`() {
+        val specs = ArtStyle.entries.associateWith { it.spec() }
+        assertEquals(2, specs.size)
+        assertEquals(listOf(ArtStyle.Doodle, ArtStyle.Watercolor), ArtStyle.entries)
+        assertEquals(DoodleArtStyleSpec, ArtStyle.Doodle.spec())
+        assertEquals(WatercolorArtStyleSpec, ArtStyle.Watercolor.spec())
+
+        for ((style, spec) in specs) {
+            assertEquals(style, spec.artStyle)
+            for (dark in listOf(false, true)) {
+                val r = spec.resolve(dark)
+                assertEquals(dark, r.dark)
+                assertEquals(style, r.artStyle)
+                assertEquals(spec, r.spec)
+                when (style) {
+                    ArtStyle.Doodle -> assertTrue(r.nativeSkin is ArtNativeSkin.Doodle)
+                    ArtStyle.Watercolor -> assertTrue(r.nativeSkin is ArtNativeSkin.Watercolor)
+                }
+            }
+        }
+        for (icon in DoodleIcon.values()) {
+            assertEquals(icon.res, DoodleArtStyleSpec.icons.resolve(icon))
+            assertEquals(icon.watercolor().res, WatercolorArtStyleSpec.icons.resolve(icon))
+        }
+    }
+
+    @Test
+    fun `spec has no global currentDark state even under concurrent interleaved resolves`() {
+        val errors = ConcurrentLinkedQueue<String>()
+        val start = CountDownLatch(1)
+        val threads = (0 until 8).map { t ->
+            Thread {
+                start.await()
+                repeat(300) { i ->
+                    val dark = (i + t) % 2 == 0
+                    val r = WatercolorArtStyleSpec.resolve(dark)
+                    if (r.dark != dark || r.zcode.dark != dark) errors += "resolve dark mismatch: $dark vs ${r.dark}"
+                    val expectedPrimary = watercolorSurfaceTextColor(ArtSurface.ButtonPrimary, dark)
+                    val got = WatercolorArtStyleSpec.surfaceTextColor(ArtSurface.ButtonPrimary, dark)
+                    if (got != expectedPrimary) errors += "surfaceTextColor leaked state: $got != $expectedPrimary"
+                    // 故意交叉请求另一套浅深，再回来确认不受影响
+                    WatercolorArtStyleSpec.resolve(!dark)
+                    if (WatercolorArtStyleSpec.surfaceTextColor(ArtSurface.ButtonDanger, dark) != watercolorSurfaceTextColor(ArtSurface.ButtonDanger, dark)) {
+                        errors += "danger text color changed after opposite resolve"
+                    }
+                }
+            }.apply { start() }
+        }
+        start.countDown()
+        threads.forEach { it.join(10_000) }
+        assertTrue("并发解析出现全局浅深串扰: ${errors.take(5)}", errors.isEmpty())
+
+        val sources = listOf("ui/theme/WatercolorTheme.kt", "ui/theme/WatercolorSurfaces.kt", "ui/theme/ArtTextures.kt").map(::source)
+        for (s in sources) {
+            assertFalse("spec 文件不得声明 currentDark 可变字段", Regex("""var\s+currentDark\b""").containsMatchIn(s))
+        }
+    }
+
+    @Test
+    fun `no retired guofeng skin files resources or executable symbols remain while font stays`() {
+        val retired = Regex("""\b(?:UkiyoeTheme|UkiyoeIcons|UkiyoeIcon|LocalUkiyoeColors|UkiyoeColors|GuofengArtStyleSpec)\b|\bArtStyle\.Guofeng\b|\bArtNativeSkin\.(?:Guofeng|Ukiyoe)\b|R\.drawable\.ukiyoe_""")
+        for ((rel, text) in uiSources()) {
+            text.lines().forEachIndexed { idx, raw ->
+                val stripped = raw.trim()
+                if (stripped.startsWith("import ") || stripped.startsWith("//") || stripped.startsWith("*") || stripped.startsWith("/*")) return@forEachIndexed
+                val code = raw.substringBefore("//")
+                assertFalse("$rel:${idx + 1} 残留退役国风皮肤符号: ${retired.find(code)?.value}", retired.containsMatchIn(code))
+            }
+        }
+        val root = listOf(File("."), File("..")).first { File(it, "src/main/java/com/tangzhuo/zcode/ui").isDirectory }
+        assertFalse(File(root, "src/main/java/com/tangzhuo/zcode/ui/theme/UkiyoeTheme.kt").exists())
+        assertFalse(File(root, "src/main/java/com/tangzhuo/zcode/ui/icons/UkiyoeIcons.kt").exists())
+        assertFalse(File(root, "src/test/java/com/tangzhuo/zcode/ui/icons/UkiyoeIconsTest.kt").exists())
+        val res = File(root, "src/main/res")
+        val ukiyoe = res.walkTopDown().filter { it.isFile && it.name.startsWith("ukiyoe_") }.toList()
+        assertEquals("ukiyoe 资源必须为 0", 0, ukiyoe.size)
+
+        assertTrue(File(res, "font/zcode_guofeng_regular.ttf").isFile)
+        assertTrue(File(res, "font/zcode_guofeng_medium.ttf").isFile)
+        assertTrue(File(root, "src/main/assets/licenses/LXGWWenKaiGB-OFL.txt").isFile)
+        val prefs = File(root, "src/main/java/com/tangzhuo/zcode/data/UiPrefs.kt").readText()
+        assertTrue(prefs.contains("FontMode.Guofeng") || prefs.contains("Guofeng(\"guofeng\")"))
+    }
+
+    @Test
+    fun `all loading and progress indicators in general UI go through ArtStyleSpec`() {
+        val direct = Regex("""\b(?:Circular|Linear)ProgressIndicator\s*\(""")
         val offenders = mutableListOf<String>()
-        var determinateProgressCalls = 0
-        val call = Regex("""\bCircularProgressIndicator\s*\(""")
         for ((rel, text) in uiSources()) {
             if (rel.startsWith("theme/") || rel.startsWith("icons/")) continue
             text.lines().forEachIndexed { index, raw ->
                 val stripped = raw.trim()
-                if (stripped.startsWith("import ") || stripped.startsWith("//") || stripped.startsWith("*") || stripped.startsWith("/*")) return@forEachIndexed
-                val code = raw.substringBefore("//")
-                if (call.containsMatchIn(code)) {
-                    if (rel == "conversation/Attachments.kt") determinateProgressCalls += 1
-                    else offenders += "$rel:${index + 1}"
-                }
+                if (stripped.startsWith("import ") || stripped.startsWith("//") || stripped.startsWith("*")) return@forEachIndexed
+                if (direct.containsMatchIn(raw.substringBefore("//"))) offenders += "$rel:${index + 1}"
             }
         }
-        assertTrue("普通页面不能直接调用 CircularProgressIndicator: $offenders", offenders.isEmpty())
-        assertEquals("只有图片附件的确定进度环可以保留直接调用", 1, determinateProgressCalls)
-        val attachments = source("ui/conversation/Attachments.kt")
-        assertTrue(attachments.contains("progress = { attachment.progress / 100f }"))
+        assertTrue("普通页面不能直接调 Material 进度控件（含线性与附件上传环）: $offenders", offenders.isEmpty())
     }
 
     @Test
-    fun `both art styles provide loading implementations and pages dispatch through the contract`() {
-        val spec = source("ui/theme/ArtStyleSpec.kt")
-        assertTrue(spec.contains("val progressIndicator: @Composable"))
-        assertTrue(spec.contains("val spinner: @Composable"))
-        val doodleSpec = source("ui/theme/Doodle.kt").substringAfter("internal object DoodleArtStyleSpec")
-        assertTrue(doodleSpec.contains("override val progressIndicator"))
-        assertTrue(doodleSpec.contains("CircularProgressIndicator"))
-        val guofengSpec = source("ui/theme/UkiyoeTheme.kt").substringAfter("internal object GuofengArtStyleSpec")
-        assertTrue(guofengSpec.contains("override val progressIndicator"))
-        assertTrue(guofengSpec.contains("GuofengInkSpinner"))
-        for (rel in listOf(
-            "ui/conversation/ConversationPane.kt",
-            "ui/conversation/Timeline.kt",
-            "ui/panel/FilesPane.kt",
-            "ui/settings/PlanCards.kt",
-            "ui/settings/WorkflowsPage.kt",
+    fun `shared controls use surface contract for primary card dialog input button divider and menu`() {
+        val controls = source("ui/components/Controls.kt")
+        for (pin in listOf(
+            "surface = surfaceKind",
+            "ArtSurface.ButtonDanger",
+            "ArtSurface.ButtonPrimary",
+            "ArtSurface.ButtonSecondary",
+            "ArtSurface.ButtonOutline",
+            "ArtSurface.ButtonGhost",
+            "surface = ArtSurface.Input",
+            "surface = ArtSurface.Dialog",
+            "state = ArtSurfaceState(focused = isFocused, error = error, enabled = enabled)",
+            "border = spec.menuStroke(resolved.roles)",
+            "Column(Modifier.menuSkin().padding(ZMenuPadding)",
+            "Box(modifier.fillMaxWidth().height(1.dp).themedDivider())",
+            "Box(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(1.dp).themedDivider())",
         )) {
-            val text = source(rel)
-            assertTrue("$rel 应通过 LocalArtStyleSpec 契约渲染 loading", text.contains("LocalArtStyleSpec.current.progressIndicator"))
+            assertTrue("Controls.kt 缺少契约消费：$pin", controls.contains(pin))
         }
+        assertFalse(controls.contains("R.drawable."))
+        assertFalse(controls.contains("ArtTextureStore"))
+
+        // 布局占位与内边距不变量：不拿表面皮肤改排版。
+        val dialog = controls.substringAfter("fun ZDialog(").substringBefore("fun ZTextField(")
+        assertTrue(dialog.contains(".padding(20.dp)"))
+        assertTrue(dialog.contains("ArtSurfaceState(titled = title != null)"))
+        assertFalse(dialog.contains("onSizeChanged"))
+
+        val settings = source("ui/settings/SettingsParts.kt")
+        val cardFn = settings.substringAfter("fun SettingsCard(").substringBefore("fun SettingsRow(")
+        assertTrue("SettingsCard 必须走 artSurface(ArtSurface.Card)", cardFn.contains("ArtSurface.Card") && cardFn.contains(".artSurface("))
+        assertTrue("SettingsCard 必须画真分隔线", cardFn.contains("drawRowDivider"))
+        assertFalse("SettingsCard 不能再用 outline 铺满背景靠行距露色", cardFn.contains(".background(outline)"))
     }
 
     @Test
-    fun `TerminalPane passes resolved shell background into WebView creation and rebuild`() {
-        val text = source("ui/panel/TerminalPane.kt")
-        assertTrue(text.contains("val shellBackground = when (LocalResolvedArtStyle.current.nativeSkin)"))
-        assertTrue(text.contains("is ArtNativeSkin.Doodle -> 0xFF171717.toInt()"))
-        assertTrue(text.contains("is ArtNativeSkin.Guofeng -> LocalResolvedArtStyle.current.zcode.terminal.toArgb()"))
-        assertTrue(text.contains("val webView = host.webView(context, shellBackground)"))
-        assertFalse(
-            "TerminalPane 不能在构造 WebView 时硬编码底色",
-            Regex("""setBackgroundColor\(\s*(?:0x|android\.graphics\.Color|Color\.)""").containsMatchIn(text),
-        )
-        assertTrue(text.contains("setBackgroundColor(background)"))
-        assertTrue(text.contains("private var background: Int? = null"))
-        assertTrue(text.contains("ensureWebView(context)"))
+    fun `texture store never decodes on caller thread and root preloads off main thread`() {
+        val storeSource = source("ui/theme/ArtTextures.kt")
+        val getBody = storeSource.substringAfter("operator fun get(@DrawableRes id: Int): ArtTexture?").substringBefore("\n    }")
+        assertFalse("绘制期 get 不能同步调用 decodeSampled", getBody.contains("decodeSampled"))
+        assertFalse("绘制期 get 不能调 BitmapFactory", getBody.contains("BitmapFactory"))
+        assertTrue("get 只查缓存并登记后台请求", getBody.contains("cache.peek") && getBody.contains("cache.request"))
+        assertTrue(storeSource.contains("Executors.newSingleThreadExecutor"))
+
+        val root = source("ui/theme/Theme.kt").substringAfter("fun ZCodeTheme(")
+        assertTrue(root.contains("ArtTextureStore.preload(textures)"))
+        assertTrue(root.contains("LaunchedEffect(context, textures)"))
+        assertFalse("根主题组合期不能直接取贴图", root.contains("ArtTextureStore["))
+
+        val themeWc = source("ui/theme/WatercolorTheme.kt").substringAfter("override fun surface(").substringBefore("override fun surfaceTextColor")
+        assertFalse("水彩 surface 不能对整条子树套 .alpha(", themeWc.contains(".alpha("))
+        assertFalse(themeWc.contains("currentDark"))
     }
 
     @Test
-    fun `root theme consumes resolved contract and shape caches key on full spec`() {
-        val theme = source("ui/theme/Theme.kt")
-        val root = theme.substring(theme.indexOf("fun ZCodeTheme("))
-        assertTrue(root.contains("val spec = artStyle.spec()"))
-        assertTrue(root.contains("val resolved = remember(spec, darkTheme) { spec.resolve(darkTheme) }"))
-        assertTrue(root.contains("colorScheme = resolved.material"))
-        assertTrue(root.contains("LocalResolvedArtStyle provides resolved"))
-        assertFalse("根主题不能自己按风格取色板", root.contains("zCodeColorsFor("))
-        assertFalse("根主题不能自己按风格取色板", root.contains("materialSchemeFor("))
-        assertFalse("根主题不能自己按风格取色板", root.contains("doodleColorsFor("))
-        assertFalse("根主题不能自己按风格取色板", root.contains("ukiyoeColors("))
-        assertFalse("根主题不能按 ArtStyle 分支", Regex("""(if|when)\s*\([^)]*artStyle""").containsMatchIn(root))
-
-        val doodle = source("ui/theme/Doodle.kt")
-        assertTrue(doodle.contains("remember(artStyle, spec, radius, seed, wobble)"))
-        assertTrue(doodle.contains("remember(artStyle, spec, seed, wobble)"))
-        val shape = source("ui/theme/ArtStyleTheme.kt")
-        assertTrue(shape.contains("remember(artStyle, spec, radius, fallback)"))
+    fun `texture preload lists and surface textures are wired per style and brightness`() {
+        assertTrue(DoodleArtStyleSpec.surfaceTextures(DoodleArtStyleSpec.resolve(false)).isEmpty())
+        assertTrue(DoodleArtStyleSpec.surfaceTextures(DoodleArtStyleSpec.resolve(true)).isEmpty())
+        assertEquals(WatercolorSurfaces.allTextures(false), WatercolorArtStyleSpec.surfaceTextures(WatercolorArtStyleSpec.resolve(false)))
+        assertEquals(WatercolorSurfaces.allTextures(true), WatercolorArtStyleSpec.surfaceTextures(WatercolorArtStyleSpec.resolve(true)))
+        assertEquals(16, WatercolorSurfaces.allTextures(false).size)
+        assertEquals(26, (WatercolorSurfaces.allTextures(false) + WatercolorSurfaces.allTextures(true)).distinct().size)
+        assertEquals(1.dp, WatercolorArtStyleSpec.menuStroke(WatercolorArtStyleSpec.resolve(false).roles)?.width)
     }
 }

@@ -127,6 +127,19 @@ Kotlin 编译器 2.5.0，两者不是一回事。）
 期间不要重复发同一条命令，也不要另起一个 `gradle`（两个一起跑会互相抢内存和缓存）。构建时内存峰值能到 1.7GB 左右，
 提醒用户把别的后台应用关掉。
 
+## 受控 JDB（zcode_jdb，16 个 `jdb_*` 工具）
+
+Java 控制台 `main` 类需要断点、单步、看线程或局部变量时用内置 MCP `zcode_jdb`（16 个：`jdb_start`、`jdb_stop`、`jdb_restart`、`jdb_break`、`jdb_breakpoint_list`、`jdb_breakpoint_delete`、`jdb_continue`、`jdb_step`、`jdb_next`、`jdb_finish`、`jdb_backtrace`、`jdb_locals`、`jdb_print`、`jdb_threads`、`jdb_output`、`jdb_state`）。它是内置 MCP，不是外置 CLI，不在「设置 → CLI」，不占 17 个外置工具名额，没有 `jdb` shell 命令或 `cli_run` 调试入口。工具都不进免确认清单，**默认需要审批**（选「始终允许」后由 App 权限设置决定是否再询问）。只调试本工具自己启动的 JVM：不 attach 已有进程、没有 PID/host/port 参数、不能调 APK/ART，也不看 JNI 里的 C 代码。
+
+- **引擎侧 broker 与可信工作区**：和 GDB 同构——模型侧每会话 stdio 代理只转发，真正的 JDI 会话、helper 和目标 JVM 在引擎（`:engine`）broker 里运行。工作区由 broker 按代理进程 `/proc` 的真实 cwd/pid+starttime/cmdline 核验（必须在 `workspace` 下一层，不回退 default，参数不能覆盖）。代理退出/被杀、死代理周期收割或引擎退出都会回收 helper 与目标的进程组；broker 有全局并发上限（默认最多 4 个调试会话）和按进程组 VmRSS 汇总的 RSS 预算看门狗（helper 进程组内非僵尸进程 VmRSS + 目标 JVM 独立进程组内非僵尸进程 VmRSS，不只算组长一个进程），原生启动器自身的内存预算检查也照常生效。
+- **运行时必须显式选**：`runtime="project"` 用项目 JDK 17（class 主版本 ≤61；老项目缺 `libjdwp.so` 时先跑一次 `java -version` 或 `zc_dep_ensure jdk` 触发自动补文件，快路同时检查 instrument 与 JDWP 两库）；`runtime="external"` 用外置 JDK 21（class 主版本 ≤65，须已装且开关开着）。显式选择、不随档位切、不自动回退：未安装/停用/缺 `libjdwp.so`/class 版本超上限都明确失败，换 runtime 先问用户。
+- **真实启动与反向 JDWP**：项目 JDK 走 `libzcjava.so`（目标 `-Xmx512m`、JDI helper `-Xmx256m`，环境白名单干净构造，原生护栏 `LD_PRELOAD=libzcguard.so` 与可信 `guard-rules.json` 强制 `enforce`、缺库/规则 fail closed）；外置 JDK 走 `libzctool run --program bin/java jdk`（目标 `-Xmx1024m`、helper `-Xmx256m` 加固定 `-D` 编码参数）。helper 在 `127.0.0.1` 随机回环端口开门岗监听；每次会话生成 256 位随机 `zcode.jdb.nonce` 以 `-Dzcode.jdb.nonce=...` 传给目标（`server=n,suspend=y` 主动连门岗，目标 JVM 不开放监听端口），`listen`/`spawn`/`accept` 分步，helper 逐帧校验后用 JDI 只读字段读取目标系统属性核对 nonce，一致才 `ready` 并关闭外部门岗监听（不读 `/proc/net/tcp`、fd 表或 `lsof`）。只加载导出的 JDI API 并编译为 Java 17 字节码（`--release 17`）。
+- **项目 JDB 临时目录与依赖路径**：项目级 JDK 依赖本体仍在项目桶 `~/.zcode/projects/<项目桶>/deps/jdk`（`lib/libjdwp.so` 与依赖标记不动、调试临时文件绝不写进依赖目录）。项目 JDK 的 JDI helper 与目标 JVM 共用**本项目桶内、每次会话唯一**的临时目录 `~/.zcode/projects/<项目桶>/jdb-tmp/<launchId>`（`TMPDIR` 与 `ZCODE_JDK_TMP` 同指它，不再共用全局 `files/cache/jdb-tmp`）。工作区必须是拒绝 `..` 和软链的真实目录；`close`/`closeSync`/会话结束或启动失败在回收 helper 与目标两个进程组后**只清理本会话这一个子目录**（不跟随软链、不碰其它会话目录与依赖源文件）。`classPath` 允许的依赖根已精确收窄（不给整个项目桶）：项目 JDK 只认当前项目桶 `deps` 根与 `gradle-home` 两个明确目录；外置 JDK 只认项目桶 `jdk-cache` 下明确的 `gradle-home` 与 `maven-repository` 两个子目录。桶下 `jdb-tmp`、`python-debug-*`（如 `python-debug-libs`、`python-debug-tmp`）以及 `jdk-cache` 根本身都不允许进入 `classPath`（即使里面放了真实 `.class` 也会被拒）。
+- **编译与 classpath**：调试编译必须带 `-g`（`javac -g -encoding UTF-8 -d out …`），否则 `jdb_locals` 报缺局部变量表。`mainClass` 写二进制类名（如 `demo.Main`）；`classPath` 给 1–128 个绝对真实路径（无 `..`、路径每一级都不能是软链、必须是真实目录或 `.jar`），只允许当前工作区或当前项目允许依赖根内（项目 JDK：`.zcode/projects/<项目桶>` 下的依赖/Gradle 缓存；外置 JDK：项目桶下 `jdk-cache`）。主类 `.class` 必须在某个**目录项**下唯一存在，不能只打包在 jar 里（jar 程序先解出类目录或把编译输出目录放进 `classPath`；jar 依赖可作其它条目）。不支持 `-jar` 或 jlink 自定义入口。
+- **启动、断点与步进**：`jdb_start` 后是 `ready`（目标 JVM 在入口前挂起，不自动停在 `main`）；先 `jdb_break(className, line)` 再 `jdb_continue`。类未加载时断点是 `pending: true`（删除会连同 `ClassPrepareRequest` 一起删）。类已加载时的非可执行行直接报错；待类准备断点在类加载时放不下会移除该断点并在恢复结果里返回 `breakpointWarnings`，**不会中断整个会话**。断点/步进用 `SUSPEND_ALL` 并统一 `vm.resume()`，旧 `StepRequest` 清理后再建、触发后再清，避免多线程漏恢复或报重复 step。
+- **安全查看**：「只读查看」指查看路径不调目标方法（无 `invokeMethod`/`newInstance`/`setValue`/`redefineClasses`、不调目标 `toString`），但 `jdb_continue`/`step` 运行的是目标代码本身。`jdb_locals`、`jdb_backtrace`（按区间最多取 32 帧）、`jdb_print` 固定读本次停住线程第 0 帧；`jdb_threads` 只读最多 128 个线程，不能切查看线程。`jdb_print` 只支持局部变量、`this.field` 字段链、非 `_` 开头的 `[非负整数]` 数组下标（每段最多一个 `[n]`）；**不支持**方法调用、赋值、算术、`arr[i]`、`arr.length`、负下标或切片。字符串按内部 `String.value`/`coder` 用纯 JDI 字段/数组只读接口有界拉取前缀（不整串拉取、不回退无界 `value()`，字段结构异常返回 `string unavailable`；截断若切在高代理回退一码元），其它自定义对象只给 `类名 id=…` 摘要，不展开字段。值深度上限 4、数组每项最多 16 个、字符串每条最多 2048 字符，并受每次结果总预算限制，超限标 `truncated`、不杀会话。
+- **输出、超时与收尾**：`args` 只传给 `main(String[])`（放在 `mainClass` 之后；即使参数写 `-Xmx` 或 `-agentlib` 也不会变成 JVM 开关）；目标 stdin 忽略（无交互输入，数据用 `args` 或文件）。源码查看直接用普通文件工具读 `.java`（本组工具不含 `jdb_source` / `jdb_memory`）。单次恢复 `timeoutMs` 默认 60000（1000–120000 整数）毫秒，超时不杀 JVM，先看 `jdb_state`/`jdb_output`；非 stop 调用执行中会立即回「上一条操作还在进行」，而 `jdb_stop` 随时可立即回收并杀两组（`jdb_stop` 返回前新的 `jdb_start`/`jdb_restart` 明确拒绝而不交错返回误导成功）。`jdb_output` 增量读取并清空（每流约 64 KiB 有界缓冲，溢出计入 `dropped*Bytes`/`truncated`）。无异常断点，崩溃看输出和状态；`jdb_restart` 重放结构化断点（失败项列 `breakpointReplayErrors`）。生命周期另有兜底：helper 被杀时引擎杀目标进程组；helper stdin EOF（引擎死亡）、空闲 30 分钟或收到 stop 都会在限时内执行 `vm.exit(137)`/`dispose` 并结束 helper。MCP 服务超时 180 秒；不经 `cli_run`，无 `cli_run` 的 600 秒总超时与运行期看门狗。真机 bionic `libjdwp.so` 加载与外置 glibc JDWP 仍须以真机实测为准。
+
 ## 体检：`zc doctor`
 
 `zc doctor` 查 9 项：aapt2、JDK 的 javac、d8、apksigner、JDK 里的 `javac` / `jmod` / `jlink` 链接、SDK 骨架、骨架里的 aapt2 链接、
@@ -148,8 +161,8 @@ Gradle 改道镜像、内存预算。哪一项不正常就照它给的那句话�
 6. 签名用的是这台手机自己的本地密钥（相当于 debug.keystore），编出来的 App 只适合自己装；同一个 App 再次安装是覆盖，数据不丢。
 7. 应用图标放 `res/mipmap-*/ic_launcher.png`，清单里写 `android:icon="@mipmap/ic_launcher"`。
 8. 纯 Java 工程的界面用系统自带控件（LinearLayout、TextView、Button…），主题用 `@android:style/Theme.Material.Light` 这类系统的，没有 AppCompat。
-9. **JDK 的 1.6.5 补了一个库**：`lib/libinstrument.so`（Gradle 的构建 JVM 起步要加载它）。1.6.4 装过 JDK 的老项目，
-   第一次用 `java` / `gradle` 时会自动补这一个文件；补的时候可能要下一次 92MB 的整包（同机之后的项目走共用缓存，不用再下）。
+9. **JDK 的补文件清单有两个**：`lib/libinstrument.so`（Gradle 构建 JVM 要加载）和 `lib/libjdwp.so`（受控 JDB 目标 JVM 的 JDWP 代理）。
+   老项目在 `java` / `javac` / `gradle` 触发安装器 `ensure` 时按 `repairFiles` 缺哪个补哪个（快路同时查这两个库）；补的时候可能要下一次 92MB 的整包（同机之后的项目走共用缓存，不用再下；只按原 `.deb` 大小和哈希补文件，不动 JDK 其它文件）。
 10. 清理：JDK / Kotlin / Gradle / SDK 骨架和依赖都在「设置 → 项目管理」里按项目清；不用的项目清掉能省几百 MB。
 
 ## 这几个是 shell 函数，写进脚本文件时

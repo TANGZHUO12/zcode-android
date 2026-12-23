@@ -14,11 +14,16 @@ assert.equal(helpers.includes("${CMAKE_BINARY_DIR}/jniLibs"), false, "不应再�
 assert.match(helpers, /if\(NOT DEFINED ZCODE_JNI_OUT_DIR\)/);
 assert.match(helpers, /-DZCODE_JNI_OUT_DIR/);
 assert.match(helpers, /zc build/);
+assert.match(helpers, /function\(zcode_enable_sanitizer target mode\)/);
+assert.match(helpers, /function\(zcode_add_trap_test test_name target\)/);
 
 const cgo = readFileSync(join(root, "engine/skills/c-go-projects/SKILL.md"), "utf8");
 assert.ok(cgo.includes("<项目根>/jniLibs/arm64-v8a/"));
 assert.ok(cgo.includes("-DZCODE_JNI_OUT_DIR="));
 assert.equal(cgo.includes("<build>/jniLibs/arm64-v8a/"), false, "c-go-projects 里不能还写旧默认目录");
+for (const needle of ["zcode_enable_sanitizer", "undefined-trap", "zcode_add_trap_test", "-mandroid-version-min=29", "SIGTRAP", "try_run"]) {
+  assert.ok(cgo.includes(needle), `c-go-projects 里缺少 sanitizer/API29 说明「${needle}」`);
+}
 
 const java = readFileSync(join(root, "engine/skills/java-projects/SKILL.md"), "utf8");
 assert.ok(java.includes("zcode_add_jni_library"));

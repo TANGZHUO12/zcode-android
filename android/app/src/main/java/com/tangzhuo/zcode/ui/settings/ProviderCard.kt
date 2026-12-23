@@ -66,6 +66,7 @@ import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 
 /** 上游 MODEL_PROVIDER_TEXT_IDLE_TRIGGER_MS：输入停下来这么久就自动保存。 */
 private const val IDLE_SAVE_MS = 1_200L
@@ -398,7 +399,7 @@ fun ProviderCard(
                     EmptyModels()
                 } else {
                     // 行与行之间的细线是容器底色从 1dp 的行距里露出来的。
-                    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(material.outline), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, RoundedCornerShape(8.dp))).background(LocalResolvedArtStyle.current.roles.rowSeparator), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         models.forEach { item ->
                             Column(Modifier.background(colors.card)) {
                                 ModelRow(

@@ -33,7 +33,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 ### 有什么
 
 - `gcc`、`g++` 是 shell 函数，自动带 5 个路径参数（数据在 `files/gcc/<sha 前 16 位>/`，不在 PATH 上；目录名是工具包内容的 sha256，
-  不是版本号）。**直接写名字，别手写 -B / --sysroot**：
+  不是版本号）和默认目标参数 `-mandroid-version-min=29`。**直接写名字，别手写 -B / --sysroot**：
 
       gcc -O2 -Wall hello.c -c              # 目标文件
       gcc -O2 -Wall a.c b.c -lm -o 程序      # 链接（产物是普通可执行文件，手机上不能直接跑）
@@ -66,9 +66,26 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
   `-Wl,-rpath,'$ORIGIN'`。
 - 拿不准就用 `-static-libstdc++`。
 
+### 默认目标 API 29 与 UBSan trap（显式 opt-in）
+
+App `minSdk` 是 29，但随包 GCC 驱动在没看到 `-mandroid-version-min=`（含 `@响应文件`）时会读设备 `ro.build.version.sdk` 追加目标（API34 设备会编成 34，即使 configure 写了 `--with-android-version-min=29`）。因此 shell `gcc`/`g++` 函数、`ZCODE_GCC_FLAGS`（含 builtin `make` 注入的那份）、CMake 的 `zc-gcc`/`zc-g++` 包装器统一默认补 `-mandroid-version-min=29`：`__ANDROID_MIN_SDK_VERSION__`/`__ANDROID_API__` 都是 29、链接按 API29，API29 产物在 API29–34+ 都能运行，旧产物不受影响。用户显式传 `-mandroid-version-min=N`（含 `@rsp`）时不再补 29，原样交驱动校验（驱动只收 10–99 两位数字，否则报 `invalid platform version`）；显式更高 API 是用户主动 opt-in，`N>29` 的产物最低只能跑在 API ≥ N 的设备上，不能当全设备兼容产物。
+
+内置 GCC 有 UBSan 插桩但**不带 `libubsan` 运行库**。本版唯一开放、显式 opt-in 的 sanitizer 是钉死这一组的 trap 模式：
+
+    # C：触发默认组 UB（如有符号溢出、移位越界、整数除零、空指针等）时 SIGTRAP；正常样本照常跑
+    gcc -O2 -g -fsanitize=undefined -fsanitize-trap=undefined -shared -fPIC -nostartfiles -Wl,-e,main ub.c -o ub.so -lgcc -lc
+    zc-run ./ub.so      # 正常退出码 0；触发 UB 被 SIGTRAP 杀死（shell $?=133），没有任何报告文字
+    # C++：同样把 trap 参数加到 g++ 共享库配方（含静态运行库与 __dso_handle）：
+    g++ -O2 -g -fsanitize=undefined -fsanitize-trap=undefined -shared -fPIC -nostartfiles -Wl,-e,main -static-libstdc++ -static-libgcc -Wl,--defsym,__dso_handle=0 ub.cpp -o ubxx.so -pthread -lc
+    zc-run ./ubxx.so
+
+- **参数必须钉死成这一组**：省略 `-fsanitize-trap=undefined` 或额外开未 trap 的检查（如 `-fsanitize=undefined,float-divide-by-zero`），链接行都会加 `-lubsan` 并报 `cannot find -lubsan`；后加 `-fno-sanitize-trap=undefined` 也会把 `-lubsan` 拉回来。
+- **边界**：只承诺默认 `undefined` 组的 trap 检查；**不检查 `vptr`**（trap undefined 会禁用 vptr，`-fsanitize-trap=vptr` 被驱动拒绝），**不做 ASan 那种堆 UAF / 堆越界检测**（`object-size` 只管静态可知大小的边界）；触发时只有信号 `SIGTRAP`、**没有 `runtime error:` 等 sanitizer 报告文本**，判据看信号/退出码（`zc-run`/`./x.so` 退出码 133），不要拿 grep 文字当判据。
+- **不提供的 sanitizer**：不提供 ASan / HWASan / TSan / LSan / MSan，也不提供不带 trap 的完整动态 UBSan 或 minimal UBSan（要运行库或 Clang，本版不进包）；不需要也不改 `LD_PRELOAD`、`guard.c`、`run.c` 或护栏顺序。
+
 ### Makefile
 
-`gcc` / `g++` 是函数，传不进 make 起的 `/system/bin/sh`。把 5 个参数换成环境变量 `ZCODE_GCC_FLAGS`：引擎启动时把与函数同源的 `ZCODE_GCC_FLAGS` 放进进程环境（`prepareGccTools().env` 合并进 `process.env`），函数文件 `~/.zcode/gcc-tools.sh` 也同源导出：
+`gcc` / `g++` 是函数，传不进 make 起的 `/system/bin/sh`。把 5 个路径参数（外加默认 `-mandroid-version-min=29`）换成环境变量 `ZCODE_GCC_FLAGS`：引擎启动时把与函数同源的 `ZCODE_GCC_FLAGS` 放进进程环境（`prepareGccTools().env` 合并进 `process.env`），函数文件 `~/.zcode/gcc-tools.sh` 也同源导出：
 
     CC = gcc
     CFLAGS = -O2 -Wall $(ZCODE_GCC_FLAGS)
@@ -77,8 +94,10 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
     CXX = g++
     CXXFLAGS = -std=c++17 -O2 -pthread $(ZCODE_GCC_FLAGS)
 
-注意：这样 `make` 出来的是普通可执行文件，**编得过但跑不了**。要跑就把链接那一步改成上面的共享库写法，
-测试也用 `zc-run`（比如 `make test` 的配方写 `zc-run ./测试.so`）。
+注意：这样 `make` 出来的是普通可执行文件，**编得过但跑不了**。要跑就把链接那一步改成上面的共享库写法，测试也用 `zc-run`（比如 `make test` 的配方写 `zc-run ./测试.so`）。`LDFLAGS` 也带上 `$(ZCODE_GCC_FLAGS)` 让链接同带默认 API；要显式换更高 API 时用 `filter-out` 替换而不是叠第二个值（避免宏重定义）：
+
+    override CFLAGS := $(filter-out -mandroid-version-min=%,$(CFLAGS)) -mandroid-version-min=34
+    override LDFLAGS := $(filter-out -mandroid-version-min=%,$(LDFLAGS)) -mandroid-version-min=34
 
 **外置工具里的 `make`（`zc-tool builtin make`）**：`builtin` 只放行第一批 10 个内置命令，`make` 在里面（`git` / `node` / `jq` / `rg` / `tree` / `patch` / `zip` / `xz` / `7zz` 也在）；它跑的是**整机护栏**（比工具窄权限宽）、白名单不是隔离。普通外置工具进程的环境过白名单，`ZCODE_GCC_FLAGS`（连同 `ZCODE_BUILD_TOOLS_*`、`GOROOT` 等）会被剥掉；但 `zc-tool builtin make` 不同：**guard-rules 会把同一套 `ZCODE_GCC_FLAGS` 注入它的固定规则环境**，而且它的 `PATH` 有 `files/bin`，Makefile 里 `CC = gcc` 能找到内置 GCC 并带上同样的 5 个路径参数。不过它编出来的仍是 **bionic 安卓产物**，不能给外置 glibc 工具加载；外置 glibc 库仍走 `zc-tool cc`（见第六节），或者把编译步骤交给模型自己在 shell 里做（转递）。`gcc` / `cc` / `g++` 函数不进 builtin，`builtin` **永久不放行**内置 `gcc` 全家。
 
@@ -99,7 +118,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - **产物不能直接 `./程序`**：`Permission denied`、退出码 126。用 `zc-run`（见上）或者打包成 APK。
 - **产物不能给外置工具加载**：编出来的是安卓 bionic 的 .so / 可执行文件；外置 R / Python / JDK / C# / Dart 是 glibc 进程，加载会失败。给它们编库用 `zc-tool cc`（第六节）。
 - **只能编 arm64 安卓**：没有 x86 / 电脑版。
-- **没有 LTO、OpenMP、sanitizer**：`-flto`、`-fopenmp`、`-fsanitize=*` 会报错或链接失败。要并行就用 `std::thread` / `pthread`。
+- **没有 LTO、OpenMP；sanitizer 只开放显式 opt-in 的 UBSan trap**：`-flto`、`-fopenmp` 不可用；裸 `-fsanitize=undefined`（不 trap）或 ASan 等会缺运行库失败；只用上面钉死的 trap 参数或 CMake 的 `zcode_enable_sanitizer(<target> undefined-trap)`，并行用 `std::thread` / `pthread`。
 - C++ 是 libstdc++（`libestdc++`），不是 libc++；模板报错里的路径是 GCC 的。
 - 头文件是安卓 bionic，不是 glibc：`<bits/...>` 之类 glibc 私有头没有，`/usr/include` 那些也不存在。
 - 编译很吃内存：同时开几个 `g++` 可能被系统杀；C++ 大文件一次编一个。
@@ -136,6 +155,9 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
     ninja -C build test                  # 也走正式的 CTest + zc-run emulator
     ninja -C build clean                 # 清理构建产物（不要删用户源码和 build 目录之外的路径）
 
+- **在 CMake 自定义命令里调内置 Poppler（`pdftotext` / `pdftoppm` / `pdfinfo`）**：它们是随 App 带的 bionic 命令，不走 `zc-tool`，也不在 `zc-tool builtin` 名单（调了返回 126）。配置时把真实入口传进缓存，例如 `cmake -S . -B build -DPDFTOTEXT_EXE="$(command -v pdftotext)"`；`CMakeLists.txt` 用 `add_custom_command(OUTPUT out.txt COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}" COMMAND "${PDFTOTEXT_EXE}" -layout in.pdf out.txt DEPENDS in.pdf VERBATIM)`，先 `-E make_directory` 建输出父目录，多页预期文件写进 `BYPRODUCTS`。
+- wrapper 在子进程内自己固定 `ZCODE_POPPLER_DATA` / `FONTCONFIG_*` / `XDG_CACHE_HOME`（缓存在 App 专用 `cache/poppler-fontconfig`，不是项目级 CMake 依赖缓存），无需调用方导出变量；输入输出都走项目普通文件。Poppler 自带页数（≤50）/DPI（≤600）/像素/输出字节上限、暂存后发布与失败回滚、超时进程组（60s/120s）和 RSS 限制，拒绝 `-upw`/`-opw` 密码参数（详见 `documents` 技能）；自定义命令失败要让 Ninja/CMake 如实报错，不要加忽略错误的前缀。
+
 - `cmake` 配置默认注入 `-DCMAKE_TOOLCHAIN_FILE=<files>/share/zcode-cmake/zcode-toolchain.cmake` 和
   `-DCMAKE_MAKE_PROGRAM=<files>/bin/ninja`；**不用自己写路径，也不要换成宿主编译器/其它工具链**。
   用户显式 `-G Ninja` / 同一个受保护工具链/稳定 ninja 不会重复加；换成别的生成器/工具链会被拒绝。
@@ -149,9 +171,28 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
   `gcc_s`/`gcc_s_asneeded`，产物不依赖未随 APK 打包的 `libegcc.so`/`libestdc++.so`。C++ 可执行目标还带 `__dso_handle=0`
   和 `-pthread`；所有目标按 16KB 页对齐链接（`-Wl,-z,max-page-size=16384`）。`try_run` / `add_test` / 自定义命令经
   `CMAKE_CROSSCOMPILING_EMULATOR=files/bin/zc-run` 真实执行，成功、失败、超时和退出码都如实回报，不伪造成功。
-- 编译器由工具链固定到稳定入口 `files/bin/zc-gcc` / `zc-g++`，sysroot、find 根和安装前缀都已收在工作区/稳定视图；
+- 编译器由工具链固定到稳定入口 `files/bin/zc-gcc` / `zc-g++`（包装器默认补 `-mandroid-version-min=29`），sysroot、find 根和安装前缀都已收在工作区/稳定视图；
   `find_package` / package registry 不读宿主全局注册表。
 - `CMAKE_BUILD_TYPE=Debug` 在当前规则里默认只追加 `-g`，没有显式 `-O` 时 GCC 默认就是 O0；需要把调优参数写死在构建记录里时，显式传 `CMAKE_C_FLAGS_DEBUG` / `CMAKE_CXX_FLAGS_DEBUG` 为 `-g -O0`，不要把“Debug”字样当成参数证明。
+
+### CMake UBSan trap：`zcode_enable_sanitizer`（默认目标完全不变）
+
+`ZCodeHelpers.cmake`（工具链已自动 include）提供显式 opt-in 接口，**不调用它的旧目标 flags 和产物完全不变**：
+
+    option(ENABLE_UB_TRAP "为选定目标开启 UBSan trap" OFF)
+    add_executable(ub_test ub.c)   # 产物 build/ub_test.so；假设参数 normal 正常退出、不带参数触发 UB
+    if(ENABLE_UB_TRAP)
+      zcode_enable_sanitizer(ub_test undefined-trap)
+    endif()
+    add_test(NAME ub_normal COMMAND ub_test normal)
+    zcode_add_trap_test(ub_overflow_traps ub_test)   # 后面的参数原样传给被测程序
+    # 然后：cmake -S . -B build -DENABLE_UB_TRAP=ON && cmake --build build && ctest --test-dir build --output-on-failure
+
+- **接口与 flags**：只接受 `zcode_enable_sanitizer(<target> undefined-trap)`（其它模式、`address`/`vptr-trap`、不存在的 target、`IMPORTED`/`INTERFACE` 都配置期 `FATAL_ERROR`，重复调用幂等）。向目标 `PRIVATE COMPILE_OPTIONS`（C/C++ 通用）追加 `-fno-sanitize=all -fno-sanitize-trap=all -fsanitize=undefined -fsanitize-trap=undefined`；`EXECUTABLE`/`SHARED`/`MODULE` 同时加 `PRIVATE LINK_OPTIONS`，`STATIC`/`OBJECT` 只加编译参数（链静态库的下游目标若也要 trap 需各自 opt-in）。
+- **为何不拉 libubsan 与顺序覆盖**：GCC 的 `flag_sanitize` 与 `flag_sanitize_trap` 是两个独立掩码，链接 spec 只在 `flag_sanitize & ~flag_sanitize_trap` 含未 trap 检查时才加 `-lubsan`。四元组先清空两个掩码再只开 undefined 并 trap，排在 `CMAKE_<LANG>_FLAGS`、`LINK_FLAGS`、调用前的 `target_*_options` 和这些位置里的 `@rsp` **之后**，所以之前开了非 trap sanitizer 也会被压掉。调用 helper **之后**再追加的 `target_*_options`（含 `@rsp`）排在后面可显式覆盖：后加 `-fno-sanitize-trap=...` 或 `-fno-sanitize=all` 会关掉 trap（未 trap 检查随之重新拉运行库）；注意只后加 `-fsanitize=undefined` **不会**清 trap 位（undefined 仍 trap）。
+- **重配置清理与全局 flags**：helper 不写 `CMAKE_C_FLAGS` 缓存或目录属性。用 `option()` 包住调用，`cmake -S . -B build -DENABLE_UB_TRAP=OFF` 重配置同一 build 目录后 helper 参数即从规则里消失（你自己写的其它 flags 原样保留），重建后不再 trap。反过来，不要把非 trap `-DCMAKE_C_FLAGS=-fsanitize=undefined` 放全局：CMake `project()` 的 `try_compile` 编译器自检也用 `CMAKE_C_FLAGS`，链接会拉 `-lubsan` 直接失败。
+- **CTest 真实 SIGTRAP 断言**：直接 `add_test` 跑 trap 样本会报 `SIGTRAP***Exception:`（`ctest` 退出码 8），**`WILL_FAIL TRUE` 也不会判通过**（它只反转非零退出码，不反转信号死亡）。要断言「确实因 UB 收到 SIGTRAP」用 `zcode_add_trap_test(<test名> <target> [args...])`：它在 `cmake -P` 里用 `execute_process` 经目标 `CROSSCOMPILING_EMULATOR`（工具链下是 `zc-run`）运行产物，断言 `RESULT_VARIABLE` 恰为 `SIGTRAP` 且无运行库报告文本（须先 `cmake --build` 再 `ctest`；正常退出 0、`SIGABRT`/`SIGSEGV` 都判失败）。自写脚本断言也查 `RESULT_VARIABLE STREQUAL "SIGTRAP"`，不 grep 文字。
+- **try_run / try_compile 边界**：target opt-in **不会传进 `try_compile`/`try_run`**，工程里只给个别目标开 trap 时普通 `try_run` 仍正常返回 `0`。显式让 `try_run` 被测程序带 trap（`COMPILE_DEFINITIONS` 传上述四元组列表）时是 **编译 `compile=TRUE`、运行变量 `FAILED_TO_RUN`**（输出变量里有 trap 前 stdout 和 `SIGTRAP`），不是数字退出码。也不要用 `try_run(... CMAKE_FLAGS "-DCMAKE_C_FLAGS=...")` 传 flag：`try_compile` 自己的 `-DCMAKE_C_FLAGS` 会盖掉它（实测 `run=0` 没插桩），传编译参数用 `COMPILE_DEFINITIONS` 或 `try_run` 前的目录 `CMAKE_C_FLAGS`（后者会影响后续 `try_compile`）。独立脚本调 CMake 也请保留/导出 `ZCODE_PROJECT_DIR`：缺失时 `try_compile` 子 cmake 按 `CMakeTmp` 算出不同项目哈希，可能因继承父进程 `FETCHCONTENT_BASE_DIR` 被 `zcode-project-env` 判越界。
 
 ### 并行预算与退出码
 
@@ -172,7 +213,7 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
   项目哈希是 `ZCODE_PROJECT_DIR`（没有时用真实当前目录）归一化后的 SHA-256 前 16 位（`/data/user/0` 与 `/data/data`
   统一成 `/data/data`），和 Go/JDK 等工具的项目缓存同一个算法。工具链通过受保护的 `files/bin/zcode-project-env` 校验
   项目根、缓存桶、标记和软链；显式 `FETCHCONTENT_BASE_DIR`/`CPM_SOURCE_CACHE` 只允许当前项目桶 `cmake` 下的安全子目录，
-  越界或软链会被拒绝。`ZCODE_PROJECT_DIR` 由环境保留，不要用构建目录或 `HOME` 顶替项目根。
+  越界或软链会被拒绝。`ZCODE_PROJECT_DIR` 由环境保留，不要用构建目录或 `HOME` 顶替项目根；独立脚本也显式保留/导出它，保证 `try_compile` 子进程算出的项目桶一致。
 - 两个项目互相隔离，不写全局包缓存/家目录缓存；清理统一在「设置 → 项目管理」里按项目清理（会保留 `project` 标记），
   不要自己 `rm -rf ~/.zcode/projects`。工具本体（CMake 资源、工具链文件）是受保护的 App 资产，模型不能改写。
 
@@ -257,7 +298,12 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 | `undefined reference to '__dso_handle'` | 编共享库时少了 `-Wl,--defsym,__dso_handle=0` | 补上（见上） |
 | `library "libestdc++.so" not found` | C++ 产物动态链接，运行库没找到 | 加 `-static-libstdc++ -static-libgcc` 重编 |
 | `Permission denied`、退出码 126 | 安卓不让执行数据目录里的文件 | 用 `zc-run`，或编成共享库 |
-| `-flto` / `-fopenmp` / `-fsanitize` 报错 | 这一版 GCC 没编这些 | 去掉；并行用 `std::thread` / `pthread` |
+| `-flto` / `-fopenmp` 报错 | 这一版 GCC 没开 LTO / OpenMP | 去掉；并行用 `std::thread` / `pthread` |
+| `cannot find -lubsan` 链接失败 | 用了不带 trap 的 `-fsanitize=undefined`，或额外开了没 trap 的 `float-divide-by-zero` 等，或后加了 `-fno-sanitize-trap=...` | 改用钉死的 `-fsanitize=undefined -fsanitize-trap=undefined`（CMake 用 `zcode_enable_sanitizer(<t> undefined-trap)`），去掉其它未 trap 的 sanitizer |
+| `-fsanitize-trap=vptr` 报 not supported | GCC trap 模式不支持 vptr | 去掉 vptr trap；不要承诺 C++ 虚表/vptr 检查 |
+| `invalid platform version` | `-mandroid-version-min=` 的值不是 10–99 两位数字（如 `9`、`100`、`abc`） | 改成合法两位数字；默认不加参数时工具链已固定 29 |
+| CTest 里测试报 `SIGTRAP***Exception:` 失败（含加了 `WILL_FAIL TRUE`） | 被测程序触发了 UBSan trap；`WILL_FAIL` 不反转信号死亡 | 预期 trap 的断言改用 `zcode_add_trap_test`；不想 trap 的正常测试不要对该目标开 trap |
+| `try_run` 结果变量是 `FAILED_TO_RUN` | `try_run` 的被测程序被信号（如 SIGTRAP）杀死 | 别把它当普通退出码解析；UB trap 断言放到 CTest 用 `zcode_add_trap_test` |
 | `go: command not found` | 这个安装包里没带 Go | 老实说没有，别下载 |
 | `import "C"` / cgo 报错 | 手机不支持 cgo | 换纯 Go 写法，或说明要上电脑 |
 | `go-test` 报「没有 WebAssembly」 | 手机开着 `--jitless` | 只能编译和检查，看不了运行 |
@@ -298,3 +344,6 @@ C 项目要跑测试、要快 → 先用 `cc`，最后用 `gcc` 出正式产物�
 - **没有任意 GDB 命令入口**：没有 `gdb_command` / `gdb_mi` / shell / Python / Guile / attach / `target remote` 等工具（这个 GDB 本身也没编入 Python / Guile，没有任何转义口子）；模型传的值只作为 `gdb_break` / `gdb_print` 等结构化参数使用。`gdb_print` 只看值（不能调用函数、赋值或使用 `$` 便利变量），`gdb_memory` 只认 `0x` 十六进制地址；所有命令参数看工具自己的 schema，不猜。
 - **自动加载边界**：工作区脚本和库一律不自动加载；只有 App 自带、位于受保护 `files/gdb/<版本>/lib` 的 `libthread_db.so.1` 用精确 safe-path 放行，用于多线程调试。这个例外不是工作区加载权限，也不是任意 GDB 设置入口。
 - **GDB 是给内置 C/C++ 调试用的**，不能拿来调试外置工具或绕过护栏；普通运行验证仍按上面 `zc-run` / 内置 GCC 的写法。
+- **UBSan trap 与 GDB 的边界（T3 待真机验收）**：trap 让进程收到 `SIGTRAP`（GDB 自己也用 SIGTRAP 做断点/单步），非断点 `brk` 在 App 内受控 GDB 下停在哪、信号是否重放、源码行/回溯是否符合预期**尚未在真机验收（T3 留给主线）**，不能写成已验证。UB 验证先用 `zc-run` / CTest（`zcode_add_trap_test`）；断点调试仍只用上面 16 个 `gdb_*` 工具（`-g -O0`、不 strip），不开 `gdb_command` / 任意 MI / shell / attach，不放松 `ptrace` / `LD_PRELOAD`；T3 结构化计划与判定器是仓库侧离线测试 / 验收 helper `tools/lib/gdb-trap-t3.mjs`（纯函数、不启动 GDB，不放进 `engine/gdb/`、也不随生产引擎包分发到 `files/engine/gdb/`；模型在会话里只用现有 16 个 `gdb_*` 工具执行步骤）。
+
+**别的语言断点别套 GDB，也不是没有调试器**：Python `.py` 用内置 MCP `zcode_pdb`（16 个 `pdb_*` 工具，`runtime` 显式选 `builtin` 内置 Python 或 `external` 外置 Python，见 `python-run`）；Java 控制台 `main` 类用 `zcode_jdb`（16 个 `jdb_*` 工具，`runtime` 显式选 `project` 项目 JDK 17 或 `external` 外置 JDK 21，见 `java-projects`）。它们和 GDB 一样是 App 内置 MCP（共用「每会话 stdio 代理 + `:engine` 回环 broker」结构），不是外置 CLI 命令、不占 17 个外置工具名额，不进免确认清单、默认需要审批（不是每次强制弹窗）。PDB `start` 后是 `ready`（首次 continue 停首行可执行代码），断点参数是 `path` + `line`；JDB `start` 后是入口前挂起的 `ready`（不自动停在 main），断点参数是 `className` + `line`。PDB 只看 Python 层、JDB 只看 Java 层；外置 Python 的 `ctypes` C 库、外置 JDK 的 JNI C 库内部断点不在三者范围内，内置 bionic `.so` 的 C 断点才用 GDB。

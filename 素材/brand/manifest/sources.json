@@ -1,0 +1,92 @@
+{
+  "generator": "libtv CLI (text-to-image only; no local reference images uploaded)",
+  "model": "Seedream 5.5",
+  "modelKey": "doubao-seedream-5-5",
+  "canvasUuid": "45169d1da77e4632b71a5968103b5832",
+  "parameters": {
+    "model": "Seedream 5.5",
+    "ratio": "1:1",
+    "quality": "2K",
+    "background": "transparent"
+  },
+  "sources": {
+    "brand-mark-1": {
+      "assetId": "brand-mark",
+      "attempt": 1,
+      "nodeName": "brand-mark-1",
+      "nodeKey": "i-s08E48DMi1",
+      "taskId": "20261223011903311239860",
+      "taskStatus": 2,
+      "resultUrls": [
+        "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/image/f250c66498634746bc3af5f0bcc57d10/1103917226_94ff13694c3e44109cb766770385484c.png"
+      ],
+      "canvasUuid": "45169d1da77e4632b71a5968103b5832",
+      "params": {
+        "model": "Seedream 5.5",
+        "ratio": "1:1",
+        "quality": "2K",
+        "background": "transparent"
+      },
+      "watermarkParam": false,
+      "prompt": "一枚原创的涂鸦打工人品牌标志：一顶圆润饱满的安全帽，帽顶有一道简洁的弧形加强筋，帽檐微微下压、右侧挂着一滴圆润的油漆垂滴；安全帽右下方斜靠一支圆胖简洁的画笔，左上方点缀两滴大小错落的圆润小漆点。整体是一个紧凑、几何感强、剪影清晰饱满的图形徽章，缩小到手机状态栏小图标尺寸时依然一眼能认出是一顶安全帽和一支画笔。只画这一组标志，硬性要求：纯透明背景（真实 PNG alpha 通道，不要棋盘格图案、不要纯色背景、不要任何底板、色块底或场景）；画面中绝对不要出现任何文字、汉字、英文单词、字母、数字、拼音、签名、落款或水印；尤其严禁出现字母 Z、Z 形折线徽章或 ZCode 字样；主体完整居中，占画面约七成，四周留白均匀，不裁切边缘。。风格：现代干净扁平插画带一点点轻柔薄涂质感，能同时融入手绘涂鸦与清雅淡彩两套界面；清晰自信、粗细适中的深藏青墨线勾边（线条顺滑、略带一点点手作温度，不要凌乱抖动，不要双笔重影）；色块干净平涂，只有极轻柔的薄涂层次；配色克制：雾霭蓝为主色、暖陶土红小面积点缀、芥末黄一点提亮、宣纸米白作亮面；不要贴纸白边，不要外发光，不要投影，不要背景渐变，不要3D立体渲染，不要塑料高光。",
+      "rawPng": "素材/brand/raw/brand-mark-1.png",
+      "rawJson": "素材/brand/raw/brand-mark-1.json",
+      "width": 2048,
+      "height": 2048,
+      "bytes": 2196971,
+      "sha256": "cc8a3e6c802d33199d2ec078ef5baf275b109987034e534fbc33f0d7eb720137"
+    },
+    "brand-doodle-1": {
+      "assetId": "brand-doodle",
+      "attempt": 1,
+      "nodeName": "brand-doodle-1",
+      "nodeKey": "i-LQRfPech6C",
+      "taskId": "20261223012103399939860",
+      "taskStatus": 2,
+      "resultUrls": [
+        "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/image/f250c66498634746bc3af5f0bcc57d10/1103918441_bfac47ed672d495d9e895499a7b493e3.png"
+      ],
+      "canvasUuid": "45169d1da77e4632b71a5968103b5832",
+      "params": {
+        "model": "Seedream 5.5",
+        "ratio": "1:1",
+        "quality": "2K",
+        "background": "transparent"
+      },
+      "watermarkParam": false,
+      "prompt": "一个可爱的涂鸦打工人小角色贴纸：圆润的米白色圆脑袋，戴一顶芥末黄的手绘安全帽，脸上只有两点圆眼睛和一道开心的弧线微笑；两只圆手，一只高高举着一支雾霭蓝的大马克笔、笔端喷出两道利落的陶土红与灰绿喷漆弧线，另一只叉在腰间；脚边有一小滩圆润的雾霭蓝油漆滴。造型极简饱满、轮廓圆胖，像一枚手绘角色贴纸。只画这个角色。硬性要求：纯透明背景（真实 PNG alpha 通道，不要棋盘格图案、不要纯色背景、不要任何底板、色块底或场景）；画面中绝对不要出现任何文字、汉字、英文单词、字母、数字、拼音、签名、落款或水印；尤其严禁出现字母 Z、Z 形折线徽章或 ZCode 字样；主体完整居中，占画面约七成，四周留白均匀，不裁切边缘。风格：手绘涂鸦贴纸插画，马克笔加墨水笔的手绘质感；深藏青色的墨线勾边，描边较粗、线条干净利落、略带手绘的抖动感；平涂的低饱和色块，只有淡淡的马克笔笔触肌理；颜色只用雾霭蓝、陶土红、芥末黄、灰绿、米白这几种；造型简洁、轮廓饱满、一眼能认出；不要渐变，不要投影，不要高光，不要3D渲染，不要文字，不要边框，不要底板；单个物体居于画面正中，占画面约七成，四周留白；纯透明背景。",
+      "rawPng": "素材/brand/raw/brand-doodle-1.png",
+      "rawJson": "素材/brand/raw/brand-doodle-1.json",
+      "width": 2048,
+      "height": 2048,
+      "bytes": 3181334,
+      "sha256": "70e1315c5b8ecbade7ea62a6b1e3272591fc1821fe1f7c5898778cea240dda0e"
+    },
+    "brand-watercolor-1": {
+      "assetId": "brand-watercolor",
+      "attempt": 1,
+      "nodeName": "brand-watercolor-1",
+      "nodeKey": "i-ltut5NZYeS",
+      "taskId": "20261223012103791229860",
+      "taskStatus": 2,
+      "resultUrls": [
+        "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/image/f250c66498634746bc3af5f0bcc57d10/1103918805_2a6963e30cde4b43b9a6dba39b791a40.png"
+      ],
+      "canvasUuid": "45169d1da77e4632b71a5968103b5832",
+      "params": {
+        "model": "Seedream 5.5",
+        "ratio": "1:1",
+        "quality": "2K",
+        "background": "transparent"
+      },
+      "watermarkParam": false,
+      "prompt": "一幅水彩极简小画：一顶圆润的安全帽轻轻放在画面正中，安全帽右前侧斜靠着一支细长的画笔，笔尖垂下一滴清透的朱红水彩颜料；安全帽左后方只有一小抹淡淡的玉绿水彩笔触。整幅画只有安全帽、画笔和这一小抹淡彩笔触，大面积留白，造型极简、安静透气，一眼认出安全帽与画笔。只画这一组主体。硬性要求：纯透明背景（真实 PNG alpha 通道，不要棋盘格图案、不要纯色背景、不要任何底板、色块底或场景）；画面中绝对不要出现任何文字、汉字、英文单词、字母、数字、拼音、签名、落款或水印；尤其严禁出现字母 Z、Z 形折线徽章或 ZCode 字样；主体完整居中，占画面约七成，四周留白均匀，不裁切边缘。风格：水彩极简插画（minimalist watercolor）；用纤细、干净利落、不抖动的深墨线轻轻勾出主体轮廓（线宽克制均匀，不要粗黑描边，不要贴纸白边，不要白色外轮廓）；填色是透明轻薄的水彩淡彩晕染，带一点点自然水痕与柔和边缘，颜色只用宣纸白（大量留白）、朱红、玉绿三种为主，墨色极少点睛；清淡通透、安静雅致、大面积留白；不要浓重厚涂，不要马克笔笔触，不要扁平硬边大色块，不要背景渐变，不要投影，不要3D，不要任何印章或装饰边框，不要多余圆点外框。",
+      "rawPng": "素材/brand/raw/brand-watercolor-1.png",
+      "rawJson": "素材/brand/raw/brand-watercolor-1.json",
+      "width": 2048,
+      "height": 2048,
+      "bytes": 2376301,
+      "sha256": "7dba5944c47a18e87e55a5c01d231bb8b970dffc99d556fb03c6c71c5c2e7c1b"
+    }
+  }
+}

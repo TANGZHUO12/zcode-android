@@ -137,7 +137,7 @@ class StringsSettingsEnglishTest {
         // ImageMagick 的显示名和简介照引擎英文表（catalog.imagemagick.*），有两档自己的短说明。
         assertEquals("ImageMagick (external)", CliStore.defaultDisplayName("imagemagick", null))
         assertEquals(
-            "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): covers what the built-in image tools can't do — formats such as TIFF / PSD / camera RAW / SVG / PDF, transparency, compositing, animation frames, batch processing, fine-grained filters and text layout. About 52 MB download, about 147 MB installed.",
+            "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): fills gaps in built-in image tools — TIFF / PSD / camera RAW / SVG, transparency, compositing, animation frames, batch edits, filters and text layout — plus PS / EPS (via Ghostscript) and complex post-processing of PDF page images; ordinary PDFs go to document_screenshot / built-in pdftoppm first. About 52 MB download, about 147 MB installed.",
             CliStore.defaultSummary("imagemagick"),
         )
         assertEquals(
@@ -305,10 +305,14 @@ class StringsSettingsEnglishTest {
         assertEquals(listOf("What it is", "What it can do", "Disk space", "Recommended device memory", "Sign-in"), detail.sections.map { it.heading })
         val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
         assertTrue(body, body.contains("ImageMagick 7.1.1") && body.contains("Debian 13"))
-        assertTrue(body, body.contains("TIFF / PSD / camera RAW / SVG / PDF") && body.contains("Ghostscript"))
-        assertTrue(body, body.contains("mogrify") && body.contains("montage") && body.contains("magick convert in.png out.jpg"))
+        assertTrue(body, body.contains("TIFF / PSD / ICO / camera RAW") && body.contains("SVG-to-PNG") && body.contains("Ghostscript"))
+        assertFalse(body.contains("TIFF / PSD / camera RAW / SVG / PDF"))
+        assertTrue(body, body.contains("mogrify") && body.contains("montage") && body.contains("imagemagick convert in.png out.jpg"))
+        assertFalse("详情正文不能教裸 magick 命令", Regex("(?<!image)magick\\b", RegexOption.IGNORE_CASE).containsMatchIn(body))
         assertTrue(body, body.contains("identify") && body.contains("stream"))
-        assertTrue(body, body.contains("7 usable mapped entry points") && body.contains("conjure") && body.contains("disabled by the security policy"))
+        assertTrue(body, body.contains("8 same-named shell wrapper functions") && body.contains("conjure") && body.contains("disabled by the security policy"))
+        assertTrue(body, body.contains("name=imagemagick without program") && body.contains("program=convert"))
+        assertTrue(body, body.contains("ordinary PDFs do not go to ImageMagick / Ghostscript first") && body.contains("complex post-processing") && body.contains("pdftoppm"))
         assertTrue(body, body.contains("network fetches (HTTPS and the like), pipes and @ files"))
         assertTrue(body, body.contains("dependency licenses in LICENSES/ in the install directory"))
         assertTrue(body, body.contains("As needed") && body.contains("Heavy jobs first"))
@@ -465,6 +469,8 @@ class StringsSettingsEnglishTest {
         assertTrue(body, body.contains("Python (external)") && body.contains("Python (external) must be installed and switched on first"))
         assertTrue(body, body.contains("167 MB") && body.contains("ocr-site"))
         assertTrue(body, body.contains("can't read PDFs directly"))
+        assertTrue(body, body.contains("built-in pdftoppm") && body.contains("ordinary PDFs don't default to ImageMagick") && body.contains("PS / EPS"))
+        assertFalse(body.contains("with document_screenshot or ImageMagick first"))
         assertTrue(body, body.contains("defaults to “As needed”") && body.contains("“Heavy jobs first”"))
         assertTrue(body, body.contains("deleting OCR doesn't delete each project's dependencies") && body.contains("Settings → Project Management → Dependencies"))
         val install = cliInstallConfirmDialog(item)
@@ -889,10 +895,10 @@ class StringsSettingsEnglishTest {
     fun `no entry leaks Chinese in English mode apart from the app name`() {
         AppLanguage.current = AppLanguage.EN_US
         val cjk = Regex("[\u3400-\u9fff]")
-        // 涂鸦zcode 是 App 的名字，英文里也照写。
+        // 涂鸦打工人 是 App 的名字，英文里也照写。
         val leaks = StringsSettings::class.java.declaredMethods
             .filter { it.name.startsWith("get") && it.parameterCount == 0 && it.returnType == String::class.java }
-            .map { it.name.removePrefix("get") to (it.invoke(StringsSettings) as String).replace("涂鸦zcode", "") }
+            .map { it.name.removePrefix("get") to (it.invoke(StringsSettings) as String).replace("涂鸦打工人", "").replace("涂鸦zcode", "") }
             .filter { (_, value) -> cjk.containsMatchIn(value) }
         assertTrue("英文下还露着中文：$leaks", leaks.isEmpty())
     }

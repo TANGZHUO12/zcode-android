@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -108,8 +110,8 @@ object DoodleTheme {
         @Composable get() = LocalDoodleColors.current
 }
 
-/** 伪随机（0..1）：同一个种子、同一个序号每次都给同一个数。 */
-private fun noise(index: Int, seed: Int): Float {
+/** 伪随机（0..1）：同一个种子、同一个序号每次都给同一个数。水彩形状的四角差异也用它。 */
+internal fun noise(index: Int, seed: Int): Float {
     val x = sin((index + 1) * 12.9898 + (seed + 1) * 78.233) * 43758.5453
     return (x - kotlin.math.floor(x)).toFloat()
 }
@@ -220,18 +222,47 @@ fun sketchShape(radius: Dp, seed: Int = 1, wobble: Dp = 1.dp): Shape = object : 
         Outline.Generic(sketchPath(size, with(density) { radius.toPx() }, with(density) { wobble.toPx() }, seed))
 }
 
-/** 手绘感的圆形（略扁、略歪）。 */
-fun sketchCircle(seed: Int = 1, wobble: Dp = 1.dp): Shape = object : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val side = min(size.width, size.height)
-        val path = sketchPath(Size(side, side), side / 2f, with(density) { wobble.toPx() }, seed)
-        return Outline.Generic(path)
+/**
+ * 手绘圆的采样点（纯 Kotlin，不碰 android.graphics.Path，JVM 可直接测）。
+ * 以目标区域中心为圆心、宽高各自独立为轴：非方形目标也得到铺满该区域的手绘椭圆，绝不会缩成左上角的小圆。
+ * 径向扰动只向内收，保证所有点都落在目标矩形内。
+ */
+internal fun sketchCirclePoints(width: Float, height: Float, seed: Int, wobblePx: Float, steps: Int = 96): List<androidx.compose.ui.geometry.Offset> {
+    if (width <= 0f || height <= 0f || steps < 4) return emptyList()
+    val cx = width / 2f
+    val cy = height / 2f
+    val rx = width / 2f
+    val ry = height / 2f
+    val amp = min(wobblePx, min(rx, ry) * 0.25f)
+    return List(steps) { i ->
+        val t = i.toFloat() / steps
+        val angle = 2.0 * PI * t
+        val d = amp * wave(t, seed)
+        // 内缩为正：用向内偏移量收缩半径，外缘永远不超出目标宽高。
+        val inward = if (d > 0f) d * 0.35f else -d
+        val kx = ((rx - inward).coerceAtLeast(rx * 0.5f)) / rx
+        val ky = ((ry - inward).coerceAtLeast(ry * 0.5f)) / ry
+        androidx.compose.ui.geometry.Offset(cx + rx * kx * cos(angle).toFloat(), cy + ry * ky * sin(angle).toFloat())
     }
+}
+
+private fun sketchCirclePath(size: Size, wobblePx: Float, seed: Int): Path {
+    val path = Path()
+    val pts = sketchCirclePoints(size.width, size.height, seed, wobblePx)
+    pts.forEachIndexed { index, p -> if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
+    if (pts.isNotEmpty()) path.close()
+    return path
+}
+
+/** 手绘感的圆形（略扁、略歪；非方形时为中心手绘椭圆，铺满给定区域）。 */
+fun sketchCircle(seed: Int = 1, wobble: Dp = 1.dp): Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Generic(sketchCirclePath(size, with(density) { wobble.toPx() }, seed))
 }
 
 /**
  * 记住一个形状：同一个种子不要每次重组都造一个新的（新对象会让底色和描边重画）。
- * 按当前 [ArtStyleSpec] 分发：涂鸦是原来的手绘形状，国风是干净切角。
+ * 按当前 [ArtStyleSpec] 分发：涂鸦是手绘形状，水彩是小圆角盒子形状。
  * 缓存键包含完整的 artStyle 和 spec 对象，切换美术风格不会继续用旧形状。
  */
 @Composable
@@ -260,9 +291,7 @@ private fun Shape.toPath(size: Size, direction: LayoutDirection, density: Densit
     }
 
 /**
- * 描边：按当前 [ArtStyleSpec] 分发。
- * 涂鸦是原来的手绘双笔（主笔 + 更细更淡的补笔）；国风是干净的一笔墨线（不手抖、不补笔，echo 忽略）。
- * 两套都收在形状里面，不会被边界裁掉。
+ * 描边：按当前 [ArtStyleSpec] 分发。涂鸦是原来的手绘双笔（主笔 + 更细更淡的补笔），收在形状里面不被边界裁掉。
  */
 @Composable
 fun Modifier.sketchBorder(
@@ -271,7 +300,7 @@ fun Modifier.sketchBorder(
     width: Dp = 1.2.dp,
     echo: Color? = null,
     seed: Int = 1,
-): Modifier = LocalArtStyleSpec.current.border(this, shape, color, width, echo, seed)
+): Modifier = LocalArtStyleSpec.current.border(this, shape, color, width, echo, seed, dark = LocalResolvedArtStyle.current.dark)
 
 private fun Modifier.doodleSketchBorder(
     shape: Shape,
@@ -304,56 +333,15 @@ private fun Modifier.doodleSketchBorder(
 }
 
 /**
- * 给一个矩形区域画墨线框（最常用的样子：圆角 12 的手绘框）。
- * 按当前 [ArtStyleSpec] 分发：涂鸦是手绘双笔框；国风是干净切角的一笔墨线（不补笔）。
- */
-@Composable
-fun Modifier.sketchFrame(
-    radius: Dp = 12.dp,
-    color: Color,
-    width: Dp = 1.2.dp,
-    echo: Color? = null,
-    seed: Int = 1,
-): Modifier = LocalArtStyleSpec.current.frame(this, radius, color, width, echo, seed)
-
-private fun Modifier.doodleSketchFrame(
-    radius: Dp,
-    color: Color,
-    width: Dp,
-    echo: Color?,
-    seed: Int,
-): Modifier = this.drawWithCache {
-    val path = sketchPath(size, min(with(this) { radius.toPx() }, min(size.width, size.height) / 2f), with(this) { 1.dp.toPx() }, seed)
-    val w = width.toPx()
-    val inset = w / 2f + 0.6.dp.toPx()
-    val dx = 1.dp.toPx()
-    val dy = -0.8.dp.toPx()
-    onDrawBehind {
-        translate(inset, inset) {
-            scale((size.width - 2 * inset) / size.width, (size.height - 2 * inset) / size.height, Offset.Zero) {
-                drawPath(path, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-        }
-        echo?.let {
-            translate(inset + dx, inset + dy) {
-                scale((size.width - 2 * inset - dx) / size.width, (size.height - 2 * inset + dy) / size.height, Offset.Zero) {
-                    drawPath(path, it, style = Stroke(w * 0.7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-            }
-        }
-    }
-}
-
-/**
  * 选中高亮：按当前 [ArtStyleSpec] 分发。
- * 涂鸦是原来的马克笔高亮（毛边、略不齐）；国风是干净的平涂切角底（朱砂/玉绿），没有马克笔圈和手抖。
+ * 涂鸦是原来的马克笔高亮（毛边、略不齐）；水彩是水彩笔触。
  */
 @Composable
 fun Modifier.markerHighlight(color: Color, seed: Int = 1, radius: Dp = 6.dp): Modifier =
     LocalArtStyleSpec.current.highlight(this, color, seed, radius)
 
 /**
- * 标签页 / 设置分区顶栏的选中高亮。[corner] 是国风切角底使用的圆角预算；
+ * 标签页 / 设置分区顶栏的选中高亮。[corner] 是切角底使用的圆角预算；
  * 涂鸦保持原来的默认马克笔半径，不因调用方传入不同 corner 改变旧行为。
  */
 @Composable
@@ -366,32 +354,9 @@ private fun Modifier.doodleMarkerHighlight(color: Color, seed: Int, radius: Dp):
     drawPath(path, color)
 }
 
-/** 手画的下划线（标题下面那一道略弯的线）。[progress] 用来做成动画：从左往右画出来。 */
-@Composable
-fun Modifier.squiggleUnderline(color: Color, width: Dp = 1.4.dp, amplitude: Dp = 1.dp, seed: Int = 1, progress: Float = 1f): Modifier =
-    LocalArtStyleSpec.current.underline(this, color, width, amplitude, seed, progress)
-
-private fun Modifier.doodleSquiggleUnderline(color: Color, width: Dp, amplitude: Dp, seed: Int, progress: Float): Modifier =
-    this.drawBehind {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@drawBehind
-        val amp = with(this) { amplitude.toPx() }.coerceAtMost(h / 2f)
-        val path = Path()
-        val steps = 40
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps
-            if (t > progress) break
-            val x = w * t
-            val y = h / 2f + amp * sin(2.0 * PI * (1.5f * t + noise(3, seed))).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        drawPath(path, color, style = Stroke(with(this) { width.toPx() }, cap = StrokeCap.Round))
-    }
-
 /**
  * 一个转圈 loading：任务运行中、设置刷新中用它代替 Material 的转圈。
- * 按当前 [ArtStyleSpec] 分发：涂鸦是慢速手绘转圈（两段断续弧、略随机大小）；国风是简洁的一笔墨弧（干净的圆环 + 一段弧）。
+ * 按当前 [ArtStyleSpec] 分发：涂鸦是慢速手绘转圈（两段断续弧、略随机大小），水彩是水彩环。
  */
 @Composable
 fun DoodleSpinner(modifier: Modifier = Modifier, color: Color = DoodleTheme.colors.ink, size: Dp = 16.dp, strokeWidth: Dp = 1.6.dp) {
@@ -448,6 +413,8 @@ internal object DoodleArtStyleSpec : ArtStyleSpec {
                 switchTrackOn = doodle.blue,
                 switchTrackOff = doodle.inkFaint.copy(alpha = doodle.inkFaint.alpha * 0.45f),
                 switchThumb = doodle.paper,
+                progressTrack = scheme.surfaceVariant,
+                rowSeparator = scheme.outline,
                 dockActiveFill = doodle.selectedInk,
                 dockActiveStroke = doodle.blue,
                 dockActiveEcho = doodle.inkEcho,
@@ -457,8 +424,6 @@ internal object DoodleArtStyleSpec : ArtStyleSpec {
                 activeTabBorder = null,
                 activeTabText = scheme.onSurface,
                 navDivider = doodle.inkSoft,
-                dividerLine = doodle.inkSoft,
-                dividerAccent = doodle.red,
             ),
             selectionColors = TextSelectionColors(
                 handleColor = zcode.iconBlue,
@@ -471,47 +436,45 @@ internal object DoodleArtStyleSpec : ArtStyleSpec {
     override fun shape(radius: Dp, seed: Int, wobble: Dp): Shape = sketchShape(radius, seed, wobble)
     override fun circle(seed: Int, wobble: Dp): Shape = sketchCircle(seed, wobble)
     override fun roleShape(radius: Dp, fallback: Shape): Shape = fallback
-    override fun border(modifier: Modifier, shape: Shape, color: Color, width: Dp, echo: Color?, seed: Int): Modifier =
+    override fun border(modifier: Modifier, shape: Shape, color: Color, width: Dp, echo: Color?, seed: Int, dark: Boolean): Modifier =
         modifier.doodleSketchBorder(shape, color, width, echo, seed)
-    override fun frame(modifier: Modifier, radius: Dp, color: Color, width: Dp, echo: Color?, seed: Int): Modifier =
-        modifier.doodleSketchFrame(radius, color, width, echo, seed)
     override fun highlight(modifier: Modifier, color: Color, seed: Int, radius: Dp): Modifier =
         modifier.doodleMarkerHighlight(color, seed, radius)
     override fun selectionHighlight(modifier: Modifier, color: Color, seed: Int, corner: Dp): Modifier =
         modifier.doodleMarkerHighlight(color, seed, 6.dp)
-    override fun underline(modifier: Modifier, color: Color, width: Dp, amplitude: Dp, seed: Int, progress: Float): Modifier =
-        modifier.doodleSquiggleUnderline(color, width, amplitude, seed, progress)
 
-    override fun drawVerticalDivider(scope: DrawScope, resolved: ResolvedArtStyle, color: Color) {
-        with(scope) {
-            val wavelength = 26.dp.toPx()
-            val amplitude = 0.7.dp.toPx()
-            val steps = max(8, (size.height / (wavelength / 8)).toInt())
-            val path = Path()
-            for (i in 0..steps) {
-                val t = i.toFloat() / steps
-                val y = size.height * t
-                val x = size.width / 2f + amplitude * sin(2.0 * PI * y / wavelength).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(path, color, style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round))
+    override fun verticalRule(modifier: Modifier, color: Color, dark: Boolean): Modifier = modifier.drawWithCache {
+        val wavelength = 26.dp.toPx()
+        val amplitude = 0.7.dp.toPx()
+        val steps = max(8, (size.height / (wavelength / 8)).toInt())
+        val path = Path()
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val y = size.height * t
+            val x = size.width / 2f + amplitude * sin(2.0 * PI * y / wavelength).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        val style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round)
+        onDrawBehind { drawPath(path, color, style = style) }
     }
 
-    override fun drawHorizontalDivider(scope: DrawScope, resolved: ResolvedArtStyle, color: Color) {
-        with(scope) {
-            val wavelength = 26.dp.toPx()
-            val amplitude = 0.7.dp.toPx()
-            val steps = max(8, (size.width / (wavelength / 8)).toInt())
-            val path = Path()
-            for (i in 0..steps) {
-                val t = i.toFloat() / steps
-                val x = size.width * t
-                val y = size.height / 2f + amplitude * sin(2.0 * PI * x / wavelength).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(path, color, style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round))
+    override fun horizontalRule(modifier: Modifier, color: Color, dark: Boolean): Modifier = modifier.drawWithCache {
+        val wavelength = 26.dp.toPx()
+        val amplitude = 0.7.dp.toPx()
+        val steps = max(8, (size.width / (wavelength / 8)).toInt())
+        val path = Path()
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val x = size.width * t
+            val y = size.height / 2f + amplitude * sin(2.0 * PI * x / wavelength).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        val style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round)
+        onDrawBehind { drawPath(path, color, style = style) }
+    }
+
+    override fun drawRowDivider(scope: DrawScope, resolved: ResolvedArtStyle, top: Float, heightPx: Float) {
+        scope.drawLine(resolved.material.outline, Offset(0f, top + heightPx / 2f), Offset(scope.size.width, top + heightPx / 2f), strokeWidth = heightPx)
     }
 
     override val spinner: @Composable (Modifier, Color, Dp, Dp) -> Unit = { modifier, color, size, strokeWidth ->
@@ -521,6 +484,48 @@ internal object DoodleArtStyleSpec : ArtStyleSpec {
     override val progressIndicator: @Composable (Modifier, Color, Dp, Dp) -> Unit = { modifier, color, size, strokeWidth ->
         CircularProgressIndicator(modifier.size(size), strokeWidth = strokeWidth, color = color)
     }
+
+    override val determinateProgress: @Composable (Modifier, Float, Color, Dp, Dp) -> Unit = { modifier, progress, color, _, strokeWidth ->
+        CircularProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = modifier, color = color, strokeWidth = strokeWidth)
+    }
+
+    override val linearProgress: @Composable (Modifier, Float?, Color) -> Unit = { modifier, progress, color ->
+        val track = LocalResolvedArtStyle.current.roles.progressTrack
+        if (progress != null) {
+            LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = modifier, color = color, trackColor = track)
+        } else {
+            LinearProgressIndicator(modifier = modifier, color = color, trackColor = track)
+        }
+    }
+
+    // ── 表面：涂鸦一律保持原来的程序绘制，不因契约变化改外观 ──
+    override fun surface(
+        modifier: Modifier,
+        surface: ArtSurface,
+        shape: Shape,
+        fill: Color,
+        border: Color?,
+        borderWidth: Dp,
+        echo: Color?,
+        state: ArtSurfaceState,
+        dark: Boolean,
+    ): Modifier = programmaticSurface(modifier, shape, fill, border, borderWidth, echo, dark)
+
+    override fun surfaceTextColor(surface: ArtSurface, dark: Boolean): Color? = null
+
+    override fun menuStroke(roles: ArtStyleRoles): BorderStroke = BorderStroke(1.dp, roles.menuBorder)
+
+    override fun menuContent(modifier: Modifier, dark: Boolean): Modifier = modifier
+
+    override fun menuContainerShape(default: Shape, dark: Boolean): Shape = default
+
+    override fun menuContainerColor(default: Color, dark: Boolean): Color = default
+
+    override val menuShadowElevation: Dp = 4.dp
+
+    override fun divider(modifier: Modifier, color: Color, dark: Boolean): Modifier = flatDivider(modifier, color)
+
+    override fun surfaceTextures(resolved: ResolvedArtStyle): List<Int> = emptyList()
 }
 
 /** 在一块区域里画一个小圆点（状态标记）。 */

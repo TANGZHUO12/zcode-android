@@ -683,6 +683,7 @@ DEFINE_REAL(char *, realpath, (const char *, char *));
 DEFINE_REAL(int, unlink, (const char *));
 DEFINE_REAL(int, unlinkat, (int, const char *, int));
 DEFINE_REAL(int, rmdir, (const char *));
+DEFINE_REAL(int, remove, (const char *));
 DEFINE_REAL(int, mkdir, (const char *, mode_t));
 DEFINE_REAL(int, mkdirat, (int, const char *, mode_t));
 DEFINE_REAL(int, rename, (const char *, const char *));
@@ -960,6 +961,18 @@ VIS BEGIN(int, rmdir, (const char *path))
     int refused = judge(AT_FDCWD, path, WRITE, 0);
     if (refused) DENY(refused);
     return REAL(rmdir)(path);
+}
+
+/*
+ * remove(3)：glibc / bionic 的 remove 在 libc 内部直接发 unlinkat / rmdir 系统调用，不经过上面钩住的
+ * unlink / unlinkat / rmdir 包装。Lua 的 os.remove 正是调 libc 的 remove（liblua5.4.so.0 的 dynsym 是
+ * UND remove@GLIBC_2.17）——不包 remove，Lua os.remove 就能绕过 judge 删掉窄权限范围外的文件。
+ * 与 unlink / rmdir 完全同口径：按 WRITE、flags 0 判，拒绝时返回 EACCES（读拒绝按 judge 规则为 ENOENT），放行后调真的 remove。
+ */
+VIS BEGIN(int, remove, (const char *path))
+    int refused = judge(AT_FDCWD, path, WRITE, 0);
+    if (refused) DENY(refused);
+    return REAL(remove)(path);
 }
 
 VIS BEGIN(int, mkdir, (const char *path, mode_t mode))

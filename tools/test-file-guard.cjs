@@ -169,6 +169,31 @@ test('受保护的目录', () => {
   assert.throws(() => rules.check(program, 'rw', 'open'), error => error.code === 'EACCES')
 })
 
+test('files/poppler 只读非秘密：读反例与写/删/改名/硬链接反例分开钉死', () => {
+  const { APP_PROTECTED_ROOTS, SECRET_ROOTS } = require(guardPath)
+  const popRoot = path.join(appDir, 'files', 'poppler')
+  const cmap = path.join(popRoot, 'versions', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'share', 'poppler', 'cMap', 'Adobe-GB1', 'Adobe-GB1-0')
+  fs.mkdirSync(path.dirname(cmap), { recursive: true })
+  fs.writeFileSync(cmap, 'CMap')
+  const currentEtc = path.join(popRoot, 'current', 'etc', 'fonts.conf')
+  assert.ok(APP_PROTECTED_ROOTS.includes('files/poppler'), 'files/poppler 必须在 APP_PROTECTED_ROOTS')
+  assert.ok(!SECRET_ROOTS.includes('files/poppler'), 'Poppler 资源不是秘密目录，不能进 SECRET_ROOTS')
+  assert.equal(rules.isSecret(rules.realPath(cmap)), false)
+  assert.equal(rules.isProtected(rules.realPath(cmap)), true)
+  // 正例：读放行（包括通过 current 软链读）
+  rules.check(cmap, 'ro', 'open')
+  rules.check(cmap, 'ro', 'readFile')
+  rules.check(currentEtc, 'ro', 'open')
+  // 反例：写、打开写、删、截断、重命名、chmod、硬链接全部拒绝
+  assert.throws(() => rules.check(cmap, 'rw', 'open'), e => e.code === 'EACCES')
+  assert.throws(() => rules.check(cmap, 'rw', 'writeFileSync'), e => e.code === 'EACCES')
+  assert.throws(() => rules.check(cmap, 'rw', 'unlinkSync'), e => e.code === 'EACCES')
+  assert.throws(() => rules.check(path.join(popRoot, 'current'), 'rw', 'unlinkSync'), e => e.code === 'EACCES')
+  assert.throws(() => rules.check(cmap, 'rw', 'rename'), e => e.code === 'EACCES')
+  assert.throws(() => rules.check(cmap, 'rw', 'chmodSync'), e => e.code === 'EACCES')
+  assert.throws(() => rules.check(cmap, 'rw', 'link'), e => e.code === 'EACCES')
+})
+
 test('名单只有一份：命令底线和文件护栏认的是同一组受保护目录，Python 那一侧也一致', () => {
   const { APP_PROTECTED_ROOTS } = require(guardPath)
   const hardline = require(path.resolve(__dirname, '..', 'engine', 'hardline.cjs'))

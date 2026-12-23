@@ -2,6 +2,7 @@ package com.tangzhuo.zcode.ui.settings
 
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.ui.BrandDisplay
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -30,7 +31,7 @@ fun groupSkills(skills: List<JsonObject>, query: String): ResourceGroups {
     val local = ArrayList<JsonObject>()
     val plugin = ArrayList<JsonObject>()
     for (skill in dedupeByPath(skills)) {
-        if (!matchesResourceQuery(query, skill.str("name"), skill.str("description"), skill.str("pluginName"))) continue
+        if (!matchesResourceQuery(query, skill.str("name"), BrandDisplay.skillDisplayName(skill), skill.str("description"), skill.str("pluginName"))) continue
         if (skill.str("scope") == "plugin") plugin += skill else local += skill
     }
     return ResourceGroups(local, plugin)

@@ -33,6 +33,72 @@ ZCode 平台隐式 `gcc_s`/`gcc_s_asneeded` 库的过滤放在仓库维护的
 `CMAKE_<LANG>_IMPLICIT_LINK_LIBRARIES_EXCLUDE` 环境变量），不修改上游 CMake 源码补丁；
 因此上游补丁、源码树与二进制哈希保持不变，只有运行时资产包与固定清单随 `zcode-cmake` 更新。
 
+## 默认目标 API 29 与 GCC UBSan trap（仓库维护层）
+
+改动只落在仓库维护的包装器、shell 函数与 `share/zcode-cmake` 里；上游 CMake/Ninja 源码补丁与二进制不变。
+
+### 默认目标 API 29（minSdk 一致性根因修复）
+
+随包 GCC 16.2.0（`libzcgcc.so` / `libzcgpp.so`）configure 虽带 `--with-android-version-min=29`，但驱动 extra-options 钩子
+在展开的选项里没看到 `-mandroid-version-min=` 时，会读 `__system_property_get("ro.build.version.sdk")`（读不到才回落 `"29"`）
+追加到选项尾部——在 API 34 设备上不加参数就把产物按 API 34 编（已在二进制 `0x139a04` 处反汇编核实）。钩子还逐个校验每个
+`-mandroid-version-min=` 值必须是 `10`–`99` 的两位数字（否则 `invalid platform version: %qs`），并在有显式值时不追加属性值。
+
+因此默认 API 29 统一落在四处：
+- shell `gcc` / `g++` 函数（`engine/gcc-tools.mjs`）：`zc_gcc_has_version_min` 检查 argv 与 `@rsp`，没有显式值时才补 `-mandroid-version-min=29`；
+- `ZCODE_GCC_FLAGS`（`engine/gcc-tools.mjs` 与 `engine/cli/builtin-tools.mjs` 的 `builtinGccFlagsForFiles` 同式，
+  `guard-rules.cjs` 给 builtin `make` 注入的也是这同一份）：固定包含 `-mandroid-version-min=29`；
+- CMake `zc-gcc` / `zc-g++`（`tools/native/zcode-gcc-wrapper.c` → `libzcwrap.so`）：检查 argv 与响应文件（支持引号、反斜杠、
+  嵌套 `@` 最多 4 层、64 MiB 总扫描字节上限），用户没显式给时才补 `-mandroid-version-min=29`。
+
+因为补上条件统一是「用户完全没给」，GCC 展开后命令行始终只有一个 `-mandroid-version-min=`，避免
+`%{mandroid-version-min=*: -D...=%*}` 按匹配项重复展开成宏重定义。用户显式 `-mandroid-version-min=N`（更高 API 属于显式
+opt-in）原样透传给驱动校验，产物最低运行 API 随 N 提高；旧产物不被修改，默认 API 29 产物可在 API 29–34+ 运行。
+Makefile 里要改 API 用 `override CFLAGS := $(filter-out -mandroid-version-min=%,$(CFLAGS)) -mandroid-version-min=34` 这类替换，
+避免与 `$(ZCODE_GCC_FLAGS)` 叠加出两个值。
+
+### `zcode_enable_sanitizer` / `zcode_add_trap_test`
+
+接口在 `share/zcode-cmake/ZCodeHelpers.cmake`（`zcode-toolchain.cmake` 自动 include）：
+
+- `zcode_enable_sanitizer(<target> undefined-trap)`：显式 per-target opt-in。向 target 的 `PRIVATE COMPILE_OPTIONS`
+  （C/C++ 通用）与可链接类型的 `PRIVATE LINK_OPTIONS` 追加 `-fno-sanitize=all -fno-sanitize-trap=all -fsanitize=undefined -fsanitize-trap=undefined`。
+  依据上游 GCC 16.2 `opts.cc` / `gcc.cc`：`-fsanitize=` 与 `-fsanitize-trap=` 分别改 `flag_sanitize` 与 `flag_sanitize_trap` 两个独立掩码；
+  链接 spec 的 `%:sanitize(undefined)` 条件是 `(flag_sanitize & ~flag_sanitize_trap & (SANITIZE_UNDEFINED | SANITIZE_UNDEFINED_NONDEFAULT)) != 0`。
+  先清空两个掩码再只开 `undefined` 并 trap，链接计划不含 `-lubsan`，也不被之前的非 trap sanitizer 或 `@rsp` 内容拖累。
+  结果只写 target 属性（`ZCODE_SANITIZER_MODE` / `ZCODE_SANITIZER_FLAGS`），不写 CACHE、不改 `CMAKE_<LANG>_FLAGS`、不影响兄弟目标与
+  `try_compile`/`try_run`；用户 `option()` 关闭后重配置同一 build 目录即清理干净。重复调用幂等；非法模式/目标配置期 `FATAL_ERROR`。
+- `zcode_add_trap_test(<test> <target> [args...])`：生成 CTest 测试，经 `cmake -P` + `execute_process`（带目标
+  `CROSSCOMPILING_EMULATOR`，即工具链下的 `zc-run`）运行产物，断言 `RESULT_VARIABLE` 为 `SIGTRAP` 且无运行库报告文本。
+  不依赖 `WILL_FAIL`（`WILL_FAIL` 不反转信号死亡）。未构建产物、正常退出、SIGABRT/SIGSEGV 都判失败。
+- 边界：只用现有 GCC trap；不改 `run.c`/`guard.c`/`LD_PRELOAD`；无 `libubsan`；不承诺 `vptr`（trap undefined 会禁用 vptr，
+  `-fsanitize-trap=vptr` 被 GCC 拒绝）或 ASan 级堆 UAF；无报告文本（不要匹配 `runtime error`）。
+  `try_run` 不继承 target opt-in；显式带 trap 编译的 `try_run` 得到 `compile=TRUE`、运行变量 `FAILED_TO_RUN`（输出含 `SIGTRAP`）；
+  `try_run` 的 `CMAKE_FLAGS "-DCMAKE_C_FLAGS=..."` 会被 `try_compile` 自身 `-DCMAKE_C_FLAGS` 盖掉，传 flag 用 `COMPILE_DEFINITIONS`。
+- 独立脚本请保留/导出 `ZCODE_PROJECT_DIR`（引擎给模型命令已设）：缺失时 `try_compile` 子 cmake 按 `CMakeTmp` 算出不同项目哈希，
+  可能因继承父进程 `FETCHCONTENT_BASE_DIR` 被 `zcode-project-env` 判越界。
+
+### GDB T3 结构化接口（真机执行留给主线）
+
+`tools/lib/gdb-trap-t3.mjs`（纯离线测试 helper，只供测试与验收脚本引用，不随 `engine/gdb` 打进生产引擎包）提供：
+- `gdbT3FixtureSource()` / `gdbT3FixtureInfo()`：`-g -O0` 夹具源码与从标记算出的断点行、trap 行；
+- `buildGdbT3Plan({ target, sourceFile, args? })`：只由现有 16 个白名单 `gdb_*` 工具组成的分步计划
+  （`gdb_start` → `gdb_break` → `gdb_continue`（断点）→ `gdb_continue`（预期 SIGTRAP）→ `gdb_backtrace` → `gdb_stop`），
+  附带编译参数与清理工具；`validateGdbT3PlanInputs` 用 `protocol.mjs` 真实 validator 校验每一步；
+- `evaluateGdbT3Run(plan, records, { executedOnAndroidDevice })`：核对断点命中、`signal-received` + `SIGTRAP` + 源码行/文件与回溯。
+  只要没传 `executedOnAndroidDevice: true` 或任一步不符，`deviceVerification` 都是 `"pending-real-device"`、`realDeviceVerified` 为 `false`。
+  它不开新 MCP 工具、不开任意 MI/shell/attach、不放松 `ptrace`/`LD_PRELOAD`；Mac 测试通过不等于 T3 真机通过。
+
+### 项目缓存 `choose_cache_path` 别名补丁的评估（结论：不带入）
+
+调研交接包里的 `respell_alias_like` 补丁只处理 `/data/user/0` 与 `/data/data` 互换：
+- 正常引擎命令由 `engine/project-tools.mjs` 提供 `ZCODE_PROJECT_DIR`，且工具链第一次配置后把 `zcode-project-env` 输出的
+  缓存路径（按 `files` 同一拼写生成）`FORCE` 写进 `CMakeCache.txt`，后续重配置读的缓存候选与 `--files` 本来就是同一拼写；
+  Q25 T8 初次失败的根因已核实是测试环境漏传 `ZCODE_PROJECT_DIR`，不是该别名路径缺陷。
+- 补丁写死了 user 0 两个别名：对 `/data/user/10` 等多用户目录与 `/data/user_de/0` 不通用，`like_prefix` 默认回落 `/data/data`
+  在多用户语义下没有价值；设备端也未验证（交接包里的设备实验脚本因变量未定义而自披露无效）。
+因此本版不改 `zcode-project-env.c`、不重编 `libzcprojectenv.so`；改为在文档里明确独立脚本带 `ZCODE_PROJECT_DIR` 的约定。
+
 ## 用法
 
 ```bash
@@ -140,7 +206,24 @@ tools/build-cmake-toolchain.sh --check
 # 小规模自测：语法、补丁洁净度、缺失输出失败、--verify-archive 拒绝坏包、
 # 宿主 CMake/CTest/Ninja 临时工程 smoke（不联网、不触碰源码缓存、不写工作树）
 tools/cmake/tests/test-build-cmake-toolchain.sh
+
+# 默认 API29 / GCC UBSan trap / CTest SIGTRAP / 参数与链接计划 / NDK ELF 专项
+node tools/test-sanitizer-trap.mjs
+# GDB T3 结构化计划与判定器离线测试（不代表真机 T3 通过）
+node tools/test-gdb-trap-t3.mjs
+# 既有 GCC / CMake / builtin / 原生指纹 / JNI 清单核对
+node tools/test-gcc-tools.mjs
+node tools/test-cmake-tools.mjs
+node tools/test-builtin-tools.mjs
+bash tools/build-native.sh --check
+python3 -I tools/jni-manifest.py --check
+python3 -I tools/pack-cmake-runtime.py --check
 ```
+
+`tools/pack-cmake-runtime.py` 默认写模式只重打 `engine/out/cmake-runtime.zip`（与 `.sha256`），写入前先核
+`android/prebuilts/cmake-manifest.sha256` 与当前资产源一致，绝不覆写该固定清单；清单缺失或不一致直接失败。
+资产源有意变更时，由维护者显式运行 `python3 -I tools/pack-cmake-runtime.py --update-manifest` 更新固定清单。
+T3 计划与判定 helper 已移到 `tools/lib/gdb-trap-t3.mjs`，不进入 `engine/gdb/` 与生产引擎包。
 
 ## 已知边界
 

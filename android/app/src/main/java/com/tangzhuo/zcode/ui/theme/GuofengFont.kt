@@ -6,7 +6,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.tangzhuo.zcode.R
 
 /**
- * 新国风体的字（1.7.6「国风简约」；设置里的显示名是「新国风体」，真实字体是霞鹜文楷 GB / LXGW WenKai GB，
+ * 新国风体的字（独立界面字体「新国风体」，不绑定任何美术风格皮肤；真实字体是霞鹜文楷 GB / LXGW WenKai GB，
  * SIL OFL 1.1，见 `docs/licenses`）。英文、数字、标点和中文共用这一套字，资源由字体流水线从官方文件整理而来
  * （`res/font/zcode_guofeng_regular.ttf`、`zcode_guofeng_medium.ttf`）。
  *

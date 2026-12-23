@@ -1,23 +1,25 @@
 package com.tangzhuo.zcode.data
 
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.StringsSettingsEn
 import com.tangzhuo.zcode.ui.StringsSettingsTable
+import com.tangzhuo.zcode.ui.Texts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 美术风格和界面字体的偏好模型（1.7.6「国风简约」）：两个键各存各的，
- * 解析规则和「切风格不覆盖显式字体」全在纯模型里（不依赖 Android SharedPreferences，纯 JVM 可测）。
+ * 美术风格与界面字体偏好模型（两风格：时尚涂鸦 / 水彩极简；新国风体为保留的独立字体）的纯行为测试。
+ * 直接验证从存储键解析、写回键值、模拟持久化后重读、历史/异常风格键非破坏回退、字体菜单显式覆盖。
  */
 class ArtStylePreferenceTest {
 
     private val artStyleKey = ArtStylePreference.KEY_ART_STYLE
     private val fontKey = ArtStylePreference.KEY_UI_FONT
 
-    /** 模拟把纯写模型给出的一组键值落到存储里（SharedPreferences 写的就是这一对）。 */
     private fun apply(raw: Map<String, String?>, write: Pair<String, String>): Map<String, String?> = raw + write
 
     @Test
@@ -26,135 +28,164 @@ class ArtStylePreferenceTest {
         assertEquals(ArtStyle.Doodle, preference.artStyle)
         assertNull(preference.fontOverride)
         assertEquals(FontMode.Doodle, preference.effectiveFont)
-        // 两个键名：风格是新键，字体沿用已有的 zcode-ui-font（老用户显式选过的不丢）。
         assertEquals("zcode-ui-art-style", artStyleKey)
         assertEquals("zcode-ui-font", fontKey)
     }
 
     @Test
-    fun `unknown values are ignored instead of turning into an explicit choice`() {
-        // 两个键都是认不出的值：风格回落时尚涂鸦，字体算没有覆盖。
-        val unknownBoth = ArtStylePreference.fromKeys("nonsense", "serif")
-        assertEquals(ArtStyle.Doodle, unknownBoth.artStyle)
-        assertNull(unknownBoth.fontOverride)
-        assertEquals(FontMode.Doodle, unknownBoth.effectiveFont)
-
-        // 国风风格 + 认不出的字体值：不是覆盖，也不是回落涂鸦体，而是跟风格的默认字体。
-        val guofengBadFont = ArtStylePreference.fromKeys(ArtStyle.Guofeng.key, "not-a-font")
-        assertEquals(ArtStyle.Guofeng, guofengBadFont.artStyle)
-        assertNull(guofengBadFont.fontOverride)
-        assertEquals(FontMode.Guofeng, guofengBadFont.effectiveFont)
+    fun `retired ukiyoe and abnormal guofeng art keys fall back to Doodle without touching stored font or map`() {
+        val table = mapOf(
+            "ukiyoe, no font" to (mapOf(artStyleKey to "ukiyoe") to FontMode.Doodle),
+            "ukiyoe + guofeng" to (mapOf(artStyleKey to "ukiyoe", fontKey to "guofeng") to FontMode.Guofeng),
+            "ukiyoe + system" to (mapOf(artStyleKey to "ukiyoe", fontKey to "system") to FontMode.System),
+            "ukiyoe + doodle" to (mapOf(artStyleKey to "ukiyoe", fontKey to "doodle") to FontMode.Doodle),
+            "guofeng + system" to (mapOf(artStyleKey to "guofeng", fontKey to "system") to FontMode.System),
+        )
+        for ((label, entry) in table) {
+            val raw = entry.first
+            val snapshot = raw.toMap()
+            val parsed = ArtStylePreference.fromKeys(raw[artStyleKey], raw[fontKey])
+            assertEquals("$label 应回退涂鸦", ArtStyle.Doodle, parsed.artStyle)
+            assertEquals("$label 字体规则", entry.second, parsed.effectiveFont)
+            // 非破坏：纯解析不修改原 map，也不偷偷写入字体键或把风格键改写掉。
+            assertEquals("$label 原存储不被改写", snapshot, raw)
+            if (fontKey in raw) assertEquals(raw[fontKey], parsed.fontOverride?.key)
+        }
+        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey("ukiyoe"))
+        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey("guofeng"))
+        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey(null))
+        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey(""))
+        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey("Guofeng"))
+        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey("nonsense"))
     }
 
     @Test
-    fun `invalid keys and values parse as no override or the default style`() {
+    fun `only two selectable art styles exist and ArtStyle enum never exposes Guofeng`() {
+        assertEquals(2, ArtStyle.entries.size)
+        assertEquals(listOf("doodle", "watercolor"), ArtStyle.entries.map { it.key })
+        assertFalse(ArtStyle.entries.any { it.name == "Guofeng" || it.key == "ukiyoe" })
+    }
+
+    @Test
+    fun `invalid font values are not treated as explicit override`() {
         assertNull(FontMode.overrideFromKey(null))
         assertNull(FontMode.overrideFromKey(""))
         assertNull(FontMode.overrideFromKey("GUOFENG"))
         assertNull(FontMode.overrideFromKey(" serif "))
-        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey(null))
-        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey(""))
-        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey("ukiyoe2"))
-        // 已知值能认出来。
         assertEquals(FontMode.Doodle, FontMode.overrideFromKey("doodle"))
         assertEquals(FontMode.System, FontMode.overrideFromKey("system"))
         assertEquals(FontMode.Guofeng, FontMode.overrideFromKey("guofeng"))
-        assertEquals(ArtStyle.Doodle, ArtStyle.fromKey("doodle"))
-        assertEquals(ArtStyle.Guofeng, ArtStyle.fromKey("ukiyoe"))
+
+        val badFontWatercolor = ArtStylePreference.fromKeys("watercolor", "serif")
+        assertNull(badFontWatercolor.fontOverride)
+        assertEquals(FontMode.System, badFontWatercolor.effectiveFont)
     }
 
     @Test
-    fun `each art style has its own default font`() {
+    fun `watercolor defaults to system font while explicit override survives style switches`() {
+        assertEquals(3, FontMode.entries.size)
+        assertEquals(FontMode.System, ArtStyle.Watercolor.defaultFont)
         assertEquals(FontMode.Doodle, ArtStyle.Doodle.defaultFont)
-        assertEquals(FontMode.Guofeng, ArtStyle.Guofeng.defaultFont)
-        // 没有字体键时实际字体 = 风格默认字体。
-        assertEquals(FontMode.Doodle, ArtStylePreference.fromKeys(ArtStyle.Doodle.key, null).effectiveFont)
-        assertEquals(FontMode.Guofeng, ArtStylePreference.fromKeys(ArtStyle.Guofeng.key, null).effectiveFont)
-    }
 
-    @Test
-    fun `no override follows the art style, an explicit override survives switching art style`() {
-        // 没选过字体：换风格，实际字体跟着风格默认走。
-        val following = ArtStylePreference.fromKeys(null, null).withArtStyle(ArtStyle.Guofeng)
-        assertEquals(FontMode.Guofeng, following.effectiveFont)
+        val following = ArtStylePreference.fromKeys(null, null).withArtStyle(ArtStyle.Watercolor)
+        assertEquals(FontMode.System, following.effectiveFont)
+        assertNull(following.fontOverride)
         assertEquals(FontMode.Doodle, following.withArtStyle(ArtStyle.Doodle).effectiveFont)
 
-        // 显式选了跟随系统：切到国风也不变成新国风体，切回涂鸦也不变成涂鸦体。
-        val system = ArtStylePreference.fromKeys(ArtStyle.Doodle.key, "system")
-        assertEquals(FontMode.System, system.effectiveFont)
-        val switched = system.withArtStyle(ArtStyle.Guofeng)
-        assertEquals(ArtStyle.Guofeng, switched.artStyle)
-        assertEquals(FontMode.System, switched.fontOverride)
-        assertEquals(FontMode.System, switched.effectiveFont)
-
-        // 在时尚涂鸦下显式选新国风体、在国风下显式选涂鸦体，都不被风格切换覆盖。
-        assertEquals(FontMode.Guofeng, ArtStylePreference.fromKeys(ArtStyle.Doodle.key, "guofeng").effectiveFont)
-        assertEquals(FontMode.Doodle, ArtStylePreference.fromKeys(ArtStyle.Guofeng.key, "doodle").effectiveFont)
+        // 显式选过的三种字体在水彩和涂鸦之间切换都不被改写。
+        for (font in FontMode.entries) {
+            val explicit = ArtStylePreference.fromKeys("doodle", font.key).withArtStyle(ArtStyle.Watercolor)
+            assertEquals(font, explicit.fontOverride)
+            assertEquals(font, explicit.effectiveFont)
+            assertEquals(font, explicit.withArtStyle(ArtStyle.Doodle).effectiveFont)
+        }
     }
 
     @Test
-    fun `old doodle and system font keys count as explicit choices`() {
-        // 升级前只有 zcode-ui-font、没有风格键：键里存的 doodle/system 就是用户显式选过的，切风格不被覆盖。
-        val oldDoodle = ArtStylePreference.fromKeys(null, "doodle")
-        assertEquals(ArtStyle.Doodle, oldDoodle.artStyle)
-        assertEquals(FontMode.Doodle, oldDoodle.fontOverride)
-        assertEquals(FontMode.Doodle, oldDoodle.withArtStyle(ArtStyle.Guofeng).effectiveFont)
+    fun `tapping current default font item in menu still forms explicit override and persists font key`() {
+        // 水彩默认是跟随系统：没选过字体时显示 System，用户点当前显示的「跟随系统」必须落显式 system。
+        val watercolorFollowing = ArtStylePreference.fromKeys("watercolor", null)
+        assertEquals(FontMode.System, watercolorFollowing.effectiveFont)
+        assertNull(watercolorFollowing.fontOverride)
 
-        val oldSystem = ArtStylePreference.fromKeys(null, "system")
-        assertEquals(ArtStyle.Doodle, oldSystem.artStyle)
-        assertEquals(FontMode.System, oldSystem.fontOverride)
-        assertEquals(FontMode.System, oldSystem.withArtStyle(ArtStyle.Guofeng).effectiveFont)
-    }
-
-    @Test
-    fun `setArtStyle writes only the art style key and never the font key`() {
-        // 换风格时纯写模型只给出一个键值，而且不是字体键。
-        val write = ArtStylePreference.artStyleWrite(ArtStyle.Guofeng)
-        assertEquals(artStyleKey, write.first)
-        assertEquals("ukiyoe", write.second)
-        assertFalse(write.first == fontKey)
-
-        // 模拟落盘后重新解析：原来显式选的 system 还在，切风格后仍是 system。
-        val oldSystem = mapOf<String, String?>(fontKey to "system")
-        val afterSwitch = apply(oldSystem, write)
-        assertTrue(afterSwitch.containsKey(artStyleKey))
-        assertEquals("system", afterSwitch[fontKey])
-        assertEquals(FontMode.System, ArtStylePreference.fromKeys(afterSwitch[artStyleKey], afterSwitch[fontKey]).effectiveFont)
-
-        // 原来没存字体键：切风格只多出风格键，字体键仍然不存在（不会顺手写成 doodle），实际字体跟新风格默认。
-        val noFont = emptyMap<String, String?>()
-        val afterSwitchNoFont = apply(noFont, write)
-        assertFalse(afterSwitchNoFont.containsKey(fontKey))
-        val parsed = ArtStylePreference.fromKeys(afterSwitchNoFont[artStyleKey], afterSwitchNoFont[fontKey])
-        assertEquals(ArtStyle.Guofeng, parsed.artStyle)
-        assertNull(parsed.fontOverride)
-        assertEquals(FontMode.Guofeng, parsed.effectiveFont)
-    }
-
-    @Test
-    fun `setFont writes only the font key and leaves the art style untouched`() {
-        val write = ArtStylePreference.fontWrite(FontMode.Guofeng)
-        assertEquals(fontKey, write.first)
-        assertEquals("guofeng", write.second)
+        val selectedSystem = watercolorFollowing.withMenuFontSelection("system")
+        assertEquals(FontMode.System, selectedSystem.fontOverride)
+        val write = ArtStylePreference.fontWrite(ArtStylePreference.fontFromMenuKey("system")!!)
+        assertEquals(fontKey to "system", write)
         assertFalse(write.first == artStyleKey)
 
-        // 模拟落盘后重新解析：风格键原样保留，只有字体覆盖变了。
-        val raw = mapOf<String, String?>(artStyleKey to "ukiyoe")
-        val afterFont = apply(raw, write)
-        assertEquals("ukiyoe", afterFont[artStyleKey])
-        assertEquals("guofeng", afterFont[fontKey])
+        // 模拟写入 SharedPreferences 后重读：显式 system 已存，之后切回涂鸦仍是跟随系统（不退回涂鸦体）。
+        val stored = apply(mapOf(artStyleKey to "watercolor"), write)
+        val reloaded = ArtStylePreference.fromKeys(stored[artStyleKey], stored[fontKey])
+        assertEquals(FontMode.System, reloaded.fontOverride)
+        val switchedBack = reloaded.withArtStyle(ArtStyle.Doodle)
+        assertEquals(FontMode.System, switchedBack.effectiveFont)
 
-        // 模型上换字体也只改覆盖，不改风格。
-        val state = ArtStylePreference.fromKeys(ArtStyle.Guofeng.key, null)
-        val after = state.withFont(FontMode.System)
-        assertEquals(ArtStyle.Guofeng, after.artStyle)
-        assertEquals(FontMode.System, after.fontOverride)
-        assertEquals(FontMode.System, after.effectiveFont)
+        // 涂鸦默认涂鸦体：点当前默认项「涂鸦体」同样形成显式 doodle 覆盖，切到水彩后仍是涂鸦体。
+        val doodleSelected = ArtStylePreference.fromKeys("doodle", null).withMenuFontSelection("doodle")
+        assertEquals(FontMode.Doodle, doodleSelected.fontOverride)
+        val doodlePersisted = apply(emptyMap(), ArtStylePreference.fontWrite(ArtStylePreference.fontFromMenuKey("doodle")!!))
+        val afterSwitchToWc = ArtStylePreference.fromKeys("watercolor", doodlePersisted[fontKey])
+        assertEquals(FontMode.Doodle, afterSwitchToWc.effectiveFont)
+
+        // 新国风体显式选择同样保留；非法菜单 key 不产生覆盖。
+        assertEquals(FontMode.Guofeng, ArtStylePreference.fromKeys("doodle", null).withMenuFontSelection("guofeng").fontOverride)
+        val unchanged = watercolorFollowing.withMenuFontSelection("not-a-font")
+        assertEquals(watercolorFollowing, unchanged)
+        assertNull(ArtStylePreference.fontFromMenuKey(null))
+        assertNull(ArtStylePreference.fontFromMenuKey("unknown"))
     }
 
     @Test
-    fun `guofeng display name is renamed consistently in Chinese and English`() {
-        assertEquals("国风简约", StringsSettingsTable.APPEARANCE_ART_STYLE_GUOFENG)
-        assertEquals("Guofeng Minimal", StringsSettingsEn.APPEARANCE_ART_STYLE_GUOFENG)
+    fun `setArtStyle writes only art style key and never clears legacy ukiyoe or font key on read`() {
+        val legacyStore = mutableMapOf<String, String?>(artStyleKey to "ukiyoe", fontKey to "guofeng")
+        val before = legacyStore.toMap()
+        val parsed = ArtStylePreference.fromKeys(legacyStore[artStyleKey], legacyStore[fontKey])
+        assertEquals(before, legacyStore)
+        assertEquals(ArtStyle.Doodle, parsed.artStyle)
+        assertEquals(FontMode.Guofeng, parsed.effectiveFont)
+
+        // 用户下一次主动选水彩：只写风格键为 watercolor，字体键 guofeng 原样保留。
+        val (k, v) = ArtStylePreference.artStyleWrite(ArtStyle.Watercolor)
+        assertEquals("zcode-ui-art-style", k)
+        assertEquals("watercolor", v)
+        legacyStore[k] = v
+        assertEquals("guofeng", legacyStore[fontKey])
+        val after = ArtStylePreference.fromKeys(legacyStore[artStyleKey], legacyStore[fontKey])
+        assertEquals(ArtStyle.Watercolor, after.artStyle)
+        assertEquals(FontMode.Guofeng, after.effectiveFont)
+    }
+
+    @Test
+    fun `art style and font names are bilingual and Guofeng skin strings are gone while font strings remain`() {
+        val cjk = Regex("[\\u3400-\\u9fff]")
+        assertEquals("水彩极简", StringsSettingsTable.APPEARANCE_ART_STYLE_WATERCOLOR)
+        assertEquals("Watercolor Minimal", StringsSettingsEn.APPEARANCE_ART_STYLE_WATERCOLOR)
+        assertEquals(2, listOf(StringsSettingsTable.APPEARANCE_ART_STYLE_DOODLE, StringsSettingsTable.APPEARANCE_ART_STYLE_WATERCOLOR).distinct().size)
+        assertEquals(2, listOf(StringsSettingsEn.APPEARANCE_ART_STYLE_DOODLE, StringsSettingsEn.APPEARANCE_ART_STYLE_WATERCOLOR).distinct().size)
+        // 新国风体的字体文案保留中英文。
+        assertEquals("新国风体", Texts.SETTINGS_UI_FONT_GUOFENG)
+
+        try {
+            AppLanguage.current = AppLanguage.ZH_CN
+            assertEquals("水彩极简", StringsSettings.APPEARANCE_ART_STYLE_WATERCOLOR)
+            assertEquals("时尚涂鸦", StringsSettings.APPEARANCE_ART_STYLE_DOODLE)
+            AppLanguage.current = AppLanguage.EN_US
+            for (value in listOf(
+                StringsSettings.APPEARANCE_ART_STYLE,
+                StringsSettings.APPEARANCE_ART_STYLE_DESCRIPTION,
+                StringsSettings.APPEARANCE_ART_STYLE_DOODLE,
+                StringsSettings.APPEARANCE_ART_STYLE_WATERCOLOR,
+                Texts.SETTINGS_UI_FONT_GUOFENG,
+            )) {
+                assertTrue(value.isNotBlank())
+                assertFalse("英文界面不应残留中文：$value", cjk.containsMatchIn(value))
+            }
+            assertEquals("Watercolor Minimal", StringsSettings.APPEARANCE_ART_STYLE_WATERCOLOR)
+            assertEquals("New Guofeng", Texts.SETTINGS_UI_FONT_GUOFENG)
+            assertNotEquals(StringsSettings.APPEARANCE_ART_STYLE_DOODLE, StringsSettings.APPEARANCE_ART_STYLE_WATERCOLOR)
+        } finally {
+            AppLanguage.current = AppLanguage.ZH_CN
+        }
     }
 }

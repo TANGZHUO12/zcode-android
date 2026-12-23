@@ -177,7 +177,7 @@ object StringsSettingsTable {
     // 同上，和 catalog.php.description 逐字一样。
     const val CLI_SUMMARY_PHP = "PHP 8.4（Debian 13 官方包，命令行 php）：跑 PHP 脚本、连 SQLite、处理图片（gd）、发 HTTPS 请求、用 Composer 管依赖；没有 fpm / apache / pear / mysqli，不能用 mail()、System V IPC、FFI。下载约 35 MB、装好约 111 MB。"
     // 同上，和 catalog.imagemagick.description 逐字一样。
-    const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。"
+    const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置做不到的 TIFF / PSD / 相机 RAW / SVG、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版，以及 PS / EPS 栅格化（Ghostscript）和 PDF 页面图复杂后处理；普通 PDF 优先 document_screenshot / 内置 pdftoppm。下载约 52 MB、装好约 147 MB。"
     // 同上，和 catalog.dotnet.description 逐字一样。
     const val CLI_SUMMARY_DOTNET = "微软官方 .NET 10 SDK（长期支持版）：新建、编译、运行、测试、发布 C# 工程，自带 ASP.NET Core；下载源只有微软官方服务器。下载约 237 MB、装好约 689 MB。"
     // 同上，和 catalog.sqlline.description 逐字一样；许可兜底是引擎没报 license 时详情页副标题用的那一串。
@@ -261,11 +261,11 @@ object StringsSettingsTable {
     const val CLI_DETAIL_PHP_LIMITS = "• 用不了这些：没有 fpm / apache / pear / mysqli，没有编译器、装不了扩展，也不能连 MySQL / PostgreSQL；不能用 mail()（安卓上没有 sendmail）、System V IPC 那几个扩展和 FFI。"
     const val CLI_DETAIL_PHP_SWITCH = "• App 里没有内置的 PHP，所以只有开关、不分「省着用 / 大活优先」两档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
     const val CLI_DETAIL_PHP_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
-    // 外置 ImageMagick（1.7.x）：有两档，只管模型平时先用内置还是先用外置，装的内容不分档；「能干什么」下面四条：能力、入口、Ghostscript 与加固、两档说明。
+    // 外置 ImageMagick（1.7.x）：有两档，只管模型平时先用内置还是先用外置，装的内容不分档；「能干什么」下面四条：能力、入口（shell imagemagick / cli_run program）、PDF 与 PS/EPS 路由与加固、两档说明。
     const val CLI_DETAIL_IMAGEMAGICK_WHAT = "ImageMagick 7.1.1，用的是 Debian 13 的官方包（111 个包），带 Ghostscript 10.05 和文泉驿微米黑、正黑两个中文字体。来源是 Debian 官方地址加国内镜像，由你在这里自己下载安装，不随 App 包分发，许可为 ImageMagick License（类 Apache-2.0），各依赖库许可见安装目录 LICENSES/。受窄权限护栏约束：只能读写当前工作区和它自己的家，下载文件夹、别的项目、引擎和凭据都碰不到。"
-    const val CLI_DETAIL_IMAGEMAGICK_CAN_DO = "• 补足内置图像工具做不到的：TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理（mogrify）、拼图（montage）、精细滤镜和文字排版。"
-    const val CLI_DETAIL_IMAGEMAGICK_ENTRY = "• 主入口只有 magick 一个，子命令直接跟在后面（如 magick convert in.png out.jpg）；另有 7 个可用的映射入口 convert / identify / mogrify / composite / montage / compare / stream，等于 magick 后面跟同名子命令（第 8 个 conjure 靠 MSL，被安全策略禁用）。"
-    const val CLI_DETAIL_IMAGEMAGICK_LIMITS = "• 读 PDF / PS / EPS 靠一起装的 Ghostscript；安全策略在它自己的配置里，禁用了 MSL（所以 conjure 不能用）、联网取图（HTTPS 等）、管道和 @ 文件。"
+    const val CLI_DETAIL_IMAGEMAGICK_CAN_DO = "• 补足内置图像工具做不到的：TIFF / PSD / ICO / 相机 RAW、SVG 转 PNG 等格式、透明通道、多图合成、动图逐帧、批量处理（mogrify）、拼图（montage）、精细滤镜和文字排版；单张常规转格式、压缩、加水印优先内置 image_convert / image_edit。"
+    const val CLI_DETAIL_IMAGEMAGICK_ENTRY = "• 入口：交互 shell 主函数是 imagemagick（子命令跟在函数名后，如 imagemagick convert in.png out.jpg、imagemagick identify a.png），另有 8 个同名 shell 映射函数 convert / identify / mogrify / composite / montage / compare / conjure / stream（conjure 因 MSL 被安全策略禁用）；cli_run 主入口写 name=imagemagick、不传 program（args 可带 convert 子命令），映射入口写 program=convert（或 identify 等）、args 不再重复子命令。"
+    const val CLI_DETAIL_IMAGEMAGICK_LIMITS = "• PDF / PS 路由与加固：普通 PDF 不优先走 ImageMagick / Ghostscript——直接看页用 document_screenshot，文字/页数用 read_document / pdftotext / pdfinfo，工作区 PNG/JPEG/PPM 优先内置 pdftoppm；只有 PS / EPS 栅格化（靠一起装的 Ghostscript）或已转出 PDF 页面图的复杂后处理才用外置 ImageMagick。安全策略禁用了 MSL（conjure 不能用）、联网取图（HTTPS 等）、管道和 @ 文件。"
     const val CLI_DETAIL_IMAGEMAGICK_SWITCH = "• 装好后两套共存，默认「省着用」（内置图像工具够用就用内置，内置做不到的才用它），也可以切到「大活优先」（成批、大图、多步处理直接用它）；两档只管模型平时先用内置还是先用外置，装的内容不分档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
     const val CLI_DETAIL_IMAGEMAGICK_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     // 外置 C# / .NET SDK（1.7.x）：App 里没有内置 .NET，只有开关；会编译，编出来的程序能在当前工作区里直接跑。
@@ -459,7 +459,7 @@ object StringsSettingsTable {
 
     /** 各个 Store 在还没连上服务端时给的同一句话。 */
     const val SERVER_NOT_CONNECTED = "还没有连上服务端"
-    const val SERVER_ZCODE_NOT_CONNECTED = "ZCode 还没连上"
+    const val SERVER_ZCODE_NOT_CONNECTED = "涂鸦打工人还没连上"
     const val ACCOUNT_NO_AUTHORIZE_URL = "服务端没有返回授权地址"
     // 任务那边的提示（AppStore、ConversationSession）。
     const val APP_RESTART_FAILED = "重启失败，请查看任务状态后重试"
@@ -526,7 +526,7 @@ object StringsSettingsTable {
 
     // ---- 装自己编出来的 App（build/ApkInstaller.kt、build/InstallResultReceiver.kt）----
 
-    const val APK_INSTALL_NO_PERMISSION = "还没有给涂鸦zcode「安装未知应用」的权限"
+    const val APK_INSTALL_NO_PERMISSION = "还没有给涂鸦打工人「安装未知应用」的权限"
     const val APK_INSTALL_NOT_FOUND = "找不到 {path}"
     // 系统装完之后的提示条（也写进状态文件给引擎那边的 zc install-status 读）。
     const val APK_INSTALLED = "已安装 {name}"
@@ -540,7 +540,7 @@ object StringsSettingsTable {
 
     const val NOTICE_CHANNEL_LOGIN = "登录与任务"
     const val NOTICE_SIGNED_IN_TITLE = "登录完成"
-    const val NOTICE_SIGNED_IN_TEXT = "点按回到涂鸦zcode"
+    const val NOTICE_SIGNED_IN_TEXT = "点按回到涂鸦打工人"
 
     // ---- 引擎起停的失败原因（engine/EngineController.kt）----
 
@@ -635,7 +635,7 @@ object StringsSettingsTable {
     const val CLI_DETAIL_OCR_WHAT = "PP-OCRv6 small 中文 / 英文 OCR（Apache-2.0，不用 OpenCV），版本钉死（rapidocrlite 5.0.0a18 + onnxruntime 1.32.0 + PP-OCRv6 small det/rec + PP-OCRv4 mobile 方向分类）。本地模型、不联网，来源是随工具带的载荷（14 个 wheel + 4 个模型），由你在这里自己下载安装，不随 App 包分发，许可为 Apache-2.0（RapidOCRLite 代码 / PP-OCRv6 small det/rec + PP-OCRv4 mobile 方向分类 / PaddleOCR）+ MIT（onnxruntime）+ 各依赖许可见安装目录 LICENSES/。它借外置 Python 3.13 运行，受窄权限护栏约束：只能读写当前工作区、它自己的家和本项目依赖目录（ocr-site），下载文件夹、别的项目、引擎和凭据都碰不到。"
     const val CLI_DETAIL_OCR_CAN_DO = "• 能干什么：识别当前工作区里的 PNG / JPEG / WebP / BMP 等图片里的中文、英文和数字，默认按行输出文本；--json 给出每行的 text、score 和四点坐标 box；默认最长边缩到 1600（不放大），支持 --score 置信度阈值、--max-side、--no-cls 和 --output 写回工作区。"
     const val CLI_DETAIL_OCR_ENTRY = "• 入口只有 ocr 一个：ocr 图片.png、ocr 图片.png --json；模型通过 cli_run 调，交互 shell 里也可直接写 ocr。"
-    const val CLI_DETAIL_OCR_LIMITS = "• 用不了这些：不能直接读 PDF（扫描页先用 document_screenshot 或 ImageMagick 转成图片）；不做可搜索 PDF、版面重建、表格结构化，也不保证手写体；不联网下载模型、不自动调内置工具、不提供常驻服务；超过 8000 万像素的图会被拒绝。"
+    const val CLI_DETAIL_OCR_LIMITS = "• 用不了这些：不能直接读 PDF（普通 PDF 文字用 read_document、看页用 document_screenshot；要给 OCR 转工作区 PNG 优先在模型 shell 里跑内置 pdftoppm，普通 PDF 不默认走 ImageMagick，ImageMagick 只接 PS / EPS 或已转出页面图的复杂后处理）；不做可搜索 PDF、版面重建、表格结构化，也不保证手写体；不联网下载模型、不自动调内置工具、不提供常驻服务；超过 8000 万像素的图会被拒绝。"
     const val CLI_DETAIL_OCR_PYTHON = "• 要先装好并打开 Python（外置）：它是「Python（外置）」卡片下的子项，借外置 Python 3.13 运行；Python 没装或被关掉时不能装、也不能用，卸载 Python 前要先卸载它。"
     const val CLI_DETAIL_OCR_SWITCH = "• 装好后默认「省着用」（零星图片先让支持读图的模型直接看；要稳定的逐行文字和坐标、或模型读不清时才用 OCR），也可以切到「大活优先」（成批图片、多页扫描件、反复识别直接用 OCR）；两档只管模型先直接看图还是先用 OCR，装的内容不分档。「技能」里会自动多出一份使用说明，关掉开关或卸载时会一起消失（打开开关后回来）。"
     const val CLI_DETAIL_OCR_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）；首次在项目里运行会离线解压约 167 MB 到项目依赖目录（ocr-site），换项目或清理后会离线重解；卸载 OCR 不删各项目依赖，仍留在「设置 → 项目管理 → 项目依赖」里按项目清理。"
@@ -654,11 +654,20 @@ object StringsSettingsTable {
     const val CLI_REMOVE_DESC_LATEX = "会把外置 LaTeX 程序、它自己目录里的数据，以及「技能」里对应的那份使用说明一起删掉。Python（外置）和工作区里的文件不受影响；各项目首次运行时解出的 LaTeX 依赖（项目依赖 latex-texmf）不会被删，仍留在「设置 → 项目管理 → 项目依赖」里按项目清理，以后要用可以随时在这里重装。"
     const val CLI_REMOVED_NOTICE_LATEX = "已删除「{name}」：程序和对应技能都清掉了。Python（外置）不受影响，各项目的 LaTeX 项目依赖（latex-texmf）不删，仍在「设置 → 项目管理 → 项目依赖」里按项目清理；以后要用可以随时重装。"
 
-    // ---- 设置 → 外观：美术风格（1.7.6「国风简约」；用户 2026-12-21 定，放在界面主题下面、界面字号上面）----
+    // Pandoc（外置）（1.7.7）：独立工具，Debian 13 官方包，只有开关、没有项目依赖；这里保留引擎不可达时的离线默认。
+    const val CLI_NAME_PANDOC = "Pandoc（外置）"
+    const val CLI_SUMMARY_PANDOC = "Pandoc 3.1.11.1（Debian 13 官方包，通用文档格式转换器）：把工作区里的 Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook 等转成 docx / pptx / html / epub / odt / LaTeX 等常用格式，补内置文档工具做不到的整篇互转和 rst / org / textile / man / docbook 等文本标记格式读写（读不了 doc / ppt / pptx，pptx 只写不读）；不能直接出 PDF——要可选文字的中文 PDF，先用它生成 .tex 再交给 LaTeX（外置）编译。下载约 27 MB、装好约 206 MB。"
+    const val CLI_LICENSE_PANDOC = "GPL-2.0-or-later（Pandoc 本体、pandoc-data；模板为 GPL-2.0-or-later / BSD-3-Clause 双许可）+ 各依赖库许可见 LICENSES/"
+    const val CLI_MEMORY_ADVICE_PANDOC = "建议 8 GB 内存及以上；长文档建议 12 GB。"
+    const val CLI_REINSTALL_BUTTON = "重装"
+    const val CLI_REINSTALL_CONFIRM_TITLE = "重装「{name}」？"
+    const val CLI_REINSTALL_CONFIRM_DESC = "会重新下载并覆盖程序目录与附件（模板、样式、来源清单等），保留当前开关、档位和工具家数据；工作区文件不受影响。"
+
+    // ---- 设置 → 外观：美术风格（时尚涂鸦 / 水彩极简两套；新国风体是独立字体，见 Texts.SETTINGS_UI_FONT_GUOFENG）----
     const val APPEARANCE_ART_STYLE = "美术风格"
     const val APPEARANCE_ART_STYLE_DESCRIPTION = "选择界面和控件的视觉风格；界面字体可在下面单独设置。"
     const val APPEARANCE_ART_STYLE_DOODLE = "时尚涂鸦"
-    const val APPEARANCE_ART_STYLE_GUOFENG = "国风简约"
+    const val APPEARANCE_ART_STYLE_WATERCOLOR = "水彩极简"
 }
 
 /** 设置页文案的英文。 */
@@ -792,7 +801,7 @@ object StringsSettingsEn {
     const val CLI_SUMMARY_R = "R 4.5.1 (CRAN's official Debian 11 package): statistical computing, data processing, modeling, and plotting (png / svg / pdf); comes with base and 15 recommended packages; newer versions of packages cannot be installed (no compiler)."
     const val CLI_SUMMARY_OCTAVE = "GNU Octave 6.2.0 (open source, not MATLAB; largely MATLAB-compatible syntax): matrices, linear systems, FFT, fitting and other numerical computing; it computes only and does not plot — save the results as CSV and plot them with Python."
     const val CLI_SUMMARY_PHP = "PHP 8.4 (official Debian 13 package, CLI php): run PHP scripts, use SQLite, process images (gd), make HTTPS requests, and manage dependencies with Composer; no fpm / apache / pear / mysqli, and mail(), System V IPC and FFI are unavailable. About 35 MB download, about 111 MB installed."
-    const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): covers what the built-in image tools can't do — formats such as TIFF / PSD / camera RAW / SVG / PDF, transparency, compositing, animation frames, batch processing, fine-grained filters and text layout. About 52 MB download, about 147 MB installed."
+    const val CLI_SUMMARY_IMAGEMAGICK = "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): fills gaps in built-in image tools — TIFF / PSD / camera RAW / SVG, transparency, compositing, animation frames, batch edits, filters and text layout — plus PS / EPS (via Ghostscript) and complex post-processing of PDF page images; ordinary PDFs go to document_screenshot / built-in pdftoppm first. About 52 MB download, about 147 MB installed."
     const val CLI_SUMMARY_DOTNET = "Official Microsoft .NET 10 SDK (long-term support): create, build, run, test and publish C# projects, ASP.NET Core included; downloads come only from Microsoft's own servers. About 237 MB download, about 689 MB installed."
     // SQLLine 的英文简介和引擎英文表里的 catalog.sqlline.description 逐字一样；许可兜底是引擎没报 license 时详情页副标题用的那一串。
     const val CLI_SUMMARY_SQLINE = "SQLLine 1.12.0: a command-line SQL console over JDBC with three JDBC drivers built in — SQLite (sqlite-jdbc 3.55.0.0), MySQL (mysql-connector-j 8.4.0) and PostgreSQL (postgresql 42.7.15). It opens .sqlite / .db files in the workspace directly, can connect to MySQL / PostgreSQL, and is a more capable alternative to the built-in SQLite. It runs on the external JDK's java, so install and switch on JDK (external) first. About 19 MB to download and about 20 MB installed."
@@ -873,9 +882,9 @@ object StringsSettingsEn {
     const val CLI_DETAIL_PHP_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
     // 外置 ImageMagick（1.7.x）
     const val CLI_DETAIL_IMAGEMAGICK_WHAT = "ImageMagick 7.1.1, from the official Debian 13 package (111 packages), with Ghostscript 10.05 and two Chinese fonts (WenQuanYi Micro Hei and Zen Hei). It comes from the official Debian archive plus mirrors in China, downloaded and installed by you here rather than shipped with the app, and is licensed under the ImageMagick License (Apache-2.0-like), with dependency licenses in LICENSES/ in the install directory. It's confined by narrow guard rails: it can read and write only the current workspace and its own home, and can't touch the Downloads folder, other projects, the engine or credentials."
-    const val CLI_DETAIL_IMAGEMAGICK_CAN_DO = "• Covers what the built-in image tools can't do: TIFF / PSD / camera RAW / SVG / PDF and other formats, transparency, compositing several images, animation frames, batch processing (mogrify), montages (montage), fine-grained filters and text layout."
-    const val CLI_DETAIL_IMAGEMAGICK_ENTRY = "• The main entry point is magick, with subcommands right after it (such as magick convert in.png out.jpg); there are also 7 usable mapped entry points convert / identify / mogrify / composite / montage / compare / stream, each equivalent to magick followed by the same subcommand (the eighth, conjure, relies on MSL and is disabled by the security policy)."
-    const val CLI_DETAIL_IMAGEMAGICK_LIMITS = "• Reading PDF / PS / EPS relies on the bundled Ghostscript; the security policy in its own configuration disables MSL (so conjure can't be used), network fetches (HTTPS and the like), pipes and @ files."
+    const val CLI_DETAIL_IMAGEMAGICK_CAN_DO = "• Fills gaps in built-in image tools: formats such as TIFF / PSD / ICO / camera RAW and SVG-to-PNG, transparency, compositing, animation frames, batch processing (mogrify), montages (montage), fine-grained filters and text layout; prefer built-in image_convert / image_edit for single-image format conversion, compression or watermarks."
+    const val CLI_DETAIL_IMAGEMAGICK_ENTRY = "• Entry points: in the interactive shell the main function is imagemagick (subcommand after the function name, e.g. imagemagick convert in.png out.jpg or imagemagick identify a.png), plus 8 same-named shell wrapper functions convert / identify / mogrify / composite / montage / compare / conjure / stream (conjure relies on MSL and is disabled by the security policy). In cli_run, the main entry uses name=imagemagick without program (args may carry the convert subcommand), while mapped entries use program=convert (or identify, etc.) without repeating the subcommand in args."
+    const val CLI_DETAIL_IMAGEMAGICK_LIMITS = "• PDF / PS routing and hardening: ordinary PDFs do not go to ImageMagick / Ghostscript first — view pages with document_screenshot, text/page counts with read_document, pdftotext or pdfinfo, and prefer built-in pdftoppm for workspace PNG/JPEG/PPM files; external ImageMagick is only for PS / EPS rasterization (via the bundled Ghostscript) or complex post-processing of PDF page images already rasterized. The security policy disables MSL (so conjure can't be used), network fetches (HTTPS and the like), pipes and @ files."
     const val CLI_DETAIL_IMAGEMAGICK_SWITCH = "• Once installed the two coexist, defaulting to “As needed” (use the built-in image tools when they can do the job, and ImageMagick only when they can't); you can switch to “Heavy jobs first” (batch work, very large images and multi-step processing go straight to it). The two modes only decide whether the model uses the built-in tools or ImageMagick first — the installed files are the same either way. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
     const val CLI_DETAIL_IMAGEMAGICK_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
     // 外置 C# / .NET SDK（1.7.x）
@@ -1046,7 +1055,7 @@ object StringsSettingsEn {
     // ---- 数据层回给界面的话（data/）----
 
     const val SERVER_NOT_CONNECTED = "Not connected to the server yet"
-    const val SERVER_ZCODE_NOT_CONNECTED = "ZCode isn't connected yet"
+    const val SERVER_ZCODE_NOT_CONNECTED = "涂鸦打工人 isn't connected yet"
     const val ACCOUNT_NO_AUTHORIZE_URL = "The server didn't return an authorization URL"
     const val APP_RESTART_FAILED = "Restart failed. Check the task's status and try again"
     const val APP_SESSION_NOT_READY = "This task's connection isn't ready yet (waited {seconds} s). Send it again in a moment; if it keeps happening, reopen this task once."
@@ -1103,8 +1112,8 @@ object StringsSettingsEn {
 
     // ---- 装自己编出来的 App（build/ApkInstaller.kt、build/InstallResultReceiver.kt）----
 
-    // 涂鸦zcode 是 App 的名字，不翻（同 res/values-en/strings.xml）。
-    const val APK_INSTALL_NO_PERMISSION = "涂鸦zcode hasn't been given the “Install unknown apps” permission"
+    // 涂鸦打工人 是 App 的名字，不翻（同 res/values-en/strings.xml）。
+    const val APK_INSTALL_NO_PERMISSION = "涂鸦打工人 hasn't been given the “Install unknown apps” permission"
     const val APK_INSTALL_NOT_FOUND = "Couldn't find {path}"
     const val APK_INSTALLED = "Installed {name}"
     const val APK_DEFAULT_APP_NAME = "app"
@@ -1116,7 +1125,7 @@ object StringsSettingsEn {
 
     const val NOTICE_CHANNEL_LOGIN = "Sign-in & tasks"
     const val NOTICE_SIGNED_IN_TITLE = "Signed in"
-    const val NOTICE_SIGNED_IN_TEXT = "Tap to go back to 涂鸦zcode"
+    const val NOTICE_SIGNED_IN_TEXT = "Tap to go back to 涂鸦打工人"
 
     // ---- 引擎起停的失败原因（engine/EngineController.kt）----
 
@@ -1210,7 +1219,7 @@ object StringsSettingsEn {
     const val CLI_DETAIL_OCR_WHAT = "PP-OCRv6 small Chinese / English OCR (Apache-2.0, no OpenCV), pinned to rapidocrlite 5.0.0a18 + onnxruntime 1.32.0 + PP-OCRv6 small det/rec and a PP-OCRv4 mobile direction classifier. Local models, no network; it comes from the payload bundled with the tool (14 wheels + 4 models), downloaded and installed by you here rather than shipped with the app, and is licensed under Apache-2.0 (RapidOCRLite code / PP-OCRv6 small det/rec + PP-OCRv4 mobile direction classification / PaddleOCR) + MIT (onnxruntime) + dependency licenses in LICENSES/ in the install directory. It runs on external Python 3.13 and is confined by narrow guard rails: it can read and write only the current workspace, its own home and this project's dependency directory (ocr-site), and can't touch the Downloads folder, other projects, the engine or credentials."
     const val CLI_DETAIL_OCR_CAN_DO = "• What it can do: recognize Chinese, English and digits in PNG / JPEG / WebP / BMP images in the current workspace, printing line-by-line text by default; --json returns each line's text, score and four-point box; the longest side is scaled to 1600 by default (never enlarged), and --score, --max-side, --no-cls and --output (writing back into the workspace) are supported."
     const val CLI_DETAIL_OCR_ENTRY = "• There is a single entry point, ocr: ocr image.png, ocr image.png --json; the model calls it through cli_run, and you can also type ocr directly in the interactive shell."
-    const val CLI_DETAIL_OCR_LIMITS = "• What doesn't work: it can't read PDFs directly (turn scanned pages into images with document_screenshot or ImageMagick first); it doesn't produce searchable PDFs, layout reconstruction or structured tables, and doesn't guarantee handwriting; it never downloads models over the network, never calls built-in tools by itself and provides no resident service; images over 80 million pixels are rejected."
+    const val CLI_DETAIL_OCR_LIMITS = "• What doesn't work: it can't read PDFs directly (for ordinary PDFs, read text with read_document or view pages with document_screenshot; to make workspace PNGs for OCR, prefer built-in pdftoppm in the model's shell — ordinary PDFs don't default to ImageMagick, which is only for PS / EPS or complex post-processing of rasterized pages); it doesn't produce searchable PDFs, layout reconstruction or structured tables, and doesn't guarantee handwriting; it never downloads models over the network, never calls built-in tools by itself and provides no resident service; images over 80 million pixels are rejected."
     const val CLI_DETAIL_OCR_PYTHON = "• Python (external) must be installed and switched on first: it is a sub-item under the Python (external) card and runs on external Python 3.13; when Python isn't installed or is switched off it can't be installed or used, and you have to delete it before deleting Python."
     const val CLI_DETAIL_OCR_SWITCH = "• Once installed it defaults to “As needed” (let a vision-capable model look at the occasional image directly first; use OCR only when you need stable line-by-line text with coordinates, or the model can't read it clearly); you can switch to “Heavy jobs first” (batch images, multi-page scans and repeated recognition go straight to OCR). The two modes only decide whether the model looks at images directly first or uses OCR first — the installed files are the same either way. A set of instructions is added to “Skills” automatically and disappears when the switch is turned off or the tool is deleted (it comes back when you turn the switch on again)."
     const val CLI_DETAIL_OCR_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards); the first run in a project unpacks about 167 MB offline into the project dependency directory (ocr-site), and switching projects or cleaning it unpacks it offline again; deleting OCR doesn't delete each project's dependencies, which stay under “Settings → Project Management → Dependencies” to be cleaned up per project."
@@ -1229,11 +1238,20 @@ object StringsSettingsEn {
     const val CLI_REMOVE_DESC_LATEX = "This deletes the external LaTeX program, the data in its own directory, and its instructions in “Skills”. Python (external) and files in the workspace are not affected; the LaTeX dependency unpacked in each project on first run (the latex-texmf project dependency) is not deleted and stays under “Settings → Project Management → Dependencies” to be cleaned up per project, and you can reinstall here any time you need it."
     const val CLI_REMOVED_NOTICE_LATEX = "Deleted “{name}”: the program and its skill are cleared. Python (external) is unaffected, and each project's LaTeX project dependency (latex-texmf) is kept and stays under “Settings → Project Management → Dependencies” to be cleaned up per project; reinstall it any time you need it later."
 
-    // ---- 设置 → 外观：美术风格（1.7.6「国风简约」；用户 2026-12-21 定，放在界面主题下面、界面字号上面）----
+    // Pandoc (external) (1.7.7): a standalone tool from the official Debian 13 package, switch only, no project dependency.
+    const val CLI_NAME_PANDOC = "Pandoc (external)"
+    const val CLI_SUMMARY_PANDOC = "Pandoc 3.1.11.1 (official Debian 13 package, a universal document converter): converts Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook and other files in the workspace into docx / pptx / html / epub / odt / LaTeX and other common formats, covering whole-document conversion and reading/writing text markup formats such as rst / org / textile / man / docbook that the built-in document tools do not handle (it cannot read doc, ppt or pptx; pptx is write-only). It cannot produce PDFs directly: for a Chinese PDF with selectable text, first generate .tex with it and then compile with LaTeX (external). About 27 MB to download and about 206 MB installed."
+    const val CLI_LICENSE_PANDOC = "GPL-2.0-or-later (Pandoc and pandoc-data; templates dual-licensed GPL-2.0-or-later / BSD-3-Clause) + dependency licenses in LICENSES/"
+    const val CLI_MEMORY_ADVICE_PANDOC = "Recommended for phones with 8 GB of RAM or more; 12 GB or more for long documents."
+    const val CLI_REINSTALL_BUTTON = "Reinstall"
+    const val CLI_REINSTALL_CONFIRM_TITLE = "Reinstall “{name}”?"
+    const val CLI_REINSTALL_CONFIRM_DESC = "Redownloads and replaces the program directory and support files (templates, styles, source list), keeping the current switch, mode, and tool home data. Workspace files are not affected."
+
+    // ---- 设置 → 外观：美术风格（1.7.7 定为时尚涂鸦 / 水彩极简两套；内部键和资源前缀另见 UiPrefs.ArtStyle）----
     const val APPEARANCE_ART_STYLE = "Art style"
     const val APPEARANCE_ART_STYLE_DESCRIPTION = "Choose the visual style of the interface and controls; the UI font can be set separately below."
     const val APPEARANCE_ART_STYLE_DOODLE = "Doodle Chic"
-    const val APPEARANCE_ART_STYLE_GUOFENG = "Guofeng Minimal"
+    const val APPEARANCE_ART_STYLE_WATERCOLOR = "Watercolor Minimal"
 }
 
 /** 设置页文案入口：调用点一律从这里取，切语言不用改调用点。 */
@@ -1771,9 +1789,18 @@ object StringsSettings {
     val CLI_REMOVE_DESC_LATEX get() = uiText(StringsSettingsTable.CLI_REMOVE_DESC_LATEX, StringsSettingsEn.CLI_REMOVE_DESC_LATEX)
     val CLI_REMOVED_NOTICE_LATEX get() = uiText(StringsSettingsTable.CLI_REMOVED_NOTICE_LATEX, StringsSettingsEn.CLI_REMOVED_NOTICE_LATEX)
 
-    // ---- 设置 → 外观：美术风格（1.7.6）----
+    // ---- Pandoc（外置）的离线默认（1.7.7）----
+    val CLI_NAME_PANDOC get() = uiText(StringsSettingsTable.CLI_NAME_PANDOC, StringsSettingsEn.CLI_NAME_PANDOC)
+    val CLI_SUMMARY_PANDOC get() = uiText(StringsSettingsTable.CLI_SUMMARY_PANDOC, StringsSettingsEn.CLI_SUMMARY_PANDOC)
+    val CLI_LICENSE_PANDOC get() = uiText(StringsSettingsTable.CLI_LICENSE_PANDOC, StringsSettingsEn.CLI_LICENSE_PANDOC)
+    val CLI_MEMORY_ADVICE_PANDOC get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_PANDOC, StringsSettingsEn.CLI_MEMORY_ADVICE_PANDOC)
+    val CLI_REINSTALL_BUTTON get() = uiText(StringsSettingsTable.CLI_REINSTALL_BUTTON, StringsSettingsEn.CLI_REINSTALL_BUTTON)
+    val CLI_REINSTALL_CONFIRM_TITLE get() = uiText(StringsSettingsTable.CLI_REINSTALL_CONFIRM_TITLE, StringsSettingsEn.CLI_REINSTALL_CONFIRM_TITLE)
+    val CLI_REINSTALL_CONFIRM_DESC get() = uiText(StringsSettingsTable.CLI_REINSTALL_CONFIRM_DESC, StringsSettingsEn.CLI_REINSTALL_CONFIRM_DESC)
+
+    // ---- 设置 → 外观：美术风格（1.7.7：时尚涂鸦 / 水彩极简）----
     val APPEARANCE_ART_STYLE get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE, StringsSettingsEn.APPEARANCE_ART_STYLE)
     val APPEARANCE_ART_STYLE_DESCRIPTION get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE_DESCRIPTION, StringsSettingsEn.APPEARANCE_ART_STYLE_DESCRIPTION)
     val APPEARANCE_ART_STYLE_DOODLE get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE_DOODLE, StringsSettingsEn.APPEARANCE_ART_STYLE_DOODLE)
-    val APPEARANCE_ART_STYLE_GUOFENG get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE_GUOFENG, StringsSettingsEn.APPEARANCE_ART_STYLE_GUOFENG)
+    val APPEARANCE_ART_STYLE_WATERCOLOR get() = uiText(StringsSettingsTable.APPEARANCE_ART_STYLE_WATERCOLOR, StringsSettingsEn.APPEARANCE_ART_STYLE_WATERCOLOR)
 }

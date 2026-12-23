@@ -1,30 +1,18 @@
 #!/usr/bin/env node
-// 内置 Python 的桥（和 browser-bridge.mjs 同一套思路，专门给 Python 用）。
+// 内置 Python 的桥（只转发，不执行代码）。
 //
-//   python-mcp.mjs（stdio 的 MCP 服务器，一个工具 python_run）
-//        → 本模块监听的回环 socket（只转发）
-//        → App 的界面进程里绑着的 :python 服务（PythonHost 连上来，role = "python"）
+// 角色与凭证严格隔离（五个互不相等的随机令牌）：
+//   ui          → uiToken（即返回句柄 token / engine-status.json 里的 pythonBridge.token，只在秘密目录）
+//   mcp         → mcpToken（普通 python_run MCP 配置与 ~/.zcode/python-bridge.json；只准发 python_run，禁 pdb_debug）
+//   debug-mcp   → debugMcpToken（只在内存交给引擎 broker；只准发 pdb_debug，禁 python_run）
+//   python      → pythonWorkerToken（普通 worker；经 ui 通道在 start 消息里下发给 PythonHost）
+//   python-debug→ debugWorkerToken（调试 worker；只经 ui 通道下发，并且 hello 必须带桥当前未消费的 requestKey）
 //
-// 为什么 Python 要有单独的桥：Python 跑在独立的 :python 进程里（卡死能杀、崩溃不连累界面），它和引擎之间需要一条
-// 通道；浏览器那条桥只认 UI 和 MCP 两种角色，混在一起会让协议变复杂。
-//
-// 消息一行一个 JSON：
-//   python 进程连上： {"kind":"hello","role":"python","token":"…"} → {"kind":"welcome"}
-//   MCP 连上：       {"kind":"hello","role":"mcp","token":"…"}    → {"kind":"welcome"}
-//   界面连上：       {"kind":"hello","role":"ui","token":"…"}     → {"kind":"welcome"}
-//   MCP → python：   {"kind":"cmd","id":"…","tool":"python_run","args":{…}}
-//   python → MCP：   {"kind":"result","id":"…","ok":true,"result":{…}}
-//   桥 → 界面：      {"kind":"start"}   请界面把 :python 服务拉起来
-//
-// Python 不在了怎么办（用户 2026-12-11 定：平时不管，用到时才拉）：:python 进程被系统清内存清掉之后不自己保活。
-// 模型要用 Python、而 Python 没连着的时候，桥经界面连接发一个 start，这条（以及跟着来的几条）命令先记着，
-// 最多等 START_TIMEOUT_MS；Python 连上来就把它们发过去。等不到才回 python_unreachable。
-// 界面也没连着（App 的界面进程不在）就只能照旧说「Python 进程没有在运行」。
-//
-// 超时：MCP 那边有自己的超时（比这里长一点）；这里到点先给 MCP 回一个超时结果。
+// 因此：普通 python_run 的 MCP / 用户脚本即使知道 mcpToken 或自己的 worker token，也无法冒充调试 MCP（pdb_debug）、
+// 无法冒充调试 worker 抢槽位、也无法请 UI 拉调试 worker。调试 requestKey 被首次成功 hello 消费后即作废。
 import { createServer } from "node:net";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { installBuiltinSkills } from "./builtin-skills.mjs";
 import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "./zcode-config.mjs";
@@ -32,22 +20,38 @@ import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "./zcode-conf
 const HOST = "127.0.0.1";
 export const MCP_SERVER_NAME = "zcode_python";
 export const PYTHON_TOOLS = ["python_run"];
-/** python_run 默认等多久：模型可以传 timeoutMs（上限 300 秒），这里在它的基础上再多留 30 秒。 */
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
 const TIMEOUT_MARGIN_MS = 30_000;
-/** 请界面拉起 Python 之后最多等它多久（进程起来、连上桥，一般一两秒）。 */
 export const START_TIMEOUT_MS = 10_000;
-/** ZCode 调 MCP 工具默认 30 秒就放弃：要盖过最长的那个（300 秒 + 余量）。 */
 export const MCP_SERVER_TIMEOUT_MS = 360_000;
+const DEBUG_COMMAND_TIMEOUT_MS = 150_000;
+const MAX_SOCKET_LINE_BUFFER = 4 * 1024 * 1024;
 
 function sameToken(a, b) {
-  const left = Buffer.from(String(a));
-  const right = Buffer.from(String(b));
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-// 桥自己的状态文件（不是 ZCode 的配置）：调试用的脚本从 HOME 下读端口和令牌。
+/**
+ * worker_replaced 时的纯状态迁移（单独导出便于直接做单测反例）：
+ * 只有当确实替换了一个已连接的旧 worker（prevWorker 非 null 且 != newWorker）时：
+ * - 换入 newWorker；
+ * - **必须清空 debugOwner**（slot.owner = null），旧 owner 之后不能再向新 worker 发会话命令；
+ * - 返回 { replaced: true, prevOwner, prevWorker } 让桥给旧 owner 发 exited(worker_replaced) 并断旧 worker。
+ * 初次接入 worker（没有 prevWorker）不是替换：保留由 start 建立的 owner，返回 replaced: false。
+ */
+export function applyWorkerReplacement(slot, newWorker) {
+  const prevOwner = slot.owner;
+  const prevWorker = slot.worker;
+  const replaced = Boolean(prevWorker && prevWorker !== newWorker);
+  slot.worker = newWorker;
+  if (replaced) slot.owner = null;
+  return { replaced, prevOwner, prevWorker };
+}
+
 function writeJson(file, value) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
@@ -55,14 +59,9 @@ function writeJson(file, value) {
   renameSync(tmp, file);
 }
 
-/**
- * 把 Python 的 MCP 服务器登记进 ZCode 的配置。python_run 不进 allowedTools：它执行的是任意代码，
- * 交给 ZCode 自己的审批（用户点一次「始终允许」之后就不弹了）。
- */
-function registerMcpServer({ home, nodeBin, engineDir, port, token, log }) {
+function registerMcpServer({ home, nodeBin, engineDir, port, mcpToken, log }) {
   const { config, state, reason } = readZcodeConfig(home);
   if (state === "broken") {
-    // 读不懂就当成空配置写回去，会把用户别的 MCP、免确认清单、登录令牌一起冲掉；原文件一个字节都不动。
     log(`cannot read the ZCode config (${zcodeConfigPath(home)}): ${reason}; the python tool is not registered and the file was left untouched`);
     return;
   }
@@ -71,7 +70,7 @@ function registerMcpServer({ home, nodeBin, engineDir, port, token, log }) {
   servers[MCP_SERVER_NAME] = {
     command: nodeBin,
     args: [join(engineDir, "python-mcp.mjs")],
-    env: { ZCODE_PYTHON_BRIDGE_PORT: String(port), ZCODE_PYTHON_BRIDGE_TOKEN: token },
+    env: { ZCODE_PYTHON_BRIDGE_PORT: String(port), ZCODE_PYTHON_BRIDGE_TOKEN: mcpToken },
     enabled: true,
     timeoutMs: MCP_SERVER_TIMEOUT_MS,
   };
@@ -83,7 +82,6 @@ function registerMcpServer({ home, nodeBin, engineDir, port, token, log }) {
   }
 }
 
-/** 技能说明是 engine/skills/python-run/SKILL.md，装进用户的技能目录（做法见 builtin-skills.mjs）。 */
 function writeSkill(home, log) {
   try {
     installBuiltinSkills({ home, names: ["python-run"] });
@@ -92,76 +90,249 @@ function writeSkill(home, log) {
   }
 }
 
-/** 一次命令等多久：看模型给的 timeoutMs（上限 300 秒），再留一点余量。 */
+/**
+ * 桥侧对 broker 经 debug-mcp 通道传来的 workspace 做与 broker resolveTrustedWorkspace 一致的落点复核：
+ * 必须是 <home>/.zcode/workspace（即 <appDir>/files/home/.zcode/workspace）下面正好一层真实目录，返回 realpath。
+ * 模型自己塞的路径、子目录、workspace 根、软链叶或外部路径一律返回 null。
+ */
+export function resolveBridgeDebugWorkspace(home, raw) {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 4096 || !raw.startsWith("/")) return null;
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return null;
+  try {
+    if (lstatSync(raw).isSymbolicLink()) return null;
+    const root = realpathSync(join(home, ".zcode", "workspace")).replace(/\/+$/, "");
+    const real = realpathSync(raw).replace(/\/+$/, "");
+    if (dirname(real) !== root || !statSync(real).isDirectory()) return null;
+    const leaf = real.slice(root.length + 1);
+    if (!leaf || leaf === "." || leaf === ".." || leaf.includes("/")) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
 function commandTimeoutMs(tool, args) {
+  if (tool === "pdb_debug") return DEBUG_COMMAND_TIMEOUT_MS;
   if (tool !== "python_run") return TIMEOUT_MARGIN_MS + DEFAULT_TIMEOUT_MS;
   const wanted = Number(args && args.timeoutMs);
   const base = Number.isFinite(wanted) && wanted > 0 ? Math.min(wanted, MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
   return base + TIMEOUT_MARGIN_MS;
 }
 
-/**
- * 起桥。返回 `{ port, token, close }`：连接信息写进状态文件给界面进程，close 只给验证脚本用。
- */
 export function startPythonBridge({ home, nodeBin, engineDir, log, startTimeoutMs = START_TIMEOUT_MS }) {
-  const token = randomBytes(32).toString("hex");
-  /** python 进程的连接；同一时刻只留一个。 */
-  let python = null;
-  /** 界面进程的连接（通常一个；AppModel 起来时连上）。发 start 用。 */
-  const uis = new Set();
-  /** 在途的命令：id → { socket, timer, tool, args, sent }。sent 为 false 的是在等 Python 连上来。 */
-  const pending = new Map();
-
-  const send = (socket, message) => {
-    if (socket.destroyed) return;
-    socket.write(`${JSON.stringify(message)}\n`);
+  const uiToken = randomBytes(32).toString("hex");
+  const mcpToken = randomBytes(32).toString("hex");
+  const pythonWorkerToken = randomBytes(32).toString("hex");
+  const debugWorkerToken = randomBytes(32).toString("hex");
+  const debugMcpToken = randomBytes(32).toString("hex");
+  const tokensByRole = {
+    ui: uiToken,
+    mcp: mcpToken,
+    "debug-mcp": debugMcpToken,
+    python: pythonWorkerToken,
+    "python-debug": debugWorkerToken,
   };
 
-  /** 一次命令的时限从「发给 Python」那一刻起算。 */
-  function armCommandTimeout(id, entry, tool, args) {
+  let python = null; // 普通 python_run worker socket
+  const debugSlot = { owner: null, worker: null, expectedKey: null, activeKey: null };
+  const uis = new Set();
+  const sockets = new Set();
+  let listenPort = 0;
+  const pending = new Map(); // id -> { socket, timer, tool, args, sent, worker, requestKey }
+
+  const send = (socket, message) => {
+    if (!socket || socket.destroyed) return;
+    try {
+      socket.write(`${JSON.stringify(message)}\n`);
+    } catch {
+      // close 事件统一清理
+    }
+  };
+
+  const isDebugEntry = (entry) => entry.tool === "pdb_debug";
+
+  function armCommandTimeout(id, entry) {
+    if (entry.timer) clearTimeout(entry.timer);
     entry.sent = true;
-    const timeoutMs = commandTimeoutMs(tool, args);
+    const timeoutMs = commandTimeoutMs(entry.tool, entry.args);
     entry.timer = setTimeout(() => {
+      if (pending.get(id) !== entry) return;
       pending.delete(id);
-      send(entry.socket, { kind: "result", id, ok: false, error: { code: "timeout", message: `${tool} 超过 ${Math.round(timeoutMs / 1000)} 秒没有结果`, sideEffect: "uncertain" } });
+      if (isDebugEntry(entry) && entry.args?.action === "start") {
+        if (debugSlot.owner === entry.socket) debugSlot.owner = null;
+        if (debugSlot.expectedKey === entry.requestKey) debugSlot.expectedKey = null;
+      }
+      send(entry.socket, { kind: "result", id, ok: false, error: { code: "timeout", message: `${entry.tool} 超过 ${Math.round(timeoutMs / 1000)} 秒没有结果`, sideEffect: "uncertain" } });
+      if (isDebugEntry(entry) && entry.args?.action === "start") retireDebugWorker();
     }, timeoutMs);
+    if (typeof entry.timer.unref === "function") entry.timer.unref();
   }
 
-  /** Python 没连着：能请界面拉就等着；界面也不在就只能说没在运行。 */
-  function holdUntilPythonStarts(message, socket) {
-    if (uis.size === 0) {
-      send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: "Python 进程没有在运行（App 要开着）" } });
+  function holdUntilPythonStarts(message, socket, debug) {
+    if (debug) {
+      // 只有 action=start 能请 UI 拉起调试 worker（且必须带 broker 验证的 workspace）。
+      // 非 start 命令只在「本 owner 已有一波 start 正等 worker hello」时挂到该波 requestKey 上，绝不自己开波、绝不复用旧 worker。
+      const waveKey = debugSlot.expectedKey;
+      const hasStartWave = waveKey !== null && [...pending.values()].some((item) => (
+        !item.sent && isDebugEntry(item) && item.args?.action === "start" && item.requestKey === waveKey && item.socket === socket
+      ));
+      if (!hasStartWave) {
+        send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: "内置 Python 调试 worker 尚未连接（或本会话不属于当前启动波）" } });
+        return;
+      }
+      const entry = { socket, timer: null, tool: message.tool, args: message.args ?? {}, sent: false, worker: null, requestKey: waveKey };
+      pending.set(message.id, entry);
+      entry.timer = setTimeout(() => {
+        if (pending.get(message.id) !== entry) return;
+        pending.delete(message.id);
+        send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: `Python 没能及时接收调试命令（等了 ${Math.round(startTimeoutMs / 1000)} 秒）` } });
+      }, startTimeoutMs);
+      if (typeof entry.timer.unref === "function") entry.timer.unref();
       return;
     }
-    const alreadyWaiting = [...pending.values()].some((entry) => !entry.sent);
-    const entry = { socket, timer: null, tool: message.tool, args: message.args ?? {}, sent: false };
+    if (uis.size === 0) {
+      if (debug && debugSlot.owner === socket) {
+        debugSlot.owner = null;
+        debugSlot.expectedKey = null;
+      }
+      send(socket, {
+        kind: "result",
+        id: message.id,
+        ok: false,
+        error: {
+          code: "python_unreachable",
+          message: debug ? "内置 Python 调试进程没有在运行（App 要开着）" : "Python 进程没有在运行（App 要开着）",
+        },
+      });
+      return;
+    }
+    const existingWave = [...pending.values()].find((entry) => !entry.sent && isDebugEntry(entry) === debug);
+    const alreadyWaiting = Boolean(existingWave);
+    const requestKey = debug
+      ? (existingWave?.requestKey || randomBytes(24).toString("hex"))
+      : null;
+    if (debug) {
+      // 每一波未完成的调试启动绑定一个期望 requestKey（worker hello 必须带它）。
+      debugSlot.expectedKey = requestKey;
+    }
+    const entry = { socket, timer: null, tool: message.tool, args: message.args ?? {}, sent: false, worker: null, requestKey };
     pending.set(message.id, entry);
     entry.timer = setTimeout(() => {
+      if (pending.get(message.id) !== entry) return;
       pending.delete(message.id);
+      if (debug && debugSlot.owner === socket) debugSlot.owner = null;
+      if (debug && debugSlot.expectedKey === entry.requestKey) debugSlot.expectedKey = null;
       send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: `Python 没能启动（等了 ${Math.round(startTimeoutMs / 1000)} 秒没连上）。把 App 关掉重新打开一次；还不行就重启引擎。` } });
     }, startTimeoutMs);
-    // 一串命令只用请一次：前一条还在等就不再催界面。
-    if (!alreadyWaiting) for (const ui of uis) send(ui, { kind: "start" });
+    if (typeof entry.timer.unref === "function") entry.timer.unref();
+    if (!alreadyWaiting) {
+      for (const ui of uis) {
+        // start 消息只发在已认证 ui 通道：携带对应 worker 自己的 token（绝不带 uiToken），调试另带 requestKey。
+        if (debug) {
+          send(ui, { kind: "start", role: "python-debug", requestKey, workerToken: debugWorkerToken, workerPort: listenPort });
+        } else {
+          send(ui, { kind: "start", role: "python", workerToken: pythonWorkerToken, workerPort: listenPort });
+        }
+      }
+    }
   }
 
-  function reply(socket, id, message) {
-    const entry = pending.get(id);
-    if (entry) clearTimeout(entry.timer);
-    pending.delete(id);
-    send(socket, { kind: "result", id, ...message });
+  function flushHeldForWorker(workerSocket, debug) {
+    for (const [id, entry] of [...pending.entries()]) {
+      if (entry.sent || isDebugEntry(entry) !== debug) continue;
+      if (debug && debugSlot.owner !== entry.socket) {
+        clearTimeout(entry.timer);
+        pending.delete(id);
+        send(entry.socket, { kind: "result", id, ok: false, error: { code: "debug_not_owner", message: "内置调试会话所有权已变更" } });
+        continue;
+      }
+      // 双向工具范围兜底：普通 worker 永远只收 python_run，调试 worker 永远只收 pdb_debug。
+      if (debug && entry.tool !== "pdb_debug") continue;
+      if (!debug && entry.tool !== "python_run") continue;
+      entry.worker = workerSocket;
+      armCommandTimeout(id, entry);
+      send(workerSocket, { kind: "cmd", id, tool: entry.tool, args: entry.args });
+    }
   }
 
-  function failAll(reason) {
-    for (const [id, entry] of pending) {
+  function failPendingForWorker(workerSocket, reason, code = "python_unreachable") {
+    if (!workerSocket) return;
+    for (const [id, entry] of [...pending.entries()]) {
+      if (entry.worker !== workerSocket) continue;
       clearTimeout(entry.timer);
       pending.delete(id);
-      send(entry.socket, { kind: "result", id, ok: false, error: { code: "python_unreachable", message: reason } });
+      send(entry.socket, { kind: "result", id, ok: false, error: { code, message: reason } });
+    }
+  }
+
+  function replyFromWorker(entry, message) {
+    if (entry.timer) clearTimeout(entry.timer);
+    pending.delete(message.id);
+    send(entry.socket, {
+      kind: "result",
+      id: message.id,
+      ok: message.ok === true,
+      ...(message.ok === true
+        ? { result: message.result ?? {} }
+        : { error: message.error ?? { code: "execution_error", message: "unknown error" } }),
+    });
+  }
+
+  function retireDebugWorker() {
+    const worker = debugSlot.worker;
+    debugSlot.worker = null;
+    debugSlot.expectedKey = null;
+    debugSlot.activeKey = null;
+    if (worker) {
+      failPendingForWorker(worker, "内置 Python 调试会话已结束", "debug_session_closed");
+      worker.destroy();
+    }
+  }
+
+  function rejectCmd(socket, id, code, message) {
+    send(socket, { kind: "result", id, ok: false, error: { code, message } });
+  }
+
+  function failUnsentEntriesForOwner(ownerSocket, code, reason) {
+    for (const [id, entry] of [...pending.entries()]) {
+      if (entry.socket !== ownerSocket || entry.sent) continue;
+      clearTimeout(entry.timer);
+      pending.delete(id);
+      send(ownerSocket, { kind: "result", id, ok: false, error: { code, message: reason } });
+    }
+  }
+
+  /**
+   * 每一次调试 start 都开一个全新的 requestKey 波：同 owner 还没发出去的旧命令作废，已连上的旧调试 worker 一律回收，
+   * 绝不把新会话的 start 发给已运行过（或曾为上一波启动过）的 worker。只有 broker 的 debug-mcp 角色能走到这里。
+   */
+  function startFreshDebugSession(message, socket, workspace) {
+    failUnsentEntriesForOwner(socket, "debug_start_superseded", "已被新的调试 start 取代，本次旧 start 作废");
+    retireDebugWorker();
+    debugSlot.owner = socket;
+    const requestKey = randomBytes(24).toString("hex");
+    debugSlot.expectedKey = requestKey;
+    const cleanArgs = { ...(message.args && typeof message.args === "object" && !Array.isArray(message.args) ? message.args : {}), action: "start", workspace };
+    const entry = { socket, timer: null, tool: message.tool, args: cleanArgs, sent: false, worker: null, requestKey };
+    pending.set(message.id, entry);
+    entry.timer = setTimeout(() => {
+      if (pending.get(message.id) !== entry) return;
+      pending.delete(message.id);
+      if (debugSlot.owner === socket) debugSlot.owner = null;
+      if (debugSlot.expectedKey === entry.requestKey) debugSlot.expectedKey = null;
+      send(socket, { kind: "result", id: message.id, ok: false, error: { code: "python_unreachable", message: `Python 没能启动（等了 ${Math.round(startTimeoutMs / 1000)} 秒没连上）。把 App 关掉重新打开一次；还不行就重启引擎。` } });
+    }, startTimeoutMs);
+    if (typeof entry.timer.unref === "function") entry.timer.unref();
+    for (const ui of uis) {
+      // start 消息只发在已认证 ui 通道：携带调试 worker 专属 token、一次性 requestKey 和 broker 验证过的 workspace。
+      send(ui, { kind: "start", role: "python-debug", requestKey, workspace, workerToken: debugWorkerToken, workerPort: listenPort });
     }
   }
 
   const server = createServer((socket) => {
     socket.setEncoding("utf8");
     socket.setNoDelay(true);
+    sockets.add(socket);
     let buffer = "";
     let role = null;
     socket.on("data", (chunk) => {
@@ -177,63 +348,185 @@ export function startPythonBridge({ home, nodeBin, engineDir, log, startTimeoutM
         } catch {
           continue;
         }
+        if (!message || typeof message !== "object") continue;
         if (role === null) {
-          if (message.kind !== "hello" || !sameToken(message.token, token) || !["python", "mcp", "ui"].includes(message.role)) {
+          if (message.kind !== "hello" || typeof message.role !== "string" || !Object.hasOwn(tokensByRole, message.role)
+            || !sameToken(message.token, tokensByRole[message.role])) {
             log(`python bridge: rejected a connection (${message.kind}/${message.role})`);
             socket.destroy();
             return;
           }
-          role = message.role;
-          if (role === "python") {
-            if (python && python !== socket) python.destroy();
-            python = socket;
-          } else if (role === "ui") {
-            uis.add(socket);
-          }
-          send(socket, { kind: "welcome" });
-          // 先欢迎、再发命令：一直在等 Python 的那些命令现在发过去。
-          if (role === "python") {
-            for (const [id, entry] of pending) {
-              if (entry.sent) continue;
-              clearTimeout(entry.timer);
-              armCommandTimeout(id, entry, entry.tool, entry.args);
-              send(socket, { kind: "cmd", id, tool: entry.tool, args: entry.args });
+          if (message.role === "python-debug") {
+            // 调试 worker 必须带当前桥期望且未消费的 requestKey；先验 key 再碰任何槽位。
+            const key = typeof message.requestKey === "string" ? message.requestKey : "";
+            if (key.length < 16 || key.length > 128 || debugSlot.expectedKey === null || key !== debugSlot.expectedKey) {
+              log("python bridge: rejected python-debug worker (requestKey mismatch or already consumed)");
+              socket.destroy();
+              return;
+            }
+            debugSlot.expectedKey = null; // 一次性消费：同 key 的第二个进程无法冒充或触发替换。
+            debugSlot.activeKey = key;
+            role = "python-debug";
+            // 旧 socket 已 destroy（close 事件尚未派发）不算替换活会话：先摘掉死引用，避免误清新一波 start 刚建立的 owner。
+            if (debugSlot.worker && debugSlot.worker.destroyed) debugSlot.worker = null;
+            const { replaced, prevOwner, prevWorker } = applyWorkerReplacement(debugSlot, socket);
+            if (replaced) {
+              if (prevOwner) send(prevOwner, { kind: "event", event: "exited", reason: "worker_replaced" });
+              if (prevWorker && prevWorker !== socket) {
+                failPendingForWorker(prevWorker, "内置 Python 调试 worker 已替换");
+                prevWorker.destroy();
+              }
+            }
+          } else {
+            role = message.role;
+            if (role === "python") {
+              if (python && python !== socket) python.destroy();
+              python = socket;
+            } else if (role === "ui") {
+              uis.add(socket);
             }
           }
-          // 这里和下面都用 continue、不用 return：一段数据里可能有好几条消息，return 会把剩下的留到下一次
-          // 有数据进来才处理（两条命令一起发，第二条就一直没回）。
+          send(socket, { kind: "welcome" });
+          if (role === "python") flushHeldForWorker(socket, false);
+          else if (role === "python-debug") flushHeldForWorker(socket, true);
           continue;
         }
-        if (role === "mcp" && message.kind === "cmd" && typeof message.id === "string") {
+        if ((role === "mcp" || role === "debug-mcp") && message.kind === "cmd" && typeof message.id === "string") {
           if (pending.has(message.id)) continue;
-          if (!python || python.destroyed) {
-            holdUntilPythonStarts(message, socket);
+          // 角色级工具范围硬隔离：普通 MCP 永远不许发 pdb_debug，调试 MCP 永远不许发 python_run。
+          if (role === "mcp" && message.tool !== "python_run") {
+            rejectCmd(socket, message.id, "tool_not_allowed", "普通 python_run MCP 角色不允许调用 pdb_debug 或其它工具");
             continue;
           }
-          const entry = { socket, timer: null, tool: message.tool, args: message.args ?? {}, sent: false };
+          if (role === "debug-mcp" && message.tool !== "pdb_debug") {
+            rejectCmd(socket, message.id, "tool_not_allowed", "调试 MCP 角色不允许调用 python_run 或其它工具");
+            continue;
+          }
+          const debug = role === "debug-mcp";
+          const args = message.args && typeof message.args === "object" && !Array.isArray(message.args) ? message.args : {};
+          if (debug) {
+            const action = args.action;
+            if (typeof action !== "string" || action.length === 0) {
+              rejectCmd(socket, message.id, "invalid_action", "pdb_debug 需要字符串 action");
+              continue;
+            }
+            // 桥不支持原地 restart：restart 必须由 PDB server 关闭旧会话后起新会话。
+            if (action === "restart") {
+              rejectCmd(socket, message.id, "unsupported_action", "桥不支持原地 restart；请由调试服务端回收后重新 start");
+              continue;
+            }
+            if (action === "start") {
+              if (debugSlot.owner && debugSlot.owner !== socket && !debugSlot.owner.destroyed) {
+                rejectCmd(socket, message.id, "debug_busy", "内置 Python 已有另一个调试会话");
+                continue;
+              }
+              if (debugSlot.owner && debugSlot.owner.destroyed) debugSlot.owner = null;
+              const trustedWorkspace = resolveBridgeDebugWorkspace(home, args.workspace);
+              if (!trustedWorkspace) {
+                rejectCmd(socket, message.id, "invalid_workspace", "内置调试 start 缺少 broker 已验证的当前工作区（必须是工作区根下一层真实目录）");
+                continue;
+              }
+              if (uis.size === 0) {
+                rejectCmd(socket, message.id, "python_unreachable", "内置 Python 调试进程没有在运行（App 要开着）");
+                continue;
+              }
+              startFreshDebugSession(message, socket, trustedWorkspace);
+              continue;
+            } else if (debugSlot.owner !== socket) {
+              rejectCmd(socket, message.id, "debug_not_owner", "这个内置调试会话不属于当前调试 MCP 或已结束");
+              continue;
+            } else if (action === "stop" && (!debugSlot.worker || debugSlot.worker.destroyed)) {
+              // start 在途、worker 还没连上时就收到 stop：取消所有未发出的在途命令，立即作废 expectedKey，绝不稍后拉起旧会话。
+              failUnsentEntriesForOwner(socket, "debug_session_closed", "内置调试会话已在 worker 接入前停止");
+              retireDebugWorker();
+              debugSlot.owner = null;
+              send(socket, { kind: "result", id: message.id, ok: true, result: { state: "exited", stopped: true, alreadyStopped: true } });
+              continue;
+            }
+          }
+          const target = debug ? debugSlot.worker : python;
+          if (!target || target.destroyed) {
+            holdUntilPythonStarts(message, socket, debug);
+            continue;
+          }
+          const entry = { socket, timer: null, tool: message.tool, args, sent: false, worker: target, requestKey: debugSlot.activeKey };
           pending.set(message.id, entry);
-          armCommandTimeout(message.id, entry, message.tool, entry.args);
-          send(python, { kind: "cmd", id: message.id, tool: message.tool, args: entry.args });
+          armCommandTimeout(message.id, entry);
+          send(target, { kind: "cmd", id: message.id, tool: message.tool, args: entry.args });
           continue;
         }
-        if (role === "python" && message.kind === "result" && typeof message.id === "string") {
+        if ((role === "python" || role === "python-debug") && message.kind === "result" && typeof message.id === "string") {
           const entry = pending.get(message.id);
-          if (!entry) continue;
-          reply(entry.socket, message.id, {
-            ok: message.ok === true,
-            ...(message.ok === true ? { result: message.result ?? {} } : { error: message.error ?? { code: "execution_error", message: "unknown error" } }),
-          });
+          // 只接受实际接收该命令的那个 worker socket 的回包（worker 角色与命令类型也严格匹配）。
+          if (!entry || entry.worker !== socket) continue;
+          if (role === "python" && entry.tool !== "python_run") continue;
+          if (role === "python-debug" && entry.tool !== "pdb_debug") continue;
+          const action = entry.args?.action;
+          replyFromWorker(entry, message);
+          if (role === "python-debug" && debugSlot.owner === entry.socket) {
+            if (action === "start" && message.ok !== true) {
+              debugSlot.owner = null;
+              if (debugSlot.expectedKey === entry.requestKey) debugSlot.expectedKey = null;
+              // start 失败的 worker 环境/预加载状态已不可信，直接回收；后续 start 必须走新 requestKey 新 worker。
+              if (debugSlot.worker === socket) retireDebugWorker();
+            } else if (action === "stop") {
+              debugSlot.owner = null;
+              if (debugSlot.worker === socket) retireDebugWorker();
+            }
+          }
+          continue;
         }
+        if (role === "python-debug" && message.kind === "event" && typeof message.event === "string") {
+          if (!debugSlot.owner || debugSlot.owner.destroyed) continue;
+          if (message.event === "memoryLimit" || message.event === "idleTimeout") {
+            const reason = message.event === "memoryLimit" ? "memory_limit" : "idle_timeout";
+            send(debugSlot.owner, { kind: "event", event: "exited", reason, ...(message.rssKb !== undefined ? { rssKb: message.rssKb } : {}) });
+            debugSlot.owner = null;
+            retireDebugWorker();
+          } else {
+            send(debugSlot.owner, message);
+          }
+        }
+      }
+      if (!socket.destroyed && buffer.length > MAX_SOCKET_LINE_BUFFER) {
+        log("python bridge: socket line buffer exceeded limit; closing that connection");
+        socket.destroy();
       }
     });
     socket.on("close", () => {
+      sockets.delete(socket);
       if (role === "python") {
         if (python === socket) python = null;
-        failAll("Python 进程断开了（可能被杀掉或者 App 关了）");
+        failPendingForWorker(socket, "Python 进程断开了（可能被杀掉或者 App 关了）");
+      } else if (role === "python-debug") {
+        const isCurrentWorker = debugSlot.worker === socket;
+        if (isCurrentWorker) {
+          debugSlot.worker = null;
+          debugSlot.expectedKey = null;
+          debugSlot.activeKey = null;
+        }
+        failPendingForWorker(socket, "内置 Python 调试 worker 断开了");
+        // 只有当前调试 worker 的 close 才清当前 owner；旧 worker 晚到 close 不动新 owner。
+        if (isCurrentWorker && debugSlot.owner) {
+          const owner = debugSlot.owner;
+          debugSlot.owner = null;
+          send(owner, { kind: "event", event: "exited", reason: "worker_closed" });
+        }
       } else if (role === "ui") {
         uis.delete(socket);
+      } else if (role === "debug-mcp") {
+        if (debugSlot.owner === socket) {
+          debugSlot.owner = null;
+          retireDebugWorker();
+        }
+        for (const [id, entry] of [...pending.entries()]) {
+          if (entry.socket !== socket) continue;
+          clearTimeout(entry.timer);
+          pending.delete(id);
+        }
       } else if (role === "mcp") {
-        for (const [id, entry] of pending) {
+        // 普通 python_run MCP 离开绝不影响调试会话/worker。
+        for (const [id, entry] of [...pending.entries()]) {
           if (entry.socket !== socket) continue;
           clearTimeout(entry.timer);
           pending.delete(id);
@@ -247,24 +540,41 @@ export function startPythonBridge({ home, nodeBin, engineDir, log, startTimeoutM
     server.once("error", reject);
     server.listen(0, HOST, () => {
       const { port } = server.address();
+      listenPort = port;
       log(`python bridge listening on ${HOST}:${port}`);
-      // 再写一份到 HOME 下：files/run/private/engine-status.json 在护栏的秘密目录里（模型读不到），调试用的脚本另读这份。
       try {
-        writeJson(join(home, ".zcode", "python-bridge.json"), { port, token });
+        // 这份文件给排障脚本 python-bridge-call.mjs 用：只放普通 python_run 的 mcpToken，绝不放调试令牌。
+        writeJson(join(home, ".zcode", "python-bridge.json"), { port, token: mcpToken });
       } catch (error) {
         log(`cannot write ~/.zcode/python-bridge.json: ${error.message}`);
       }
-      registerMcpServer({ home, nodeBin, engineDir, port, token, log });
+      registerMcpServer({ home, nodeBin, engineDir, port, mcpToken, log });
       writeSkill(home, log);
       resolve({
         port,
-        token,
+        // token 保持指向 uiToken：engine-status.json 的 pythonBridge.token 给 UI 桥客户端连 role=ui 用（秘密目录）。
+        token: uiToken,
+        uiToken,
+        mcpToken,
+        pythonWorkerToken,
+        debugWorkerToken,
+        debugMcpToken,
         close: () => {
-          if (python) python.destroy();
-          for (const ui of uis) ui.destroy();
           for (const entry of pending.values()) clearTimeout(entry.timer);
           pending.clear();
+          debugSlot.owner = null;
+          debugSlot.worker = null;
+          debugSlot.expectedKey = null;
+          python = null;
+          for (const socket of [...sockets]) {
+            try { socket.destroy(); } catch { /* 忽略 */ }
+          }
+          sockets.clear();
+          uis.clear();
           server.close();
+          if (typeof server.closeAllConnections === "function") {
+            try { server.closeAllConnections(); } catch { /* 忽略 */ }
+          }
         },
       });
     });

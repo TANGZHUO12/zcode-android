@@ -374,7 +374,7 @@ private fun HookFormView(
                     ZTextField(form.statusMessage, { form = form.copy(statusMessage = it) }, Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_HOOKS_STATUS_MESSAGE_PLACEHOLDER)
                 }
                 FormField(Zh.SETTINGS_HOOKS_CUSTOM_JSON, error = form.customError()) {
-                    ZTextField(form.customJson, { form = form.copy(customJson = it) }, Modifier.fillMaxWidth().heightIn(min = 120.dp), placeholder = "{\n  \"customKey\": \"value\"\n}", singleLine = false, minLines = 5, mono = true)
+                    ZTextField(form.customJson, { form = form.copy(customJson = it) }, Modifier.fillMaxWidth().heightIn(min = 120.dp), placeholder = "{\n  \"customKey\": \"value\"\n}", singleLine = false, minLines = 5, mono = true, error = form.customError() != null)
                 }
             }
         }

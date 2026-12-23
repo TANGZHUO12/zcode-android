@@ -12,7 +12,16 @@
  *   - 它运行时按当前安装库目录找到真正的 GCC 驱动 libzcgcc.so/libzcgpp.so；
  *   - 它把 GCC 需要的 5 个路径参数固定加在用户参数之前，路径全部用稳定视图
  *     （files/bin 与 files/gcc/current），所以 CMake 的编译器检测、-v 输出和
- *     CMakeCache 里都不会出现 files/gcc/<旧指纹> 或 nativeLibraryDir。
+ *     CMakeCache 里都不会出现 files/gcc/<旧指纹> 或 nativeLibraryDir；
+ *   - 默认目标平台版本固定为 API 29（与 App minSdk 29 一致）：随包 GCC 16.2.0
+ *     的驱动在未看到 -mandroid-version-min= 时会读 ro.build.version.sdk（如 API34 设备
+ *     会默认按 34 编 __ANDROID_API__ 和链接 rosegment/relr 行为），即使 configure 写了
+ *     --with-android-version-min=29 也一样。这里在用户没有显式给
+ *     -mandroid-version-min=（含 @响应文件，递归最多 4 层、总扫描字节有上限）时补一个
+ *     -mandroid-version-min=29；显式值原样透传给驱动自己校验（驱动要求 10–99 两位数字，
+ *     否则报 invalid platform version），并保证展开后命令行至多只有这一个参数（避免
+ *     spec %{mandroid-version-min=*: -D...=%*} 重复展开成宏重定义）。更高 API 属于用户
+ *     显式 opt-in，产物最低运行 API 随用户所选值提高；旧产物本身不被改动。
  *
  * 构建（和 build-native.sh 里的 libzccc.so / libzcrun.so 一样是 PIE 可执行文件，
  * 只是按安卓安装库规则改名成 lib*.so）：
@@ -229,6 +238,95 @@ static void fail_path(const char *prog, const char *prefix, const char *path) {
     fprintf(stderr, "%s：%s %s\n", prog, prefix, path);
 }
 
+#define ANDROID_VERSION_MIN_PREFIX "-mandroid-version-min="
+
+static int rsp_has_version_min(const char *path, int depth, size_t *budget);
+
+static int token_is_version_min(const char *tok, int depth, size_t *budget) {
+    if (strncmp(tok, ANDROID_VERSION_MIN_PREFIX, sizeof(ANDROID_VERSION_MIN_PREFIX) - 1) == 0) return 1;
+    /* 与 libiberty expandargv 一样支持嵌套 @file；相对路径按当前工作目录交给驱动/这里各自打开。 */
+    if (tok[0] == '@' && tok[1] != '\0' && depth < 4) {
+        return rsp_has_version_min(tok + 1, depth + 1, budget);
+    }
+    return 0;
+}
+
+/* 按 GCC 响应文件（libiberty buildargv）的空白 / 引号 / 反斜杠规则切词；
+ * 用固定 4KB token 缓冲（超长 token 只在比对时截断）+ 总读取字节预算，避免在手机上分配大内存。 */
+static int rsp_has_version_min(const char *path, int depth, size_t *budget) {
+    if (!path || depth > 4) return 0;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return 0; /* 打不开交给真正的驱动按原样报错；这里不替驱动下结论。 */
+
+    char tok[4096];
+    size_t tlen = 0;
+    int in_token = 0;
+    int quote = 0;
+    int found = 0;
+
+    while (*budget > 0) {
+        int c = fgetc(fp);
+        if (c == EOF) break;
+        (*budget)--;
+        if (quote == 0) {
+            if (isspace((unsigned char)c)) {
+                if (in_token) {
+                    tok[tlen] = '\0';
+                    if (token_is_version_min(tok, depth, budget)) { found = 1; break; }
+                    in_token = 0;
+                    tlen = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                in_token = 1;
+                quote = c;
+                continue;
+            }
+            if (c == '\\') {
+                in_token = 1;
+                if (*budget == 0) break;
+                int next = fgetc(fp);
+                if (next == EOF) break;
+                (*budget)--;
+                if (tlen < sizeof(tok) - 1) tok[tlen++] = (char)next;
+                continue;
+            }
+            in_token = 1;
+            if (tlen < sizeof(tok) - 1) tok[tlen++] = (char)c;
+        } else {
+            if (c == quote) {
+                quote = 0;
+            } else if (c == '\\' && quote == '"') {
+                if (*budget == 0) break;
+                int next = fgetc(fp);
+                if (next == EOF) break;
+                (*budget)--;
+                if (tlen < sizeof(tok) - 1) tok[tlen++] = (char)next;
+            } else {
+                if (tlen < sizeof(tok) - 1) tok[tlen++] = (char)c;
+            }
+        }
+    }
+    if (!found && in_token) {
+        tok[tlen] = '\0';
+        found = token_is_version_min(tok, depth, budget);
+    }
+    fclose(fp);
+    return found;
+}
+
+static int has_explicit_version_min(int argc, char **argv) {
+    size_t budget = 64u * 1024u * 1024u;
+    for (int a = 1; a < argc; ++a) {
+        const char *arg = argv[a];
+        if (!arg) continue;
+        if (strncmp(arg, ANDROID_VERSION_MIN_PREFIX, sizeof(ANDROID_VERSION_MIN_PREFIX) - 1) == 0) return 1;
+        if (arg[0] == '@' && arg[1] != '\0' && rsp_has_version_min(arg + 1, 0, &budget)) return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 1 || !argv[0]) return 127;
     const char *prog = base_name(argv[0]);
@@ -337,7 +435,10 @@ int main(int argc, char **argv) {
         return 71;
     }
 
-    size_t new_argc = (size_t)argc + 7;
+    /* 放在用户参数之前仅作默认：只有用户完全没给 -mandroid-version-min= 时才加，因此命令行始终只有这一个值。 */
+    const char *api_default = has_explicit_version_min(argc, argv) ? NULL : ANDROID_VERSION_MIN_PREFIX "29";
+    size_t fixed_extra = 8 + (api_default ? 1 : 0); /* 驱动 argv[0] + 5 个路径参数拆成的 7 项 + 可选默认 API 参数 */
+    size_t new_argc = (size_t)argc - 1 + fixed_extra;
     char **new_argv = (char **)calloc(new_argc + 1, sizeof(char *));
     if (!new_argv) {
         fail(prog, "内存不足");
@@ -352,6 +453,7 @@ int main(int argc, char **argv) {
     new_argv[i++] = cxx_base;
     new_argv[i++] = strdup("-isystem");
     new_argv[i++] = cxx_arch;
+    if (api_default) new_argv[i++] = (char *)api_default;
     for (int a = 1; a < argc; ++a) new_argv[i++] = argv[a];
     new_argv[i] = NULL;
 

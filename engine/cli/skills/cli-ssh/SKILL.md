@@ -8,7 +8,7 @@ when_to_use: "用户装了并打开外置 SSH，且任务要连远程主机（ss
 
 你看到这份技能，说明用户已经在「设置 → CLI」里装了并打开了「SSH（外置）」（没装或开关关掉时这份技能不存在）。
 
-- **装了什么**：OpenSSH **10.0p2**（Debian 13 trixie 官方包 `openssh-client 1:10.0p1-7+deb13u4`，linux/arm64，用引擎已有的第二套 glibc 2.41）。18 个 Debian 包，下载约 5 MB、装好约 15 MB（48 个文件，另带 `SOURCES.txt` 和 `LICENSES/`）。全部可执行文件都装了（外置工具清单共 16 个；OpenSSH 版本钉死 10.0p2，不升版，新能力另立新工具）：
+- **装了什么**：OpenSSH **10.0p2**（Debian 13 trixie 官方包 `openssh-client 1:10.0p1-7+deb13u4`，linux/arm64，用引擎已有的第二套 glibc 2.41）。18 个 Debian 包，下载约 5 MB、装好约 15 MB（48 个文件，另带 `SOURCES.txt` 和 `LICENSES/`）。全部可执行文件都装了（外置工具清单共 17 个；OpenSSH 版本钉死 10.0p2，不升版，新能力另立新工具）：
   - 主入口 `ssh`，另有 `scp`、`sftp`、`ssh-keygen`、`ssh-keyscan`、`ssh-add`、`ssh-agent`（`cli_run` 的 `program` 选，或直接写同名命令）；
   - 磁盘上还有 `ssh-argv0`、`ssh-copy-id`（`#!` 脚本，经启动器跑不了，**不要调用**）和 `lib/openssh/` 下三个 helper（只落盘）；
   - `etc/ssh/ssh_config`（系统配置默认不读，命令里建议 `-F /dev/null`）。

@@ -1,5 +1,5 @@
 # 上游 ZCode 的源码：另一个开源仓库，仓库里不带。构建前自己 clone 到这里。
-/upstream/
+/upstream
 
 # 依赖和构建缓存
 node_modules/
@@ -44,9 +44,13 @@ __pycache__/
 /素材/raw/
 /素材/fonts/*.ttf
 
-# 国风浮世绘流水线：LibTV 原始大图（约 78MB）和生成/下载日志不进仓库；处理后的 out/ 与 manifest/ 保留
-/素材/ukiyoe/raw/
-/素材/ukiyoe/logs/
+# 水彩极简流水线：原始生成证据和批量日志只留在本机；处理后的 out/、表面资源与 manifest/ 保留
+/素材/watercolor/raw/
+/素材/watercolor/logs/
+
+# 涂鸦打工人品牌标：LibTV 原始大图和生成日志只留本地，脚本、清单和预览图进仓库
+/素材/brand/raw/
+/素材/brand/logs/
 
 # LibTV 命令行在本目录的绑定（画布是哪个）
 /.libtv/

@@ -22,11 +22,17 @@ const vm = require('node:vm')
 const assets = path.resolve(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'terminal')
 const pageFile = process.env.ZCODE_TERMINAL_PAGE || path.join(assets, 'index.html')
 const page = fs.readFileSync(pageFile, 'utf8')
+const enPageFile = path.join(assets, '..', 'terminal-en-US', 'index.html')
+const enPage = fs.readFileSync(enPageFile, 'utf8')
 const fitAddon = fs.readFileSync(path.join(assets, 'addon-fit.js'), 'utf8')
 
-// 页面里那一段主脚本（没有 src 的 <script>）。
-const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
-assert.equal(scripts.length, 1, 'index.html 里应当正好有一段内联脚本')
+function scriptsOf(html) {
+  const list = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
+  assert.equal(list.length, 1, 'index.html 里应当正好有一段内联脚本')
+  return list
+}
+assert.equal(scriptsOf(page).length, 1)
+assert.equal(scriptsOf(enPage).length, 1)
 
 // 小米实测的那组数：窗口 384×658，字号下每个字符 7.5px 宽、16.1px 高。
 const WIDTH = 384
@@ -38,9 +44,11 @@ const COLS = Math.floor(WIDTH / CELL.width)
 const rowsFor = (height) => Math.floor((height - STATUS) / CELL.height)
 
 /** 起一个假的页面环境。[broken]：这台「WebView」把相对窗口的高度解析成 0。[height]：页面打开时窗口已经有多高。 */
-function openPage({ broken = false, height = HEIGHT } = {}) {
+function openPage({ broken = false, height = HEIGHT, html = page } = {}) {
+  const scripts = scriptsOf(html)
   const logs = []
   const sockets = []
+  const terminals = []
   const timers = []
   let serial = 0
   let now = 0
@@ -102,6 +110,7 @@ function openPage({ broken = false, height = HEIGHT } = {}) {
     },
     Terminal: class {
       constructor(options) {
+        terminals.push(this)
         this.options = options
         // xterm 的初始大小：没量过之前是 80×24。
         this.cols = 80
@@ -203,6 +212,10 @@ function openPage({ broken = false, height = HEIGHT } = {}) {
   return {
     logs,
     sockets,
+    terminals,
+    term: terminals[0],
+    win,
+    statusEl: element('status'),
     screen: element('screen'),
     tick,
     /** 窗口变了大小（软键盘弹出、收起）：页面会收到 resize。 */
@@ -277,4 +290,59 @@ check('页面打开时窗口一直没大小：最多等 3 秒，按 xterm 的初
   assert.equal(sizesOf(page)[0], '80×24')
 })
 
-console.log(`ok：${passed} 组全部通过（终端页的大小只看窗口，不看样式怎么算）`)
+
+check('原地外观热更新 ZcodeTerminalUpdate：浅深来回切换只改 theme/状态条底色并 fit，不开新 WebSocket 不杀 pty', () => {
+  const page = openPage()
+  start(page)
+  const firstSocket = page.sockets[0]
+  assert.equal(firstSocket.readyState, 1)
+  const sentBefore = firstSocket.sent.length
+
+  const okLight = page.win.ZcodeTerminalUpdate({
+    port: 38819, token: 't', cwd: '/w', fontSize: 16, fontFamily: 'monospace',
+    theme: { background: '#fafafa', foreground: '#0a0a0a' },
+  })
+  assert.equal(okLight, true)
+  assert.equal(page.sockets.length, 1, '浅深切换不许新建 WebSocket（新连接会把网关旧会话 pty 顶掉）')
+  assert.equal(firstSocket.readyState, 1, '浅深切换不许关掉原 WebSocket（网关 close 会 pty.kill）')
+  assert.equal(page.term.options.fontSize, 16, '字号原地更新')
+  assert.equal(page.term.options.theme.background, '#fafafa', 'xterm theme 原地更新')
+  assert.equal(page.statusEl.style.background, '#fafafa', '状态条底色原地跟随主题')
+  assert.equal(page.statusEl.style.color, '#0a0a0a', '状态条字色与主题前景一致')
+  assert.equal(page.win.document.body.style.background, '#fafafa', 'body 背景同步')
+
+  const okDark = page.win.ZcodeTerminalUpdate({
+    port: 38819, token: 't', cwd: '/w', fontSize: 16, fontFamily: 'monospace',
+    theme: { background: '#0a0a0a', foreground: '#fafafa' },
+  })
+  assert.equal(okDark, true)
+  assert.equal(page.sockets.length, 1)
+  assert.equal(firstSocket.readyState, 1)
+  assert.equal(page.statusEl.style.background, '#0a0a0a')
+  assert.equal(page.term.options.theme.background, '#0a0a0a')
+  assert.ok(firstSocket.sent.length >= sentBefore, '尺寸变化仍通过原连接发 resize')
+
+  // 非法入参安全拒绝，不抛异常。
+  assert.equal(page.win.ZcodeTerminalUpdate(null), false)
+  assert.equal(typeof page.win.ZcodeTerminalReload, 'undefined', '不再依赖不存在的 ZcodeTerminalReload')
+})
+
+check('英文终端页同样带原地热更新 hook，切浅深背景更新且不开新 WebSocket', () => {
+  const page = openPage({ html: enPage })
+  start(page)
+  const firstSocket = page.sockets[0]
+  assert.equal(firstSocket.readyState, 1)
+  const ok = page.win.ZcodeTerminalUpdate({
+    port: 38819, token: 't', cwd: '/w', fontSize: 15,
+    theme: { background: '#fafafa', foreground: '#0a0a0a' },
+  })
+  assert.equal(ok, true)
+  assert.equal(page.sockets.length, 1)
+  assert.equal(firstSocket.readyState, 1)
+  assert.equal(page.statusEl.style.background, '#fafafa')
+  assert.equal(page.statusEl.style.color, '#0a0a0a')
+  assert.equal(page.term.options.fontSize, 15)
+  assert.equal(page.term.options.theme.foreground, '#0a0a0a')
+})
+
+console.log(`ok：${passed} 组全部通过（含外观原地更新不杀 pty）`)

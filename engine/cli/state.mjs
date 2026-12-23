@@ -46,6 +46,8 @@ import {
   LATEX_RUNTIME_PACKAGES,
   LATEX_VERSION,
 } from "./latex-packages.mjs";
+// 外置 Pandoc（Debian 13 官方包）的包清单：由 tools/build-pandoc-packages.py 生成（pandoc、pandoc-data 和依赖闭包的 .deb、每个包取哪些文件），不要手改。
+import { PANDOC_CONTENT_SHA256, PANDOC_DOWNLOAD_BYTES, PANDOC_INSTALLED_BYTES, PANDOC_PACKAGES, PANDOC_REDIRECT, PANDOC_UNPACK_PEAK_BYTES } from "./pandoc-packages.mjs";
 
 const MB = 1024 * 1024;
 
@@ -1480,6 +1482,7 @@ export const CATALOG = [
     entry: "python/",
     stripPrefix: "python/",
     executable: "bin/python3.13",
+    support: "python-support",
     hasAuth: false,
     skill: "cli-python",
     modes: ["necessary", "heavy"],
@@ -1871,7 +1874,7 @@ export const CATALOG = [
     glibc: "241",
     version: "7.1.1",
     displayVersion: "7.1.1-43",
-    description: "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+    description: "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置做不到的 TIFF / PSD / 相机 RAW / SVG、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版，以及 PS / EPS 栅格化（Ghostscript）和 PDF 页面图复杂后处理；普通 PDF 优先 document_screenshot / 内置 pdftoppm。下载约 52 MB、装好约 147 MB。",
     archive: "deb-pick",
     packages: IMAGEMAGICK_PACKAGES,
     // 整组包的指纹、下载字节、装好字节：生成器算出来的常量（算法和 R / Octave / PHP 一样）。
@@ -1882,10 +1885,11 @@ export const CATALOG = [
     // （{tool} / {home} 换成真实路径）后变长的部分，随路径长度变化，所以清单数按生成器的写。
     installedBytes: IMAGEMAGICK_INSTALLED_BYTES,
     // 包里只有一个真程序 usr/bin/magick-im7.q16，落到 bin/magick。convert / identify 这些在 Debian 里是指向它的软链，
-    // 解包器不落盘软链，所以做成「映射入口」：magick 后面跟子命令（magick convert …），ImageMagick 7 认这种写法。
+    // 解包器不落盘软链，所以对外用工具名 imagemagick 做主入口（shell 主函数 imagemagick …；cli_run name=imagemagick 不传 program），
+    // 8 个子命令做成映射入口（shell 同名函数 convert …；cli_run 传 program=convert 等、prepend 补子命令，args 不重复子命令）。
     executable: "bin/magick",
     programs: {
-      convert: { program: "bin/magick", prepend: ["convert"], label: "convert（= magick convert：改图、转格式）" },
+      convert: { program: "bin/magick", prepend: ["convert"], label: "convert（= imagemagick convert：改图、转格式）" },
       identify: { program: "bin/magick", prepend: ["identify"], label: "identify（看尺寸、格式、EXIF）" },
       mogrify: { program: "bin/magick", prepend: ["mogrify"], label: "mogrify（原地批量改）" },
       composite: { program: "bin/magick", prepend: ["composite"], label: "composite（合成）" },
@@ -2168,6 +2172,64 @@ export const CATALOG = [
     license: "TeX Live 汇编许可（LPPL / GPL / OFL 等，逐包见 LICENSES/）",
     upstream: "https://tug.org/texlive/",
     memoryNote: "建议 8 GB 内存及以上的手机使用；大文档编译期间不要并行 OCR / 大计算。",
+    cc: { headers: [], unavailable: "这个工具没有 C 开发头，不支持 cc" },
+  },
+  {
+    // Pandoc（外置，1.7.7）：通用文档格式转换器，Debian 13 官方包 pandoc 3.1.11.1（包文件名 pandoc_3.1.11.1+ds-2，二进制自报 3.1.11.1）
+    // + pandoc-data（默认模板、docx 参考样式等数据文件）+ 依赖闭包（libgmp / libffi / libyaml / liblua5.4 / libnuma）；包里只有一个
+    // 真程序 usr/bin/pandoc，落到 bin/pandoc。独立工具：自己就是原生程序，不借任何运行时（没有 requires / runtime / launch），只有开关、
+    // 没有档位。做法 A：只当普通工具、给模型用；输入输出都在当前工作区。二进制要 GLIBC_2.38 的符号，用第二套 glibc（2.41）。
+    // 没有 PDF 引擎：要可选文字的 PDF，先用它生成 .tex，再交给 LaTeX（外置）编译（两段式，工作区交接，不跨工具调用）。
+    // 包清单由 tools/build-pandoc-packages.py 生成。
+    name: "pandoc",
+    displayName: "Pandoc（外置）",
+    kind: "glibc",
+    glibc: "241",
+    version: "3.1.11.1+ds-2",
+    displayVersion: "3.1.11.1+ds-2",
+    description:
+      "Pandoc 3.1.11.1（Debian 13 官方包，通用文档格式转换器）：把工作区里的 Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook 等转成 docx / pptx / html / epub / odt / LaTeX 等常用格式，补内置文档工具做不到的整篇互转和 rst / org / textile / man / docbook 等文本标记格式读写（读不了 doc / ppt / pptx，pptx 只写不读）；不能直接出 PDF——要可选文字的中文 PDF，先用它生成 .tex 再交给 LaTeX（外置）编译。下载约 27 MB、装好约 206 MB。",
+    archive: "deb-pick",
+    packages: PANDOC_PACKAGES,
+    // 安装内容指纹（含全部附件 zcode.latex / styles.xml / SOURCES.txt / LICENSES）：PANDOC_CONTENT_SHA256 =
+    // sha256(PANDOC_PACKAGES_SHA256 + 换行 + PANDOC_SUPPORT_SHA256 + 换行)。指纹只用于完整性/来源核对，不触发更新或附件修复；
+    // 同 version 重复安装保持 already，需要当前钉死附件时由用户卸载后重新安装。
+    sha256: PANDOC_CONTENT_SHA256,
+    bytes: PANDOC_DOWNLOAD_BYTES,
+    downloadBytes: PANDOC_DOWNLOAD_BYTES,
+    installedBytes: PANDOC_INSTALLED_BYTES,
+    // 下载 / 解包阶段磁盘峰值上界（含解包时未压缩 data.tar 临时文件与未删 .deb；解完一个 deb 立即删该 deb）：空间预检再加上旧目录实际字节与 100 MB 余量。
+    unpackPeakBytes: PANDOC_UNPACK_PEAK_BYTES,
+    // 包里只有一个真程序 usr/bin/pandoc，落到 bin/pandoc（主入口就是它，没有别的入口）。
+    executable: "bin/pandoc",
+    // 附件（engine/cli/pandoc-support，生成器产出）：给现有 LaTeX 载荷用的精简 LaTeX 模板 zcode.latex、改过中文字体声明的 docx 默认样式
+    // （都落在 usr/share/pandoc/data/ 下，随下面的 redirect 被找到）、SOURCES.txt。
+    support: "pandoc-support",
+    hasAuth: false,
+    skill: "cli-pandoc",
+    modes: null,
+    defaultMode: null,
+    // 内存（pad 实测：6.6 MB 的 Markdown（5 万段中文 + 100 个表格）转 DOCX 成功，用时 23 秒，峰值 VmRSS 1,347,464 KB ≈ 1.29 GiB）：
+    // 启动前预留 512 MB（和 ImageMagick / R / LaTeX 同一档），运行期看门狗 3 GB（用户定：给大文档留余量；看门狗只在 cli_run 那条路
+    // 每秒查 RSS，命令行直跑 / zc-tool run 只有启动前的预算检查）。
+    memoryMb: 512,
+    rssLimitKb: 3_145_728,
+    builds: false,
+    // 目录级路径重定向：Debian 编的 Pandoc 使用安装期 /usr/share/pandoc 前缀（默认模板、docx / odt / pptx 参考样式等；
+    // 没有环境变量可改，只有命令行 --data-dir），安卓上没有这个目录。数据文件随清单里的 pandoc-data 包落在 usr/share/pandoc/data/**，
+    // 由启动器告诉垫片把这个前缀改到工具目录里（垫片的 ZC_PATH_REDIRECT；护栏不动，它按原始路径判，实际读的是工具目录里只读的数据）。
+    redirect: PANDOC_REDIRECT,
+    // LC_ALL：glibc 2.35 起 C.UTF-8 是内置 locale，不用带 locale 数据文件。
+    env: {
+      LC_ALL: "C.UTF-8",
+    },
+    // 跟设备时区走（和多数老工具一致）：启动器设 TZ 并把 engine/zoneinfo 交给 TZDIR，窄权限只读放行 zoneinfoDir；
+    // Pandoc 的日期元数据 / Lua os.date() 取本地日期时间更符合文档排版预期（PHP 不读 TZ 才保持默认 UTC，Pandoc 无此问题）。
+    systemTimezone: true,
+    license: "GPL-2.0-or-later（Pandoc 本体、pandoc-data；模板为 GPL-2.0-or-later / BSD-3-Clause 双许可）+ 各依赖库许可见 LICENSES/",
+    upstream: "https://pandoc.org/",
+    memoryNote: "建议 8 GB 内存及以上；长文档建议 12 GB。",
+    // 1.7.4 的 cc 目标表每个工具都要有一项；Pandoc 没有 C 开发头，不支持 cc。
     cc: { headers: [], unavailable: "这个工具没有 C 开发头，不支持 cc" },
   },
 ];

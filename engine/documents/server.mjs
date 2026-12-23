@@ -29,13 +29,15 @@ const READ_TOOL = {
     "读普通文本用 Read；要读这些格式、或 Read 读出来是乱码时用这个。" +
     "大文档先 mode=outline 看结构，再用 pages / sheet / slide / range 分页读。" +
     "图片文件（png / jpg / jpeg / webp / gif / bmp）：小的把图随结果一起发给你；太大的会提示改用 document_screenshot。" +
-    "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / 相机 RAW / PS / EPS 等）：HEIC / AVIF 先用 media 的 image_convert 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置做不到的，用户装了外置 ImageMagick 时按 cli-imagemagick 技能转换后再读，没装就如实说明；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
-    "文档工具不会自动调外置工具（没有做桥）：外置工具转换出来的产物必须先落当前工作区（或 Download），再交给本工具、document_screenshot 或 document_pdf 读；它们不认 $TMPDIR、工具家、App 主目录。" +
+    "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / 相机 RAW / PS / EPS 等）：HEIC / AVIF 先用 media 的 image_convert 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置做不到的，用户装了外置 ImageMagick 时按 cli-imagemagick 技能转换后再读，没装就如实说明。统一 PDF 路由：直接看 PDF 页用 document_screenshot；要工作区 PNG/JPEG/PPM 文件优先在模型 shell 里用内置 bionic pdftoppm（随 App 自带、不占 17 个外置工具名额、不在 zc-tool builtin：在工作区 mkdir -p .zcode/artifacts/poppler 后运行 pdftoppm -png -r 150 -f 页码 -l 页码 输入.pdf .zcode/artifacts/poppler/page，JPEG 用 -jpeg、PPM 不加格式开关，产物再交给本工具；单次最多 50 页，stdout 一次一页）；文字/页数用本工具（默认模式读正文、mode=outline 看页数）或 pdftotext / pdfinfo。外置 ImageMagick 只接 PS / EPS（PS / EPS 按 cli-imagemagick + Ghostscript）或已转出 PDF 页面图的复杂后处理。" +
+    "文档工具不会自动调内置命令行或外置工具（没有做桥）：跨工具交接推荐把产物落成当前工作区普通文件再交给本工具。" +
+    "本工具与 docx_lint / xlsx_lint / pptx_lint（以及 xlsx_calc）都没有固定四根限制，path 按进程继承的 file-guard 文件访问范围与秘密/受保护目录规则判定（如 files/cli-home 等秘密根由秘密规则拒读）；" +
+    "固定四个可读根（当前工作区、Download、Android/data/<包名>/files、Android/obb/<包名>，不随整个存储放宽）只属于 document_screenshot / document_pdf，$TMPDIR、工具家、App 主目录不在那四根之内。" +
     "PDF 里没有文字层的页（扫描页、纯图片）会在第一行列出页码：那些页读不出字（这里没有 OCR），能看图的模型用 document_screenshot 的 page 参数逐页看。",
   inputSchema: {
     type: "object",
     properties: {
-      path: { type: "string", description: "文件的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（工作区或 Download 里；外置工具的产物必须先落工作区 / Download，不认 $TMPDIR、工具家、App 主目录）" },
+      path: { type: "string", description: "文件的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（不设固定四根白名单；可读范围按继承的 file-guard 文件访问范围与秘密/受保护目录规则判定）" },
       pages: { type: "string", description: "页码范围，如 \"1-10\"：PDF、epub 的页/章都认；默认前 10 页" },
       sheet: { type: "string", description: "xlsx：工作表名或序号（从 1 起）。不给就读第一张，并列出所有表名" },
       slide: { type: "string", description: "pptx：幻灯片范围，如 \"1-10\"；默认前 10 页" },
@@ -57,7 +59,7 @@ function lintTool(kind, label, checks) {
       "。查的是能从文件里确定的东西，不评价内容写得好不好；不做渲染（要看效果用 document_screenshot）。",
     inputSchema: {
       type: "object",
-      properties: { path: { type: "string", description: `文档的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（工作区或下载文件夹里的 .${kind}；外置工具的产物先落工作区 / Download，不认 $TMPDIR）` } },
+      properties: { path: { type: "string", description: `文档的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（不设固定四根白名单；可读范围按继承的 file-guard 与秘密/受保护目录规则判定，只认 .${kind}）` } },
       required: ["path"],
     },
   };
@@ -71,7 +73,7 @@ function calcTool({ name, description }) {
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "xlsx 文件的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（工作区或 Download 里；不认 $TMPDIR、工具家、App 主目录）。只认 .xlsx" },
+        path: { type: "string", description: "xlsx 文件的路径：工作区里的文件可以写相对路径（按当前项目目录解析），也可以写绝对路径（不设固定四根白名单；可读范围按继承的 file-guard 与秘密/受保护目录规则判定；写回时还需满足写规则）。只认 .xlsx" },
         sheet: { type: "string", description: "只列这张工作表的结果（表名或从 1 起的序号）。别的表照算，因为可能被引用到" },
         maxRows: { type: "number", description: `最多列多少格的结果，默认 ${LIMITS.calcDefaultRows}，上限 ${LIMITS.calcMaxRows}` },
         timeoutMs: { type: "number", description: `最多算多久（毫秒），默认 ${LIMITS.calcTimeoutMs}，上限 ${LIMITS.calcMaxTimeoutMs}` },

@@ -410,7 +410,7 @@ private fun SubagentFormView(
     ) {
         FormField(Zh.SETTINGS_SUBAGENTS_SCOPE_LABEL) { ScopeMenuButton(scope, projects, enabled = isNew, onSelect = model::selectResourceScope) }
         FormField(Zh.SETTINGS_SUBAGENTS_FORM_NAME_LABEL, error = if (showErrors) form.nameError() else null) {
-            ZTextField(form.name, { form = form.copy(name = it) }, Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_SUBAGENTS_FORM_NAME_PLACEHOLDER)
+            ZTextField(form.name, { form = form.copy(name = it) }, Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_SUBAGENTS_FORM_NAME_PLACEHOLDER, error = showErrors && form.nameError() != null)
         }
         FormField(Zh.SETTINGS_SUBAGENTS_FORM_COLOR_LABEL) {
             // 八个颜色点排成一行；选中的那个大一号。
@@ -461,7 +461,7 @@ private fun SubagentFormView(
             }
         }
         FormField(Zh.SETTINGS_SUBAGENTS_FORM_DESCRIPTION_LABEL, error = if (showErrors) form.descriptionError() else null) {
-            ZTextField(form.description, { form = form.copy(description = it) }, Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_SUBAGENTS_FORM_DESCRIPTION_PLACEHOLDER)
+            ZTextField(form.description, { form = form.copy(description = it) }, Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_SUBAGENTS_FORM_DESCRIPTION_PLACEHOLDER, error = showErrors && form.descriptionError() != null)
         }
         FormField(Zh.SETTINGS_SUBAGENTS_FORM_TOOLS_LABEL, hint = Zh.SETTINGS_SUBAGENTS_FORM_TOOLS_CARD_TITLE) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -497,7 +497,7 @@ private fun SubagentFormView(
             }
         }
         FormField(Zh.SETTINGS_SUBAGENTS_FORM_SYSTEM_PROMPT_LABEL, error = if (showErrors) form.promptError() else null) {
-            ZTextField(form.systemPrompt, { form = form.copy(systemPrompt = it) }, Modifier.fillMaxWidth().heightIn(min = 96.dp), placeholder = Zh.SETTINGS_SUBAGENTS_FORM_SYSTEM_PROMPT_PLACEHOLDER, singleLine = false, minLines = 4)
+            ZTextField(form.systemPrompt, { form = form.copy(systemPrompt = it) }, Modifier.fillMaxWidth().heightIn(min = 96.dp), placeholder = Zh.SETTINGS_SUBAGENTS_FORM_SYSTEM_PROMPT_PLACEHOLDER, singleLine = false, minLines = 4, error = showErrors && form.promptError() != null)
         }
         Row(Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(Zh.SETTINGS_SUBAGENTS_FORM_INJECT_AGENTS_MD_LABEL, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))

@@ -9,12 +9,18 @@
 //      借判定函数的时候不能把护栏装进本进程；「整个存储」那一档不限制范围；CLI 的两个目录（cliRoot / cliHome）
 //      必须是解析后的真实路径（没解析的话原生那一层「工具读写自己的家」那个例外永远对不上，2026-12-13 补）；
 //   2. file-guard.cjs 起 shell 的时候，开了开关就把护栏库和规则文件放进子进程的环境；没开、库不在、范围不设限时都不放。
+//
+// Lua remove 反例只用 Debian 二进制缓存（liblua5.4-0 .deb，核对项目钉死 SHA-256，或已解出的 pandoc liblua5.4.so.0），
+// 不联网、不依赖原始源码材料、不跳过真实断言、不含个人桌面路径。查找顺序：
+//   --lua-so / --liblua-deb 显式文件 > --cache / --pandoc-cache 目录 > ZCODE_PANDOC_CACHE > ZCODE_DEPS_CACHE（叶子或父目录）
+//   > ~/.zcode-android/deps-cache/pandoc-trixie > 仓库 .build / engine/out 下已有的 pandoc 构建缓存。
 'use strict'
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+const crypto = require('node:crypto')
 
 const engineDir = path.resolve(__dirname, '..', 'engine')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zcode-native-guard-')))
@@ -66,6 +72,145 @@ function elfExports(file) {
 /** ELF64 的动态符号表里引用了哪些外部名字（UND）。 */
 function elfImports(file) {
   return new Set(elfDynsyms(file).filter(entry => entry.shndx === 0).map(entry => entry.name))
+}
+
+// ── Lua remove 测试素材：只用项目认可的持久缓存 / 显式参数 / 已有 pandoc 构建缓存，绝不联网或回退个人桌面路径 ──
+const LUA_DEB_NAME = 'liblua5.4-0_5.4.7-1+b2_arm64.deb'
+const LUA_DEB_SHA256 = '56c90caee447f0c9bc9390f822cb1d8ffd37e44041c736e2d8d86040c23547d8'
+const PANDOC_MAIN_DEB = 'pandoc_3.1.11.1+ds-2_arm64.deb'
+
+function cliOption(names) {
+  for (let i = 2; i < process.argv.length; i++) {
+    if (names.includes(process.argv[i])) {
+      const val = process.argv[i + 1]
+      if (!val || val.startsWith('--')) {
+        console.error(`用法错误：${process.argv[i]} 后面必须跟路径参数`)
+        process.exit(2)
+      }
+      return val
+    }
+  }
+  return null
+}
+
+function expandHome(p) {
+  const s = String(p).trim()
+  if (s === '~') return os.homedir()
+  if (s.startsWith('~/')) return path.join(os.homedir(), s.slice(2))
+  return s
+}
+
+function isFile(p) {
+  try { return fs.statSync(p).isFile() } catch { return false }
+}
+
+function sha256Of(p) {
+  return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')
+}
+
+function isAarch64Elf(p) {
+  try {
+    const fd = fs.openSync(p, 'r')
+    const buf = Buffer.alloc(20)
+    const n = fs.readSync(fd, buf, 0, 20, 0)
+    fs.closeSync(fd)
+    return n === 20 && buf.readUInt32LE(0) === 0x464c457f && buf[4] === 2 && buf.readUInt16LE(18) === 183
+  } catch { return false }
+}
+
+/** 在已有构建目录里做有界查找（不跟随软链、限深度与条目数），找 pandoc 构建产物 liblua5.4.so.0 或缓存的 liblua5.4 .deb。 */
+function scanBuildCaches(baseDir, soHits, debHits) {
+  if (!baseDir || !fs.existsSync(baseDir)) return
+  const queue = [{ dir: baseDir, depth: 0, rel: '' }]
+  let visited = 0
+  while (queue.length && visited < 30000) {
+    const item = queue.shift()
+    let entries = []
+    try { entries = fs.readdirSync(item.dir, { withFileTypes: true }) } catch { continue }
+    for (const entry of entries) {
+      if (++visited > 30000) break
+      const full = path.join(item.dir, entry.name)
+      const rel = item.rel ? `${item.rel}/${entry.name}` : entry.name
+      if (entry.isSymbolicLink()) continue
+      if (entry.isDirectory()) {
+        if (item.depth < 7) queue.push({ dir: full, depth: item.depth + 1, rel })
+      } else if (entry.isFile()) {
+        if (entry.name === LUA_DEB_NAME) debHits.push(full)
+        else if ((entry.name === 'liblua5.4.so.0' || entry.name === 'liblua5.4.so.0.0.0')
+          && rel.split('/').some(part => /pandoc/i.test(part)) && isAarch64Elf(full)) {
+          soHits.push(full)
+        }
+      }
+    }
+  }
+}
+
+/** 解析 liblua5.4.so.0 来源：.deb（核对项目钉死的 SHA-256）或已解出的 pandoc 构建产物 .so；返回 { debPath, soPath, source, searched }。 */
+function resolveLibluaMaterial() {
+  const explicitSo = cliOption(['--lua-so'])
+  if (explicitSo) {
+    const p = path.resolve(expandHome(explicitSo))
+    assert.ok(isFile(p) && isAarch64Elf(p), `--lua-so 不是存在的 aarch64 ELF 文件：${p}`)
+    return { soPath: p, source: p, searched: [p] }
+  }
+  const explicitDeb = cliOption(['--liblua-deb'])
+  if (explicitDeb) {
+    const p = path.resolve(expandHome(explicitDeb))
+    assert.ok(isFile(p), `--liblua-deb 文件不存在：${p}`)
+    assert.equal(sha256Of(p), LUA_DEB_SHA256, `--liblua-deb 的 SHA-256 与项目钉死的 ${LUA_DEB_NAME} 不一致：${p}`)
+    return { debPath: p, source: p, searched: [p] }
+  }
+
+  const searched = []
+  const debCandidates = []
+  const soCandidates = []
+  const leafDirs = []
+  const pushLeaf = (dir) => {
+    if (dir && !leafDirs.includes(dir)) leafDirs.push(dir)
+  }
+
+  const cliCache = cliOption(['--cache', '--pandoc-cache'])
+  if (cliCache) {
+    const base = path.resolve(expandHome(cliCache))
+    pushLeaf(base)
+    if (path.basename(base.replace(/\/+$/, '')) !== 'pandoc-trixie') pushLeaf(path.join(base, 'pandoc-trixie'))
+  }
+  const envPc = (process.env.ZCODE_PANDOC_CACHE || '').trim()
+  if (envPc) pushLeaf(path.resolve(expandHome(envPc)))
+  const envDc = (process.env.ZCODE_DEPS_CACHE || '').trim()
+  if (envDc) {
+    const base = path.resolve(expandHome(envDc))
+    if (path.basename(base) === 'pandoc-trixie' || isFile(path.join(base, PANDOC_MAIN_DEB))) pushLeaf(base)
+    else pushLeaf(path.join(base, 'pandoc-trixie'))
+  }
+  pushLeaf(path.join(os.homedir(), '.zcode-android', 'deps-cache', 'pandoc-trixie'))
+
+  for (const dir of leafDirs) {
+    const deb = path.join(dir, LUA_DEB_NAME)
+    searched.push(deb)
+    if (isFile(deb) && sha256Of(deb) === LUA_DEB_SHA256) debCandidates.push(deb)
+  }
+
+  // 已有构建缓存：仓库 .build 与 engine/out 下解包/打包过 pandoc 的目录里已解出的 liblua5.4.so.0 或遗留 .deb。
+  const repoRoot = path.resolve(__dirname, '..')
+  const foundDebHits = []
+  for (const buildRoot of [path.join(repoRoot, '.build'), path.join(repoRoot, 'engine', 'out')]) {
+    scanBuildCaches(buildRoot, soCandidates, foundDebHits)
+  }
+  for (const deb of foundDebHits) {
+    if (!debCandidates.includes(deb) && isFile(deb) && sha256Of(deb) === LUA_DEB_SHA256) debCandidates.push(deb)
+  }
+  for (const deb of debCandidates) if (!searched.includes(deb)) searched.push(deb)
+  for (const so of soCandidates) searched.push(so)
+  if (debCandidates.length) return { debPath: debCandidates[0], source: debCandidates[0], searched }
+  if (soCandidates.length) return { soPath: soCandidates[0], source: soCandidates[0], searched }
+
+  const err = new Error(
+    `找不到与项目钉死 SHA-256 一致的 ${LUA_DEB_NAME}，也没有 pandoc 构建缓存里的 liblua5.4.so.0。` +
+    `请先准备持久缓存 ~/.zcode-android/deps-cache/pandoc-trixie（或设 ZCODE_PANDOC_CACHE / ZCODE_DEPS_CACHE，或传 --cache / --liblua-deb 参数）；测试不联网、不跳过真实断言。\n` +
+    `已查找：\n  - ${searched.join('\n  - ')}`,
+  )
+  throw err
 }
 
 // 电脑上的 node 在这个进程里本来就不受 AT_SECURE 的影响，file-guard.cjs 会照常把护栏装进 require 它的进程。
@@ -1412,6 +1557,121 @@ try {
       assert.ok(found.length <= 1, `libc.so.6 里有 ${found.length} 个 ${name}（next_symbol 不看版本，取到哪一个不确定）`)
         for (const entry of found) assert.notEqual(entry.info & 0xf, 10, `libc.so.6 的 ${name} 是 IFUNC（next_symbol 不调它的解析函数）`)
     }
+    // P1-1：remove 必须在被钩名单里，且三个含 guard.c 的原生库（libzcguard / libzcguard31 / libzcrun）都实际导出了 remove。
+    assert.ok(hooked.includes('remove'), 'guard.c 没钩 remove——Lua os.remove 会绕过窄权限删除范围外文件')
+    for (const lib of ['libzcguard.so', 'libzcguard31.so', 'libzcrun.so']) {
+      assert.ok(elfExports(path.join(jni, lib)).has('remove'), `${lib} 的动态符号表里没有导出 remove（没重编？）`)
+    }
+  })
+
+  test('P1-1 Lua os.remove 反例：liblua5.4.so.0 确实 import libc remove，且重编后的 remove 包装按写判 judge、越界删除被拒', () => {
+    const jni = path.resolve(__dirname, '..', 'android', 'prebuilts', 'jniLibs', 'arm64-v8a')
+    // 1) 真实 liblua5.4.so.0 的 dynsym：UND remove@GLIBC_2.17（证明 Lua os.remove 走的就是这个入口，不是 unlink）。
+    const material = resolveLibluaMaterial()
+    const luaSo = path.join(root, 'liblua5.4.so.0')
+    if (material.soPath) {
+      fs.copyFileSync(material.soPath, luaSo)
+    } else {
+      const extract = [
+        'import sys, io, tarfile',
+        'raw = open(sys.argv[1], "rb").read(); off = 8',
+        'while off < len(raw):',
+        '    hdr = raw[off:off+60]; off += 60',
+        '    name = hdr[:16].decode().strip().rstrip("/"); size = int(hdr[48:58].decode().strip())',
+        '    body = raw[off:off+size]; off += size + (size & 1)',
+        '    if name.startswith("data.tar"):',
+        '        t = tarfile.open(fileobj=io.BytesIO(body), mode="r:*")',
+        '        for m in t.getmembers():',
+        '            if m.name.endswith("liblua5.4.so.0.0.0"):',
+        '                open(sys.argv[2], "wb").write(t.extractfile(m).read()); sys.exit(0)',
+        'sys.exit(2)',
+      ].join('\n')
+      const py = spawnSync('python3', ['-I', '-c', extract, material.debPath, luaSo], { encoding: 'utf8' })
+      assert.equal(py.status, 0, `解 liblua5.4.so.0 失败：${py.stderr}`)
+    }
+    assert.ok(isAarch64Elf(luaSo), `liblua5.4.so.0 必须是 aarch64 ELF64：${material.source}`)
+    assert.ok(elfImports(luaSo).has('remove'), 'liblua5.4.so.0 没有 import remove（Lua os.remove 入口变了？）')
+    for (const lib of ['libzcguard31.so', 'libzcguard.so', 'libzcrun.so']) {
+      assert.ok(elfExports(path.join(jni, lib)).has('remove'), `${lib} 没有导出 remove`)
+    }
+
+    // 2) 把 guard.c 里真实的 remove 包装源码原样抽出来，配上一个只放行工作区前缀的 judge stub 编成宿主 C 程序实跑：
+    //    工作区内文件/目录删除成功；范围外文件经 lua_os_remove（remove==0 ? 1 : 0 语义）和范围外目录删除均被 EACCES 拒绝且原文件不动。
+    const guardSource = fs.readFileSync(path.resolve(__dirname, 'native', 'guard.c'), 'utf8')
+    const wrapperMatch = guardSource.match(/^VIS BEGIN\(int, remove, \(const char \*path\)\)\s*\n[\s\S]*?return REAL\(remove\)\(path\);\n\}/m)
+    assert.ok(wrapperMatch, '从 guard.c 抽不到 remove 包装函数')
+    const wrapperCode = wrapperMatch[0]
+    assert.ok(wrapperCode.includes('judge(AT_FDCWD, path, WRITE, 0)'), 'remove 包装必须按 WRITE, 0 调 judge')
+
+    const cSource = [
+      '#include <stdio.h>',
+      '#include <stdlib.h>',
+      '#include <string.h>',
+      '#include <errno.h>',
+      '#include <fcntl.h>',
+      '#include <unistd.h>',
+      '#include <sys/stat.h>',
+      '#define VIS',
+      '#define BEGIN(return_type, name, parameters) return_type name parameters {',
+      '#define REAL(name) r_##name',
+      '#define DENY(code) do { errno = (code); return -1; } while (0)',
+      '#define WRITE 1',
+      'static char allowed_root[4096];',
+      'static int last_need = -1, last_flags = -1, judge_calls = 0, real_calls = 0;',
+      'static int judge(int dirfd, const char *path, int need, int flags) {',
+      '    judge_calls++; last_need = need; last_flags = flags;',
+      '    size_t n = strlen(allowed_root);',
+      '    if (dirfd != AT_FDCWD || strncmp(path, allowed_root, n) != 0 || path[n] != \'/\') return EACCES;',
+      '    return 0;',
+      '}',
+      'static int r_remove(const char *path) {',
+      '    real_calls++;',
+      '    if (unlink(path) == 0) return 0;',
+      '    int saved = errno;',
+      '    if (rmdir(path) == 0) return 0;',
+      '    errno = saved; return -1;',
+      '}',
+      wrapperCode,
+      '/* Lua 5.4 loslib.c os_remove：luaL_fileresult(L, remove(filename) == 0, filename) */',
+      'static int lua_os_remove(const char *filename) { return remove(filename) == 0 ? 1 : 0; }',
+      'static void must_write(const char *p) { FILE *f = fopen(p, "w"); if (!f) { perror("fopen"); exit(90); } fputs("precious", f); fclose(f); }',
+      'int main(int argc, char **argv) {',
+      '    if (argc != 3) return 64;',
+      '    if (snprintf(allowed_root, sizeof allowed_root, "%s", argv[1]) >= (int)sizeof allowed_root) return 65;',
+      '    char p[4096]; struct stat st;',
+      '    snprintf(p, sizeof p, "%s/ws-a.txt", allowed_root); must_write(p);',
+      '    judge_calls = real_calls = 0;',
+      '    if (remove(p) != 0 || access(p, F_OK) == 0 || judge_calls != 1 || real_calls != 1 || last_need != WRITE || last_flags != 0) { fprintf(stderr, "case1 allowed file remove failed\\n"); return 1; }',
+      '    snprintf(p, sizeof p, "%s/empty-dir", allowed_root); if (mkdir(p, 0700) != 0) return 2;',
+      '    if (remove(p) != 0 || stat(p, &st) == 0) { fprintf(stderr, "case2 allowed dir remove failed\\n"); return 2; }',
+      '    snprintf(p, sizeof p, "%s/secret.txt", argv[2]); must_write(p);',
+      '    judge_calls = real_calls = 0; errno = 0;',
+      '    if (lua_os_remove(p) != 0 || errno != EACCES || judge_calls != 1 || real_calls != 0 || last_need != WRITE || access(p, F_OK) != 0) { fprintf(stderr, "case3 lua os.remove outside file not blocked: errno=%d real=%d\\n", errno, real_calls); return 3; }',
+      '    FILE *check = fopen(p, "r"); char buf[32] = {0}; if (!check || !fgets(buf, sizeof buf, check) || strcmp(buf, "precious") != 0) return 33; fclose(check);',
+      '    snprintf(p, sizeof p, "%s", argv[2]);',
+      '    real_calls = 0; errno = 0;',
+      '    if (remove(p) != -1 || errno != EACCES || real_calls != 0 || stat(p, &st) != 0 || !S_ISDIR(st.st_mode)) { fprintf(stderr, "case4 outside dir remove not blocked\\n"); return 4; }',
+      '    snprintf(p, sizeof p, "%s/missing.txt", allowed_root);',
+      '    errno = 0;',
+      '    if (remove(p) != -1 || errno != ENOENT) { fprintf(stderr, "case5 missing errno wrong: %d\\n", errno); return 5; }',
+      '    printf("remove-harness-ok\\n");',
+      '    return 0;',
+      '}',
+    ].join('\n')
+    const cFile = path.join(root, 'remove-harness.c')
+    const binFile = path.join(root, 'remove-harness')
+    fs.writeFileSync(cFile, cSource)
+    const cc = spawnSync('cc', ['-O2', '-Wall', '-Wextra', cFile, '-o', binFile], { encoding: 'utf8' })
+    assert.equal(cc.status, 0, `remove 包装测试程序编不过：${cc.stderr}`)
+    assert.equal(cc.stderr, '', `remove 包装测试程序有编译警告：${cc.stderr}`)
+
+    const ws = path.join(root, 'remove-ws')
+    const outside = path.join(root, 'remove-outside')
+    fs.mkdirSync(ws, { recursive: true })
+    fs.mkdirSync(outside, { recursive: true })
+    const run = spawnSync(binFile, [ws, outside], { encoding: 'utf8' })
+    assert.equal(run.status, 0, `remove 包装反例未通过：${run.stdout}\n${run.stderr}`)
+    assert.match(run.stdout, /remove-harness-ok/)
   })
 
   test('垫片把被拦的系统调用如实回成 ENOSYS，accept 转给了 accept4（1.6.9）', () => {

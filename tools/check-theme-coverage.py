@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static coverage gate for the dual art-style UI (时尚涂鸦 / 国风简约).
+"""Static coverage gate for the two art-style UI (时尚涂鸦 / 水彩极简；国风简约皮肤已退役).
 
 Scans every Kotlin UI source file under android/app/src/main/java/com/tangzhuo/zcode/ui/
 and fails on unclassified:
@@ -8,17 +8,23 @@ and fails on unclassified:
   - hard-coded visual colors (Color(0x...), Color.Black/White, android.graphics.Color literals,
     and literal WebView setBackgroundColor(...) calls);
   - raw TextStyle(...) that does not follow LocalUiFont, or non-mono fontFamily overrides;
-  - direct doodle_*/ukiyoe_* drawable references outside the icon registry;
-  - direct CircularProgressIndicator(...) in ordinary UI (loading spinners must go through
-    LocalArtStyleSpec.current.progressIndicator so Guofeng does not fall back to Material);
-  - direct ArtStyle/LocalArtStyle/UkiyoeTheme branches in general UI pages (use
-    LocalArtStyleSpec / LocalResolvedArtStyle roles and colors instead). Preference and icon-mapping
-    files (AppearanceSection.kt, DoodleImage.kt) are explicitly exempt.
+  - direct doodle_*/watercolor_* (and retired ukiyoe_*) drawable references outside the icon registry
+    and theme surface definitions;
+  - direct CircularProgressIndicator(...) or LinearProgressIndicator(...) in ordinary UI (all loading and
+    progress must go through LocalArtStyleSpec.current.progressIndicator / linearProgress / determinateProgress);
+  - direct ArtStyle/LocalArtStyle/WatercolorTheme branches in general UI pages (use
+    LocalArtStyleSpec / LocalResolvedArtStyle roles and colors instead). Only the preference and brand-variant
+    resolvers are exempt.
 
-System definitions (theme/*.kt and icons/*.kt) are exempt; everything else must either use the
-shared themed APIs or be listed in tools/theme-coverage-exceptions.tsv with a reason
-(brand marks, code/terminal/document/whiteboard content, chart tonal math, status dots,
-determinate upload progress, etc.).
+Additionally asserts across ALL UI Kotlin files (including theme/ and icons/):
+  - retired Guofeng/Ukiyoe skin symbols (UkiyoeTheme, UkiyoeIcons, LocalUkiyoeColors, ArtStyle.Guofeng,
+    ArtNativeSkin.Guofeng, GuofengArtStyleSpec, R.drawable.ukiyoe_) never appear in executable code;
+  - retired files (UkiyoeTheme.kt, UkiyoeIcons.kt, UkiyoeIconsTest.kt) do not exist;
+  - res/**/ukiyoe_*.webp count is exactly 0;
+  - independent Guofeng font is preserved (FontMode.Guofeng in UiPrefs.kt, both TTFs present).
+
+System definitions (theme/*.kt and icons/*.kt) are exempt from the general UI rules; everything else must
+use the shared themed APIs or be listed in tools/theme-coverage-exceptions.tsv with a reason.
 """
 
 from __future__ import annotations
@@ -32,9 +38,20 @@ ROOT = Path(__file__).resolve().parent.parent
 UI_ROOT = ROOT / "android/app/src/main/java/com/tangzhuo/zcode/ui"
 EXCEPTIONS_FILE = ROOT / "tools/theme-coverage-exceptions.tsv"
 SYSTEM_PREFIXES = ("theme/", "icons/")
-# The only UI files allowed to mention ArtStyle directly: the appearance preference selector and the
-# exhaustive semantic-icon resolver. Everything else consumes LocalArtStyleSpec / LocalResolvedArtStyle.
-STYLE_EXEMPT_FILES = {"settings/AppearanceSection.kt", "components/DoodleImage.kt"}
+# Only the appearance preference selector and the exhaustive brand-variant resolver may branch on ArtStyle.
+# Semantic icons already resolve through ArtStyleSpec.icons and need no exemption of their own.
+STYLE_EXEMPT_FILES = {"settings/AppearanceSection.kt", "components/BrandMark.kt"}
+RES_ROOT = ROOT / "android/app/src/main/res"
+PREFS_FILE = ROOT / "android/app/src/main/java/com/tangzhuo/zcode/data/UiPrefs.kt"
+RETIRED_FILES = [
+    UI_ROOT / "theme/UkiyoeTheme.kt",
+    UI_ROOT / "icons/UkiyoeIcons.kt",
+    ROOT / "android/app/src/test/java/com/tangzhuo/zcode/ui/icons/UkiyoeIconsTest.kt",
+]
+RETIRED_SKIN_PATTERN = re.compile(
+    r"\b(?:UkiyoeTheme|UkiyoeIcons|UkiyoeIcon|LocalUkiyoeColors|UkiyoeColors|GuofengArtStyleSpec)\b"
+    r"|\bArtStyle\.Guofeng\b|\bArtNativeSkin\.(?:Guofeng|Ukiyoe)\b|\bR\.drawable\.ukiyoe_"
+)
 
 SHAPE_ROUNDED = re.compile(r"\bRoundedCornerShape\s*\(")
 SHAPE_CIRCLE = re.compile(r"\bCircleShape\b")
@@ -48,11 +65,11 @@ BACKGROUND_COLOR_PATTERN = re.compile(
     r"\bsetBackgroundColor\s*\(\s*(?:0x[0-9A-Fa-f]+|Color\.(?:Black|White|BLACK|WHITE)\b"
     r"|android\.graphics\.Color\.(?!TRANSPARENT\b)[A-Za-z_])"
 )
-LOADING_PATTERN = re.compile(r"\bCircularProgressIndicator\s*\(")
-RESOURCE_PATTERN = re.compile(r"\bR\.drawable\.(?:doodle_|ukiyoe_)")
+LOADING_PATTERN = re.compile(r"\b(?:Circular|Linear)ProgressIndicator\s*\(")
+RESOURCE_PATTERN = re.compile(r"\bR\.drawable\.(?:doodle_|ukiyoe_|watercolor_)")
 FONT_FAMILY_ASSIGN = re.compile(r"\bfontFamily\s*=\s*([^\n,)]+)")
 TEXT_STYLE_CALL = re.compile(r"\bTextStyle\s*\(")
-STYLE_PATTERN = re.compile(r"\bLocalArtStyle\b|\bLocalUkiyoeColors\b|\bUkiyoeTheme\b|\bArtStyle\s*\.")
+STYLE_PATTERN = re.compile(r"\bLocalArtStyle\b|\bLocalWatercolorColors\b|\bWatercolorTheme\b|\bArtStyle\s*\.")
 
 
 def load_exceptions() -> list[tuple[str, str, re.Pattern[str], str]]:
@@ -172,7 +189,7 @@ def main() -> int:
                 violations.append(f"{rel}:{line_no}: [color] hard-coded WebView background color: {stripped[:150]}")
 
             if LOADING_PATTERN.search(code) and not allowed(rel, "loading", raw_line):
-                violations.append(f"{rel}:{line_no}: [loading] direct CircularProgressIndicator; use LocalArtStyleSpec.current.progressIndicator: {stripped[:150]}")
+                violations.append(f"{rel}:{line_no}: [loading] direct CircularProgressIndicator; use LocalArtStyleSpec.current.progressIndicator / linearProgress / determinateProgress: {stripped[:150]}")
 
             if RESOURCE_PATTERN.search(code) and not allowed(rel, "resource", raw_line):
                 violations.append(f"{rel}:{line_no}: [resource] direct doodle/ukiyoe drawable outside icons registry: {stripped[:150]}")
@@ -211,7 +228,28 @@ def main() -> int:
                 detail = "raw TextStyle with explicit non-LocalUiFont fontFamily"
             violations.append(f"{rel}:{line_no}: [font] {detail}: {stripped[:150]}")
 
-    print(f"Theme coverage check — scanned {scanned} UI Kotlin files (skipped {skipped_system} system theme/icon files).")
+    # Global retirement checks across ALL UI Kotlin files (including system theme/ and icons/).
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for line_no, raw_line in enumerate(text.split("\n"), 1):
+            stripped = raw_line.strip()
+            if is_comment_or_import(stripped):
+                continue
+            code = raw_line.split("//", 1)[0]
+            for match in RETIRED_SKIN_PATTERN.finditer(code):
+                violations.append(f"{path.relative_to(UI_ROOT).as_posix()}:{line_no}: [retired-guofeng] retired skin symbol {match.group()}: {stripped[:150]}")
+    for retired in RETIRED_FILES:
+        if retired.exists():
+            violations.append(f"retired Guofeng file still exists: {retired.relative_to(ROOT)}")
+    ukiyoe_res = list(RES_ROOT.rglob("ukiyoe_*.webp")) if RES_ROOT.is_dir() else []
+    if ukiyoe_res:
+        violations.append(f"ukiyoe_* resource count must be 0, found {len(ukiyoe_res)} (e.g. {ukiyoe_res[0].name})")
+    for font_name in ("zcode_guofeng_regular.ttf", "zcode_guofeng_medium.ttf"):
+        if not (RES_ROOT / "font" / font_name).is_file():
+            violations.append(f"independent Guofeng font file missing (must be kept): res/font/{font_name}")
+    if not PREFS_FILE.is_file() or "FontMode.Guofeng" not in PREFS_FILE.read_text(encoding="utf-8"):
+        violations.append("UiPrefs.kt must keep FontMode.Guofeng (independent font is preserved)")
+    print(f"Theme coverage check (Doodle + Watercolor) — scanned {scanned} UI Kotlin files (skipped {skipped_system} system theme/icon files); ukiyoe resources: {len(ukiyoe_res)} (required 0).")
     print(f"Exception manifest: {EXCEPTIONS_FILE.relative_to(ROOT)} ({len(exceptions)} rules); applied to {applied} line hits.")
     unused = [exceptions[i] for i in range(len(exceptions)) if i not in used_rules]
     if unused:

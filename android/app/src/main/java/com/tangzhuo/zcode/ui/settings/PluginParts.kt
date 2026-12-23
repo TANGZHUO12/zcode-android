@@ -41,6 +41,7 @@ import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.strings
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZCheckbox
@@ -189,7 +190,7 @@ fun PluginItemMenu(item: StorePluginItem, enabled: Boolean, actions: PluginActio
 @Composable
 fun PluginInstallButton(item: StorePluginItem, actions: PluginActions, busy: PluginItemBusy, large: Boolean = false) {
     if (isStoreItemInstallBlocked(item)) {
-        ZButton(Zh.SETTINGS_PLUGINS_STORE_EXTENSION_REQUIRES_UPDATE, onClick = {}, secondary = true, enabled = false, large = large)
+        ZButton(BrandText.PLUGIN_REQUIRES_UPDATE, onClick = {}, secondary = true, enabled = false, large = large)
         return
     }
     ZButton(

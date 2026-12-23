@@ -28,8 +28,8 @@ sealed interface CommandOutcome {
         val userMessage: String get() = message ?: reasonCode ?: status
     }
 
-    /** 没发出去，或者没拿到裁决（连接断了、服务端出错）。 */
-    data class Failed(val message: String) : CommandOutcome
+    /** 没发出去，或者没拿到裁决（连接断了、服务端出错）。[timedOut] 为 true 表示命令可能已到服务端只是回执超时，不能提示立即重发。 */
+    data class Failed(val message: String, val timedOut: Boolean = false) : CommandOutcome
 }
 
 /**
@@ -239,7 +239,7 @@ class ConversationSession(
         if (ack == null) {
             Log.w(TAG, "command $type: no acknowledgement within $commandTimeoutMs ms")
             // 超时不等于没生效：命令可能已经到了服务端，只是回执没回来。所以让用户先看一眼，别直接重发。
-            return CommandOutcome.Failed(StringsSettings.COMMAND_NO_ACK.replace("{seconds}", (commandTimeoutMs / 1000).toString()))
+            return CommandOutcome.Failed(StringsSettings.COMMAND_NO_ACK.replace("{seconds}", (commandTimeoutMs / 1000).toString()), timedOut = true)
         }
         val status = ack.str("status") ?: "failed"
         return when (status) {
@@ -330,9 +330,13 @@ class ConversationSession(
     /** 取消一个后台任务（后台命令、子智能体、工作流）。 */
     suspend fun cancelBackgroundWork(workId: String) = sendAndReport("cancelBackgroundWork", jsonObj("workId" to workId))
 
-    /** 停止一个正在运行的子智能体。两个 ID 都取自 subagents.running[].stopControl。 */
-    suspend fun stopSubagent(taskId: String, executionId: String) =
-        sendAndReport("stopSubagent", jsonObj("taskId" to taskId, "executionId" to executionId))
+    /**
+     * 停止一个正在运行的子智能体。两个 ID 都取自 subagents.running[].stopControl。
+     * 直接返回 [CommandOutcome]（accepted/noop/duplicate 都映射为 Accepted），不走会往 `_errors` 发「没有的话再发一次」的 sendAndReport：
+     * ACK 超时可能命令已生效，由停止按钮协调器按上游口径保留 pending 等权威投影收口，并设有界兜底超时。
+     */
+    suspend fun stopSubagent(taskId: String, executionId: String): CommandOutcome =
+        dispatch("stopSubagent", jsonObj("taskId" to taskId, "executionId" to executionId))
 
     /** 回答一个待处理的交互：权限审批选某个选项，或回答提问。 */
     suspend fun resolveInteraction(interactionId: String, optionId: String?, freeText: String? = null) = sendAndReport(

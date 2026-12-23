@@ -54,6 +54,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
+import com.tangzhuo.zcode.ui.theme.sketchBorder
 
 /** 工作流页里列表和详情共用的部件：实参窗、运行历史、状态徽标、小标签。 */
 
@@ -208,7 +210,7 @@ internal fun RunHistory(
         Text(Zh.WORKFLOWS_HUB_HISTORY_EMPTY, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
         return
     }
-    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, ZRadius)).background(MaterialTheme.colorScheme.outline).padding(1.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+    Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, ZRadius)).background(LocalResolvedArtStyle.current.roles.rowSeparator).sketchBorder(rememberArtStyleShape(8.dp, ZRadius), com.tangzhuo.zcode.ui.theme.DoodleTheme.colors.inkSoft, width = 1.dp).padding(1.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         for (run in runs.sortedByDescending { it.long("createdAt") ?: 0L }) {
             Column(Modifier.fillMaxWidth().background(colors.card).padding(12.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

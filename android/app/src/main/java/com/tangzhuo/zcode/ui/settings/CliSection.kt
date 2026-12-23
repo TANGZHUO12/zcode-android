@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +49,9 @@ import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.ArtSurface
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
+import com.tangzhuo.zcode.ui.theme.artSurface
 import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -74,6 +76,7 @@ internal fun CliSection(model: AppModel) {
 
     var detailItem by remember { mutableStateOf<CliStore.Available?>(null) }
     var confirmInstall by remember { mutableStateOf<CliStore.Available?>(null) }
+    var confirmReinstall by remember { mutableStateOf<CliStore.Tool?>(null) }
     var confirmRemove by remember { mutableStateOf<RemoveTarget?>(null) }
     var confirmClear by remember { mutableStateOf<CliStore.Tool?>(null) }
 
@@ -161,6 +164,7 @@ internal fun CliSection(model: AppModel) {
                     },
                     onClearLogin = { confirmClear = card.tool },
                     onDelete = { confirmRemove = RemoveTarget.Installed(card.tool) },
+                    onReinstall = { tool -> confirmReinstall = tool },
                     onSubToggle = { tool, enabled ->
                         scope.launch { model.cli.setEnabled(port, adminToken, tool.name, enabled) }
                     },
@@ -245,6 +249,21 @@ internal fun CliSection(model: AppModel) {
         }
     }
 
+    // 已装工具的「重装」确认框（所有 CLI 版本/附件钉死，不提供“更新”；同版本重复安装保持 already，不做附件修复）。
+    confirmReinstall?.let { target ->
+        ZDialog(onDismissRequest = { confirmReinstall = null }, title = cliReinstallTitle(target)) {
+            Text(StringsSettings.CLI_REINSTALL_CONFIRM_DESC, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+            Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZButton(Zh.COMMON_CANCEL, onClick = { confirmReinstall = null })
+                ZButton(StringsSettings.CLI_REINSTALL_BUTTON, primary = true, onClick = {
+                    val name = target.name
+                    confirmReinstall = null
+                    scope.launch { model.cli.install(port, adminToken, name) }
+                })
+            }
+        }
+    }
+
     // 卸载 / 清除坏记录确认框（已装的按工具挑文案，没写专门文案的工具用通用的那条；坏记录单独一条。文案在 CliLogic.kt）
     confirmRemove?.let { target ->
         val dialog = remember(target, AppLanguage.current) {
@@ -299,9 +318,13 @@ private fun CliCard(
     val shape = rememberSketchShape(12.dp, seed = seed, wobble = 0.8.dp)
     val base = Modifier
         .fillMaxWidth()
-        .clip(shape)
-        .background(ZCodeTheme.colors.card)
-        .sketchBorder(shape, DoodleTheme.colors.inkSoft, width = 1.1.dp)
+        .artSurface(
+            surface = ArtSurface.Card,
+            shape = shape,
+            fill = ZCodeTheme.colors.card,
+            border = DoodleTheme.colors.inkSoft,
+            borderWidth = 1.1.dp,
+        )
     Column(
         modifier = (if (onClick != null) base.zClickable(shape = shape, onClick = onClick) else base).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -372,21 +395,11 @@ private fun CliInstallProgressCard(banner: CliJobBanner) {
                 Text(banner.progressText, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        val fraction = banner.progressFraction
-        if (fraction != null) {
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
-                color = ZCodeTheme.colors.brand,
-                trackColor = MaterialTheme.colorScheme.outline,
-            )
-        } else {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
-                color = ZCodeTheme.colors.brand,
-                trackColor = MaterialTheme.colorScheme.outline,
-            )
-        }
+        LocalArtStyleSpec.current.linearProgress(
+            Modifier.fillMaxWidth().height(6.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
+            banner.progressFraction,
+            ZCodeTheme.colors.brand,
+        )
         Text(banner.hintText, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -404,6 +417,7 @@ private fun CliInstalledToolCard(
     onSubDelete: (CliStore.Tool) -> Unit,
     onSubOpenDetail: (CliStore.Available) -> Unit,
     onSubInstall: (CliStore.Available) -> Unit,
+    onReinstall: (CliStore.Tool) -> Unit,
 ) {
     CliCard(seed = seed) {
         Row(
@@ -433,6 +447,9 @@ private fun CliInstalledToolCard(
 
         card.disabledHint?.let { hint ->
             Text(hint, style = ZCodeType.uiXs, color = ZCodeTheme.colors.foregroundSubtle)
+        }
+        card.updateHint?.let { hint ->
+            Text(hint, style = ZCodeType.uiXs, color = ZCodeTheme.colors.brand)
         }
 
         if (card.showModeSelector) {
@@ -464,6 +481,12 @@ private fun CliInstalledToolCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            ZButton(
+                card.updateActionLabel,
+                outline = true,
+                enabled = !card.busy,
+                onClick = { onReinstall(card.tool) },
+            )
             if (card.showClearLogin) {
                 ZButton(
                     StringsSettings.CLI_CLEAR_LOGIN,
@@ -797,21 +820,11 @@ private fun CliToolDetailDialog(
         if (activeBanner != null) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(activeBanner.progressText, style = ZCodeType.uiXs, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val fraction = activeBanner.progressFraction
-                if (fraction != null) {
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
-                        color = ZCodeTheme.colors.brand,
-                        trackColor = MaterialTheme.colorScheme.outline,
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
-                        color = ZCodeTheme.colors.brand,
-                        trackColor = MaterialTheme.colorScheme.outline,
-                    )
-                }
+                LocalArtStyleSpec.current.linearProgress(
+                    Modifier.fillMaxWidth().height(5.dp).clip(rememberArtStyleShape(3.dp, RoundedCornerShape(3.dp))),
+                    activeBanner.progressFraction,
+                    ZCodeTheme.colors.brand,
+                )
             }
         }
 

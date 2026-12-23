@@ -69,8 +69,26 @@ ocr 工作区图片.png --score 0.6 --max-side 1600 --output .zcode/artifacts/oc
 ## 三、输入文件：先放进工作区，PDF 先转图
 
 - 外置工具的窄权限**读不到下载文件夹和相册**；用户给的图在 Download/相册里时，先由模型把它拷进当前工作区（建议 `.zcode/artifacts/`），再把工作区路径交给 `ocr`。
-- **PDF / 扫描件**：`ocr` 只吃图片。先用内置 `document_screenshot`（按页渲染成 PNG，适合能看图的模型）或外置 ImageMagick + Ghostscript（ImageMagick 是已有可选工具，可把 PDF 页渲染成工作区图片）把页面变成图片；多页逐页识别、分批执行，不要一次超时。
+- **PDF / 扫描件**：`ocr` 只吃图片。先用下面的内置方式把 PDF 页变成**当前工作区里的图片**，再把工作区图片路径交给 `ocr` / `cli_run` / `zc-tool run`：
+  - **内置 Poppler `pdftoppm`（推荐直接栅格化，不占外置工具名额）**：在模型自己的 shell 命令里运行
+    `mkdir -p .zcode/artifacts/poppler` → 先用 `pdftotext 扫描.pdf -` 看看有没有文字层（有文字层直接读文本，不必 OCR），
+    再 `pdftoppm -png -r 150 -f 1 -l 20 扫描.pdf .zcode/artifacts/poppler/scan` 生成工作区 `scan-*.png`（补零宽度按 **PDF 总页数**：20 页文档是 `scan-01.png … scan-20.png`，百页文档从 `scan-001.png` 起；按页码数值顺序使用实际生成的文件列表）。
+    它是随 App 带的独立 bionic 命令（不是外置 CLI、不在 `zc-tool builtin` 名单），不需要外置 ImageMagick/Ghostscript；DPI 上限 600、单次最多 50 页（大文档按 `-f/-l` 分段，多页保留页码顺序并核对实际文件清单，失败不会把半成品发出来）。
+  - 也可以用内置 `document_screenshot` 按页看或拿 PNG；**PS / EPS** 才用已装且开启的外置 ImageMagick + Ghostscript 栅格化到工作区，普通 PDF 不默认走 ImageMagick / Ghostscript（只有已转出到工作区的页面图需要复杂后处理时才交给 ImageMagick）。
+  - 多页 OCR 逐页识别、分批执行，不要一次超时；识别结果写回工作区（如 `.zcode/artifacts/ocr/`）。
+  - **读取与截图的路径范围别混**：`read_document` / lint 没有固定四根限制，按继承的 `file-guard` 与秘密/受保护目录规则判 `path`；固定四个可读根只属于 `document_screenshot` / `document_pdf`（`$TMPDIR`、工具家、App 主目录不在那四根内）。跨工具交接仍统一放当前工作区普通文件。
+  - **跨 bionic/glibc 边界（只走工作区文件模型转递）**：`pdftotext`/`pdftoppm`/`pdfinfo` **不在 `zc-tool builtin` 名单**（外置 OCR 进程里 `zc-tool builtin pdftotext` 返回 126），也不要指望 `ZCODE_POPPLER_DATA` / `FONTCONFIG_*` / `XDG_CACHE_HOME` 传进外置工具进程——Poppler wrapper 在它自己的子进程里固定资源环境和 App 缓存，外部 OCR 只读工作区 PNG。不要用 `$TMPDIR` 或 `Download` 交接。
 - 输出建议写回工作区（例如 `.zcode/artifacts/ocr/`），再按需要由模型整理或导出；不要写系统目录、不要写别的项目。
+
+### OCR 接 Pandoc：`pdftoppm` → `ocr` → Pandoc（扫描件转文档）
+
+OCR 只吃图片、不产出 Word，Pandoc 也不读扫描页里的字；OCR（外置）（含前置外置 Python）和 Pandoc（外置）都已装并开启时，由**模型分步调用**下面三步，**没有自动桥**（Pandoc 侧细节见 `cli-pandoc`）：
+
+1. **`pdftoppm` 出工作区 PNG**：模型在**自己的 shell** 里跑内置 `pdftoppm`（先 `mkdir -p .zcode/artifacts/handoff`，再 `pdftoppm -png -r 150 -f 1 -l 20 扫描.pdf .zcode/artifacts/handoff/scan`）。它是内置 bionic 命令、不在 `zc-tool builtin` 名单，**不要在 OCR 子进程里调**；已有工作区 PNG / `document_screenshot` PNG 可跳过这步，PDF 有文字层时优先 `pdftotext` / `read_document` 直接读文字。
+2. **`ocr` 出工作区文本**：按实际生成的 `scan-*.png` 页码顺序逐批 `cli_run` 调 `{"name":"ocr","args":[".zcode/artifacts/handoff/scan-01.png","--output",".zcode/artifacts/handoff/ocr.txt"],"timeoutMs":120000}`（补零宽度随 PDF 总页数，多页核对实际文件名；首次离线解包 `ocr-site` 给足超时）。
+3. **整理成 Markdown 后交 Pandoc**：模型把 `ocr.txt` 清样整理成工作区 `.zcode/artifacts/handoff/ocr.md`（修正段落/标题；也可不整理而明写 `-f markdown` 读 `.txt`），再单独 `cli_run` 调 `{"name":"pandoc","args":[".zcode/artifacts/handoff/ocr.md","-o",".zcode/artifacts/pandoc/ocr.docx"],"timeoutMs":300000}`（或输出 HTML 等 Pandoc 支持的目标格式）。OCR 不做版面重建，复杂表格、公式与错字要如实说明需核对。
+
+交接只用**当前工作区里的普通 PNG / TXT / MD / DOCX 文件**（显式路径放 `.zcode/artifacts/...`），不用 `$TMPDIR`、工具家或 `Download`；OCR 与 Pandoc 互不内部调用（模型规则：Pandoc 的外部 `--filter` 与 Lua 子进程接口全部禁用，代码未硬阻断）。未装或未开启时如实说明，**不自动安装、不主动劝装**。
 
 ---
 

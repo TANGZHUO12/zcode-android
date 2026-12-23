@@ -52,6 +52,10 @@ data class CliInstalledCard(
     val subOptionTitle: String? = null,
     /** 挂在这张卡片底下的可选子项（如 JDK 的 SQLLine、Python 的 ocr / latex）；没有就是空的。 */
     val subOptions: List<CliSubOption> = emptyList(),
+    /** 兼容旧接口的字段：所有 CLI 版本/附件钉死，不提供“更新”；此值恒为 false，卡片只保留普通“重装”入口。 */
+    val updateAvailable: Boolean = false,
+    val updateActionLabel: String = StringsSettings.CLI_REINSTALL_BUTTON,
+    val updateHint: String? = null,
 ) {
     /** 只有一个子项时直接取它（单数旧的调用方式）；多个子项用 [subOptions]。 */
     val subOption: CliSubOption? get() = subOptions.singleOrNull()
@@ -194,8 +198,15 @@ private fun cliInstalledCardOf(tool: CliStore.Tool, state: CliStore.State): CliI
             else -> StringsSettings.CLI_WORKING
         },
         busy = busy,
+        updateAvailable = false,
+        updateActionLabel = StringsSettings.CLI_REINSTALL_BUTTON,
+        updateHint = null,
     )
 }
+
+/** 设置页「重装」确认框标题：所有 CLI 版本/附件钉死，不提供“更新”。 */
+fun cliReinstallTitle(tool: CliStore.Tool): String =
+    StringsSettings.CLI_REINSTALL_CONFIRM_TITLE.replace("{name}", tool.displayName)
 
 private fun cliAvailableCardOf(item: CliStore.Available, state: CliStore.State, activeJob: CliStore.InstallJob?): CliAvailableCard {
     val installingThis = activeJob?.name == item.name || state.busy[item.name] == CliStore.ACTION_INSTALL
@@ -546,7 +557,7 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
         )
 
         // 外置 ImageMagick（1.7.x）：有两档，只管模型平时先用内置还是先用外置，装的内容不分档。
-        // 「能干什么」下面四条：能力、入口、Ghostscript 与安全加固、两档说明。
+        // 「能干什么」下面四条：能力（不含普通 PDF 优先）、入口（shell 主函数 imagemagick / 8 个映射函数与 cli_run 的 program）、PDF 与 PS/EPS 路由及 Ghostscript 加固、两档说明。
         "imagemagick" -> CliToolDetail(
             title = item.displayName,
             subtitle = listOfNotNull(

@@ -1,0 +1,21 @@
+--- a/poppler/GlobalParams.cc
++++ b/poppler/GlobalParams.cc
+@@ -62,6 +62,7 @@
+ #include <algorithm>
+ #include <cstring>
+ #include <cstdio>
++#include <cstdlib>
+ #include <filesystem>
+ #include <utility>
+ #ifdef _WIN32
+@@ -477,7 +478,9 @@
+ 
+ void GlobalParams::scanEncodingDirs()
+ {
+-    std::string dataRoot = !popplerDataDir.empty() ? popplerDataDir : std::string { POPPLER_DATADIR };
++    // Android packaged runtime: allow a launcher-supplied data directory when no custom dir was set explicitly.
++    const char *envDataDir = std::getenv("ZCODE_POPPLER_DATA");
++    std::string dataRoot = !popplerDataDir.empty() ? popplerDataDir : (envDataDir && *envDataDir ? std::string { envDataDir } : std::string { POPPLER_DATADIR });
+ 
+     std::error_code ec; // if ec is set, we also get the end iterator, so that's kind of okay.  If not creating with a error code, we get an exception if poppler data is missing
+     for (const auto &entry : std::filesystem::directory_iterator { dataRoot + "/nameToUnicode", ec }) {

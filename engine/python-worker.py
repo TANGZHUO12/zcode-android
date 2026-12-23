@@ -54,7 +54,10 @@ class Bridge:
                 # 连上之后取消超时：这个超时只在连接阶段有用，留着会让 recv 每 5 秒就超时、进程跟着退出。
                 self.socket.settimeout(None)
                 self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                self.send({"kind": "hello", "role": "python", "token": self.token})
+                tok = self.token
+                self.send({"kind": "hello", "role": "python", "token": tok})
+                tok = ""
+                self.token = ""
                 return True
             except OSError as error:
                 if time.time() >= deadline:
@@ -96,20 +99,46 @@ def exceeds_memory_limit(used_kb, limit_kb):
     return used_kb is not None and used_kb > limit_kb
 
 
-def preload_project_libs():
-    """把 <HOME>/.zcode/projects/*/deps/*/site-packages/chaquopy/lib 下的共享库逐个以全局可见方式加载。"""
+def preload_project_libs(bucket_roots=None, libs_dir=None):
+    """以 RTLD_GLOBAL 预加载项目包 chaquopy/lib 下的共享库并建立供动态加载器按名查找的软链目录。
+
+    不传参数（普通 python_run 路径）：保持原行为——扫 <HOME>/.zcode/projects/*/deps/*/site-packages/chaquopy/lib/*.so，
+    软链放进全局 <HOME>/.zcode/python-libs。
+    传入 bucket_roots + libs_dir（仅内置 PDB 调试 worker）：只扫给出的当前项目桶目录，不枚举上层 projects 根，
+    桶内软链若解析到桶外也跳过；软链写进该 worker 专属的 libs_dir，绝不碰全局 python-libs 或其它会话目录。
+    """
     import ctypes
     import glob
-    pattern = os.path.join(os.environ.get("HOME", ""), ".zcode", "projects", "*", "deps", "*", "site-packages", "chaquopy", "lib", "*.so")
-    # 先把库链接到一个固定目录（LD_LIBRARY_PATH 里有它）：扩展模块按名字 NEEDED 这些库时，动态加载器去那里找，
-    # 不依赖下面的预加载是否成功、也不依赖各库的加载顺序。
-    libs_dir = os.path.join(os.environ.get("HOME", ""), ".zcode", "python-libs")
-    os.makedirs(libs_dir, exist_ok=True)
-    pending = sorted(glob.glob(pattern))
+    if bucket_roots is None:
+        pattern = os.path.join(os.environ.get("HOME", ""), ".zcode", "projects", "*", "deps", "*", "site-packages", "chaquopy", "lib", "*.so")
+        pending = sorted(glob.glob(pattern))
+        target_libs_dir = libs_dir or os.path.join(os.environ.get("HOME", ""), ".zcode", "python-libs")
+    else:
+        roots = sorted({os.path.realpath(root) for root in bucket_roots if isinstance(root, str) and root})
+        if not roots or not libs_dir:
+            raise ValueError("按项目隔离预加载共享库必须同时提供项目桶目录与独立 libs_dir")
+        target_libs_dir = libs_dir
+        selected = set()
+        for root in roots:
+            pattern = os.path.join(root, "deps", "*", "site-packages", "chaquopy", "lib", "*.so")
+            for path in glob.glob(pattern):
+                resolved = os.path.realpath(path)
+                # 项目包目录里的符号链接不能借道把别的项目桶（或桶外）的 .so 带进来。
+                if resolved != root and not resolved.startswith(root + os.sep):
+                    continue
+                selected.add(path)
+        pending = sorted(selected)
+    # 先把库链接到动态加载器搜索目录（LD_LIBRARY_PATH 里有它）：扩展模块按名字 NEEDED 这些库时去那里找。
+    if bucket_roots is not None and os.path.islink(target_libs_dir):
+        raise OSError(f"调试 worker 独立 libs_dir 不能是符号链接：{target_libs_dir}")
+    os.makedirs(target_libs_dir, exist_ok=True)
+    if bucket_roots is not None and (os.path.islink(target_libs_dir) or not os.path.isdir(target_libs_dir)):
+        raise OSError(f"调试 worker 独立 libs_dir 不是真实目录：{target_libs_dir}")
     for path in pending:
-        link = os.path.join(libs_dir, os.path.basename(path))
+        link = os.path.join(target_libs_dir, os.path.basename(path))
         try:
-            if not os.path.exists(link):
+            exists = os.path.lexists(link) if bucket_roots is not None else os.path.exists(link)
+            if not exists:
                 os.symlink(path, link)
         except OSError:
             pass
@@ -134,6 +163,9 @@ def main():
     config_path = os.environ.get("ZCODE_PY_CONFIG")
     port = int(os.environ.get("ZCODE_PY_BRIDGE_PORT", "0") or 0)
     token = os.environ.get("ZCODE_PY_BRIDGE_TOKEN", "")
+    # 普通 python_run 的用户脚本同样不该从环境变量读到桥令牌：读完立即从进程环境擦除（不改任何 python_run 行为）。
+    os.environ.pop("ZCODE_PY_BRIDGE_TOKEN", None)
+    os.environ.pop("ZCODE_PY_BRIDGE_PORT", None)
     if not config_path or not port or not token:
         log("缺配置：ZCODE_PY_CONFIG / ZCODE_PY_BRIDGE_PORT / ZCODE_PY_BRIDGE_TOKEN")
         return 2

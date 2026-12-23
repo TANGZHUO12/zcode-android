@@ -51,8 +51,10 @@ import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.BrandVariantImage
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -62,12 +64,6 @@ import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 private const val TERMS_URL = "https://zcode.z.ai/terms"
 private const val PRIVACY_URL = "https://zcode.z.ai/privacy"
 
-/** 启动标志的三段路径（上游 root/RootStartupLoading.tsx 的 ZCodeStartupLogo，画布 256×218）。 */
-private val LOGO_PATHS = listOf(
-    "M134.4 0.130152L116.48 25.6022C113.665 29.5699 109.054 32.0019 104.064 32.0019H6.3999V0C6.3999 0.130149 134.4 0.130152 134.4 0.130152Z",
-    "M256 0.130127L102.401 217.732H0L153.599 0.130127H256Z",
-    "M121.601 217.732L139.65 192.134C142.465 188.166 147.076 185.734 152.067 185.734H249.604V217.736H121.601V217.732Z",
-)
 
 /**
  * 登录页，照上游 WelcomeScreen：中间一张卡片，上面是标志、「欢迎来到 ZCode」和一句说明；
@@ -107,10 +103,10 @@ fun WelcomeScreen(model: AppModel, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ZCodeLogoBadge()
+                LoginBrandMark()
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(Zh.LOGIN_TITLE, style = ZCodeType.uiXl.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = material.onBackground)
-                    Text(Zh.LOGIN_DESCRIPTION, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
+                    Text(BrandText.LOGIN_TITLE, style = ZCodeType.uiXl.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = material.onBackground)
+                    Text(BrandText.LOGIN_DESCRIPTION, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
                 }
             }
             // 状态区固定最小高度，切换状态时卡片不抖。
@@ -308,25 +304,10 @@ private fun PasswordField(value: String, onValueChange: (String) -> Unit, placeh
     }
 }
 
-/** 标志：64 的圆角方块，深色渐变底、一圈很淡的描边，中间是白色的 Z。 */
+/** 登录页品牌标：当前美术风格对应的「涂鸦打工人」应用内品牌变体（LibTV 生成的安全帽+画笔插画，不再是 Z 徽章）。 */
 @Composable
-private fun ZCodeLogoBadge() {
-    val shape = rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp))
-    Box(
-        Modifier
-            .size(64.dp)
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF151718))))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        val paths = remember { LOGO_PATHS.map { PathParser().parsePathString(it).toPath() } }
-        Canvas(Modifier.size(40.dp, 34.dp)) {
-            withTransform({ scale(size.width / 256f, size.height / 218f, pivot = Offset.Zero) }) {
-                for (path in paths) drawPath(path, Color.White)
-            }
-        }
-    }
+private fun LoginBrandMark() {
+    BrandVariantImage(size = 96.dp, contentDescription = BrandText.APP_NAME)
 }
 
 /** 页脚：「登录即表示同意 用户协议 和 隐私政策」和版权。 */

@@ -27,14 +27,28 @@ when_to_use: "手机上已安装并开启外置 Python，且任务涉及 Python 
 动手前先看当前是哪一档（写在 `cli_list` / `cli_run` 的说明里；拿不准就调一次免确认的 `cli_list`）。**不要自己改开关或档位**。
 
 1. **用户点名听用户的**：用户明确说用外置还是内置，照办；外置开关在会话中途被关掉，按第七节如实告知去「设置 → CLI」打开，**不要擅自换路子**。
-2. **小活永远走内置 `python_run`**：算数、读中小 CSV / JSON / Excel、改少量图片、查 SQLite、格式化代码、反复调试的短脚本，直接内核；不要白白付冷启动开销。
+2. **只跑一遍看输出的小活走内置 `python_run`**：算数、读中小 CSV / JSON / Excel、改少量图片、查 SQLite、格式化代码，直接用内置，不付外置冷启动开销。**要下断点、单步或看局部变量时走内置 MCP `zcode_pdb`**，按依赖选 runtime，不当作“反复跑小脚本”。
 3. **内置明确做不到的，两档都用外置**：要装内置清单和 4 个项目包组里没有的第三方库（例如 `scipy`、`sympy`、领域专用 wheel）；按 `requirements.txt` 跑项目或包自带的命令行入口；需要在 shell 管道 / 批处理脚本里串 `python`；需要内置禁掉的能力（子进程、ctypes 等）。
 4. **不只两套**：R / `.rds` 走 `cli-r`；`.m` / MATLAB / Octave 走 `cli-octave`；`.php` / `composer.json` 走 `cli-php`；`.csproj` / `.sln` / C# 走 `cli-dotnet`；图片格式与批量处理（内置图像工具和 Pillow 做不到的）走 `cli-imagemagick`。技能没出现就是没装，如实说，不要拿 Python 硬凑，也不要主动劝装。
 
 - **省着用（默认）**：默认一律走内置 `python_run`；只有遇到上面第 3 条，或内置实际撞到 300 秒 / 1 GB 上限，才改用外置。
 - **大活优先**：装包项目、预计要跑几分钟的数据处理或批处理、几百 MB 级大文件运算、一次性长脚本直接走外置；反复跑的小脚本和常规小活仍走内置。
 
+两档只决定平时跑脚本先用哪套 Python；`zcode_pdb` 的 `runtime` 在 `pdb_start` 显式传入并整个会话固定，不随档位切换、不自动回退。
+
 **两条防踩坑铁律**：不要重复装内置已有的大包（numpy / pandas / openpyxl / Pillow 和 `py-data` / `py-pdf` / `py-db` / `py-office` 内置都有）；同一条流水线别来回切（两套第三方包互相隔离，前一步在外置装包跑起来的后续继续用外置）。
+
+---
+
+## 外置 Python 的受控断点调试（zcode_pdb，runtime="external"）
+
+外置 Python 已装且开着时，可用内置 MCP `zcode_pdb` 的 16 个 `pdb_*` 工具（全名前缀 `mcp__zcode_pdb__`），不进免确认清单、默认需要审批（选「始终允许」后由 App 权限设置决定，非每次强制弹窗）。它不是 `cli_run`、`zc-tool run` 或 `python -m pdb`；也不要直接手跑 `files/cli/python/zcode-debug/driver.py`（受管 helper 随 `python-support` 安装并由引擎启动补齐，只读）。
+
+- `runtime` 必填 `builtin`（内置）或 `external`（外置），显式选择、不自动切换：外置未装、停用或关闭开关时 `external` 直接报错（请用户去「设置 → CLI」打开），不擅自退回内置；想用内置先征得同意。`cli-python` 随行技能消失不影响完整规则（常驻在 `python-run`）。
+- 需要外置 pip `--user` 装进项目依赖区 `py-ext` 的第三方包、子进程或 `ctypes` 时用 `external`；只用内置清单包的纯 Python 脚本可用 `builtin`。两套第三方包隔离，不混 import（外置目标 cwd 是工作区，user site 由启动器按本项目 `py-ext` 配好）。
+- 目标 `.py` 必须在当前工作区（无 `..`、不经软链，工作区由 `:engine` broker 按代理 `/proc` cwd 强核验，不回退 default）。目标守外置 Python 的窄权限规则（工作区、`py-ext`、自己家可写，工具目录只读，碰不到 Download、别的项目和别的工具家；输入文件先由模型拷进工作区）。
+- 不经 `cli_run`：没有 `cli_run` 的 600 秒总超时和运行期 VmRSS 看门狗；有 broker 的进程组回收、全局并发与 RSS 预算、单次恢复 `timeoutMs`（默认 60 秒、1000–120000 毫秒整数，超时不杀目标）和 MCP 180 秒超时。代理退出/被杀或引擎退出时 broker 会杀调试进程组；外置 driver 的控制 stdin 管道断开（引擎死亡）或 `stop` 后也会停会话并立即结束自身进程组。目标 cwd 是工作区，`sys.stdin` 和真实 fd0 都是 `/dev/null`（`input()` EOF）。
+- 控制与输出通道分离：命令走 fd0 复制出的非继承专用 fd，结果/事件走 fd3，目标 stdout/stderr 走 fd1/fd2 并由 `pdb_output` 增量拉取（每流约 64 KiB 有界缓冲，溢出计入 `dropped*Bytes`/`truncated`）。`pdb_start` 后是 `ready`；首次 `pdb_continue` 停首个可执行行。`pdb_print` 只支持变量名、已有数据字段和常量下标（整数含负数或字符串键；不支持切片/算术/调用/赋值/`_` 开头名称），numpy/pandas 对象只回类型和 id 摘要（`type` 加 `<object id=...>`，不能下标或调 `.tolist()`）。完整状态机、栈/源码/重启见 `python-run`。
 
 ---
 
@@ -90,6 +104,15 @@ python script.py
 - 外置 Python 可以正常起子进程（`subprocess`），但**安卓系统的程序**（`/system/bin/` 下的 `sh`、`cat`、`ls`、`touch` 等 bionic 程序）跑的是**整机护栏**，不是这个工具的窄权限——它们能读写 App 目录和下载文件夹等更宽的范围（不是「没有护栏」）。所以**永远不要**用它们去读工具的家、引擎目录、下载文件夹、别的项目或 App 凭据；读文件用 Python 自己的 `open()`（受窄护栏保护）。
 - **工具里要用内置命令**：`builtin` 只放行第一批十个 `make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`。工具进程 `PATH` 里虽能看到 `files/bin` 的命令，但 PATH 可见不等于跨 bionic/glibc 或权限都能直接调，`builtin` 也不是自动拦截器；不要用 `builtin` 调白名单之外的，要调内置命令必须显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`。内置子进程跑的是整机护栏；白名单不是隔离。
 - **其余一律走模型转递**：第二批（`bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`）和只有 shell 函数的（`zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）在工具里**不要直接调名字**（会失败），也不要用 `builtin`（不提供）。走转递：输入、中间产物、输出一律放工作区（建议 `.zcode/artifacts/`），模型在自己的命令行里跑完把输出放回工作区；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。工具内部自己调的会失败（如源码包构建时 `pip` 自己调编译器、脚本里起 `bash` / `cc`），如实说「改成模型分步做」。
+
+### 与 Pandoc 的工作区文件交接：Python 清洗 → Pandoc / 反向 `gfm`
+
+外置 `python` 和 Pandoc（外置）都已装并开启时，数据清洗与文档互转由**模型分步调用**、只交接**当前工作区普通文件**，**没有自动桥**（Pandoc 参数见 `cli-pandoc`；内置 `python_run` 的分工与用法以 `python-run` 技能为准）：
+
+- **Python 清洗 → Pandoc**：先用 `cli_run` 调 `{"name":"python","args":["clean.py"],"timeoutMs":300000}`，让工作区里的 `clean.py` 把 CSV / JSON 等清洗汇总成 `.zcode/artifacts/handoff/summary.md`（只用标准库或本项目 `py-ext` 里已有的库，**不自动 `pip install` 新包、不假设未装的库存在**）；再由模型单独 `cli_run` 调 `{"name":"pandoc","args":[".zcode/artifacts/handoff/summary.md","-o",".zcode/artifacts/handoff/summary.docx"],"timeoutMs":300000}` 转出 docx（或改 `-t html` / `-o summary.html`）。
+- **反向 `gfm` → Python 后处理**：先由模型单独 `cli_run` 调 `{"name":"pandoc","args":["输入.docx","-t","gfm","-o",".zcode/artifacts/handoff/from-docx.md"],"timeoutMs":300000}`（Pandoc 读 docx / epub / odt 等，读不了 doc / ppt / pptx），再用 `cli_run` 调 `{"name":"python","args":["post.py"],"timeoutMs":300000}` 让脚本读 `from-docx.md` 做文本统计或批量改写、写回工作区结果文件（需要时再单独交 Pandoc 转出）。
+
+交接路径都放在当前工作区显式目录（先 `mkdir -p .zcode/artifacts/handoff`），两边共用工作区读写权限，**不要**用各自的 `$TMPDIR`、工具家或 `Download` 交接。`python` 与 `pandoc` 由模型分步调用，**禁止**让 Pandoc 用外部 `--filter` 或 Lua `os.execute` / `io.popen` / `pandoc.pipe` 去调 Python（模型规则：这些接口在 Pandoc 工具链全部禁用，代码未硬阻断）。Pandoc 未装或未开启时如实说明，**不自动安装、不主动劝装**。
 
 ---
 

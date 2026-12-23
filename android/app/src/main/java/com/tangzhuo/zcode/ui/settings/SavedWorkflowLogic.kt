@@ -62,6 +62,13 @@ fun parseArgSpecs(args: JsonObject?): List<ArgSpec> = args.orEmpty().map { (name
 
 enum class ArgRowError { EMPTY_NAME, DUPLICATE_NAME, INVALID_DEFAULT }
 
+/** 行错误 → (名字输入框是否错误, 默认值输入框是否错误)：只标真正出错的输入框，不整行泛红。 */
+internal fun argRowInputErrors(error: ArgRowError?): Pair<Boolean, Boolean> = when (error) {
+    ArgRowError.EMPTY_NAME, ArgRowError.DUPLICATE_NAME -> true to false
+    ArgRowError.INVALID_DEFAULT -> false to true
+    null -> false to false
+}
+
 /** 声明表写成的 `args`：空表是 null（文件顶部就没有这个键，不是 `args: {}`）；[errors] 是出错的行。 */
 class ArgsBuild(val args: JsonObject?, val errors: Map<Int, ArgRowError>)
 

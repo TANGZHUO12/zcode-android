@@ -11,7 +11,11 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 - **写**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
 
 写出来的产物一律放**当前工作区**：Word / PPT 脚本用 Bash 跑，相对路径就是工作区；Excel 和「改已有的 Word / PPT」走 `python_run`，要把 `cwd` 指到工作区（不写 `cwd` 时文件会落到 App 的主目录，见下面「写 Excel」）。只有用户明确说「放到我能找到的地方」才放 `Download`。
-**文档工具不会自动调外置工具**（没有做桥）：外置工具（ffmpeg（外置） / ImageMagick（外置） / JDK（外置）等）生成的文档 / 图片 / PDF 要先落到当前工作区（或 `Download`），再交给 `read_document` / `document_screenshot`；它们不认 `$TMPDIR`、工具家、App 主目录。
+**文档工具不会自动调外置工具**（没有做桥）：外置工具（ffmpeg（外置） / ImageMagick（外置） / JDK（外置）等）生成的产物，跨工具交接推荐落成当前工作区普通文件再交给下一个工具。
+
+**读路径范围分两类，别混**：
+- `read_document` 与 `docx_lint` / `xlsx_lint` / `pptx_lint`（以及 `xlsx_calc`）**没有固定四根限制**：`path` 按进程继承的 `file-guard` 文件访问范围与秘密/受保护目录规则判定（`files/cli-home` 工具家、凭据、数据库等秘密根由共享秘密规则拒读，受保护目录按写规则限制），不是只认四个目录。
+- 固定四个可读根（当前工作区、`Download`、`Android/data/<包名>/files`、`Android/obb/<包名>`，**不随「整个存储」设置放宽**）**只属于 `document_screenshot` / `document_pdf`**：`$TMPDIR`、工具家、App 主目录都不在这四根之内（相对路径按工作区解析）。
 
 ### 八个工具（全名带 `mcp__zcode_…` 前缀）
 
@@ -38,6 +42,8 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
     read_document(path="…/长文档.txt", range="1-400")
     read_document(path="…/截图.png")               # 图片：小的直接把图发给你；太大的会提示改用 document_screenshot
 
+`read_document` 和三个 `*_lint` 的工作区内相对路径按当前项目目录解析；绝对路径能否读取由继承的 `file-guard` 范围与秘密/受保护目录规则决定，不设固定四根白名单。要截图或转 PDF 再交给 `document_screenshot` / `document_pdf` 时，才把文件放到上面四个可读根里（首选工作区）。
+
 ### 支持的格式
 
 | 格式 | 能读到 |
@@ -50,7 +56,9 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 | rtf / odt / epub | 正文；epub 按章节（`pages` 按章，默认前 10 章），rtf 按行（`range`，默认 400 行）；odt 一次读完，靠 `maxChars` 截断 |
 | txt / md / markdown / csv / tsv / json / jsonl / log / xml / html / htm / yaml / yml / ini / conf / srt / vtt | 自动识别 UTF-8、UTF-16（带 BOM）、GB18030（中文老文件常见）；按行分页，默认 400 行；md 的 `outline` 给标题目录，csv / tsv 给表头 |
 
-旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。R 的数据文件（`.rds` / `.RData` / `.rda`）和 MATLAB 的 `.mat` 这里读不了：装了「R工程（外置）」（`cli-r`）用 `readRDS()` / `load()` 读出来转成表格；`.mat` 用「科学计算（外置）」（`cli-octave`）的 `load()`，或外置 Python 装 `scipy`。要排 `.tex` 生成中文 PDF 时，装了并打开「LaTeX（外置）」（Python（外置）卡片下的子项，先装开 Python）按 `cli-latex` 走，能用的宏包和缺宏包限制以 `cli-latex` 正文为准。`.xlsm`（带宏的工作簿）也不在支持列表里：`read_document`、`document_screenshot`、`document_pdf`、`xlsx_lint` 都不认，改用 `python_run` 里的 openpyxl（`load_workbook(..., keep_vba=True)`）；带宏的 `.docm` / `.pptm` 同样不认（`docx_lint` / `pptx_lint` 也只认 `.docx` / `.pptx`），先让用户另存为 `.docx` / `.pptx`。
+旧格式 `doc` / `xls` / `ppt` 不支持，会提示另存为新格式。R 的数据文件（`.rds` / `.RData` / `.rda`）和 MATLAB 的 `.mat` 这里读不了：装了「R工程（外置）」（`cli-r`）用 `readRDS()` / `load()` 读出来转成表格；`.mat` 用「科学计算（外置）」（`cli-octave`）的 `load()`，或外置 Python 装 `scipy`。要排 `.tex` 生成中文 PDF 时，装了并打开「LaTeX（外置）」（Python（外置）卡片下的子项，先装开 Python）按 `cli-latex` 走，能用的宏包和缺宏包限制以 `cli-latex` 正文为准。要把 Markdown / HTML / rst / epub / odt 整篇转成 docx / pptx，或把 docx 反转成 Markdown，装了并打开「Pandoc（外置）」时按 `cli-pandoc` 走（独立工具；它不能直接出 PDF，可选文字的中文 PDF 是它用 `--template=zcode -V CJKmainfont=FandolSong-Regular.otf` 出 `.tex` 再交给 LaTeX（外置）`latex build` 编译，重排版面；Pandoc 独立，LaTeX 是 Python 卡片子项需先装开外置 Python）；它的产物先落回工作区，再用 `read_document`（默认模式读正文）/ `docx_lint` / `pptx_lint`（这些在 `zcode-documents` 服务）与 `document_screenshot`（这个在 `zcode-browser` 服务，借渲染桥画页、不碰网页标签，按分页标记切页时长文可能整篇算一页）回读自检；没装同上、不要主动劝装。`.xlsm`（带宏的工作簿）也不在支持列表里：`read_document`、`document_screenshot`、`document_pdf`、`xlsx_lint` 都不认，改用 `python_run` 里的 openpyxl（`load_workbook(..., keep_vba=True)`）；带宏的 `.docm` / `.pptm` 同样不认（`docx_lint` / `pptx_lint` 也只认 `.docx` / `.pptx`），先让用户另存为 `.docx` / `.pptx`。
+
+`read_document` 默认（`mode="auto"`）才读正文 / 文字层；`mode="outline"` **只给结构不给正文**——docx 给段数、表格数和标题目录，PDF **只报页数、一行文字都不抽**。核对文档内容、或确认 PDF 文字可选时，用默认模式（PDF 默认只读前 10 页，后面的页加 `pages`）读回正文，别拿 `outline` 当文字回读。
 
 `docx` 的 Heading 1 读出来是 `##`（文档标题 Title 才是 `#`），回读核对时别以为层级错了。修订里删掉的内容（`w:del`）和批注不读；新写的公式没有缓存值，`xlsx` 里读出来是公式文本（如 `SUM(A1:B1)`，不带 `=`），不是算好的结果。
 
@@ -67,8 +75,24 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 - `xlsx` 里公式有缓存值就给缓存值（Excel / WPS 存过的文件就是这样），没有缓存值就给公式文本（不带 `=`），第一行会提示有几个这样的格子——要结果调 `xlsx_calc`。`read_document` 自己不重新计算。
 - 编码：UTF-8（含 BOM）、UTF-16、GB18030 自动识别；GB18030 里四字节的生僻字可能变成 `�`。
 - `pdf` 里没有文字层的页（扫描件、纯图片页）读不出字：能看图的模型用 `mcp__zcode_browser__document_screenshot`
-  （`path` 指向这个 PDF，`page` 填页码）一页一页看；页数多的先看 `mode="outline"` 的页数，挑关键的页看。要可复制文字 / 坐标时，用户装了并打开「OCR（外置）」（「Python（外置）」卡片下的子项，先装并开 Python）就按 `cli-ocr` 用 `ocr` 识别（OCR 只吃图片，PDF 先用 `document_screenshot` 或 ImageMagick（外置）转图；PP-OCRv6 small 本地模型、不联网）；没装就如实说读不出图片里的字，请他提供文字版或去「设置 → CLI」看 OCR 介绍（不主动劝装）。别对同一页反复试。
+  （`path` 指向这个 PDF，`page` 填页码）一页一页看；页数多的先看 `mode="outline"` 的页数，挑关键的页看。要可复制文字 / 坐标时，用户装了并打开「OCR（外置）」（「Python（外置）」卡片下的子项，先装并开 Python）就按 `cli-ocr` 用 `ocr` 识别（OCR 只吃图片；给 OCR 准备 PDF 工作区 PNG 优先让模型在自己的 shell 里用内置 `pdftoppm` 转图，不用为普通 PDF 栅格化专门走外置 ImageMagick；PP-OCRv6 small 本地模型、不联网）；没装就如实说读不出图片里的字，请他提供文字版或去「设置 → CLI」看 OCR 介绍（不主动劝装）。别对同一页反复试。
 - 不要用 Bash 里的 `unzip` 去拆 docx/xlsx——直接 `read_document`。
+
+### PDF 命令行补充：内置 Poppler（`pdftotext` / `pdftoppm` / `pdfinfo`）
+
+随 App 自带的独立 **bionic** 命令（Poppler 26.12.0；`files/bin/<名字>` → 安装库目录里的受控 wrapper → 真身 `libzcpdftotext.so` / `libzcpdftoppm.so` / `libzcpdfinfo.so`）。**不是外置 CLI**：不占 17 个外置工具名额、不在「设置 → CLI」、没有 `cli-poppler` 随行技能；**不在 `zc-tool builtin` 名单**（白名单仍是第一批 10 个，`zc-tool builtin pdftotext` 返回 126）。在模型 shell、独立脚本和 CMake/Ninja 里直接写命令名就能跑，不用先设环境变量，也不新增专用 MCP。
+
+- **统一 PDF 路由（不替换现有文档 MCP）**：① **直接看 PDF 某页 / 版面**用 `document_screenshot`（`path` + `page`），不要为直接看页先转图；② **需要工作区 PNG/JPEG/PPM 文件**优先在模型自己的 shell 里跑内置 `pdftoppm`（`-png` / `-jpeg` / 默认 PPM，如 `mkdir -p .zcode/artifacts/poppler && pdftoppm -png -r 150 -f 1 -l 5 输入.pdf .zcode/artifacts/poppler/page`），用 Splash + fontconfig 栅格化、不需要外置 Ghostscript；③ **文字 / 页数**用 `read_document`（pdf.js，默认模式读文字层，`mode="outline"` 看页数）、`pdftotext`（`-layout` 保留版面列抽取、靠 `poppler-data` 处理非内嵌中文 CMap）和 `pdfinfo`（页数、页面尺寸与加密/元信息）。**PS / EPS**（Poppler 只收 PDF）或 PDF 已转出页面图的**复杂后处理**（拼图 `montage`、精细滤镜、多图合成、特殊格式输出等）才在用户已装并开启时走外置 ImageMagick（`cli-imagemagick`）。Poppler 不编辑 PDF、不生成可搜索 PDF。
+- **受控契约（防误操作与资源预算，不是对抗性沙箱；文件范围仍由文件护栏管）**：
+  - 拒绝 `-upw` / `-opw`（含 `=值`）密码参数，不支持密码 PDF，不回显密码。未知选项、TIFF、ICC 配置覆盖、`-j` 线程参数一律拒（exit 2）。字符串选项的值不允许以 `-` 开头（防止 `-f/-l` 等被当作值错绑）。
+  - 上限：展开页码范围 `-f..-l` ≤50 页（`pdftotext` / `pdftoppm` 对 >50 页文档省略 `-l` 也会按展开到总页数判超限而拒，提示 `-f/-l` 分段如 `-f 1 -l 50`；显式 `-l` 超过总页数按总页数截断；**`pdfinfo` 不带 `-l` 的默认摘要不受 50 页跨度限制**（>50 页文档直接 `pdfinfo 文档.pdf` 即可看总页数与摘要），要逐页尺寸再分段展开如 `pdfinfo -f 1 -l 50 文档.pdf`、`pdfinfo -f 51 -l 100 文档.pdf`，显式给 `-l` 后展开跨度 >50 页或小于 `-f` 才拒，`pdfinfo` 起始页超出总页数也拒）；`pdftoppm` 的 `-singlefile` 先把页码范围压到 `-f` 再做奇偶过滤（过滤后无匹配页报错 exit 2）；DPI `-r/-rx/-ry` 在 `(0, 600]`，`-scale-to` 与裁剪坐标/尺寸在 1/0..32768 范围内；单页 ≤4000 万像素且边长 ≤32768、单次总像素 ≤1.6 亿像素（超像素预算在渲染前预检拒绝）；输入 PDF ≤128 MiB（文件和 stdin 都是）；参数个数 ≤512；单文件/stdout ≤64 MiB、单批暂存输出总量 ≤256 MiB、stderr 捕获 ≤8 MiB（回放尾部 ≤64 KiB）、PDF 预检输出 ≤16 MiB。
+  - 超时、总 deadline 与进程组内存：单次子进程超时 `pdfinfo`/`pdftotext` 60 秒、RSS 512 MiB（进程组 RSS 预算）；`pdftoppm` 120 秒、RSS 768 MiB（进程组 RSS 预算）；PDF 预检 30 秒（进程组 RSS 512 MiB）；整个调用总 deadline（含预检和 stdin 读取）`pdfinfo`/`pdftotext` 90 秒、`pdftoppm` 150 秒。stdin `-` 在启动子进程前先落私有 spool：15 秒内必须收到 EOF、≤128 MiB、非空并通过 PDF 预检，超时未 EOF 在 fork 任何子进程前拒绝（124）。子进程超时或总 deadline 杀整个进程组（exit 124）；进程组 RSS、输出文件/stdout 字节、stderr、暂存总量超限、`RLIMIT_FSIZE`（SIGXFSZ）或监控/RSS 读取失败杀组并 exit 125。退出码：用法/策略参数拒绝 2；超时/总 deadline 124；内存/输出字节/监控类超限 125；受保护资源缺失、App 缓存或真实入口链接不匹配返回 126（`zc-tool builtin pdftotext` 也返回 126）；真身 `exec` 失败 127；外部信号终止为 128+sig；其余干净运行传 Poppler 自己的非零退出码。只有干净正常退出、无信号且所有限制通过才发布产物，失败绝不发布半成品到目标路径，stdout 失败也不吐半截内容（外部断管 SIGPIPE 按信号语义处理）。
+  - **暂存后发布**：先在私有临时目录跑，退出码 0 且核对文件集合/字节数/图片真实像素后才改名发布；多文件替换先备份、中途失败逆序回滚，**不碰目标目录里未列名的 siblings**。拒绝覆盖输入文件（含硬链接同 inode）和符号链接输出目标。`pdftotext` 省略输出路径时默认写输入旁的 `<主名>.txt`（`-htmlmeta`/`-bbox` 为 `.html`），建议显式给工作区输出路径或 `-`；stdin `-` 必须显式给输出。`pdftoppm` 不给前缀或前缀写 `-` 表示 stdout，此时一次只输出一页（配 `-singlefile` 或 `-f` = `-l`）；多页给前缀生成 `<前缀><分隔符><补零页码>.<扩展名>`：补零宽度按 **PDF 总页数**（120 页 PDF 即使 `-f 1 -l 3` 也产 `page-001.png … page-003.png`，不是 `page-1.png`）；`-sep` 省略时默认 `-`，显式 `-sep` 只收 1 个字母/数字/`_` `.`（`-` 本身因以 `-` 开头不能作为显式值传入）；`-singlefile` 不加 `-forcenum` 只产 `<前缀>.<扩展名>`，加 `-forcenum` 才带补零页码（如 `cover-002.png`）。
+- **环境与缓存**：`ZCODE_POPPLER_DATA`（`files/poppler/current/share/poppler`）、`FONTCONFIG_FILE`、`FONTCONFIG_PATH` 和 `XDG_CACHE_HOME` **只由 wrapper 在 exec 前给子进程设置**，不写进父 shell、`EngineEnv`、`PythonHost` 或外置 CLI 环境，也不靠跨进程继承。`XDG_CACHE_HOME` 指向 **App 专用缓存 `<App>/cache/poppler-fontconfig`**（fontconfig 写到其下 `fontconfig/`）：这是设备系统字体的派生元数据索引，不是项目级构建依赖（不进「项目管理 → 项目依赖」，也不和外部 glibc fontconfig 混用缓存格式），随 App 缓存管理清理。`files/poppler` 是受保护只读资源（不是秘密目录），模型不能往里写。
+
+**跨工具交接只走当前工作区普通文件**（推荐 `.zcode/artifacts/<会话或任务>/poppler/`，先 `mkdir -p` 父目录）：不要把 `$TMPDIR`（App 缓存）、`Download`（外置工具窄权限读不到）或工具家当交接目录。典型链路：
+- 扫描件 PDF → `pdftoppm -png -r 150 -f 1 -l 10 扫描.pdf .zcode/artifacts/poppler/scan` → 工作区 `scan-*.png`（先 `pdftotext` 确认无文字层再 OCR）→ 装了并开「OCR（外置）」时按 `cli-ocr` 用 `ocr` / `cli_run` / `zc-tool run` 识别工作区 PNG，或把 PNG 交给 `read_document` 当图看（<150 KB 直接随结果发图）。
+- 外置 LaTeX / 其它 PDF 生成侧在工作区产出 PDF → 模型在自己的 shell 里跑 `pdfinfo`、`pdftotext -layout`、`pdftoppm` 预览 → 再把工作区 TXT/PNG/PDF 交给 `read_document` 或后续工具。外置工具进程内部不要用 `zc-tool builtin pdftotext`（不在白名单返回 126），跨 bionic/glibc 由**模型转递工作区文件**。
 
 ## 二、写文档
 
@@ -109,7 +133,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 
 ### 这台手机上做不到的事
 
-- **转 PDF 只能出「图片型」**：用 `document_pdf`（全名 `mcp__zcode_browser__document_pdf`）转（Word / Excel / PPT / PDF / 图片都行；纸型 A4 / Letter、横竖、缩放 0.5–2、页码范围、清晰度 1–3 都能指定；**一次最多 200 页、单次最多 150 秒**，超了用 `pages` 分几段），每一页是一张图，文字不能选中、不能搜索。Excel 按纸张窗口切块（`scale` 调小，一页装更多列），渲染最多 2000 行 × 64 列，超出部分不会进 PDF；Word 的页也按分页标记切，没有分页标记的长文可能整篇算一页。产物在 `.zcode/artifacts/<会话ID>/`，工具会回路径。看版面用 `document_screenshot`（`page` 可以看任意一页）。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Word / Excel / PPT 转。
+- **内置 `document_pdf` 是「图片型」**：用 `document_pdf`（全名 `mcp__zcode_browser__document_pdf`）转（Word / Excel / PPT / PDF / 图片都行；纸型 A4 / Letter、横竖、缩放 0.5–2、页码范围、清晰度 1–3 都能指定；**一次最多 200 页、单次最多 150 秒**，超了用 `pages` 分几段），每一页是一张图，文字不能选中、不能搜索。Excel 按纸张窗口切块（`scale` 调小，一页装更多列），渲染最多 2000 行 × 64 列，超出部分不会进 PDF；Word 的页也按分页标记切，没有分页标记的长文可能整篇算一页。产物在 `.zcode/artifacts/<会话ID>/`，工具会回路径。看版面用 `document_screenshot`（`page` 可以看任意一页）。**要文字能选中的 PDF**：保留原 Office 版式直转做不到；可由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF，本身也是另排）；或在用户**已安装并开启**「Pandoc（外置）」和「LaTeX（外置）」时，把 **Markdown / HTML / docx** 按 `cli-pandoc` 两段式重排（`--template=zcode` 出 `.tex` 再 `latex build`）成可选文字 PDF——版面会变、不保留原 Office 版式；**pptx / xlsx / doc / ppt 不支持这条两段式读取路径**（Pandoc 里 pptx 只写不读、doc / ppt 读不了）。Pandoc / LaTeX 没装或没开时如实说明，**不要主动劝装**。
 - **Excel 公式这里能算，但只算常用的**：内置的公式引擎认识 450 多个函数（SUM / IF / VLOOKUP / SUMIF / COUNTIF 这些都在），没有 XLOOKUP、INDIRECT、LET、SEQUENCE，动态数组（FILTER / UNIQUE / SORT）只在第一格出结果。所以默认还是**能写值就写值**；写了公式的，交之前调一次 `xlsx_calc` 核对——错误值、没有的函数、循环引用当场就能看到。算不了的格子留着不动，Excel / WPS 打开照常能算。
 - **`document_screenshot` 一次只画一页**：默认第一页，可以用 `page` 指定。页数多的别一页一页全看：挑关键的页（封面、有表格或图表的页），其余用 `read_document` 回读核对。
 - **Excel 一次只截当前工作表的第一屏**：数据多时下面的行看不到，要看全就用 `read_document` 回读；要看别的工作表就换 `page`（工作表序号）。查看页和截图**不画图表**，只画单元格：图表对不对，要到 Excel / WPS 里看。
@@ -118,7 +142,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
   （`Document.add_comment(run, text=..., author=...)`），但 python-docx 没有改修订的接口。写完要在 Word / WPS 里打开确认显示效果。
   PPT 的批注、动画、切换做不到。需要评审意见又不想动原文件，也可以写一张「修改对照表」，需要动画就请用户在 PowerPoint 里加。
 
-用户要的东西真做不到时（PPT 的批注和动画、从 Office 文档转出文字可选中的 PDF），**直接说明做不到，并给替代方案**，
+用户要的东西真做不到时（PPT 的批注和动画、保留原 Office 版式直转出文字可选中的 PDF），**直接说明做不到，并给替代方案**，
 不要换个说法假装能做；Word 的批注 / 修订能写，但要如实说「显示效果以 Word / WPS 打开为准」。
 
 ### 改已有的 Word / PPT（比重新生成好）
@@ -195,8 +219,9 @@ Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` /
 写修订，`id` / `author` / `date` 三个属性都要给；WPS / Word 的显示效果要在真机或电脑上验一次）。图表可以先用 matplotlib
 （项目级包 `py-data`）画成 PNG / SVG 再插入，数据简单的仍优先用表格。要**转 PDF** 用 `document_pdf`（每一页是一张图，
 文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定；一次最多 200 页、单次 150 秒；Word 的页按分页标记切，
-没有分页标记的长文可能整篇算一页）；要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF、R 的 `cairo_pdf()` 或 `pdf()`）；
-`docx` 库只能生成 `.docx`，产不出 PDF，也不是从 Word 转。
+没有分页标记的长文可能整篇算一页，保留原 Word 版式直转成可选文字 PDF 做不到）；要**文字能选中**的 PDF，可以用库直接生成（比如 pypdf 拼页、matplotlib 存 PDF、R 的 `cairo_pdf()` 或 `pdf()`，也是另排），
+或者在用户**已安装并开启**「Pandoc（外置）」和「LaTeX（外置）」时把 `docx`（或 Markdown / HTML）按 `cli-pandoc` 两段式重排（出 `.tex` 再 `latex build`），
+版面会变、不保留原 Word 版式（pptx / xlsx / doc / ppt 不支持这条读取路径；没装或没开不要主动劝装）；`docx` 库本身只能生成 `.docx`，产不出 PDF。
 
 ### 写 Excel（xlsx）
 
@@ -205,8 +230,8 @@ Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` /
 （1048576 KB），stdout / stderr 各留 100 KB；不能起子进程、不能用 `ctypes`，`multiprocessing` 能 import 但起不了进程。
 **不写 `cwd` 时，当前目录是 App 的主目录、不是工作区**（和 `python-run` 技能里说的一样）。读写工作区里的文件就带上 `cwd`，填工作区的绝对路径（就是跑 Bash 命令时的当前目录，`echo $ZCODE_PROJECT_DIR` 能看到）；不带的话 `wb.save("汇总.xlsx")` 会存到主目录去，后面的 `xlsx_lint` / `read_document` 在工作区里找不到它。
 
-视频 / 音频 / 字幕不在这份技能里：看 `media` 技能（先探测再动手；合成、剪辑、提换音轨、生成 SRT、烧字幕；长任务用 jobId 查进度）。图片格式转换 / 批量改图也先看 `media`（单张转格式 / 压缩 / 裁剪 / 加水印用 `image_convert` / `image_edit`）；这里的工具只认 png / jpg / jpeg / webp / gif / bmp，HEIC / AVIF 先用 `image_convert` 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置图像工具也做不到的格式，用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 技能转换后再读（没装就如实告诉用户）；需要把 PDF 页面或 PS / EPS 转成图片时，装了并打开「ImageMagick（外置）」就按 `cli-imagemagick` 技能（它带的 Ghostscript）转成 PNG / JPEG（没装就如实告诉用户）。
-**文档工具不自动接外置桥**：外置工具转换出来的产物必须先落工作区 / `Download`，再 `read_document` / `document_screenshot` / `document_pdf`；这几个工具不认 `$TMPDIR`、工具家、App 主目录（模型 shell 的 `$TMPDIR` 是 App 缓存，外置工具也没权限）。脚本 / 构建系统里调外置工具走 `zc-tool run`（见 `cli` 技能）。
+视频 / 音频 / 字幕不在这份技能里：看 `media` 技能（先探测再动手；合成、剪辑、提换音轨、生成 SRT、烧字幕；长任务用 jobId 查进度）。图片格式转换 / 批量改图也先看 `media`（单张转格式 / 压缩 / 裁剪 / 加水印用 `image_convert` / `image_edit`）；这里的工具只认 png / jpg / jpeg / webp / gif / bmp，HEIC / AVIF 先用 `image_convert` 转成 JPEG / PNG；TIFF / PSD / SVG / 相机 RAW / PS / EPS 等内置图像工具也做不到的格式，用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 技能转换后再读（没装就如实告诉用户）；需要把 PDF 页面转成图片时，优先用内置 Poppler `pdftoppm -png -r 150 -f 页码 -l 页码 输入.pdf 工作区前缀`（不必装外置工具，产物落工作区再 `read_document` 读图），或用 `document_screenshot`；PS / EPS，或已用 `pdftoppm` 转出的 PDF 页面图需要外置 ImageMagick 的复杂后处理（拼图、精细滤镜、多图合成等）时，装了并打开「ImageMagick（外置）」就按 `cli-imagemagick` 技能（PS / EPS 用它的 Ghostscript；PDF 只接后处理）处理（没装就如实告诉用户）。
+**文档工具不自动接外置桥**：跨工具交接推荐把产物落成当前工作区普通文件（模型 shell 的 `$TMPDIR` 是 App 缓存、外置工具没权限，不适合交接），再 `read_document` / lint / 截图。路径范围按上面「读路径范围分两类」执行：`read_document`、lint、`xlsx_calc` 按继承的 `file-guard` 与秘密/受保护规则判，无固定四根限制；只有 `document_screenshot` / `document_pdf` 限定固定四个可读根（`$TMPDIR`、工具家、App 主目录不在其中）。脚本 / 构建系统里调外置工具走 `zc-tool run`（见 `cli` 技能）。
 
 调用 `python_run` 时带上 `cwd="<工作区>"`，下面的相对路径才落在工作区里：
 

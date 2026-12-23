@@ -1,0 +1,62 @@
+{
+  "ok": true,
+  "checkedOutputs": 18,
+  "oldHeadHashesAllDiffer": true,
+  "oldHeadHashes": {
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png": "e483d0d31835e9c7e6f8378ac79180c001b2ef08014685e9d468731f0ebf6e6e",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_monochrome.png": "22e70448eadd35c1578a01278a2edae98d29866cd224ca5685dc31687c339ab4",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png": "22226222896af630db1f894b2314eea6cf7bf0bce48062b15056685752696ac7",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_monochrome.png": "34c8114d9bc60775049882293a1e0926d1fdcd02ba567a2cd57620196bc6a1b3",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png": "9cdc88deaca60ea75f79b34a40855d405c62056c11c606de79dbe3657d58023e",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_monochrome.png": "8b039173986a9b4814622254169e580767c5c3f7d570db2b93c8cbf7c22d860c",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png": "0a26b432def198723cb03737222b5d71dc42dc0d88babd0ea71123cf08ae8273",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_monochrome.png": "494c5059c0e8ef777f3e3272029bc2e33e851b9733cbc613e575b3b66f0ec6a1",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": "45492a54e94fe72fb820207af15af1c7ca47f18eb92cf1d1f145467ab98b6778",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png": "aea349f375fe0d56f7f10677084364be51acee778ca2a1125a1e77937a690166",
+    "android/app/src/main/res/drawable-mdpi/ic_stat_zcode.png": "0d93c46afb7f4991540ba30401559bee33b18378bc620a1e98595c9717d6a7cc",
+    "android/app/src/main/res/drawable-hdpi/ic_stat_zcode.png": "3f14ea579605a3be9a1b952b3850cd3b9b158a55683f9deb6e7bfc27dfe8079a",
+    "android/app/src/main/res/drawable-xhdpi/ic_stat_zcode.png": "7547a28248799f09cf54d12712913e547872a6be76febf8e1f42db8dd711eaf3",
+    "android/app/src/main/res/drawable-xxhdpi/ic_stat_zcode.png": "f563693d825bf2cdd32b1c5624579fbd4d1e0e757fecbfd6668d7adb9bc28149",
+    "android/app/src/main/res/drawable-xxxhdpi/ic_stat_zcode.png": "1ed9026bef1b9a4eff1a5ca9ddbaba4b59b3f4e927778ff03d430ea1b9dff13c"
+  },
+  "sourceSha256Verified": {
+    "brand-mark-1": "cc8a3e6c802d33199d2ec078ef5baf275b109987034e534fbc33f0d7eb720137",
+    "brand-doodle-1": "70e1315c5b8ecbade7ea62a6b1e3272591fc1821fe1f7c5898778cea240dda0e",
+    "brand-watercolor-1": "7dba5944c47a18e87e55a5c01d231bb8b970dffc99d556fb03c6c71c5c2e7c1b"
+  },
+  "notificationSilhouetteComponentFilter": {
+    "components": [
+      49887,
+      9082,
+      966,
+      396
+    ],
+    "kept": [
+      49887,
+      9082,
+      966
+    ],
+    "minFraction": 0.012
+  },
+  "previewImage": "素材/brand/out/brand-preview.png",
+  "checks": {
+    "android/app/src/main/res/drawable-nodpi/brand_mark.png": "ok",
+    "android/app/src/main/res/drawable-nodpi/brand_variant_doodle.png": "ok",
+    "android/app/src/main/res/drawable-nodpi/brand_variant_watercolor.png": "ok",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png": "ok",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_monochrome.png": "ok",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png": "ok",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_monochrome.png": "ok",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png": "ok",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_monochrome.png": "ok",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png": "ok",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_monochrome.png": "ok",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": "ok",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png": "ok",
+    "android/app/src/main/res/drawable-mdpi/ic_stat_zcode.png": "ok",
+    "android/app/src/main/res/drawable-hdpi/ic_stat_zcode.png": "ok",
+    "android/app/src/main/res/drawable-xhdpi/ic_stat_zcode.png": "ok",
+    "android/app/src/main/res/drawable-xxhdpi/ic_stat_zcode.png": "ok",
+    "android/app/src/main/res/drawable-xxxhdpi/ic_stat_zcode.png": "ok"
+  }
+}

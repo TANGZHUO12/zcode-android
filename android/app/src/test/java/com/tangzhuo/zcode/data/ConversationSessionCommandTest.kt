@@ -8,11 +8,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
@@ -133,5 +136,63 @@ class ConversationSessionCommandTest {
         transport.replies["sendConversationCommandV4"] = { id -> reply(id, jsonObj("status" to "accepted")) }
         val second = runBlocking { session.sendText("second") }
         assertTrue("$second", second is CommandOutcome.Accepted)
+    }
+
+    @Test
+    fun `stopSubagent maps accepted noop duplicate to Accepted and rejection to Rejected`() {
+        val (transport, session) = subscribedSession(timeoutMs = 5_000L)
+        for (status in listOf("accepted", "noop", "duplicate")) {
+            transport.replies["sendConversationCommandV4"] = { id -> reply(id, jsonObj("status" to status)) }
+            val outcome = runBlocking { session.stopSubagent("task-1", "exec-1") }
+            assertTrue("status=$status 应为 Accepted: $outcome", outcome is CommandOutcome.Accepted)
+            assertTrue("method 记录应包含 sendConversationCommandV4", transport.requested.contains("sendConversationCommandV4"))
+        }
+        transport.replies["sendConversationCommandV4"] = { id ->
+            reply(id, jsonObj("status" to "rejected", "reasonCode" to "guard.stopControl", "message" to "目标不在运行"))
+        }
+        val rejected = runBlocking { session.stopSubagent("task-1", "exec-1") }
+        assertTrue("$rejected", rejected is CommandOutcome.Rejected)
+        assertEquals("guard.stopControl", (rejected as CommandOutcome.Rejected).reasonCode)
+    }
+
+    @Test
+    fun `stopSubagent ack timeout is flagged timedOut and never emits a resend prompt to session errors`() {
+        val (_, session) = subscribedSession(timeoutMs = 200L)
+        val errors = java.util.Collections.synchronizedList(ArrayList<String>())
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            session.errors.collect { errors += it }
+        }
+        try {
+            Thread.sleep(50)
+            val outcome = runBlocking { session.stopSubagent("task-1", "exec-1") }
+            assertTrue("$outcome", outcome is CommandOutcome.Failed)
+            assertTrue("回执超时必须带 timedOut=true: $outcome", (outcome as CommandOutcome.Failed).timedOut)
+            Thread.sleep(150)
+            assertTrue("stopSubagent 超时不得往 session.errors 发含“再发一次”的重发提示: $errors", errors.isEmpty())
+
+            // 走 sendAndReport 的 cancelBackgroundWork 超时仍照常往 errors 提示（正向对照，证明收集器确实在工作）。
+            assertFalse(runBlocking { session.cancelBackgroundWork("work-1") })
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (errors.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue("cancelBackgroundWork 超时对照应发出提示以证明收集器工作: $errors", errors.any { it.contains("再发一次") })
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun `stopSubagent explicit transport failure is not marked timedOut`() {
+        val (_, session) = subscribedSession(timeoutMs = 5_000L)
+        // 服务端返回业务失败（非 accepted/noop/duplicate）属于 Rejected；传输层断开走 services.sendCommand 异常。
+        // 这里验证未连接状态下的明确失败也不标记 timedOut（可立即恢复重试）。
+        val freshScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val unconnected = ConversationSession("sess-2", "/ws", "project-1", freshScope)
+            val outcome = runBlocking { unconnected.stopSubagent("task-1", "exec-1") }
+            assertTrue("$outcome", outcome is CommandOutcome.Failed)
+            assertTrue("未连接属明确失败而非超时: $outcome", !(outcome as CommandOutcome.Failed).timedOut)
+        } finally {
+            freshScope.cancel()
+        }
     }
 }

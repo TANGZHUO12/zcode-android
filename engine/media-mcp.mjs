@@ -56,7 +56,7 @@ const PIXEL_NOTE =
  *  media 技能最后一段是同一个口径：装没装外置 ffmpeg 由用户定，内置够用不主动劝装。 */
 const FFMPEG_NOTE = "内置做不到的（无损快剪、MP3/GIF/MKV、软字幕轨、4K、不变调变速）由外置 ffmpeg 补位（见 cli-ffmpeg 技能）；内置媒体工具不会自动调外置（没有做桥），需要时由模型单独跑外置工具，输入 / 产物都必须落当前工作区（跨侧交接只走工作区，不要用 $TMPDIR）。";
 /** 图像的外置补位（1.7.2）：内置图像工具做不到的格式 / 能力才用 ImageMagick；单张常规操作仍先用内置。写死，不带开关状态。 */
-const IMAGEMAGICK_NOTE = "内置图像工具做不到的格式 / 能力（TIFF / PSD / ICO / 相机 RAW / SVG、透明通道 / 蒙版 / 多图合成、动图逐帧、一次改一整个目录、montage 拼图、文字排版、精细滤镜、ICC、AVIF 输出、读 PDF / PS / EPS）由外置 ImageMagick 补位（见 cli-imagemagick 技能）；单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置。内置媒体工具不会自动调外置（没有做桥），需要时由模型单独跑外置工具，输入 / 产物都必须落当前工作区（不要用 $TMPDIR）。";
+const IMAGEMAGICK_NOTE = "内置图像工具做不到的格式 / 能力（TIFF / PSD / ICO / 相机 RAW / SVG、透明通道 / 蒙版 / 多图合成、动图逐帧、一次改一整个目录、montage 拼图、文字排版、精细滤镜、ICC、AVIF 输出）由外置 ImageMagick 补位（见 cli-imagemagick 技能）；单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置。PDF 路由：直接看页用 document_screenshot；要工作区 PNG/JPEG/PPM 文件优先在模型 shell 里跑内置 pdftoppm；文字/页数用 pdftotext / pdfinfo / read_document；外置 ImageMagick 只接 PS / EPS 或已转出 PDF 页面图的复杂后处理。内置媒体工具不会自动调外置（没有做桥），需要时由模型单独跑外置工具，输入 / 产物都必须落当前工作区（不要用 $TMPDIR）。";
 
 /** 路径的统一说法（相对的在这里按项目目录解析成绝对路径）。跨侧交接必须工作区：模型 shell 的 $TMPDIR 是 App 缓存、外置工具没权限。 */
 const PATH = (what) => ({ type: "string", description: `${what}的绝对路径，或者相对当前项目目录的路径；和外置工具交接必须放当前工作区（不要用 $TMPDIR）` });

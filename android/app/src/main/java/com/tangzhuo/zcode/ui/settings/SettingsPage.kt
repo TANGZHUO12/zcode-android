@@ -65,6 +65,10 @@ import com.tangzhuo.zcode.ui.theme.rememberSketchShape
 import com.tangzhuo.zcode.ui.theme.selectionHighlight
 import com.tangzhuo.zcode.ui.theme.sketchBorder
 import com.tangzhuo.zcode.ui.theme.scaled
+import com.tangzhuo.zcode.ui.theme.ArtSurface
+import com.tangzhuo.zcode.ui.theme.ArtSurfaceState
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.artSurface
 
 /** 面包屑里的一级。[onClick] 为空表示就是当前位置，点不动。 */
 class SettingsBreadcrumbItem(val label: String, val onClick: (() -> Unit)?)
@@ -256,9 +260,14 @@ private fun SettingsSearchDialog(onDismiss: () -> Unit, onSelect: (SettingsSearc
             Modifier
                 .padding(start = 16.dp, top = (configuration.screenHeightDp * SEARCH_TOP_FRACTION).dp, end = 16.dp)
                 .fillMaxWidth()
-                .clip(rounded)
-                .background(colors.card)
-                .border(1.dp, material.outline, rounded)
+                .artSurface(
+                    surface = ArtSurface.Dialog,
+                    shape = rounded,
+                    fill = colors.card,
+                    border = DoodleTheme.colors.inkSoft,
+                    borderWidth = 1.2.dp,
+                    state = ArtSurfaceState(titled = false),
+                )
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

@@ -2,8 +2,13 @@
 """把 CMake 运行时资产打成确定性 zip：android/prebuilts/cmake → engine/out/cmake-runtime.zip (+ .sha256)。
 
 用法：
-    python3 -I tools/pack-cmake-runtime.py            重新打包
-    python3 -I tools/pack-cmake-runtime.py --check    只核对：现有 zip / sha256 和资产源一致、内容完整
+    python3 -I tools/pack-cmake-runtime.py                     重新打包 zip/.sha256（先核现有固定清单，绝不改清单；不一致即失败）
+    python3 -I tools/pack-cmake-runtime.py --update-manifest   维护者显式更新固定清单并重新打包（仅在确认资产源变更后使用）
+    python3 -I tools/pack-cmake-runtime.py --check             只核对：固定清单、现有 zip / sha256 和资产源一致、内容完整
+
+维护者更新路径：资产源（如 share/zcode-cmake/**）有意变更导致固定清单不一致时，先跑
+    python3 -I tools/pack-cmake-runtime.py --update-manifest
+提交更新后的 android/prebuilts/cmake-manifest.sha256，再跑正常构建或 --check。日常打包脚本 / --no-engine 绝不传 --update-manifest。
 
 资产包内容（根目录按上游安装前缀布局，二进制度不在包里——它们是 jniLibs 里的 libzccmake.so/libzcctest.so/libzcninja.so）：
     share/cmake-4.5/**         CMake 4.5.2 的 Modules/Templates/Help（来自 POC install-android 安装树）
@@ -143,21 +148,46 @@ def manifest_text(entries: list[tuple[str, bytes]]) -> str:
     return "".join(f"{sha256_bytes(data)}  {relative}\n" for relative, data in entries)
 
 
-def pack(source: Path, out_dir: Path) -> tuple[bytes, str]:
+def maintainer_hint() -> str:
+    return (
+        "默认打包不创建也不覆写固定清单。若资产源变更（含源码指纹/工具链配置改动）是预期的，"
+        "维护者请显式运行 python3 -I tools/pack-cmake-runtime.py --update-manifest 更新固定清单并提交，再执行构建"
+    )
+
+
+def pack(source: Path, out_dir: Path, update_manifest: bool = False) -> tuple[bytes, str]:
     problems = source_problems(source)
     if problems:
         raise SystemExit("CMake 运行时资产源不完整：\n  - " + "\n  - ".join(problems))
     entries = collect_files(source)
+    manifest = manifest_path(source, out_dir)
+    expected_manifest = manifest_text(entries)
+    if not update_manifest:
+        # 先核现有固定清单再写任何包文件：防止「写模式覆写清单 → 之后 --check 自我认证」。
+        if not manifest.is_file():
+            raise SystemExit(f"没有固定文件清单 {manifest}。{maintainer_hint()}")
+        if manifest.read_text(encoding="utf-8") != expected_manifest:
+            raise SystemExit(
+                f"固定文件清单 {manifest} 与当前资产源不一致（有文件被改动、遗漏或多出，或清单被篡改）。"
+                + maintainer_hint()
+            )
     payload = build_zip(entries)
     digest = sha256_bytes(payload)
     out_dir.mkdir(parents=True, exist_ok=True)
     zip_path = out_dir / f"{NAME}.zip"
     sha_path = out_dir / f"{NAME}.sha256"
+    if update_manifest:
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(expected_manifest, encoding="utf-8")
     zip_path.write_bytes(payload)
     sha_path.write_text(digest + "\n", encoding="utf-8")
-    manifest_path(source, out_dir).write_text(manifest_text(entries), encoding="utf-8")
+    # 写完立即用只读 --check 同款逻辑自检产物（只读，不会替产物兜底改清单）。
+    after = check(source, out_dir)
+    if after:
+        raise SystemExit("CMake 运行时打包后自检失败：\n  - " + "\n  - ".join(after))
+    action = "已按 --update-manifest 更新固定清单并打包" if update_manifest else "已按现有固定清单打包（固定清单未改动）"
     print(
-        f"cmake-runtime.zip：{len(entries)} 个文件，{len(payload) // 1024} KB，"
+        f"cmake-runtime.zip：{len(entries)} 个文件，{len(payload) // 1024} KB，{action}，"
         f"sha256 {digest[:16]}…（前 16 位 {digest[:16]} 是设备上的版本目录名）"
     )
     return payload, digest
@@ -197,9 +227,12 @@ def check(source: Path, out_dir: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="CMake 运行时资产打包 / 校验")
     parser.add_argument("--check", action="store_true", help="只核对，不写文件")
+    parser.add_argument("--update-manifest", action="store_true", help="维护者显式更新固定清单并重新打包（默认写模式绝不更新清单）")
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE, help=argparse.SUPPRESS)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.check and args.update_manifest:
+        parser.error("--update-manifest 不能与 --check 同用（--check 必须只读）")
     if args.check:
         problems = check(args.source, args.out_dir)
         if problems:
@@ -207,9 +240,9 @@ def main() -> int:
             for problem in problems:
                 print(f"  - {problem}", file=sys.stderr)
             return 1
-        print(f"ok：{NAME}.zip 和资产源一致（包括 share/cmake-4.5、share/zcode-cmake、doc/cmake-4.5 与许可）")
+        print(f"ok：{NAME}.zip 和资产源一致（包括固定清单、share/cmake-4.5、share/zcode-cmake、doc/cmake-4.5 与许可）")
         return 0
-    pack(args.source, args.out_dir)
+    pack(args.source, args.out_dir, update_manifest=args.update_manifest)
     return 0
 
 

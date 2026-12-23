@@ -49,6 +49,7 @@ export const KEEP = {
     "libj2gss",
     "libj2pkcs11",
     "libjaas",
+    "libjdwp",
     "libjava",
     "libjimage",
     "libjli",
@@ -109,6 +110,16 @@ export const INSTRUMENT = {
   bytes: 43808,
   memberSha256: "5111c60f4731afc31bfd0ea6e9106d8bf67dcc05764de60ae27b0f6b0dc6d649",
   sha256: "cbc2afb457349b4a81aff7424625ef6cfce30a1849bd1705a9e24d2df76d98ec",
+  runpath: RUNPATH.jdkLib,
+};
+
+/** 受控 JDB 目标 JVM 用的 JDWP 代理：libdt_socket 与 JDI 原本就在包内，只补回 libjdwp.so。 */
+export const JDWP = {
+  target: "lib/libjdwp.so",
+  member: "lib/libjdwp.so",
+  bytes: 254352,
+  memberSha256: "176b2a2f43238d2854a2925a60d21a57301a4cb933116ec3a52fc2fbd25907e4",
+  sha256: "fdfdfdb86f8eec6b5596e26875cf3ad856675583d585f4811b867b21cf70b6b5",
   runpath: RUNPATH.jdkLib,
 };
 
@@ -592,7 +603,6 @@ const FORBIDDEN_FILES = [
   "lib/libc++_shared.so",
   "lib/jexec",
   "lib/libjsig.so",
-  "lib/libjdwp.so",
   "lib/libjavajpeg.so",
   "lib/liblcms.so",
   "lib/libjsound.so",
@@ -612,7 +622,7 @@ export function checkConverted(stage) {
   };
   walk(stage);
   const names = new Set(files);
-  for (const required of ["release", "legal/java.base/LICENSE", "lib/security/cacerts", "lib/modules", "lib/server/libjvm.so", "conf/security/java.security", "lib/libandroid-spawn.so", "lib/libinstrument.so"]) {
+  for (const required of ["release", "legal/java.base/LICENSE", "lib/security/cacerts", "lib/modules", "lib/server/libjvm.so", "conf/security/java.security", "lib/libandroid-spawn.so", "lib/libinstrument.so", "lib/libjdwp.so"]) {
     if (!names.has(required)) throw new Error(`转换出来的 JDK 缺少 ${required}`);
   }
   for (const name of FORBIDDEN) {

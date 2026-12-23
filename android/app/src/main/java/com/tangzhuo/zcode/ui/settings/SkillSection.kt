@@ -39,6 +39,7 @@ import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.engine.EngineInstaller
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandDisplay
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -177,7 +178,7 @@ fun SkillsSection(model: AppModel) {
     confirmDelete?.let { skill ->
         ConfirmDialog(
             title = Zh.SETTINGS_SKILLS_DELETE_TITLE,
-            description = Zh.SETTINGS_SKILLS_DELETE_DESCRIPTION.replace("{name}", skill.str("name").orEmpty()),
+            description = Zh.SETTINGS_SKILLS_DELETE_DESCRIPTION.replace("{name}", BrandDisplay.skillDisplayName(skill)),
             onDismiss = { confirmDelete = null },
             onConfirm = { coroutineScope.launch { model.skills.delete(skill) } },
         )
@@ -221,10 +222,10 @@ internal fun newTaskWithSkill(model: AppModel, name: String, skill: JsonObject?)
 private fun SkillRow(skill: JsonObject, onClick: () -> Unit, onToggle: ((Boolean) -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val fromPlugin = skill.str("scope") == "plugin"
     ResourceListRow(
-        name = skill.str("name").orEmpty(),
+        name = BrandDisplay.skillDisplayName(skill),
         icon = if (fromPlugin) ZIcons.Blocks else ZIcons.WandSparkles,
         // 安装包自带的内置技能在英文界面下显示 EngineBuiltinSkills 里的英文介绍，详情里也是（中文界面下就是服务端给的那句）。
-        description = EngineBuiltinSkills.description(skill) ?: Zh.SETTINGS_SKILLS_NO_DESCRIPTION,
+        description = BrandDisplay.polishDescription(EngineBuiltinSkills.description(skill)) ?: Zh.SETTINGS_SKILLS_NO_DESCRIPTION,
         onClick = onClick,
         actions = {
             if (!fromPlugin && onToggle != null) {
@@ -256,11 +257,11 @@ private fun SkillDetailDialog(skill: JsonObject, onDismiss: () -> Unit) {
         Zh.SETTINGS_SKILLS_DETAIL_OWNER_ID to metadata?.str("ownerId"),
         Zh.SETTINGS_SKILLS_DETAIL_PATH to skill.str("path"),
     )
-    ZDialog(onDismissRequest = onDismiss, title = skill.str("name").orEmpty()) {
+    ZDialog(onDismissRequest = onDismiss, title = BrandDisplay.skillDisplayName(skill)) {
         EngineBuiltinSkills.description(skill)?.let { description ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(Zh.SETTINGS_SKILLS_DETAIL_DESCRIPTION, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
-                Text(description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+                Text(BrandDisplay.polishDescription(description) ?: description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         fields.forEach { (label, value) ->

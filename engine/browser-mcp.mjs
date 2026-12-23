@@ -91,7 +91,7 @@ const TOOLS = [
     name: "browser_pdf",
     description:
       "把当前页面转成 PDF 文件存下来（整页，按纸张分页），回文件路径和页数。网页太长、要保存或分享、要打印时用。" +
-      "PDF 的每一页是一张画面：版面和屏幕上一样，但文字不能选中。涂鸦zcode 要在前台（浏览器面板关着时会自动展开）。" +
+      "PDF 的每一页是一张画面：版面和屏幕上一样，但文字不能选中。涂鸦打工人要在前台（浏览器面板关着时会自动展开）。" +
       "用户正在看自己的页面时转不了（会报错），这时改用 browser_screenshot，或请用户打开浏览器面板。" +
       "页面特别长（超过 30 屏）时只截前一段，结果里 truncated 是 true。",
     inputSchema: {
@@ -249,7 +249,7 @@ const TOOLS = [
       "写完文档、想确认版面对不对时用；read_document 说哪几页「没有文字层」时，用 page 逐页看那些页；read_document 说图片太大时，也用它看。" +
       "page：PDF 是页码、PPT 是第几张幻灯片、Excel 是第几张工作表、Word 是第几页（按文档里的分页标记切，和 Word 里显示的页码可能不同）；不给就是第一页。一次只画一页，要看几页就多调几次。" +
       "旧版 Office 格式（.doc / .xls / .ppt）画不出来，先让用户另存为新格式。" +
-      "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / PS / EPS 等）先按 media / cli-imagemagick 的指路转成 png / jpg 再读；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
+      "其它图片格式：HEIC / AVIF 先按 media 的 image_convert 转成 png / jpg，TIFF / PSD / SVG / 相机 RAW 等内置做不到的按 media / cli-imagemagick 的指路转成 png / jpg 再读。PDF 路由要分清：直接看页就用本工具 document_screenshot；要工作区里的 PNG/JPEG/PPM 文件优先在模型自己的 shell 里跑内置 pdftoppm（-png / -jpeg / 默认 PPM）；文字/页数用 pdftotext / pdfinfo / read_document；外置 ImageMagick（Ghostscript）只接 PS / EPS 栅格化（PS / EPS 本工具也不收）或已转出 PDF 页面图的复杂后处理。" +
       "图存成 PNG（path），同一张图随结果给你看。只读固定这几处：当前工作区、Download、App 的外部文件目录（Android/data/<包名>/files）和 OBB 目录（Android/obb/<包名>）；不会因为设置里选「整个存储」放宽（外置工具的产物先落工作区 / Download；不认 $TMPDIR、工具家、App 主目录）。",
     inputSchema: {
       type: "object",
@@ -267,10 +267,10 @@ const TOOLS = [
     description:
       "把一份文档转成 PDF 文件存下来：PDF、Word（.docx）、Excel（.xlsx）、PPT（.pptx），也能把图片（png / jpg / jpeg / webp / gif / bmp）转成一页 PDF。" +
       "整份文档按纸张一页一页排好，回文件路径、页数、总页数。写完文档要交付 PDF、把扫描件或图片打包、要打印时用它。" +
-      "PDF 的每一页是一张画面：版面和「查看」面板里看到的一样，但文字不能选中、也不能搜索（要文字用 read_document）。" +
+      "PDF 的每一页是一张画面：版面和「查看」面板里看到的一样，但文字不能选中、也不能搜索（要读已有 PDF 的文字用 read_document）。要生成可选文字的中文 PDF，本工具做不到：内容适合重排且用户已装并开启 Pandoc（外置，独立工具）与 LaTeX（外置，Python 卡片子项，先装开 Python（外置））时，按 cli-pandoc 用 Pandoc --template=zcode -V CJKmainfont=FandolSong-Regular.otf 出工作区 .tex、再 latex build 编译（重排版面，不保留原像素版式）。" +
       "一次最多转 200 页，超过就用 pages 分几段转。Excel 每张表只转前 2000 行 × 64 列（再多会截断），Word 按文档里的分页标记分页（没有分页标记的长文可能整篇算一页）。" +
       "旧版 Office 格式（.doc / .xls / .ppt）转不了，先让用户另存为新格式。" +
-      "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / PS / EPS 等）先按 media / cli-imagemagick 的指路转成 png / jpg 再转；需要把 PDF 页面或 PS / EPS 转成图片时，装了外置 ImageMagick 就按 cli-imagemagick（它带的 Ghostscript）转成 PNG / JPEG。" +
+      "其它图片格式（HEIC / AVIF / TIFF / PSD / SVG / PS / EPS 等）先按 media / cli-imagemagick 的指路转成 png / jpg 再转（PS / EPS 用已装并开启的外置 ImageMagick + Ghostscript；HEIC / AVIF 先用内置 image_convert）。本工具直接收 PDF，不要为转 PDF 先把 PDF 拆成图片；若任务是要 PDF 页面的工作区 PNG/JPEG/PPM 文件，优先在模型 shell 里跑内置 pdftoppm，只有已转出页面图的复杂后处理才走外置 ImageMagick，直接看页用 document_screenshot，文字/页数用 pdftotext / pdfinfo / read_document。" +
       "产物存在当前会话的 .zcode/artifacts/<会话ID>/ 里（没有会话时在 App 专属的下载目录）。只读固定这几处：当前工作区、Download、App 的外部文件目录（Android/data/<包名>/files）和 OBB 目录（Android/obb/<包名>）；不会因为设置里选「整个存储」放宽（外置工具的产物先落工作区 / Download；不认 $TMPDIR、工具家、App 主目录）。",
     inputSchema: {
       type: "object",

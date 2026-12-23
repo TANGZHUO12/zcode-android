@@ -1,0 +1,1254 @@
+{
+  "checkedAt": "2026-12-23T05:30:08+08:00",
+  "facts": {
+    "brandGuard": {
+      "brandHeadChecked": 15,
+      "brandOutputsChecked": 18,
+      "brandOutputsMismatch": [],
+      "brandSameAsOldHeadZ": [],
+      "readmePointsToBrand": true,
+      "scriptGuardPresent": true
+    },
+    "canvas": {
+      "projectUuid": "a3f2c31f868d4522a307129c603e9396",
+      "url": "https://www.liblib.tv/canvas?spaceId=22157656&projectId=a3f2c31f868d4522a307129c603e9396"
+    },
+    "canvasNodes": {
+      "count": 79,
+      "watercolor": 77
+    },
+    "changedPaths": [],
+    "colorProfile": {
+      "browser-record": {
+        "blue": 0.008,
+        "colored": 0.2786,
+        "dominant": "teal",
+        "expectedShare": 0.992,
+        "family": "teal"
+      },
+      "browser-screenshot": {
+        "blue": 0.003,
+        "colored": 0.2276,
+        "dominant": "teal",
+        "expectedShare": 0.997,
+        "family": "teal"
+      },
+      "dock-account": {
+        "blue": 0,
+        "colored": 0.4252,
+        "dominant": "apricot",
+        "expectedShare": 1.0,
+        "family": "apricot"
+      },
+      "dock-market": {
+        "blue": 0,
+        "colored": 0.1093,
+        "dominant": "purple",
+        "expectedShare": 0.999,
+        "family": "purple"
+      },
+      "dock-new-task": {
+        "blue": 0.985,
+        "colored": 0.3215,
+        "dominant": "blue",
+        "expectedShare": 0.985,
+        "family": "blue"
+      },
+      "dock-projects": {
+        "blue": 0,
+        "colored": 0.6827,
+        "dominant": "green",
+        "expectedShare": 0.862,
+        "family": "green"
+      },
+      "dock-settings": {
+        "blue": 0,
+        "colored": 0.6263,
+        "dominant": "apricot",
+        "expectedShare": 1.0,
+        "family": "apricot"
+      },
+      "dock-workflow": {
+        "blue": 0,
+        "colored": 0.5431,
+        "dominant": "yellow",
+        "expectedShare": 0.994,
+        "family": "yellow"
+      },
+      "set-appearance": {
+        "blue": 0,
+        "colored": 0.223,
+        "dominant": "apricot",
+        "expectedShare": 1.0,
+        "family": "apricot"
+      },
+      "set-archives": {
+        "blue": 0,
+        "colored": 0.2647,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      },
+      "set-behavior": {
+        "blue": 0,
+        "colored": 0.5401,
+        "dominant": "yellow",
+        "expectedShare": 0.985,
+        "family": "yellow"
+      },
+      "set-browser": {
+        "blue": 0.074,
+        "colored": 0.3254,
+        "dominant": "teal",
+        "expectedShare": 0.926,
+        "family": "teal"
+      },
+      "set-cli": {
+        "blue": 0,
+        "colored": 0.3693,
+        "dominant": "yellow",
+        "expectedShare": 0.971,
+        "family": "yellow"
+      },
+      "set-commands": {
+        "blue": 0,
+        "colored": 0.195,
+        "dominant": "yellow",
+        "expectedShare": 0.989,
+        "family": "yellow"
+      },
+      "set-documents": {
+        "blue": 0,
+        "colored": 0.1121,
+        "dominant": "green",
+        "expectedShare": 0.847,
+        "family": "green"
+      },
+      "set-feedback": {
+        "blue": 0,
+        "colored": 0.4876,
+        "dominant": "apricot",
+        "expectedShare": 1.0,
+        "family": "apricot"
+      },
+      "set-general": {
+        "blue": 0,
+        "colored": 0.4854,
+        "dominant": "apricot",
+        "expectedShare": 1.0,
+        "family": "apricot"
+      },
+      "set-hooks": {
+        "blue": 0,
+        "colored": 0.6832,
+        "dominant": "yellow",
+        "expectedShare": 0.979,
+        "family": "yellow"
+      },
+      "set-mcp": {
+        "blue": 0,
+        "colored": 0.3947,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "set-memory": {
+        "blue": 0,
+        "colored": 0.2373,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      },
+      "set-model": {
+        "blue": 0,
+        "colored": 0.4014,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "set-nas": {
+        "blue": 0.003,
+        "colored": 0.3577,
+        "dominant": "teal",
+        "expectedShare": 0.997,
+        "family": "teal"
+      },
+      "set-permissions": {
+        "blue": 0,
+        "colored": 0.5318,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      },
+      "set-personalization": {
+        "blue": 0,
+        "colored": 0.299,
+        "dominant": "coral",
+        "expectedShare": 0.987,
+        "family": "pink"
+      },
+      "set-plugin": {
+        "blue": 0,
+        "colored": 0.7078,
+        "dominant": "pink",
+        "expectedShare": 0.999,
+        "family": "pink"
+      },
+      "set-projects": {
+        "blue": 0,
+        "colored": 0.6747,
+        "dominant": "green",
+        "expectedShare": 0.973,
+        "family": "green"
+      },
+      "set-skill": {
+        "blue": 0,
+        "colored": 0.4202,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "set-subagents": {
+        "blue": 0,
+        "colored": 0.7315,
+        "dominant": "yellow",
+        "expectedShare": 0.874,
+        "family": "yellow"
+      },
+      "set-terminal": {
+        "blue": 0,
+        "colored": 0.406,
+        "dominant": "yellow",
+        "expectedShare": 0.994,
+        "family": "yellow"
+      },
+      "set-usage": {
+        "blue": 0,
+        "colored": 0.7966,
+        "dominant": "yellow",
+        "expectedShare": 0.974,
+        "family": "yellow"
+      },
+      "set-vault": {
+        "blue": 0.0,
+        "colored": 0.3631,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      },
+      "tab-chat": {
+        "blue": 0,
+        "colored": 0.1582,
+        "dominant": "pink",
+        "expectedShare": 1.0,
+        "family": "pink"
+      },
+      "tab-files": {
+        "blue": 0,
+        "colored": 0.4326,
+        "dominant": "green",
+        "expectedShare": 0.947,
+        "family": "green"
+      },
+      "tab-preview": {
+        "blue": 0.001,
+        "colored": 0.3361,
+        "dominant": "teal",
+        "expectedShare": 0.999,
+        "family": "teal"
+      },
+      "tab-terminal": {
+        "blue": 0,
+        "colored": 0.2902,
+        "dominant": "yellow",
+        "expectedShare": 0.999,
+        "family": "yellow"
+      },
+      "tool-curl": {
+        "blue": 0,
+        "colored": 0.6751,
+        "dominant": "yellow",
+        "expectedShare": 0.994,
+        "family": "yellow"
+      },
+      "tool-dart": {
+        "blue": 0,
+        "colored": 0.2622,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "tool-dotnet": {
+        "blue": 0,
+        "colored": 0.2404,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "tool-ffmpeg": {
+        "blue": 0.001,
+        "colored": 0.6553,
+        "dominant": "teal",
+        "expectedShare": 0.999,
+        "family": "teal"
+      },
+      "tool-imagemagick": {
+        "blue": 0,
+        "colored": 0.2022,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      },
+      "tool-jdk": {
+        "blue": 0,
+        "colored": 0.5225,
+        "dominant": "apricot",
+        "expectedShare": 0.995,
+        "family": "apricot"
+      },
+      "tool-latex": {
+        "blue": 0,
+        "colored": 0.1229,
+        "dominant": "green",
+        "expectedShare": 0.858,
+        "family": "green"
+      },
+      "tool-libtv": {
+        "blue": 0,
+        "colored": 0.1965,
+        "dominant": "purple",
+        "expectedShare": 0.952,
+        "family": "purple"
+      },
+      "tool-ocr": {
+        "blue": 0,
+        "colored": 0.1331,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      },
+      "tool-octave": {
+        "blue": 0,
+        "colored": 0.2858,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "tool-php": {
+        "blue": 0,
+        "colored": 0.4928,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "tool-python": {
+        "blue": 0,
+        "colored": 0.2375,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "tool-r": {
+        "blue": 0.004,
+        "colored": 0.0926,
+        "dominant": "purple",
+        "expectedShare": 0.996,
+        "family": "purple"
+      },
+      "tool-rust": {
+        "blue": 0,
+        "colored": 0.2879,
+        "dominant": "purple",
+        "expectedShare": 1.0,
+        "family": "purple"
+      },
+      "tool-sqlline": {
+        "blue": 0,
+        "colored": 0.4145,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      },
+      "tool-ssh": {
+        "blue": 0.0,
+        "colored": 0.552,
+        "dominant": "teal",
+        "expectedShare": 1.0,
+        "family": "teal"
+      }
+    },
+    "dialogOldEvidence": {
+      "checkedInTraceabilityOnly": true
+    },
+    "doodleFileCount": 153,
+    "familyCounts": {
+      "apricot": 6,
+      "blue": 1,
+      "green": 5,
+      "pink": 3,
+      "purple": 12,
+      "teal": 14,
+      "yellow": 10
+    },
+    "hashManifest": "素材/watercolor/manifest/hashes.sha256",
+    "hashManifestEntries": 293,
+    "hashManifestMismatch": [],
+    "importSourceOriginals": {
+      "checked": 0,
+      "executed": false,
+      "missing": []
+    },
+    "importedCount": 8,
+    "legacyZSource": {
+      "headSha256": "32f807d779736d16360639eb0791cf1bae7c10fce9fdf66d39a68ca592b85a23",
+      "path": "素材/launcher/ZCode图标-涂鸦配色-五色.png",
+      "present": true,
+      "sha256": "32f807d779736d16360639eb0791cf1bae7c10fce9fdf66d39a68ca592b85a23",
+      "unchangedVsHead": true
+    },
+    "mappingPairs": 51,
+    "moduleRootRel": null,
+    "moduleRootSource": null,
+    "nodpiWatercolorCount": 26,
+    "offCanvasGenerations": [],
+    "outGeometry": {
+      "maxCenterOffsetPx": 0.5,
+      "minMarginPx": 20
+    },
+    "protectedChanged": [],
+    "protectedSamples": {
+      "changed": [],
+      "checkedCount": 0,
+      "executed": false,
+      "expectedCount": 65,
+      "explicit": false,
+      "explicitRootInvalid": false,
+      "missing": [],
+      "moduleRootRel": null,
+      "moduleRootSource": null,
+      "reason": "外部参考资产目录 assets/ 不在仓库 checkout 内，且未通过 --module-root 或 ZCODE_WATERCOLOR_MODULE_ROOT 指定，本项未执行"
+    },
+    "rawAttempts": {
+      "accent_blue": 1,
+      "accent_green": 1,
+      "accent_pink": 1,
+      "accent_purple": 1,
+      "accent_yellow": 1,
+      "browser-record": 1,
+      "browser-screenshot": 1,
+      "button_danger": 2,
+      "button_danger_dark": 3,
+      "button_primary": 1,
+      "button_primary_dark": 2,
+      "button_secondary": 1,
+      "button_secondary_dark": 1,
+      "divider": 1,
+      "divider_dark": 2,
+      "dock-account": 1,
+      "dock-market": 2,
+      "dock-new-task": 1,
+      "dock-projects": 1,
+      "dock-settings": 1,
+      "dock-workflow": 1,
+      "frame_card": 1,
+      "frame_card_dark": 2,
+      "frame_dialog": 2,
+      "frame_dialog_dark": 2,
+      "frame_input": 1,
+      "frame_input_dark": 1,
+      "frame_input_error": 1,
+      "frame_input_error_dark": 1,
+      "frame_input_focus": 1,
+      "frame_input_focus_dark": 1,
+      "frame_menu": 1,
+      "frame_menu_dark": 1,
+      "loading": 1,
+      "set-appearance": 1,
+      "set-archives": 1,
+      "set-behavior": 2,
+      "set-browser": 1,
+      "set-cli": 1,
+      "set-commands": 1,
+      "set-documents": 1,
+      "set-feedback": 1,
+      "set-general": 1,
+      "set-hooks": 1,
+      "set-mcp": 1,
+      "set-memory": 1,
+      "set-model": 1,
+      "set-nas": 1,
+      "set-permissions": 1,
+      "set-personalization": 1,
+      "set-plugin": 1,
+      "set-projects": 1,
+      "set-skill": 1,
+      "set-subagents": 2,
+      "set-terminal": 1,
+      "set-usage": 1,
+      "set-vault": 1,
+      "tab-chat": 1,
+      "tab-files": 1,
+      "tab-preview": 1,
+      "tab-terminal": 1,
+      "tool-curl": 1,
+      "tool-dart": 1,
+      "tool-dotnet": 1,
+      "tool-ffmpeg": 1,
+      "tool-imagemagick": 1,
+      "tool-jdk": 1,
+      "tool-latex": 1,
+      "tool-libtv": 1,
+      "tool-ocr": 1,
+      "tool-octave": 1,
+      "tool-php": 1,
+      "tool-python": 1,
+      "tool-r": 2,
+      "tool-rust": 1,
+      "tool-sqlline": 1,
+      "tool-ssh": 1
+    },
+    "rawFallbacks": {},
+    "rawImported": [
+      "dock-new-task",
+      "dock-workflow",
+      "dock-projects",
+      "dock-settings",
+      "tab-chat",
+      "frame_card",
+      "divider",
+      "accent_blue"
+    ],
+    "resFileCount": 153,
+    "retiredGuofengPathsRemaining": [],
+    "semanticColors": {
+      "browser-record": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "browser-screenshot": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "dock-account": {
+        "family": "apricot",
+        "primary": "杏粉",
+        "secondary": "珊瑚橙"
+      },
+      "dock-market": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "dock-new-task": {
+        "family": "blue",
+        "primary": "水蓝",
+        "secondary": ""
+      },
+      "dock-projects": {
+        "family": "green",
+        "primary": "嫩叶绿",
+        "secondary": "青绿"
+      },
+      "dock-settings": {
+        "family": "apricot",
+        "primary": "杏粉",
+        "secondary": "珊瑚橙"
+      },
+      "dock-workflow": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-appearance": {
+        "family": "apricot",
+        "primary": "杏粉",
+        "secondary": "珊瑚橙"
+      },
+      "set-archives": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "set-behavior": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-browser": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "set-cli": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-commands": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-documents": {
+        "family": "green",
+        "primary": "嫩叶绿",
+        "secondary": "青绿"
+      },
+      "set-feedback": {
+        "family": "apricot",
+        "primary": "杏粉",
+        "secondary": "珊瑚橙"
+      },
+      "set-general": {
+        "family": "apricot",
+        "primary": "杏粉",
+        "secondary": "珊瑚橙"
+      },
+      "set-hooks": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-mcp": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "set-memory": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "set-model": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "set-nas": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "set-permissions": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "set-personalization": {
+        "family": "pink",
+        "primary": "玫瑰粉",
+        "secondary": "淡紫"
+      },
+      "set-plugin": {
+        "family": "pink",
+        "primary": "玫瑰粉",
+        "secondary": "淡紫"
+      },
+      "set-projects": {
+        "family": "green",
+        "primary": "嫩叶绿",
+        "secondary": "青绿"
+      },
+      "set-skill": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "set-subagents": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-terminal": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-usage": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "set-vault": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "tab-chat": {
+        "family": "pink",
+        "primary": "玫瑰粉",
+        "secondary": "淡紫"
+      },
+      "tab-files": {
+        "family": "green",
+        "primary": "嫩叶绿",
+        "secondary": "青绿"
+      },
+      "tab-preview": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "tab-terminal": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "tool-curl": {
+        "family": "yellow",
+        "primary": "暖黄",
+        "secondary": "杏色"
+      },
+      "tool-dart": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-dotnet": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-ffmpeg": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "tool-imagemagick": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "tool-jdk": {
+        "family": "apricot",
+        "primary": "杏粉",
+        "secondary": "珊瑚橙"
+      },
+      "tool-latex": {
+        "family": "green",
+        "primary": "嫩叶绿",
+        "secondary": "青绿"
+      },
+      "tool-libtv": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-ocr": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "tool-octave": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-php": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-python": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-r": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-rust": {
+        "family": "purple",
+        "primary": "淡紫",
+        "secondary": "玫粉"
+      },
+      "tool-sqlline": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      },
+      "tool-ssh": {
+        "family": "teal",
+        "primary": "青绿",
+        "secondary": "嫩叶绿"
+      }
+    },
+    "semanticIds": [
+      "dock-new-task",
+      "dock-workflow",
+      "dock-market",
+      "dock-projects",
+      "dock-settings",
+      "dock-account",
+      "tab-chat",
+      "tab-preview",
+      "tab-files",
+      "set-general",
+      "set-appearance",
+      "set-model",
+      "set-browser",
+      "set-permissions",
+      "set-vault",
+      "set-personalization",
+      "set-behavior",
+      "set-memory",
+      "set-subagents",
+      "set-plugin",
+      "set-mcp",
+      "set-skill",
+      "set-commands",
+      "set-hooks",
+      "set-usage",
+      "set-projects",
+      "set-archives",
+      "set-terminal",
+      "set-nas",
+      "set-documents",
+      "set-cli",
+      "set-feedback",
+      "tab-terminal",
+      "browser-screenshot",
+      "browser-record",
+      "tool-libtv",
+      "tool-python",
+      "tool-ffmpeg",
+      "tool-rust",
+      "tool-curl",
+      "tool-jdk",
+      "tool-dart",
+      "tool-r",
+      "tool-octave",
+      "tool-php",
+      "tool-imagemagick",
+      "tool-dotnet",
+      "tool-sqlline",
+      "tool-ssh",
+      "tool-ocr",
+      "tool-latex"
+    ],
+    "surfaceIds": [
+      "frame_card",
+      "frame_card_dark",
+      "frame_dialog",
+      "frame_dialog_dark",
+      "frame_menu",
+      "frame_menu_dark",
+      "frame_input",
+      "frame_input_dark",
+      "frame_input_focus",
+      "frame_input_focus_dark",
+      "frame_input_error",
+      "frame_input_error_dark",
+      "button_primary",
+      "button_primary_dark",
+      "button_secondary",
+      "button_secondary_dark",
+      "button_danger",
+      "button_danger_dark",
+      "divider",
+      "divider_dark",
+      "accent_blue",
+      "accent_green",
+      "accent_yellow",
+      "accent_pink",
+      "accent_purple",
+      "loading"
+    ],
+    "surfaceTotalBytes": 4251684,
+    "surfaces": {
+      "accent_blue": {
+        "colorProfile": {
+          "blue": 1.0
+        },
+        "colored": 0.6662,
+        "expectedShare": 1.0,
+        "kind": "stroke",
+        "mode": "light",
+        "size": [
+          896,
+          79
+        ]
+      },
+      "accent_green": {
+        "colorProfile": {
+          "green": 0.9717,
+          "teal": 0.0283
+        },
+        "colored": 0.8051,
+        "expectedShare": 0.972,
+        "kind": "stroke",
+        "mode": "light",
+        "size": [
+          896,
+          104
+        ]
+      },
+      "accent_pink": {
+        "colorProfile": {
+          "coral": 0.4711,
+          "pink": 0.5289
+        },
+        "colored": 0.6789,
+        "expectedShare": 1.0,
+        "kind": "stroke",
+        "mode": "light",
+        "size": [
+          896,
+          72
+        ]
+      },
+      "accent_purple": {
+        "colorProfile": {
+          "blue": 0.0001,
+          "pink": 0.1442,
+          "purple": 0.8557
+        },
+        "colored": 0.4411,
+        "expectedShare": 1.0,
+        "kind": "stroke",
+        "mode": "light",
+        "size": [
+          896,
+          53
+        ]
+      },
+      "accent_yellow": {
+        "colorProfile": {
+          "green": 0.057,
+          "yellow": 0.943
+        },
+        "colored": 0.9267,
+        "expectedShare": 0.943,
+        "kind": "stroke",
+        "mode": "light",
+        "size": [
+          896,
+          73
+        ]
+      },
+      "button_danger": {
+        "colorProfile": {
+          "apricot": 0.0213,
+          "coral": 0.9787
+        },
+        "colored": 0.9992,
+        "expectedShare": 1.0,
+        "kind": "button",
+        "mode": "light",
+        "size": [
+          896,
+          384
+        ]
+      },
+      "button_danger_dark": {
+        "colorProfile": {
+          "apricot": 0.0006,
+          "coral": 0.9994
+        },
+        "colored": 1.0,
+        "expectedShare": 1.0,
+        "kind": "button",
+        "mode": "dark",
+        "size": [
+          896,
+          384
+        ]
+      },
+      "button_primary": {
+        "colorProfile": {
+          "blue": 0.9999,
+          "purple": 0.0,
+          "teal": 0.0
+        },
+        "colored": 0.6021,
+        "expectedShare": 1.0,
+        "kind": "button",
+        "mode": "light",
+        "size": [
+          896,
+          282
+        ]
+      },
+      "button_primary_dark": {
+        "colorProfile": {
+          "blue": 1.0
+        },
+        "colored": 0.726,
+        "expectedShare": 1.0,
+        "kind": "button",
+        "mode": "dark",
+        "size": [
+          896,
+          384
+        ]
+      },
+      "button_secondary": {
+        "colorProfile": {
+          "coral": 0.0606,
+          "teal": 0.9394
+        },
+        "colored": 0.0001,
+        "expectedShare": 0.939,
+        "kind": "button",
+        "mode": "light",
+        "size": [
+          896,
+          384
+        ]
+      },
+      "button_secondary_dark": {
+        "colorProfile": {
+          "blue": 0.0013,
+          "teal": 0.9987
+        },
+        "colored": 0.0311,
+        "expectedShare": 0.999,
+        "kind": "button",
+        "mode": "dark",
+        "size": [
+          896,
+          268
+        ]
+      },
+      "divider": {
+        "colorProfile": {
+          "apricot": 0.1947,
+          "blue": 0.0046,
+          "coral": 0.0024,
+          "green": 0.6424,
+          "pink": 0.0002,
+          "teal": 0.0032,
+          "yellow": 0.1524
+        },
+        "colored": 0.5686,
+        "expectedShare": 0.993,
+        "kind": "stroke",
+        "mode": "light",
+        "size": [
+          896,
+          55
+        ]
+      },
+      "divider_dark": {
+        "colorProfile": {
+          "apricot": 0.1779,
+          "green": 0.6504,
+          "teal": 0.0018,
+          "yellow": 0.17
+        },
+        "colored": 0.6214,
+        "expectedShare": 1.0,
+        "kind": "stroke",
+        "mode": "dark",
+        "size": [
+          896,
+          49
+        ]
+      },
+      "frame_card": {
+        "colorProfile": {
+          "blue": 0.9599,
+          "coral": 0.004,
+          "pink": 0.0349,
+          "purple": 0.0012
+        },
+        "colored": 0.2214,
+        "expectedShare": 0.96,
+        "kind": "frame_clear",
+        "mode": "light",
+        "size": [
+          896,
+          467
+        ]
+      },
+      "frame_card_dark": {
+        "colorProfile": {
+          "blue": 0.9995,
+          "teal": 0.0005
+        },
+        "colored": 0.3652,
+        "expectedShare": 1.0,
+        "kind": "frame_clear",
+        "mode": "dark",
+        "size": [
+          896,
+          605
+        ]
+      },
+      "frame_dialog": {
+        "colorProfile": {
+          "apricot": 0.289,
+          "green": 0.2962,
+          "yellow": 0.4148
+        },
+        "colored": 0.0559,
+        "kind": "frame_fill",
+        "mode": "light",
+        "size": [
+          896,
+          561
+        ],
+        "titleDividerPresent": false,
+        "titleZone": null
+      },
+      "frame_dialog_dark": {
+        "colorProfile": {
+          "apricot": 0.3249,
+          "blue": 0.0,
+          "coral": 0.0005,
+          "green": 0.3402,
+          "teal": 0.0054,
+          "yellow": 0.329
+        },
+        "colored": 0.0917,
+        "kind": "frame_fill",
+        "mode": "dark",
+        "size": [
+          896,
+          559
+        ],
+        "titleDividerPresent": false,
+        "titleZone": null
+      },
+      "frame_input": {
+        "colorProfile": {
+          "apricot": 0.0188,
+          "teal": 0.9812
+        },
+        "colored": 0.0168,
+        "expectedShare": 0.981,
+        "kind": "frame_fill",
+        "mode": "light",
+        "size": [
+          896,
+          242
+        ]
+      },
+      "frame_input_dark": {
+        "colorProfile": {
+          "blue": 0.0095,
+          "teal": 0.9905
+        },
+        "colored": 0.0353,
+        "expectedShare": 0.991,
+        "kind": "frame_fill",
+        "mode": "dark",
+        "size": [
+          896,
+          188
+        ]
+      },
+      "frame_input_error": {
+        "colorProfile": {
+          "apricot": 0.5984,
+          "coral": 0.4016
+        },
+        "colored": 0.1799,
+        "expectedShare": 1.0,
+        "kind": "frame_fill",
+        "mode": "light",
+        "size": [
+          896,
+          337
+        ]
+      },
+      "frame_input_error_dark": {
+        "colorProfile": {
+          "apricot": 0.0484,
+          "coral": 0.9516
+        },
+        "colored": 0.212,
+        "expectedShare": 1.0,
+        "kind": "frame_fill",
+        "mode": "dark",
+        "size": [
+          896,
+          234
+        ]
+      },
+      "frame_input_focus": {
+        "colorProfile": {
+          "blue": 1.0
+        },
+        "colored": 0.1147,
+        "expectedShare": 1.0,
+        "kind": "frame_fill",
+        "mode": "light",
+        "size": [
+          896,
+          267
+        ]
+      },
+      "frame_input_focus_dark": {
+        "colorProfile": {
+          "blue": 1.0
+        },
+        "colored": 0.1576,
+        "expectedShare": 1.0,
+        "kind": "frame_fill",
+        "mode": "dark",
+        "size": [
+          896,
+          314
+        ]
+      },
+      "frame_menu": {
+        "colorProfile": {
+          "green": 0.9999,
+          "yellow": 0.0001
+        },
+        "colored": 0.0352,
+        "expectedShare": 1.0,
+        "kind": "frame_fill",
+        "mode": "light",
+        "size": [
+          603,
+          896
+        ]
+      },
+      "frame_menu_dark": {
+        "colorProfile": {
+          "blue": 0.0009,
+          "green": 0.845,
+          "teal": 0.1541
+        },
+        "colored": 0.0303,
+        "expectedShare": 0.999,
+        "kind": "frame_fill",
+        "mode": "dark",
+        "size": [
+          634,
+          896
+        ]
+      },
+      "loading": {
+        "colorProfile": {
+          "blue": 0.3033,
+          "green": 0.3955,
+          "yellow": 0.3012
+        },
+        "colored": 0.9232,
+        "expectedShare": 1.0,
+        "kind": "loading",
+        "mode": "light",
+        "size": [
+          256,
+          256
+        ]
+      }
+    },
+    "ukiyoeFileCount": 0,
+    "validationMode": "delivery"
+  },
+  "failures": [],
+  "mode": "delivery",
+  "ok": true,
+  "warnings": [
+    "表面素材总体积 4152 KB，超过 4 MB（保留无损质量的已知体积）",
+    "protected-samples 参考资产检查未执行（65 项）：外部参考资产目录 assets/ 不在仓库 checkout 内，且未通过 --module-root 或 ZCODE_WATERCOLOR_MODULE_ROOT 指定，本项未执行；如需执行请传 --module-root <含 assets/ 的模块根>"
+  ]
+}

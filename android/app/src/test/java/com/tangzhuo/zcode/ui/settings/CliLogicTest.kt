@@ -690,8 +690,8 @@ class CliLogicTest {
         val manifest = manifestFile.readText()
         val names = Regex("""^    name: "([a-z0-9-]+)",?$""", RegexOption.MULTILINE).findAll(manifest).map { it.groupValues[1] }.toList()
         val existingNames = listOf("libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet")
-        // 1.7.4 加 sqlline / ssh，1.7.5 保留 ocr / latex（位置可能在末尾或父工具旁边）；老工具的相对顺序不变，Godot 本版撤下。
-        val addedLater = listOf("sqlline", "ssh", "ocr", "latex").filter { it in names }
+        // 1.7.4 加 sqlline / ssh，1.7.5 保留 ocr / latex（位置可能在末尾或父工具旁边），1.7.7 加 pandoc（末尾）；老工具的相对顺序不变，Godot 本版撤下。
+        val addedLater = listOf("sqlline", "ssh", "ocr", "latex", "pandoc").filter { it in names }
         assertEquals(existingNames, names.filter { it !in addedLater })
         assertEquals((existingNames + addedLater).sorted(), names.sorted())
         for (name in names) {
@@ -1160,7 +1160,7 @@ class CliLogicTest {
         // 引擎还没报出清单时的离线默认表：显示名、一句话简介（和引擎清单里 imagemagick 条目的 description 逐字一样）、下载与装好字节数、两档短说明。
         assertEquals("ImageMagick（外置）", CliStore.defaultDisplayName("imagemagick", null))
         assertEquals(
-            "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+            "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置做不到的 TIFF / PSD / 相机 RAW / SVG、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版，以及 PS / EPS 栅格化（Ghostscript）和 PDF 页面图复杂后处理；普通 PDF 优先 document_screenshot / 内置 pdftoppm。下载约 52 MB、装好约 147 MB。",
             CliStore.defaultSummary("imagemagick"),
         )
         assertEquals(53_730_088L, CliStore.defaultDownloadBytes("imagemagick"))
@@ -1230,7 +1230,7 @@ class CliLogicTest {
             "imagemagick",
             "ImageMagick（外置）",
             "7.1.1",
-            "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+            "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置做不到的 TIFF / PSD / 相机 RAW / SVG、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版，以及 PS / EPS 栅格化（Ghostscript）和 PDF 页面图复杂后处理；普通 PDF 优先 document_screenshot / 内置 pdftoppm。下载约 52 MB、装好约 147 MB。",
             53_730_088L,
             153_526_362L,
             false,
@@ -1248,12 +1248,17 @@ class CliLogicTest {
         assertTrue(body.contains("ImageMagick 7.1.1") && body.contains("Debian 13") && body.contains("111 个包"))
         assertTrue(body.contains("Ghostscript") && body.contains("文泉驿微米黑、正黑"))
         assertTrue(body.contains("不随 App 包分发")) // 由用户自己下载安装
-        assertTrue(body.contains("TIFF / PSD / 相机 RAW / SVG / PDF") && body.contains("透明通道") && body.contains("多图合成") && body.contains("动图逐帧"))
+        assertTrue(body.contains("TIFF / PSD / ICO / 相机 RAW") && body.contains("SVG 转 PNG") && body.contains("透明通道") && body.contains("动图逐帧"))
+        assertFalse(body.contains("TIFF / PSD / 相机 RAW / SVG / PDF"))
         assertTrue(body.contains("mogrify") && body.contains("montage") && body.contains("文字排版"))
-        assertTrue(body.contains("magick convert in.png out.jpg"))
-        assertTrue(body.contains("7 个可用的映射入口 convert / identify / mogrify / composite / montage / compare / stream"))
-        assertTrue(body.contains("conjure 靠 MSL，被安全策略禁用"))
-        assertTrue(body.contains("读 PDF / PS / EPS 靠一起装的 Ghostscript") && body.contains("禁用了 MSL"))
+        assertTrue(body.contains("imagemagick convert in.png out.jpg"))
+        assertFalse("详情正文不能教裸 magick 命令", Regex("(?<!image)magick\\b", RegexOption.IGNORE_CASE).containsMatchIn(body))
+        assertTrue(body.contains("8 个同名 shell 映射函数 convert / identify"))
+        assertTrue(body.contains("name=imagemagick") && body.contains("不传 program"))
+        assertTrue(body.contains("program=convert") && body.contains("args 不再重复子命令"))
+        assertTrue(body.contains("conjure 因 MSL 被安全策略禁用"))
+        assertTrue(body.contains("普通 PDF 不优先走 ImageMagick / Ghostscript") && body.contains("PS / EPS 栅格化") && body.contains("复杂后处理"))
+        assertTrue(body.contains("document_screenshot") && body.contains("pdftoppm") && body.contains("禁用了 MSL"))
         assertTrue(body.contains("联网取图（HTTPS 等）、管道和 @ 文件"))
         assertTrue(body.contains("各依赖库许可见安装目录 LICENSES/"))
         // 两档只是模型平时先用内置还是先用外置，装的内容不分档。
@@ -1996,6 +2001,8 @@ class CliLogicTest {
         assertTrue(body.contains("Python（外置）") && body.contains("要先装好并打开 Python（外置）"))
         assertTrue(body.contains("167 MB") && body.contains("ocr-site"))
         assertTrue(body.contains("不能直接读 PDF"))
+        assertTrue(body.contains("内置 pdftoppm") && body.contains("普通 PDF 不默认走 ImageMagick") && body.contains("PS / EPS"))
+        assertFalse(body.contains("扫描页先用 document_screenshot 或 ImageMagick"))
         assertTrue(body.contains("默认「省着用」") && body.contains("大活优先"))
         assertTrue(body.contains("卸载 OCR 不删各项目依赖") && body.contains("设置 → 项目管理 → 项目依赖"))
         assertTrue(detail.sections.first { it.heading == "占多大地方" }.paragraphs.single().contains("下载约 93 MB，装好约占 94 MB"))
@@ -2058,6 +2065,92 @@ class CliLogicTest {
         assertTrue(remove.description.contains("latex-texmf") && remove.description.contains("设置 → 项目管理 → 项目依赖"))
         assertTrue(remove.description.contains("工作区里的文件不受影响"))
         assertTrue(CliStore.removeSuccessNotice("latex", "LaTeX（外置）", broken = false).contains("latex-texmf"))
+    }
+
+    @Test
+    fun `pandoc offline defaults match the manifest and switch only generic copy`() {
+        // 1.7.7：离线默认表——显示名、简介（和引擎 catalog.pandoc.description 逐字一样）、下载 / 装好字节数、许可、上游、内存建议。
+        // 独立工具：自己就是原生程序，不借任何运行时（没有 requires / runtime），只有开关、没有档位，也没有专属的项目依赖，
+        // 详情 / 安装 / 删除确认都走通用文案。
+        assertEquals("Pandoc（外置）", CliStore.defaultDisplayName("pandoc", null))
+        assertEquals(
+            "Pandoc 3.1.11.1（Debian 13 官方包，通用文档格式转换器）：把工作区里的 Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook 等转成 docx / pptx / html / epub / odt / LaTeX 等常用格式，补内置文档工具做不到的整篇互转和 rst / org / textile / man / docbook 等文本标记格式读写（读不了 doc / ppt / pptx，pptx 只写不读）；不能直接出 PDF——要可选文字的中文 PDF，先用它生成 .tex 再交给 LaTeX（外置）编译。下载约 27 MB、装好约 206 MB。",
+            CliStore.defaultSummary("pandoc"),
+        )
+        assertEquals(27_432_972L, CliStore.defaultDownloadBytes("pandoc"))
+        assertEquals(215_236_547L, CliStore.defaultInstalledBytes("pandoc"))
+        assertEquals(
+            "GPL-2.0-or-later（Pandoc 本体、pandoc-data；模板为 GPL-2.0-or-later / BSD-3-Clause 双许可）+ 各依赖库许可见 LICENSES/",
+            CliStore.defaultLicense("pandoc"),
+        )
+        assertEquals("https://pandoc.org/", CliStore.defaultUpstream("pandoc"))
+        assertEquals("建议 8 GB 内存及以上；长文档建议 12 GB。", CliStore.defaultMemoryNote("pandoc"))
+        assertNull(CliStore.defaultRequires("pandoc"))
+        assertNull(CliStore.defaultRuntime("pandoc"))
+
+        val item = CliStore.parseList(
+            """{"ok":true,"installed":[],"available":[{"name":"pandoc","version":"3.1.11.1+ds-2","hasAuth":false}]}""",
+        ).available.single()
+        assertEquals("Pandoc（外置）", item.displayName)
+        assertEquals("3.1.11.1+ds-2", item.version)
+        assertEquals(CliStore.defaultSummary("pandoc"), item.description)
+        assertEquals(27_432_972L, item.downloadBytes)
+        assertEquals(215_236_547L, item.installedBytes)
+        assertNull(item.requires)
+        assertNull(item.runtime)
+        assertEquals("下载约 27 MB · 装好约 206 MB · 不用登录 · 点开看介绍", cliAvailableFooterLine(item))
+        assertEquals(
+            "已删除「Pandoc（外置）」：程序和对应技能都清掉了。以后要用可以随时重装。",
+            CliStore.removeSuccessNotice("pandoc", "Pandoc（外置）", broken = false),
+        )
+
+        val detail = cliToolDetail(item)
+        assertEquals("Pandoc（外置）", detail.title)
+        assertTrue(detail.subtitle.contains("GPL-2.0-or-later"))
+        val body = detail.sections.flatMap { it.paragraphs }.joinToString("\n")
+        assertTrue(body.contains("通用文档格式转换器") && body.contains("不能直接出 PDF"))
+        assertTrue(body.contains(StringsSettings.CLI_MEMORY_ADVICE_PANDOC))
+
+        val install = cliInstallConfirmDialog(item)
+        assertFalse(install.danger)
+        assertEquals("安装「Pandoc（外置）」？", install.title)
+        assertTrue(install.description.contains("27 MB") && install.description.contains("206 MB"))
+        assertTrue(install.description.contains(StringsSettings.CLI_MEMORY_ADVICE_PANDOC))
+        assertTrue(install.description.contains("装完当场能用，不用重启引擎"))
+        assertFalse(install.description.contains("省着用"))
+
+        val remove = cliRemoveConfirmDialog(
+            CliStore.Tool("pandoc", "Pandoc（外置）", "3.1.11.1+ds-2", true, null, emptyList(), false, 0L, 215_236_547L, null),
+        )
+        assertEquals("删除「Pandoc（外置）」？", remove.title)
+        assertTrue(remove.danger)
+        assertTrue(remove.description.contains("「Pandoc（外置）」程序"))
+        assertTrue(remove.description.contains("工作区里的文件不受影响"))
+    }
+
+    @Test
+    fun `every installed CLI always uses reinstall label and title even when legacy updateAvailable is true`() {
+        val pageLegacyFlag = parseCliListToPageModel(
+            """{"ok":true,"installed":[{"name":"pandoc","version":"3.1.11.1+ds-2","enabled":false,"mode":null,"installedBytes":215236547,"updateAvailable":true},{"name":"libtv","version":"old-version","enabled":true,"installedBytes":1,"updateAvailable":true}],"available":[]}""",
+        )
+        val cards = pageLegacyFlag.installedCards
+        assertEquals(2, cards.size)
+        for (card in cards) {
+            assertFalse("CLI 版本/附件全部钉死，不提供更新", card.updateAvailable)
+            assertEquals(StringsSettings.CLI_REINSTALL_BUTTON, card.updateActionLabel)
+            assertNull(card.updateHint)
+            assertEquals("重装「${card.tool.displayName}」？", cliReinstallTitle(card.tool))
+        }
+
+        val pageNormal = parseCliListToPageModel(
+            """{"ok":true,"installed":[{"name":"pandoc","version":"3.1.11.1+ds-2","enabled":true,"installedBytes":215236547}],"available":[]}""",
+        )
+        val normal = pageNormal.installedCards.single()
+        assertFalse(normal.updateAvailable)
+        assertEquals(StringsSettings.CLI_REINSTALL_BUTTON, normal.updateActionLabel)
+        assertNull(normal.updateHint)
+        assertEquals("重装「Pandoc（外置）」？", cliReinstallTitle(normal.tool))
+        assertTrue(StringsSettings.CLI_REINSTALL_CONFIRM_DESC.contains("开关") && StringsSettings.CLI_REINSTALL_CONFIRM_DESC.contains("工作区"))
     }
 
     /** 清单里 [name] 那一个条目的正文：从 `name: "x",` 这一行到这一个条目收尾的 `  },` 为止（条目里嵌套的对象缩进都更深，不会撞上）。 */

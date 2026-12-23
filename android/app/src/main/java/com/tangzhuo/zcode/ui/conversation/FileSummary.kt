@@ -46,7 +46,11 @@ import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.StringsChat
+import com.tangzhuo.zcode.ui.BrandDisplay
+import com.tangzhuo.zcode.ui.BrandText
+import com.tangzhuo.zcode.ui.EnTable
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.ZhTable
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
 import com.tangzhuo.zcode.ui.components.ZRadius
@@ -175,7 +179,15 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
 
     if (previewState != null || preview != null) {
         ZDialog(onDismissRequest = { preview = null; previewState = null; dialogError = null }, title = Zh.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_TITLE) {
-            Text(Zh.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_DESCRIPTION, style = ZCodeType.uiBase, color = material.onSurface)
+            Text(
+                BrandDisplay.fileSummaryRewindDialogDescription(
+                    zhText = ZhTable.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_DESCRIPTION,
+                    enText = EnTable.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_DESCRIPTION,
+                    english = BrandDisplay.isEnglishUi(),
+                    brandName = BrandText.APP_NAME,
+                ),
+                style = ZCodeType.uiBase, color = material.onSurface,
+            )
             val current = preview
             when {
                 previewState == "loading" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -25,11 +25,12 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 - **R**：统计计算、数据处理、建模、出图用 `R工程（外置）`（「设置 → CLI」里装，见 `cli-r` 技能；只有 base 和 15 个推荐包）；没装就如实说这台手机现在没有 R，需要的话请用户去那里看介绍，不要主动劝装。
 - **MATLAB 风格的数值计算**：矩阵、线性方程、FFT、数值积分，或用户手里有 `.m` 脚本，用 `科学计算（外置）`（GNU Octave，不是 MATLAB，见 `cli-octave` 技能；只算不画，图交给 `python-run` 的 matplotlib）；没装同上。
 - **PHP**：写 PHP 脚本、跑 `composer.json` 项目或用 Composer 装依赖用 `PHP（外置）`（「设置 → CLI」里装，见 `cli-php` 技能；Composer 下载缓存在项目 `composer-cache`，`vendor/` 落在当前工作区；没有 fpm / apache / mysqli）；没装就如实说这台手机现在没有 PHP，需要的话请用户去那里看介绍，不要主动劝装。
-- **ImageMagick**：图片格式转换、批量改图、TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 拼图 / 读 PDF 等内置图像工具做不到的，用 `ImageMagick（外置）`（「设置 → CLI」里装，见 `cli-imagemagick` 技能；单张常规操作先用 `media`，建议 8 GB 内存及以上）；没装同上。
+- **ImageMagick**：图片格式转换、批量改图、TIFF / PSD / 相机 RAW / SVG / 动图逐帧 / 透明通道 / 拼图 / PS / EPS 栅格化 / PDF 页面图的复杂后处理等内置图像工具做不到的，用 `ImageMagick（外置）`（「设置 → CLI」里装，见 `cli-imagemagick` 技能；单张常规操作先用 `media`；PDF 直接看页用 `document_screenshot`、工作区转图优先内置 `pdftoppm`，建议 8 GB 内存及以上）；没装同上。
 - **C#**：控制台 / 类库 / ASP.NET Core / 单元测试 / NuGet 工程用 `C#（外置）`（「设置 → CLI」里装，见 `cli-dotnet` 技能；微软官方 .NET 10 SDK，下载源只有微软官方服务器，NuGet 源已配好不要改，会编译，建议 12 GB 内存及以上）；没装同上。
 - **SSH / 传文件 / 端口转发**：连远程主机执行命令、`scp` / `sftp` 传文件、端口转发、让 git 走 SSH 用 `SSH（外置）`（「设置 → CLI」里装，见 `cli-ssh` 技能；OpenSSH 10.0p2，只能密钥认证、没有交互终端、只能连 IPv4，密钥在工具自己的家）；没装同上、不要主动劝装。
 - **OCR**：识别图片 / 扫描件里的文字用 `OCR（外置）`（「设置 → CLI」里装，见 `cli-ocr` 技能；它是「Python（外置）」卡片下的子项，必须先装并打开 Python（外置），PP-OCRv6 small 本地模型、不联网）；没装同上、不要主动劝装。
 - **LaTeX**：把 `.tex` 排成中文 PDF 用 `LaTeX（外置）`（「设置 → CLI」里装，见 `cli-latex` 技能；也是「Python（外置）」卡片下的子项，必须先装并打开 Python（外置）；能用的宏包和缺宏包限制以 `cli-latex` 正文为准）；没装同上、不要主动劝装。
+- **断点调试**：工作区 `.py` 用内置 `zcode_pdb`（16 个 `pdb_*`，`builtin` 内置 Python 或 `external` 外置 Python，见 `python-run`）；Java 控制台 `main` 类用 `zcode_jdb`（16 个 `jdb_*`，`project` 项目 JDK 17 或 `external` 外置 JDK 21，见 `java-projects`，不能调 APK）；内置 bionic `.so` 用 GDB（16 个 `gdb_*`，见 `c-go-projects`）。这些是手机本地 MCP，**不随「必要配合 / 强配合」档改变**；别为了下断点把工程传上 NAS 再装另一套 Python/JDK，NAS 的 `nas_run` 也不是交互式单步会话。
 - 复制、改名、看文件、普通文本处理：这些本来就不用 NAS。
 
 上面这些如果被提交到 NAS 上排队了，就撤回来在手机上做（`nas_job` 的 `stop: true`）。
@@ -55,7 +56,7 @@ description: 用户在 NAS 上装了「NAS 工具站」并且连上了时用（�
 ### 两个档的区别
 
 - **必要配合**（默认）：能手机就手机。只有上面「手机做不了」那几条，或者手机会明显吃力，才上 NAS。
-- **强配合**：先比两边谁强。NAS 内存和 CPU 更大，**大批量**的数据处理、长时间批处理在 NAS 上更快；但手机上已经能做的小活（上面第一组），不要为了「NAS 更强」来回传文件。
+- **强配合**：先比两边谁强。NAS 内存和 CPU 更大，**大批量**的数据处理、长时间批处理在 NAS 上更快；但手机上已经能做的小活（上面第一组），不要为了「NAS 更强」来回传文件。交互式下断点、单步、看变量仍在手机本地 MCP 做；需要长时间压测或大批量数据复现时，可以把非交互批处理留给 NAS。
 - 当前是哪一档 `nas_info` 里写了。别自己改档位（那要用户在设置里改）。
 
 ## NAS 是什么样的地方

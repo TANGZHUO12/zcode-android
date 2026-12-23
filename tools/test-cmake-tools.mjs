@@ -1102,7 +1102,7 @@ try {
     ]) assert.ok(platform.includes(needle), `Platform/ZCode.cmake 缺少「${needle}」`);
     assert.equal(/-fPIE\b/.test(platform.replace(/#.*$/gm, "")), false, "规则里不应出现 -fPIE");
     const helpers = read("share/zcode-cmake/ZCodeHelpers.cmake");
-    for (const needle of ["function(zcode_add_program target)", "function(zcode_add_jni_library target)", "jniLibs/arm64-v8a"]) {
+    for (const needle of ["function(zcode_add_program target)", "function(zcode_add_jni_library target)", "jniLibs/arm64-v8a", "function(zcode_enable_sanitizer target mode)", "function(zcode_add_trap_test test_name target)"]) {
       assert.ok(helpers.includes(needle), `ZCodeHelpers.cmake 缺少「${needle}」`);
     }
     // 三个原生助手源码在 tools/native/，且不读模型可改的环境变量。
@@ -1205,7 +1205,7 @@ try {
     assert.ok(build.includes("cmake-tools.mjs"), "build-engine.mjs 注释/清单没有 cmake-tools.mjs");
   });
 
-  test("tools/pack-cmake-runtime.py：确定性 zip、--check、缺文件/篡改/软链失败", () => {
+  test("tools/pack-cmake-runtime.py：确定性 zip、--check、--update-manifest 门控、缺文件/篡改/软链失败", () => {
     const fixture = join(scratch, "pack-src");
     const out = join(scratch, "pack-out");
     const requiredFiles = [
@@ -1241,31 +1241,72 @@ try {
     }
     for (const dir of ["share/cmake-4.5/Templates", "share/cmake-4.5/Help"]) mkdirSync(join(fixture, dir), { recursive: true });
     const script = join(root, "tools", "pack-cmake-runtime.py");
-    const pack = () => spawnSync("python3", ["-I", script, "--source", fixture, "--out-dir", out], { encoding: "utf8" });
+    const manifestFile = join(out, "cmake-runtime-manifest.sha256");
+    const pack = (extra = []) => spawnSync("python3", ["-I", script, "--source", fixture, "--out-dir", out, ...extra], { encoding: "utf8" });
     const check = () => spawnSync("python3", ["-I", script, "--check", "--source", fixture, "--out-dir", out], { encoding: "utf8" });
-    const firstPack = pack();
-    assert.equal(firstPack.status, 0, firstPack.stdout + firstPack.stderr);
     const zip = join(out, "cmake-runtime.zip");
+
+    // 0. 固定清单不存在时，默认写模式必须失败，且绝不创建清单或 zip（防自我认证）。
+    const noManifest = pack();
+    assert.notEqual(noManifest.status, 0, "缺固定清单时默认写模式居然成功了");
+    assert.match(noManifest.stderr, /--update-manifest/);
+    assert.equal(existsSync(manifestFile), false);
+    assert.equal(existsSync(zip), false);
+
+    // 1. 维护者显式 --update-manifest 才建立/更新固定清单。
+    const firstPack = pack(["--update-manifest"]);
+    assert.equal(firstPack.status, 0, firstPack.stdout + firstPack.stderr);
+    assert.ok(existsSync(manifestFile));
     const sha1 = readFileSync(join(out, "cmake-runtime.sha256"), "utf8").trim();
     assert.equal(createHash("sha256").update(readFileSync(zip)).digest("hex"), sha1);
     assert.equal(check().status, 0);
     const firstBytes = readFileSync(zip);
+    const firstManifest = readFileSync(manifestFile);
+    // 默认写模式在清单一致时正常重打，且 zip 逐字节确定、清单不被改动。
     assert.equal(pack().status, 0);
     assert.equal(readFileSync(zip).compare(firstBytes), 0, "两次打包必须得到同一个 zip");
-    // 篡改源文件 → --check 失败。
+    assert.equal(readFileSync(manifestFile).compare(firstManifest), 0, "默认写模式不得改写固定清单");
+
+    // 2. 篡改资产源 → 默认写模式和 --check 都失败，且失败的默认写既不覆写清单也不改写 zip。
     writeFileSync(join(fixture, "share/zcode-cmake/ZCodeHelpers.cmake"), "tampered\n");
     const stale = check();
     assert.notEqual(stale.status, 0);
-    assert.match(stale.stderr, /和资产源不一致/);
-    // 软链 → 打包失败。
+    assert.match(stale.stderr, /和资产源不一致|固定文件清单/);
+    const refused = pack();
+    assert.notEqual(refused.status, 0, "资产源与固定清单不一致时默认写包竟然放行（自我认证回归）");
+    assert.match(refused.stderr, /--update-manifest/);
+    assert.equal(readFileSync(manifestFile).compare(firstManifest), 0, "拒绝的默认写不得覆写固定清单");
+    assert.equal(readFileSync(zip).compare(firstBytes), 0, "拒绝的默认写不得改写 zip");
+
+    // 清单不变、资产源篡改后 --update-manifest 也走 source_problems/收集：合法修改经 --update-manifest 可显式维护更新。
+    const maintainerUpdate = pack(["--update-manifest"]);
+    assert.equal(maintainerUpdate.status, 0, maintainerUpdate.stdout + maintainerUpdate.stderr);
+    assert.equal(check().status, 0, "显式 --update-manifest 后 --check 应通过");
+    assert.notEqual(readFileSync(manifestFile).compare(firstManifest), 0, "--update-manifest 应当反映已确认的资产源变更");
+
+    // 3. 直接篡改固定清单本身（自证攻击）：默认写与 --check 都失败且不碰 zip；--check --update-manifest 组合被拒绝。
+    const goodManifestNow = readFileSync(manifestFile, "utf8");
+    writeFileSync(manifestFile, "0".repeat(64) + goodManifestNow.slice(64));
+    const goodZipNow = readFileSync(zip);
+    assert.notEqual(pack().status, 0, "篡改固定清单后默认写竟然成功");
+    assert.equal(readFileSync(zip).compare(goodZipNow), 0);
+    assert.notEqual(check().status, 0);
+    assert.notEqual(pack(["--check", "--update-manifest"]).status, 0, "--check 与 --update-manifest 必须互斥");
+    assert.equal(pack(["--update-manifest"]).status, 0, "--update-manifest 可恢复被篡改的清单");
+    assert.equal(check().status, 0);
+
+    // 恢复原始合法 fixture 内容供后续软链/缺文件测试（先经 --update-manifest 对齐）。
+    writeFileSync(join(fixture, "share/zcode-cmake/ZCodeHelpers.cmake"), "fixture:share/zcode-cmake/ZCodeHelpers.cmake\n");
+    assert.equal(pack(["--update-manifest"]).status, 0);
+    // 软链 → 打包失败（即使加 --update-manifest 也不允许）。
     rmSync(join(fixture, "share/zcode-cmake/ZCodeHelpers.cmake"));
     symlinkSync(join(fixture, "share/zcode-cmake/Platform/ZCode.cmake"), join(fixture, "share/zcode-cmake/ZCodeHelpers.cmake"));
-    const linked = pack();
+    const linked = pack(["--update-manifest"]);
     assert.notEqual(linked.status, 0);
     assert.match(linked.stderr, /符号链接/);
     // 缺必要文件 → 打包失败并指出路径。
     rmSync(join(fixture, "doc/ninja-1.13.2/COPYING"));
-    const missing = pack();
+    const missing = pack(["--update-manifest"]);
     assert.notEqual(missing.status, 0);
     assert.match(missing.stderr, /doc\/ninja-1\.13\.2\/COPYING/);
 

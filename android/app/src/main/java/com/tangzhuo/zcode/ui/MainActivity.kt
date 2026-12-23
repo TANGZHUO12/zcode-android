@@ -51,6 +51,8 @@ import com.tangzhuo.zcode.data.ThemeMode
 import com.tangzhuo.zcode.engine.EnginePaths
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.rpc.ZCodeConnection
+import com.tangzhuo.zcode.ui.BrandText
+import com.tangzhuo.zcode.ui.components.UniversalBrandMark
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.account.OAuthPage
 import com.tangzhuo.zcode.ui.account.WelcomeScreen
@@ -102,7 +104,7 @@ class MainActivity : ComponentActivity() {
                 CodeStyle(if (dark) darkCodeTheme else lightCodeTheme, wrapCodeLines, codeFontSizePx)
             }
             // 美术风格和界面字体：字体显式选过就用显式选择，没选过跟当前美术风格 spec 提供的默认字体
-            // （时尚涂鸦→涂鸦体，国风简约→新国风体）。换字体/切风格不用重启，重组一次就换过来。
+            // （时尚涂鸦→涂鸦体，水彩极简→系统字体；新国风体需显式选）。换字体/切风格不用重启，重组一次就换过来。
             val artStyle by model.uiPrefs.artStyle.collectAsStateWithLifecycle()
             val fontOverride by model.uiPrefs.fontOverride.collectAsStateWithLifecycle()
             val artSpec = remember(artStyle) { artStyle.spec() }
@@ -115,7 +117,7 @@ class MainActivity : ComponentActivity() {
                     val view = LocalView.current
                     DisposableEffect(resolved.dark, resolved.navigationBarScrim, view) {
                         // 系统栏按当前主题的解析结果更新：Light/Dark 图标深浅跟 resolved.dark，Android 10 的导航条
-                        // scrim 用当前主题的 navigationBarScrim（涂鸦保持原白/灰，国风用宣纸/墨夜底）。
+                        // scrim 用当前主题的 navigationBarScrim（涂鸦保持原白/灰，水彩用暖纸白/墨蓝灰）。
                         val scrim = resolved.navigationBarScrim.toArgb()
                         enableEdgeToEdge(
                             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { resolved.dark },
@@ -262,7 +264,8 @@ private fun StartupScreen(engine: EngineState, connection: ZCodeConnection.State
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("ZCode", style = ZCodeType.settingsTitle)
+        UniversalBrandMark(size = 96.dp, contentDescription = BrandText.APP_NAME)
+        Text(BrandText.APP_NAME, style = ZCodeType.settingsTitle, modifier = Modifier.padding(top = 20.dp))
         if (stopped) {
             ZButton(StringsChat.STARTUP_START_ENGINE, primary = true, onClick = onStart, modifier = Modifier.padding(top = 24.dp))
         } else {

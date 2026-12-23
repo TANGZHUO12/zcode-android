@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.settings
 
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
@@ -50,7 +51,7 @@ private fun settingsSearchItems(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.nativeSearchEnhancements", Zh.SETTINGS_NATIVE_SEARCH_ENHANCEMENTS, Zh.SETTINGS_NATIVE_SEARCH_ENHANCEMENTS_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.totalTokensReminder", Zh.SETTINGS_TOTAL_TOKENS_REMINDER, Zh.SETTINGS_TOTAL_TOKENS_REMINDER_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.agentAlwaysBackground", Zh.SETTINGS_AGENT_ALWAYS_BACKGROUND, Zh.SETTINGS_AGENT_ALWAYS_BACKGROUND_DESCRIPTION),
-    SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.zcodeInteractionBehavior", Zh.SETTINGS_ZCODE_INTERACTION_BEHAVIOR, Zh.SETTINGS_ZCODE_INTERACTION_BEHAVIOR_DESCRIPTION),
+    SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.zcodeInteractionBehavior", Zh.SETTINGS_ZCODE_INTERACTION_BEHAVIOR, BrandText.INTERACTION_BEHAVIOR_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.askUserQuestionAutoResolution", Zh.SETTINGS_ASK_USER_QUESTION_AUTO_RESOLUTION, Zh.SETTINGS_ASK_USER_QUESTION_AUTO_RESOLUTION_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.pluginAutoRecommendation", Zh.SETTINGS_PLUGIN_AUTO_RECOMMENDATION, Zh.SETTINGS_PLUGIN_AUTO_RECOMMENDATION_DESCRIPTION),
     SettingsSearchEntry(SettingsSection.AgentBehavior, "settings.dynamicWorkflow", Zh.SETTINGS_DYNAMIC_WORKFLOW, Zh.SETTINGS_DYNAMIC_WORKFLOW_DESCRIPTION),

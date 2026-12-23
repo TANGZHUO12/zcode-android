@@ -10,7 +10,7 @@ when_to_use: "手机上已安装并开启「SQLLine（外置）」，且任务�
 
 - **装了什么**：SQLLine 1.12.0（JDBC 控制台，BSD-3-Clause；内含 JLine，BSD-3-Clause；jansi、JNA 等依赖）和三个纯 Java 的 JDBC 驱动：SQLite 的 sqlite-jdbc 3.55.0.0（Apache-2.0，内含 SQLite 3.55.0）、MySQL 的 mysql-connector-j 8.4.0（GPL-2.0 with FOSS License Exception）、PostgreSQL 的 postgresql 42.7.15（BSD-2-Clause）。它自己只有几个 jar，**借用外置 JDK（`jdk`）的 `bin/java` 运行**——清单里是 `runtime: jdk`、`requires: jdk`（外置 JDK 的可选子项）；必须先在「设置 → CLI」里装好并打开「JDK（外置）」；JDK 没装或被停用时，它装不了、也跑不了（`cli_run` 退出码 **126**，原因写在 stderr）。下载约 **19 MB**、装好约 **20 MB**。
 - **设备建议**：**建议 12 GB 内存及以上的手机使用**（内存建议同 JDK——它离不开外置 JDK 的 JVM）。
-- **控制权**：安装、卸载、开关和换档**全由用户在「设置 → CLI」里做**，你没有安装、卸载或改设置的工具。它**有两档**（默认「省着用」/「大活优先」），和内置 Python 的 `sqlite3` 重叠。外置工具清单共 16 个；SQLLine 版本钉死 1.12.0（不升版，新能力另立新工具）。
+- **控制权**：安装、卸载、开关和换档**全由用户在「设置 → CLI」里做**，你没有安装、卸载或改设置的工具。它**有两档**（默认「省着用」/「大活优先」），和内置 Python 的 `sqlite3` 重叠。外置工具清单共 17 个；SQLLine 版本钉死 1.12.0（不升版，新能力另立新工具）。
 - **已经验证的**：下面「能做什么」里的 SQLite 命令和输出格式都在 Mac 上用同版本 Temurin（21.0.13.1）+ 同一套 jar + SQLite 驱动 3.55.0.0 实跑通过（非交互 `-e`、相对路径、中文路径 / 表名 / 数据、输出格式、元命令、只读、WAL / busy_timeout、和内置 Python 的 `sqlite3` 互相读写同一个库文件）。**在 pad 的 App 自己的进程里（经启动器和 glibc 加载器、窄权限护栏）也逐一实测过**（2026-12-18）：能启动（加载器 `libld231.so`、glibc 2.31、护栏与垫片都在）；sqlite-jdbc 的 Linux aarch64 原生库（glibc 版，最高只要 GLIBC_2.17）从 `lib/native` 直接加载成功；建库、中文表名 / 数据 / 带空格的中文路径、五种输出格式、元命令、FTS5、事务、只读、脚本、多条语句、`--help` 退出码 1、SQL 出错退出码 2、stderr 默认干净，全过；窄权限逐条验过（自己的家可写；工作区外的库、别的工具的家、JDK 的目录只读、logs 目录都拦下）；JDK 被停用 / 没装时退出码 126。
   **MySQL / PostgreSQL 只带了纯 Java 驱动 jar（类路径里能加载 `com.mysql.cj.jdbc.Driver` / `org.postgresql.Driver`），这一轮没有在真机上连过这两种数据库（pad 上没有数据库服务端），连通性未实测**；用户真的让连时，照第四节给参数，报错就如实回话，不要说已经验证过。
 

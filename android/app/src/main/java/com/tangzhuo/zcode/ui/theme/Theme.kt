@@ -10,8 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -28,8 +30,8 @@ import androidx.compose.ui.unit.sp
  * 字号对应它强制的 `text-ui-*` 刻度（基准 14px）。这样原生界面和桌面版的观感一致。
  * 清单见 `docs/design/02-ZCode桌面版界面清单.md` §1。
  *
- * 1.7.6 起主题多带一个美术风格维度（[ArtStyle]）：时尚涂鸦和国风简约是两套真正并行的完整主题，
- * 各自通过 [ArtStyleSpec] 提供全部色板、材质、角色色、形状/描边/高亮/分隔/loading、默认字体和图标解析；
+ * 主题的美术风格维度（[ArtStyle]）：1.7.7 起只有时尚涂鸦和水彩极简两套并行主题（国风简约皮肤退役，新国风体字体保留），
+ * 各自通过 [ArtStyleSpec] 提供全部色板、材质、角色色、形状/描边/高亮/分隔/loading、默认字体、图标解析和表面皮肤；
  * 根 [ZCodeTheme] 只解析并注入契约（见 [ArtStyleSpec.kt]）。
  */
 
@@ -99,7 +101,7 @@ data class ZCodeColors(
     val pluginNodeBackground: Color,
     /**
      * 是否深色主题。显式保存，不在读取时拿 [brand] 是否白色来猜：
-     * 国风的品牌色是朱红/亮朱红，深色下也不可能是白色。
+     * 水彩等品牌色是亮色，深色下也不一定是白色。
      *
      * 默认值按旧的构造方式推断（浅色 brand 是黑、深色 brand 是白），
      * 老实例不传这个字段时 isDark 行为和原来一致；内置的两套涂鸦色板都显式传入。
@@ -207,8 +209,8 @@ object ZCodeTheme {
  * @param uiFontScale 界面字号的缩放（界面字号 ÷ [com.tangzhuo.zcode.data.BASE_UI_FONT_SIZE_PX]）。所有用 sp 的文字跟着变，
  * dp 的图标和间距不变；
  * 代码块自己把这个缩放抵消掉（`CodeText`）。
- * @param uiFont 界面用的字；不传时用当前美术风格 spec 提供的默认字体（涂鸦→涂鸦体，国风→新国风体）。
- * @param artStyle 美术风格：时尚涂鸦（默认）或国风简约；主题只消费 [ArtStyleSpec] 解析出的契约。
+ * @param uiFont 界面用的字；不传时用当前美术风格 spec 提供的默认字体（涂鸦→涂鸦体，水彩→系统字体；新国风体可通过显式字体覆盖选择）。
+ * @param artStyle 美术风格：时尚涂鸦（默认）或水彩极简；主题只消费 [ArtStyleSpec] 解析出的契约。
  */
 @Composable
 fun ZCodeTheme(
@@ -222,6 +224,16 @@ fun ZCodeTheme(
     val resolved = remember(spec, darkTheme) { spec.resolve(darkTheme) }
     val font = uiFont ?: spec.defaultFont
     val density = LocalDensity.current
+    // 贴图表面（目前只有水彩用）：组合期不解码任何图；在 LaunchedEffect 里登记解码器并后台预解码整组贴图。
+    // 没有贴图的主题（涂鸦）这里是空表，完全跳过，连解码器都不装。
+    val context = LocalContext.current
+    val textures = spec.surfaceTextures(resolved)
+    LaunchedEffect(context, textures) {
+        if (textures.isNotEmpty()) {
+            ArtTextureStore.install(context.applicationContext.resources)
+            ArtTextureStore.preload(textures)
+        }
+    }
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * uiFontScale),
         LocalUiFontScale provides uiFontScale,
@@ -231,7 +243,6 @@ fun ZCodeTheme(
         LocalResolvedArtStyle provides resolved,
         LocalZCodeColors provides resolved.zcode,
         LocalDoodleColors provides resolved.skin,
-        LocalUkiyoeColors provides (resolved.nativeSkin as? ArtNativeSkin.Guofeng)?.colors,
     ) {
         MaterialTheme(colorScheme = resolved.material, typography = zCodeTypography()) {
             // MaterialTheme 内部会用 colorScheme.primary 覆写 LocalTextSelectionColors，

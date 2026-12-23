@@ -20,6 +20,7 @@ import com.tangzhuo.zcode.data.DynamicWorkflowMode
 import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.jsonObj
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZSelect
 import com.tangzhuo.zcode.ui.icons.ZIcons
@@ -86,7 +87,7 @@ fun AgentBehaviorSection(model: AppModel) {
             }
 
             SettingsCard {
-                SettingsRow(Zh.SETTINGS_ZCODE_INTERACTION_BEHAVIOR, description = Zh.SETTINGS_ZCODE_INTERACTION_BEHAVIOR_DESCRIPTION, wide = true) {
+                SettingsRow(Zh.SETTINGS_ZCODE_INTERACTION_BEHAVIOR, description = BrandText.INTERACTION_BEHAVIOR_DESCRIPTION, wide = true) {
                     ZSelect(
                         value = AgentBehaviorSettings.followupMode(settings) ?: AgentBehaviorSettings.FOLLOWUP_QUEUE,
                         options = listOf(

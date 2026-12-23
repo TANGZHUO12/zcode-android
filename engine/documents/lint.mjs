@@ -240,7 +240,8 @@ function lintDocx(zip, report) {
   const cjk = hasCjk(text);
   const where = document + styles;
   const fontTags = [...where.matchAll(/<w:rFonts\b([^>]*)\/?>/g)].map((match) => match[1]);
-  const fonts = unsafeFonts([...where.matchAll(/\bw:(?:ascii|hAnsi|eastAsia|cs)="([^"]+)"/g)].map((match) => match[1]));
+  // 只从 rFonts 取字体；w:lang 的 eastAsia 是语言代码，不是字体名。
+  const fonts = unsafeFonts(fontTags.flatMap((attrs) => [...attrs.matchAll(/\bw:(?:ascii|hAnsi|eastAsia|cs)="([^"]+)"/g)].map((match) => match[1])));
   if (fontTags.length > 0 || cjk) report.checked.push("中文字体");
   if (cjk && fontTags.length > 0 && fontTags.every((attrs) => !/\bw:eastAsia=/.test(attrs))) {
     report.should.push(`有中文，但 ${fontTags.length} 处字体声明都没写东亚字体（w:eastAsia）：中文会回退到默认字体，和英文不是一套`);

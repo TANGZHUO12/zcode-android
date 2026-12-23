@@ -20,14 +20,15 @@
 //   source tools/env.sh && node tools/test-engine-package.mjs
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
 const engineDir = join(import.meta.dirname, "..", "engine");
 const BUILD_SCRIPT = "build-engine.mjs";
 // 出包时自己生成的目录：不在清单里，这个测试也不读。
-const BUILD_OUTPUT = new Set(["out", ".build", "logs"]);
+const BUILD_OUTPUT = new Set(["out", ".build", "logs", ".cache"]);
 // 第三方代码：整目录拷走，有它们自己的 MANIFEST.sha256 核对；不当作「引擎自己的脚本」来扫。
 const THIRD_PARTY = new Set(["vendor", "node_modules"]);
 const SCRIPT_EXTENSIONS = new Set([".mjs", ".cjs", ".js", ".mts", ".cts"]);
@@ -445,6 +446,14 @@ function copyLine(name, directory) {
  *   counts    一共看了多少。其中的 byPath（清单里没被任何脚本 import 过的文件）和 unlisted（根下既不在清单里、
  *             也没人 import 的脚本）不是问题，是提醒：靠路径加载的文件这个检查管不到，要自己看。
  */
+const REQUIRED_DEBUG_PAYLOAD = [
+  "python-worker.py", "python-debug-worker.py",
+  "pdb/protocol.mjs", "pdb/server.mjs", "pdb/register.mjs", "pdb/bridge-client.mjs", "pdb/runtimes.mjs", "pdb/agent-server.mjs", "pdb/driver.py",
+  "jdb/protocol.mjs", "jdb/process.mjs", "jdb/runtimes.mjs", "jdb/server.mjs", "jdb/register.mjs", "jdb/agent-server.mjs", "jdb/jdb.jar",
+  "cli/python-support/zcode-debug/driver.py", "cli/jdk-support/zcode-debug/jdb.jar",
+  "debug-runtime.mjs", "debug-mcp.mjs", "debug-session.mjs", "debug-target.mjs", "debug-helpers.mjs", "debug-broker.mjs",
+];
+
 function check(dir) {
   const problems = [];
   const skipped = [];
@@ -472,6 +481,12 @@ function check(dir) {
     if (type === null) problems.push(`拷贝清单里的 ${entry.path} 在 engine/ 下不存在（build-engine.mjs 第 ${entry.line} 行）：名字写错了？`);
     else if (type === "dir" && !entry.directory) problems.push(`拷贝清单里的 ${entry.path} 是个目录，却按单文件拷的（build-engine.mjs 第 ${entry.line} 行）：少了 { recursive: true }`);
     counts[entry.directory ? "dirs" : "files"] += 1;
+  }
+
+  // 受控调试关键载荷（worker、JAR、driver、broker 等按路径加载的文件）必须都在且被 cp 清单盖住。
+  for (const payload of REQUIRED_DEBUG_PAYLOAD) {
+    if (typeOf(payload) !== "file") problems.push(`受控调试载荷 ${payload} 在 engine/ 下不存在或不是普通文件`);
+    else if (!covered(entries, payload)) problems.push(`受控调试载荷 ${payload} 没有被 build-engine.mjs 的拷贝清单盖住：补上对应的 cp`);
   }
 
   // 正着查：根下的脚本 + 整目录条目里的脚本。
@@ -564,7 +579,7 @@ function covered(entries, path) {
 function digestTree(dir, prefix = "") {
   const digests = {};
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (BUILD_OUTPUT.has(entry.name)) continue;
+    if (BUILD_OUTPUT.has(entry.name) || entry.isSymbolicLink()) continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) Object.assign(digests, digestTree(path, `${prefix}${entry.name}/`));
     else digests[`${prefix}${entry.name}`] = createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -582,10 +597,12 @@ function copyForCheck(from, to, atRoot = true) {
     if (BUILD_OUTPUT.has(entry.name)) continue;
     const source = join(from, entry.name);
     const target = join(to, entry.name);
-    if (entry.isDirectory()) {
+    if (entry.isSymbolicLink()) {
+      symlinkSync(readlinkSync(source), target);
+    } else if (entry.isDirectory()) {
       mkdirSync(target, { recursive: true });
       copyForCheck(source, target, false);
-    } else if (atRoot || isScript(entry.name) || entry.name.endsWith(".json")) copyFileSync(source, target);
+    } else if (atRoot || isScript(entry.name) || entry.name.endsWith(".json") || entry.name.endsWith(".py") || entry.name.endsWith(".jar")) copyFileSync(source, target);
   }
 }
 
@@ -649,6 +666,19 @@ test("临时拷贝和原件查出来的一样（后面的改动都在拷贝上�
   assert.deepEqual(result, real);
 });
 
+test("调试载荷：删掉 worker 拷贝行或 JAR 文件都必须报错", () => {
+  const missingCopy = checkAfter((copy) => {
+    replaceIn(join(copy, BUILD_SCRIPT), '  await cp(join(engineDir, "python-debug-worker.py"), join(stageDir, "python-debug-worker.py"));\n', "");
+  });
+  assert.ok(missingCopy.result.problems.some((problem) => problem.includes("python-debug-worker.py")));
+  const missingJar = checkAfter((copy) => rmSync(join(copy, "jdb/jdb.jar")));
+  assert.ok(missingJar.result.problems.some((problem) => problem.includes("jdb/jdb.jar")));
+  const missingBroker = checkAfter((copy) => {
+    replaceIn(join(copy, BUILD_SCRIPT), '  await cp(join(engineDir, "debug-broker.mjs"), join(stageDir, "debug-broker.mjs"));\n', "");
+  });
+  assert.ok(missingBroker.result.problems.some((problem) => problem.includes("debug-broker.mjs")));
+});
+
 test("各种写法：认得出的都查，不该算的不算，判断不了的列出来", () => {
   const sample = join(mkdtempSync(join(root, "sample-")), "engine");
   mkdirSync(sample);
@@ -663,9 +693,14 @@ test("各种写法：认得出的都查，不该算的不算，判断不了的�
     '  await cp(join(engineDir, "typo.mjs"), join(stageDir, "typo.mjs"));',
     '  // await cp(join(engineDir, "commented-out.mjs"), join(stageDir, "commented-out.mjs"));',
     '  await cp(join(serverDist, "entry.js"), join(stageDir, "server", "entry.js"));',
+    ...REQUIRED_DEBUG_PAYLOAD.map((payload) => `  await cp(join(engineDir, ${JSON.stringify(payload)}), join(stageDir, ${JSON.stringify(payload)}));`),
     "}",
     "",
   ].join("\n"));
+  for (const payload of REQUIRED_DEBUG_PAYLOAD) {
+    mkdirSync(posix.dirname(join(sample, payload)), { recursive: true });
+    writeFileSync(join(sample, payload), "payload");
+  }
   // 每一项：这一行源码、报错里该引用的那一句、该报的原因。只有源码一项的说明不该报。
   // 引到的那一句不带行尾的分号和注释。
   const lines = [
@@ -746,9 +781,9 @@ test("各种写法：认得出的都查，不该算的不算，判断不了的�
     `main.mjs:${lineNumberOf(lines[12][0])}  import(pathToFileURL(entry).href)`,
     `main.mjs:${lineNumberOf(lines[13][0])}  require('./' + name)`,
   ]);
-  assert.deepEqual([counts.files, counts.dirs, counts.relative, counts.ignored], [3, 1, 21, 3]);
-  // 清单里没被 import 过的只有 main.mjs 自己（入口）和 typo.mjs；lonely.mjs 不在清单里也没人 import：都不是问题，只提醒。
-  assert.deepEqual([counts.byPath, counts.unlisted], [["main.mjs", "typo.mjs"], ["lonely.mjs"]]);
+  assert.deepEqual([counts.files, counts.dirs, counts.relative, counts.ignored], [3 + REQUIRED_DEBUG_PAYLOAD.length, 1, 21, 3]);
+  // 清单里没被 import 过的是入口 main.mjs、typo.mjs 和按路径启动的调试载荷；lonely.mjs 不在清单里也没人 import。
+  assert.deepEqual([counts.byPath, counts.unlisted], [["main.mjs", "typo.mjs", ...REQUIRED_DEBUG_PAYLOAD], ["lonely.mjs"]]);
 });
 
 test("拷贝里加一条 import：文件在 engine/ 下、清单里没有 → 报出来，给出该加的那一行", () => {
@@ -792,8 +827,12 @@ test("拷贝里删掉整目录那一行 → 报出来，给出带 recursive 的�
   const missing = result.problems.map((problem) => /^引擎包里漏了 (\S+)：/.exec(problem)?.[1]);
   // 目录不在清单里，它里面的脚本就不再被扫，所以列出来的是 main.mjs 直接 import 的那两个；修法都是整目录那一行，加上去里面的也就回来了。
   for (const path of ["cli/http.mjs", "cli/server.mjs"]) assert.ok(missing.includes(path), `没报 ${path}：\n${result.problems.join("\n\n")}`);
-  assert.ok(missing.length >= 2 && missing.every((path) => path?.startsWith("cli/")), `只该报 cli/ 下面的：\n${result.problems.join("\n\n")}`);
-  for (const problem of result.problems) assert.ok(problem.endsWith(`  build-engine.mjs 里加这一行：  ${cli}`), problem);
+  const cliProblems = result.problems.filter((problem) => !problem.startsWith("受控调试载荷"));
+  const supportProblems = result.problems.filter((problem) => problem.startsWith("受控调试载荷"));
+  assert.ok(supportProblems.some((problem) => problem.includes("python-support/zcode-debug/driver.py")));
+  assert.ok(supportProblems.some((problem) => problem.includes("jdk-support/zcode-debug/jdb.jar")));
+  assert.ok(missing.length >= 2 && missing.filter(Boolean).every((path) => path?.startsWith("cli/")), `只该报 cli/ 下面的：\n${cliProblems.join("\n\n")}`);
+  for (const problem of cliProblems) assert.ok(problem.endsWith(`  build-engine.mjs 里加这一行：  ${cli}`), problem);
 });
 
 test("清单换了写法要看出来：写进块里的、带 filter 的、一条都认不出的", () => {
@@ -813,6 +852,424 @@ test("清单换了写法要看出来：写进块里的、带 filter 的、一条
   // 一条都认不出来（比如 engineDir 改了名）。
   const renamed = checkAfter((copy) => writeFileSync(build(copy), readFileSync(build(copy), "utf8").replaceAll("engineDir", "engineFolder"))).result.problems;
   assert.ok(renamed.some((problem) => problem.includes("一条 cp(join(engineDir, …), join(stageDir, …)) 都没认出来")), renamed.join("\n\n"));
+});
+
+test("出包防呆：engine.zip 与 APK 检查能拦住 __pycache__/pyc、.deb、213MB pandoc 二进制（含改名大文件）和被动过的 pandoc-support，正常包通过", () => {
+  const repoRoot = join(engineDir, "..");
+  const checkScript = join(repoRoot, "tools", "check-apk-engine.py");
+  // 静态接线核对：build-engine.mjs 在打包前跑暂存防呆；build-release.sh 对 --no-engine 复用的包也跑 --check-engine-zip。
+  const buildSrc = readFileSync(join(engineDir, BUILD_SCRIPT), "utf8");
+  assert.ok(buildSrc.includes("await assertEngineStageClean(stageDir);"), "build-engine.mjs 必须在 zip 前调用 assertEngineStageClean(stageDir)");
+  assert.ok(buildSrc.includes('entry.name === "__pycache__"'), "build-engine.mjs 的 zipDirectory 也要拒绝 __pycache__");
+  assert.ok(buildSrc.includes("const cp = (source, destination, options = {}) => fsCp") && buildSrc.includes("options.recursive") && buildSrc.includes("__pycache__") && buildSrc.includes("/\\.py[co]$/"),
+    "递归 cp 必须从复制入口排除 __pycache__/*.pyc/*.pyo，不能依赖手工删缓存后才出包");
+  const releaseSrc = readFileSync(join(repoRoot, "tools", "build-release.sh"), "utf8");
+  assert.ok(releaseSrc.includes("tools/check-apk-engine.py --check-engine-zip engine/out/engine.zip"), "build-release.sh 要跑 --check-engine-zip");
+
+  const workDir = mkdtempSync(join(tmpdir(), "zcode-pack-guard-"));
+  try {
+    const script = [
+      "import importlib.util, io, sys, zipfile, subprocess",
+      "from pathlib import Path",
+      "repo, work, check_script = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])",
+      "spec = importlib.util.spec_from_file_location('cap', check_script)",
+      "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+      "support_root = repo / 'engine' / 'cli' / 'pandoc-support'",
+      "base_files = {('cli/pandoc-support/' + p.relative_to(support_root).as_posix()): p.read_bytes() for p in support_root.rglob('*') if p.is_file()}",
+      "base_files['cli/pandoc-packages.mjs'] = (repo / 'engine' / 'cli' / 'pandoc-packages.mjs').read_bytes()",
+      "base_files['main.mjs'] = b'console.log(1)\\n'",
+      "def make_zip(name, extra=None, drop=(), mutate=None):",
+      "    p = work / name",
+      "    with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:",
+      "        for k, v in sorted(base_files.items()):",
+      "            if k in drop: continue",
+      "            if mutate and k in mutate: v = mutate[k]",
+      "            z.writestr(k, v)",
+      "        for k, v in (extra or {}).items():",
+      "            z.writestr(k, v)",
+      "    return p",
+      "def check_ez(p):",
+      "    probs = []",
+      "    m.check_engine_zip_hygiene(p.read_bytes(), probs)",
+      "    return probs",
+      "# 0. 干净小样本过 hygiene 单元检查；但 CLI --check-engine-zip 额外要求全量项目自有源码新鲜度，小样本必须被拦。",
+      "clean = make_zip('clean.zip')",
+      "assert check_ez(clean) == [], check_ez(clean)",
+      "r = subprocess.run([sys.executable, '-I', str(check_script), '--check-engine-zip', str(clean)], capture_output=True, text=True)",
+      "assert r.returncode != 0, '--check-engine-zip 不应再放过只含 pandoc-support 的残缺小样本'",
+      "# 0b. 用当前 engine/ 源码直接构建完整项目自有文件包（ZIP_STORED 快写，顺序复用同一临时文件）：CLI 必须回 0。",
+      "src_map, src_dirs, src_probs = m.collect_project_source_files()",
+      "assert src_probs == [], src_probs",
+      "full_base = {rel: p.read_bytes() for rel, p in src_map.items()}",
+      "full_base['engine-version.txt'] = b'zcode test build\\n'",
+      "full_zip_path = work / 'full-case.zip'",
+      "def write_full(extra=None, drop=(), mutate=None):",
+      "    with zipfile.ZipFile(full_zip_path, 'w', zipfile.ZIP_STORED) as z:",
+      "        for k, v in sorted(full_base.items()):",
+      "            if k in drop: continue",
+      "            if mutate and k in mutate: v = mutate[k]",
+      "            z.writestr(k, v)",
+      "        for k, v in (extra or {}).items():",
+      "            z.writestr(k, v)",
+      "    return subprocess.run([sys.executable, '-I', str(check_script), '--check-engine-zip', str(full_zip_path)], capture_output=True, text=True)",
+      "r_ok = write_full()",
+      "assert r_ok.returncode == 0, (r_ok.returncode, r_ok.stdout, r_ok.stderr)",
+      "assert str(len(full_base) - 1) in r_ok.stdout or '项目自有源码' in r_ok.stdout, r_ok.stdout",
+      "# 0c. CLI 新鲜度正反例：旧 main / 旧内置技能 / 旧 cli 技能 / 旧 debug/pdb/jdb/gdb helper / 漏 helper / 旧残留文件 全部拦截",
+      "for label, kw in [",
+      "    ('旧 main.mjs', {'mutate': {'main.mjs': b'// stale main\\n'}}),",
+      "    ('旧内置技能 SKILL.md', {'mutate': {'skills/c-go-projects/SKILL.md': b'stale skill\\n'}}),",
+      "    ('旧 cli 随行技能 SKILL.md', {'mutate': {'cli/skills/cli-pandoc/SKILL.md': b'stale cli skill\\n'}}),",
+      "    ('旧 debug-broker.mjs', {'mutate': {'debug-broker.mjs': b'// old broker\\n'}}),",
+      "    ('旧 pdb helper', {'mutate': {'pdb/server.mjs': b'// old pdb\\n'}}),",
+      "    ('漏发 jdb helper', {'drop': ('jdb/server.mjs',)}),",
+      "    ('漏发根级脚本 media-bridge.mjs', {'drop': ('media-bridge.mjs',)}),",
+      "    ('残留已移走的 gdb/trap-t3.mjs', {'extra': {'gdb/trap-t3.mjs': b'// old trap helper\\n'}}),",
+      "    ('混入 __pycache__', {'extra': {'cli/__pycache__/state.cpython-312.pyc': b'bytecode'}}),",
+      "    ('混入 pandoc 可执行文件', {'extra': {'usr/bin/pandoc': b'fake pandoc'}}),",
+      "]:",
+      "    rr = write_full(**kw)",
+      "    assert rr.returncode != 0, (label, '居然通过了 --check-engine-zip', rr.stdout)",
+      "    assert rr.stderr.strip(), (label, '失败必须有可读原因')",
+      "# 1. __pycache__ / .pyc / .pyo 分别拦截（hygiene 单元级）",
+      "for bad_name in ['cli/__pycache__/state.cpython-312.pyc', 'cli/pycache-leak.pyc', 'documents/x/__pycache__/y.cpython-313.pyo']:",
+      "    probs = check_ez(make_zip('bad.zip', {bad_name: b'bytecode'}))",
+      "    assert any('字节码' in x or '__pycache__' in x for x in probs), (bad_name, probs)",
+      "# 2. .deb 与 pandoc 可执行路径名",
+      "for bad_name in ['cli/pandoc_3.1.11.1.deb', 'usr/bin/pandoc', 'cli/pandoc']:",
+      "    probs = check_ez(make_zip('bad.zip', {bad_name: b'fake'}))",
+      "    assert probs, (bad_name, probs)",
+      "# 3. pandoc-support 里塞 ELF / .so / 超 2MiB 文件 / 多文件 / 少文件 / 改一字节",
+      "probs = check_ez(make_zip('bad.zip', {'cli/pandoc-support/usr/share/pandoc/data/templates/evil.txt': b'\\x7fELF' + b'0'*100}))",
+      "assert any('ELF' in x for x in probs), probs",
+      "probs = check_ez(make_zip('bad.zip', {'cli/pandoc-support/lib/libx.so': b'abc'}))",
+      "assert any('.so' in x or '多出' in x for x in probs), probs",
+      "big = b'a' * (2 * 1024 * 1024 + 1)",
+      "probs = check_ez(make_zip('bad.zip', {'cli/pandoc-support/big.txt': big}))",
+      "assert any('2 MiB' in x for x in probs), probs",
+      "drop_one = next(iter(base_files))",
+      "probs = check_ez(make_zip('bad.zip', drop=(drop_one,)))",
+      "assert any('少了 pandoc-support' in x for x in probs), (drop_one, probs)",
+      "styles_key = 'cli/pandoc-support/usr/share/pandoc/data/docx/word/styles.xml'",
+      "tampered = dict(base_files); tampered[styles_key] = tampered[styles_key] + b' '",
+      "probs = check_ez(make_zip('bad.zip', mutate={styles_key: tampered[styles_key]}))",
+      "assert any('字节不一致' in x for x in probs), probs",
+      "# 4. 改名混入的 pandoc 主二进制（>50 MiB，标记跨 4 MiB 分块边界）：engine.zip 和 APK 都必须抓出来",
+      "marker = m.PANDOC_UNIT_MARKER",
+      "boundary = 4 * 1024 * 1024 - 10",
+      "payload = b'\\x00' * boundary + marker + b'\\x00' * (52 * 1024 * 1024 - boundary - len(marker))",
+      "assert len(payload) > 50 * 1024 * 1024",
+      "probs = check_ez(make_zip('big-hidden.zip', {'assets/renamed-lib.bin': payload}))",
+      "assert any('单元标识' in x for x in probs), probs",
+      "# 5. APK 层面：散 pyc / __pycache__、libpandoc.so、pandoc .deb、嵌套 zip 里的 pyc、大文件里的 pandoc 单元标识；干净 APK 零问题",
+      "apk_clean = work / 'clean.apk'",
+      "with zipfile.ZipFile(apk_clean, 'w', zipfile.ZIP_DEFLATED) as z:",
+      "    z.writestr('assets/engine.zip', clean.read_bytes())",
+      "    z.writestr('lib/arm64-v8a/libzccli.so', b'not-an-elf-here')",
+      "probs = []",
+      "with zipfile.ZipFile(apk_clean) as apk: m.check_apk_hygiene(apk, probs)",
+      "assert probs == [], probs",
+      "nested_buf = io.BytesIO()",
+      "with zipfile.ZipFile(nested_buf, 'w', zipfile.ZIP_DEFLATED) as nz:",
+      "    nz.writestr('share/__pycache__/x.pyc', b'x')",
+      "apk_bad = work / 'bad.apk'",
+      "with zipfile.ZipFile(apk_bad, 'w', zipfile.ZIP_DEFLATED) as z:",
+      "    z.writestr('assets/ok/__pycache__/m.pyc', b'x')",
+      "    z.writestr('lib/arm64-v8a/libpandoc.so', b'x')",
+      "    z.writestr('assets/pandoc_3.1.11.1+ds-2_arm64.deb', b'x')",
+      "    z.writestr('assets/other.zip', nested_buf.getvalue())",
+      "    z.writestr('assets/renamed-payload.bin', payload)",
+      "probs = []",
+      "with zipfile.ZipFile(apk_bad) as apk: m.check_apk_hygiene(apk, probs)",
+      "joined = '\\n'.join(probs)",
+      "assert '字节码' in joined and 'libpandoc' in joined and '.deb' in joined and 'other.zip' in joined and '单元标识' in joined, probs",
+      "print('pack-guard-ok')",
+    ].join("\n");
+    const result = spawnSync("python3", ["-I", "-c", script, repoRoot, workDir, checkScript], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.ok(result.stdout.includes("pack-guard-ok"));
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("17 个自有原生 .so 全部纳入 NATIVE_LIBS，固定路径与本地文件缺一/改字节即失败；build-native 注释与数量一致", () => {
+  const repoRoot = join(engineDir, "..");
+  const checkScript = join(repoRoot, "tools", "check-apk-engine.py");
+  const workDir = mkdtempSync(join(tmpdir(), "zcode-native-gate-"));
+  try {
+    const script = [
+      "import importlib.util, subprocess, sys, zipfile",
+      "from pathlib import Path",
+      "repo, work, check_script = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])",
+      "spec = importlib.util.spec_from_file_location('cap2', check_script)",
+      "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+      "expected17 = {'libzcguard.so','libzcrun.so','libzccc.so','libzcar.so','libzcjava.so','libzcpython.so','libzcgitremote.so','libzccli.so','libzctool.so','libzcguard31.so','libzcshim.so','libzcgdbfs.so','libzcwrap.so','libzcodebuildenv.so','libzcprojectenv.so','libzcninjawrap.so','libzcpopplerwrap.so'}",
+      "assert len(m.OWN_NATIVE_LIBS) == 17 and set(m.OWN_NATIVE_LIBS) == expected17, m.OWN_NATIVE_LIBS",
+      "assert expected17.issubset(set(m.NATIVE_LIBS)), 'NATIVE_LIBS 未覆盖全部 17 个自有 .so'",
+      "assert len(m.NATIVE_LIBS) == len(set(m.NATIVE_LIBS)), 'NATIVE_LIBS 不应有重复'",
+      "# build-native.sh 头注释、check_names、built_libs 三处与 17 个一致",
+      "bn = (repo / 'tools' / 'build-native.sh').read_text(encoding='utf-8')",
+      "header = bn.split('set -euo pipefail', 1)[0]",
+      "for lib in expected17:",
+      "    assert lib in header, f'build-native 头注释漏列 {lib}'",
+      "import re",
+      "m_cn = re.search(r'^check_names=\"([^\"]+)\"', bn, re.M)",
+      "assert m_cn and len(m_cn.group(1).split()) == 17, m_cn.group(1) if m_cn else 'no check_names'",
+      "short_names = m_cn.group(1).split()",
+      "mapped = [('libzcodebuildenv.so' if n == 'zcenv' else ('libzcprojectenv.so' if n == 'zcprojenv' else f'lib{n}.so')) for n in short_names]",
+      "assert len(mapped) == 17 and set(mapped) == expected17, mapped",
+      "assert 'lib_file_of' in bn and 'mktemp -d' in bn, '缺 lib_file_of 映射或原子暂存目录'",
+      "# check_native_libs 正反例（fake root + synthetic APK zip，不碰真仓库 prebuilts）",
+      "fake_root = work / 'fake-root'",
+      "jni_local = fake_root / 'android' / 'prebuilts' / 'jniLibs' / 'arm64-v8a'",
+      "jni_local.mkdir(parents=True)",
+      "local_bytes = {lib: b'LOCAL-BYTES:' + lib.encode() for lib in m.NATIVE_LIBS}",
+      "for lib, data in local_bytes.items(): (jni_local / lib).write_bytes(data)",
+      "apk_path = work / 'native-test.apk'",
+      "def run_libs(drop=(), wrong_abi=(), extra=None, local_remove=()):",
+      "    for p in jni_local.glob('*.so'): p.write_bytes(local_bytes[p.name])",
+      "    for lib in local_remove: (jni_local / lib).unlink()",
+      "    with zipfile.ZipFile(apk_path, 'w', zipfile.ZIP_STORED) as z:",
+      "        for lib, data in local_bytes.items():",
+      "            if lib in drop: continue",
+      "            if lib in wrong_abi: z.writestr('lib/armeabi-v7a/' + lib, data)",
+      "            else: z.writestr('lib/arm64-v8a/' + lib, data)",
+      "        for k, v in (extra or {}).items(): z.writestr(k, v)",
+      "    probs = []",
+      "    with zipfile.ZipFile(apk_path) as apk:",
+      "        m.check_native_libs(apk, apk.namelist(), probs, root=fake_root)",
+      "    return probs",
+      "assert run_libs() == [], run_libs()",
+      "for lib in ['libzctool.so', 'libzccc.so', 'libzcpython.so']:",
+      "    assert run_libs(drop=(lib,)), f'APK 缺 {lib} 未失败'",
+      "    assert run_libs(wrong_abi=(lib,)), f'{lib} 只放错 ABI 路径未失败'",
+      "    assert run_libs(local_remove=(lib,)), f'本地缺 {lib} 竟然静默跳过'",
+      "# 字节不一致反例（直接写不同内容进 APK 固定路径）",
+      "for p in jni_local.glob('*.so'): p.write_bytes(local_bytes[p.name])",
+      "with zipfile.ZipFile(apk_path, 'w', zipfile.ZIP_STORED) as z:",
+      "    for lib, data in local_bytes.items():",
+      "        z.writestr('lib/arm64-v8a/' + lib, (b'CHANGED!' + data[8:]) if lib == 'libzcar.so' else data)",
+      "probs = []",
+      "with zipfile.ZipFile(apk_path) as apk: m.check_native_libs(apk, apk.namelist(), probs, root=fake_root)",
+      "assert probs and any('libzcar.so' in p for p in probs), probs",
+      "# 项目自有源码收集覆盖关键类别且排除非打包文件",
+      "smap, sdirs, sprobs = m.collect_project_source_files()",
+      "assert not sprobs, sprobs",
+      "for must in ['main.mjs', 'file-guard.cjs', 'debug-broker.mjs', 'python-debug-worker.py', 'gdb/server.mjs', 'pdb/server.mjs', 'jdb/server.mjs', 'skills/documents/SKILL.md', 'cli/skills/cli-pandoc/SKILL.md']:",
+      "    assert must in smap, f'源码新鲜度清单漏了 {must}'",
+      "for absent in ['build-engine.mjs', 'patches/0001-x.patch', 'gdb/trap-t3.mjs']:",
+      "    assert absent not in smap, f'不该打包的源码文件被列入：{absent}'",
+      "# build-native.sh 原子安装与平台 prebuilt 静态核验",
+      "assert 'linux-x86_64' in bn and 'darwin-x86_64' in bn and 'ZCODE_NDK_PREBUILT' in bn, '缺平台 prebuilt 自适应'",
+      "assert '.build-native.XXXXXX' in bn and 'mv -f' in bn and '-I -B' in bn, '缺暂存原子安装或 -I -B'",
+      "# 故障注入原子性测试：假 NDK 编译器第 4 次调用失败，已存在的目标目录一个文件都不许被改，且暂存目录被 trap 清空",
+      "existing_out = work / 'existing-jni'",
+      "existing_out.mkdir()",
+      "sentinels = {f'lib{i}.so': f'SENTINEL-ORIGINAL-{i}'.encode() for i in range(20)}",
+      "for n, b in sentinels.items(): (existing_out / n).write_bytes(b)",
+      "fake_ndk = work / 'fake-ndk'",
+      "fake_bin = fake_ndk / 'toolchains' / 'llvm' / 'prebuilt' / ('darwin-x86_64' if sys.platform == 'darwin' else 'linux-x86_64') / 'bin'",
+      "fake_bin.mkdir(parents=True)",
+      "fc = fake_bin / 'aarch64-linux-android29-clang'",
+      "fc.write_text('#!/bin/sh\\n' + 'n=$(cat \"$FAKE_CNT\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$FAKE_CNT\"\\n' + 'out=\"\"; prev=\"\"; for a in \"$@\"; do [ \"$prev\" = \"-o\" ] && out=\"$a\"; prev=\"$a\"; done\\n' + 'if [ \"$n\" -eq 4 ]; then echo \"injected compile failure\" >&2; exit 9; fi\\n' + 'printf \"\\177ELF\" > \"$out\"\\nexit 0\\n', encoding='utf-8')",
+      "fc.chmod(0o755)",
+      "import os",
+      "env_bn = dict(os.environ, ZCODE_NDK=str(fake_ndk), FAKE_CNT=str(work / 'fc-cnt'), PATH='/usr/bin:/bin')",
+      "r_atomic = subprocess.run(['bash', str(repo / 'tools' / 'build-native.sh'), '--out-dir', str(existing_out), '--no-jni-manifest'], env=env_bn, capture_output=True, text=True, timeout=60)",
+      "assert r_atomic.returncode != 0 and 'injected compile failure' in r_atomic.stderr, (r_atomic.returncode, r_atomic.stdout, r_atomic.stderr)",
+      "for n, b in sentinels.items():",
+      "    assert (existing_out / n).read_bytes() == b, f'编译中途失败污染了已安装文件 {n}'",
+      "leftover_stages = list(existing_out.glob('.build-native.*'))",
+      "assert not leftover_stages, f'失败后残留暂存目录：{leftover_stages}'",
+      "# provenance fail-closed 单元测试（合成 jni_dir / prov / fp，不碰仓库文件）",
+      "spec_v = importlib.util.spec_from_file_location('vpop', repo / 'tools' / 'poppler' / 'verify_poppler.py')",
+      "vpop = importlib.util.module_from_spec(spec_v); spec_v.loader.exec_module(vpop)",
+      "import hashlib",
+      "pj = work / 'prov-jni'; pj.mkdir()",
+      "names4 = ['libpoppler.so', 'libzcpdftotext.so', 'libzcpdftoppm.so', 'libzcpdfinfo.so']",
+      "prov_lines = []",
+      "for n in names4 + ['libzcpopplerwrap.so']:",
+      "    content = ('real-elf-content-' + n).encode()",
+      "    (pj / n).write_bytes(content)",
+      "prov_lines4 = [f'{hashlib.sha256((pj / n).read_bytes()).hexdigest()}  {len((pj / n).read_bytes())} bytes  {n}' for n in names4]",
+      "wb = (pj / 'libzcpopplerwrap.so').read_bytes()",
+      "fpf = work / 'zcpopplerwrap.fp'; fpf.write_text('abc123def4567890\\n', encoding='utf-8')",
+      "prov_good = '\\n'.join(prov_lines4) + f'\\n  source fingerprint stamp (zcpopplerwrap.fp): abc123def4567890\\n  libzcpopplerwrap.so SHA-256: {hashlib.sha256(wb).hexdigest()} ({len(wb)} bytes)\\n'",
+      "prov_f = work / 'BUILD-VERIFICATION.txt'",
+      "prov_f.write_text(prov_good, encoding='utf-8')",
+      "assert vpop.check_provenance(prov_f, pj, fpf) == [], vpop.check_provenance(prov_f, pj, fpf)",
+      "# 1) 缺 prov 文件",
+      "assert vpop.check_provenance(work / 'no-such-prov.txt', pj, fpf) != []",
+      "# 2) 缺 wrapper 记录",
+      "prov_f.write_text('\\n'.join(prov_lines4) + '\\n  source fingerprint stamp (zcpopplerwrap.fp): abc123def4567890\\n', encoding='utf-8')",
+      "assert any('libzcpopplerwrap.so' in p for p in vpop.check_provenance(prov_f, pj, fpf)), '缺 wrapper 记录未 fail closed'",
+      "# 3) 缺其中一个 ELF 记录",
+      "prov_f.write_text('\\n'.join(prov_lines4[:3]) + f'\\n  libzcpopplerwrap.so SHA-256: {hashlib.sha256(wb).hexdigest()} ({len(wb)} bytes)\\n', encoding='utf-8')",
+      "assert any('libzcpdfinfo.so' in p for p in vpop.check_provenance(prov_f, pj, fpf)), '缺 ELF 记录未 fail closed'",
+      "prov_f.write_text(prov_good, encoding='utf-8')",
+      "# 4) 缺 ELF 文件 / 缺 wrapper 文件 / fp 不一致",
+      "(pj / 'libpoppler.so').unlink()",
+      "assert vpop.check_provenance(prov_f, pj, fpf) != [], '缺 libpoppler.so 未 fail closed'",
+      "(pj / 'libpoppler.so').write_bytes(b'real-elf-content-libpoppler.so')",
+      "(pj / 'libzcpopplerwrap.so').unlink()",
+      "assert vpop.check_provenance(prov_f, pj, fpf) != [], '缺 wrapper ELF 未 fail closed'",
+      "(pj / 'libzcpopplerwrap.so').write_bytes(wb)",
+      "fpf.write_text('0000000000000000\\n', encoding='utf-8')",
+      "assert vpop.check_provenance(prov_f, pj, fpf) != [], 'fp 与记录不一致未 fail closed'",
+      "fpf.write_text('abc123def4567890\\n', encoding='utf-8')",
+      "assert vpop.check_provenance(prov_f, pj, fpf) == []",
+      "print('native-gate-ok')",
+    ].join("\n");
+    const result = spawnSync("python3", ["-I", "-c", script, repoRoot, workDir, checkScript], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.ok(result.stdout.includes("native-gate-ok"));
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("固定清单 --update-manifest 维护路径与 build-release 快速硬门 / 单一源码边车 gate 实测", () => {
+  const repoRoot = join(engineDir, "..");
+  const workDir = mkdtempSync(join(tmpdir(), "zcode-release-gates-"));
+  try {
+    const script = [
+      "import hashlib, json, re, subprocess, sys",
+      "from pathlib import Path",
+      "repo, work = Path(sys.argv[1]), Path(sys.argv[2])",
+      "rel_script = repo / 'tools' / 'build-release.sh'",
+      "rel_text = rel_script.read_text(encoding='utf-8')",
+      "be_text = (repo / 'engine' / 'build-engine.mjs').read_text(encoding='utf-8')",
+      "env = {'PATH': '/usr/bin:/bin', 'HOME': str(work), 'TMPDIR': str(work), 'LC_ALL': 'C'}",
+      "# 1. 静态接线：build-release 不写 Poppler/CMake 包、不传 --update-manifest；五种 --no-engine 路径共享全部快速硬门",
+      "code_lines = [ln for ln in rel_text.splitlines() if ln.strip() and not ln.lstrip().startswith('#')]",
+      "for ln in code_lines:",
+      "    if 'pack-poppler-runtime.py' in ln or 'pack-cmake-runtime.py' in ln:",
+      "        assert '--check' in ln and '--update-manifest' not in ln, ('build-release 调用打包器写模式', ln)",
+      "    assert '--update-manifest' not in ln, ('build-release 不得出现 --update-manifest', ln)",
+      "assert '\"--update-manifest\"' not in be_text and \"'--update-manifest'\" not in be_text, 'build-engine.mjs 不得把 --update-manifest 作为参数传给打包器'",
+      "assert 'tools/check-apk-engine.py --check-engine-zip engine/out/engine.zip' in rel_text",
+      "assemble_at = rel_text.index('assembleRelease')",
+      "state_write_at = rel_text.index('> \"$state\"')",
+      "for t in ['node tools/test-builtin-skills.cjs', 'node tools/test-cli-skills.mjs', 'node tools/test-skill-sync-safety.mjs', 'test-debug-broker.mjs', 'test-jdb-gate.mjs', 'test-jdb-lifecycle.mjs', 'test-jdb-tmpdir.mjs', 'test-pdb-builtin-e2e.mjs', 'test-pdb-server-lifecycle.mjs', 'test-python-run-real-worker.mjs', 'test-jdb-gradle-e2e.mjs', 'node tools/test-python-bridge.mjs', 'tools/test-pdb-driver.py', 'tools/test-pdb-worker.py', 'tools/test-python-worker.py', 'tools/test-python-debug-isolation.py', 'node tools/test-pandoc-packages.mjs', 'node tools/test-cli-install.mjs', 'node tools/test-project-deps.mjs', 'node tools/test-documents.mjs', 'node tools/test-cmake-helpers.mjs']:",
+      "    assert t in rel_text, f'build-release 缺快速硬门 {t}'",
+      "    pos = rel_text.index(t)",
+      "    assert pos < assemble_at and pos < state_write_at, f'快速硬门必须在 Gradle 出包与记版本号之前：{t}'",
+      "m_noeng = re.search(r'if \\[ \"\\$NO_ENGINE\" -eq 0 \\]; then(.*?)\\nfi\\n', rel_text, re.S)",
+      "assert m_noeng, '找不到 NO_ENGINE 条件块'",
+      "assert 'build-engine.mjs' in m_noeng.group(1) and 'test-builtin-skills' not in m_noeng.group(1)",
+      "assert be_text.index('await packCmakeRuntime();') < be_text.index('await buildZCode();'), 'CMake 清单核对重打必须在 buildZCode 前'",
+      "assert be_text.index('await packPopplerRuntime();') < be_text.index('await buildZCode();')",
+      "assert '--check-engine-zip' in be_text and 'check-apk-engine.py' in be_text",
+      "# 2. 真跑 pack-poppler-runtime.py：默认写先核固定清单、--update-manifest 唯一更新路径。",
+      "#    源目录从当前固定归档与当前 poppler_licenses 在临时目录独立生成（不与仓库 android/prebuilts 是否已 sync 耦合）。",
+      "pop_pack = repo / 'tools' / 'pack-poppler-runtime.py'",
+      "src_fixture = work / 'pop-src'",
+      "materialize_py = (repo / 'tools' / 'poppler' / 'pack-source-bundle.py').read_text(encoding='utf-8')",
+      "m_snip = re.search(r'MATERIALIZE_RUNTIME_SNIPPET = r\"\"\"(.*?)\"\"\"', materialize_py, re.S)",
+      "assert m_snip, '找不到 MATERIALIZE_RUNTIME_SNIPPET'",
+      "rm_mat = subprocess.run([sys.executable, '-I', '-B', '-c', m_snip.group(1), str(repo), str(src_fixture)], cwd=str(work), capture_output=True, text=True, timeout=120)",
+      "assert rm_mat.returncode == 0, ('临时源目录生成失败', rm_mat.stderr)",
+      "fixed = work / 'fixed-manifest.json'",
+      "out = work / 'pop-out'",
+      "def run_pop(*args):",
+      "    return subprocess.run([sys.executable, '-I', '-B', str(pop_pack), '--source', str(src_fixture), '--fixed-manifest', str(fixed), '--out-dir', str(out), *args], cwd=str(work), capture_output=True, text=True, timeout=120)",
+      "r1 = run_pop()",
+      "assert r1.returncode != 0 and not fixed.exists() and not (out / 'poppler-runtime.zip').exists(), (r1.returncode, r1.stderr)",
+      "r2 = run_pop('--update-manifest')",
+      "assert r2.returncode == 0 and fixed.is_file() and (out / 'poppler-runtime.zip').is_file(), r2.stderr",
+      "assert run_pop('--check').returncode == 0",
+      "# 篡改固定清单后默认写拒绝且不覆写清单/zip；--check 也失败；--update-manifest 恢复",
+      "orig_m = fixed.read_bytes()",
+      "bad_m = b' ' + orig_m",
+      "fixed.write_bytes(bad_m)",
+      "sentinel = b'SENTINEL-OLD-POPPLER-ZIP'",
+      "(out / 'poppler-runtime.zip').write_bytes(sentinel)",
+      "r3 = run_pop()",
+      "assert r3.returncode != 0 and fixed.read_bytes() == bad_m and (out / 'poppler-runtime.zip').read_bytes() == sentinel, '篡改清单被默认写自我认证或 zip 被提前改写'",
+      "assert run_pop('--check').returncode != 0",
+      "assert run_pop('--check', '--update-manifest').returncode != 0, '--check --update-manifest 必须互斥'",
+      "assert run_pop('--update-manifest').returncode == 0",
+      "assert run_pop('--check').returncode == 0",
+      "# 不传 --fixed-manifest 时默认独立参考清单路径也在 out-dir 下且受同样保护：先拒绝缺清单，再 --update-manifest 后默认写通过",
+      "out2 = work / 'pop-out-default-fixed'",
+      "r_auto0 = subprocess.run([sys.executable, '-I', '-B', str(pop_pack), '--source', str(src_fixture), '--out-dir', str(out2)], cwd=str(work), capture_output=True, text=True, timeout=120)",
+      "assert r_auto0.returncode != 0 and not (out2 / 'poppler-runtime-fixed-manifest.json').exists(), '默认独立参考清单路径未被缺清单保护'",
+      "r_auto1 = subprocess.run([sys.executable, '-I', '-B', str(pop_pack), '--source', str(src_fixture), '--out-dir', str(out2), '--update-manifest'], cwd=str(work), capture_output=True, text=True, timeout=120)",
+      "assert r_auto1.returncode == 0 and (out2 / 'poppler-runtime-fixed-manifest.json').is_file(), r_auto1.stderr",
+      "r_auto2 = subprocess.run([sys.executable, '-I', '-B', str(pop_pack), '--source', str(src_fixture), '--out-dir', str(out2)], cwd=str(work), capture_output=True, text=True, timeout=120)",
+      "assert r_auto2.returncode == 0, r_auto2.stderr",
+      "# 3. 抽出 build-release.sh 的 poppler_source_bundle_gate 代码体在沙箱真跑（不碰仓库 dist/）",
+      "m_gate = re.search(r\"poppler_source_bundle_gate\\(\\) \\{\\n  python3 -I - \\\"\\$1\\\" <<'PY'\\n(.*?)\\nPY\\n\\}\", rel_text, re.S)",
+      "assert m_gate, '未能提取 poppler_source_bundle_gate 函数体'",
+      "gate_code = m_gate.group(1)",
+      "sb = work / 'sb-root'",
+      "(sb / 'tools' / 'poppler').mkdir(parents=True)",
+      "(sb / 'dist').mkdir(parents=True)",
+      "lock = json.loads((repo / 'tools' / 'poppler' / 'sources.lock.json').read_text(encoding='utf-8'))",
+      "ver = next(e['version'] for e in lock['archives'] if e['id'] == 'poppler')",
+      "(sb / 'tools' / 'poppler' / 'sources.lock.json').write_text(json.dumps(lock), encoding='utf-8')",
+      "stub = sb / 'tools' / 'poppler' / 'pack-source-bundle.py'",
+      "stub.write_text('\\n'.join([",
+      "    'import json, sys',",
+      "    'from pathlib import Path',",
+      "    'root = Path(__file__).resolve().parent.parent.parent',",
+      "    'lock = json.loads((root / \"tools/poppler/sources.lock.json\").read_text(encoding=\"utf-8\"))',",
+      "    'ver = next(e[\"version\"] for e in lock[\"archives\"] if e[\"id\"] == \"poppler\")',",
+      "    'out = root / \"dist\" / (\"poppler-\" + ver + \"-corresponding-source.tar.gz\")',",
+      "    'payload = b\"deterministic-stub-tar-payload-v1\"',",
+      "    'if \"--check\" in sys.argv:',",
+      "    '    assert out.is_file() and out.read_bytes() == payload, \"stub check: tar differs\"',",
+      "    'else:',",
+      "    '    out.parent.mkdir(parents=True, exist_ok=True)',",
+      "    '    out.write_bytes(payload)',",
+      "    ''",
+      "]), encoding='utf-8')",
+      "def run_gate(mode):",
+      "    return subprocess.run([sys.executable, '-I', '-c', gate_code, mode], cwd=str(sb), capture_output=True, text=True, timeout=60)",
+      "gw = run_gate('write')",
+      "assert gw.returncode == 0, (gw.stdout, gw.stderr)",
+      "tar_f = sb / 'dist' / f'poppler-{ver}-corresponding-source.tar.gz'",
+      "side_f = Path(str(tar_f) + '.sha256')",
+      "assert tar_f.is_file() and side_f.is_file(), 'write 未同时生成 tar.gz 和 .sha256 边车'",
+      "assert hashlib.sha256(tar_f.read_bytes()).hexdigest() in side_f.read_text(encoding='utf-8')",
+      "assert run_gate('check').returncode == 0",
+      "# 反例：缺边车 / 边车哈希被改 / tar.gz 被改 / 边车文件名不符 都必须失败",
+      "good_side = side_f.read_bytes(); good_tar = tar_f.read_bytes()",
+      "side_f.unlink()",
+      "assert run_gate('check').returncode != 0, '缺 .sha256 边车竟然通过 check'",
+      "side_f.write_bytes(b'0' * 64 + b'  ' + tar_f.name.encode() + b'\\n')",
+      "assert run_gate('check').returncode != 0, '错误边车哈希竟然通过'",
+      "side_f.write_bytes(good_side); tar_f.write_bytes(good_tar + b'x')",
+      "assert run_gate('check').returncode != 0, 'tar.gz 与边车不一致竟然通过'",
+      "tar_f.write_bytes(good_tar)",
+      "side_f.write_bytes(good_side.decode().replace(tar_f.name, 'wrong-name.tar.gz').encode())",
+      "assert run_gate('check').returncode != 0, '边车文件名不符竟然通过'",
+      "side_f.write_bytes(good_side)",
+      "assert run_gate('check').returncode == 0",
+      "# 4. pack-source-bundle.py 不重复写边车；内部布局/BUILD-INSTRUCTIONS 一致性正反例",
+      "ps_src = (repo / 'tools' / 'poppler' / 'pack-source-bundle.py').read_text(encoding='utf-8')",
+      "assert 'sidecar_path_for' not in ps_src and 'sidecar.write' not in ps_src, 'pack-source-bundle.py 不应再写 .sha256 边车'",
+      "import importlib.util",
+      "spec = importlib.util.spec_from_file_location('psb', repo / 'tools' / 'poppler' / 'pack-source-bundle.py')",
+      "psb = importlib.util.module_from_spec(spec); spec.loader.exec_module(psb)",
+      "members = psb.collect_members()",
+      "bundle_bytes = psb.build_bundle_bytes(members)",
+      "assert psb.verify_bundle_bytes(bundle_bytes) == [], 'pack-source-bundle verify_bundle_bytes 失败'",
+      "rel_files = {name[len(psb.BUNDLE_TOP) + 1:]: data for name, data, _ in members if not name.endswith('MANIFEST.sha256')}",
+      "assert psb.check_bundle_layout_and_instructions(rel_files) == []",
+      "bad_doc = dict(rel_files)",
+      "bad_doc['tools/poppler/BUILD-INSTRUCTIONS.txt'] = bad_doc['tools/poppler/BUILD-INSTRUCTIONS.txt'].replace(b'tools/poppler/verify_poppler.py', b'tools/no-such-verifier.py', 1)",
+      "probs_doc = psb.check_bundle_layout_and_instructions(bad_doc)",
+      "assert any('no-such-verifier.py' in p for p in probs_doc), probs_doc",
+      "print('release-gates-ok')",
+    ].join("\n");
+    const result = spawnSync("python3", ["-I", "-c", script, repoRoot, workDir], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 300_000 });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.ok(result.stdout.includes("release-gates-ok"));
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
 });
 
 test("engine/ 下的真文件一个字都没变", assertUntouched);

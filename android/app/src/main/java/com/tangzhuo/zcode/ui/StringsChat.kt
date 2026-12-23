@@ -118,8 +118,8 @@ object StringsChatTable {
 
     // ---- 启动屏（MainActivity）：标题下面的一行状态、引擎停了之后的按钮 ----
     const val STARTUP_ENGINE_STOPPED = "引擎已停止"
-    const val STARTUP_CONNECTING = "正在连接 ZCode…"
-    const val STARTUP_STARTING = "正在启动 ZCode…"
+    const val STARTUP_CONNECTING = "正在连接涂鸦打工人…"
+    const val STARTUP_STARTING = "正在启动涂鸦打工人…"
     const val STARTUP_ATTEMPT = "第 {count} 次尝试"
     const val STARTUP_SETUP_RETRYING = "准备失败，正在重试：{reason}"
     const val STARTUP_START_ENGINE = "启动引擎"
@@ -211,8 +211,8 @@ object StringsChatEn {
 
     // ---- 启动屏（MainActivity）：标题下面的一行状态、引擎停了之后的按钮 ----
     const val STARTUP_ENGINE_STOPPED = "Engine stopped"
-    const val STARTUP_CONNECTING = "Connecting to ZCode…"
-    const val STARTUP_STARTING = "Starting ZCode…"
+    const val STARTUP_CONNECTING = "Connecting to 涂鸦打工人…"
+    const val STARTUP_STARTING = "Starting 涂鸦打工人…"
     const val STARTUP_ATTEMPT = "Attempt {count}"
     const val STARTUP_SETUP_RETRYING = "Setup failed, retrying: {reason}"
     const val STARTUP_START_ENGINE = "Start engine"

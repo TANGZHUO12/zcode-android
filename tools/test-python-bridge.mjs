@@ -31,7 +31,14 @@ async function until(condition, ms = 5000, what = "条件") {
 }
 
 /** 扮一个连上桥的角色。 */
-function peer(role, token = bridge.token) {
+const ROLE_TOKENS = {
+  ui: bridge.uiToken,
+  mcp: bridge.mcpToken,
+  "debug-mcp": bridge.debugMcpToken,
+  python: bridge.pythonWorkerToken,
+  "python-debug": bridge.debugWorkerToken,
+};
+function peer(role, token = ROLE_TOKENS[role]) {
   const socket = createConnection(bridge.port, "127.0.0.1");
   socket.setEncoding("utf8");
   const messages = [];
@@ -119,6 +126,10 @@ test("界面连着、Python 不在：请界面拉起来（一串命令只请一�
     await delay(WAIT_MS / 3);
     assert.equal(mcp.messages.length, 0, "Python 还没连上，不该回结果");
     assert.equal(ui.messages.filter((message) => message.kind === "start").length, 1, "一串命令只请界面一次");
+    const startMsg = ui.messages.find((message) => message.kind === "start");
+    assert.equal(startMsg.workerToken, bridge.pythonWorkerToken, "普通 start 下发的必须是普通 worker 专属 token");
+    assert.notEqual(startMsg.workerToken, bridge.token, "普通 start 绝不能下发 uiToken");
+    assert.equal(startMsg.workerPort, bridge.port);
 
     const python = peer("python");
     assert.equal(await python.ready(), true);
@@ -219,6 +230,15 @@ test("角色和令牌：界面、Python 发来的「命令」不认；令牌不�
   assert.equal(await fakeUi.ready(), false, "令牌不对的界面要被拒");
   const fakePython = peer("python", "wrong-token");
   assert.equal(await fakePython.ready(), false, "令牌不对的 Python 要被拒");
+  // 跨角色令牌冒充一律拒：每个角色拿另外四把令牌都进不来。
+  for (const [role, ownToken] of Object.entries(ROLE_TOKENS)) {
+    for (const [otherRole, otherToken] of Object.entries(ROLE_TOKENS)) {
+      if (otherRole === role) continue;
+      if (role === "python-debug") continue; // python-debug 还需要 requestKey，下面专项测
+      const impostor = peer(role, otherToken);
+      assert.equal(await impostor.ready(), false, `${otherRole} 的 token 不能冒充 ${role}`);
+    }
+  }
 
   const ui = peer("ui");
   assert.equal(await ui.ready(), true);

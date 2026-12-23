@@ -63,6 +63,19 @@ LC_ALL=C.UTF-8 "$ZCODE_NATIVE_DIR/libzctool.so" run --program bin/java jdk \
 
 ---
 
+## 外置 JDK 的受控断点调试（zcode_jdb，runtime="external"）
+
+外置 JDK 已装且开着时，可用内置 MCP `zcode_jdb` 的 16 个 `jdb_*` 工具（前缀 `mcp__zcode_jdb__`），不进免确认清单、默认需要审批（选「始终允许」后由 App 权限设置决定，非每次强制弹窗）。**不是 `jdb` 命令**：`JDK_PROGRAMS` 没有 `jdb` / `jdk-jdb` 映射，`cli_run`、`zc-tool` 不走调试，也不要直接跑 `<工具目录>/bin/jdb` 或手开 `-agentlib:jdwp=server=y` 监听端口绕开 MCP。受管 `zcode-debug/jdb.jar` 随 `jdk-support` 安装并由引擎启动补齐（只读，勿手改）。
+
+- `runtime` 必填 `project`（项目 JDK 17）或 `external`（外置 JDK 21），不随两档切换、不自动回退；外置开关中途关掉后，新建/重启 `external` 调试会被拒（会话内后续操作也经 `assertSessionRuntime` 复核，不会悄悄换 JDK），请用户去开开关，退回 `project` 先征得同意。
+- 调试编译必须 `jdk-javac -g …`（或项目 `javac -g`）才有局部变量表；`jdk-javac` 默认 class major 65 只能给 `external`，给 `project` 用项目 `javac -g` 或 `jdk-javac --release 17`。主类版本超过 65/61 时 `jdb_start` 明确报错，不切 JDK。
+- `classPath` 给 1–128 个绝对真实路径（无 `..`、每一级都不是软链），只允许当前工作区或当前项目 `jdk-cache` 依赖根（外置，含 `gradle-home`/`maven-repository`）或项目桶（项目 JDK）内的目录或 `.jar`；主类 `.class` 必须在某个目录项下唯一存在，不能只打包在 jar 里（jar 程序先解压类目录或把编译输出目录放进 classPath）。不支持 `-jar` 或 jlink 自定义 java 入口。
+- `args` 只传给 `main(String[])`（放在 `mainClass` 之后，参数里的 `-Xmx` 只是 main 参数）；JVM 参数由适配器固定（外置目标 `-Xmx1024m` + `jdkLaunchArgs` 的固定 `-D` 参数，helper `-Xmx256m`）。`System.in` 无交互输入，交互数据改用 `args` 或文件。
+- `jdb_start` 后是 `ready`（入口前挂起，不自动停在 main），先 `jdb_break(className, line)` 再 `jdb_continue`；未加载类断点 `pending: true`，类准备时放不下的断点列入 `breakpointWarnings` 而不中断会话。`jdb_locals` / `jdb_backtrace` / `jdb_print` 固定读当前停住线程第 0 帧（栈最多 32 帧按区间取），`jdb_threads` 只读最多 128 个不能切线程；`jdb_print` 用局部变量、`this.field`、`arr[0]`（非负整数、每段最多一个下标），禁方法调用、赋值、算术、`arr[i]`、`arr.length`、负下标和目标 `toString`，自定义对象只给 `类名 id` 摘要；值有深度（4）、每项（16）、单串（2048 字符）和总预算上限。无 `jdb_source` / `jdb_memory`，源码用普通文件工具读。
+- 单次恢复等待默认 60 秒（`timeoutMs` 1000–120000 整数可调，超时不杀 JVM），MCP 超时 180 秒；不经 `cli_run`（无 600 秒总超时与运行期看门狗），由 `:engine` broker 按 `/proc` 可信工作区与代理身份管理进程组（代理退出/被杀或引擎退出都杀 helper 与目标两组；broker 有全局并发与 RSS 预算看门狗）。helper stdin EOF/空闲 30 分钟/stop 会在限时内 `vm.exit(137)` 并结束；JDWP 是 `server=n` 目标主动连出，helper 强制 `127.0.0.1` 监听、接受一次即关监听，无 attach、目标不开放监听端口。外置目标守外置窄权限规则；JDB 只看 Java 层，不断 JNI `libfoo.so` 里的 C 代码。真机 glibc JDWP 表现以真机验收为准。
+
+---
+
 ## 三、堆参数、内存与编码
 
 - 入口**固定补 `-Xmx1024m`**；你自己的参数里带了任何一个堆参数（`-Xmx` / `-Xms` / `-XX:MaxRAMPercentage` / `-XX:MaxRAM`）时入口就不补，你的生效。要更大的堆自己给，例如 `jdk -Xmx2g Hello`。**档位只是选 JDK 的建议，不改任何参数**。

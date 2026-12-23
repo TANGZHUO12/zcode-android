@@ -4,15 +4,14 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
-import com.tangzhuo.zcode.data.ArtStyle
 
 /**
  * 美术风格 × 浅深模式的色板解析。单独放在这个文件里：
  * 这里只有纯 Kotlin / Compose Color 计算，不碰 Android 资源和字体，纯 JVM 测试可以直接调用
  * （见 `ArtStylePaletteTest`）。
  *
- * 涂鸦（[ArtStyle.Doodle]）的两套 ZCode 色板和 Material 配色保持原样，和改造前逐项一致；
- * 国风的完整色板在 [UkiyoeTheme.kt]。
+ * 涂鸦（[ArtStyle.Doodle]）的浅深两套 ZCode 色板和 Material 配色保持原样，和改造前逐项一致；
+ * 水彩极简的完整色板在 `WatercolorTheme.kt`。
  */
 
 private fun hex(value: Long) = Color(value.toInt())
@@ -25,7 +24,6 @@ private val Neutral100 = hex(0xFFF5F5F5)
 
 /**
  * 时尚涂鸦的 Material 配色，原行为保持不变。
- * 国风不走这里，走 [ukiyoeMaterial]（由 [UkiyoeColors] 同一套 token 派生）。
  */
 internal fun material(dark: Boolean): ColorScheme {
     val background = if (dark) hex(0xFF161616) else hex(0xFFF8F8F8)
@@ -193,15 +191,3 @@ internal val DarkZCode = LightZCode.copy(
     // 显式深色：不再靠 brand == White 推断，copy 时也不会被 brand 带跑。
     dark = true,
 )
-
-/**
- * 按美术风格和浅深模式取 ZCode 语义色。两套主题各自通过 [ArtStyle.spec] 的穷尽映射提供实现；
- * 根 [ZCodeTheme] 不调用这些兼容入口，而是直接消费 [ResolvedArtStyle]。
- */
-internal fun zCodeColorsFor(artStyle: ArtStyle, dark: Boolean): ZCodeColors = artStyle.spec().resolve(dark).zcode
-
-/** 按美术风格和浅深模式取 Material 配色（涂鸦保持原来的 [material] 结果不变）。 */
-internal fun materialSchemeFor(artStyle: ArtStyle, dark: Boolean): ColorScheme = artStyle.spec().resolve(dark).material
-
-/** 按美术风格和浅深模式取旧涂鸦语义色 [DoodleColors]（涂鸦原色；国风映射到国风 token）。 */
-internal fun doodleColorsFor(artStyle: ArtStyle, dark: Boolean): DoodleColors = artStyle.spec().resolve(dark).skin

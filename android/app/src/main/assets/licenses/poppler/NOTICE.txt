@@ -1,0 +1,64 @@
+Poppler 26.12.0 Android arm64 runtime — third-party notices and source availability
+
+WHAT IS IN THIS PACKAGE
+- Executables (in the App's protected nativeLibraryDir, never in this zip):
+  libpoppler.so (shared core, SONAME libpoppler.so) and the PIE entry programs
+  libzcpdftotext.so, libzcpdftoppm.so, libzcpdfinfo.so (Poppler 26.12.0).
+- Controlled default entry: files/bin/{pdftotext,pdftoppm,pdfinfo} ->
+  nativeLibraryDir/libzcpopplerwrap.so, which execs those nativeLibraryDir tools with
+  fixed resource paths. This directory's data and licenses are read-only resources.
+- Font backend: FONT_CONFIGURATION=fontconfig. fontconfig 2.16.0
+  and expat 2.7.1 are statically linked into libpoppler.so.
+- Statically linked libraries: freetype 2.14.1, libjpeg-turbo 3.1.2, OpenJPEG 2.5.3,
+  libpng 1.6.47, Little CMS 2.16, expat 2.7.1, fontconfig 2.16.0.
+- Runtime mapping data: poppler-data 0.4.12 (cMap, cidToUnicode, nameToUnicode, unicodeMap).
+- Dynamic system/App libraries (not copied into this runtime zip): Android libz.so,
+  libm.so, libdl.so, libc.so, and the App's existing libc++_shared.so.
+
+LICENSE TERMS AND FULL TEXTS
+- Poppler is licensed under the GNU General Public License, version 2 or (at your
+  option) any later version. Verbatim texts are included at:
+    licenses/poppler/COPYING   (GPL version 2)
+    licenses/poppler/COPYING3  (GPL version 3)
+- poppler-data combines several license terms; its notices and full texts are in
+  licenses/poppler-data/COPYING, COPYING.adobe and COPYING.gpl2.
+- FreeType is used under the FreeType License (FTL.TXT; GPL-2.0 alternative text is
+  also preserved in GPLv2.TXT and LICENSE.TXT explains the choice).
+- libjpeg-turbo (LICENSE.md, README.ijg), OpenJPEG (LICENSE and bundled third-party
+  notices), libpng (LICENSE), lcms2 (LICENSE), expat (COPYING) and fontconfig (COPYING)
+  texts are all preserved under their original component directories.
+- ZCode's own launcher wrapper (tools/native/zcode-poppler-wrapper.c) is distributed
+  under the repository's LICENSE; Poppler itself remains separate executable GPL code
+  spawned as an independent process.
+
+HOW END USERS GET THE CORRESPONDING SOURCE FOR GPL COMPLIANCE
+Official release download page (the same official page where this App's APK is published):
+    https://github.com/TANGZHUO12/zcode-android/releases
+Official source repository (for browsing source history and the files below):
+    https://github.com/TANGZHUO12/zcode-android  (directory tools/poppler/)
+
+For the official release of this App that contains Poppler 26.12.0, download the
+companion source archive published on that same release page:
+    poppler-26.12.0-corresponding-source.tar.gz
+The release build pipeline publishes the matching SHA-256 checksum sidecar file next to it:
+    poppler-26.12.0-corresponding-source.tar.gz.sha256
+Download both files, then verify the archive checksum with your standard checksum tool, e.g.:
+    sha256sum -c poppler-26.12.0-corresponding-source.tar.gz.sha256
+(or on macOS: shasum -a 256 -c poppler-26.12.0-corresponding-source.tar.gz.sha256)
+Only after checksum verification succeeds, extract the archive with your normal archive tool.
+
+WHAT THE CORRESPONDING SOURCE ARCHIVE CONTAINS
+After extracting, open the directory poppler-26.12.0-corresponding-source/:
+  - tools/poppler/sources/: all nine unmodified upstream source archives listed in
+    licenses/SOURCES.txt (Poppler 26.12.0, poppler-data 0.4.12, freetype,
+    libjpeg-turbo, OpenJPEG, libpng, lcms2, expat, fontconfig), plus Poppler's OpenPGP signature.
+  - tools/poppler/sources.lock.json: exact official URLs, byte sizes and SHA-256 values.
+  - tools/poppler/patches/0001-zcode-poppler-data-env.patch: the sole Poppler source change.
+  - tools/poppler/ and tools/pack-poppler-runtime.py and tools/build-native.sh: the complete
+    clean build, configuration, link, packaging and verification scripts.
+  - tools/poppler/BUILD-INSTRUCTIONS.txt: step-by-step offline rebuild instructions you can
+    follow from the extracted directory without needing this App's repository checkout.
+If you build and redistribute these binaries yourself, you must accompany them with the
+complete corresponding source you used (the unmodified upstream archives plus the patch
+and exact build scripts above), in accordance with GPL version 2 section 3 or GPL version 3
+section 6 as applicable.

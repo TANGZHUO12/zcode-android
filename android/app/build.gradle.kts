@@ -54,7 +54,9 @@ android {
     // 1.7.6：外观新增「美术风格」：时尚涂鸦 / 国风简约；新增开源霞鹜文楷 GB 作为新国风体；
     //        内置 YQ v4.55.1（真实 files/bin/yq，不是外置 CLI），CMake / CTest / Ninja 与 GCC、zc-run、项目依赖联动。
     //        CMake / CTest / Ninja 使用稳定 GCC 入口 files/gcc/current，资源受保护，FetchContent / CPM 缓存进入项目管理。
-    versionName = "1.7.6"
+    // 1.7.7：应用显示名改为「涂鸦打工人」；美术风格保留时尚涂鸦 / 水彩极简，国风简约退役，新国风体独立保留；
+    //        外置 Pandoc、内置 Poppler、受控 PDB / JDB、显式 GCC UBSan trap；修复子智能体活动胶囊重复投影。
+    versionName = "1.7.7"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -222,4 +224,13 @@ dependencies {
     implementation(libs.exifinterface)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
+}
+
+// 让真实 Poppler 安装包参与 Android 全量单测：通过 -Ppoppler.real.* 传入本次构建产物路径。
+// 不传时该用例按原设计跳过；出包回归显式传入，避免把“缺参数的跳过”误当成真实安装验证。
+tasks.withType<Test>().configureEach {
+    listOf("zip", "sha", "manifest", "jni").forEach { key ->
+        val propertyName = "poppler.real.$key"
+        providers.gradleProperty(propertyName).orNull?.let { value -> systemProperty(propertyName, value) }
+    }
 }

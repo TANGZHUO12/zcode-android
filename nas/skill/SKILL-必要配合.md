@@ -16,6 +16,8 @@ description: 用 NAS（家里那台常年开机的机器）帮这台手机干活
 
 手机上有、只是「轻一点」的工具（`python_run` 里的 Python、`cc` / `gcc` / `make`、`zip`、Go、Kotlin / Gradle、文档工具），先用手机的。复制、改名、看文件、普通文本处理、小脚本，都不用 NAS。
 
+交互式断点、单步、看变量始终在手机本地 MCP 做：Python 用 `zcode_pdb`，Java 控制台用 `zcode_jdb`，内置 bionic `.so` 用 GDB。不要为了下断点把工程传上 NAS 再装另一套 Python/JDK，`nas_run` 也不是交互式调试会话。
+
 ## 排队了怎么办（重要）
 
 NAS 性能有限，同时最多跑 2 个任务，别的任务（包括你自己起的）也在用它。没有空位时，`nas_run` **不会干等**，而是马上回你一句「排队中」——这时**由你来定**：

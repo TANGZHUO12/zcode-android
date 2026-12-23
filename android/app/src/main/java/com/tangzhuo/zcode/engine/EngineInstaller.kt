@@ -32,6 +32,10 @@ object EngineInstaller {
     fun install(context: Context): File {
         val dir = installAssetZip(context, "engine", EnginePaths.engineRoot(context), "engine")
         linkTools(context)
+        // 内置 Poppler（pdftotext / pdftoppm / pdfinfo）：数据解到 files/poppler/versions/<完整 sha256> 并设只读，
+        // files/poppler/current 与 files/bin 三个入口全部走 ToolchainLinks.replace 原子切换（不进 linkTools、不删 siblings），
+        // 失败回滚优先保留仍指向现存目标的旧链接，并仅清理指向已消失旧 nativeDir 的这三个死入口软链；真身三程序仍是 nativeLibraryDir 里的 libzcpdftotext.so / libzcpdftoppm.so / libzcpdfinfo.so。
+        PopplerRuntimeInstaller.install(context)
         // git 自己带的脚本和我们的 https 远端助手（1.6.2）：链接指向引擎目录里的 git-core/。
         linkGitTools(context, dir)
         // 在手机上编安卓 App 的工具包（d8、apksigner 的 jar 等），见 BuildToolsInstaller。
@@ -123,6 +127,8 @@ object EngineInstaller {
         var removed = 0
         runCatching {
             bin.listFiles()?.forEach { file ->
+                // Poppler 三入口的生命周期完全由 PopplerRuntimeInstaller 用 ToolchainLinks.replace 原子管理，linkTools 不碰。
+                if (PopplerRuntime.TOOLS.contains(file.name)) return@forEach
                 val target = runCatching { Os.readlink(file.path) }.getOrNull() ?: return@forEach
                 if (!File(target).exists() || File(target).name == "libbusybox.so") {
                     if (file.delete()) removed++

@@ -343,8 +343,15 @@ try {
 
     // 1.6.5：1.6.4 装的 JDK 少了 lib/libinstrument.so（Gradle 起步必用）。这一条钉住「补哪个文件、多大、两个哈希」：
     // 包里的原文件（解出来先核 memberSha256）和改完 RUNPATH 之后的（JDK 里应该是 sha256）。
-    assert.equal(jdk.repairFiles.length, 1, "JDK 的补文件清单");
-    const instrument = jdk.repairFiles[0];
+    assert.equal(jdk.repairFiles.length, 2, "JDK 的补文件清单");
+    const instrument = jdk.repairFiles.find((file) => file.target === "lib/libinstrument.so");
+    const jdwp = jdk.repairFiles.find((file) => file.target === "lib/libjdwp.so");
+    assert.ok(instrument && jdwp, "instrument 与 JDWP 都要在补文件清单里");
+    assert.equal(jdwp.bytes, 254352);
+    assert.equal(jdwp.member, "lib/libjdwp.so");
+    assert.equal(jdwp.memberSha256, "176b2a2f43238d2854a2925a60d21a57301a4cb933116ec3a52fc2fbd25907e4");
+    assert.equal(jdwp.sha256, "fdfdfdb86f8eec6b5596e26875cf3ad856675583d585f4811b867b21cf70b6b5");
+    assert.equal(jdwp.runpath, "$ORIGIN:$ORIGIN/server");
     assert.equal(instrument.target, "lib/libinstrument.so");
     assert.equal(instrument.member, "lib/libinstrument.so");
     assert.equal(instrument.bytes, 43808);
@@ -1136,6 +1143,8 @@ try {
     // 1.6.5：1.6.4 的精简清单漏了 lib/libinstrument.so（Gradle 的构建 JVM 起步就要加载它）。
     assert.equal(statSync(join(stage, "lib/libinstrument.so")).size, 43808, "JDK 里要有 libinstrument（43KB）");
     assert.deepEqual(readRunpath(readFileSync(join(stage, "lib/libinstrument.so"))), ["$ORIGIN:$ORIGIN/server"], "它的 RUNPATH 也要改成 $ORIGIN");
+    assert.equal(statSync(join(stage, "lib/libjdwp.so")).size, 254352, "JDK 里要有 libjdwp（254352 字节）");
+    assert.deepEqual(readRunpath(readFileSync(join(stage, "lib/libjdwp.so"))), ["$ORIGIN:$ORIGIN/server"], "libjdwp 的 RUNPATH 也要改成 $ORIGIN");
     assert.equal(existsSync(join(stage, "lib/libandroid-spawn.so")), true);
     assert.equal(readFileSync(join(stage, "lib/libandroid-spawn.so")).length, 10672, "Termux 那个 4KB 对齐的库必须被换掉");
     assert.equal(readFileSync(join(stage, "lib/security/cacerts")).readUInt32BE(0), 0xfeedfeed);
@@ -1350,6 +1359,7 @@ try {
     mkdirSync(join(jdkDir, "lib"), { recursive: true });
     writeFileSync(join(jdkDir, ".zcode-dep.json"), "{}");
     writeFileSync(join(jdkDir, "lib", "libinstrument.so"), "instrument");
+    writeFileSync(join(jdkDir, "lib", "libjdwp.so"), "jdwp");
     const run = (line, extra = {}) =>
       spawnSync("bash", ["-c", `. ${join(home, ".zcode", "project-tools.sh")}; . ${join(home, ".zcode", "java-tools.sh")}; zc_project_cache() { printf '%s\\n' '${cache}'; }; ${line}`], {
         encoding: "utf8",
@@ -1374,6 +1384,7 @@ try {
     mkdirSync(join(brokenJdk, "lib"), { recursive: true });
     writeFileSync(join(brokenJdk, ".zcode-dep.json"), "{}");
     writeFileSync(join(brokenJdk, "lib", "libinstrument.so"), "instrument");
+    writeFileSync(join(brokenJdk, "lib", "libjdwp.so"), "jdwp");
     const broken = run(`mv '${jdkDir}' '${jdkDir}.saved'; mv '${brokenJdk}' '${jdkDir}'; java -version; rc=$?; mv '${jdkDir}' '${brokenJdk}'; mv '${jdkDir}.saved' '${jdkDir}'; exit $rc`);
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /JDK 里没有 bin\//);
@@ -1385,10 +1396,18 @@ try {
     assert.equal(repaired.stderr, "asked:ensure jdk\n", "缺 libinstrument 时要问安装器");
     assert.equal(repaired.stdout, `tool=java home=${installerJdk} args=X\n`);
     renameSync(savedInstrument, instrument);
-    // 有 libinstrument 的时候走快路，不问安装器。
+    // 两个补库都在的时候走快路，不问安装器。
     const fast = run("java X");
     assert.equal(fast.stderr, "");
     assert.equal(fast.stdout, `tool=java home=${cache}/deps/jdk args=X\n`);
+    // 只缺 JDWP 时同样交给安装器，不能因为 instrument 已存在就走快路。
+    const jdwpFile = join(jdkDir, "lib", "libjdwp.so");
+    const savedJdwp = join(scratch, "jdwp.saved");
+    renameSync(jdwpFile, savedJdwp);
+    const repairedJdwp = run(`zc_dep_node() { echo "asked:$*" >&2; printf "%s\\n" "${installerJdk}"; }; java X`);
+    assert.equal(repairedJdwp.stderr, "asked:ensure jdk\n", "缺 libjdwp 时要问安装器");
+    assert.equal(repairedJdwp.stdout, `tool=java home=${installerJdk} args=X\n`);
+    renameSync(savedJdwp, jdwpFile);
     // 没装：zc_dep_ensure 去问安装器（这里换成桩，记下被问了几次）。
     rmSync(join(cache, "deps", "jdk"), { recursive: true, force: true });
     const asked = run(`zc_dep_node() { echo "asked:$*" >&2; printf "%s\\n" "${installerJdk}"; }; java X`);
@@ -1429,6 +1448,7 @@ try {
     mkdirSync(join(cache, "deps", "jdk", "lib"), { recursive: true });
     mkdirSync(join(cache, "deps", "gradle", "lib"), { recursive: true });
     writeFileSync(join(cache, "deps", "jdk", "lib", "libinstrument.so"), "instrument");
+    writeFileSync(join(cache, "deps", "jdk", "lib", "libjdwp.so"), "jdwp");
     writeFileSync(join(cache, "deps", "gradle", "lib", "gradle-launcher-9.9.3.jar"), "jar");
     writeFileSync(join(cache, "deps", "android-sdk", "aapt2"), "aapt2");
     writeFileSync(bin + "/java", '#!/bin/sh\nprintf "tool=java jdk=%s gradle_home=%s android_home=%s sdk_root=%s xmx=%s args=%s\\n" "$ZCODE_JDK_HOME" "$GRADLE_USER_HOME" "$ANDROID_HOME" "$ANDROID_SDK_ROOT" "$ZCODE_JAVA_XMX" "$*"\n');

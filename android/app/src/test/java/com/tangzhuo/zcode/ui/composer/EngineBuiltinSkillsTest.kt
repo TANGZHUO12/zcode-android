@@ -44,8 +44,8 @@ class EngineBuiltinSkillsTest {
         for (name in names) {
             val text = EngineBuiltinSkills.descriptionsEn.getValue(name)
             assertFalse("$name 的英文介绍是空的", text.isBlank())
-            // 是英文，没把中文原文照抄进来：只有 App 的名字「涂鸦zcode」不翻。
-            assertFalse("$name 的英文介绍里有中文：$text", CJK.containsMatchIn(text.replace("涂鸦zcode", "")))
+            // 是英文，没把中文原文照抄进来：只有 App 的名字「涂鸦打工人」不翻（内部目录键名仍是旧值，不在展示文案里改）。
+            assertFalse("$name 的英文介绍里有中文：$text", CJK.containsMatchIn(text.replace("涂鸦打工人", "").replace("涂鸦zcode", "")))
         }
     }
 
@@ -83,25 +83,30 @@ class EngineBuiltinSkillsTest {
     }
 
     @Test
-    fun `the routing descriptions mention SQLLine SSH OCR LaTeX and the sixteen tools`() {
+    fun `the routing descriptions mention SQLLine SSH OCR LaTeX Pandoc and the seventeen tools`() {
         for (name in listOf("cli", "python-run", "涂鸦zcode使用引导")) {
             val text = EngineBuiltinSkills.descriptionsEn.getValue(name)
             assertTrue("$name 的英文介绍里应该提到 SQLLine (external)：$text", text.contains("SQLLine (external)"))
             assertTrue("$name 的英文介绍里应该提到 SSH (external)：$text", text.contains("SSH (external)"))
         }
         val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
-        assertTrue(guide, guide.contains("sixteen command-line extension tools"))
+        assertTrue(guide, guide.contains("seventeen command-line extension tools"))
+        assertFalse(guide, guide.contains("sixteen command-line extension tools"))
         assertFalse(guide, guide.contains("fourteen"))
         val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
-        assertTrue(cli, cli.contains("16 tools"))
+        assertTrue(cli, cli.contains("17 tools"))
+        assertFalse(cli, cli.contains("16 tools"))
         assertFalse(cli, cli.contains("fourteen"))
+        // 1.7.7：Pandoc（外置）是独立工具（不是 Python 子项），不能直接出 PDF，走 cli-pandoc。
         for (name in listOf("cli", "涂鸦zcode使用引导")) {
             val text = EngineBuiltinSkills.descriptionsEn.getValue(name)
-            for (needle in listOf("OCR (external)", "LaTeX (external)", "ffmpeg (external)", "curl (external)", "R Projects (external)", "Scientific Computing (external)")) {
+            for (needle in listOf("Pandoc (external)", "OCR (external)", "LaTeX (external)", "ffmpeg (external)", "curl (external)", "R Projects (external)", "Scientific Computing (external)")) {
                 assertTrue("$name 的英文介绍里应该提到 $needle：$text", text.contains(needle))
             }
             assertFalse("$name 的英文介绍不该再包含 Godot：$text", text.contains("Godot"))
         }
+        assertTrue(cli, cli.contains("cli-pandoc"))
+        assertTrue(cli, cli.contains("--template=zcode"))
         val pythonRun = EngineBuiltinSkills.descriptionsEn.getValue("python-run")
         assertTrue(pythonRun.contains("cli-sqlline"))
         assertTrue(pythonRun.contains("cli-ssh"))
@@ -110,6 +115,32 @@ class EngineBuiltinSkillsTest {
         assertTrue("pythonRun 里缺 OCR (external)：$pythonRun", pythonRun.contains("OCR (external)"))
         assertTrue("pythonRun 里缺 LaTeX (external)：$pythonRun", pythonRun.contains("LaTeX (external)"))
         assertTrue(EngineBuiltinSkills.descriptionsEn.getValue("git").contains("cli-ssh"))
+    }
+
+    @Test
+    fun `documents media and python-run English intros share the unified PDF route and selectable text PDF path`() {
+        for (name in listOf("documents", "media", "python-run")) {
+            val text = EngineBuiltinSkills.descriptionsEn.getValue(name)
+            for (needle in listOf("document_screenshot", "pdftoppm", "pdftotext", "pdfinfo", "read_document", "PS / EPS", "Pandoc (external)", "LaTeX (external)", "--template=zcode", "latex build")) {
+                assertTrue("$needle missing from $name description: $text", text.contains(needle))
+            }
+            for (stale in listOf("camera RAW, SVG, PDF", "SVG / PDF)", "TIFF, PSD, camera RAW, SVG, PDF")) {
+                assertFalse("$name description still routes ordinary PDF to ImageMagick via $stale", text.contains(stale))
+            }
+        }
+    }
+
+    @Test
+    fun `documents description separates file-guard read rules from screenshot and pdf fixed roots`() {
+        val docs = EngineBuiltinSkills.descriptionsEn.getValue("documents")
+        for (needle in listOf(
+            "no fixed four-root allowlist", "file-guard", "secret and protected directory rules",
+            "fixed four readable roots", "belong only to document_screenshot / document_pdf", "outside those four roots",
+        )) {
+            assertTrue("$needle missing from documents description: $docs", docs.contains(needle))
+        }
+        assertFalse(docs.contains("must land in the workspace or Download first (not"))
+        assertFalse(docs.contains("model-shell or external outputs must land"))
     }
 
     @Test
@@ -125,7 +156,7 @@ class EngineBuiltinSkillsTest {
         }
         assertFalse(text.contains("Godot"))
         val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
-        assertTrue("cli description should mention built-in yq routing: $cli", cli.contains("built-in yq command is not one of the 16 external tools"))
+        assertTrue("cli description should mention built-in yq routing: $cli", cli.contains("built-in yq command is not one of the 17 external tools"))
         assertTrue("cli description should say yq is not in zc-tool builtin: $cli", cli.contains("not in zc-tool builtin"))
         val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
         assertTrue("guide description should mention built-in yq routing: $guide", guide.contains("built-in yq command"))
@@ -151,12 +182,12 @@ class EngineBuiltinSkillsTest {
     @Test
     fun `the 1_7_5 descriptions mention new tools prerequisites project caches and serve limits`() {
         val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
-        for (needle in listOf("16 tools", "OCR (external)", "LaTeX (external)", "Project Management", "PP-OCRv6 small", "offline", "Python card", "php / python")) {
+        for (needle in listOf("17 tools", "OCR (external)", "LaTeX (external)", "Project Management", "PP-OCRv6 small", "offline", "Python card", "php / python")) {
             assertTrue("$needle missing from cli description: $cli", cli.contains(needle))
         }
         assertFalse(cli.contains("Godot"))
         val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
-        for (needle in listOf("sixteen", "OCR (external)", "LaTeX (external)", "Project Management", "gdb_*", "offline")) {
+        for (needle in listOf("seventeen", "OCR (external)", "LaTeX (external)", "Project Management", "gdb_*", "offline")) {
             assertTrue("$needle missing from guide description: $guide", guide.contains(needle))
         }
         assertFalse(guide.contains("Godot"))
@@ -201,6 +232,29 @@ class EngineBuiltinSkillsTest {
         val media = EngineBuiltinSkills.descriptionsEn.getValue("media")
         assertTrue(media, media.contains("no bridge"))
         assertTrue(media, media.contains("workspace"))
+    }
+
+    @Test
+    fun `the pdb and jdb descriptions route debugging to the builtin MCPs without overstating approval`() {
+        val python = EngineBuiltinSkills.descriptionsEn.getValue("python-run")
+        for (needle in listOf("zcode_pdb", "16 pdb_* tools", "builtin", "external", "no silent fallback", "no raw REPL")) {
+            assertTrue("python-run description missing $needle: $python", python.contains(needle))
+        }
+        val java = EngineBuiltinSkills.descriptionsEn.getValue("java-projects")
+        for (needle in listOf("zcode_jdb", "16 jdb_* tools", "project JDK 17", "external JDK 21", "-g", "directory classpath entry", "no attach", "APK/ART")) {
+            assertTrue("java-projects description missing $needle: $java", java.contains(needle))
+        }
+        val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
+        assertTrue(cli.contains("Controlled PDB and JDB are also built-in MCPs"))
+        assertFalse(cli.contains("cli-pdb"))
+        assertFalse(cli.contains("cli-jdb"))
+        val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
+        assertTrue(guide.contains("zcode_pdb"))
+        assertTrue(guide.contains("zcode_jdb"))
+        val cgo = EngineBuiltinSkills.descriptionsEn.getValue("c-go-projects")
+        assertTrue(cgo.contains("Python breakpoints use zcode_pdb"))
+        assertTrue(cgo.contains("Java console breakpoints use zcode_jdb"))
+        assertFalse(cgo.contains("every call needs approval"))
     }
 
     private companion object {

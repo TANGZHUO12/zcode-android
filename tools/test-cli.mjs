@@ -8,7 +8,7 @@
 // 钉住的规矩：
 //   - 模型手里只有 cli_list / cli_run / cli_serve / cli_stop / cli_services；没有 cli_install，装、删、开关、换档只在「设置 → CLI」里由用户做
 //   - 免确认只有 cli_list 和 cli_services；cli_run / cli_serve / cli_stop 要用户确认；常驻 serve 的纯逻辑在 tools/test-cli-serve.mjs
-//   - 清单十六个工具：libtv / curl / rust / dart / r / octave / php / dotnet / ssh / latex（只有开关）、python / ffmpeg / jdk / imagemagick / sqlline / ocr（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
+//   - 清单十七个工具：libtv / curl / rust / dart / r / octave / php / dotnet / ssh / latex / pandoc（只有开关）、python / ffmpeg / jdk / imagemagick / sqlline / ocr（开关 + 两档）；下载地址是「官方 + 镜像」，镜像只是换来源，校验不变
 //   - 老用户 1.6.6 的 libtv（注册表里没有 enabled / mode / skill）升级后照样开着、随行技能自动补上
 //   - 停用是三层硬拦：cli_run、shell 函数、启动器（files/cli/.disabled/<名字> 存在就拦，退出码 126）
 //   - 随行技能跟着「已装且开着」走：装好/打开 → 同步；停用/卸载 → 删掉并清 skillOverrides
@@ -26,6 +26,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installShellFunctions } from "../engine/cli-tools.mjs";
 import { BUILTIN_COMMANDS, BUILTIN_ENV } from "../engine/cli/builtin-tools.mjs";
+// 1.7.7：外置 Pandoc 的包清单常量（生成器产出）；下面钉 pandoc 条目时和清单逐个对。
+import { PANDOC_CONTENT_SHA256, PANDOC_DOWNLOAD_BYTES, PANDOC_INSTALLED_BYTES, PANDOC_PACKAGES_SHA256, PANDOC_PICK_BYTES, PANDOC_UNPACK_PEAK_BYTES } from "../engine/cli/pandoc-packages.mjs";
 import { respond } from "../engine/cli/http.mjs";
 import { jdkLaunchArgs, JDK_LOCALE, JDK_TMP_SUBDIR } from "../engine/cli/jdk-launch.mjs";
 import { launchJvmArgs, launchClasspath, missingDefaults, runtimeLaunchArgs } from "../engine/cli/runtime-launch.mjs";
@@ -741,8 +743,8 @@ async function main() {
   let logic;
   let ztlogic;
 
-  await test("清单：十六个工具，字段齐全；python / ffmpeg / jdk / imagemagick / sqlline / ocr 有两档和内存上限，其它工具只有开关；Godot 本版撤下", () => {
-    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
+  await test("清单：十七个工具，字段齐全；python / ffmpeg / jdk / imagemagick / sqlline / ocr 有两档和内存上限，其它工具只有开关；Godot 本版撤下", () => {
+    assert.deepEqual(CATALOG.map((entry) => entry.name), ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex", "pandoc"]);
     for (const entry of CATALOG) {
       assert.ok(entry.displayName && entry.description && entry.skill && entry.executable, `${entry.name} 缺字段`);
       if (entry.archive !== "files") assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.name} 的 sha256 不对`);
@@ -985,12 +987,17 @@ async function main() {
     assert.equal(php.memoryNote, "建议 8 GB 内存及以上的手机使用。");
   });
 
-  await test("清单：imagemagick（外置）——111 个 .deb 走 deb-pick、主入口 magick + 8 个映射入口、7 条 env、两档只管路由、glibc 2.41；内存预留 512 MB / 看门狗 1.5 GB", () => {
+  await test("清单：imagemagick（外置）——111 个 .deb 走 deb-pick、对外主入口 imagemagick（cli_run 不传 program）+ 8 个 program 映射入口（程序文件 bin/magick）、7 条 env、两档只管路由、glibc 2.41；内存预留 512 MB / 看门狗 1.5 GB", () => {
     const magick = catalogEntry("imagemagick");
     assert.ok(magick, "清单里没有 imagemagick");
     assert.equal(magick.displayName, "ImageMagick（外置）");
     assert.equal(magick.version, "7.1.1");
     assert.match(magick.description, /Ghostscript/);
+    assert.match(magick.description, /PS \/ EPS/);
+    assert.match(magick.description, /复杂后处理/);
+    assert.match(magick.description, /pdftoppm/);
+    assert.ok(!magick.description.includes("SVG / PDF"), "imagemagick 简介不应把 SVG / PDF 并列当普通 PDF 卖点");
+    assert.ok(!/(?<!image)magick/i.test(magick.description), "imagemagick 简介里不该出现裸 magick 命令名");
     assert.equal(magick.archive, "deb-pick");
     assert.equal(magick.packages.length, 111);
     for (const pkg of magick.packages) {
@@ -1008,7 +1015,9 @@ async function main() {
     for (const [name, entry] of Object.entries(magick.programs)) {
       assert.equal(entry.program, "bin/magick", `${name} 的程序该是 bin/magick`);
       assert.deepEqual(entry.prepend, [name], `${name} 的前置参数该是同名子命令`);
+      assert.ok(!/(?<!image)magick\b/i.test(entry.label), `${name} 的 label 不能教裸 magick 命令：${entry.label}`);
     }
+    assert.equal(magick.programs.convert.label, "convert（= imagemagick convert：改图、转格式）");
     assert.equal(magick.support, "imagemagick-support");
     assert.equal(magick.skill, "cli-imagemagick");
     assert.deepEqual(magick.modes, ["necessary", "heavy"]);
@@ -1095,7 +1104,7 @@ async function main() {
     assert.equal(dotnet.env.DOTNET_ROOT, "{tool}");
     assert.equal(dotnet.memoryNote, "建议 12 GB 内存及以上的手机使用。");
     // selfExe 只有 dotnet 有。systemTimezone：1.7.2 用户定「全部老工具一起开」——老的九个工具 + C# 都是 true；
-    // PHP（自己带时区库、不读 TZ）和 ImageMagick 不开。
+      // PHP（自己带时区库、不读 TZ）、ImageMagick、SSH 和 Pandoc 不开。
     for (const entry of CATALOG) {
       if (entry.name === "dotnet") continue;
       assert.equal("selfExe" in entry, false, `${entry.name} 不该有 selfExe`);
@@ -1171,6 +1180,86 @@ async function main() {
     assert.match(run.description, /SSH（ssh）/);
     assert.match(run.description, /scp \/ sftp \/ ssh-keygen/);
     assert.match(run.description, /只能密钥认证、没有交互终端、只能连 IPv4/);
+  });
+
+  await test("清单：pandoc（外置）——7 个 .deb 走 deb-pick、独立工具只有一个入口、数据目录重定向、一条 env、glibc 2.41、只有开关、512 MB / 3 GB；字节数和指纹与生成器常量一致", () => {
+    const pandoc = catalogEntry("pandoc");
+    assert.ok(pandoc, "清单里没有 pandoc");
+    assert.equal(pandoc.displayName, "Pandoc（外置）");
+    assert.equal(pandoc.version, "3.1.11.1+ds-2");
+    assert.equal(pandoc.displayVersion, "3.1.11.1+ds-2");
+    assert.match(pandoc.description, /Pandoc 3\.1\.11\.1（Debian 13 官方包/);
+    assert.match(pandoc.description, /不能直接出 PDF/);
+    assert.match(pandoc.description, /下载约 27 MB、装好约 206 MB/);
+    assert.equal(pandoc.archive, "deb-pick");
+    assert.equal(pandoc.packages.length, 7);
+    for (const pkg of pandoc.packages) {
+      assert.ok(pkg.file.endsWith(".deb"), `${pkg.file} 不是 .deb`);
+      assert.ok(Array.isArray(pkg.urls) && pkg.urls.length >= 6, `${pkg.file} 的来源太少`);
+      assert.ok(pkg.urls.every((url) => url.startsWith("https://") && !/myqcloud\.com/i.test(url)), `${pkg.file} 的来源不对`);
+      assert.ok(pkg.urls[0].startsWith("https://deb.debian.org/debian/"), `${pkg.file} 的第一个来源应是 Debian 官方`);
+      assert.ok(pkg.urls.some((url) => url.startsWith("https://snapshot.debian.org/file/")), `${pkg.file} 缺 snapshot 兜底`);
+      assert.ok(pkg.bytes > 0 && /^[0-9a-f]{64}$/.test(pkg.sha256), `${pkg.file} 缺字节数或校验值`);
+      assert.ok(Array.isArray(pkg.pick) && pkg.pick.length > 0, `${pkg.file} 没写取哪几个文件`);
+    }
+    assert.equal(pandoc.bytes, 27432972);
+    assert.equal(pandoc.bytes, PANDOC_DOWNLOAD_BYTES);
+    assert.equal(pandoc.downloadBytes, 27432972);
+    assert.equal(pandoc.bytes, pandoc.packages.reduce((sum, pkg) => sum + pkg.bytes, 0), "bytes 是 7 个包的下载字节之和");
+    // 装好字节 = 生成器按 pick 算的取件字节 + 附件目录里普通文件的总大小（附件改了没跟着改常量，这里就会红）。
+    const sumRegularFiles = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((sum, item) => {
+      const full = join(dir, item.name);
+      if (item.isDirectory()) return sum + sumRegularFiles(full);
+      return sum + (item.isFile() ? lstatSync(full).size : 0);
+    }, 0);
+    assert.equal(pandoc.installedBytes, 215236547);
+    assert.equal(pandoc.installedBytes, PANDOC_INSTALLED_BYTES);
+    assert.equal(pandoc.installedBytes, PANDOC_PICK_BYTES + sumRegularFiles(join(engineDir, "cli", "pandoc-support")));
+    // 安装内容指纹含全部 support 附件（不再是只算 7 个包的组指纹 037b440a…）：support 改动即使同 version 也改变 sha256，但该指纹不参与更新/附件修复判断。
+    assert.equal(pandoc.sha256, PANDOC_CONTENT_SHA256);
+    assert.notEqual(pandoc.sha256, PANDOC_PACKAGES_SHA256);
+    assert.equal(pandoc.sha256, "5305248f62e8cfb5a3cc384986fdc681f3f821ea96798e551cedf13c05f546d1");
+    assert.equal(pandoc.unpackPeakBytes, PANDOC_UNPACK_PEAK_BYTES);
+    assert.equal(pandoc.executable, "bin/pandoc");
+    assert.equal(pandoc.programs, undefined);
+    assert.equal(pandoc.support, "pandoc-support");
+    assert.equal(pandoc.skill, "cli-pandoc");
+    assert.equal(pandoc.modes, null);
+    assert.equal(pandoc.defaultMode, null);
+    assert.equal(modeRule("pandoc", "necessary"), "", "pandoc 没有档位，不该有规则");
+    assert.equal(pandoc.glibc, "241");
+    assert.equal(pandoc.memoryMb, 512);
+    assert.equal(pandoc.rssLimitKb, 3_145_728);
+    assert.equal(pandoc.builds, false);
+    // 独立工具：不借任何运行时、不编译、没有项目依赖目录、不声明时区 / 自身路径 / 用户信息。
+    assert.equal(pandoc.systemTimezone, true, "pandoc 声明 systemTimezone:true 跟设备时区走");
+    for (const key of ["runtime", "requires", "launch", "passthrough", "depsSubdir", "depsEnv", "programs", "selfExe", "passwd"]) {
+      assert.equal(key in pandoc, false, `pandoc 不该有 ${key}`);
+    }
+    assert.deepEqual(pandoc.redirect, { "/usr/share/pandoc": "{tool}/usr/share/pandoc" });
+    assert.deepEqual(pandoc.env, { LC_ALL: "C.UTF-8" });
+    assert.equal(pandoc.hasAuth, false);
+    assert.equal(pandoc.license, "GPL-2.0-or-later（Pandoc 本体、pandoc-data；模板为 GPL-2.0-or-later / BSD-3-Clause 双许可）+ 各依赖库许可见 LICENSES/");
+    assert.equal(pandoc.upstream, "https://pandoc.org/");
+    assert.equal(pandoc.memoryNote, "建议 8 GB 内存及以上；长文档建议 12 GB。");
+    assert.equal(pandoc.cc.headers.length, 0);
+    assert.match(pandoc.cc.unavailable, /没有 C 开发头/);
+    // 规则文件（guard-rules.cjs）：pandoc 的窄权限条目只有这些——内存预估、glibc 套、数据目录重定向、一条静态 env；没有 deps / runtime / builds。
+    const pandocApp = join(root, "pandoc-rules-app");
+    mkdirSync(pandocApp, { recursive: true });
+    const rulesFile = writeGuardRules({
+      env: { ZCODE_P26_APP_DIR: pandocApp, ZCODE_P26_FILE_SCOPE: "downloads", HOME: home, TMPDIR: join(root, "tmp"), ZCODE_ENGINE_DIR: engineDir },
+      log: () => {},
+    });
+    const pandocRule = JSON.parse(readFileSync(rulesFile, "utf8")).cliPolicy.tools.pandoc;
+    assert.deepEqual(Object.keys(pandocRule).sort(), ["env", "glibc", "memoryMb", "redirect", "systemTimezone"]);
+    assert.deepEqual(pandocRule, {
+      memoryMb: 512,
+      glibc: "241",
+      systemTimezone: true,
+      env: { LC_ALL: "C.UTF-8" },
+      redirect: { "/usr/share/pandoc": join(realpathSync(pandocApp), "files", "cli", "pandoc", "usr/share/pandoc") },
+    });
   });
 
   await test("清单：jdk 的来源是官方 GitHub + 清华三个镜像；programs 两种写法都认，8 个入口的路径和前置参数逐个对", () => {
@@ -1390,9 +1479,16 @@ async function main() {
     const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
     assert.match(byName.cli_list.description, /没有安装或删除工具/);
     assert.match(byName.cli_list.description, /不要主动劝/);
-    // 1.7.6：两档分工说明补上 OCR，规则和 MODE_RULES 一致。
+    // 1.7.6：两档分工说明补上 OCR；1.7.7：严格保持 6 个两档工具，无档位的 SSH / Pandoc 不进档位分工句。
     assert.match(byName.cli_run.description, /OCR（外置）/);
     for (const mode of ["necessary", "heavy"]) assert.ok(modeRule("ocr", mode).includes("OCR（外置）"), `OCR 的 ${mode} 档规则要提到 OCR（外置）`);
+    assert.deepEqual(CATALOG.filter((entry) => Array.isArray(entry.modes) && entry.modes.length > 0).map((entry) => entry.name), ["python", "ffmpeg", "jdk", "imagemagick", "sqlline", "ocr"]);
+    for (const name of ["ssh", "pandoc", "curl", "rust", "dart", "r", "octave", "php", "dotnet", "libtv", "latex"]) {
+      for (const mode of ["necessary", "heavy"]) assert.equal(modeRule(name, mode), "", `${name} 没有两档，不该有档位规则`);
+    }
+    assert.ok(byName.cli_run.description.includes("外置 Python、ffmpeg、JDK、ImageMagick、SQLLine 和 OCR（外置）各自和内置工具分工：按下面的档位说明选。"));
+    const tierPhrase = byName.cli_run.description.match(/外置 ([^。]+?)各自和内置工具分工：按下面的档位说明选/);
+    assert.ok(tierPhrase && !tierPhrase[1].includes("SSH") && !tierPhrase[1].includes("Pandoc"), "档位分工句不能混入无档位 SSH / Pandoc");
     assert.match(byName.cli_serve.description, /php 和 python/);
     assert.match(byName.cli_serve.description, /127\.0\.0\.1/);
     assert.match(byName.cli_serve.description, /600 秒/);
@@ -1424,7 +1520,7 @@ async function main() {
     installFake("jdk");
     const view = listView(appDir);
     assert.deepEqual(view.installed.map((tool) => tool.name), ["jdk", "libtv"]);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex", "pandoc"]);
     // 对象写法的 programs（jdk）给「入口名 → 工具名」；字符串写法的（rust）保持键名数组。
     assert.deepEqual(view.installed[0].programs, { "jdk-javac": "javac", "jdk-jar": "jar", "jdk-javap": "javap", "jdk-javadoc": "javadoc", "jdk-jmod": "jmod", "jdk-jlink": "jlink", "jdk-keytool": "keytool", "jdk-jshell": "jshell" });
     assert.match(view.hint, /设置 → CLI/);
@@ -2420,6 +2516,76 @@ async function main() {
     assert.equal(logic.plan(file, "ffmpeg", ws, cliRoot, cliHome, baseRo).deps, join(projects, sha(ws).slice(0, 16), "ffmpeg-cache"));
   });
 
+  await test("窄权限方案（原生）：pandoc 独立工具只读写当前工作区与 /dev（无 deps），只读 glibc241 不读 2.31，redirect 前缀只进只读", () => {
+    const { dataDir, wsRoot, projects, engine, cliRoot, cliHome, ws, baseRo } = narrowFixture();
+    const glibc241Dir = join(engine, "glibc241");
+    mkdirSync(glibc241Dir, { recursive: true });
+    const pandocDataDir = join(cliRoot, "pandoc", "usr/share/pandoc");
+    mkdirSync(pandocDataDir, { recursive: true });
+    const zoneinfoDir = join(engine, "zoneinfo");
+    mkdirSync(zoneinfoDir, { recursive: true });
+    const policy = {
+      appDir: dataDir, workspaceRoot: wsRoot, defaultWorkspace: join(wsRoot, "default"), projectsRoot: projects,
+      glibcDir: join(engine, "glibc"), glibc241Dir, certsDir: join(engine, "cli-certs"), zoneinfoDir,
+      tools: {
+        pandoc: { memoryMb: 512, glibc: "241", systemTimezone: true, env: { LC_ALL: "C.UTF-8" }, redirect: { "/usr/share/pandoc": join(cliRoot, "pandoc", "usr/share/pandoc") } },
+        python: { memoryMb: 512, deps: "py-ext" },
+      },
+    };
+    const file = join(root, "narrow-pandoc-plan.json");
+    writeFileSync(file, JSON.stringify({ cliPolicy: policy }));
+    const plan = logic.plan(file, "pandoc", ws, cliRoot, cliHome, baseRo);
+    assert.equal(plan.ok, "1", plan.why);
+    const wsReal = realpathSync(ws);
+    assert.equal(plan.workspace, wsReal);
+    assert.equal(plan.deps, "", "pandoc 没有专属依赖子目录，plan.deps 必须为空");
+    assert.deepEqual(plan.rw, [wsReal, "/dev"], `pandoc 可写范围只能有当前工作区和 /dev，实际是：${plan.rw.join(", ")}`);
+    assert.equal(plan.rw.includes("/usr/share/pandoc"), false, "redirect 前缀不能进可写名单");
+    assert.equal(plan.ro.includes("/usr/share/pandoc"), true, "redirect 前缀进只读名单供垫片映射前判定");
+    assert.equal(plan.ro.includes(glibc241Dir), true, "glibc 241 运行库目录该只读");
+    assert.equal(plan.ro.includes(join(engine, "glibc")), false, "pandoc 用 glibc 241，不该把 2.31 的 glibcDir 放进只读");
+    assert.equal(plan.ro.includes(join(cliRoot, "pandoc")), true, "工具自己的程序目录（含数据目录）只读");
+    assert.equal(plan.ro.includes(zoneinfoDir), true, "systemTimezone:true 的 pandoc 窄权限只读放行共用 zoneinfo 目录");
+    // 别的工具目录、别的项目、依赖目录都既不可读也不可写。
+    for (const bad of [join(cliRoot, "python"), join(cliRoot, "latex"), join(wsRoot, "ws-2"), join(projects, "other-bucket"), "/storage/emulated/0/Download"]) {
+      for (const list of [plan.rw, plan.ro]) {
+        assert.equal(list.some((entry) => entry === bad || entry.startsWith(`${bad}/`)), false, `pandoc 窄权限不该碰到 ${bad}`);
+      }
+    }
+    // 启动器给垫片的 ZC_PATH_REDIRECT 确实把 /usr/share/pandoc 指到工具目录。
+    const redir = logic.redirectEnv(file, "pandoc", join(cliRoot, "pandoc"), join(cliHome, "pandoc"));
+    assert.equal(redir.state, "1", redir.why);
+    assert.equal(redir.env, `/usr/share/pandoc|${pandocDataDir}`);
+    assert.equal(redir.set, redir.env);
+  });
+
+  await test("cli_run / runTool：pandoc 在 spawn 前的退出码边界——未装/指定 program 127、停用与 .disabled 126（只测启动前拒绝，不实跑 pandoc）", async () => {
+    resetAll();
+    try {
+      const notInstalled = await runTool("pandoc", ["--version"], { appDir, engineDir, nativeDir, env: { ...process.env } });
+      assert.equal(notInstalled.code, 127, `未装 pandoc 应回 127，实际 ${notInstalled.code}：${notInstalled.stderr}`);
+
+      installFake("pandoc", { enabled: false });
+      const off = await callTool("cli_run", { name: "pandoc", args: ["--version"] }, context());
+      assert.match(off.content[0].text, /126/, `停用时 cli_run 应报 126：${off.content[0].text}`);
+
+      installFake("pandoc", { enabled: true });
+      setDisabled(appDir, "pandoc", true);
+      const markerOff = await runTool("pandoc", ["--version"], { appDir, engineDir, nativeDir, env: { ...process.env } });
+      assert.equal(markerOff.code, 126, `.disabled 标记下应回 126，实际 ${markerOff.code}`);
+
+      setDisabled(appDir, "pandoc", false);
+      for (const program of ["bin/pandoc", "bin/other"]) {
+        const withProgram = await runTool("pandoc", ["--version"], { appDir, engineDir, nativeDir, env: { ...process.env }, program });
+        assert.equal(withProgram.code, 127, `只有一个入口的 pandoc 传 program=${program} 必须回 127，实际 ${withProgram.code}`);
+        assert.match(withProgram.stderr, /只有一个入口/);
+      }
+    } finally {
+      setDisabled(appDir, "pandoc", false);
+      resetAll();
+    }
+  });
+
   await test("窄权限方案（原生）：readDeps 只把当前项目桶的 deps/jdk、deps/android-sdk 加入只读，不进 rw；坏路径/别的工作区不放行", () => {
     const { dataDir, wsRoot, projects, engine, cliRoot, cliHome, ws, file, baseRo } = narrowFixture();
     const policy = JSON.parse(readFileSync(file, "utf8")).cliPolicy;
@@ -2799,7 +2965,7 @@ async function main() {
     assert.equal(view.installed[2].enabled, true);
     assert.equal(view.installed[2].hasAuth, true);
     assert.equal(view.installed[2].modes, null);
-    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
+    assert.deepEqual(view.available.map((tool) => tool.name), ["python", "ffmpeg", "curl", "rust", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex", "pandoc"]);
     assert.equal(view.available.find((tool) => tool.name === "ocr").downloadTimeoutMs, 15 * 60_000);
     assert.equal(view.available.find((tool) => tool.name === "latex").downloadTimeoutMs, 30 * 60_000);
     const ffmpeg = view.available.find((tool) => tool.name === "ffmpeg");

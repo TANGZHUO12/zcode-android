@@ -55,6 +55,8 @@ sealed interface EngineState {
         val mediaToken: String = "",
         /** CLI 管理接口（`/cli/` 路径，1.6.7）的独立令牌：界面进程经 Intent 交给引擎，再经秘密目录里的临时文件交给引擎读一次（读后即删），不进环境变量。 */
         val cliAdminToken: String = "",
+        /** 普通 python_run worker 连 Python 桥的专属令牌（来自秘密状态文件 pythonBridge.pythonWorkerToken，不给 UI 桥本身用）。 */
+        val pythonWorkerToken: String = "",
     ) : EngineState {
         val httpUrl: String get() = "http://$host:$port"
     }
@@ -299,6 +301,7 @@ class EngineController(private val context: Context) {
         val cliToken: String = "",
         val mediaPort: Int = 0,
         val mediaToken: String = "",
+        val pythonWorkerToken: String = "",
     )
 
     private fun readyState(status: Status): EngineState.Ready = EngineState.Ready(
@@ -318,6 +321,7 @@ class EngineController(private val context: Context) {
         cliToken = status.cliToken,
         mediaPort = status.mediaPort,
         mediaToken = status.mediaToken,
+        pythonWorkerToken = status.pythonWorkerToken,
         cliAdminToken = cliAdminToken,
     )
 
@@ -345,6 +349,7 @@ class EngineController(private val context: Context) {
                 adbw?.optInt("port", 0) ?: 0, adbw?.optString("token").orEmpty(),
                 cli?.optInt("port", 0) ?: 0, cli?.optString("token").orEmpty(),
                 media?.optInt("port", 0) ?: 0, media?.optString("token").orEmpty(),
+                python?.optString("pythonWorkerToken").orEmpty(),
             )
         }.getOrNull()
     }

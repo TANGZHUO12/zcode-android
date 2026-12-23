@@ -270,10 +270,13 @@ test("Python：配置正常时登记的内容和改动前一致（python_run 不
     assert.deepEqual(config.mcp.servers[PYTHON_SERVER_NAME], {
       command: process.execPath,
       args: [join(engineDir, "python-mcp.mjs")],
-      env: { ZCODE_PYTHON_BRIDGE_PORT: String(bridge.port), ZCODE_PYTHON_BRIDGE_TOKEN: bridge.token },
+      env: { ZCODE_PYTHON_BRIDGE_PORT: String(bridge.port), ZCODE_PYTHON_BRIDGE_TOKEN: bridge.mcpToken },
       enabled: true,
       timeoutMs: PYTHON_TIMEOUT_MS,
     });
+    assert.equal(bridge.mcpToken !== bridge.uiToken && bridge.mcpToken !== bridge.debugMcpToken, true, "普通 python MCP 只能用专属 mcpToken");
+    assert.equal(JSON.stringify(config).includes(bridge.debugMcpToken), false, "zcode 配置里绝不能出现调试 MCP 令牌");
+    assert.equal(JSON.stringify(config).includes(bridge.debugWorkerToken), false, "zcode 配置里绝不能出现调试 worker 令牌");
     // python_run 执行任意代码，必须每次走 ZCode 自己的审批：登记不能顺手把它加进清单。
     assert.deepEqual(config.permission, before.permission);
     assert.deepEqual(config.keep, before.keep);

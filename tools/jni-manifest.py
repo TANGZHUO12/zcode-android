@@ -23,8 +23,11 @@
 """
 import argparse
 import hashlib
+import os
 import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parent.parent
 JNIBS = ROOT / "android" / "prebuilts" / "jniLibs" / "arm64-v8a"
@@ -44,8 +47,41 @@ def manifest_lines():
 
 
 def write():
+    """Atomically replace SHA256SUMS.txt (write temp in same directory, then os.replace)."""
     JNIBS.parent.mkdir(parents=True, exist_ok=True)
-    MANIFEST.write_text("\n".join(manifest_lines()) + "\n", encoding="utf-8")
+    payload = ("\n".join(manifest_lines()) + "\n").encode("utf-8")
+    tmp = MANIFEST.parent / f".tmp-SHA256SUMS-{os.getpid()}.txt"
+    try:
+        with open(str(tmp), "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(tmp), str(MANIFEST))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def write_for(jni_dir: Path) -> Path:
+    """Atomic write for a custom jniLibs directory (used by isolated/standalone tests and build-native --out-dir)."""
+    jni_dir = Path(jni_dir)
+    target_manifest = jni_dir.parent / "SHA256SUMS.txt"
+    names = sorted((p for p in jni_dir.glob("*.so") if p.is_file()), key=lambda p: p.name)
+    lines = []
+    for p in names:
+        lines.append(f"{file_sha256(p)}  {p.name}\n")
+    payload = "".join(lines).encode("utf-8")
+    tmp = target_manifest.parent / f".tmp-SHA256SUMS-{os.getpid()}.txt"
+    try:
+        with open(str(tmp), "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(tmp), str(target_manifest))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return target_manifest
 
 
 def check():

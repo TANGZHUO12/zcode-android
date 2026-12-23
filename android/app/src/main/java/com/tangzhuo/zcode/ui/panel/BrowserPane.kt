@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -93,6 +92,7 @@ import java.io.File
 import com.tangzhuo.zcode.engine.EnginePrefs
 import com.tangzhuo.zcode.engine.FileAccessScope
 import kotlin.coroutines.resume
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 
 /** 内置浏览器没法完成某个操作时带的原因码（和上游的九个错误码对齐）。 */
 class BrowserFailure(val code: String, message: String) : IOException(message)
@@ -276,7 +276,7 @@ private fun TabContent(tab: BrowserTab, toast: (String) -> Unit) {
                 contentDescription = if (recordingSince != null) Texts.BROWSER_RECORD_STOP else Texts.BROWSER_RECORD,
             )
         }
-        if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp))
+        if (progress in 1..99) LocalArtStyleSpec.current.linearProgress(Modifier.fillMaxWidth().height(2.dp), progress / 100f, ZCodeTheme.colors.brand)
         // 界面这边也裁到 WebView 自己的范围里（WebView 自己那边也设了，两头都做）：
         // 系统 WebView 没加载过页面时，会把它所在裁剪区域里的东西整个清掉；而 Compose 放原生 View 的容器默认不裁剪，
         // 这个区域就是整个窗口——面板一开整屏变白、连左侧栏都没了（2026-12-04 用户实测）。

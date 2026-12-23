@@ -13,10 +13,14 @@
 //   3. tools/pack-gcc-toolchain.py --check：ELF 对齐、无 Termux 路径、数据包无链接、crt 未 strip。
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { installShellFunctions, prepareGccTools } from "../engine/gcc-tools.mjs";
+import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { checkGccVersionMinArgs, installShellFunctions, prepareGccTools, RSP_SCANNER_FILENAME } from "../engine/gcc-tools.mjs";
+import { builtinGccFlags } from "../engine/cli/builtin-tools.mjs";
+
+const require = createRequire(import.meta.url);
 
 const root = resolve(import.meta.dirname, "..");
 const engineDir = join(root, "engine");
@@ -35,8 +39,8 @@ const test = (name, body) => {
 };
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** 一个假的 App 目录：files/bin 里放假的 gcc / g++，files/gcc/<版本>/lib/gcc/... 放一个空的数据目录。 */
-function fakeApp({ withGcc = true, withData = true } = {}) {
+/** 一个假的 App 目录：files/bin 里放假的 gcc / g++（及真机 linkTools 同摆法的 node 入口），files/gcc/<版本>/lib/gcc/... 放一个空的数据目录。 */
+function fakeApp({ withGcc = true, withData = true, withNode = true } = {}) {
   const app = join(scratch, `app-${passed}-${Math.random().toString(16).slice(2)}`);
   const files = join(app, "files");
   const bin = join(files, "bin");
@@ -51,6 +55,7 @@ function fakeApp({ withGcc = true, withData = true } = {}) {
       chmodSync(file, 0o755);
     }
   }
+  if (withNode) symlinkSync(process.execPath, join(bin, "node"));
   if (withData) writeFileSync(join(files, "run", "gcc-home"), gccRoot + "\n");
   const home = join(files, "home");
   // 真机上 ~/.zcode/gcc-tools.sh 是引擎启动时写进 files/home 的；这里照做，让脚本 source 得到。
@@ -153,12 +158,37 @@ function keyValues(result) {
 function expectedGccFlags(app, root) {
   return `-B${join(app, "files")}/bin/ -B${root}/lib/gcc/aarch64-linux-android/16/ --sysroot=${root}/sysroot`
     + ` -isystem ${root}/aarch64-linux-android/include/c++/16`
-    + ` -isystem ${root}/aarch64-linux-android/include/c++/16/aarch64-linux-android`;
+    + ` -isystem ${root}/aarch64-linux-android/include/c++/16/aarch64-linux-android`
+    + ` -mandroid-version-min=29`;
 }
 
 function argsOf(result) {
   return result.out.split("\n").filter((line) => line.startsWith("ARG=")).map((line) => line.slice(4));
 }
+
+/** 用仓库自带的 libiberty expandargv + Android extra-options 驱动模型（gcc-driver-model.py）算真实展开后的 API 计划。 */
+function driverPlans(argvs, deviceSdk = "34") {
+  const modelScript = join(root, "tools", "test-fixtures", "gcc-driver-model.py");
+  const py = [
+    "import functools, importlib.util, json, sys",
+    'spec = importlib.util.spec_from_file_location("gm", sys.argv[1])',
+    "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+    "m.load_binary_facts = functools.lru_cache(maxsize=2)(m.load_binary_facts)",
+    "out = []",
+    "for a in json.loads(sys.argv[2]):",
+    "    try:",
+    "        p = m.compute_plan(a, device_sdk=sys.argv[3])",
+    '        out.append({"ok": bool(p.get("ok")), "apiMin": p.get("apiMin"), "count": p.get("apiMinOptionCount"), "minSdkDefs": p.get("minSdkMacroDefCount"), "error": p.get("error")})',
+    "    except Exception as e:",
+    '        out.append({"ok": False, "apiMin": None, "count": None, "minSdkDefs": None, "error": type(e).__name__ + ": " + str(e)})',
+    "print(json.dumps(out))",
+  ].join("\n");
+  const r = spawnSync("python3", ["-I", "-c", py, modelScript, JSON.stringify(argvs), String(deviceSdk)], { encoding: "utf8", timeout: 60000 });
+  assert.equal(r.status, 0, `驱动模型执行失败：${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
+
+const countApi = (args) => args.filter((a) => a.startsWith("-mandroid-version-min=")).length;
 
 try {
   // ── 1. 函数文件 ────────────────────────────────────────────────────────────
@@ -184,7 +214,7 @@ try {
     assert.equal(readFileSync(second.functions.functions, "utf8"), functions);
   });
 
-  test("gcc / g++ 带的是探针 §7.2 那 5 个参数，用户参数原样接在后面；路径从 files/run/gcc-home 读", () => {
+  test("gcc / g++ 带的是探针 §7.2 那 5 个路径参数 + 默认 API29，用户参数原样接在后面；路径从 files/run/gcc-home 读", () => {
     const { app, files, gccRoot, home: appHome } = fakeApp();
     const env = { ZCODE_P26_APP_DIR: app };
     for (const [name, program] of [["gcc", "gcc"], ["g++", "g++"]]) {
@@ -197,8 +227,9 @@ try {
         `--sysroot=${gccRoot}/sysroot`,
         "-isystem", `${gccRoot}/aarch64-linux-android/include/c++/16`,
         "-isystem", `${gccRoot}/aarch64-linux-android/include/c++/16/aarch64-linux-android`,
+        "-mandroid-version-min=29",
         "-O2", "hello.c", "-o", "出",
-      ], `${name} 的 5 个参数或用户参数不对`);
+      ], `${name} 的 5 个路径参数、默认 API 参数或用户参数不对`);
     }
     // 没有 ZCODE_P26_APP_DIR 时用 $HOME/.. 找 files（用户自己起的 shell 也是这样）。
     const fallback = inBash("gcc --version", {}, appHome);
@@ -206,7 +237,308 @@ try {
     assert.equal(argsOf(fallback)[0], `-B${files}/bin/`);
   });
 
-  test("ZCODE_GCC_HOME 指到别处时优先用它；导出给 Makefile 的 ZCODE_GCC_FLAGS 是同样 5 个参数", () => {
+  test("显式 -mandroid-version-min 策略：默认 29 只在未显式给出时加一次；显式更高 API 与 @rsp 原样透传给驱动", () => {
+    const { app, home: appHome } = fakeApp();
+    const env = { ZCODE_P26_APP_DIR: app };
+    const countApi = (args) => args.filter((a) => a.startsWith("-mandroid-version-min=")).length;
+
+    for (const prog of ["gcc", "g++"]) {
+      const explicitHigh = inBash(`${prog} -mandroid-version-min=34 -c x.cpp`, env, appHome);
+      assert.equal(explicitHigh.code, 0, explicitHigh.err);
+      assert.deepEqual(argsOf(explicitHigh).filter((a) => a.startsWith("-mandroid-version-min=")), ["-mandroid-version-min=34"]);
+
+      const rsp = join(app, `api flags-${prog}.rsp`);
+      writeFileSync(rsp, '"-mandroid-version-min=35" -O2\n');
+      const viaRsp = inBash(`${prog} @'${rsp}' -c x.c`, env, appHome);
+      assert.equal(viaRsp.code, 0, viaRsp.err);
+      assert.equal(countApi(argsOf(viaRsp)), 0, "响应文件里已显式给值时函数不再补 29（参数表里只剩 @rsp 本身）");
+
+      const invalid = inBash(`${prog} -mandroid-version-min=9 -c x.c`, env, appHome);
+      assert.equal(invalid.code, 0, invalid.err);
+      assert.deepEqual(argsOf(invalid).filter((a) => a.startsWith("-mandroid-version-min=")), ["-mandroid-version-min=9"],
+        "非法显式值不由包装器吞掉或改成 29，交给驱动报 invalid platform version");
+    }
+  });
+
+  test("嵌套 @rsp 与 libiberty 引号/反斜杠：显式更高 API 只保留用户值，驱动展开后恰好一个值", () => {
+    const { app, home: appHome } = fakeApp();
+    const env = { ZCODE_P26_APP_DIR: app };
+    const dir = join(app, "rsp 目录");
+    mkdirSync(dir, { recursive: true });
+
+    // 1) outer.rsp -> inner.rsp（路径带空格、外层双引号 @、内层单引号显式 34）
+    const inner = join(dir, "inner flags.rsp");
+    writeFileSync(inner, "'-mandroid-version-min=34' -O2\n");
+    const outer = join(dir, "outer flags.rsp");
+    writeFileSync(outer, `@"${inner}" -Wall\n`);
+
+    const runs = [];
+    for (const prog of ["gcc", "g++"]) {
+      const r = inBash(`${prog} @'${outer}' -c x.c`, env, appHome);
+      assert.equal(r.code, 0, r.err);
+      const argv = argsOf(r);
+      assert.equal(countApi(argv), 0, `${prog} 不得再补 29：${JSON.stringify(argv)}`);
+      assert.ok(argv.includes(`@${outer}`));
+      runs.push(argv);
+    }
+
+    // 2) 反斜杠转义数字 3\5 -> 35；相邻单双引号拼接 "-mandroid-version-min=" '36' -> 36；单引号包裹嵌套 @路径
+    const innerEsc = join(dir, "esc.rsp");
+    writeFileSync(innerEsc, "-mandroid-version-min=3\\5 -O2\n");
+    const outerEsc = join(dir, "outer-esc.rsp");
+    writeFileSync(outerEsc, `@${innerEsc.split(" ").join("\\ ")}\n`);
+    const rEsc = inBash(`gcc @"${outerEsc}" -c x.c`, env, appHome);
+    assert.equal(rEsc.code, 0, rEsc.err);
+    assert.equal(countApi(argsOf(rEsc)), 0);
+
+    const innerCat = join(dir, "cat.rsp");
+    writeFileSync(innerCat, "\"-mandroid-version-min=\"'36'\n");
+    const outerCat = join(dir, "outer-cat.rsp");
+    writeFileSync(outerCat, `'@${innerCat}'\n`);
+    const rCat = inBash(`g++ '@${outerCat}' -c x.cpp`, env, appHome);
+    assert.equal(rCat.code, 0, rCat.err);
+    assert.equal(countApi(argsOf(rCat)), 0);
+
+    // 3) 嵌套 @ 本身没有显式值、但同一外层文件后段有显式 37：扫完嵌套后必须继续扫外层剩余 token。
+    const innerPlain = join(dir, "inner-plain.rsp");
+    writeFileSync(innerPlain, "-O2 -DNAME=1\n");
+    const outerTail = join(dir, "outer-tail.rsp");
+    writeFileSync(outerTail, `@"${innerPlain}" -mandroid-version-min=37\n`);
+    const rTail = inBash(`gcc @'${outerTail}' -c x.c`, env, appHome);
+    assert.equal(rTail.code, 0, rTail.err);
+    assert.equal(countApi(argsOf(rTail)), 0);
+    runs.push(argsOf(rEsc), argsOf(rCat), argsOf(rTail));
+
+    // 4) 无显式值的普通 @rsp：函数照常补一次 29，展开后只有 29。
+    const plainRsp = join(dir, "plain.rsp");
+    writeFileSync(plainRsp, '-O2 -DSTR="a b" src.c\n');
+    const rPlain = inBash(`gcc @'${plainRsp}' -c src.c`, env, appHome);
+    assert.equal(rPlain.code, 0, rPlain.err);
+    const plainArgs = argsOf(rPlain);
+    assert.deepEqual(plainArgs.filter((a) => a.startsWith("-mandroid-version-min=")), ["-mandroid-version-min=29"]);
+    runs.push(plainArgs);
+
+    const plans = driverPlans(runs, "34");
+    assert.deepEqual(plans.slice(0, 2).map((p) => [p.ok, p.apiMin, p.count, p.minSdkDefs]), [
+      [true, "34", 1, 1], [true, "34", 1, 1],
+    ], `嵌套 34 计划不对：${JSON.stringify(plans)}`);
+    assert.equal(plans[2].apiMin, "35", JSON.stringify(plans[2]));
+    assert.equal(plans[2].count, 1);
+    assert.equal(plans[3].apiMin, "36", JSON.stringify(plans[3]));
+    assert.equal(plans[3].count, 1);
+    assert.equal(plans[4].apiMin, "37", JSON.stringify(plans[4]));
+    assert.equal(plans[4].count, 1);
+    assert.equal(plans[5].apiMin, "29");
+    assert.equal(plans[5].count, 1);
+
+    // 5) 精度反例：引号内 token 以 -O2 开头而非 -mandroid-version-min= 开头，不能因子串匹配误判为用户显式 API。
+    const tricky = join(dir, "tricky.rsp");
+    writeFileSync(tricky, '"-O2 -mandroid-version-min=34"\n');
+    assert.equal(checkGccVersionMinArgs([`@${tricky}`]).status, "absent");
+    const rTricky = inBash(`gcc @'${tricky}' -c x.c`, env, appHome);
+    assert.equal(rTricky.code, 0, rTricky.err);
+    assert.deepEqual(argsOf(rTricky).filter((a) => a.startsWith("-mandroid-version-min=")), ["-mandroid-version-min=29"]);
+
+    // 6) 相对路径嵌套 @ 按当前工作目录解析（与 libiberty expandargv 一致）。
+    const sub = join(dir, "cwd");
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, "inner.rsp"), "-mandroid-version-min=33\n");
+    writeFileSync(join(sub, "outer.rsp"), "@inner.rsp -O2\n");
+    const rRel = inBash(`cd '${sub}' && gcc @outer.rsp -c x.c`, env, appHome);
+    assert.equal(rRel.code, 0, rRel.err);
+    assert.equal(countApi(argsOf(rRel)), 0, "CWD 相对嵌套 @inner.rsp 里的显式 33 必须被识别");
+  });
+
+  test("rsp 循环、缺失/不可读、超深度与解析器故障 fail-closed；菱形重复包含不误判循环", () => {
+    const { app, bin, home: appHome } = fakeApp();
+    const env = { ZCODE_P26_APP_DIR: app };
+    const dir = join(app, "edge");
+    mkdirSync(dir, { recursive: true });
+    const inner34 = join(dir, "inner34.rsp");
+    writeFileSync(inner34, "-mandroid-version-min=34\n");
+    const outer34 = join(dir, "outer34.rsp");
+    writeFileSync(outer34, `@${inner34}\n`);
+    const plainNoApi = join(dir, "plain-no-api.rsp");
+    writeFileSync(plainNoApi, "-O2\n");
+
+    // 自环（绝对路径）与互相环（经符号链接别名回指）都在百毫秒级返回且不补 29。
+    const selfRsp = join(dir, "self.rsp");
+    writeFileSync(selfRsp, `@${selfRsp} -O2\n`);
+    const aRsp = join(dir, "a.rsp");
+    const bRsp = join(dir, "b.rsp");
+    const aliasA = join(dir, "alias-a.rsp");
+    writeFileSync(aRsp, `@${bRsp}\n`);
+    writeFileSync(bRsp, `@${aliasA}\n`);
+    symlinkSync(aRsp, aliasA);
+
+    const t0 = Date.now();
+    const selfRes = inBash(`gcc @'${selfRsp}' -c x.c`, env, appHome);
+    const cycRes = inBash(`g++ @'${aRsp}' -c x.cpp`, env, appHome);
+    assert.ok(Date.now() - t0 < 10000, "循环检测必须立即终止，不得卡住");
+    assert.equal(selfRes.code, 0, selfRes.err);
+    assert.equal(cycRes.code, 0, cycRes.err);
+    assert.equal(countApi(argsOf(selfRes)), 0, "自环必须失败关闭不补 29");
+    assert.equal(countApi(argsOf(cycRes)), 0, "符号链接别名互环必须失败关闭不补 29");
+    assert.equal(checkGccVersionMinArgs([`@${aRsp}`]).status, "unknown");
+    assert.equal(checkGccVersionMinArgs([`@${aRsp}`]).reason, "cycle");
+
+    // 菱形重复包含（outer 引用两次 common，common 无版本参数）不是循环：正常确认 absent 并补 29。
+    const common = join(dir, "common.rsp");
+    writeFileSync(common, "-O2 -Wall\n");
+    const diamond = join(dir, "diamond.rsp");
+    writeFileSync(diamond, `@${common} @${common}\n`);
+    assert.deepEqual(checkGccVersionMinArgs([`@${diamond}`]), { status: "absent", reason: null });
+    const dia = inBash(`gcc @'${diamond}' -c x.c`, env, appHome);
+    assert.deepEqual(argsOf(dia).filter((a) => a.startsWith("-mandroid-version-min=")), ["-mandroid-version-min=29"]);
+    assert.deepEqual(driverPlans([argsOf(dia)], "34").map((p) => [p.ok, p.apiMin, p.count]), [[true, "29", 1]]);
+
+    // 缺失文件（argv 直接 @、嵌套 @、目录冒充 rsp）：全部不补 29；驱动模型遇到缺失 rsp 失败，不会静默按 29 编出产物。
+    const missOuter = join(dir, "miss-outer.rsp");
+    writeFileSync(missOuter, `-O2 @${join(dir, "no-such-inner.rsp")}\n`);
+    const missingDir = join(dir, "not-a-file");
+    mkdirSync(missingDir);
+    const m1 = inBash(`gcc @${join(dir, "no-such.rsp")} -c x.c`, env, appHome);
+    const m2 = inBash(`gcc @'${missOuter}' -c x.c`, env, appHome);
+    const m3 = inBash(`gcc @'${missingDir}' -c x.c`, env, appHome);
+    for (const m of [m1, m2, m3]) {
+      assert.equal(m.code, 0, m.err);
+      assert.equal(countApi(argsOf(m)), 0, `不可展开输入不得补 29：${m.out}`);
+    }
+    const mPlans = driverPlans([argsOf(m1), argsOf(m2), argsOf(m3)], "34");
+    for (const p of mPlans) assert.equal(p.ok, false, "缺失 rsp 在驱动端应当直接报错，fail-closed 后不会以默认 29 编成");
+
+    // 递归深度与 C wrapper 同上限（顶层 depth 0，最深文件 depth 4）：
+    // depth 4 文件里的显式 34 能直接识别；更深（depth 5 才出现值）处 stop 展开属于未知，失败关闭不补 29，驱动仍只展开用户自己的 34。
+    const chain = (count, leafContent) => {
+      const paths = [];
+      for (let i = 0; i < count; i++) {
+        const p = join(dir, `depth-${count}-${i}.rsp`);
+        paths.push(p);
+      }
+      for (let i = 0; i < count - 1; i++) writeFileSync(paths[i], `@${paths[i + 1]}\n`);
+      writeFileSync(paths[count - 1], leafContent);
+      return paths[0];
+    };
+    const atDepth4 = chain(5, "-mandroid-version-min=34\n");
+    assert.deepEqual(checkGccVersionMinArgs([`@${atDepth4}`]).status, "found");
+    const rD4 = inBash(`gcc @'${atDepth4}' -c x.c`, env, appHome);
+    assert.equal(countApi(argsOf(rD4)), 0);
+
+    const atDepth5 = chain(6, "-mandroid-version-min=34\n");
+    const resD5 = checkGccVersionMinArgs([`@${atDepth5}`]);
+    assert.deepEqual(resD5, { status: "unknown", reason: "depth" });
+    const rD5 = inBash(`g++ @'${atDepth5}' -c x.cpp`, env, appHome);
+    assert.equal(countApi(argsOf(rD5)), 0, "超深度未展开嵌套 @ 必须失败关闭不补 29");
+    const dPlans = driverPlans([argsOf(rD4), argsOf(rD5)], "34");
+    assert.deepEqual(dPlans.map((p) => [p.ok, p.apiMin, p.count]), [[true, "34", 1], [true, "34", 1]]);
+
+    // 解析器脚本缺失或 node 异常：含 @rsp 失败关闭不补 29；不含 @rsp 的普通编译仍补默认 29。
+    const scanner = join(appHome, ".zcode", RSP_SCANNER_FILENAME);
+    assert.ok(existsSync(scanner), "installShellFunctions 必须写出同源 rsp 扫描器");
+    const mod = require(scanner);
+    assert.equal(typeof mod.scanGccVersionMin, "function");
+    renameSync(scanner, scanner + ".bak");
+    try {
+      const noScriptRsp = inBash(`gcc @'${plainNoApi}' -c x.c`, env, appHome);
+      const noScriptArgv = inBash("gcc -O2 -c x.c", env, appHome);
+      assert.equal(countApi(argsOf(noScriptRsp)), 0, "扫描脚本缺失时 @rsp 必须失败关闭不补 29");
+      assert.deepEqual(argsOf(noScriptArgv).filter((a) => a.startsWith("-mandroid-version-min=")), ["-mandroid-version-min=29"], "无 @rsp 普通编译不依赖扫描脚本");
+    } finally {
+      renameSync(scanner + ".bak", scanner);
+    }
+
+    // $files/bin/node 缺失时回退 PATH 里的 node；PATH 也没有 node 时失败关闭。
+    const noBinNode = fakeApp({ withNode: false });
+    const plainOnly = join(dir, "only-o2.rsp");
+    writeFileSync(plainOnly, "-O2\n");
+    const nodeDir = dirname(process.execPath);
+    const viaPathNode = inBash(`gcc @${outer34} -c x.c`, { ZCODE_P26_APP_DIR: noBinNode.app, PATH: `${nodeDir}:/usr/bin:/bin` }, noBinNode.home);
+    assert.equal(viaPathNode.code, 0, viaPathNode.err);
+    assert.equal(countApi(argsOf(viaPathNode)), 0, "files/bin 无 node 时应能回退 PATH 中的 node 找到嵌套显式值");
+    const noNodeAnywhere = inBash(`gcc @${outer34} -c x.c`, { ZCODE_P26_APP_DIR: noBinNode.app, PATH: "/usr/bin:/bin" }, noBinNode.home);
+    assert.equal(noNodeAnywhere.code, 0, noNodeAnywhere.err);
+    assert.equal(countApi(argsOf(noNodeAnywhere)), 0, "完全无 node 时含 @rsp 必须失败关闭不补 29");
+
+    // $files/bin/node 存在但执行失败（退出码非 0/20）也按失败关闭处理。
+    rmSync(join(bin, "node"));
+    writeFileSync(join(bin, "node"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(bin, "node"), 0o755);
+    const brokenNode = inBash(`gcc @'${plainOnly}' -c x.c`, env, appHome);
+    assert.equal(brokenNode.code, 0, brokenNode.err);
+    assert.equal(countApi(argsOf(brokenNode)), 0, "node 崩溃/非预期退出码时必须失败关闭不补 29");
+  });
+
+  test("共享 64MiB 读取预算：默认 64MiB 内值正常识别、超预算 fail-closed 不补 29", () => {
+    const { app, home: appHome } = fakeApp();
+    const env = { ZCODE_P26_APP_DIR: app };
+    const dir = join(app, "budget");
+    mkdirSync(dir, { recursive: true });
+
+    // 小预算单元测试：预算跨多个 argv @file 共享，前一文件吃掉预算后后一文件只能扫一部分 -> unknown/budget。
+    const f1 = join(dir, "b1.rsp");
+    const f2 = join(dir, "b2.rsp");
+    writeFileSync(f1, "x".repeat(600) + "\n");
+    writeFileSync(f2, " ".repeat(300) + "-mandroid-version-min=34\n");
+    assert.deepEqual(checkGccVersionMinArgs([`@${f1}`, `@${f2}`], { budgetBytes: 700 }), { status: "unknown", reason: "budget" });
+    assert.equal(checkGccVersionMinArgs([`@${f1}`, `@${f2}`], { budgetBytes: 5000 }).status, "found");
+    // 预算正好卡在文件末尾但尚未读到 EOF：保守视为未证明读完（fail-closed）。
+    const exact = join(dir, "exact.rsp");
+    writeFileSync(exact, "-O2");
+    assert.deepEqual(checkGccVersionMinArgs([`@${exact}`], { budgetBytes: 3 }), { status: "unknown", reason: "budget" });
+    assert.equal(checkGccVersionMinArgs([`@${exact}`], { budgetBytes: 4 }).status, "absent");
+
+    // 真实默认 64MiB（稀疏文件，不占真实磁盘块；空洞为 NUL 字节，走 latin1 字节级扫描）：
+    // 超出 64MiB 之后的显式 34 读不到 -> fail-closed（不补 29），状态 reason=budget。
+    const LIMIT = 64 * 1024 * 1024;
+    const bigOver = join(dir, "big-over.rsp");
+    const fd = openSync(bigOver, "w");
+    try {
+      writeSync(fd, "-mandroid-version-min=34", LIMIT + 1024, "utf8");
+      writeSync(fd, "x", LIMIT + 4095, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+    assert.equal(statSync(bigOver).size, LIMIT + 4096);
+    const t0 = Date.now();
+    assert.deepEqual(checkGccVersionMinArgs([`@${bigOver}`]), { status: "unknown", reason: "budget" });
+    const rBig = inBash(`gcc @'${bigOver}' -c x.c`, env, appHome);
+    assert.equal(rBig.code, 0, rBig.err);
+    assert.equal(countApi(argsOf(rBig)), 0, "超出 64MiB 预算的文件不得补 29");
+    assert.ok(Date.now() - t0 < 15000, `64MiB 预算扫描过慢：${Date.now() - t0}ms`);
+
+    // 同一文件预算内在开头就给显式 34 -> 正常命中（即使文件总长超过 64MiB 也短路径立即返回）。
+    const bigHit = join(dir, "big-hit.rsp");
+    writeFileSync(bigHit, "-mandroid-version-min=34\n");
+    const rHit = inBash(`gcc @'${bigHit}' -c x.c`, env, appHome);
+    assert.equal(countApi(argsOf(rHit)), 0);
+    assert.equal(checkGccVersionMinArgs([`@${bigHit}`]).status, "found");
+  });
+
+  test("ZCODE_GCC_FLAGS 与 builtin make 注入参数不回归：默认恰好一个 API29，Makefile 显式 filter-out 后只有用户值", () => {
+    const { app, home: appHome } = fakeApp();
+    const shellFlags = inBash('printf "FLAGS=%s\\n" "$ZCODE_GCC_FLAGS"', { ZCODE_P26_APP_DIR: app }, appHome).out.trim().slice(6);
+    const builtinFlags = builtinGccFlags(app);
+    assert.equal(shellFlags, builtinFlags, "shell ZCODE_GCC_FLAGS 与 builtin make 注入参数必须同源一致");
+    assert.equal(countApi(shellFlags.split(" ")), 1);
+    assert.ok(shellFlags.endsWith(" -mandroid-version-min=29"));
+
+    // 用真实 make（宿主 make）展开 Makefile，确认 builtin make 使用 ZCODE_GCC_FLAGS 时默认只有 API29。
+    const mk = [
+      "CC := /bin/echo CC",
+      "CFLAGS := $(ZCODE_GCC_FLAGS)",
+      "all:",
+      "\t@$(CC) $(CFLAGS)",
+      "",
+    ].join("\n");
+    const r = spawnSync("/usr/bin/make", ["-s", "-f", "-"], {
+      input: mk, encoding: "utf8", cwd: app, env: { ...process.env, ZCODE_GCC_FLAGS: builtinFlags },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const tokens = r.stdout.trim().split(/\s+/);
+    assert.deepEqual(tokens.filter((t) => t.startsWith("-mandroid-version-min=")), ["-mandroid-version-min=29"]);
+  });
+
+  test("ZCODE_GCC_HOME 指到别处时优先用它；导出给 Makefile 的 ZCODE_GCC_FLAGS 是同样 5 个路径参数 + 默认 API29", () => {
     const { app, gccRoot, home: appHome } = fakeApp();
     const other = join(scratch, "other-gcc");
     mkdirSync(join(other, "lib", "gcc", "aarch64-linux-android", "16"), { recursive: true });
@@ -216,6 +548,8 @@ try {
     assert.equal(argsOf(result)[1], `-B${other}/lib/gcc/aarch64-linux-android/16/`);
     const flags = result.out.split("\n").find((line) => line.startsWith("FLAGS=")).slice(6);
     assert.match(flags, new RegExp(`^-B${escape(join(app, "files"))}/bin/ -B${escape(other)}/lib/gcc/aarch64-linux-android/16/ --sysroot=${escape(other)}/sysroot -isystem ${escape(other)}/aarch64-linux-android/include/c\\+\\+/16 -isystem `));
+    assert.ok(flags.endsWith(" -mandroid-version-min=29"), "ZCODE_GCC_FLAGS 末尾应带默认 API29");
+    assert.equal((flags.match(/-mandroid-version-min=/g) || []).length, 1);
     // 5 段路径：2 个 -B、1 个 --sysroot、2 个 -isystem。
     assert.equal((flags.match(/-B/g) || []).length, 2);
     assert.equal((flags.match(/--sysroot=/g) || []).length, 1);
@@ -323,7 +657,7 @@ try {
     const { app, gccRoot, home: appHome } = fakeApp();
     const snapshot = makeUpstreamSnapshot(appHome, { ZCODE_P26_APP_DIR: app }, "gcc");
     const baseEnv = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: appHome, ZCODE_P26_APP_DIR: app };
-    const functionKeys = ["gcc", "g++", "zc-run", "zc_gcc_root"];
+    const functionKeys = ["gcc", "g++", "zc-run", "zc_gcc_root", "zc_gcc_has_version_min"];
     const probe = [
       ...functionKeys.map((name) => `printf "FN_${name}=%s\\n" "$(type -t ${name})"`),
       'printf "ENV_ZCODE_GCC_FLAGS=%s\\n" "${ZCODE_GCC_FLAGS-}"',

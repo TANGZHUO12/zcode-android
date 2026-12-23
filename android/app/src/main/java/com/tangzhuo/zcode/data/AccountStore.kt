@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.data
 
 import android.util.Log
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +20,7 @@ sealed interface AccountState {
     data object Unknown : AccountState
     data object SignedOut : AccountState
     data class SignedIn(val providerId: String?, val user: JsonObject) : AccountState {
-        val displayName: String get() = user.str("displayName")?.takeIf { it.isNotBlank() } ?: user.str("username")?.takeIf { it.isNotBlank() } ?: "ZCode"
+        val displayName: String get() = user.str("displayName")?.takeIf { it.isNotBlank() } ?: user.str("username")?.takeIf { it.isNotBlank() } ?: BrandText.APP_NAME
         val id: String? get() = user.str("id")
         val avatarUrl: String? get() = user.str("avatarUrl")?.takeIf { it.isNotBlank() }
     }

@@ -2,7 +2,8 @@
 //
 // 装的过程（任何一步不对就整份回滚，不留半个工具，装完成功或失败都立刻删下载包和 staging）：
 //   0. 先清掉上次装到一半被杀掉留下的 .staging-* / .old-* 和残留下载包
-//   1. 幂等 / 不降级判断（同版本直接返回 already；清单更旧不降级；更新保留家目录和用户的 enabled / mode）
+//   1. 幂等 / 不降级判断（同版本直接返回 already；内容指纹只用于完整性/来源核对，不触发更新或附件修复；
+//      清单更旧不降级；安装保留家目录和用户的 enabled / mode）
 //   2. 空间预检（fs.statfsSync：剩余空间必须 >= 压缩包 + 解压后目标 + 100 MB）
 //   3. 多源流式下载 + 边下边算 sha256 + 字节数和校验值核对（download.mjs）
 //   4. 按 archive 类型解包：zip-single / zip-tree / tar-gz-tree / tar-xz-pick / deb-pick（多包，tar.mjs）/ files（1.7.4：多个文件逐个落到 dest）；
@@ -51,6 +52,7 @@ import { DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_TOTAL_TIMEOUT_MS, downloadWithMirrors 
 import {
   CATALOG,
   catalogEntry,
+  directorySize,
   homeDir,
   isDisabled,
   normalizeRecord,
@@ -348,6 +350,11 @@ export function validateCatalogEntryFields(entry, makeError = (message) => new E
       /[\/\\\u0000-\u001f\u007f]/.test(value)
     ) {
       fail("homeSupport", "必须是 engine/cli 下的一个目录名（不含路径分隔符，不是 . 或 ..）", value);
+    }
+  }
+  if (entry.unpackPeakBytes !== undefined) {
+    if (!Number.isSafeInteger(entry.unpackPeakBytes) || entry.unpackPeakBytes <= 0) {
+      fail("unpackPeakBytes", "必须是正整数（下载/解包阶段磁盘峰值字节上界）", entry.unpackPeakBytes);
     }
   }
   if (entry.downloadTimeoutMs !== undefined) {
@@ -661,12 +668,22 @@ function entryProgressTotal(entry) {
   return entry.bytes ?? 0;
 }
 
-/** 空间预检：剩余空间不够「压缩包 + 解压后目标 + 100 MB」就人话拒绝。附加包的下载字节也算进去。 */
-function checkFreeSpace(targetDir, entry, statfsImpl) {
+/**
+ * 空间预检：剩余空间不够「下载/解包峰值（含 data.tar 临时文件）+ 升级时旧目录占用 + 100 MB」就人话拒绝。
+ * - 未声明 unpackPeakBytes 的老条目：峰值上界沿用 downloadBytes + installedBytes（与原行为一致）。
+ * - 声明了 unpackPeakBytes 的 deb-pick 条目（如 pandoc）：生成器已按「解完即删 deb、data.tar 临时文件与取件并存」算出下载/解包阶段峰值上界，
+ *   与 downloadBytes / installedBytes 取最大；升级时旧目录 dir 要到核对完才从 .old- 删掉，其真实字节（oldDirBytes）必须额外加上。
+ * 附加包的下载字节也算在 downloadBytes 里。只读 statfs，不够时在下载前抛错（不产生任何下载流量）。
+ */
+function checkFreeSpace(targetDir, entry, statfsImpl, oldDirBytes = 0) {
   mkdirSync(targetDir, { recursive: true });
   const downloadBytes = entryDownloadBytes(entry);
   const installedBytes = entry.installedBytes ?? downloadBytes * 3;
-  const requiredBytes = downloadBytes + installedBytes + EXTRA_FREE_BYTES;
+  const unpackPeakBytes =
+    Number.isSafeInteger(entry.unpackPeakBytes) && entry.unpackPeakBytes > 0 ? entry.unpackPeakBytes : (downloadBytes + installedBytes);
+  const peakBeforeOld = Math.max(downloadBytes, unpackPeakBytes, installedBytes);
+  const extraOld = Number.isSafeInteger(oldDirBytes) && oldDirBytes > 0 ? oldDirBytes : 0;
+  const requiredBytes = peakBeforeOld + extraOld + EXTRA_FREE_BYTES;
   let stats;
   try {
     stats = statfsImpl(targetDir);
@@ -1071,7 +1088,8 @@ async function installOne(
   const installed = Boolean(existingRecord && existingRecord.executable && existsSync(join(dir, existingRecord.executable)));
   const progressTotal = entryProgressTotal(entry);
 
-  // 已装版本与清单版本比较：同版本幂等返回，清单更旧不降级，清单更新走升级。
+  // 已装版本与清单版本比较：同版本幂等返回 already，清单更旧不降级。
+  // 所有 CLI 的版本、包和附件都钉死；内容指纹只用于完整性/来源核对，不触发“更新”或“附件修复”。
   if (installed) {
     const order = existingRecord.version ? compareVersions(entry.version, existingRecord.version) : 1;
     if (order === 0) {
@@ -1092,10 +1110,11 @@ async function installOne(
   }
 
   const previousVersion = installed ? existingRecord.version : null;
-  if (previousVersion) log(`更新 ${entry.name}：${previousVersion} → ${entry.version}`);
+  if (previousVersion) log(`安装 ${entry.name}：${previousVersion} → ${entry.version}`);
 
-  // 空间预检
-  checkFreeSpace(cliRoot, entry, statfsImpl);
+  // 空间预检：升级时旧目录（随后改名成 .old- 直到核对完才删）在解包期间仍占盘，把它的真实字节算进去。
+  const oldDirBytes = existsSync(dir) ? directorySize(dir) : 0;
+  checkFreeSpace(cliRoot, entry, statfsImpl, oldDirBytes);
 
   const staging = join(cliRoot, `.staging-${entry.name}-${process.pid}`);
   const ext = archiveExtension(entry.archive ?? "zip-single");
@@ -1228,7 +1247,13 @@ async function installOne(
     onProgress?.({ phase: "unpack", received: downloadedBytes, total: progressTotal });
     if (packages) {
       for (let index = 0; index < packages.length; index += 1) {
-        await extractDebPick(archives[index], staging, packages[index].pick);
+        try {
+          await extractDebPick(archives[index], staging, packages[index].pick);
+        } finally {
+          // 解完一个 deb 立刻删这一个 deb（不论成功或失败都清掉当前包临时文件）：7 个包不再全部留到安装结束，
+          // 降低解包峰值占用；失败重试会走正常流程重新下载缺失的 deb。外层 finally 再兜底清剩余未解的。
+          rmSync(archives[index], { force: true });
+        }
       }
     } else if (filePackages) {
       for (let index = 0; index < filePackages.length; index += 1) {
@@ -1295,7 +1320,7 @@ async function installOne(
       };
       writeRegistry(appDir, next);
       const check = readRegistry(appDir)[entry.name];
-      if (!check || check.version !== entry.version || check.executable !== entry.executable) {
+      if (!check || check.version !== entry.version || check.executable !== entry.executable || check.sha256 !== entry.sha256) {
         throw new Error(t("cli.registryWriteMismatch"));
       }
     } catch (error) {

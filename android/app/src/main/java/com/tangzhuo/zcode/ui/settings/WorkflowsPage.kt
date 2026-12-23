@@ -44,6 +44,7 @@ import com.tangzhuo.zcode.data.projectRootPath
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -465,7 +466,7 @@ private fun WorkflowEmptyCard(onCreate: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
         Text(Zh.WORKFLOWS_HUB_EMPTY_TITLE, style = ZCodeType.uiBaseMedium, color = material.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Text(Zh.WORKFLOWS_HUB_EMPTY_HINT, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(BrandText.WORKFLOW_HUB_EMPTY_HINT, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         ZButton(Zh.WORKFLOWS_HUB_CREATE_VIA_CHAT, onClick = onCreate, icon = ZIcons.Plus)
     }
 }

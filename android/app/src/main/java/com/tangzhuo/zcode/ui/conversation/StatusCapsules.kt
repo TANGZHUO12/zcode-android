@@ -19,11 +19,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,12 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tangzhuo.zcode.data.ConversationModel
 import com.tangzhuo.zcode.data.ConversationSession
+import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.long
-import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.pathObj
-import com.tangzhuo.zcode.data.sub
-import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.StringsChat
@@ -48,44 +50,57 @@ import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
-import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /**
  * 输入框上方的状态胶囊，照上游 ConversationStatusPanel 的折叠态：目标、待办、后台活动各一个，
  * 顺序固定；都没有时整行不显示。点一个胶囊在下面展开对应的内容：
  * 目标可以暂停 / 继续，待办是清单，后台活动里的任务可以单独停止。
+ *
+ * 活动的去重、停止来源与结束/dismissal 规则全部由纯 Kotlin 的 [StatusCapsuleModel] 给出（与桌面一致）：
+ * backgroundWorks 只把 bash 当 bash 活动，子智能体只从 subagents.running 取并剔除 workflow actors，
+ * 子智能体停止只走 stopControl，避免同一个子智能体在 backgroundWorks 和 subagents.running 里被算成两个「后台任务」。
  */
 @Composable
 fun StatusCapsules(model: AppModel, conversation: ConversationModel, session: ConversationSession, modifier: Modifier = Modifier) {
-    val goal = conversation.goal
-    val plan = conversation.planItems
-    val runningWorks = conversation.backgroundWorks.filter { it.str("status") == "running" }
-    val endedWorks = conversation.backgroundWorks.filter { it.str("status") != "running" }
-    val runningAgents = conversation.subagentsRunning
-    val hasGoal = goal != null
-    val hasTodo = plan.isNotEmpty()
-    val hasActivity = runningWorks.isNotEmpty() || runningAgents.isNotEmpty() || endedWorks.isNotEmpty()
-    if (!hasGoal && !hasTodo && !hasActivity) return
-    var open by remember { mutableStateOf<String?>(null) }
+    val capsule = StatusCapsuleModel.from(conversation)
+    var open by remember(session.sessionId) { mutableStateOf<String?>(null) }
+    val activeOpen = effectiveCapsuleOpen(open, hasGoal = capsule.goal != null, hasTodo = capsule.hasTodo, hasActivity = capsule.hasActivity)
+    // 当前展开的分区消失（goal 被清空 / todo 清空 / activity 清空）时清掉本地 open；open 按 sessionId 记忆，切会话自动重置。
+    LaunchedEffect(session.sessionId, activeOpen) {
+        if (open != activeOpen) open = activeOpen
+    }
+    if (!capsule.hasContent) return
+    val goal = capsule.goal
+    val plan = capsule.planItems
+    val hasTodo = capsule.hasTodo
+    val goalStatus = goal?.str("status")
     val todoCompleted = plan.count { it.str("status") == "completed" }
     val todoLabel = when {
         plan.any { it.str("status") == "inProgress" } -> Zh.CHAT_CAPSULE_TODO_RUNNING
         todoCompleted == plan.size -> Zh.CHAT_CAPSULE_TODO_COMPLETED
         else -> Zh.CHAT_CAPSULE_TODO_PENDING
     }
-    val failedWorks = endedWorks.count { it.str("status") == "failed" }
-    val activityLabel = when {
-        runningWorks.isNotEmpty() || runningAgents.isNotEmpty() -> Zh.CHAT_CAPSULE_ACTIVITY_RUNNING
-        failedWorks > 0 -> Zh.CHAT_CAPSULE_ACTIVITY_FAILED
-        else -> Zh.CHAT_CAPSULE_ACTIVITY_COMPLETED
+    val colors = ZCodeTheme.colors
+    val material = MaterialTheme.colorScheme
+    val activityIconAndTint = when (activityCapsuleIconFor(capsule)) {
+        ActivityCapsuleIcon.RUNNING -> ZIcons.Activity to material.onSurface
+        ActivityCapsuleIcon.FAILED -> ZIcons.CircleAlert to material.error
+        ActivityCapsuleIcon.STOPPED -> ZIcons.CircleStop to material.onSurface
+        ActivityCapsuleIcon.COMPLETED -> ZIcons.CircleCheck to colors.success
     }
-    val runningCount = runningWorks.size + runningAgents.size
-    val goalStatus = goal?.str("status")
+    val activityLabel = when (capsule.state) {
+        ActivityCapsuleState.RUNNING -> Zh.CHAT_CAPSULE_ACTIVITY_RUNNING
+        ActivityCapsuleState.FAILED -> Zh.CHAT_CAPSULE_ACTIVITY_FAILED
+        ActivityCapsuleState.STOPPED -> Zh.CHAT_CAPSULE_ACTIVITY_STOPPED
+        ActivityCapsuleState.COMPLETED -> Zh.CHAT_CAPSULE_ACTIVITY_COMPLETED
+    }
 
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
@@ -102,8 +117,8 @@ fun StatusCapsules(model: AppModel, conversation: ConversationModel, session: Co
                         "notSatisfied" -> Zh.CHAT_CAPSULE_GOAL_NOT_SATISFIED
                         else -> Zh.CHAT_CAPSULE_GOAL_FAILED
                     },
-                    selected = open == "goal",
-                    onClick = { open = if (open == "goal") null else "goal" },
+                    selected = activeOpen == "goal",
+                    onClick = { open = if (activeOpen == "goal") null else "goal" },
                 )
             }
             if (hasTodo) {
@@ -113,27 +128,35 @@ fun StatusCapsules(model: AppModel, conversation: ConversationModel, session: Co
                     iconTint = if (allDone) ZCodeTheme.colors.success else MaterialTheme.colorScheme.onSurface,
                     label = todoLabel,
                     secondary = "$todoCompleted/${plan.size}",
-                    selected = open == "todo",
-                    onClick = { open = if (open == "todo") null else "todo" },
+                    selected = activeOpen == "todo",
+                    onClick = { open = if (activeOpen == "todo") null else "todo" },
                 )
             }
-            if (hasActivity) {
+            if (capsule.hasActivity) {
                 Capsule(
-                    icon = if (runningCount > 0) ZIcons.Activity else ZIcons.CircleCheck,
-                    iconTint = MaterialTheme.colorScheme.onSurface,
+                    icon = activityIconAndTint.first,
+                    iconTint = activityIconAndTint.second,
                     label = activityLabel,
-                    secondary = if (runningCount > 0) runningCount.toString() else endedWorks.size.toString(),
-                    selected = open == "activity",
-                    onClick = { open = if (open == "activity") null else "activity" },
+                    secondary = capsule.secondaryCount?.toString(),
+                    selected = activeOpen == "activity",
+                    onClick = { open = if (activeOpen == "activity") null else "activity" },
                 )
             }
         }
-        if (open == "goal" && goal != null) {
+        if (activeOpen == "goal" && goal != null) {
             ScrollablePanel { GoalPanel(conversation, goal, session) }
-        } else if (open == "todo") {
+        } else if (activeOpen == "todo" && hasTodo) {
             ScrollablePanel { TodoListPanel(plan) }
-        } else if (open == "activity") {
-            ScrollablePanel { ActivityPanel(conversation, runningWorks, runningAgents, endedWorks, session) }
+        } else if (activeOpen == "activity" && capsule.hasActivity) {
+            ScrollablePanel {
+                ActivityPanel(
+                    capsule = capsule,
+                    session = session,
+                    subagentsRevision = conversation.rawState.pathObj("subagents")?.long("revision") ?: 0L,
+                    subagentsRunning = conversation.subagentsRunning,
+                    onStopSubagentFailure = { model.store.notify(Notice.Message(Zh.CHAT_SUMMARY_PANEL_STOP_SUBAGENT_FAILED)) },
+                )
+            }
         }
     }
 }
@@ -216,13 +239,12 @@ private fun TodoListPanel(plan: List<JsonObject>) {
 
 @Composable
 private fun ActivityPanel(
-    conversation: ConversationModel,
-    runningWorks: List<JsonObject>,
-    runningAgents: List<JsonObject>,
-    endedWorks: List<JsonObject>,
+    capsule: StatusCapsuleModel,
     session: ConversationSession,
+    subagentsRevision: Long,
+    subagentsRunning: List<JsonObject>,
+    onStopSubagentFailure: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     // 面板开着时每秒刷新一次耗时。
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -230,46 +252,128 @@ private fun ActivityPanel(
             value = System.currentTimeMillis()
         }
     }
+    // 子智能体停止 pending 提升到面板级并按 sessionId 记忆（对齐上游 SessionPane 的 pendingSubagentStops map）：
+    // 切会话自动重建清空；行重组 / 折叠详情不影响 pending；stop 目标（taskId/executionId）变化时 key 不同自然解锁新目标。
+    val scope = rememberCoroutineScope()
+    val currentOnStopSubagentFailure = rememberUpdatedState(onStopSubagentFailure)
+    val subagentStops = remember(session.sessionId) {
+        SubagentStopCoordinator(
+            sessionId = session.sessionId,
+            parentScope = scope,
+            sendStop = { taskId, executionId -> session.stopSubagent(taskId, executionId) },
+            onFailureNotice = { currentOnStopSubagentFailure.value() },
+        )
+    }
+    DisposableEffect(subagentStops) {
+        onDispose { subagentStops.close() }
+    }
+    LaunchedEffect(subagentStops, subagentsRevision, subagentsRunning) {
+        subagentStops.onProjection(subagentsRevision, subagentsRunning)
+    }
+    val subagentStopState by subagentStops.state.collectAsState()
     Panel {
-        runningWorks.forEach { work ->
-            // 工作流运行的行（上游 ConversationStatusPanel）：名字等于运行号就当没起名，用「工作流脚本」；后面列参与它的子智能体。
-            val workflow = work.str("kind") == "workflow"
-            val title = work.str("title").orEmpty()
-            val actors = if (workflow) conversation.workflowRuns.firstOrNull { it.str("runId") == work.str("workId") }?.objects("actors").orEmpty() else emptyList()
-            val name = if (workflow && (title.isBlank() || title == work.str("workId"))) Zh.CHAT_TOOL_CALL_WORKFLOW_FALLBACK_NAME else title
-            val crew = if (actors.isEmpty()) "" else " · " + actors.take(3).joinToString(StringsChat.STATUS_ACTOR_SEPARATOR) { it.str("name")?.takeIf { n -> n.isNotBlank() } ?: it.str("siteId").orEmpty() } + if (actors.size > 3) "…" else ""
-            ActivityRow(if (workflow) ZIcons.Workflow else ZIcons.Terminal, name + crew, elapsed(work.long("startedAt"), now)) {
-            if (work.bool("cancellable", true) && work.str("workId") != null) StopButton { scope.launch { session.cancelBackgroundWork(work.str("workId").orEmpty()) } }
-        } }
-        runningAgents.forEach { agent ->
-            val stop = agent.sub("stopControl")
-            ActivityRow(ZIcons.Bot, agent.str("title")?.takeIf { it.isNotBlank() } ?: agent.str("subagentType").orEmpty(), elapsed(agent.long("startedAt"), now)) {
-                if (stop != null && stop.str("taskId") != null && stop.str("executionId") != null) {
-                    StopButton { scope.launch { session.stopSubagent(stop.str("taskId").orEmpty(), stop.str("executionId").orEmpty()) } }
+        capsule.runningEntries.forEach { entry ->
+            val title = when (entry) {
+                is RunningBashItem -> entry.title
+                is RunningSubagentItem -> entry.title
+                is RunningWorkflowItem -> {
+                    val base = if (entry.title.isBlank() || entry.title == entry.runId) Zh.CHAT_TOOL_CALL_WORKFLOW_FALLBACK_NAME else entry.title
+                    val crew = workflowActorLabelsText(entry.actors, StringsChat.STATUS_ACTOR_SEPARATOR)
+                    if (crew.isEmpty()) base else "$base · $crew"
                 }
             }
+            val icon = when (entry.kind) {
+                ActivityEntryKind.BASH -> ZIcons.Terminal
+                ActivityEntryKind.WORKFLOW -> ZIcons.Workflow
+                ActivityEntryKind.SUBAGENT -> ZIcons.Bot
+            }
+            // pending 阶段不计时（runningElapsedSeconds 返回 null），显示「等待开始」文案，不显示每秒跳动的耗时。
+            val seconds = runningElapsedSeconds(runningEntryStatus(entry), entry.startedAt, now)
+            val metaText = when {
+                seconds != null -> formatElapsedSeconds(seconds)
+                runningEntryStatus(entry) == "pending" -> Zh.CONVERSATION_SHARE_PHASE_COLLECTING_PENDING
+                else -> null
+            }
+            // 停止按钮放在行最外层 trailing（折叠/详情之外，收起详情也点得到）。
+            ActivityRow(icon, title, metaText) {
+                StopActionButton(entry, session, subagentStopState, subagentStops, subagentsRevision)
+            }
         }
-        endedWorks.forEach { work ->
-            val title = work.str("title").orEmpty()
-            val summary = work.str("resultSummary").orEmpty()
-            val ended = work.long("endedAt")
-            val started = work.long("startedAt")
+        capsule.endedEntries.forEach { entry ->
+            val title = if (entry is EndedWorkflowItem && (entry.title.isBlank() || entry.title == entry.runId)) {
+                Zh.CHAT_TOOL_CALL_WORKFLOW_FALLBACK_NAME
+            } else {
+                entry.title
+            }
+            val summary = entry.summary
             Column {
                 Text(title, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+                if (entry is EndedWorkflowItem && entry.actors.isNotEmpty()) {
+                    val actorsText = workflowActorLabelsText(entry.actors, StringsChat.STATUS_ACTOR_SEPARATOR, maxShown = 5)
+                    if (actorsText.isNotEmpty()) {
+                        Text(actorsText, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 if (summary.isNotBlank() && summary != title) Text(summary, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val duration = if (ended != null && started != null) elapsed(started, ended) else null
+                val sAt = entry.startedAt
+                val eAt = entry.endedAt
+                val duration = if (eAt != null && sAt != null) elapsed(sAt, eAt) else null
                 Text(
                     listOfNotNull(
-                        when (work.str("status")) {
-                            "failed" -> Zh.CHAT_CAPSULE_ACTIVITY_FAILED
-                            "cancelled" -> Zh.CHAT_CAPSULE_ACTIVITY_STOPPED
-                            else -> Zh.CHAT_CAPSULE_ACTIVITY_COMPLETED
+                        when (entry.result) {
+                            ActivityResult.FAILED -> Zh.CHAT_CAPSULE_ACTIVITY_FAILED
+                            ActivityResult.STOPPED -> Zh.CHAT_CAPSULE_ACTIVITY_STOPPED
+                            ActivityResult.COMPLETED -> Zh.CHAT_CAPSULE_ACTIVITY_COMPLETED
                         },
                         duration,
                     ).joinToString(" · "),
                     style = ZCodeType.uiSm,
                     color = ZCodeTheme.colors.foregroundSubtle,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 停止按钮：严格按模型给的 [CapsuleStopAction] 分发；stop 为 null 时不渲染。
+ * - 子智能体 `StopSubagent`：与上游一致，accepted/noop/duplicate ACK 后仍保持 pending，直到 `subagents` 权威投影推进
+ *   且对应 childSessionId 消失或 executionId 改变；拒绝/明确传输失败立即解锁可重试；超时不提示立即重发并由有界超时兜底解锁；
+ *   pending 由 [SubagentStopCoordinator] 按 `(sessionId, childSessionId, taskId, executionId)` 去重，stop 目标变化或切会话不复用旧 pending。
+ * - 其它后台工作 `CancelWork`：保留原 ACK 期防连点（[beginStopRequest] / [finishStopRequest]），remember(stop) 切换目标重置。
+ * 按钮放在 [ActivityRow] 的 trailing，不进任何折叠层。
+ */
+@Composable
+private fun StopActionButton(
+    entry: RunningEntry,
+    session: ConversationSession,
+    subagentStopState: SubagentStopPendingState,
+    subagentStops: SubagentStopCoordinator,
+    subagentsRevision: Long,
+) {
+    val stop = entry.stop ?: return
+    when (stop) {
+        is CapsuleStopAction.StopSubagent -> {
+            val childSessionId = (entry as? RunningSubagentItem)?.childSessionId.orEmpty()
+            val target = SubagentStopTarget(session.sessionId, childSessionId, stop.taskId, stop.executionId)
+            StopButton(pending = subagentStopState.isPending(target)) {
+                subagentStops.requestStop(childSessionId, stop.taskId, stop.executionId, subagentsRevision)
+            }
+        }
+        is CapsuleStopAction.CancelWork -> {
+            val scope = rememberCoroutineScope()
+            var requestState by remember(stop) { mutableStateOf(StopRequestState()) }
+            StopButton(pending = requestState.pending) {
+                val (next, shouldStart) = beginStopRequest(requestState, actionAvailable = true)
+                if (!shouldStart) return@StopButton
+                requestState = next
+                scope.launch {
+                    try {
+                        session.cancelBackgroundWork(stop.workId)
+                    } finally {
+                        requestState = finishStopRequest(requestState)
+                    }
+                }
             }
         }
     }
@@ -287,12 +391,13 @@ private fun ActivityRow(icon: ImageVector, title: String, elapsed: String?, trai
 }
 
 @Composable
-private fun StopButton(onClick: () -> Unit) {
+private fun StopButton(pending: Boolean, onClick: () -> Unit) {
     Icon(
         ZIcons.CircleStop,
         contentDescription = Zh.CHAT_STATUS_PANEL_RUNNING_STOP,
-        tint = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(28.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(onClick = onClick).padding(6.dp),
+        // 禁用/pending 只改图标自身 tint 一次 alpha，不再整层套 alpha；zClickable(enabled=!pending) 从事件侧挡住连点。
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (pending) MaterialTheme.colorScheme.onSurface.alpha * 0.4f else MaterialTheme.colorScheme.onSurface.alpha),
+        modifier = Modifier.size(28.dp).clip(rememberArtStyleShape(6.dp, RoundedCornerShape(6.dp))).zClickable(enabled = !pending, onClick = onClick).padding(6.dp),
     )
 }
 
@@ -319,10 +424,13 @@ private fun Capsule(icon: ImageVector, iconTint: Color, label: String, secondary
     }
 }
 
-/** 已经跑了多久：不满一分钟按秒，否则「M 分 S 秒」；最少算 1 秒。 */
+/** 已经跑了多久（goal 仍在跑用）：不满一分钟按秒，否则「M 分 S 秒」；最少算 1 秒。 */
 private fun elapsed(startedAt: Long?, now: Long = System.currentTimeMillis()): String {
-    if (startedAt == null) return ""
-    val seconds = ((now - startedAt) / 1000).coerceAtLeast(1)
+    val seconds = runningElapsedSeconds(status = null, startedAt = startedAt, now = now) ?: return ""
+    return formatElapsedSeconds(seconds)
+}
+
+private fun formatElapsedSeconds(seconds: Long): String {
     return if (seconds < 60) {
         Zh.CHAT_LONG_RUNNING_ELAPSED_SECONDS.replace("{seconds}", seconds.toString())
     } else {

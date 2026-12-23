@@ -280,6 +280,9 @@ set(CMAKE_JOB_POOL_LINK zcode_link)
 
 # ── CTest / try_run：正式 emulator 机制接 zc-run ──────────────────────────────
 # 不是全局假成功：add_test / 自定义命令里的可执行目标、try_run 都真正调用 zc-run。
+# 独立脚本显式调用工具链时，建议与模型 shell 一样提供稳定的 ZCODE_PROJECT_DIR：否则 try_compile 子 cmake
+# 用真实 cwd（CMakeTmp）算出不同项目哈希，可能因继承父进程 FETCHCONTENT_BASE_DIR 而被判越界。
 set(CMAKE_CROSSCOMPILING_EMULATOR "${ZCODE_RUNNER}")
 
+# 显式 opt-in：zcode_enable_sanitizer(<target> undefined-trap) / zcode_add_trap_test(...)（默认不加任何 sanitizer flags）。
 include("${ZCODE_CMAKE_MODULE_DIR}/ZCodeHelpers.cmake")

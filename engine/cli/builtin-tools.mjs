@@ -128,7 +128,7 @@ function isDirectory(path) {
 }
 
 /**
- * Makefile 用的 5 个 GCC 路径参数（和 engine/gcc-tools.mjs:103 的 ZCODE_GCC_FLAGS 同式）：
+ * Makefile 用的 GCC 固定参数（5 个路径参数 + 默认 -mandroid-version-min=29，和 engine/gcc-tools.mjs 的 ZCODE_GCC_FLAGS 同式）：
  * 数据根优先取 files/gcc/current 稳定视图（无效也不回落旧 marker）；旧安装没有 current 时再按
  * ZCODE_GCC_HOME / ZCODE_GCC_ROOT（有效才用）→ files/run/gcc-home → files/gcc/<版本>/ 里 mtime 最新的；
  * 根里必须有 lib/gcc/aarch64-linux-android/16。算不出来返回 null（规则里不写这一项，不写空值）。
@@ -195,7 +195,8 @@ export function builtinGccFlagsForFiles(files, env = {}) {
     if (!isDirectory(lib16)) return null;
     const flags = `-B${files}/bin/ -B${lib16}/ --sysroot=${root}/sysroot`
       + ` -isystem ${root}/aarch64-linux-android/include/c++/16`
-      + ` -isystem ${root}/aarch64-linux-android/include/c++/16/aarch64-linux-android`;
+      + ` -isystem ${root}/aarch64-linux-android/include/c++/16/aarch64-linux-android`
+      + ` -mandroid-version-min=29`;
     if (Buffer.byteLength(flags, "utf8") > 1024 || /[\u0000-\u001f\u007f]/.test(flags)) return null;
     return flags;
   } catch {

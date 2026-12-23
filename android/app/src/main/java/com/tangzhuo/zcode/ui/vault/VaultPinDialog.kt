@@ -48,6 +48,9 @@ import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
 import com.tangzhuo.zcode.ui.theme.sketchBorder
 import kotlinx.coroutines.delay
+import com.tangzhuo.zcode.ui.theme.ArtSurface
+import com.tangzhuo.zcode.ui.theme.ArtSurfaceState
+import com.tangzhuo.zcode.ui.theme.artSurface
 
 /**
  * 6 位数字密码输入的状态（不碰 Compose，单测能直接跑）：只收 0–9、最长 6 位；界面只通过这个对象追加 / 退格，
@@ -311,9 +314,15 @@ private fun SecureVaultDialog(onDismissRequest: () -> Unit, content: @Composable
         Column(
             Modifier
                 .padding(horizontal = 24.dp)
-                .clip(shape)
-                .background(ZCodeTheme.colors.card)
-                .sketchBorder(shape, doodle.ink, width = 1.4.dp, echo = doodle.inkEcho)
+                .artSurface(
+                    surface = ArtSurface.Dialog,
+                    shape = shape,
+                    fill = ZCodeTheme.colors.card,
+                    border = doodle.ink,
+                    borderWidth = 1.4.dp,
+                    echo = doodle.inkEcho,
+                    state = ArtSurfaceState(titled = false),
+                )
                 .padding(20.dp),
         ) {
             content()
@@ -352,9 +361,14 @@ private fun PinKey(
     Box(
         modifier
             .height(48.dp)
-            .clip(shape)
-            .background(ZCodeTheme.colors.surface)
-            .sketchBorder(shape, DoodleTheme.colors.inkSoft, width = 1.1.dp)
+            .artSurface(
+                surface = ArtSurface.ButtonSecondary,
+                shape = shape,
+                fill = ZCodeTheme.colors.surface,
+                border = DoodleTheme.colors.inkSoft,
+                borderWidth = 1.1.dp,
+                state = ArtSurfaceState(enabled = enabled),
+            )
             .zClickable(enabled = enabled, shape = shape, onClick = onClick)
             .semantics { this.contentDescription = description ?: label }
             .padding(vertical = 8.dp),
@@ -363,7 +377,7 @@ private fun PinKey(
         Text(
             label,
             style = ZCodeType.uiLg,
-            color = if (enabled) material.onSurface else material.onSurface.copy(alpha = 0.35f),
+            color = if (enabled) material.onSurface else material.onSurface.copy(alpha = 0.4f),
             textAlign = TextAlign.Center,
         )
     }

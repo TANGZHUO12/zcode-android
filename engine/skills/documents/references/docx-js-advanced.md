@@ -148,7 +148,7 @@ doc.save("原文_updated.docx")
 
 ## 七、做不到的（直接说，不要绕）
 
-- 转 PDF：用 `document_pdf`（图片型 PDF，每页一张图、文字不能选中；一次最多 200 页、单次 150 秒，超了用 `pages` 分段）；转成图片看版面用 `document_screenshot`，`page` 可以看任意一页（Word 的第几页——按分页标记切，可能和 Word 里显示的页码不同；没有分页标记的长文可能整篇算一页）。`document_pdf` 只出 PDF，不出图片。要文字能选中的 PDF，只能由库直接生成（比如 pypdf、matplotlib 存 PDF）。
+- 转 PDF：内置 `document_pdf` 是图片型 PDF（每页一张图、文字不能选中；一次最多 200 页、单次 150 秒，超了用 `pages` 分段）；转成图片看版面用 `document_screenshot`，`page` 可以看任意一页（Word 的第几页——按分页标记切，可能和 Word 里显示的页码不同；没有分页标记的长文可能整篇算一页）。`document_pdf` 只出 PDF，不出图片。要**文字能选中**的 PDF：保留原 Word 版式直转做不到；可由库直接生成（比如 pypdf、matplotlib 存 PDF，本身也是另排）；或在用户**已安装并开启**「Pandoc（外置）」和「LaTeX（外置）」时把 `docx`（或 Markdown / HTML）按 `cli-pandoc` 两段式重排（`--template=zcode` 出 `.tex` 再 `latex build`），版面会变、不保留原 Word 版式（pptx / xlsx / doc / ppt 不支持这条读取路径；没装或没开不要主动劝装，如实说明即可）。
 - 打开 `.doc` 旧格式：读不了，也让用户另存为 `.docx`。
 - 自动更新目录页码、自动重算字段：做不到，靠 Word/WPS。
 - 比较两份文档：逐字比对文字可以（两份都用 `read_document` 读出来，或用 python-docx 读段落再 diff）；版式和修订痕迹的差异看不出来（批注能列出来，锚点位置不好比）。

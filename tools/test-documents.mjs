@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -507,6 +508,190 @@ for (const [name, body] of cases) {
   }
 }
 
+// lint.rFonts 正反例（字体名只从 <w:rFonts> 属性取，<w:lang w:eastAsia="…"> 里的值是语言代码，不是字体名）。
+await testAsync("lint.rFonts：rFonts eastAsia + w:lang zh-Hans 不误报；中文但 rFonts 全无 eastAsia 仍提示；非白名单字体仍提示", async () => {
+  const writeFontDocx = (name, rPrXml, text, stylesXml) => {
+    const file = join(root, name);
+    writeFileSync(file, zip({
+      "[Content_Types].xml": "<Types/>",
+      "_rels/.rels": '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+      "docProps/core.xml": "<cp><dc:title>字体检查</dc:title></cp>",
+      "word/document.xml": `<w:document xmlns:w="w"><w:body><w:p><w:r>${rPrXml}<w:t>${text}</w:t></w:r></w:p></w:body></w:document>`,
+      "word/styles.xml": stylesXml,
+    }));
+    return file;
+  };
+  const missingEastAsia = "处字体声明都没写东亚字体（w:eastAsia）";
+  const nonWhitelist = "多数电脑上没有的字体";
+
+  // 1. 正例：rFonts 写了合法 w:eastAsia，另有 <w:lang w:eastAsia="zh-Hans">——zh-Hans 是语言代码，不能当成非白名单字体误报。
+  const good = lintDocument(writeFontDocx(
+    "rfonts-good.docx",
+    '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="宋体"/><w:lang w:val="en-US" w:eastAsia="zh-Hans"/></w:rPr>',
+    "中文正文 English",
+    '<w:styles xmlns:w="w"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="宋体"/><w:lang w:val="en-US" w:eastAsia="zh-Hans" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>',
+  ));
+  assert.equal(good.must.length, 0, good.text);
+  assert.equal(good.should.length, 0, `合法 rFonts eastAsia + w:lang zh-Hans 不该误报：\n${good.text}`);
+  assert.ok(good.checked.includes("中文字体"), "有中文且有 rFonts，应当查了中文字体");
+  assert.ok(good.text.includes("没有发现问题"), good.text);
+
+  // 2. 反例一：正文有中文，但 rFonts 全无 w:eastAsia（即便 <w:lang> 写了 w:eastAsia="zh-Hans" 也不能顶替 rFonts 的东亚字体）。
+  const noEastAsia = lintDocument(writeFontDocx(
+    "rfonts-no-eastasia.docx",
+    '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:lang w:val="en-US" w:eastAsia="zh-Hans"/></w:rPr>',
+    "这是一段中文正文",
+    '<w:styles xmlns:w="w"><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr></w:styles>',
+  ));
+  assert.equal(noEastAsia.must.length, 0, noEastAsia.text);
+  assert.ok(noEastAsia.should.some((item) => item.includes(`2 ${missingEastAsia}`)),
+    `中文但 rFonts 全无 eastAsia 应当提示 2 处都没写东亚字体：\n${noEastAsia.text}`);
+  assert.ok(!noEastAsia.should.some((item) => item.includes(nonWhitelist)),
+    `zh-Hans 是语言代码，不该被当成非白名单字体报出来：\n${noEastAsia.text}`);
+
+  // 3. 反例二：rFonts 写了非白名单字体（eastAsia 已写宋体）——仍提示非白名单字体，且不误报东亚字体缺失、不把 w:lang 算进字体。
+  const badFont = lintDocument(writeFontDocx(
+    "rfonts-bad-font.docx",
+    '<w:rPr><w:rFonts w:ascii="Comic Sans MS" w:hAnsi="Comic Sans MS" w:eastAsia="宋体"/><w:lang w:eastAsia="zh-Hans"/></w:rPr>',
+    "中文字体测试",
+    '<w:styles xmlns:w="w"><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="宋体"/></w:rPr></w:styles>',
+  ));
+  assert.equal(badFont.must.length, 0, badFont.text);
+  assert.ok(badFont.should.some((item) => item.includes(nonWhitelist) && item.includes("Comic Sans MS")),
+    `非白名单字体仍应提示：\n${badFont.text}`);
+  assert.ok(!badFont.should.some((item) => item.includes(missingEastAsia)),
+    `已写 w:eastAsia="宋体" 时不该再提示缺东亚字体：\n${badFont.text}`);
+  assert.ok(!badFont.text.includes("zh-Hans"), `w:lang 的 zh-Hans 不该出现在字体自检结果里：\n${badFont.text}`);
+});
+
+// ── 真实组合链数据测试：Pandoc 在 pad 上真实生成的 DOCX / .tex 与 LaTeX 编出的 PDF 作为固定数据样件（不执行任何外部二进制），
+// 用仓库真实的 engine/documents 读取器和 lint 在工作区目录里实跑回读与自检，核对 cli-pandoc 技能写的工作链边界。
+const PANDOC_FIXTURE_DIR = join(engineDir, "..", "tools", "test-fixtures", "pandoc");
+const PANDOC_FIXTURES = {
+  "acceptance.docx": "2d4c8df540bb473be5f404184ede240a850f9308b1ca4c0b9ed287d41d3bc8fd",
+  "acceptance.tex": "e0577567df8514c6f70cc2a1813d03390f621ff1860b32991e6b359ab216690e",
+  "zcode-image.pdf": "15ea48c57df89e47945e050ff71deb23b704c474ffdb1b4c03ed5c7def847e30",
+};
+const sha256File = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+await testAsync("组合链（真实 Pandoc DOCX → 工作区交接 → read_document 与 docx_lint）：正文表格可读、outline 不给正文、样式附件与字体自检联动", async () => {
+  for (const [name, digest] of Object.entries(PANDOC_FIXTURES)) {
+    assert.equal(sha256File(join(PANDOC_FIXTURE_DIR, name)), digest, `测试样件 ${name} 的 sha256 被改动`);
+  }
+  // 模拟真实链的工作区交接位置：上游产物落在工作区 .zcode/artifacts/pandoc/，而不是工具家或 $TMPDIR。
+  const workspace = join(root, "ws-pandoc-docx-chain");
+  const artifactDir = join(workspace, ".zcode", "artifacts", "pandoc");
+  mkdirSync(artifactDir, { recursive: true });
+  const docxPath = join(artifactDir, "acceptance.docx");
+  copyFileSync(join(PANDOC_FIXTURE_DIR, "acceptance.docx"), docxPath);
+
+  // 1. docx_lint 真实自检：must 清零，只剩长文档 TOC 建议（是建议、不是故障），且「中文字体」检查确实执行了。
+  const lint = lintDocument(docxPath);
+  assert.deepEqual(lint.must, [], `真实 Pandoc DOCX 不该有必须改项：${lint.text}`);
+  assert.deepEqual(lint.should, ["有 4 个标题但没有目录（TOC 域）：长文档建议加目录"], `建议项应与技能描述一致：${lint.text}`);
+  assert.ok(lint.checked.includes("中文字体"), "docx_lint 应检查中文字体");
+  assert.ok(!lint.text.includes("zh-Hans"), "w:lang 的语言代码不能出现在 lint 结果里");
+
+  // 2. read_document 默认模式读正文和表格；mode="outline" 只给标题结构、不含正文句子（钉住技能里的回读纪律）。
+  const body = await readDocument(docxPath);
+  for (const needle of ["Pandoc 工作链验证", "这是一段包含", "粗体、斜体、行内代码", "和中文的内容", "| Pandoc | Markdown | DOCX |", "外置 LaTeX | LaTeX | PDF"]) {
+    assert.ok(body.text.includes(needle), `默认模式读回的 DOCX 正文缺「${needle}」：\n${body.text}`);
+  }
+  const outline = await readDocument(docxPath, { mode: "outline" });
+  assert.ok(outline.text.includes("# Pandoc 工作链验证") && outline.text.includes("## 一级标题"), "outline 应给标题目录");
+  assert.ok(!outline.text.includes("这是一段包含"), `outline 不该含正文段落：\n${outline.text}`);
+
+  // 3. styles.xml 附件与 lint 联动：这个样件里的 styles.xml 就是改过东亚字体的版本；把 13 处 w:eastAsia="宋体" 抹掉（还原成包里原始默认样式），
+  //    同一个 lint 立即报 13 处没写东亚字体——证明附件修的就是 lint 检查的那一项，而不是靠删语言标签掩盖。
+  const z = openZip(docxPath, LIMITS);
+  try {
+    const styles = z.readText("word/styles.xml");
+    assert.equal((styles.match(/<w:rFonts\b/g) || []).length, 13, "Pandoc 默认 reference 应有 13 处 rFonts");
+    assert.equal((styles.match(/w:eastAsia="宋体"/g) || []).length, 13, "生成器附件应给 13 处 rFonts 补上 w:eastAsia=\"宋体\"");
+    const stripped = styles.replace(/ w:eastAsia="宋体"/g, "");
+    const unpatchedCopy = join(artifactDir, "unpatched-styles.docx");
+    rewriteZip(z, new Map([["word/styles.xml", Buffer.from(stripped, "utf8")]]), unpatchedCopy);
+    const badLint = lintDocument(unpatchedCopy);
+    assert.equal(badLint.must.length, 0, "字体缺声明属于 should 建议，不是结构 must 损坏");
+    assert.ok(badLint.should.some((s) => s.includes("13 处") && s.includes("都没写东亚字体")), `抹掉 w:eastAsia 后应报 13 处缺东亚字体：\n${badLint.text}`);
+  } finally {
+    z.close();
+  }
+});
+
+await testAsync("组合链（Pandoc → tex → LaTeX → PDF → read_document）：真实 LaTeX PDF 文字层默认可读，PDF outline 只报页数一行字都不抽；默认模板字体指令与已编 .tex 一致", async () => {
+  const workspace = join(root, "ws-pandoc-pdf-chain");
+  const artifactDir = join(workspace, ".zcode", "artifacts", "pandoc");
+  mkdirSync(artifactDir, { recursive: true });
+  const pdfPath = join(artifactDir, "zcode-image.pdf");
+  copyFileSync(join(PANDOC_FIXTURE_DIR, "zcode-image.pdf"), pdfPath);
+
+  // 1. read_document 默认模式：能从真实 XeLaTeX 产物里抽出中文文字层（证明可选文字 PDF 用默认模式回读有效）。
+  const body = await readDocument(pdfPath, { pages: "1" });
+  for (const needle of ["图文 PDF 工作链", "中文粗体", "中文斜体", "中文等宽", "蓝橙测试图"]) {
+    assert.ok(body.text.includes(needle), `PDF 默认模式应抽出文字「${needle}」：\n${body.text}`);
+  }
+
+  // 2. mode="outline" 对 PDF 只返回页数元信息，正文一个字都没有（审查点：不能用 outline 确认文字可选）。
+  const outline = await readDocument(pdfPath, { mode: "outline" });
+  assert.equal(outline.text.trim(), "[pdf] 共 1 页", `PDF outline 应只有页数摘要，实际：${JSON.stringify(outline.text)}`);
+  assert.ok(!outline.text.includes("图文") && !outline.text.includes("中文"), "PDF outline 绝不能带正文文字");
+
+  // 3. 技能写的「默认 CJKmainfont 与显式 -V 等价」交叉核对：已真机编出 PDF 的 acceptance.tex 里 \setCJKmainfont 行，
+  //    必须和 zcode.latex 默认分支（CJKoptions 为空时）展开的指令内容完全一致（属性列表与字体文件名逐字相同）。
+  const tex = readFileSync(join(PANDOC_FIXTURE_DIR, "acceptance.tex"), "utf8");
+  assert.ok(!/\\usepackage(?:\[[^\]]*\])?\{lmodern\}/.test(tex), "真机已编 PDF 的 .tex 不该引 lmodern");
+  assert.ok(tex.includes("\\usepackage{xeCJK}"), "acceptance.tex 应加载 xeCJK");
+  const renderedDefaultMain = "\\setCJKmainfont[BoldFont=FandolSong-Bold.otf,ItalicFont=FandolKai-Regular.otf,BoldItalicFont=FandolSong-Bold.otf]{FandolSong-Regular.otf}";
+  assert.ok(tex.includes(renderedDefaultMain), `已编译的 acceptance.tex 里应有这条主字体设置：${renderedDefaultMain}`);
+  const template = readFileSync(join(engineDir, "cli", "pandoc-support", "usr/share/pandoc/data/templates/zcode.latex"), "utf8");
+  // 默认分支的模板源码去掉 CJKoptions 条件段（空 CJKoptions 时 $if(CJKoptions)$,$endif$ 和 $for(CJKoptions)$...$endfor$ 都展开为空）应当恰好得到上面的指令。
+  const branchMatch = template.match(/\$else\$\n\s+(\\setCJKmainfont\[[^\]]+\]\{FandolSong-Regular\.otf\})\n\s+\$endif\$/);
+  assert.ok(branchMatch, "zcode.latex 里没找到 CJKmainfont 默认 FandolSong 分支");
+  const expandedDefault = branchMatch[1]
+    .replace(/\$if\(CJKoptions\)\$,\$endif\$/g, "")
+    .replace(/\$for\(CJKoptions\)\$[\s\S]*?\$endfor\$/g, "");
+  assert.equal(expandedDefault, renderedDefaultMain, "模板默认分支展开后的 \\setCJKmainfont 必须与已真机编译的 acceptance.tex 主字体指令一致");
+});
+
+await testAsync("工作区模型转递链（OCR 文本 / Python 汇总 / ImageMagick 图 / HTML）在工作区目录落盘后能被内置读取器接住；非工作区工具路径不归文档桥", async () => {
+  // 不启动外部工具、不联网安装：模拟各上游工具按技能要求把产物写进当前工作区的交接目录，验证交接文件本身可被内置工具读取，
+  // 以及技能要求的交接位置确实是当前工作区（文档桥 document_screenshot/document_pdf 的固定根包含当前工作区，工具家 / $TMPDIR 不在其中）。
+  const workspace = join(root, "ws-handoff-chain");
+  const handoffDir = join(workspace, ".zcode", "artifacts", "handoff");
+  mkdirSync(handoffDir, { recursive: true });
+
+  // OCR 文字落 .txt 后整理成 Markdown（对应技能里 ocr → ocr.md → pandoc 的中间态）与 Python 汇总 CSV：read_document 都能在工作区读到。
+  const ocrTxt = join(handoffDir, "ocr.txt");
+  const ocrMd = join(handoffDir, "ocr.md");
+  const summaryCsv = join(handoffDir, "summary.csv");
+  writeFileSync(ocrTxt, "扫描页第一行中文\n第二行要点\n", "utf8");
+  writeFileSync(ocrMd, "# OCR 整理稿\n\n扫描页第一行中文\n\n第二行要点\n", "utf8");
+  writeFileSync(summaryCsv, "名称,数量\n甲,12\n乙,7\n", "utf8");
+  assert.ok((await readDocument(ocrMd)).text.includes("扫描页第一行中文"), "OCR 交接 Markdown 在工作区应可读");
+  assert.ok((await readDocument(summaryCsv)).text.includes("名称"), "Python 汇总 CSV 在工作区应可读");
+
+  // Pandoc 输出 HTML 交内置浏览器前的中间态：read_document 能按文本读，且 skill 说明 browser_open 收绝对路径。
+  const htmlPath = join(workspace, "out.html");
+  writeFileSync(htmlPath, '<html lang="zh-Hans"><body><h1>标题</h1><p>中文正文</p></body></html>\n', "utf8");
+  assert.ok((await readDocument(htmlPath)).text.includes("中文正文"), "HTML 产物在工作区可读");
+
+  // 路径纪律：工作区路径必须严格落在 workspace 下面（不以 .. 逃逸、不借用 /tmp 根外的目录当交接位）。
+  const relHandoff = ".zcode/artifacts/handoff/ocr.md";
+  const resolvedHandoff = resolve(workspace, relHandoff);
+  assert.ok(resolvedHandoff.startsWith(`${resolve(workspace)}/`), "交接相对路径必须解析在当前工作区内部");
+  assert.ok(!existsSync(join(handoffDir, "..", "..", "..", "..", "outside-workspace-marker")), "交接目录外不额外写文件");
+
+  // 同步钉住工具桥代码里的格式白名单：engine/browser-mcp.mjs 的 document_screenshot / document_pdf 挂在 zcode-browser 服务，
+  // 而 read_document / docx_lint 在 zcode-documents 服务（读源码结构断言，防技能把归属写串）。
+  const browserMcp = readFileSync(join(engineDir, "browser-mcp.mjs"), "utf8");
+  const docsServer = readFileSync(join(engineDir, "documents", "server.mjs"), "utf8");
+  assert.ok(browserMcp.includes('name: "document_pdf"') && browserMcp.includes('name: "document_screenshot"'), "document_pdf / document_screenshot 应在 browser-mcp.mjs");
+  assert.ok(browserMcp.includes('name: "browser_pdf"') && browserMcp.includes('name: "browser_open"'), "browser_pdf / browser_open 应在 browser-mcp.mjs");
+  assert.ok(browserMcp.includes('serverInfo: { name: "zcode-browser"'), "browser-mcp.mjs 的服务名应为 zcode-browser");
+  assert.ok(docsServer.includes('serverInfo: { name: "zcode-documents"') && docsServer.includes('"read_document"'), "read_document 应在 zcode-documents 服务");
+});
+
 
 test("登记进 ZCode 配置：一个服务器；读、自检和只算不写的 xlsx_calc 在免确认清单里，写回的 xlsx_calc_write 不在", () => {
   const home = join(root, "home");
@@ -1000,7 +1185,17 @@ await testAsync("MCP：initialize、tools/list、read_document、三个自检", 
       assert.match(description, /相对路径/, `${tool.name} 的 path 说明要支持工作区相对路径`);
       assert.match(description, /绝对路径/, `${tool.name} 的 path 说明也支持绝对路径`);
       assert.ok(!/(文件的|文档的|xlsx 文件的)绝对路径/.test(description), `${tool.name} 的 path 说明不能写死只能绝对路径`);
+      assert.ok(
+        description.includes("不设固定四根") && description.includes("file-guard") && !description.includes("不认 $TMPDIR"),
+        `${tool.name} 的 path 说明应按继承 file-guard 与秘密/受保护规则判定、不设固定四根，不能写不认 $TMPDIR：${description}`,
+      );
+      if (tool.name === "read_document" || tool.name.endsWith("_lint")) {
+        assert.ok(description.includes("秘密/受保护"), `${tool.name} 的 path 说明应写明秘密/受保护规则`);
+      }
     }
+    const readToolDesc = listed.result.tools.find((tool) => tool.name === "read_document").description;
+    assert.ok(readToolDesc.includes("没有固定四根限制") && readToolDesc.includes("只属于 document_screenshot / document_pdf"), "read_document 描述应区分自身 file-guard 规则与截图/PDF 的固定四根");
+    assert.ok(!readToolDesc.includes("必须先落当前工作区（或 Download），再交给本工具"), "不能把 read_document 的路径限制写成必须先落工作区/Download");
     // 1.6.8：read_document 读带缓存值的公式格，给的是缓存值（回归，走的是真正的工具）。
     const formulas = await io.call("read_document", { path: files.formulas });
     assert.equal(formulas.text.split("\n")[6], "| 999 | 30 | #DIV/0! | TRUE | FALSE | 10-x |");

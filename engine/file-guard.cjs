@@ -108,6 +108,12 @@ const APP_PROTECTED_ROOTS = Object.freeze([
   // protoc 的标准 .proto 库（1.7.x）：模型编 .proto 时要读它，但改坏了以后每次生成的都是它塞进去的东西。
   // 标准 .proto 目录，只许读不许写（防模型改坏）。
   'files/protoc',
+  // 内置 Poppler 运行资源（poppler-data CMap/映射表、fonts.conf、许可）和 current 稳定软链：只由安装器写。
+  // 改 CMap/字体配置就能篡改以后所有 PDF 文本抽取/渲染结果；它只读但**不是秘密**（不进 SECRET_ROOTS），
+  // file-guard / 原生护栏层允许读、拒绝写；PythonHost 与其余非 Python-import 的 App 受保护目录一致记为 deny
+  // （Poppler 不在 Python 进程里跑，也不给 PythonHost 注入任何 Poppler/fontconfig 环境变量）。
+  // App 专用 fontconfig 缓存不在这里：它在 cache/poppler-fontconfig（由子进程 fontconfig 自己写）。
+  'files/poppler',
   // GDB 的运行数据（1.7.5）：只由引擎安装、只读给受控 GDB 子进程；模型改坏了就能影响调试用到的符号与配置
   'files/gdb',
   // 签名密钥：apksigner 自己读它签名不受影响

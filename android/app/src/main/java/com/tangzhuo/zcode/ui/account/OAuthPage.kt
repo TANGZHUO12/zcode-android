@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +49,7 @@ import com.tangzhuo.zcode.ui.components.ZIconButton
 import com.tangzhuo.zcode.ui.icons.ZIcons
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 
 /**
  * App 内的授权页（Q25 版，用户 2026-12-05 实测后改）。点「授权登录」后，Z.ai 的授权网页在 App 自己的这一页里打开
@@ -99,7 +99,7 @@ fun OAuthPage(model: AppModel, url: String) {
             ZIconButton(ZIcons.RefreshCw, onClick = { failed = null; webView?.reload() }, contentDescription = Zh.COMMON_RETRY)
             ZIconButton(ZIcons.ExternalLink, onClick = { model.openOauthInBrowser(currentUrl) }, contentDescription = Zh.CHAT_PREVIEW_CARDS_OPEN_EXTERNAL)
         }
-        if (loading) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp))
+        if (loading) LocalArtStyleSpec.current.linearProgress(Modifier.fillMaxWidth().height(2.dp), progress / 100f, material.primary)
         failed?.let { reason ->
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(Zh.LOGIN_OAUTH_LOGIN_FAILURE, style = ZCodeType.uiLg, color = doodle.ink)

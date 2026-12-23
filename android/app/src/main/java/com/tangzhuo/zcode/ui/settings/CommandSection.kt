@@ -279,6 +279,7 @@ private fun CommandFormView(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = Zh.SETTINGS_COMMANDS_FORM_NAME_PLACEHOLDER,
                 enabled = isNew,
+                error = showErrors && form.nameError() != null,
             )
         }
         FormField(Zh.SETTINGS_SCOPE_LABEL) {
@@ -291,7 +292,7 @@ private fun CommandFormView(
             ZTextField(form.argumentHint, { form = form.copy(argumentHint = it) }, Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_COMMANDS_FORM_ARGUMENT_HINT_PLACEHOLDER)
         }
         FormField(Zh.SETTINGS_COMMANDS_FORM_PROMPT_LABEL, error = if (showErrors) form.promptError() else null) {
-            ZTextField(form.prompt, { form = form.copy(prompt = it) }, Modifier.fillMaxWidth().heightIn(min = 120.dp), placeholder = Zh.SETTINGS_COMMANDS_FORM_PROMPT_PLACEHOLDER, singleLine = false, minLines = 5, mono = true)
+            ZTextField(form.prompt, { form = form.copy(prompt = it) }, Modifier.fillMaxWidth().heightIn(min = 120.dp), placeholder = Zh.SETTINGS_COMMANDS_FORM_PROMPT_PLACEHOLDER, singleLine = false, minLines = 5, mono = true, error = showErrors && form.promptError() != null)
         }
     }
 }

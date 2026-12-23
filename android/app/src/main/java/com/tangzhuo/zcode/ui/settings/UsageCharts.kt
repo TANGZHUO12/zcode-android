@@ -291,11 +291,11 @@ internal fun UsageHeatmapChart(heatmap: UsageHeatmap, picked: Int, modifier: Mod
     val base = colors.card
     val tint = colors.usageChart1
     val dark = colors.isDark
-    // 涂鸦沿用原来的蓝色热力档（主题里的 iconBlue）；国风用第一个图表色（朱红），不再写死蓝色。
-    // 取当前主题已解析的原生皮肤并做穷尽 when：新增风格若不补分支会在编译期失败，不会走 else 错配。
+    // 涂鸦沿用原来的蓝色热力档（主题里的 iconBlue）；水彩用第一个图表色（水蓝，浅深各一套）。
+    // 取当前主题已解析的原生皮肤并做穷尽 when：新增风格若不补分支会在编译期失败。
     val top = when (LocalResolvedArtStyle.current.nativeSkin) {
         is ArtNativeSkin.Doodle -> colors.iconBlue
-        is ArtNativeSkin.Guofeng -> colors.usageChart1
+        is ArtNativeSkin.Watercolor -> colors.usageChart1
     }
     val emptyColor = lerp(base, colors.foregroundSubtlest, 0.10f)
     BoxWithConstraints(modifier.fillMaxWidth()) {

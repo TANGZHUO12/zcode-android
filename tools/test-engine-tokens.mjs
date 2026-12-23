@@ -16,7 +16,7 @@
 // 用真的 engine/main.mjs，配一套假的引擎模块（服务端、桥、CLI 管理接口、自检、git 准备）。
 'use strict'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -63,7 +63,7 @@ write(join(engineDir, 'main.mjs'), readFileSync(realMain, 'utf8'))
 write(join(engineDir, 'agent', 'zcode.cjs'), '// agent entry\n')
 write(join(engineDir, 'android-env.cjs'), '// preload\n')
 write(join(engineDir, 'browser-bridge.mjs'), 'export function startBrowserBridge() { return Promise.resolve({ port: 42001, token: "browser-token-for-test" }); }\n')
-write(join(engineDir, 'python-bridge.mjs'), 'export function startPythonBridge() { return Promise.resolve({ port: 42002, token: "python-token-for-test" }); }\n')
+write(join(engineDir, 'python-bridge.mjs'), 'export function startPythonBridge() { return Promise.resolve({ port: 42002, token: "python-token-for-test", uiToken: "python-token-for-test", pythonWorkerToken: "py-worker-token-for-test", debugMcpToken: "debug-mcp-token-for-test" }); }\n')
 write(join(engineDir, 'i18n', 'index.mjs'), [
   'export const LANGUAGE_ENV = "ZCODE_APP_LANG";',
   'export const languageFromEnv = () => "zh-CN";',
@@ -89,6 +89,33 @@ write(join(engineDir, 'cli', 'serve.mjs'), 'export async function startServeMana
 // 1.7.5：启动时的旧依赖清理（这个测试只关心令牌，不需要真的清）。
 write(join(engineDir, 'cli', 'home-cleanup.mjs'), 'export async function cleanupLegacyCliHomes() {}\n')
 write(join(engineDir, 'cli-tools.mjs'), 'export function prepareCliTools() {}\n')
+// 受控 PDB/JDB broker 桩：记录收到的 pythonBridge 字段（必须只有 port + debugMcpToken），起一个真实监听保持进程不退；
+// closeSync 只写同步标记并关监听。故意不提供 gdb/index.mjs（让 GDB broker import 失败），验证 PDB/JDB 信号回收独立于 GDB。
+write(join(engineDir, 'debug-helpers.mjs'), 'export function syncExternalDebugHelpers() {}\n')
+write(join(engineDir, 'debug-broker.mjs'), [
+  'import net from "node:net";',
+  'import { appendFileSync, writeFileSync } from "node:fs";',
+  'import { join } from "node:path";',
+  'export function startDebugBroker(opts) {',
+  '  return new Promise((resolve) => {',
+  '    const srv = net.createServer();',
+  '    srv.listen(0, "127.0.0.1", () => {',
+  '      writeFileSync(join(process.env.TEST_RECORD_DIR, "debug-broker-opts.json"), JSON.stringify({ pythonBridge: opts.pythonBridge, exitHook: opts.exitHook, guardRulesPath: opts.guardRulesPath ?? null }));',
+  '      if (process.env.KEEP_DEBUG_BROKER_HANDLE !== "1") srv.unref();',
+  '      writeFileSync(join(process.env.TEST_RECORD_DIR, "debug-broker-listening"), "1");',
+  '      resolve({',
+  '        port: srv.address().port,',
+  '        closeSync: () => { appendFileSync(join(process.env.TEST_RECORD_DIR, "debug-close-events.log"), "closeSync\\n"); try { srv.close(); } catch {} },',
+  '        close: async () => { appendFileSync(join(process.env.TEST_RECORD_DIR, "debug-close-events.log"), "close\\n"); try { srv.close(); } catch {} },',
+  '      });',
+  '    });',
+  '  });',
+  '}',
+  '',
+].join('\n'))
+write(join(engineDir, 'pdb', 'register.mjs'), 'export function registerPdbServer() {}\n')
+write(join(engineDir, 'jdb', 'register.mjs'), 'export function registerJdbServer() {}\n')
+
 write(join(engineDir, 'cli', 'skills.mjs'), 'export function syncCliToolSkills() {}\n')
 
 // 服务端：模拟上游 entry-http.ts —— 先 await 一下再读 ZCODE_SERVER_AUTH_TOKEN，然后才开始监听。
@@ -198,6 +225,13 @@ try {
   assert.equal(status.browserBridge.port, 42001)
   assert.equal(status.browserBridge.token, 'browser-token-for-test')
   assert.equal(status.pythonBridge.token, 'python-token-for-test')
+  assert.equal(status.pythonBridge.pythonWorkerToken, 'py-worker-token-for-test', '秘密状态文件带普通 worker 专属 token 供 UI 拉起普通 worker')
+  assert.equal(JSON.stringify(status).includes('debug-mcp-token-for-test'), false, 'debugMcpToken 绝不写进任何状态文件')
+  assert.equal(JSON.stringify(status).includes('debug-worker-token'), false)
+  const brokerOpts = readJson(join(recordDir, 'debug-broker-opts.json'))
+  assert.deepEqual(Object.keys(brokerOpts.pythonBridge).sort(), ['debugMcpToken', 'port'], '交给 broker 的桥信息只有 port 与 debugMcpToken（不给 uiToken/worker token）')
+  assert.equal(brokerOpts.pythonBridge.debugMcpToken, 'debug-mcp-token-for-test')
+  assert.equal(brokerOpts.exitHook, false, 'main.mjs 关闭 broker 自己的 exitHook，改用独立信号 closeSync')
   assert.equal(existsSync(cliAdminTokenFile), false, 'files/run/private/cli-admin-token 读完应当立刻删掉')
 
   assert.equal(first.stderr.includes(adminToken), false, '引擎日志里不该出现管理令牌')
@@ -241,6 +275,8 @@ try {
   const cliText = readFileSync(cliStatusFile, 'utf8')
   assert.equal(cliText.includes(status.token), false, 'cli-status.json 里不该有引擎访问令牌')
   assert.equal(cliText.includes('python-token-for-test'), false, 'cli-status.json 里不该有别的桥的令牌')
+  assert.equal(cliText.includes('py-worker-token-for-test'), false, 'cli-status.json 不含普通 worker token')
+  assert.equal(cliText.includes('debug-mcp-token-for-test'), false, 'cli-status.json 不含 debugMcpToken')
 
   // ── 第二轮：同一数据目录重启（每次启动都重新写管理令牌文件，又冒出一个假的旧文件） ──
   // 访问令牌保持不变；管理令牌仍然从文件交到 CLI 管理接口、文件随即删掉；旧的假文件被清掉。
@@ -284,6 +320,44 @@ try {
   assert.equal(unreadableCli.adminToken, '', '管理令牌文件读不到时应当按空令牌处理')
   assert.match(unreadable.stderr, /cannot read the CLI admin token file/, '文件读不到时应当记一行日志')
   rmSync(cliAdminTokenFile, { recursive: true, force: true })
+
+  // ── 第五轮：真实 main.mjs 在 SIGTERM / SIGINT / SIGHUP 下独立调用 PDB/JDB broker.closeSync 并退出 0（GDB 模块缺失也不影响） ──
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    for (const f of ['debug-broker-listening', 'debug-close-events.log']) rmSync(join(recordDir, f), { force: true })
+    const env = { ...process.env }
+    delete env.ZCODE_SERVER_AUTH_TOKEN
+    delete env.ZCODE_CLI_ADMIN_TOKEN
+    Object.assign(env, {
+      HOME: home, ZCODE_ENGINE_DIR: engineDir, ZCODE_STATUS_FILE: statusFile, ZCODE_NODE_BIN: process.execPath,
+      ZCODE_P26_PORT: String(await freePort()), ZCODE_P26_APP_DIR: appDir, ZCODE_NATIVE_DIR: nativeDir,
+      TEST_RECORD_DIR: recordDir, KEEP_DEBUG_BROKER_HANDLE: '1',
+    })
+    const child = spawn(process.execPath, [join(engineDir, 'main.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (c) => { out += c.toString('utf8') })
+    child.stderr.on('data', (c) => { out += c.toString('utf8') })
+    try {
+      const deadline = Date.now() + 10_000
+      while (!existsSync(join(recordDir, 'debug-broker-listening'))) {
+        if (Date.now() > deadline) throw new Error(`${sig}: engine 未拉起 debug broker：${out.slice(-800)}`)
+        await new Promise((r) => setTimeout(r, 25))
+      }
+      // 等同步注册信号监听与退出 hook 完成
+      await new Promise((r) => setTimeout(r, 300))
+      const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })))
+      child.kill(sig)
+      const res = await Promise.race([
+        exited,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`${sig}: engine 未在 5s 内退出`)), 5000)),
+      ])
+      assert.equal(res.signal, null, `${sig}: 应经处理器主动退出而非被信号强杀：${JSON.stringify(res)}；日志=${out.slice(-800)}`)
+      assert.equal(res.code, 0, `${sig}: 退出码应为 0`)
+      const events = readFileSync(join(recordDir, 'debug-close-events.log'), 'utf8').trim().split('\n').filter(Boolean)
+      assert.ok(events.length >= 1 && events.every((e) => e === 'closeSync'), `${sig}: 退出路径必须调用 closeSync 而非异步 close：${JSON.stringify(events)}`)
+    } finally {
+      try { child.kill('SIGKILL') } catch {}
+    }
+  }
 
   console.log('ok：管理令牌走秘密目录文件、读完即删不进环境，状态/令牌在秘密子目录，全部通过')
 } finally {

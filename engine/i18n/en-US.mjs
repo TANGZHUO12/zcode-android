@@ -122,7 +122,7 @@ const messages = {
   "catalog.php.license": "PHP-3.01",
   "catalog.php.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
   "catalog.imagemagick.displayName": "ImageMagick (external)",
-  "catalog.imagemagick.description": "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): covers what the built-in image tools can't do — formats such as TIFF / PSD / camera RAW / SVG / PDF, transparency, compositing, animation frames, batch processing, fine-grained filters and text layout. About 52 MB download, about 147 MB installed.",
+  "catalog.imagemagick.description": "ImageMagick 7.1.1 (official Debian 13 package, with Ghostscript): fills gaps in built-in image tools — TIFF / PSD / camera RAW / SVG, transparency, compositing, animation frames, batch edits, filters and text layout — plus PS / EPS (via Ghostscript) and complex post-processing of PDF page images; ordinary PDFs go to document_screenshot / built-in pdftoppm first. About 52 MB download, about 147 MB installed.",
   "catalog.imagemagick.license": "ImageMagick License (Apache-2.0-like) + dependency licenses in LICENSES/",
   "catalog.imagemagick.memoryNote": "Recommended for phones with 8 GB of RAM or more.",
   "catalog.dotnet.displayName": "C# (external)",
@@ -145,6 +145,10 @@ const messages = {
   "catalog.latex.description": "XeLaTeX + ctex + Fandol Chinese typesetting (TeX Live 2020): compile .tex files in the workspace into PDFs with selectable text, with formulas and common packages. It runs on external Python 3.13, so install and switch on Python (external) first. About 122 MB to download and about 141 MB installed; the first run in a project unpacks about 87 MB offline.",
   "catalog.latex.license": "TeX Live collection licenses (LPPL / GPL / OFL and others, per package in LICENSES/)",
   "catalog.latex.memoryNote": "Recommended for phones with 8 GB of RAM or more; do not run OCR or other heavy jobs in parallel with large document builds.",
+  "catalog.pandoc.displayName": "Pandoc (external)",
+  "catalog.pandoc.description": "Pandoc 3.1.11.1 (official Debian 13 package, a universal document converter): converts Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook and other files in the workspace into docx / pptx / html / epub / odt / LaTeX and other common formats, covering whole-document conversion and reading/writing text markup formats such as rst / org / textile / man / docbook that the built-in document tools do not handle (it cannot read doc, ppt or pptx; pptx is write-only). It cannot produce PDFs directly: for a Chinese PDF with selectable text, first generate .tex with it and then compile with LaTeX (external). About 27 MB to download and about 206 MB installed.",
+  "catalog.pandoc.license": "GPL-2.0-or-later (Pandoc and pandoc-data; templates dual-licensed GPL-2.0-or-later / BSD-3-Clause) + dependency licenses in LICENSES/",
+  "catalog.pandoc.memoryNote": "Recommended for phones with 8 GB of RAM or more; 12 GB or more for long documents.",
 
   // —— 解包时的安全检查（cli/tar.mjs）
   "tar.sizeOutOfRange": "The archive contains a file size out of range",

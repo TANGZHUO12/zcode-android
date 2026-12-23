@@ -52,6 +52,7 @@ import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZHelpIcon
@@ -65,6 +66,10 @@ import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.ui.theme.ArtSurface
+import com.tangzhuo.zcode.ui.theme.ArtSurfaceState
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.artSurface
 
 /** 上游 useIdleTrigger：模型 ID 输入停下来这么久就去解析推荐配置。 */
 private const val IDLE_RESOLVE_MS = 1_200L
@@ -216,14 +221,20 @@ fun ModelMetadataDialog(
 
     val configuration = LocalConfiguration.current
     Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dialogShape = rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp))
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
                 .heightIn(max = (configuration.screenHeightDp - 32).dp)
-                .clip(rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp)))
-                .background(colors.card)
-                .border(1.dp, material.outline, rememberArtStyleShape(16.dp, RoundedCornerShape(16.dp)))
+                .artSurface(
+                    surface = ArtSurface.Dialog,
+                    shape = dialogShape,
+                    fill = colors.card,
+                    border = DoodleTheme.colors.inkSoft,
+                    borderWidth = 1.2.dp,
+                    state = ArtSurfaceState(titled = true),
+                )
                 .padding(16.dp),
         ) {
             Box(Modifier.fillMaxWidth()) {
@@ -241,7 +252,7 @@ fun ModelMetadataDialog(
             }
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(Zh.SETTINGS_MODEL_PROVIDER_FOLLOW_RECOMMENDED_CONFIG, style = ZCodeType.uiBase, color = material.onSurface)
-                ZHelpIcon(Zh.SETTINGS_MODEL_PROVIDER_HELP_FOLLOW_RECOMMENDED_CONFIG, Modifier.size(24.dp))
+                ZHelpIcon(BrandText.MODEL_HELP_FOLLOW_RECOMMENDED, Modifier.size(24.dp))
                 ZSwitch(checked = form.smart, enabled = !saving, onCheckedChange = ::setSmart)
             }
 
@@ -264,7 +275,7 @@ fun ModelMetadataDialog(
                         focusRequester = idFocus,
                     )
                 }
-                Field(Zh.SETTINGS_MODEL_PROVIDER_CONTEXT_WINDOW, help = Zh.SETTINGS_MODEL_PROVIDER_HELP_CONTEXT_WINDOW) {
+                Field(Zh.SETTINGS_MODEL_PROVIDER_CONTEXT_WINDOW, help = BrandText.MODEL_HELP_CONTEXT_WINDOW) {
                     ZTextField(
                         value = form.contextWindow,
                         onValueChange = { form = form.copy(contextWindow = it) },

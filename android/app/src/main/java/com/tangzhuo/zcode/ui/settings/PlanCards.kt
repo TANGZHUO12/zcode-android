@@ -57,6 +57,9 @@ import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
+import com.tangzhuo.zcode.ui.theme.ArtSurface
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.artSurface
 
 /**
  * 一家的头部（上游 ProviderFamilyHeader）：图标 20 加名称，右边是「连接方式」。
@@ -100,8 +103,9 @@ internal fun ConnectionModeSwitch(model: AppModel, family: String, settings: Jso
 /** 详情还没读出来时的卡片（上游 ModelProviderLoadingCard）：转圈加「加载中...」。 */
 @Composable
 internal fun PlanLoadingCard() {
+    val cardShape = rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))
     Row(
-        Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(ZCodeTheme.colors.surface).border(1.dp, MaterialTheme.colorScheme.outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(12.dp),
+        Modifier.fillMaxWidth().artSurface(ArtSurface.Card, cardShape, ZCodeTheme.colors.surface, DoodleTheme.colors.inkSoft, 1.1.dp).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

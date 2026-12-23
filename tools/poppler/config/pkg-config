@@ -1,0 +1,118 @@
+#!/bin/bash
+# Target-only pkg-config shim for the isolated Poppler Android build.
+# Never searches host pkg-config paths. Only freetype2 / expat / fontconfig installed
+# into this run's private ZCODE_BUILD_PREFIX are visible; all other packages fail.
+set -u
+
+P="${ZCODE_BUILD_PREFIX:-}"
+S="${ZCODE_SYSROOT_LIBDIR:-}"
+if [ -z "$P" ] || [ -z "$S" ]; then
+  echo "pkg-config shim: ZCODE_BUILD_PREFIX and ZCODE_SYSROOT_LIBDIR are required" >&2
+  exit 2
+fi
+
+want_cflags=0
+want_libs=0
+want_modversion=0
+want_exists=0
+var_name=""
+spec_words=()
+
+args=("$@")
+i=0
+n=${#args[@]}
+while [ "$i" -lt "$n" ]; do
+  a="${args[$i]}"
+  case "$a" in
+    --version) printf '1.9.0\n'; exit 0 ;;
+    --atleast-pkgconfig-version) i=$((i + 2)); continue ;;
+    --atleast-pkgconfig-version=*) i=$((i + 1)); continue ;;
+    --exists) want_exists=1; i=$((i + 1)); continue ;;
+    --modversion) want_modversion=1; i=$((i + 1)); continue ;;
+    --cflags) want_cflags=1; i=$((i + 1)); continue ;;
+    --libs) want_libs=1; i=$((i + 1)); continue ;;
+    --print-errors|--errors-to-stdout|--short-errors|--silence-errors|--static|--shared|--keep-system-cflags|--keep-system-libs|--exact-version|--max-version|--no-requires)
+      i=$((i + 1)); continue ;;
+    --atleast-version|--max-version) i=$((i + 2)); continue ;;
+    --atleast-version=*|--max-version=*) i=$((i + 1)); continue ;;
+    --variable=*) var_name="${a#--variable=}"; i=$((i + 1)); continue ;;
+    --variable)
+      if [ $((i + 1)) -lt "$n" ]; then var_name="${args[$((i + 1))]}"; i=$((i + 2)); continue; fi
+      i=$((i + 1)); continue ;;
+    --*) i=$((i + 1)); continue ;;
+    *) for w in $a; do spec_words+=("$w"); done; i=$((i + 1)); continue ;;
+  esac
+done
+
+pkgs=()
+m=${#spec_words[@]}
+j=0
+while [ "$j" -lt "$m" ]; do
+  w="${spec_words[$j]}"
+  if [ "$w" = "<" ] || [ "$w" = "<=" ] || [ "$w" = "=" ] || [ "$w" = ">=" ] || [ "$w" = ">" ]; then
+    j=$((j + 2)); continue
+  fi
+  case "$w" in \>=*|\<=*|\>*) j=$((j + 1)); continue ;; esac
+  pkgs+=("$w")
+  j=$((j + 1))
+done
+
+[ "${#pkgs[@]}" -gt 0 ] || exit 0
+
+out_cflags=""
+out_libs=""
+out_version=""
+
+add_cflags() {
+  local f="$1" item
+  for item in $f; do
+    case " $out_cflags " in *" $item "*) ;; *) out_cflags="${out_cflags:+$out_cflags }$item" ;; esac
+  done
+}
+
+for p in "${pkgs[@]}"; do
+  pc="$P/lib/pkgconfig/$p.pc"
+  if [ ! -f "$pc" ]; then
+    echo "Package $p is not installed in the isolated Android build prefix" >&2
+    exit 1
+  fi
+  ver=$(sed -nE 's/^Version:[[:space:]]*([^[:space:]]+).*/\1/p' "$pc" | head -1)
+  case "$p" in
+    freetype2)
+      add_cflags "-I$P/include/freetype2"
+      out_libs="$out_libs -L$P/lib -lfreetype -L$S -lz"
+      ;;
+    expat)
+      add_cflags "-I$P/include"
+      out_libs="$out_libs -L$P/lib -lexpat"
+      ;;
+    fontconfig)
+      add_cflags "-I$P/include"
+      out_libs="$out_libs -L$P/lib -lfontconfig -L$P/lib -lexpat -L$P/lib -lfreetype -L$S -lz -lm"
+      ;;
+    *)
+      echo "Package $p is outside the target pkg-config allowlist" >&2
+      exit 1
+      ;;
+  esac
+  [ -n "$out_version" ] || out_version="$ver"
+done
+
+if [ "$want_exists" -eq 1 ]; then exit 0; fi
+if [ "$want_modversion" -eq 1 ]; then printf '%s\n' "$out_version"; exit 0; fi
+if [ -n "$var_name" ]; then
+  case "$var_name" in
+    prefix) printf '%s\n' "$P" ;;
+    libdir) printf '%s/lib\n' "$P" ;;
+    includedir) printf '%s/include\n' "$P" ;;
+    pcfiledir) printf '%s/lib/pkgconfig\n' "$P" ;;
+    *) printf '\n' ;;
+  esac
+  exit 0
+fi
+
+out=""
+[ "$want_cflags" -eq 1 ] && out="$out_cflags"
+if [ "$want_libs" -eq 1 ]; then out="${out:+$out }${out_libs# }"; fi
+printf '%s\n' "$out"
+exit 0

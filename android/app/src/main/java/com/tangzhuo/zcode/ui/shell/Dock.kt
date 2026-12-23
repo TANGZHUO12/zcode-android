@@ -1,6 +1,5 @@
 package com.tangzhuo.zcode.ui.shell
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -41,6 +40,7 @@ import com.tangzhuo.zcode.ui.components.DoodleImage
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.theme.DoodleColors
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.LocalUiFont
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
@@ -133,8 +133,7 @@ internal fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabe
     ) {
         Box(Modifier.size(iconSize + 10.dp), contentAlignment = Alignment.Center) {
             if (active) {
-                // 涂鸦：马克笔圈的一圈（淡底 + 雾霭蓝墨线 + 补笔）；
-                // 国风：一方朱印（朱砂底 + 干净朱红印框，不补笔、不手抖）。
+                // 涂鸦：马克笔圈的一圈（淡底 + 雾霭蓝墨线 + 补笔）；水彩：当前页色晕染 + 笔触 + 墨线圈。
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -158,7 +157,7 @@ internal fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabe
             Text(
                 entry.label,
                 style = TextStyle(fontFamily = LocalUiFont.current, fontSize = 11.sp.scaled(), lineHeight = 14.sp.scaled()),
-                // 国风当前项用朱红字，和朱印呼应；涂鸦保持原来的墨色。
+                // 当前项用主题角色文字色（涂鸦墨色、水彩水蓝墨字）。
                 color = if (active) roles.dockActiveText else roles.dockInactiveText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -167,25 +166,16 @@ internal fun DockItem(entry: DockEntry, active: Boolean, badge: Color?, showLabe
     }
 }
 
-/**
- * dock 和内容之间那道分隔：涂鸦是略有起伏的手绘竖线；国风是极细的直线 + 顶部一枚朱砂小菱（流云收笔）。
- */
+/** dock 和内容之间那道分隔：涂鸦是手绘竖线，水彩是水彩笔触竖线。 */
 @Composable
 fun SquiggleDivider(modifier: Modifier = Modifier, color: Color = DoodleTheme.colors.inkSoft) {
     val resolved = LocalResolvedArtStyle.current
-    Canvas(modifier.width(2.dp).fillMaxHeight()) {
-        resolved.spec.drawVerticalDivider(this, resolved, color)
-    }
+    Box(resolved.spec.verticalRule(modifier.width(2.dp).fillMaxHeight(), color, resolved.dark))
 }
 
-/**
- * 竖屏布局里第一栏和下面内容之间那道分隔：涂鸦还是同一笔横着画；
- * 国风是极细直线 + 左端一枚朱砂小菱，克制地点一下，不抢内容。
- */
+/** 竖屏布局里第一栏和下面内容之间那道分隔：涂鸦手绘横线，水彩水彩笔触横线。 */
 @Composable
 fun HorizontalSquiggleDivider(modifier: Modifier = Modifier, color: Color = DoodleTheme.colors.inkSoft) {
     val resolved = LocalResolvedArtStyle.current
-    Canvas(modifier.fillMaxWidth().height(2.dp)) {
-        resolved.spec.drawHorizontalDivider(this, resolved, color)
-    }
+    Box(resolved.spec.horizontalRule(modifier.fillMaxWidth().height(2.dp), color, resolved.dark))
 }

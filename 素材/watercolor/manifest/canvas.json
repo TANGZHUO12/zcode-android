@@ -1,0 +1,31 @@
+{
+  "projectUuid": "a3f2c31f868d4522a307129c603e9396",
+  "name": "水彩极简-完整素材",
+  "workspaceId": 22157656,
+  "url": "https://www.liblib.tv/canvas?spaceId=22157656&projectId=a3f2c31f868d4522a307129c603e9396",
+  "model": "Seedream 5.5",
+  "quality": "1.5K",
+  "background": "transparent",
+  "count": 1,
+  "nodeNaming": "watercolor-<id>-<序号>",
+  "references": [
+    {
+      "name": "参考-水彩猴子",
+      "nodeKey": "i-fp945EWMHI",
+      "file": "references/user/IMG_3729.webp",
+      "sha256": "885d992b7d17bf93d2450b448f8b7b7f5b1b78e27018cacc6492fda35a2459c3"
+    },
+    {
+      "name": "参考-水彩恐龙",
+      "nodeKey": "i-MZKbB9xkVE",
+      "file": "references/user/IMG_3726.webp",
+      "sha256": "ae0e21d5615aa78a54d2dc65416472d756dddf8715a7806c52c9fe9e741dd87d"
+    }
+  ],
+  "sampleCanvas": {
+    "projectUuid": "f755417b42534dbb871b3cf2e1a78ba3",
+    "name": "水彩极简-首批风格样张",
+    "readOnly": true
+  },
+  "recordedAt": "2026-12-22T21:12:52+08:00"
+}

@@ -28,6 +28,7 @@ import com.tangzhuo.zcode.data.PluginStore
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.zClickable
@@ -98,7 +99,7 @@ fun PluginDetailView(
             if (isStoreItemInstallBlocked(item)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(ZIcons.TriangleAlert, contentDescription = null, tint = colors.warning, modifier = Modifier.size(14.dp))
-                    Text(Zh.SETTINGS_PLUGINS_STORE_EXTENSION_INCOMPATIBLE_HINT, style = ZCodeType.uiBase, color = colors.warning)
+                    Text(BrandText.PLUGIN_INCOMPATIBLE_HINT, style = ZCodeType.uiBase, color = colors.warning)
                 }
             }
         }
@@ -239,7 +240,7 @@ private fun PluginStoreExtensionNotice(item: StorePluginItem) {
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
         Spacer(Modifier.height(4.dp))
-        Text(Zh.SETTINGS_PLUGINS_STORE_EXTENSION_DESCRIPTION, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+        Text(BrandText.PLUGIN_EXTENSION_DESC, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
         Text(Zh.SETTINGS_PLUGINS_STORE_EXTENSION_GRANTS_TITLE, style = ZCodeType.uiBaseMedium, color = MaterialTheme.colorScheme.onSurface)
         if (notice.grants.isEmpty()) {
             Text(Zh.SETTINGS_PLUGINS_STORE_EXTENSION_NO_GRANTS, style = ZCodeType.uiBase, color = colors.foregroundSubtle)

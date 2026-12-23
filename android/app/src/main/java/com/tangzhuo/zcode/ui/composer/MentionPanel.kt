@@ -266,7 +266,7 @@ fun SessionOptionContent(item: MentionItem) {
 
 /** 技能：星星棒图标、名字、来源和描述。 */
 @Composable
-fun SkillOptionContent(item: MentionItem) = IconLabelDetail(icon = ZIcons.WandSparkles, iconSize = 14.dp, label = item.label, detail = item.description)
+fun SkillOptionContent(item: MentionItem) = IconLabelDetail(icon = ZIcons.WandSparkles, iconSize = 14.dp, label = item.displayLabel ?: item.label, detail = item.description)
 
 /** 插件：插件图标、按界面语言显示的名字、描述。 */
 @Composable

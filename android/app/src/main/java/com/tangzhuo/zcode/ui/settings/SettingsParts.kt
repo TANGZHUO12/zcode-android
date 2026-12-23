@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,11 +31,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Measured
+import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +51,10 @@ import com.tangzhuo.zcode.ui.components.ZRadiusXl
 import com.tangzhuo.zcode.ui.components.ZSizes
 import com.tangzhuo.zcode.ui.components.zClickable
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.ArtSurface
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.artSurface
+import androidx.compose.ui.draw.alpha
 import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
@@ -64,19 +74,61 @@ import kotlinx.serialization.json.JsonObject
  * `settings/SettingsSegmentedTabs.tsx`。
  */
 
+/** SettingsCard 的 ColumnScope 接收者（现有调用点顶层都不用 weight/align，保持源码兼容）。 */
+private object SettingsCardScope : ColumnScope {
+    override fun Modifier.weight(weight: Float, fill: Boolean): Modifier = this
+    override fun Modifier.align(alignment: Alignment.Horizontal): Modifier = this
+    override fun Modifier.alignBy(alignmentLine: VerticalAlignmentLine): Modifier = this
+    override fun Modifier.alignBy(alignmentLineBlock: (Measured) -> Int): Modifier = this
+}
+
 /**
- * 卡片（上游 SettingsGroupCard）：12 的圆角、一圈边框、卡片底色。里面放 [SettingsRow]，
- * 行与行之间的细线是卡片底色从 1dp 的行距里露出来的，所以行自己不用知道是不是第一行。
+ * 卡片（上游 SettingsGroupCard）：统一走主题的 [ArtSurface.Card] 表面契约（涂鸦是卡片底 + 墨线框，水彩是卡片外框贴图或兜底纸面）。
+ * 相邻子项之间留固定 1dp 空档，并在空档里调用 [com.tangzhuo.zcode.ui.theme.ArtStyleSpec.drawRowDivider] 画当前主题的行分隔线——
+ * 不再拿 `MaterialTheme.colorScheme.outline` 铺满卡片底靠行间距露色（那会让水彩整卡底变成深线色、分隔线过深、外框被行底色盖住）。
  */
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val outline = MaterialTheme.colorScheme.outline
-    // 涂鸦皮肤：卡片的一圈边是一道墨线（圆角略不规整）。
+    val cardColor = ZCodeTheme.colors.card
     val shape = rememberSketchShape(12.dp, seed = 10, wobble = 0.8.dp)
-    Column(
-        modifier.fillMaxWidth().clip(shape).background(outline).sketchBorder(shape, DoodleTheme.colors.inkSoft, width = 1.1.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-        content = content,
+    val resolved = LocalResolvedArtStyle.current
+    val gapPx = with(LocalDensity.current) { 1.dp.roundToPx() }
+    val gapCenters = remember { mutableListOf<Float>() }
+    Layout(
+        content = { SettingsCardScope.content() },
+        modifier = modifier
+            .fillMaxWidth()
+            .artSurface(
+                surface = ArtSurface.Card,
+                shape = shape,
+                fill = cardColor,
+                border = DoodleTheme.colors.inkSoft,
+                borderWidth = 1.1.dp,
+            )
+            .drawBehind {
+                for (top in gapCenters) {
+                    resolved.spec.drawRowDivider(this, resolved, top, gapPx.toFloat())
+                }
+            },
+        measurePolicy = MeasurePolicy { measurables, constraints ->
+            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val placeables = measurables.map { it.measure(childConstraints) }
+            val width = (placeables.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+            val contentHeight = placeables.sumOf { it.height } + gapPx * (placeables.size - 1).coerceAtLeast(0)
+            val height = contentHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(width, height) {
+                gapCenters.clear()
+                var y = 0
+                placeables.forEachIndexed { index, placeable ->
+                    placeable.placeRelative(0, y)
+                    y += placeable.height
+                    if (index < placeables.lastIndex) {
+                        gapCenters += y.toFloat()
+                        y += gapPx
+                    }
+                }
+            }
+        },
     )
 }
 
@@ -190,9 +242,13 @@ fun SettingsErrorCard(message: String, modifier: Modifier = Modifier, onRetry: (
     Row(
         modifier
             .fillMaxWidth()
-            .clip(rounded)
-            .background(ZCodeTheme.colors.surface)
-            .sketchBorder(rounded, DoodleTheme.colors.inkSoft, width = 1.1.dp)
+            .artSurface(
+                surface = ArtSurface.Card,
+                shape = rounded,
+                fill = ZCodeTheme.colors.surface,
+                border = DoodleTheme.colors.inkSoft,
+                borderWidth = 1.1.dp,
+            )
             .padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -225,6 +281,7 @@ fun SettingsRefreshButton(refreshing: Boolean, label: String, enabled: Boolean =
     Box(
         Modifier
             .size(28.dp)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(shape)
             .sketchBorder(shape, DoodleTheme.colors.ink, width = 1.1.dp)
             .zClickable(enabled = enabled && !refreshing, shape = shape, onClick = onClick),
@@ -274,7 +331,7 @@ fun ZSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modi
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Box(
-            Modifier.size(trackWidth, trackHeight).clip(trackShape)
+            Modifier.size(trackWidth, trackHeight).alpha(if (enabled) 1f else 0.4f).clip(trackShape)
                 .background(trackColor)
                 .padding(1.dp),
             contentAlignment = Alignment.CenterStart,

@@ -537,9 +537,13 @@ def _wheel_tags(filename):
     return parts[-3], parts[-2]
 
 
-def _make_site_scan(listdir, isdir, join, realpath, roots, packages, read_text=None, python_tag=None):
+def _make_site_scan(listdir, isdir, join, realpath, roots, packages, read_text=None, python_tag=None, bucket_roots=False):
     """做一个「扫项目级 site-packages」的函数：<根>/*/deps/<包名>/site-packages（py-data、py-pdf 的约定）。
     两层循环：项目目录 × 包名。用传进来的函数引用（boot 时取好的），用户之后改 os.listdir / os.path 也影响不到扫描。
+
+    [bucket_roots] 为 True（仅内置 PDB 调试 worker 传）时，[roots] 里的每一项本身就已经是一个项目桶
+    （<projects>/<桶哈希>），只扫这个桶自己的 deps，不再 listdir 根目录、也不遍历其它项目桶。
+    普通 python_run 不传这一项（False），保持原来的全项目桶扫描行为不变。
 
     [read_text] 和 [python_tag] 给了的话，还要看那个包是给哪个 Python 编的：换过 Python 大版本（1.6.5 从 3.12 换成 3.13）
     之后，老项目里装的原生 wheel（numpy、pandas、matplotlib、lxml 这些）是给旧版本编的，插进来 import 就会报
@@ -572,6 +576,14 @@ def _make_site_scan(listdir, isdir, join, realpath, roots, packages, read_text=N
     def scan():
         found = []
         for root in resolved:
+            if bucket_roots:
+                # root 本身就是当前项目桶目录：只看它的 deps/<包名>，绝不枚举上层 projects 目录。
+                for name in names:
+                    dep_dir = join(root, "deps", name)
+                    candidate = join(dep_dir, "site-packages")
+                    if isdir(candidate) and usable(dep_dir):
+                        found.append(realpath(candidate))
+                continue
             try:
                 projects = sorted(listdir(root))
             except OSError:
@@ -805,8 +817,11 @@ def boot(config_json):
     def _read_text(path):
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
             return handle.read()
+    # 普通 python_run 的 config 不带 siteRootsAreBuckets（False）：仍扫 projects 下全部桶；内置 PDB 调试 worker
+    # 的 siteRoots 只有当前项目桶一个目录，并显式带 siteRootsAreBuckets=True，只扫该桶的 deps。
     _SCAN_SITES = _make_site_scan(os.listdir, os.path.isdir, os.path.join, os.path.realpath, config.get("siteRoots") or [], project_packages,
-                                  read_text=_read_text, python_tag=_python_tag)
+                                  read_text=_read_text, python_tag=_python_tag,
+                                  bucket_roots=bool(config.get("siteRootsAreBuckets")))
     _INVALIDATE_CACHES = importlib.invalidate_caches
     report["site_packages"] = _insert_sites(sys.path, _SCAN_SITES(), site)
     report["project_packages"] = list(project_packages)

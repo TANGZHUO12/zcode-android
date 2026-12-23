@@ -1,6 +1,5 @@
 package com.tangzhuo.zcode.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -58,13 +57,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.tangzhuo.zcode.ui.icons.DoodleIcon
 import com.tangzhuo.zcode.ui.icons.ZIcons
+import com.tangzhuo.zcode.ui.theme.ArtSurface
+import com.tangzhuo.zcode.ui.theme.ArtSurfaceState
 import com.tangzhuo.zcode.ui.theme.DoodleTheme
 import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
+import com.tangzhuo.zcode.ui.theme.artSurface
+import com.tangzhuo.zcode.ui.theme.controlTextColor
+import com.tangzhuo.zcode.ui.theme.menuSkin
 import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.rememberSketchShape
 import com.tangzhuo.zcode.ui.theme.sketchBorder
+import com.tangzhuo.zcode.ui.theme.themedDivider
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 
 /**
@@ -146,7 +151,7 @@ fun ZIconButton(
     enabled: Boolean = true,
     contentDescription: String? = null,
 ) {
-    // 涂鸦保持原来的 6dp 圆角；国风换成同语言的干净切角。
+    // 涂鸦保持原来的 6dp 圆角；水彩用轻微角差的小圆角盒。
     val shape = rememberArtStyleShape(ZSizes.radiusMd, ZRadiusMd)
     Box(
         modifier = modifier
@@ -190,6 +195,9 @@ fun DoodleIconButton(
 /**
  * 文字按钮：高 28，圆角 8。[primary] 用 ZCode 的黑 / 白主色；[secondary] 是浅底色（上游的 secondary 按钮，
  * 比如「添加模型」）；[outline] 只有一圈边框（上游的 outline 按钮，比如「刷新」）；都不指定就是透明的 ghost。
+ *
+ * 皮肤走主题的表面契约（`artSurface`）：涂鸦照旧画上面说的底色和墨线；水彩按种类铺笔触贴图——
+ * 主按钮水蓝、次按钮和描边按钮中性、危险按钮珊瑚、ghost 不画底，上面的字由主题给（配贴图的颜色）。
  */
 @Composable
 fun ZButton(
@@ -209,6 +217,7 @@ fun ZButton(
     large: Boolean = false,
 ) {
     val spec = LocalArtStyleSpec.current
+    val dark = LocalResolvedArtStyle.current.dark
     val zcode = ZCodeTheme.colors
     val material = androidx.compose.material3.MaterialTheme.colorScheme
     val background = when {
@@ -217,9 +226,19 @@ fun ZButton(
         secondary -> zcode.tag
         else -> Color.Transparent
     }
+    val surfaceKind = when {
+        danger -> ArtSurface.ButtonDanger
+        primary -> ArtSurface.ButtonPrimary
+        secondary -> ArtSurface.ButtonSecondary
+        outline -> ArtSurface.ButtonOutline
+        else -> ArtSurface.ButtonGhost
+    }
+    // 水彩的实心按钮是一张带颜色的贴图，上面的字要配贴图：主题给了就用它；涂鸦给的是 null，沿用下面按 Material 算的。
+    val texturedText = spec.surfaceTextColor(surfaceKind, dark)
     val foreground = when {
+        texturedText != null -> texturedText
         danger -> material.onError
-        // 主按钮文字由各主题的 Material onPrimary 提供：涂鸦是黑/白反色，国风是墨夜/米白字。
+        // 主按钮文字由各主题的 Material onPrimary 提供：涂鸦是黑/白反色（水彩主按钮不走这里，走主题表面字色）。
         primary -> material.onPrimary
         else -> material.onSurface
     }
@@ -229,9 +248,15 @@ fun ZButton(
     Row(
         modifier = modifier
             .height(if (large) ZSizes.controlLg else ZSizes.control)
-            .clip(shape)
-            .background(background)
-            .then(if (outline) Modifier.sketchBorder(shape, DoodleTheme.colors.ink, width = 1.1.dp) else Modifier)
+            // 底色、描边照旧算好传给主题（涂鸦按原样画）；水彩不画底、按种类铺笔触贴图，禁用时整块变淡。
+            .artSurface(
+                surface = surfaceKind,
+                shape = shape,
+                fill = background,
+                border = if (outline) DoodleTheme.colors.ink else null,
+                borderWidth = 1.1.dp,
+                state = ArtSurfaceState(enabled = enabled),
+            )
             .zClickable(enabled = enabled && !loading, shape = shape, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -239,8 +264,9 @@ fun ZButton(
     ) {
         when {
             loading -> spec.progressIndicator(Modifier, foreground, iconSize, 1.5.dp)
-            icon != null -> Icon(icon, contentDescription = contentDescription, tint = foreground, modifier = Modifier.size(iconSize))
+            icon != null -> Icon(icon, contentDescription = contentDescription, tint = foreground.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(iconSize))
         }
+        // 文字禁用 alpha 只在这里设一次（表面层不再对子树套 alpha，避免 0.4×0.4=0.16 的双 alpha）。
         Text(text, style = ZCodeType.uiBaseMedium, color = foreground.copy(alpha = if (enabled) 1f else 0.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -279,9 +305,15 @@ fun ZSelect(
                 .fillMaxWidth()
                 .height(ZSizes.input)
                 .onSizeChanged { triggerWidth = it.width }
-                .clip(triggerShape)
-                .background(colors.card)
-                .sketchBorder(triggerShape, DoodleTheme.colors.inkSoft, width = 1.1.dp)
+                // 输入面的皮肤：涂鸦是卡片底 + 一圈墨线；水彩铺输入框贴图（禁用时整块变淡）。
+                .artSurface(
+                    surface = ArtSurface.Input,
+                    shape = triggerShape,
+                    fill = colors.card,
+                    border = DoodleTheme.colors.inkSoft,
+                    borderWidth = 1.1.dp,
+                    state = ArtSurfaceState(focused = open, enabled = enabled),
+                )
                 .zClickable(enabled = enabled, shape = triggerShape) { open = true }
                 .padding(start = 12.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -291,7 +323,8 @@ fun ZSelect(
             Text(
                 selected?.second ?: placeholder,
                 style = ZCodeType.uiBase,
-                color = if (selected != null) material.onSurface else colors.foregroundSubtlest,
+                // 禁用文字只在自己的 color.alpha 上乘一次 0.4（表面内容层 alpha 恒为 1，不再叠乘）。
+                color = controlTextColor(if (selected != null) material.onSurface else colors.foregroundSubtlest, enabled),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -400,10 +433,10 @@ fun ZRow(
     }
 }
 
-/** 细分隔线：边框色。 */
+/** 细分隔线：占位固定 1dp。涂鸦是边框色；水彩贴图画在框的中线（向上下溢出一点），不改变行距。 */
 @Composable
 fun ZDivider(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(androidx.compose.material3.MaterialTheme.colorScheme.outline))
+    Box(modifier.fillMaxWidth().height(1.dp).themedDivider())
 }
 
 @Composable
@@ -437,7 +470,7 @@ fun ZMenuItem(
     val material = androidx.compose.material3.MaterialTheme.colorScheme
     val roles = LocalResolvedArtStyle.current.roles
     val itemShape = rememberArtStyleShape(ZSizes.radiusMd, ZRadiusMd)
-    // 选中项的对勾颜色由主题角色直接提供（涂鸦主文字色，国风朱红小印）。
+    // 选中项的对勾颜色由主题角色直接提供（涂鸦主文字色）。
     val selectedTint = roles.menuSelectedCheck
     val rich = description != null
     val iconSize = if (rich) 18.dp else ZSizes.iconSm
@@ -478,16 +511,17 @@ fun ZMenuItem(
 @Composable
 fun ZCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val roles = LocalResolvedArtStyle.current.roles
-    // 涂鸦皮肤：一个手画的小方框，勾上就是涂实了；国风是切角小印，勾上盖一方朱印。
+    // 涂鸦是手画小方框，水彩是干净圆角小方框；勾选底、边与对勾色均取当前主题角色色。
     val shape = rememberSketchShape(3.dp, seed = 9, wobble = 0.5.dp)
     val fill = if (checked) roles.checkboxCheckedFill else roles.checkboxUncheckedFill
     val border = if (checked) roles.checkboxCheckedBorder else roles.checkboxUncheckedBorder
-    // 对勾颜色由主题角色提供：涂鸦是纸色/墨色，国风用 onCinnabar（浅色宣纸 / 深色墨夜），对比度 ≥ 5.5。
+    // 对勾颜色由主题角色提供：对勾色由主题角色提供，保证与选中底对比度 ≥ 3:1。
     val checkTint = roles.checkboxCheckTint
     Box(
         modifier
             .padding(12.dp)
             .size(16.dp)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(shape)
             .background(fill)
             .sketchBorder(shape, border, width = 1.2.dp)
@@ -500,43 +534,60 @@ fun ZCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier:
     }
 }
 
-/** 菜单里的分组分隔线。 */
+/** 菜单里的分组分隔线：上下各留 3、中间 1dp，占位和原来完全一样；水彩贴图画在中间并溢出，不改占位。 */
 @Composable
 fun ZMenuDivider() {
-    Box(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(1.dp).background(androidx.compose.material3.MaterialTheme.colorScheme.outline))
+    Box(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(1.dp).themedDivider())
 }
 
-/** 下拉菜单的外壳：菜单底色、8 的圆角、一圈边框，内边距和项间距照 ZCode 的规范。 */
+/**
+ * 下拉菜单的外壳：菜单底色、8 的圆角、一圈边框，内边距和项间距照 ZCode 的规范。
+ * 外壳本身是 Material 的 DropdownMenu：形状、底色、边线（[ArtStyleSpec.menuStroke]）、阴影交给它；
+ * 外壳里面内容这一层再铺主题的皮肤（[ArtStyleSpec.menuContent]）——涂鸦什么都不铺，水彩在这里把菜单外框贴图往上、下各外扩固定 8dp 画出来（纯绘制溢出，不改尺寸和内边距）。
+ */
 @Composable
 fun ZMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val roles = LocalResolvedArtStyle.current.roles
-    // 涂鸦保持原来 55% 墨色细边；国风是一圈干净的墨线（≥ 3:1）。
-    val borderColor = roles.menuBorder
+    val spec = LocalArtStyleSpec.current
+    val resolved = LocalResolvedArtStyle.current
+    val dark = resolved.dark
+    val defaultMenuShape = rememberSketchShape(ZSizes.radiusLg, seed = 7, wobble = 0.8.dp)
     androidx.compose.material3.DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        shape = rememberSketchShape(ZSizes.radiusLg, seed = 7, wobble = 0.8.dp),
-        containerColor = ZCodeTheme.colors.menu,
-        border = BorderStroke(1.dp, borderColor),
+        shape = spec.menuContainerShape(defaultMenuShape, dark),
+        containerColor = spec.menuContainerColor(ZCodeTheme.colors.menu, dark),
+        border = spec.menuStroke(resolved.roles),
         tonalElevation = 0.dp,
-        shadowElevation = 4.dp,
+        shadowElevation = spec.menuShadowElevation,
     ) {
-        Column(Modifier.padding(ZMenuPadding), verticalArrangement = Arrangement.spacedBy(ZMenuItemSpacing), content = content)
+        Column(Modifier.menuSkin().padding(ZMenuPadding), verticalArrangement = Arrangement.spacedBy(ZMenuItemSpacing), content = content)
     }
 }
 
-/** 对话框：卡片底色。涂鸦皮肤下是一张手画了边的卡片（主笔加补笔的墨线框）。 */
+/**
+ * 对话框：卡片底色。涂鸦下是一张手画了边的卡片（主笔加补笔的墨线框）；
+ * 水彩是专用外框贴图（实底面板铺在内容下面，标题线按固定标题带切），内边距和标题排布与原来完全一样。
+ */
 @Composable
 fun ZDialog(onDismissRequest: () -> Unit, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val doodle = DoodleTheme.colors
+    val spec = LocalArtStyleSpec.current
     val shape = rememberSketchShape(ZSizes.radius2xl, seed = 8, wobble = 1.2.dp)
+    // 有没有标题只传一个布尔值：水彩据此挑专用对话框外框（素材不内嵌标题线），不测量标题、不传标题带高度。
     Dialog(onDismissRequest = onDismissRequest) {
         Column(
             Modifier
                 .shadow(8.dp, shape)
-                .clip(shape)
-                .background(ZCodeTheme.colors.card)
-                .sketchBorder(shape, doodle.ink, width = 1.4.dp, echo = doodle.inkEcho)
+                // 底色、描边照旧传给主题（涂鸦按原样画）；水彩把专用外框贴图铺在内容下面。
+                .artSurface(
+                    surface = ArtSurface.Dialog,
+                    shape = shape,
+                    fill = ZCodeTheme.colors.card,
+                    border = doodle.ink,
+                    borderWidth = 1.4.dp,
+                    echo = doodle.inkEcho,
+                    state = ArtSurfaceState(titled = title != null),
+                )
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -558,6 +609,11 @@ fun ZDialog(onDismissRequest: () -> Unit, title: String? = null, content: @Compo
  * [numeric]：只输数字，弹数字键盘。
  * [singleLine] 为 false 时是多行输入，[minLines] 是最少显示几行；高度由调用方用 modifier 定。
  * [align]：文字靠哪边（数字输入框靠右）。
+ * [error]：内容不合规时打开。涂鸦照旧画边线（这个标记对涂鸦没有可见变化）；水彩换成错误态的输入框贴图，
+ * 和聚焦互斥时错误优先。只是边线状态，提示文字由调用方自己放在输入框旁边。
+ *
+ * 皮肤走主题的表面契约（`artSurface`）：涂鸦是卡片底 + 手绘墨线（聚焦加重），
+ * 水彩铺输入框贴图（常态 / 聚焦 / 错误三张）。
  */
 @Composable
 fun ZTextField(
@@ -575,6 +631,7 @@ fun ZTextField(
     numeric: Boolean = false,
     minLines: Int = 1,
     align: TextAlign? = null,
+    error: Boolean = false,
     /** 文字右边的留白。里面还要放别的东西时（比如后缀「px」）把它留出来。 */
     endPadding: Dp = 12.dp,
     /** 文字左边的留白。里面还要放别的东西时（比如搜索图标）把它留出来。 */
@@ -605,7 +662,7 @@ fun ZTextField(
         readOnly = readOnly,
         minLines = if (singleLine) 1 else minLines,
         textStyle = (if (mono) ZCodeType.uiBase.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else ZCodeType.uiBase)
-            .copy(color = material.onSurface, textAlign = align ?: TextAlign.Unspecified),
+            .copy(color = controlTextColor(material.onSurface, enabled), textAlign = align ?: TextAlign.Unspecified),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(material.onSurface),
         interactionSource = interaction,
         keyboardOptions = keyboard,
@@ -620,7 +677,7 @@ fun ZTextField(
                     Text(
                         placeholder,
                         style = ZCodeType.uiBase.copy(textAlign = align ?: TextAlign.Unspecified),
-                        color = colors.foregroundSubtlest,
+                        color = controlTextColor(colors.foregroundSubtlest, enabled),
                         maxLines = if (singleLine) 1 else Int.MAX_VALUE,
                         modifier = if (singleLine) Modifier.fillMaxWidth() else Modifier,
                     )
@@ -631,13 +688,15 @@ fun ZTextField(
         modifier = modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(if (singleLine) Modifier.height(ZSizes.input) else Modifier)
-            .clip(fieldShape)
-            .background(colors.card)
-            // 边线颜色由主题角色提供：涂鸦墨线（聚焦加重），国风静置细墨线、聚焦玉绿线。
-            .sketchBorder(
-                fieldShape,
-                if (isFocused) roles.fieldBorderFocused else roles.fieldBorderIdle,
-                width = if (isFocused) 1.5.dp else 1.1.dp,
+            // 边线颜色由主题角色提供：涂鸦墨线（聚焦加重），主题静置细墨线、聚焦玉绿线；
+            // 水彩不看这两个颜色，按状态铺输入框贴图（禁用时整块变淡）。
+            .artSurface(
+                surface = ArtSurface.Input,
+                shape = fieldShape,
+                fill = colors.card,
+                border = if (isFocused) roles.fieldBorderFocused else roles.fieldBorderIdle,
+                borderWidth = if (isFocused) 1.5.dp else 1.1.dp,
+                state = ArtSurfaceState(focused = isFocused, error = error, enabled = enabled),
             ),
     )
 }

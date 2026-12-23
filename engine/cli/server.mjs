@@ -43,16 +43,16 @@ export const MODE_LABELS = { necessary: "省着用", heavy: "大活优先" };
 /** 两档对模型说的规则：只影响「模型选哪一个工具」，不改变任何权限。 */
 const MODE_RULES = {
   python: {
-    necessary: "平时用内置 python_run；内置做不到（pip 装清单外的包、内置没有的库、子进程、shell 管道）或撞到 300 秒 / 1 GB 上限时才用外置",
-    heavy: "装包、预计跑几分钟的数据处理和长脚本直接用外置；反复跑的小脚本仍用内置 python_run",
+    necessary: "平时用内置 python_run；内置做不到（pip 装清单外的包、内置没有的库、子进程、shell 管道）或撞到 300 秒 / 1 GB 上限时才用外置；断点调试用内置 MCP zcode_pdb（pdb_*）并显式选 runtime，不走 cli_run 或 python -m pdb",
+    heavy: "装包、预计跑几分钟的数据处理和长脚本直接用外置；反复跑的小脚本仍用内置 python_run；断点调试用 zcode_pdb 并显式选 runtime，不用 cli_run 跑交互调试器",
   },
   ffmpeg: {
     necessary: "平时用内置媒体工具；内置做不到（无损快剪、MP3/GIF/MKV、软字幕轨、4K、不变调变速）时才用 ffmpeg",
     heavy: "长视频、批量处理、复杂滤镜链直接用 ffmpeg；看信息、抽帧、质检和常规小活仍用内置",
   },
   jdk: {
-    necessary: "平时用现有项目级 JDK 17（java / javac）和 zc build；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod / jshell 等）或 JDK 21 的新语法",
-    heavy: "大工程、需要完整版工具链时直接用外置 JDK；日常小编译仍用项目级 JDK 17",
+    necessary: "平时用现有项目级 JDK 17（java / javac）和 zc build；外置 JDK 只用于它没有的完整版工具（javap / javadoc / jlink / jmod / jshell 等）或 JDK 21 的新语法；Java 控制台断点用内置 MCP zcode_jdb（jdb_*），不走 cli_run 或 jdb 命令",
+    heavy: "大工程、需要完整版工具链时直接用外置 JDK；日常小编译仍用项目级 JDK 17；断点调试用 zcode_jdb 并显式选 runtime，不用 cli_run 跑交互 jdb",
   },
   // ImageMagick（1.7.2）：档位只管「模型平时先用内置还是先用外置」，装的内容不分档（用户 2026-12-18 定）。
   imagemagick: {
@@ -157,7 +157,7 @@ export function toolDefinitions(appDir) {
         "PHP（php）只有一个入口，子命令跟在后面（php 脚本.php、php -r '…'）；没有档位，用法见 cli-php 技能。要长期常驻的 PHP / Python 服务用 cli_serve（只支持 php / python，不套 600 秒）。" +
         "SQLLine（sqlline）是 JDBC 控制台，自带 SQLite / MySQL / PostgreSQL 三个驱动：`sqlline -d org.sqlite.JDBC -u \"jdbc:sqlite:<工作区里的库>\" -e \"<SQL>;\"`，执行完就退出（标准输入不是终端，不能交互）；用法见 cli-sqlline 技能。它借外置 JDK 的 java 运行，JDK（外置）要先装好并打开。" +
         "SSH（ssh）是 OpenSSH 客户端，主入口 ssh，另有 scp / sftp / ssh-keygen / ssh-keyscan / ssh-add / ssh-agent 入口（用 program 选）；只能密钥认证、没有交互终端、只能连 IPv4，密钥和 known_hosts 在它自己的家（~/.ssh），用法见 cli-ssh 技能。" +
-        `外置 Python、ffmpeg、JDK、ImageMagick、SQLLine、SSH 和 OCR（外置）各自和内置工具分工：按下面的档位说明选。外置工具调第一批内置命令（make / git / node / jq / rg / tree / patch / zip / xz / 7zz）用 zc-tool builtin，第二批和只有 shell 函数的走模型转递。工具版本钉死、不升版。\n${status}`,
+        `外置 Python、ffmpeg、JDK、ImageMagick、SQLLine 和 OCR（外置）各自和内置工具分工：按下面的档位说明选。外置工具调第一批内置命令（make / git / node / jq / rg / tree / patch / zip / xz / 7zz）用 zc-tool builtin，第二批和只有 shell 函数的走模型转递。工具版本钉死、不升版。\n${status}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -358,6 +358,11 @@ export async function callTool(name, args, { appDir, engineDir, nativeDir, works
 // 上面给模型的那部分（清单视图、工具说明、cli_run 的结果）不翻，一直是中文。
 
 /** 设置页：已装列表 + 能装的 + 正在进行的安装。工具的名字、说明、许可、内存提醒给设置页的那一份按界面语言（cli/catalog-text.mjs）；上面给模型的 listView 用的还是清单原文。 */
+/** 已装工具的版本、包和附件全部钉死：设置页永远不提供“更新”，只保留用户主动“重装”。字段仅为旧客户端兼容而保留。 */
+function toolUpdateAvailable(_tool) {
+  return false;
+}
+
 export function settingsView(appDir) {
   const installed = installedTools(appDir);
   const installedNames = new Set(installed.map((tool) => tool.name));
@@ -377,6 +382,8 @@ export function settingsView(appDir) {
       installedAt: tool.installedAt,
       downloadTimeoutMs: catalogEntry(tool.name)?.downloadTimeoutMs ?? null,
       broken: tool.broken,
+      // 所有 CLI 版本/附件钉死：此字段只为旧客户端兼容，永远 false；同版本重复安装保持 already，不做附件修复。
+      updateAvailable: toolUpdateAvailable(tool),
       home: homeDir(appDir, tool.name),
       hasHome: existsSync(homeDir(appDir, tool.name)),
       ...dependencyFields(catalogEntry(tool.name)),

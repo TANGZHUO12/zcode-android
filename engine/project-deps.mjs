@@ -44,7 +44,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { inflateRawSync, crc32 } from "node:zlib";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { INSTRUMENT, convertTermuxDeb, extractDebMember, fileSha256Sync, patchRunpath } from "./deps/termux-deb.mjs";
+import { INSTRUMENT, JDWP, convertTermuxDeb, extractDebMember, fileSha256Sync, patchRunpath } from "./deps/termux-deb.mjs";
 import { installWheels, validateWheel } from "./deps/python-wheels.mjs";
 import { normalizeProjectRoot } from "./project-tools.mjs";
 
@@ -154,7 +154,10 @@ export const DEPS = [
     ],
     // 1.6.5 起 JDK 多带的文件。老项目（1.6.4 装的）缺了就只补这几个文件——大小和 sha256 从包里的真实文件算出来，
     // 补之前、补进去之后都核对；对不上就不补（宁可报错，也不往 JDK 里放一个来路不明的库）。
-    repairFiles: [{ ...INSTRUMENT, why: "Gradle 的构建 JVM 起步就要加载它（instrument 代理）" }],
+    repairFiles: [
+      { ...INSTRUMENT, why: "Gradle 的构建 JVM 起步就要加载它（instrument 代理）" },
+      { ...JDWP, why: "受控 JDB 的目标 JVM 需要 JDWP 代理；JDI 与 libdt_socket 已在原包中" },
+    ],
   },
   {
     // 安卓 SDK 骨架（1.6.5）：不下载，按固定模板当场拼（附录 B）。安卓插件开工前只「点名」，所以大部分是空占位。
@@ -1252,7 +1255,7 @@ export async function ensureDep({ id, source, url, home = homedir(), env = proce
   if (!force && marker && markerMatches(dep, marker)) {
     // SDK 骨架的两个链接指向安装库目录，覆盖安装之后那个目录会变：每次 ensure 都核对一遍（装好了就不用重拼）。
     if (dep.kind === "sdk-skeleton") refreshSdkLinks(dir, dep, { env, log });
-    // JDK 的文件清单（1.6.5 加的 libinstrument）：老项目缺了就只补那几个文件，不重装、不动别的文件。
+    // JDK 的补文件清单（repairFiles：libinstrument 与 libjdwp）：老项目缺了就只补缺的文件，不重装、不动别的文件。
     const missing = dep.kind === "termux-deb" ? missingRepairFiles(dep, dir) : [];
     if (missing.length === 0) return { dir, installed: false, from: "already", dep };
     await repairDependencyFiles({ dep, dir, missing, home, fetchImpl, log, options });

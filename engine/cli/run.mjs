@@ -27,7 +27,7 @@
 // 超时：工具和它起的子进程一起杀。spawn 时 detached: true 让它自己一个进程组，超时用 process.kill(-pid, SIGKILL)
 // 把整组带走；它退出后再确认一次进程组真的没了，等不到就如实写进返回。
 //
-// 内存看门狗：清单里给了 rssLimitKb / rssLimitPercent 的工具（外置 Python 1 GB、ffmpeg 1.5 GB、Rust / JDK 3 GB、Dart / R / Octave 1.5 GB、PHP / SQLLine 1 GB，
+// 内存看门狗：清单里给了 rssLimitKb / rssLimitPercent 的工具（外置 Python 1 GB、ffmpeg 1.5 GB、Rust / JDK / Pandoc 3 GB、Dart / R / Octave / LaTeX 1.5 GB、PHP / SQLLine 1 GB，
 // 以及 ImageMagick / C# 的估计值），每秒把进程组的 VmRSS 加起来看一次，超了就杀整组并说清楚。
 // rssLimitPercent 按设备总内存百分比算且优先于 rssLimitKb；/proc/meminfo 读不到时回退 rssLimitKb，两者都没有则禁用看门狗。
 // 命令行直跑（shell 函数那条路）没有这个看门狗，只有启动器里的 45% 预算检查。

@@ -123,7 +123,11 @@
   var fit = new FitAddon.FitAddon()
   term.loadAddon(fit)
   term.open(screenEl)
-  document.body.style.background = theme.background || '#171717'
+  var initialBg = theme.background || '#171717'
+  root.style.background = initialBg
+  document.body.style.background = initialBg
+  statusEl.style.background = initialBg
+  statusEl.style.color = theme.foreground || '#e5e5e5'
 
   var socket = null
   var sessionId = null
@@ -267,6 +271,27 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { scheduleResize(); if (!socket || socket.readyState !== WebSocket.OPEN) connect() }
   })
+
+  // 外观热更新：原地更新 xterm theme / 字体字号 / 页面与状态条背景色，再 fit 量行列（变化才发 resize）。
+  // 不断开 WebSocket、不 reload 页面，避免网关收到 socket close 把正在跑的 pty 杀掉。
+  window.ZcodeTerminalUpdate = function (next) {
+    if (!next || typeof next !== 'object') return false
+    config = next
+    var nextTheme = (next.theme && typeof next.theme === 'object') ? next.theme : {}
+    theme = nextTheme
+    if (next.fontSize) term.options.fontSize = next.fontSize
+    if (next.fontFamily && String(next.fontFamily).length) term.options.fontFamily = next.fontFamily
+    term.options.theme = nextTheme
+    var nextBg = nextTheme.background || '#171717'
+    var nextFg = nextTheme.foreground || '#e5e5e5'
+    root.style.background = nextBg
+    document.body.style.background = nextBg
+    statusEl.style.background = nextBg
+    statusEl.style.color = nextFg
+    dimensions()
+    if (typeof term.refresh === 'function' && term.rows > 0) term.refresh(0, term.rows - 1)
+    return true
+  }
 
   window.addEventListener('load', function () { setTimeout(function () { dimensions(); connect() }, 50) })
 })()

@@ -38,6 +38,7 @@ import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
@@ -257,13 +258,13 @@ private fun MetaForm(baseline: JsonObject?, saving: Boolean, onSave: suspend (Js
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(Zh.WORKFLOWS_HUB_DETAIL_DESCRIPTION, style = ZCodeType.uiBaseMedium, color = material.onSurface)
-            ZTextField(description, { description = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 2)
+            ZTextField(description, { description = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 2, error = showErrors && built.descriptionRequired)
             if (showErrors && built.descriptionRequired) Text(Zh.WORKFLOWS_HUB_DETAIL_META_DESCRIPTION_REQUIRED, style = ZCodeType.uiSm, color = material.error)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(Zh.WORKFLOWS_HUB_DETAIL_WHEN_TO_USE, style = ZCodeType.uiBaseMedium, color = material.onSurface)
             ZTextField(whenToUse, { whenToUse = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 2)
-            Text(Zh.WORKFLOWS_HUB_DETAIL_WHEN_TO_USE_HELP, style = ZCodeType.uiSm, color = colors.foregroundSubtlest)
+            Text(BrandText.WORKFLOW_WHEN_TO_USE_HELP, style = ZCodeType.uiSm, color = colors.foregroundSubtlest)
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(Zh.WORKFLOWS_HUB_DETAIL_ARGS, style = ZCodeType.uiBaseMedium, color = material.onSurface)
@@ -298,7 +299,7 @@ private fun ArgRow(index: Int, row: ArgSpec, error: ArgRowError?, onChange: (Arg
     val material = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(6.dp, ZRadiusMd)).border(1.dp, material.outline, rememberArtStyleShape(6.dp, ZRadiusMd)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ZTextField(row.name, { onChange(row.copy(name = it)) }, Modifier.weight(1f), placeholder = Zh.WORKFLOWS_HUB_DETAIL_ARGS_NAME, mono = true)
+            ZTextField(row.name, { onChange(row.copy(name = it)) }, Modifier.weight(1f), placeholder = Zh.WORKFLOWS_HUB_DETAIL_ARGS_NAME, mono = true, error = argRowInputErrors(error).first)
             ZIconButton(ZIcons.X, onClick = onRemove, size = 28.dp, iconSize = 16.dp, tint = material.onSurface, contentDescription = Zh.WORKFLOWS_HUB_DETAIL_ARGS_REMOVE)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -320,7 +321,7 @@ private fun ArgRow(index: Int, row: ArgSpec, error: ArgRowError?, onChange: (Arg
                 onSelect = { onChange(row.copy(defaultText = it.ifEmpty { null })) }, modifier = Modifier.fillMaxWidth(),
             )
         } else {
-            ZTextField(row.defaultText.orEmpty(), { onChange(row.copy(defaultText = it.ifBlank { null })) }, Modifier.fillMaxWidth(), placeholder = Zh.WORKFLOWS_HUB_DETAIL_ARGS_DEFAULT, mono = true)
+            ZTextField(row.defaultText.orEmpty(), { onChange(row.copy(defaultText = it.ifBlank { null })) }, Modifier.fillMaxWidth(), placeholder = Zh.WORKFLOWS_HUB_DETAIL_ARGS_DEFAULT, mono = true, error = argRowInputErrors(error).second)
         }
         ZTextField(row.description, { onChange(row.copy(description = it)) }, Modifier.fillMaxWidth(), placeholder = Zh.WORKFLOWS_HUB_DETAIL_ARGS_DESCRIPTION)
         error?.let {
@@ -347,7 +348,7 @@ private fun ScriptBlock(name: String, script: String, onCopy: (String) -> Unit) 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(Zh.WORKFLOWS_HUB_DETAIL_SCRIPT, style = ZCodeType.uiBaseMedium, color = material.onSurface)
-            Text(Zh.WORKFLOWS_HUB_DETAIL_SCRIPT_NOTE, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.weight(1f))
+            Text(BrandText.WORKFLOW_SCRIPT_NOTE, style = ZCodeType.uiSm, color = colors.foregroundSubtle, modifier = Modifier.weight(1f))
         }
         Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(8.dp, ZRadius)).border(1.dp, material.outline, rememberArtStyleShape(8.dp, ZRadius))) {
             Row(Modifier.fillMaxWidth().background(colors.surface).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

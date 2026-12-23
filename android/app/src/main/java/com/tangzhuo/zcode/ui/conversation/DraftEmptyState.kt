@@ -1,25 +1,17 @@
 package com.tangzhuo.zcode.ui.conversation
 
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -29,8 +21,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.min
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.components.BrandVariantWatermark
 import com.tangzhuo.zcode.ui.Zh
-import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -40,8 +32,6 @@ import kotlin.math.min
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,15 +58,9 @@ private fun greetingStyle(): TextStyle = ZCodeType.uiBase.copy(fontWeight = Font
 /** 问候语换档的时刻（上游 GREETING_BOUNDARY_HOURS）。 */
 private val GREETING_BOUNDARY_HOURS = listOf(5, 9, 12, 14, 18, 23)
 
-/** Z 标志的线框（上游 ConversationDraftEmptyState 里的浅色资源，画布 400×320）。 */
-private const val Z_LOGO_WIDTH = 400f
-private const val Z_LOGO_HEIGHT = 320f
-private const val Z_LOGO_PATH =
-    "M398.97 0.5L147.576 319.5H1.03027L37.5996 273.081L120.167 169.603L120.171 169.598L215.342 47.5605L215.343 47.5615" +
-        "L252.424 0.5H398.97ZM264.544 273.271H372.527L336.082 319.498H189.886L202.642 303.307" +
-        "C217.584 284.34 240.398 273.271 264.544 273.271ZM209.164 0.5L202.786 8.58887C183.782 32.6885 154.782 46.752 124.091 46.752" +
-        "H25.9805L62.4268 0.5H209.164Z"
-private val Z_LOGO_MAX_WIDTH = 400.dp
+/** 「涂鸦打工人」品牌水印图（LibTV 生成的正方形应用内品牌变体）的纵横比与最大边长。 */
+private const val BRAND_MARK_ASPECT = 1f
+private val BRAND_MARK_MAX_WIDTH = 280.dp
 
 /**
  * 新建任务的空白页，照上游的两处：整体排布是 ConversationTimeline 里「空状态和输入区一起排」（centeredEmptyLayout），
@@ -84,7 +68,7 @@ private val Z_LOGO_MAX_WIDTH = 400.dp
  *
  * ```
  * 顶部留白    可用高度的 29%，最小 52dp；输入框变高（多行、候选面板、输入法顶起）时先让这里
- * 问候语      20–30sp、中等字重，一行放不下就按比例缩小；背后是淡淡的大 Z 标志
+ * 问候语      20–30sp、中等字重，一行放不下就按比例缩小；背后是淡淡的「涂鸦打工人」品牌变体插画
  * 12dp
  * 输入框
  * 余下的空白
@@ -95,7 +79,7 @@ fun DraftPane(model: AppModel, modifier: Modifier = Modifier) {
     Layout(
         content = {
             // 标志排在最前面：画在问候语和输入框的下面。
-            ZCodeLogo()
+            DraftBrandMark()
             DraftGreeting(Modifier.fillMaxWidth())
             Composer(model, onOpenWhiteboard = model::openWhiteboard)
         },
@@ -107,8 +91,8 @@ fun DraftPane(model: AppModel, modifier: Modifier = Modifier) {
         val gap = DOCK_GAP.dp.roundToPx()
         val room = if (constraints.hasBoundedHeight) constraints.maxHeight else Constraints.Infinity
         // 标志最宽 400dp，两侧至少各留 16dp。
-        val logoWidth = min(Z_LOGO_MAX_WIDTH.roundToPx(), width - 2 * LOGO_SIDE_INSET.roundToPx()).coerceAtLeast(0)
-        val logo = measurables[0].measure(Constraints.fixed(logoWidth, (logoWidth * Z_LOGO_HEIGHT / Z_LOGO_WIDTH).roundToInt()))
+        val logoWidth = min(BRAND_MARK_MAX_WIDTH.roundToPx(), width - 2 * LOGO_SIDE_INSET.roundToPx()).coerceAtLeast(0)
+        val logo = measurables[0].measure(Constraints.fixed(logoWidth, (logoWidth * BRAND_MARK_ASPECT).roundToInt()))
         // 输入框再高也不能把顶部那点留白挤没；问候语自己不设上限，放不下的话由下面决定要不要显示。
         val greeting = measurables[1].measure(Constraints(maxWidth = width, maxHeight = if (room == Constraints.Infinity) room else room - gap))
         val composer = measurables[2].measure(
@@ -190,39 +174,10 @@ private fun DraftGreeting(modifier: Modifier) {
 }
 
 /**
- * 背后的大 Z 标志，大小和位置由 DraftPane 的布局给。浅色主题：线框，整体 70% 不透明，并用渐变把下半部分擦掉（70% 往下淡出）；
- * 深色主题（上游 `assets/Z.svg`）：同一副渐变的描边，加一层 15% 不透明的填充。
+ * 问候语背后的品牌水印：当前美术风格的「涂鸦打工人」应用内品牌变体（时尚涂鸦 → 涂鸦小人，水彩极简 → 淡彩安全帽），
+ * 低透明度铺底，替代原来上游的大 Z 路径水印。
  */
 @Composable
-private fun ZCodeLogo() {
-    val colors = ZCodeTheme.colors
-    val path = remember { PathParser().parsePathString(Z_LOGO_PATH).toPath() }
-    val strokeGradient = remember(colors.isDark) {
-        if (colors.isDark) Brush.verticalGradient(0f to Color(0x99444444), 0.5f to Color(0x4D2A2A2A), 1f to Color(0x1A1A1A1A)) else null
-    }
-    Canvas(Modifier) {
-        val outline = Paint()
-        if (!colors.isDark) {
-            // 先画进单独一层，再用「只保留目标」的混合擦掉下半部分，实现从上往下的渐隐。
-            outline.alpha = 0.7f
-            drawContext.canvas.saveLayer(Rect(Offset.Zero, size), outline)
-        }
-        // 把 400×320 的路径坐标缩放到画布大小（绕左上角缩放）。
-        withTransform({ scale(size.width / Z_LOGO_WIDTH, size.height / Z_LOGO_HEIGHT, pivot = Offset.Zero) }) {
-            val brush = strokeGradient
-            if (brush != null) {
-                drawPath(path, brush, alpha = 0.15f)
-                drawPath(path, brush, style = Stroke(width = 1f))
-            } else {
-                drawPath(path, colors.foregroundSubtlest, style = Stroke(width = 1f))
-            }
-        }
-        if (!colors.isDark) {
-            drawRect(
-                brush = Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent, startY = 0f, endY = size.height),
-                blendMode = BlendMode.DstIn,
-            )
-            drawContext.canvas.restore()
-        }
-    }
+private fun DraftBrandMark() {
+    BrandVariantWatermark(modifier = Modifier)
 }

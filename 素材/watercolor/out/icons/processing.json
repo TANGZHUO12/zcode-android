@@ -1,0 +1,2093 @@
+{
+  "browser-record": {
+    "contentBoxInRaw": [
+      271,
+      451,
+      1266,
+      1088
+    ],
+    "contentSizeInOut": [
+      215,
+      138
+    ],
+    "iconId": "browser-record",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 35548,
+    "outSha256": "f1b624e7efdee5b0f01a0222288cca43756f1b117bc6e45bc13ce249e8c48d78",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      59
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-browser-record-1.png",
+    "rawImported": false,
+    "rawSha256": "3e7742ddd0e9220381ed949d4270e7abcd3584ac7215b29052258afb99094b7b",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "browser-screenshot": {
+    "contentBoxInRaw": [
+      285,
+      301,
+      1245,
+      1218
+    ],
+    "contentSizeInOut": [
+      215,
+      205
+    ],
+    "iconId": "browser-screenshot",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 48638,
+    "outSha256": "ae8d463302e984390bb0c92f5ec4f467595c7fb841e1cb5ebfe6befc1be79a34",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      25
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-browser-screenshot-1.png",
+    "rawImported": false,
+    "rawSha256": "304b1db25f1915f14e3874ae7de7bc061d6e2e9ba6d579a192ab76ec6fa8adf8",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "dock-account": {
+    "contentBoxInRaw": [
+      369,
+      352,
+      1167,
+      1180
+    ],
+    "contentSizeInOut": [
+      207,
+      215
+    ],
+    "iconId": "dock-account",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 37764,
+    "outSha256": "fe051fbd59ef4adbdcb6e4bb5dd77c24c6ce22208592ece15cb383c279e7ad3f",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      24,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-dock-account-1.png",
+    "rawImported": false,
+    "rawSha256": "9a184e9b23278bbc8c5dd8ce18ddd4ad42032467b114a2c22b04edbbb1aac52e",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉",
+      "secondary": "珊瑚橙"
+    },
+    "stickerBorder": false
+  },
+  "dock-market": {
+    "contentBoxInRaw": [
+      315,
+      375,
+      1223,
+      1158
+    ],
+    "contentSizeInOut": [
+      215,
+      185
+    ],
+    "iconId": "dock-market",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 44730,
+    "outSha256": "e24b24bce152f42082e05dbac17dde9d078dd1c57f98b0799fe22b677bbda305",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      35
+    ],
+    "rawAttempt": 2,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-dock-market-2.png",
+    "rawImported": false,
+    "rawSha256": "15c66eadc3375a9cf42fa9f397933be7ee8f56a42436852c186601e9de032824",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "dock-new-task": {
+    "contentBoxInRaw": [
+      338,
+      371,
+      1194,
+      1155
+    ],
+    "contentSizeInOut": [
+      215,
+      197
+    ],
+    "iconId": "dock-new-task",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 33720,
+    "outSha256": "4da8fcb1b61b56d52a068dab059516f6a2efb6f294bdb959059cae3709c1a092",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      29
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-dock-new-task-1.png",
+    "rawImported": true,
+    "rawSha256": "4791c96a52837ab08fffee14ba400b033a6e49cf679a0240963823ad5cff77ed",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "blue",
+      "primary": "水蓝",
+      "secondary": ""
+    },
+    "stickerBorder": false
+  },
+  "dock-projects": {
+    "contentBoxInRaw": [
+      296,
+      365,
+      1244,
+      1172
+    ],
+    "contentSizeInOut": [
+      215,
+      183
+    ],
+    "iconId": "dock-projects",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 46978,
+    "outSha256": "f3686e4f25e0926d47c1ae94f0e37b756556d385f8965f66254f11700f11ca41",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      36
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-dock-projects-1.png",
+    "rawImported": true,
+    "rawSha256": "08afc79e9eb397622c7b67459ece8817965f9d310126f16676a0fd06ed42729a",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿",
+      "secondary": "青绿"
+    },
+    "stickerBorder": false
+  },
+  "dock-settings": {
+    "contentBoxInRaw": [
+      329,
+      334,
+      1206,
+      1206
+    ],
+    "contentSizeInOut": [
+      215,
+      214
+    ],
+    "iconId": "dock-settings",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 42628,
+    "outSha256": "8c48ef62435ea18ed5bb2cb2c6b0d78e7b93fdabde75d9386367ceae19f9e8a3",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      21
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-dock-settings-1.png",
+    "rawImported": true,
+    "rawSha256": "e0f16e805c5c4cccfc2d5f92b5542b9adbd5a329bf284d7b22ec2d9b488f060d",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉",
+      "secondary": "珊瑚橙"
+    },
+    "stickerBorder": false
+  },
+  "dock-workflow": {
+    "contentBoxInRaw": [
+      188,
+      595,
+      1347,
+      920
+    ],
+    "contentSizeInOut": [
+      215,
+      60
+    ],
+    "iconId": "dock-workflow",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 16268,
+    "outSha256": "ac24af7f4dbb1ffd47fcc7f3c156c8d41ac160f097eb54a22a1d42a22bd81753",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      98
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-dock-workflow-1.png",
+    "rawImported": true,
+    "rawSha256": "2ccc4040a2a698d2523503bb274402a25ed0642137541b25d950c4963ceddca7",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-appearance": {
+    "contentBoxInRaw": [
+      282,
+      370,
+      1301,
+      1180
+    ],
+    "contentSizeInOut": [
+      215,
+      171
+    ],
+    "iconId": "set-appearance",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 35374,
+    "outSha256": "cf53dea2e7b09af99619394fce5d87de0ee4a2db41124428b6cc6059060e50ed",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      42
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-appearance-1.png",
+    "rawImported": false,
+    "rawSha256": "198bac9ecb7b4bfe5d1dcd3227c5fe52a3ecef7fce74ec7307a5286e407aa2c6",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉",
+      "secondary": "珊瑚橙"
+    },
+    "stickerBorder": false
+  },
+  "set-archives": {
+    "contentBoxInRaw": [
+      314,
+      390,
+      1198,
+      1172
+    ],
+    "contentSizeInOut": [
+      215,
+      190
+    ],
+    "iconId": "set-archives",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 46536,
+    "outSha256": "6b153fc496325ae2caf20f7efcbf1b1c252ea8e404aa8aaa0d97c42e648a8891",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      33
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-archives-1.png",
+    "rawImported": false,
+    "rawSha256": "0b7b4caa991d2388664ba2fb36a6db3122436fd3a88dbc31fee2c21ac30769e0",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "set-behavior": {
+    "contentBoxInRaw": [
+      439,
+      314,
+      1155,
+      1204
+    ],
+    "contentSizeInOut": [
+      173,
+      215
+    ],
+    "iconId": "set-behavior",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 37690,
+    "outSha256": "2310ee8255ee76e083492e17986ac38adf6ec5c2d830b6936f863aa04a1996a2",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      41,
+      20
+    ],
+    "rawAttempt": 2,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-behavior-2.png",
+    "rawImported": false,
+    "rawSha256": "05366b7ab42ec79474835782b845f7502efc2e78a4630e8ba75a260bedc3ba49",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-browser": {
+    "contentBoxInRaw": [
+      356,
+      348,
+      1158,
+      1188
+    ],
+    "contentSizeInOut": [
+      205,
+      215
+    ],
+    "iconId": "set-browser",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 44280,
+    "outSha256": "d357babbc0ecdbd3683b1da785b4434ad50b1e67ee0e9e11664aaac15c8baed6",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      25,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-browser-1.png",
+    "rawImported": false,
+    "rawSha256": "0520328bec4d0f06cd18a474d74c1ef7031e5168163fd072e77eabdeb4cdacf3",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "set-cli": {
+    "contentBoxInRaw": [
+      349,
+      407,
+      1234,
+      1173
+    ],
+    "contentSizeInOut": [
+      215,
+      186
+    ],
+    "iconId": "set-cli",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 43440,
+    "outSha256": "17cb22a5a1bf90f0068bbd6b4dfa85cc4aa6199816d9ce72e420b5dcf8a6d92f",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      35
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-cli-1.png",
+    "rawImported": false,
+    "rawSha256": "bf9c0e94f895066483a176adba6457f81d6c55d7e2dbe3c0ef8910a0f5978cf3",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-commands": {
+    "contentBoxInRaw": [
+      323,
+      369,
+      1209,
+      1152
+    ],
+    "contentSizeInOut": [
+      215,
+      190
+    ],
+    "iconId": "set-commands",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 42074,
+    "outSha256": "0efd00b7444c121d5ba0ad9e4de4ede719ce79a54dc5d962309c1b8a2990acbd",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      33
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-commands-1.png",
+    "rawImported": false,
+    "rawSha256": "9dac084f8f97522c2779c760b86d36a3a3532d9f0a3377882b8480cfcc9fc445",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-documents": {
+    "contentBoxInRaw": [
+      330,
+      284,
+      1209,
+      1283
+    ],
+    "contentSizeInOut": [
+      189,
+      215
+    ],
+    "iconId": "set-documents",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 39768,
+    "outSha256": "83fe554593a20e27cf1c76fda0f0be35f0ab3270ca160de17285d87ec2d4bbf9",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      33,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-documents-1.png",
+    "rawImported": false,
+    "rawSha256": "99fbc2589a7eda867964aceaba47c09943e035f02d1d5f70ced9b067ce25e309",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿",
+      "secondary": "青绿"
+    },
+    "stickerBorder": false
+  },
+  "set-feedback": {
+    "contentBoxInRaw": [
+      225,
+      403,
+      1312,
+      1150
+    ],
+    "contentSizeInOut": [
+      215,
+      148
+    ],
+    "iconId": "set-feedback",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 39880,
+    "outSha256": "2bbaedf4b700dd82e68ac45f7451cb110537e355737cddc8c23f67555dc3e4fd",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      54
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-feedback-1.png",
+    "rawImported": false,
+    "rawSha256": "da00dc6a0addea4b42d253b4ebdcb4cf032ce3f9528a04e5967eaf90afa22c42",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉",
+      "secondary": "珊瑚橙"
+    },
+    "stickerBorder": false
+  },
+  "set-general": {
+    "contentBoxInRaw": [
+      301,
+      325,
+      1231,
+      1206
+    ],
+    "contentSizeInOut": [
+      215,
+      204
+    ],
+    "iconId": "set-general",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 54214,
+    "outSha256": "08ebee64ce9b41fa7739cff9ea0957078c7958d970776db7e3cafcad2e3e18af",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      26
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-general-1.png",
+    "rawImported": false,
+    "rawSha256": "08d8f1ac163f9809d78943b428ae3ecf241306cc2dc32a156f34ed654fae5afa",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉",
+      "secondary": "珊瑚橙"
+    },
+    "stickerBorder": false
+  },
+  "set-hooks": {
+    "contentBoxInRaw": [
+      375,
+      302,
+      1159,
+      1239
+    ],
+    "contentSizeInOut": [
+      180,
+      215
+    ],
+    "iconId": "set-hooks",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 28790,
+    "outSha256": "a892fc9279282a4ca2fa51c4119022e191d8659b957f876ba3f29275e015cdee",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      38,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-hooks-1.png",
+    "rawImported": false,
+    "rawSha256": "7dba64731d7d1920868681bf75067525921c7e53e9e0df3bafc154f784ce984f",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-mcp": {
+    "contentBoxInRaw": [
+      276,
+      311,
+      1262,
+      1227
+    ],
+    "contentSizeInOut": [
+      215,
+      200
+    ],
+    "iconId": "set-mcp",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 38286,
+    "outSha256": "9d1b0f1ca600122c656e76f16253919cd21278f2a3152bded3c5bdcd2cc5077a",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      28
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-mcp-1.png",
+    "rawImported": false,
+    "rawSha256": "0a5623116851ad30cc3bb8df34133161e0c3ddf54ad16cb84a6e818f947c04db",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "set-memory": {
+    "contentBoxInRaw": [
+      288,
+      386,
+      1249,
+      1161
+    ],
+    "contentSizeInOut": [
+      215,
+      173
+    ],
+    "iconId": "set-memory",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 36120,
+    "outSha256": "b978569b595149e369c26a37fc254e2bd20e4ec707563491acb632b0e520ff35",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      41
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-memory-1.png",
+    "rawImported": false,
+    "rawSha256": "774f11cabe21deb10873eb4f1c5407456ef921d9020fd63c0d421f980ea9648a",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "set-model": {
+    "contentBoxInRaw": [
+      365,
+      366,
+      1171,
+      1165
+    ],
+    "contentSizeInOut": [
+      215,
+      213
+    ],
+    "iconId": "set-model",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 42248,
+    "outSha256": "216de550ae34f11253c0ae083b0a6725e75324b02523a87d8119b99cbb15f2c5",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      21
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-model-1.png",
+    "rawImported": false,
+    "rawSha256": "10abf254cbc7c7a0396ffb6298bb51bdebdd3503374552cb3bde5ca9327c4826",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "set-nas": {
+    "contentBoxInRaw": [
+      429,
+      389,
+      1112,
+      1163
+    ],
+    "contentSizeInOut": [
+      190,
+      215
+    ],
+    "iconId": "set-nas",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 43352,
+    "outSha256": "21fe615515ffaa15eb0dc313b6f83d21842b421efa142b164426e833b94201fa",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      33,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-nas-1.png",
+    "rawImported": false,
+    "rawSha256": "f1387b994f95ac44e6c60e948f7ccc4d8a1978514ad49cff487e97b5f65fdeac",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "set-permissions": {
+    "contentBoxInRaw": [
+      336,
+      359,
+      1178,
+      1186
+    ],
+    "contentSizeInOut": [
+      215,
+      211
+    ],
+    "iconId": "set-permissions",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 32966,
+    "outSha256": "6709b0c9169d661c37badbbaa203999054d0238830e3979606e9d1f6329e4923",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      22
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-permissions-1.png",
+    "rawImported": false,
+    "rawSha256": "96b2fcb13ba9ac431c343f9cf99a210109483ee40f7ef9687467f29390236244",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "set-personalization": {
+    "contentBoxInRaw": [
+      347,
+      378,
+      1208,
+      1164
+    ],
+    "contentSizeInOut": [
+      215,
+      196
+    ],
+    "iconId": "set-personalization",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 48262,
+    "outSha256": "42f48980f67e088211a9cb034f26f6a2ae5776e1402f84a70a11f73f87922503",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      30
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-personalization-1.png",
+    "rawImported": false,
+    "rawSha256": "4f6e18a00fc58ec4c5806284aa5f05b82aa287398870a7969634e52f70f54bff",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "pink",
+      "primary": "玫瑰粉",
+      "secondary": "淡紫"
+    },
+    "stickerBorder": false
+  },
+  "set-plugin": {
+    "contentBoxInRaw": [
+      334,
+      385,
+      1201,
+      1156
+    ],
+    "contentSizeInOut": [
+      215,
+      191
+    ],
+    "iconId": "set-plugin",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 44452,
+    "outSha256": "fee780e83f8e3bab328772954c7b2dfa5ad1400608af97c9dc6ede8e07342871",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      32
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-plugin-1.png",
+    "rawImported": false,
+    "rawSha256": "d5a3a03bf401371c2c2f3973d6bdce8accde798c71216d9d7135a192a8451ff9",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "pink",
+      "primary": "玫瑰粉",
+      "secondary": "淡紫"
+    },
+    "stickerBorder": false
+  },
+  "set-projects": {
+    "contentBoxInRaw": [
+      451,
+      434,
+      1080,
+      1108
+    ],
+    "contentSizeInOut": [
+      201,
+      215
+    ],
+    "iconId": "set-projects",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 57724,
+    "outSha256": "a2b679b4be54f56bd6e6e6886110fcdec94751fb40826a6f7b5472b9a7f1d24d",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      27,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-projects-1.png",
+    "rawImported": false,
+    "rawSha256": "e10ec4bccb05fbe1a27bea1125aceaaf173b6495de6941f0197dce8ee8863dcf",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿",
+      "secondary": "青绿"
+    },
+    "stickerBorder": false
+  },
+  "set-skill": {
+    "contentBoxInRaw": [
+      370,
+      337,
+      1185,
+      1192
+    ],
+    "contentSizeInOut": [
+      205,
+      215
+    ],
+    "iconId": "set-skill",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 18224,
+    "outSha256": "4a8c8a266a9573f0d42357b1cd6cb2e621117a0edb65be357ace55a3450334a9",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      25,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-skill-1.png",
+    "rawImported": false,
+    "rawSha256": "0c74b13012a7b14d1fa8b1bd02d1549d80150a9a3f33da8a5d5649aff67b208c",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "set-subagents": {
+    "contentBoxInRaw": [
+      317,
+      414,
+      1226,
+      1094
+    ],
+    "contentSizeInOut": [
+      215,
+      161
+    ],
+    "iconId": "set-subagents",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 36804,
+    "outSha256": "1d7b7ff6288af83d58cea4a1374e9feae637bb6204909368ba444c9e7090394b",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      47
+    ],
+    "rawAttempt": 2,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-subagents-2.png",
+    "rawImported": false,
+    "rawSha256": "c02df82fd07d48b98db3ad8bf0462c6ef27b2836b6b5106d68475debfe15960d",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-terminal": {
+    "contentBoxInRaw": [
+      333,
+      336,
+      1204,
+      1199
+    ],
+    "contentSizeInOut": [
+      215,
+      213
+    ],
+    "iconId": "set-terminal",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 44760,
+    "outSha256": "c6f235ec5e50083506ace825cd84610f5d48eac98075d4056d45ac26471f3abf",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      21
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-terminal-1.png",
+    "rawImported": false,
+    "rawSha256": "99499adc6297868175f28122cc607980606a1e56d052aff746c5fb8eb8b3b7e8",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-usage": {
+    "contentBoxInRaw": [
+      315,
+      430,
+      1223,
+      1110
+    ],
+    "contentSizeInOut": [
+      215,
+      161
+    ],
+    "iconId": "set-usage",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 31416,
+    "outSha256": "b8066f08eec0ecdf9b3318ec32f03923ec5b6bd9c0d17f260b0ca47e86391110",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      47
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-usage-1.png",
+    "rawImported": false,
+    "rawSha256": "20a8f2f881cb65f05db191019e27641dee642f0d8184b19c0f333341eeee2204",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "set-vault": {
+    "contentBoxInRaw": [
+      402,
+      372,
+      1134,
+      1166
+    ],
+    "contentSizeInOut": [
+      198,
+      215
+    ],
+    "iconId": "set-vault",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 52840,
+    "outSha256": "33f7445682f9980e95f091e9e110d1d7637d4739ffb748fb9a994096ca48c82f",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      29,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-set-vault-1.png",
+    "rawImported": false,
+    "rawSha256": "9cf1cbd8a3c0fc93d9c56c226c0d9aaa93d80e235b5dba49b7baf4910b9c40aa",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "tab-chat": {
+    "contentBoxInRaw": [
+      284,
+      340,
+      1257,
+      1174
+    ],
+    "contentSizeInOut": [
+      215,
+      184
+    ],
+    "iconId": "tab-chat",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 35158,
+    "outSha256": "f79ba3cb5f0fb6d41725be045d44e39164a9bc025b58ca0b6b4a576304352d59",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      36
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tab-chat-1.png",
+    "rawImported": true,
+    "rawSha256": "dc2ebfb3464bd43f2a36806d2cc30499717424ca30737342ad9030acceffe020",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "pink",
+      "primary": "玫瑰粉",
+      "secondary": "淡紫"
+    },
+    "stickerBorder": false
+  },
+  "tab-files": {
+    "contentBoxInRaw": [
+      404,
+      322,
+      1143,
+      1219
+    ],
+    "contentSizeInOut": [
+      177,
+      215
+    ],
+    "iconId": "tab-files",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 46272,
+    "outSha256": "0a1f4801bd9b0e16802c2963439fd233c9877025da890134aabe25daec8693a5",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      39,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tab-files-1.png",
+    "rawImported": false,
+    "rawSha256": "f9bc5cbbff62b978a2de97a64bae3e97b7bf880afffe4d731c952910804553bf",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿",
+      "secondary": "青绿"
+    },
+    "stickerBorder": false
+  },
+  "tab-preview": {
+    "contentBoxInRaw": [
+      286,
+      512,
+      1252,
+      1019
+    ],
+    "contentSizeInOut": [
+      215,
+      113
+    ],
+    "iconId": "tab-preview",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 26062,
+    "outSha256": "b23f86976a383a4f348b837d19763f39a1afff6d1708678830ae8e39138356fc",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      71
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tab-preview-1.png",
+    "rawImported": false,
+    "rawSha256": "84c8a240100ac72a615545b88e832ca4dd92be88d1c32e3ae08868d518017447",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "tab-terminal": {
+    "contentBoxInRaw": [
+      333,
+      374,
+      1209,
+      1161
+    ],
+    "contentSizeInOut": [
+      215,
+      193
+    ],
+    "iconId": "tab-terminal",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 44240,
+    "outSha256": "7dde05d9787fd963b05cc0268dfd8e16f909c82a442a5f67839e002b7d23382e",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      31
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tab-terminal-1.png",
+    "rawImported": false,
+    "rawSha256": "ab72f5c8192d69fc6f70cd5fddc8a0c3d112700c3989c4435cb2296ce677f863",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "tool-curl": {
+    "contentBoxInRaw": [
+      310,
+      384,
+      1233,
+      1145
+    ],
+    "contentSizeInOut": [
+      215,
+      177
+    ],
+    "iconId": "tool-curl",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 32738,
+    "outSha256": "dfbe1b3d7efeee97fd4d207f84d5d1718e5bb2529747e881cad09fb60f071c95",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      39
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-curl-1.png",
+    "rawImported": false,
+    "rawSha256": "7d2636cb6b78e460a014fd3459093d02672cd1cdea9df5a277307783f25d5a11",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "yellow",
+      "primary": "暖黄",
+      "secondary": "杏色"
+    },
+    "stickerBorder": false
+  },
+  "tool-dart": {
+    "contentBoxInRaw": [
+      184,
+      182,
+      1351,
+      1353
+    ],
+    "contentSizeInOut": [
+      214,
+      215
+    ],
+    "iconId": "tool-dart",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 49054,
+    "outSha256": "fa0eb3b252eec65a4264c6068ba5156d639ef3429b9f929f80f5acde033415c6",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      21,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-dart-1.png",
+    "rawImported": false,
+    "rawSha256": "c80f38fd117cdc7f6a3de80956383f5bbd9750299523a10c2f5c4048d87f7964",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-dotnet": {
+    "contentBoxInRaw": [
+      387,
+      334,
+      1156,
+      1203
+    ],
+    "contentSizeInOut": [
+      190,
+      215
+    ],
+    "iconId": "tool-dotnet",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 42528,
+    "outSha256": "ead1d99e573b03560443cb97423b59eb1f96a8ae67137225ab1069a75e50d658",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      33,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-dotnet-1.png",
+    "rawImported": false,
+    "rawSha256": "99bdc6ab73c88980ac27060f09beb3111cd83f50e0bd8cca62a15399a796f503",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-ffmpeg": {
+    "contentBoxInRaw": [
+      328,
+      337,
+      1216,
+      1266
+    ],
+    "contentSizeInOut": [
+      206,
+      215
+    ],
+    "iconId": "tool-ffmpeg",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 54434,
+    "outSha256": "a6e49a13c51e51488a277318e94a70c624e3f448e34af36758a65ab615fdc4d4",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      25,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-ffmpeg-1.png",
+    "rawImported": false,
+    "rawSha256": "a372b4922ec13cb26a8e8e4539260dd70e345154cb1f951e28620cfb57f38980",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "tool-imagemagick": {
+    "contentBoxInRaw": [
+      237,
+      327,
+      1300,
+      1215
+    ],
+    "contentSizeInOut": [
+      215,
+      180
+    ],
+    "iconId": "tool-imagemagick",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 31336,
+    "outSha256": "86e5ad15b65cdc2b3176a5eb8d026170da9530c2ed9f77c7cfa4e62b8c5f40cb",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      38
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-imagemagick-1.png",
+    "rawImported": false,
+    "rawSha256": "a243115498b0571b8cc382f0e45e1637baadc09d1cd41fbaf847be757e2f97e9",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "tool-jdk": {
+    "contentBoxInRaw": [
+      365,
+      317,
+      1222,
+      1209
+    ],
+    "contentSizeInOut": [
+      207,
+      215
+    ],
+    "iconId": "tool-jdk",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 39042,
+    "outSha256": "879f685716e313723ab2029f17c04f5a6698ea4343c972c0975bc635ba2d4550",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      24,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-jdk-1.png",
+    "rawImported": false,
+    "rawSha256": "a8e13cb9164e00e472567ee5cc852a07cb2391ac9f75875a2763e4011e66490a",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "apricot",
+      "primary": "杏粉",
+      "secondary": "珊瑚橙"
+    },
+    "stickerBorder": false
+  },
+  "tool-latex": {
+    "contentBoxInRaw": [
+      369,
+      277,
+      1160,
+      1265
+    ],
+    "contentSizeInOut": [
+      172,
+      215
+    ],
+    "iconId": "tool-latex",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 37936,
+    "outSha256": "4098d7609a9d2e5b608e05c83494b6670a6ecdb437f8fca8476e7a263b12c9ea",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      42,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-latex-1.png",
+    "rawImported": false,
+    "rawSha256": "7b308d896425174126a722a4450ddeaf1d4439798cb97c0d29f890ebddd2ceb8",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "green",
+      "primary": "嫩叶绿",
+      "secondary": "青绿"
+    },
+    "stickerBorder": false
+  },
+  "tool-libtv": {
+    "contentBoxInRaw": [
+      253,
+      329,
+      1330,
+      1241
+    ],
+    "contentSizeInOut": [
+      215,
+      182
+    ],
+    "iconId": "tool-libtv",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 43182,
+    "outSha256": "c084c496a74557e987266fa2cf0543d19a270c67fec24033f003292c062461ed",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      37
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-libtv-1.png",
+    "rawImported": false,
+    "rawSha256": "527b1f27e7852d32ea685851aa2685800c52a10e5443123df5f88b82c4170df2",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-ocr": {
+    "contentBoxInRaw": [
+      318,
+      336,
+      1218,
+      1207
+    ],
+    "contentSizeInOut": [
+      215,
+      208
+    ],
+    "iconId": "tool-ocr",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 46678,
+    "outSha256": "3e3fc03e64e79085ce9e5f67ec066d266f614144b3b697f2d284aef2daec45aa",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      24
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-ocr-1.png",
+    "rawImported": false,
+    "rawSha256": "a3ac73b7381b318b726cb4851473021b3ca21b5e0c01fee3210a8ea3b1f14f45",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "tool-octave": {
+    "contentBoxInRaw": [
+      404,
+      361,
+      1132,
+      1173
+    ],
+    "contentSizeInOut": [
+      193,
+      215
+    ],
+    "iconId": "tool-octave",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 52014,
+    "outSha256": "076b16f0ea30a5b59adf75569c8d24d3ab676c7382b8a008a8ab4c46655c224b",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      31,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-octave-1.png",
+    "rawImported": false,
+    "rawSha256": "0144739f72ef54c604b132f8418e7ebb23205b36cfeb998d22fd5c09144432d7",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-php": {
+    "contentBoxInRaw": [
+      278,
+      375,
+      1260,
+      1172
+    ],
+    "contentSizeInOut": [
+      215,
+      174
+    ],
+    "iconId": "tool-php",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 27162,
+    "outSha256": "21e0f6ec2520caef3beed6e7385badb8ba3c189778f135e7dbd9baa5abdf9894",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      41
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-php-1.png",
+    "rawImported": false,
+    "rawSha256": "143d871b96887f55f4c37491b09ca6c784ec4909e721ec029ad21f02de8d54ad",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-python": {
+    "contentBoxInRaw": [
+      331,
+      361,
+      1208,
+      1173
+    ],
+    "contentSizeInOut": [
+      215,
+      199
+    ],
+    "iconId": "tool-python",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 50212,
+    "outSha256": "50b9e33048b14c8208f417e536bfd3c2341797b0a20cf80415f5590fde2f93e6",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      28
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-python-1.png",
+    "rawImported": false,
+    "rawSha256": "1606c95fada25d2d0a8db7ff4d9a9aadba78e273668e94a61f7b775b9809171d",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-r": {
+    "contentBoxInRaw": [
+      193,
+      404,
+      1341,
+      1133
+    ],
+    "contentSizeInOut": [
+      215,
+      137
+    ],
+    "iconId": "tool-r",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 20020,
+    "outSha256": "6516d026e72bdc257e3952ed84fcacf89605d6f642579c72b185041b63093d41",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      59
+    ],
+    "rawAttempt": 2,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-r-2.png",
+    "rawImported": false,
+    "rawSha256": "589b90b2c859d923b5dbf73af670b00b883530e7c1759ec35726f4e36e73c780",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-rust": {
+    "contentBoxInRaw": [
+      339,
+      320,
+      1202,
+      1219
+    ],
+    "contentSizeInOut": [
+      206,
+      215
+    ],
+    "iconId": "tool-rust",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 39916,
+    "outSha256": "f9eec47a0be73acdfb2d2695a28d37ea2f074c2e5131f0b959aa14c3ebf4687c",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      25,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-rust-1.png",
+    "rawImported": false,
+    "rawSha256": "03c58a5d2977ac7106767dc6caf4b981303f6f9d0e0dd8ddc82389b3758dac48",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "purple",
+      "primary": "淡紫",
+      "secondary": "玫粉"
+    },
+    "stickerBorder": false
+  },
+  "tool-sqlline": {
+    "contentBoxInRaw": [
+      373,
+      336,
+      1232,
+      1218
+    ],
+    "contentSizeInOut": [
+      209,
+      215
+    ],
+    "iconId": "tool-sqlline",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 50988,
+    "outSha256": "3e955b3240f5d9d7c5aff5d429e9cd63b317fb238858369476717a48322da56d",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      23,
+      20
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-sqlline-1.png",
+    "rawImported": false,
+    "rawSha256": "b79ee009180bab335a34e81cb674d25e37421d7ac0f33529ebb009a9256ca4d9",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  },
+  "tool-ssh": {
+    "contentBoxInRaw": [
+      275,
+      389,
+      1253,
+      1154
+    ],
+    "contentSizeInOut": [
+      215,
+      168
+    ],
+    "iconId": "tool-ssh",
+    "marginFraction": 0.08,
+    "noiseAlphaThreshold": 24,
+    "outBytes": 28342,
+    "outSha256": "a01a5dd6c5a21825edffde83e006905549e433752786afc38ec1a2e285db203a",
+    "outSize": [
+      256,
+      256
+    ],
+    "placement": [
+      20,
+      44
+    ],
+    "rawAttempt": 1,
+    "rawFallback": false,
+    "rawFile": "素材/watercolor/raw/watercolor-tool-ssh-1.png",
+    "rawImported": false,
+    "rawSha256": "6e2e177c66e17a5627dcf76a921e2abbd12ac38413d23e5d892596d75b7e780a",
+    "rawSize": [
+      1536,
+      1536
+    ],
+    "rawSkipped": [],
+    "semanticColor": {
+      "family": "teal",
+      "primary": "青绿",
+      "secondary": "嫩叶绿"
+    },
+    "stickerBorder": false
+  }
+}

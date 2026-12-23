@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 界面字体（安卓自有的设置，上游没有；用户 2026-12-08 提的「增加一个跟随系统」，1.7.6 加新国风体）：
- * 涂鸦体（时尚涂鸦的默认）、跟随系统、新国风体（国风简约的默认）。
+ * 涂鸦体（时尚涂鸦的默认）、跟随系统（水彩极简的默认）、新国风体（独立字体，保留，不属于某套皮肤）。
  * `zcode-ui-font` 里存的是用户的**显式选择**；键不存在或值认不出都算没选过，实际字体由美术风格的默认字体决定。
  */
 enum class FontMode(val key: String) {
@@ -24,25 +24,38 @@ enum class FontMode(val key: String) {
 }
 
 /**
- * 美术风格（1.7.6，用户 2026-12-21 定）：时尚涂鸦（默认，保持原来的界面）或者国风简约。
- * 每种风格带一个默认字体（[defaultFont]）；用户在「界面字体」里显式选过就用用户的，没选过才跟这个默认。
- * 存的值按改造方案是 `doodle` / `ukiyoe`（国风资源也统一用 ukiyoe 前缀）。
+ * 美术风格：1.7.7 起主线只保留时尚涂鸦（默认）和水彩极简两套皮肤。国风简约皮肤退役，
+ * 但「新国风体」作为独立字体保留（见 [FontMode.Guofeng]）。
+ *
+ * 每种风格带一个默认字体（[defaultFont]）：涂鸦默认涂鸦体，水彩默认跟随系统字体（不新增字体键）。
+ * 用户在「界面字体」里显式选过（`fontOverride != null`，哪怕正好等于默认项）就用用户的，没选过才跟风格默认。
+ *
+ * 持久化键：`doodle` / `watercolor`。历史键 `ukiyoe` 和异常写入的 `guofeng` 在 [fromKey] 读取时非破坏地回落到 [Doodle]：
+ * 只返回解析结果，**绝不重写或清空用户 SharedPreferences**，也不动 `zcode-ui-font`。
  */
 enum class ArtStyle(val key: String, val defaultFont: FontMode) {
     Doodle("doodle", FontMode.Doodle),
-    Guofeng("ukiyoe", FontMode.Guofeng);
+    /** 水彩极简：默认跟随系统字体（[FontMode.System]，不新增字体键）。 */
+    Watercolor("watercolor", FontMode.System);
 
     companion object {
-        /** 读 `zcode-ui-art-style`：老用户没有这个键、或者存的值认不出，都保持默认的时尚涂鸦。 */
+        /** 已退役的国风简约皮肤存储键：仅用于读取回退兼容，不再是可选风格。 */
+        const val LEGACY_UKIYOE_KEY = "ukiyoe"
+
+        /** 异常版本可能写入的小写风格名：同样按退役风格处理，回退涂鸦。 */
+        const val LEGACY_GUOFENG_NAME_KEY = "guofeng"
+
+        /** 读 `zcode-ui-art-style`：老用户没有这个键、存过退役的 `ukiyoe`/`guofeng`、或者值认不出，都回退时尚涂鸦。 */
         fun fromKey(key: String?): ArtStyle = entries.firstOrNull { it.key == key } ?: Doodle
     }
 }
 
 /**
  * 美术风格和界面字体的纯解析模型（不依赖 Android；[UiPrefs] 的读写也走这里的规则，纯 JVM 测试直接测它）。
+ * 两套风格（时尚涂鸦 / 水彩极简）共用同一套规则：风格换不换字体键、字体键换不换风格键。
  *
- * - [artStyle]：存下来的风格，认不出回落 [ArtStyle.Doodle]；
- * - [fontOverride]：用户显式选过的字体，键不存在或值认不出是 null；
+ * - [artStyle]：存下来的风格，退役键或认不出的值回落 [ArtStyle.Doodle]；
+ * - [fontOverride]：用户显式选过的字体（含显式选择的「跟随系统」），键不存在或值认不出是 null；
  * - [effectiveFont]：显式覆盖 ?: 风格的默认字体（不持久化算好的结果，每次启动现算）。
  *
  * 两个偏好各存各的键：换风格不写字体键（用户显式选过的字体不被切风格覆盖），换字体也不写风格键。
@@ -59,14 +72,24 @@ data class ArtStylePreference(
     /** 换字体：只改字体覆盖，美术风格不动。 */
     fun withFont(font: FontMode): ArtStylePreference = copy(fontOverride = font)
 
+    /** 在菜单里选中某一项后的模型：只要是合法字体键就形成显式覆盖，即使点的是当前显示的默认项。 */
+    fun withMenuFontSelection(key: String): ArtStylePreference =
+        fontFromMenuKey(key)?.let(::withFont) ?: this
+
     companion object {
         /** 偏好键名（[UiPrefs] 读写用，测试也按这两个键核对）。 */
         const val KEY_ART_STYLE = "zcode-ui-art-style"
         const val KEY_UI_FONT = "zcode-ui-font"
 
-        /** 从两个键的原值解析（键不存在传 null）。 */
+        /** 从两个键的原值解析（键不存在传 null）。纯函数，不写回存储。 */
         fun fromKeys(artStyleKey: String?, fontKey: String?): ArtStylePreference =
             ArtStylePreference(ArtStyle.fromKey(artStyleKey), FontMode.overrideFromKey(fontKey))
+
+        /**
+         * 字体菜单点选解析：点任何有效项都返回对应的 [FontMode]（形成显式覆盖），包括当前正在显示的默认项。
+         * 不能在 UI 里写「key != 当前有效字体才保存」——否则水彩下点「跟随系统」不会落字体键，之后切回涂鸦会突然变涂鸦体。
+         */
+        fun fontFromMenuKey(key: String?): FontMode? = FontMode.overrideFromKey(key)
 
         /** 换风格时要写的唯一一个键值：只有风格键，绝不带字体键。 */
         fun artStyleWrite(style: ArtStyle): Pair<String, String> = KEY_ART_STYLE to style.key

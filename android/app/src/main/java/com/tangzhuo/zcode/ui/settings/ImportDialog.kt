@@ -29,6 +29,7 @@ import com.tangzhuo.zcode.data.long
 import com.tangzhuo.zcode.data.objects
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZCheckbox
@@ -55,17 +56,17 @@ class ImportCopy(
     companion object {
         val Skills = ImportCopy(
             Zh.SETTINGS_SKILLS_IMPORT_TITLE, Zh.SETTINGS_SKILLS_IMPORT_SCANNING, Zh.SETTINGS_SKILLS_IMPORT_EMPTY, Zh.SETTINGS_SKILLS_IMPORT_SCOPE_EMPTY,
-            Zh.SETTINGS_SKILLS_IMPORT_SUMMARY, Zh.SETTINGS_SKILLS_IMPORT_IMPORTING, hasImportMode = true,
+            Zh.SETTINGS_SKILLS_IMPORT_SUMMARY, BrandText.SKILLS_IMPORT_IMPORTING, hasImportMode = true,
         )
 
         val Commands = ImportCopy(
             Zh.SETTINGS_COMMANDS_IMPORT_TITLE, Zh.SETTINGS_COMMANDS_IMPORT_SCANNING, Zh.SETTINGS_COMMANDS_IMPORT_EMPTY, Zh.SETTINGS_COMMANDS_IMPORT_SCOPE_EMPTY,
-            Zh.SETTINGS_COMMANDS_IMPORT_SUMMARY, Zh.SETTINGS_COMMANDS_IMPORT_IMPORTING, hasImportMode = true,
+            Zh.SETTINGS_COMMANDS_IMPORT_SUMMARY, BrandText.COMMANDS_IMPORT_IMPORTING, hasImportMode = true,
         )
 
         val McpServers = ImportCopy(
             Zh.SETTINGS_MCP_SERVERS_IMPORT_TITLE, Zh.SETTINGS_MCP_SERVERS_IMPORT_SCANNING, Zh.SETTINGS_MCP_SERVERS_IMPORT_EMPTY, Zh.SETTINGS_MCP_SERVERS_IMPORT_SCOPE_EMPTY,
-            Zh.SETTINGS_MCP_SERVERS_IMPORT_SUMMARY, Zh.SETTINGS_MCP_SERVERS_IMPORT_IMPORTING, hasImportMode = false,
+            Zh.SETTINGS_MCP_SERVERS_IMPORT_SUMMARY, BrandText.MCP_IMPORT_IMPORTING, hasImportMode = false,
         )
     }
 }

@@ -29,7 +29,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { DEFAULT_TOTAL_TIMEOUT_MS, downloadWithMirrors, noteThroughput, rankUrls } from "../engine/cli/download.mjs";
 import { clearFinishedJob, getInstallJob, startInstallJob, waitForInstallJob } from "../engine/cli/install-job.mjs";
@@ -47,6 +47,7 @@ import {
 import {
   CATALOG,
   catalogEntry,
+  directorySize,
   disabledFile,
   homeDir,
   installedTools,
@@ -59,14 +60,25 @@ import {
   writeRegistry,
 } from "../engine/cli/state.mjs";
 import { extractDebPick, extractTarGzTree, extractTarXzPick, extractZipTree } from "../engine/cli/tar.mjs";
+import { settingsSetEnabled, settingsSetMode, settingsView } from "../engine/cli/server.mjs";
+import { PANDOC_CONTENT_SHA256, PANDOC_PACKAGES_SHA256, PANDOC_UNPACK_PEAK_BYTES } from "../engine/cli/pandoc-packages.mjs";
 
 let passed = 0;
+let skipped = 0;
 const failures = [];
-function test(name, body) {
+function test(name, body, { allowSkip = false } = {}) {
   passed += 1;
   return Promise.resolve()
     .then(body)
-    .then(() => console.log(`  ok  ${name}`))
+    .then((skippedNow) => {
+      if (allowSkip && skippedNow === false) {
+        passed -= 1;
+        skipped += 1;
+        console.log(`  跳过 ${name}`);
+      } else {
+        console.log(`  ok  ${name}`);
+      }
+    })
     .catch((error) => {
       failures.push(`${name}: ${error && error.message ? error.message : error}`);
       console.log(`  FAIL ${name}\n       ${error && error.message ? error.message : error}`);
@@ -384,6 +396,29 @@ const SSH_CACHE_ROOT = join(PHP_DEB_CACHE_ROOT, "ssh-trixie");
 const findSshDeb = (name) => {
   if (typeof name !== "string" || !/^[\w.~+-]+$/.test(name)) return null;
   const file = join(SSH_CACHE_ROOT, name);
+  return existsSync(file) ? file : null;
+};
+// Pandoc（1.7.7）的真实安装用例用本机缓存里的 7 个 .deb（不联网）：~/.zcode-android/deps-cache/pandoc-trixie/<文件名>。
+// 回退链与 tools/build-pandoc-packages.py 的 default_cache() 完全一致：ZCODE_PANDOC_CACHE（直接是叶子目录）优先；
+// 其次 ZCODE_DEPS_CACHE（目录名 pandoc-trixie 或目录里已有 pandoc 主包 .deb 时直接当缓存目录，否则当 deps-cache 父目录拼 pandoc-trixie）；最后默认路径。
+const PANDOC_CACHE_ROOT = (() => {
+  // 显式 --cache <目录> 优先于环境变量（与 build-pandoc-packages.py 的 --cache 优先级一致）。
+  const cacheArgIdx = process.argv.indexOf("--cache");
+  if (cacheArgIdx >= 0 && process.argv[cacheArgIdx + 1] && !process.argv[cacheArgIdx + 1].startsWith("--")) {
+    return process.argv[cacheArgIdx + 1];
+  }
+  const pandocCache = (process.env.ZCODE_PANDOC_CACHE || "").trim();
+  if (pandocCache) return pandocCache;
+  const depsCache = (process.env.ZCODE_DEPS_CACHE || "").trim();
+  if (depsCache) {
+    if (basename(depsCache.replace(/\/+$/, "")) === "pandoc-trixie" || existsSync(join(depsCache, "pandoc_3.1.11.1+ds-2_arm64.deb"))) return depsCache;
+    return join(depsCache, "pandoc-trixie");
+  }
+  return join(PHP_DEB_CACHE_ROOT, "pandoc-trixie");
+})();
+const findPandocDeb = (name) => {
+  if (typeof name !== "string" || !/^[\w.~+-]+$/.test(name)) return null;
+  const file = join(PANDOC_CACHE_ROOT, name);
   return existsSync(file) ? file : null;
 };
 // SQLLine 的真实安装用例用本机缓存里的四个 jar（不联网）：~/.zcode-android/deps-cache/sqlline-maven/<pkg.file>。
@@ -724,6 +759,19 @@ const server = createServer((req, res) => {
     res.end(body);
     return;
   }
+  if (req.url.startsWith("/pandoc-cache/")) {
+    // 外置 Pandoc 的真实 .deb 从本机缓存读（只读，不经网络）；缺文件就 404。
+    const file = findPandocDeb(basename(req.url));
+    if (!file) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const body = readFileSync(file);
+    res.writeHead(200, { "content-length": String(body.length) });
+    res.end(body);
+    return;
+  }
   if (req.url.startsWith("/ssh-cache/")) {
     // 外置 SSH 的真实 .deb 从本机缓存读（只读，不经网络）；缺文件就 404。
     const file = findSshDeb(basename(req.url));
@@ -823,9 +871,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 try {
   // 1. 清单与归一化
-  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave / php / imagemagick / dotnet / sqlline / ssh / ocr / latex 十六个工具，字段完整；Godot 本版撤下", () => {
+  await test("清单：包含 libtv / python / ffmpeg / curl / rust / jdk / dart / r / octave / php / imagemagick / dotnet / sqlline / ssh / ocr / latex / pandoc 十七个工具，字段完整；Godot 本版撤下", () => {
     const names = CATALOG.map((e) => e.name);
-    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex"]);
+    assert.deepEqual(names, ["libtv", "python", "ffmpeg", "curl", "rust", "jdk", "dart", "r", "octave", "php", "imagemagick", "dotnet", "sqlline", "ssh", "ocr", "latex", "pandoc"]);
     for (const name of names) {
       const e = catalogEntry(name);
       assert.ok(e.displayName && e.version);
@@ -3046,6 +3094,301 @@ try {
     assert.equal(readFileSync(join(sshApp, "files", "cli", "other-tool", "bin", "keep"), "utf8"), "keep", "别的工具不该被动");
   });
 
+  // 外置 Pandoc（1.7.7）的真实安装用例：用本机缓存 ~/.zcode-android/deps-cache/pandoc-trixie/ 里的 7 个真实 .deb（不联网）。
+  // 按真实清单装：取件 190 个文件 + 附件 10 个 = 200 个文件落到工具目录；入口、5 个依赖库、数据目录（模板 / docx 样式）、许可都在。
+  const pandocCatalog = catalogEntry("pandoc");
+  const pandocPackages = pandocCatalog.packages.map((pkg) => ({ ...pkg, urls: [`${base}/pandoc-cache/${basename(pkg.file)}`] }));
+  const tPandoc = {
+    name: "tpandoc",
+    displayName: "测试Pandoc",
+    kind: "glibc",
+    version: pandocCatalog.version,
+    description: "测试",
+    archive: "deb-pick",
+    packages: pandocPackages,
+    sha256: "f".repeat(64),
+    bytes: pandocPackages.reduce((sum, pkg) => sum + pkg.bytes, 0),
+    downloadBytes: pandocPackages.reduce((sum, pkg) => sum + pkg.bytes, 0),
+    installedBytes: pandocCatalog.installedBytes,
+    executable: pandocCatalog.executable,
+    support: pandocCatalog.support,
+    hasAuth: false,
+    skill: "cli-tpandoc",
+    modes: null,
+    defaultMode: null,
+    memoryMb: 1,
+    builds: false,
+    glibc: pandocCatalog.glibc,
+  };
+  const pandocCacheReady = pandocPackages.every((pkg) => findPandocDeb(basename(pkg.file)));
+  CATALOG.push(tPandoc);
+
+  await test("安装：Pandoc（外置）用全部 7 个真实 .deb（本机缓存，不联网）——按 pick 取 190 个文件 + 附件 10 个、入口和执行位、5 个依赖库、数据目录里的 zcode 模板和 docx 样式、许可、不留下载包、卸载干净", async () => {
+    if (!pandocCacheReady) return false;
+    const pandocApp = join(root, "app-pandoc");
+    const pandocCache = join(root, "cache-pandoc");
+    mkdirSync(join(pandocApp, "files", "cli"), { recursive: true });
+    mkdirSync(join(pandocApp, "files", "cli", "other-tool", "bin"), { recursive: true });
+    writeFileSync(join(pandocApp, "files", "cli", "other-tool", "bin", "keep"), "keep");
+    const res = await installTool("tpandoc", { appDir: pandocApp, cacheDir: pandocCache });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const dir = toolDir(pandocApp, "tpandoc");
+    const entry = join(dir, "bin", "pandoc");
+    assert.ok(existsSync(entry), "缺 bin/pandoc");
+    assert.equal(statSync(entry).size, 213067440, "bin/pandoc 应该是那份真的 Pandoc 二进制（213,067,440 字节）");
+    assert.equal(statSync(entry).mode & 0o111, 0o111, "bin/pandoc 该可执行");
+    // 5 个依赖库按 NEEDED 名平铺到 lib/（libz / libm / libc 由 glibc241 提供，不取）。
+    for (const lib of ["libffi.so.8", "libgmp.so.10", "liblua5.4.so.0", "libnuma.so.1", "libyaml-0.so.2"]) {
+      assert.ok(existsSync(join(dir, "lib", lib)), `缺 lib/${lib}`);
+      assert.equal(statSync(join(dir, "lib", lib)).mode & 0o111, 0o111, `lib/${lib} 该可执行`);
+    }
+    assert.equal(existsSync(join(dir, "lib", "libz.so.1")), false, "libz 由 glibc241 提供，不该落盘");
+    // 数据目录（Debian 编的 pandoc 写死 /usr/share/pandoc/data，清单的 redirect 指到这里）：默认模板 + 附件的 zcode 模板和改过的 docx 样式。
+    const data = join(dir, "usr", "share", "pandoc", "data");
+    assert.ok(existsSync(join(data, "templates", "default.latex")), "缺默认 LaTeX 模板");
+    assert.ok(existsSync(join(data, "templates", "zcode.latex")), "缺附件 zcode.latex");
+    const zcodeTemplate = readFileSync(join(data, "templates", "zcode.latex"), "utf8");
+    assert.ok(!/\\usepackage(\[[^\]]*\])?\{lmodern\}/.test(zcodeTemplate), "zcode 模板不该引 lmodern（现有 LaTeX 载荷没有）");
+    assert.ok(zcodeTemplate.includes("BoldFont=FandolSong-Bold.otf"), "zcode 模板要配好 Fandol 粗体");
+    assert.ok(zcodeTemplate.includes("{FandolSong-Regular.otf}"), "zcode 模板要给 CJKmainfont 配默认 FandolSong-Regular.otf（不传 -V 也能排中文）");
+    // 安装目录里的 SOURCES.txt 必须带完整的 181 个对应源码包清单（不是只有两个顶层源码包）。
+    const landedSources = readFileSync(join(dir, "SOURCES.txt"), "utf8");
+    assert.ok(landedSources.includes("haskell-aeson") && landedSources.includes("不声明「GPL / LGPL 合规已完成」"), "安装后的 SOURCES.txt 要带完整对应源码清单与边界声明");
+    assert.ok(existsSync(join(data, "docx", "word", "styles.xml")), "缺附件 docx/word/styles.xml");
+    assert.match(readFileSync(join(data, "docx", "word", "styles.xml"), "utf8"), /w:eastAsia="宋体"/, "docx 默认样式要写上中文字体");
+    // 每个 pick 的 dest 都在（pandoc-data 是整棵子树 usr/share/pandoc/data，只排除包里那份 docx 样式）。
+    for (const pkg of pandocPackages) {
+      for (const rule of pkg.pick) {
+        if (rule.dest) assert.ok(existsSync(join(dir, rule.dest)), `缺 ${rule.dest}`);
+        else assert.ok(rule.subtree && statSync(join(dir, rule.subtree)).isDirectory(), `缺子树 ${rule.subtree}`);
+      }
+    }
+    assert.ok(existsSync(join(dir, "SOURCES.txt")), "缺附件 SOURCES.txt");
+    assert.ok(existsSync(join(dir, "LICENSES", "pandoc_copyright")), "缺 LICENSES/pandoc_copyright");
+    assert.ok(existsSync(join(dir, "LICENSES", "GPL-2")), "缺 LICENSES/GPL-2");
+    // 落盘文件数：清单的 190 个取件 + 10 个附件 = 200（不多不少）。
+    const walk = (at, prefix = "") => readdirSync(at, { withFileTypes: true }).flatMap((item) =>
+      item.isDirectory() ? walk(join(at, item.name), `${prefix}${item.name}/`) : [`${prefix}${item.name}`]);
+    const landed = walk(dir);
+    assert.equal(landed.length, 200, `落盘文件数不对：${landed.length}\n${landed.sort().join("\n")}`);
+    // 装好的字节数：取件 + 附件，和清单常量一致（PANDOC_INSTALLED_BYTES）。
+    const landedBytes = landed.reduce((sum, rel) => sum + lstatSync(join(dir, rel)).size, 0);
+    assert.equal(landedBytes, pandocCatalog.installedBytes, "落盘总字节数该等于清单的 installedBytes");
+    // 注册表：版本、入口、随行技能、只有开关。
+    const record = readRegistry(pandocApp).tpandoc;
+    assert.equal(record.version, pandocCatalog.version);
+    assert.equal(record.kind, "glibc");
+    assert.equal(record.executable, "bin/pandoc");
+    assert.equal(record.enabled, true);
+    assert.equal(record.mode, null);
+    assert.equal(record.skill, "cli-tpandoc");
+    // 幂等；不留下载包和 staging。
+    const again = await installTool("tpandoc", { appDir: pandocApp, cacheDir: pandocCache });
+    assert.equal(again.already, true);
+    assert.deepEqual(readdirSync(join(pandocCache, "cli")), [], "装完不该留下载包");
+    assert.deepEqual(readdirSync(join(pandocApp, "files", "cli")).filter((n) => n.startsWith(".staging-") || n.startsWith(".old-")), [], "装完不该留 staging 或 old");
+    // 卸载隔离。
+    removeTool("tpandoc", { appDir: pandocApp });
+    assert.equal(existsSync(dir), false);
+    assert.equal(existsSync(homeDir(pandocApp, "tpandoc")), false);
+    assert.equal(readRegistry(pandocApp).tpandoc, undefined);
+    assert.equal(readFileSync(join(pandocApp, "files", "cli", "other-tool", "bin", "keep"), "utf8"), "keep", "别的工具不该被动");
+  }, { allowSkip: true });
+
+  await test("P2 空间预检：data.tar 峰值算进 unpackPeakBytes，升级旧目录字节额外加进 required，差一点都不放行且在下载前拒绝", async () => {
+    const pandoc = catalogEntry("pandoc");
+    assert.equal(pandoc.unpackPeakBytes, PANDOC_UNPACK_PEAK_BYTES);
+    const peakBeforeOld = Math.max(pandoc.downloadBytes, pandoc.unpackPeakBytes, pandoc.installedBytes);
+    assert.ok(peakBeforeOld > pandoc.downloadBytes + pandoc.installedBytes, "含 data.tar 峰值后阈值应高于旧的「下载+装好」朴素公式（防低估）");
+    const needFresh = peakBeforeOld + 100 * 1024 * 1024;
+
+    // 1) 新装：needFresh - 1 个 4K 块之差就拒，且一次 fetch 都不发（预检在下载前）。
+    const freshApp = join(root, "app-space-fresh");
+    const freshCache = join(root, "cache-space-fresh");
+    let fetchCalls = 0;
+    const failFetch = async () => { fetchCalls += 1; throw new Error("FETCH_SHOULD_NOT_BE_CALLED"); };
+    await assert.rejects(
+      installTool("pandoc", {
+        appDir: freshApp, cacheDir: freshCache, fetchImpl: failFetch, speedtestTimeoutMs: 50,
+        statfsImpl: () => ({ bavail: Math.ceil(needFresh / 4096) - 1, bsize: 4096 }),
+      }),
+      (error) => {
+        assert.match(error.message, /存储空间不够/);
+        assert.ok(error.message.includes(`至少需要 ${Math.ceil(needFresh / (1024 * 1024))} MB`), error.message);
+        return true;
+      },
+    );
+    assert.equal(fetchCalls, 0, "空间预检拒绝必须发生在下载之前（0 次网络请求）");
+    assert.equal(existsSync(toolDir(freshApp, "pandoc")), false);
+
+    // 2) 空间刚好达到 needFresh：预检放行、进入下载（fetch 被调到），不因旧公式阈值误判。
+    let reachedFetch = 0;
+    const sentinelFetch = async () => { reachedFetch += 1; throw new Error("STOP_AFTER_SPACE_CHECK"); };
+    await assert.rejects(
+      installTool("pandoc", {
+        appDir: freshApp, cacheDir: freshCache, fetchImpl: sentinelFetch, speedtestTimeoutMs: 50,
+        statfsImpl: () => ({ bavail: Math.ceil(needFresh / 4096), bsize: 4096 }),
+      }),
+      (error) => { assert.ok(!/存储空间不够/.test(error.message), `空间刚好够不该报存储空间不够：${error.message}`); return true; },
+    );
+    assert.ok(reachedFetch > 0, "空间达到 needFresh 后必须进入下载阶段");
+
+    // 3) 升级：已装目录里放已知字节大小的文件（directorySize 口径），升级预检把旧目录额外字节加进 required。
+    const upApp = join(root, "app-space-upgrade");
+    const upCache = join(root, "cache-space-upgrade");
+    const upDir = toolDir(upApp, "pandoc");
+    mkdirSync(join(upDir, "bin"), { recursive: true });
+    writeFileSync(join(upDir, "bin", "pandoc"), Buffer.alloc(6 * 1024 * 1024 + 123, 1));
+    writeFileSync(join(upDir, "old-support.dat"), Buffer.alloc(9 * 1024 * 1024 + 77, 2));
+    const oldDirBytes = directorySize(upDir);
+    assert.equal(oldDirBytes, 6 * 1024 * 1024 + 123 + 9 * 1024 * 1024 + 77, "directorySize 应等于两个测试文件精确字节之和");
+    writeRegistry(upApp, {
+      pandoc: { name: "pandoc", version: "3.1.11.0", kind: "glibc", executable: "bin/pandoc", sha256: "0".repeat(64), enabled: true },
+    });
+    const needUpgrade = needFresh + oldDirBytes;
+    let upFetchCalls = 0;
+    const upFailFetch = async () => { upFetchCalls += 1; throw new Error("FETCH_SHOULD_NOT_BE_CALLED"); };
+    await assert.rejects(
+      installTool("pandoc", {
+        appDir: upApp, cacheDir: upCache, fetchImpl: upFailFetch, speedtestTimeoutMs: 50,
+        statfsImpl: () => ({ bavail: Math.ceil(needUpgrade / 4096) - 1, bsize: 4096 }),
+      }),
+      (error) => {
+        assert.match(error.message, /存储空间不够/);
+        assert.ok(error.message.includes(`至少需要 ${Math.ceil(needUpgrade / (1024 * 1024))} MB`), `升级 required 要含旧目录字节：${error.message}`);
+        return true;
+      },
+    );
+    assert.equal(upFetchCalls, 0, "升级预检拒绝也在下载前，不动旧目录");
+    assert.equal(directorySize(upDir), oldDirBytes, "预检失败旧目录一个字节没被动");
+    assert.ok(!existsSync(join(upApp, "files", "cli", ".staging-pandoc-" + process.pid)), "预检失败不留 staging 目录");
+
+    // 清单校验：非法 unpackPeakBytes 直接被 validateCatalogEntryFields 拒绝。
+    assert.throws(() => validateCatalogEntryFields({ name: "x", unpackPeakBytes: 0 }), /unpackPeakBytes/);
+    assert.throws(() => validateCatalogEntryFields({ name: "x", unpackPeakBytes: 1.5 }), /unpackPeakBytes/);
+  });
+
+  await test("P1-3：support 内容变化不改版本时不触发附件修复，同版本保持 already", async () => {
+    if (!pandocCacheReady) return false;
+    const appDir = join(root, "app-p12-content");
+    const cacheDir = join(root, "cache-p12-content");
+    mkdirSync(join(appDir, "files", "cli"), { recursive: true });
+    const engineCliDir = resolve(import.meta.dirname, "../engine/cli");
+    const supportDir = join(root, "tpsupport-src");
+    const relTemplate = "usr/share/pandoc/data/templates/zcode.latex";
+    mkdirSync(join(supportDir, "usr/share/pandoc/data/templates"), { recursive: true });
+    const realTemplate = readFileSync(join(engineCliDir, "pandoc-support", relTemplate), "utf8");
+    writeFileSync(join(supportDir, relTemplate), `<!-- v1 template -->\n${realTemplate}`);
+
+    const contentShaV1 = "1".repeat(64);
+    const contentShaV2 = "2".repeat(64);
+    const tEntry = {
+      ...tPandoc,
+      name: "tpsupport",
+      displayName: "测试support幂等",
+      version: "1.0.0",
+      sha256: contentShaV1,
+      support: relative(engineCliDir, supportDir),
+      modes: ["necessary", "heavy"],
+      defaultMode: "necessary",
+      unpackPeakBytes: pandocCatalog.unpackPeakBytes,
+      skill: "cli-tpsupport",
+    };
+    CATALOG.push(tEntry);
+    try {
+      const r1 = await installTool("tpsupport", { appDir, cacheDir });
+      assert.equal(r1.ok, true);
+      const targetTemplate = join(toolDir(appDir, "tpsupport"), relTemplate);
+      assert.ok(readFileSync(targetTemplate, "utf8").startsWith("<!-- v1 template -->"));
+
+      // 用户关掉开关（会写 .disabled 标记）、切到 heavy 档位：同版本 already 不改动这些用户设置。
+      settingsSetEnabled("tpsupport", false, { appDir, engineDir: engineCliDir });
+      settingsSetMode("tpsupport", "heavy", { appDir });
+      assert.equal(isDisabled(appDir, "tpsupport"), true);
+      writeFileSync(join(homeDir(appDir, "tpsupport"), "user-keep.txt"), "工具家用户文件");
+
+      // 1) 同 version 且内容指纹相同：返回 already:true，0 次下载请求。
+      let fetchCount = 0;
+      const countingFetch = (...args) => { fetchCount += 1; return fetch(...args); };
+      const same = await installTool("tpsupport", { appDir, cacheDir, fetchImpl: countingFetch });
+      assert.equal(same.already, true);
+      assert.equal(fetchCount, 0, "指纹未变幂等返回不该下载");
+
+      // 2) 改 support 内容并重新算内容指纹（version 不变）：所有 CLI 版本/附件钉死，不走附件修复，也不重装。
+      writeFileSync(join(supportDir, relTemplate), `<!-- v2 default CJK -->\n${realTemplate}`);
+      tEntry.sha256 = contentShaV2;
+      const viewBefore = settingsView(appDir).installed.find((t) => t.name === "tpsupport");
+      assert.equal(viewBefore.version, "1.0.0");
+      assert.equal(viewBefore.updateAvailable, false, "同 version 即使内容指纹不同也不标更新，不提供附件修复");
+      fetchCount = 0;
+      const unchanged = await installTool("tpsupport", { appDir, cacheDir, fetchImpl: countingFetch });
+      assert.equal(unchanged.already, true, "同版本必须保持 already，不触发附件修复重装");
+      assert.equal(unchanged.contentUpdated, undefined, "不再返回 contentUpdated 附件修复状态");
+      assert.equal(fetchCount, 0, "附件变化不应触发任何下载或覆盖");
+      assert.ok(readFileSync(targetTemplate, "utf8").startsWith("<!-- v1 template -->"), "已装模板保持原样，不做附件修复");
+      const rec = readRegistry(appDir).tpsupport;
+      assert.equal(rec.enabled, false, "幂等返回保留用户 enabled=false");
+      assert.equal(rec.mode, "heavy", "幂等返回保留用户 mode=heavy");
+      assert.equal(rec.sha256, contentShaV1, "注册表指纹不被改写");
+      assert.equal(isDisabled(appDir, "tpsupport"), true, "保留 .disabled 停用标记");
+      assert.equal(readFileSync(join(homeDir(appDir, "tpsupport"), "user-keep.txt"), "utf8"), "工具家用户文件");
+      assert.equal(settingsView(appDir).installed.find((t) => t.name === "tpsupport").updateAvailable, false);
+    } finally {
+      const at = CATALOG.indexOf(tEntry);
+      if (at >= 0) CATALOG.splice(at, 1);
+    }
+  }, { allowSkip: true });
+
+  await test("P1-3：旧诊断 Pandoc 同版本不自动修复附件，卸载后重新安装才拿到当前钉死模板", async () => {
+    if (!pandocCacheReady) return false;
+    const appDir = join(root, "app-pandoc-legacy");
+    const cacheDir = join(root, "cache-pandoc-legacy");
+    mkdirSync(join(appDir, "files", "cli"), { recursive: true });
+    const savedSha = tPandoc.sha256;
+    tPandoc.sha256 = PANDOC_CONTENT_SHA256;
+    try {
+      const r = await installTool("tpandoc", { appDir, cacheDir });
+      assert.equal(r.ok, true);
+      const templatePath = join(toolDir(appDir, "tpandoc"), "usr/share/pandoc/data/templates/zcode.latex");
+      const oldTemplate = readFileSync(templatePath, "utf8").replace(/\{FandolSong-Regular\.otf\}/g, "{REMOVED-OLD}");
+      writeFileSync(templatePath, oldTemplate);
+      assert.ok(!oldTemplate.includes("{FandolSong-Regular.otf}"), "伪造的旧模板不含默认 CJK 字体行");
+      const reg = readRegistry(appDir);
+      reg.tpandoc.sha256 = PANDOC_PACKAGES_SHA256;
+      writeRegistry(appDir, reg);
+
+      const before = settingsView(appDir).installed.find((t) => t.name === "tpandoc");
+      assert.equal(before.updateAvailable, false, "老诊断安装与新版 version 相同：不显示更新，也不自动修复附件");
+      assert.equal(before.version, pandocCatalog.version, "老诊断与新版 version 相同，证明不是版本号触发的");
+      const versionProbe = readRegistry(appDir);
+      const pinnedVersion = versionProbe.tpandoc.version;
+      versionProbe.tpandoc.version = "0.0.0-old";
+      writeRegistry(appDir, versionProbe);
+      assert.equal(settingsView(appDir).installed.find((t) => t.name === "tpandoc").updateAvailable, false,
+        "所有 CLI 版本号都钉死：即使安装记录版本不同，也绝不显示更新");
+      versionProbe.tpandoc.version = pinnedVersion;
+      writeRegistry(appDir, versionProbe);
+
+      const unchanged = await installTool("tpandoc", { appDir, cacheDir });
+      assert.equal(unchanged.already, true, "同版本重复安装保持 already，不自动重装或修复附件");
+      assert.ok(readFileSync(templatePath, "utf8").includes("{REMOVED-OLD}"), "旧模板保持原样，不被自动修复");
+      assert.equal(readRegistry(appDir).tpandoc.sha256, PANDOC_PACKAGES_SHA256);
+
+      // 需要拿当前钉死模板时走普通卸载→重新安装，不存在“更新/修复附件”状态。
+      removeTool("tpandoc", { appDir });
+      const fresh = await installTool("tpandoc", { appDir, cacheDir });
+      assert.equal(fresh.ok, true);
+      assert.notEqual(fresh.already, true);
+      assert.ok(readFileSync(templatePath, "utf8").includes("{FandolSong-Regular.otf}"), "卸载后重新安装拿到带 CJK 默认值的 zcode.latex");
+      assert.equal(readRegistry(appDir).tpandoc.sha256, PANDOC_CONTENT_SHA256);
+      assert.equal(settingsView(appDir).installed.find((t) => t.name === "tpandoc").updateAvailable, false);
+      const again = await installTool("tpandoc", { appDir, cacheDir });
+      assert.equal(again.already, true);
+    } finally {
+      tPandoc.sha256 = savedSha;
+    }
+  }, { allowSkip: true });
+
   // ── 1.7.x 新加的四个通用能力：2.2 上限 / 2.3 附加 .deb / 2.4 家里预置 / 2.6 下载总时限 ────────────────
   const freshAppCache = (label) => {
     const app = join(root, `app-${label}`);
@@ -4447,7 +4790,8 @@ try {
 }
 
 if (failures.length > 0) {
-  console.error(`\n失败 ${failures.length} / ${passed} 项`);
+  console.error(`\n失败 ${failures.length} / ${passed + skipped} 项`);
   process.exit(1);
 }
-console.log(`\n全部通过：${passed} 项`);
+if (skipped > 0) console.log(`\n通过 ${passed} 项，跳过 ${skipped} 项`);
+else console.log(`\n全部通过：${passed} 项`);

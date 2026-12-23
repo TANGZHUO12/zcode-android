@@ -123,7 +123,7 @@ const messages = {
   "catalog.php.license": "PHP-3.01",
   "catalog.php.memoryNote": "建议 8 GB 内存及以上的手机使用。",
   "catalog.imagemagick.displayName": "ImageMagick（外置）",
-  "catalog.imagemagick.description": "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置图像工具做不到的——TIFF / PSD / 相机 RAW / SVG / PDF 等格式、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版。下载约 52 MB、装好约 147 MB。",
+  "catalog.imagemagick.description": "ImageMagick 7.1.1（Debian 13 官方包，带 Ghostscript）：补足内置做不到的 TIFF / PSD / 相机 RAW / SVG、透明通道、多图合成、动图逐帧、批量处理、精细滤镜和文字排版，以及 PS / EPS 栅格化（Ghostscript）和 PDF 页面图复杂后处理；普通 PDF 优先 document_screenshot / 内置 pdftoppm。下载约 52 MB、装好约 147 MB。",
   "catalog.imagemagick.license": "ImageMagick License（类 Apache-2.0）+ 各依赖库许可见 LICENSES/",
   "catalog.imagemagick.memoryNote": "建议 8 GB 内存及以上的手机使用。",
   "catalog.dotnet.displayName": "C#（外置）",
@@ -146,6 +146,10 @@ const messages = {
   "catalog.latex.description": "XeLaTeX + ctex + Fandol 中文排版（TeX Live 2020）：把工作区里的 .tex 编成文字可选中的 PDF，支持公式和常用宏包；借外置 Python 3.13 运行，要先装好并打开 Python（外置）。下载约 122 MB、装好约 141 MB，首次项目运行再离线解出约 87 MB。",
   "catalog.latex.license": "TeX Live 汇编许可（LPPL / GPL / OFL 等，逐包见 LICENSES/）",
   "catalog.latex.memoryNote": "建议 8 GB 内存及以上的手机使用；大文档编译期间不要并行 OCR / 大计算。",
+  "catalog.pandoc.displayName": "Pandoc（外置）",
+  "catalog.pandoc.description": "Pandoc 3.1.11.1（Debian 13 官方包，通用文档格式转换器）：把工作区里的 Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook 等转成 docx / pptx / html / epub / odt / LaTeX 等常用格式，补内置文档工具做不到的整篇互转和 rst / org / textile / man / docbook 等文本标记格式读写（读不了 doc / ppt / pptx，pptx 只写不读）；不能直接出 PDF——要可选文字的中文 PDF，先用它生成 .tex 再交给 LaTeX（外置）编译。下载约 27 MB、装好约 206 MB。",
+  "catalog.pandoc.license": "GPL-2.0-or-later（Pandoc 本体、pandoc-data；模板为 GPL-2.0-or-later / BSD-3-Clause 双许可）+ 各依赖库许可见 LICENSES/",
+  "catalog.pandoc.memoryNote": "建议 8 GB 内存及以上；长文档建议 12 GB。",
 
   // —— 解包时的安全检查（cli/tar.mjs）。包都是先按 sha256 核对过才解的，正常用户碰不到；碰到了是包的结构变了。
   "tar.sizeOutOfRange": "压缩包里有超出范围的文件大小",

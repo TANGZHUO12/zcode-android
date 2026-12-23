@@ -144,4 +144,22 @@ class DocumentPdfPlanTest {
         assertTrue(DocumentPdfPlan.withinLimit(200))
         assertEquals(200, DocumentPdfPlan.MAX_PAGES)
     }
+
+    @Test
+    fun `pandoc docx long document without page breaks stays one document page and over 200 pages are split by pages ranges`() {
+        // Pandoc 出的默认 docx 没有分页标记：document_pdf 按「页/节」一页对一页地 contain 画到纸上（不会按纸高自动切 Word 内容），
+        // 所以长文可能整篇算 1 页——这里钉住 placement 对单页 tall 内容的行为与 pages 分段上限 200。
+        assertEquals(200, DocumentPdfPlan.MAX_PAGES)
+        assertTrue(DocumentPdfPlan.withinLimit(1))
+        assertFalse(DocumentPdfPlan.withinLimit(0))
+        assertFalse(DocumentPdfPlan.withinLimit(201))
+        // 按 150 页一段拆（技能里建议 200 页内分段）：1..300 页拆成 1-150、151-300 两段，每段都不过 200 上限。
+        val first = DocumentPdfPlan.pages("1-150", 300)
+        val second = DocumentPdfPlan.pages("151-300", 300)
+        assertEquals(150, first?.size)
+        assertEquals(150, second?.size)
+        assertTrue(first!!.size <= DocumentPdfPlan.MAX_PAGES && DocumentPdfPlan.withinLimit(first.size))
+        assertTrue(second!!.size <= DocumentPdfPlan.MAX_PAGES && DocumentPdfPlan.withinLimit(second.size))
+        assertEquals(1, DocumentPdfPlan.pages("1", 1)?.size)
+    }
 }

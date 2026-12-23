@@ -240,8 +240,10 @@ class AppModel(private val application: Application) : ViewModel() {
      * 发来「start」，这里才把它重新拉起来。
      */
     private var pythonBound = false
-    private var pythonBridgeAddress: Pair<Int, String>? = null
-    private val pythonBridge = PythonBridgeClient(viewModelScope) { pythonBridgeAddress?.let { (port, token) -> startPythonService(port, token) } }
+    private val pythonBridge = PythonBridgeClient(viewModelScope) { req ->
+        // start 消息在已认证的 ui 通道里直接带上了该 worker 专属 token、端口与 broker 验证过的 workspace（调试）；绝不拿 uiToken 去喂 worker。
+        startPythonService(req.port, req.token, req.role, req.requestKey, req.workspace)
+    }
     private val pythonConnection = object : android.content.ServiceConnection {
         override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) = Unit
         override fun onServiceDisconnected(name: android.content.ComponentName?) {
@@ -255,12 +257,16 @@ class AppModel(private val application: Application) : ViewModel() {
      * 拉起 :python 服务并把桥的地址带过去（BIND_AUTO_CREATE：进程没起来就拉起来）。引擎重启后桥的端口变了，用新地址再来一次。
      * 两步分开保护：App 退到后台时 startService 会被系统拒绝，但 bindService 照样能把它拉起来（onBind 也会带地址）。
      */
-    private fun startPythonService(port: Int, token: String) {
+    private fun startPythonService(port: Int, token: String, role: String = "python", requestKey: String = "", workspace: String = "") {
         if (port <= 0) return
-        pythonBridgeAddress = port to token
         val intent = android.content.Intent(application, com.tangzhuo.zcode.engine.PythonService::class.java)
             .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_PORT, port)
             .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_TOKEN, token)
+            .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_ROLE, role)
+            .putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_REQUEST_KEY, requestKey)
+        if (role == com.tangzhuo.zcode.engine.PythonService.ROLE_DEBUG && workspace.isNotEmpty()) {
+            intent.putExtra(com.tangzhuo.zcode.engine.PythonService.EXTRA_WORKSPACE, workspace)
+        }
         // 已经绑着就再 startService 一次把地址送过去（服务那边的 start() 发现端口变了会重连桥）。
         runCatching { application.startService(intent) }
             .onFailure { Log.w("AppModel", "cannot start the python service", it) }
@@ -562,7 +568,9 @@ class AppModel(private val application: Application) : ViewModel() {
                 if (ready != null) {
                     if (ready.browserPort > 0) browser.connect(ready.browserPort, ready.browserToken)
                     if (ready.pythonPort > 0) {
-                        startPythonService(ready.pythonPort, ready.pythonToken)
+                        if (ready.pythonWorkerToken.isNotBlank()) {
+                            startPythonService(ready.pythonPort, ready.pythonWorkerToken)
+                        }
                         pythonBridge.start(ready.pythonPort, ready.pythonToken)
                     }
                     if (ready.mediaPort > 0) mediaBridge.start(ready.mediaPort, ready.mediaToken)

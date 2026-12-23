@@ -1,0 +1,78 @@
+Poppler Android corresponding-source and license inventory
+Generated deterministically from tools/poppler/sources.lock.json.
+All nine archives are shipped unmodified in tools/poppler/sources/ and verified by SHA-256 before extraction.
+
+component: poppler 26.12.0
+role: core
+archive: poppler-26.12.0.tar.xz
+url: https://poppler.freedesktop.org/poppler-26.12.0.tar.xz
+sha256: 1c15f3b4ce790e30bc3c4d32d98efb068a4d48701820ea377d257ced083be024
+bytes: 2064244
+license: GPL-2.0-or-later
+tag-commit: 68d8cab99a4445b8064c406fef16457b79f1e4ff
+openpgp-signer: CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7 (CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7.asc, signature poppler-26.12.0.tar.xz.sig)
+
+component: poppler-data 0.4.12
+role: data
+archive: poppler-data-0.4.12.tar.gz
+url: https://poppler.freedesktop.org/poppler-data-0.4.12.tar.gz
+sha256: c835b640a40ce357e1b83666aabd95edffa24ddddd49b8daff63adb851cdab74
+bytes: 4504754
+license: Multiple (see COPYING, COPYING.adobe, COPYING.gpl2)
+tag-commit: af9f452b427d5ce8abe81ff98cc40c5f39fad90b
+
+component: freetype 2.14.1
+role: static-dependency
+archive: freetype-2.14.1.tar.xz
+url: https://download.savannah.gnu.org/releases/freetype/freetype-2.14.1.tar.xz
+sha256: 32427e8c471ac095853212a37aef816c60b42052d4d9e48230bab3bdf2936ccc
+bytes: 2664948
+license: FTL or GPL-2.0-or-later (FTL chosen)
+
+component: libjpeg-turbo 3.1.2
+role: static-dependency
+archive: libjpeg-turbo-3.1.2.tar.gz
+url: https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.2/libjpeg-turbo-3.1.2.tar.gz
+sha256: 8f0012234b464ce50890c490f18194f913a7b1f4e6a03d6644179fa0f867d0cf
+bytes: 2512033
+license: BSD-3-Clause / IJG (see LICENSE.md and README.ijg)
+
+component: openjpeg 2.5.3
+role: static-dependency
+archive: openjpeg-2.5.3.tar.gz
+url: https://github.com/uclouvain/openjpeg/archive/refs/tags/v2.5.3.tar.gz
+sha256: 368fe0468228e767433c9ebdea82ad9d801a3ad1e4234421f352c8b06e7aa707
+bytes: 2155188
+license: BSD-2-Clause (and bundled third-party notices)
+
+component: libpng 1.6.47
+role: static-dependency
+archive: libpng-1.6.47.tar.gz
+url: https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.47.tar.gz
+sha256: 631a4c58ea6c10c81f160c4b21fa8495b715d251698ebc2552077e8450f30454
+bytes: 1571845
+license: libpng-2.0 / zlib-style (see LICENSE)
+
+component: lcms2 2.16
+role: static-dependency
+archive: lcms2-2.16.tar.gz
+url: https://github.com/mm2/Little-CMS/releases/download/lcms2.16/lcms2-2.16.tar.gz
+sha256: d873d34ad8b9b4cea010631f1a6228d2087475e4dc5e763eb81acc23d9d45a51
+bytes: 7632822
+license: MIT
+
+component: expat 2.7.1
+role: static-dependency
+archive: expat-2.7.1.tar.xz
+url: https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz
+sha256: 354552544b8f99012e5062f7d570ec77f14b412a3ff5c7d8d0dae62c0d217c30
+bytes: 496108
+license: MIT
+
+component: fontconfig 2.16.0
+role: static-dependency
+archive: fontconfig-2.16.0.tar.xz
+url: https://www.freedesktop.org/software/fontconfig/release/fontconfig-2.16.0.tar.xz
+sha256: 6a33dc555cc9ba8b10caf7695878ef134eeb36d0af366041f639b1da9b6ed220
+bytes: 1294156
+license: MIT (fontconfig license)

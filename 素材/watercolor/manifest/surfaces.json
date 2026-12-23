@@ -1,0 +1,990 @@
+{
+  "count": 26,
+  "directory": "drawable-nodpi",
+  "files": {
+    "android/app/src/main/res/drawable-nodpi/watercolor_accent_blue.webp": {
+      "bytes": 53202,
+      "lossless": true,
+      "sha256": "28a6fc3508e2f042a25184ca7a653cafbe8d6b61b2fdbe0164e19c0e219388af",
+      "size": [
+        896,
+        79
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_accent_green.webp": {
+      "bytes": 65080,
+      "lossless": true,
+      "sha256": "eb97ea87b2f90791998f3b472f156c2e2e40ffb112f05688aa5733e52609548d",
+      "size": [
+        896,
+        104
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_accent_pink.webp": {
+      "bytes": 49842,
+      "lossless": true,
+      "sha256": "2ee1bf61cdd3974d5389a6252949ccf2ad397232020e25a010e575138d4a46b3",
+      "size": [
+        896,
+        72
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_accent_purple.webp": {
+      "bytes": 40604,
+      "lossless": true,
+      "sha256": "16d0cccdea07dcf8648affb97259b6ba650f6ab12af74137f8ac1804f2fba9c6",
+      "size": [
+        896,
+        53
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_accent_yellow.webp": {
+      "bytes": 49080,
+      "lossless": true,
+      "sha256": "43a9849dbb39164e935e4c555e7939f0735c630db142160e391d1dc414af3b5b",
+      "size": [
+        896,
+        73
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_button_danger.webp": {
+      "bytes": 280054,
+      "lossless": true,
+      "sha256": "60206c0b148eb0c817e173744781e9c3a4c3088217341d5a5c2e4350d9cd356c",
+      "size": [
+        896,
+        384
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_button_danger_dark.webp": {
+      "bytes": 321500,
+      "lossless": true,
+      "sha256": "d10eada8719bfbc20ecf339e0811aeccb5601057eefc2a66f41b5a3218c79631",
+      "size": [
+        896,
+        384
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_button_primary.webp": {
+      "bytes": 173220,
+      "lossless": true,
+      "sha256": "f5d05967c7cbf9b210455847489e306e0685663d6df629a6c9b68213d7c894a4",
+      "size": [
+        896,
+        282
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_button_primary_dark.webp": {
+      "bytes": 283518,
+      "lossless": true,
+      "sha256": "4d1b811673e6f3185aaebf7d6d569f0d9f4b0599a0cd3624eb3a901b42eb8933",
+      "size": [
+        896,
+        384
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_button_secondary.webp": {
+      "bytes": 256416,
+      "lossless": true,
+      "sha256": "2765ca4a0794f04853cab21b56b295d21b115401a78adfa9c4decd5153913a2e",
+      "size": [
+        896,
+        384
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_button_secondary_dark.webp": {
+      "bytes": 139106,
+      "lossless": true,
+      "sha256": "802989f8d9d8ac37f531a19ed81dd8716125dd7dc14cfd897432a89c01937f0c",
+      "size": [
+        896,
+        268
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_divider.webp": {
+      "bytes": 22552,
+      "lossless": true,
+      "sha256": "15288a0e38fd9197bc4e468e9565f20a0a0083dc02e5e13e1a4a95444dd715e0",
+      "size": [
+        896,
+        55
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_divider_dark.webp": {
+      "bytes": 23586,
+      "lossless": true,
+      "sha256": "0bf2aa5cc54db0488a4b34b1696a8f4577eb9dc8ededc90ebdf980c41bfb4b06",
+      "size": [
+        896,
+        49
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_card.webp": {
+      "bytes": 64172,
+      "lossless": true,
+      "sha256": "6e7855d6f5aeba8f0f46e31a3c1246d2c60e1a9400237a308092c3c52ab8329d",
+      "size": [
+        896,
+        467
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_card_dark.webp": {
+      "bytes": 83304,
+      "lossless": true,
+      "sha256": "5a237c4369531cf787f4d99267238a8358de8fe7a3ccfdc27ac1714bb05a6d23",
+      "size": [
+        896,
+        605
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_dialog.webp": {
+      "bytes": 345132,
+      "lossless": true,
+      "sha256": "bc38f85c90f3f3665f5c301ea86ac6892f654f6d180b9c63d2a8223cb372c2ef",
+      "size": [
+        896,
+        561
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_dialog_dark.webp": {
+      "bytes": 309562,
+      "lossless": true,
+      "sha256": "9d39a6a3918da1cd485b5be62bb3bb3a1b2cf13ced21df83d30aad2fa2c97e05",
+      "size": [
+        896,
+        559
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_input.webp": {
+      "bytes": 130516,
+      "lossless": true,
+      "sha256": "388704b66e586e626e23c7c3f9d0b728a907be6a42d96432507dd4f6f29d8776",
+      "size": [
+        896,
+        242
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_dark.webp": {
+      "bytes": 97286,
+      "lossless": true,
+      "sha256": "a9ad75efb54d0648dfde071ecbcb0f119948dcb4cb06b72fdced1fe60e815814",
+      "size": [
+        896,
+        188
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_error.webp": {
+      "bytes": 223486,
+      "lossless": true,
+      "sha256": "7e21247f3688dfa03107b0e22f0ce081a3bbc028aff324a33649ac481c9e598a",
+      "size": [
+        896,
+        337
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_error_dark.webp": {
+      "bytes": 154174,
+      "lossless": true,
+      "sha256": "7fb15fc2e58260159f142404fce116a33a6daf77622e9a118571f6b9bd454316",
+      "size": [
+        896,
+        234
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_focus.webp": {
+      "bytes": 165090,
+      "lossless": true,
+      "sha256": "defe9b587f28896f12d8065013d099da89797cf627651e13e0cf5acef3b9e731",
+      "size": [
+        896,
+        267
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_focus_dark.webp": {
+      "bytes": 203174,
+      "lossless": true,
+      "sha256": "fd505aa72c637e26c71465e5b85ea6f75968c96743bfb7540bc963ba56aecf22",
+      "size": [
+        896,
+        314
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_menu.webp": {
+      "bytes": 344542,
+      "lossless": true,
+      "sha256": "cc197a9ec79f2dba5738460115d69a5a846477de71a45a9e381da4288a1dcd6f",
+      "size": [
+        603,
+        896
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_frame_menu_dark.webp": {
+      "bytes": 350284,
+      "lossless": true,
+      "sha256": "9aa173df142bcae90498a274c2a5e89cd3116a07895d67ba8ec7adfb128dddaa",
+      "size": [
+        634,
+        896
+      ]
+    },
+    "android/app/src/main/res/drawable-nodpi/watercolor_loading.webp": {
+      "bytes": 23202,
+      "lossless": true,
+      "sha256": "48aa4176eea08c78051d60d49f4b01e9fe03cee7798c187d938d45d39fed0b60",
+      "size": [
+        256,
+        256
+      ]
+    }
+  },
+  "orphansRemoved": [],
+  "prefix": "watercolor_",
+  "surfaces": {
+    "accent_blue": {
+      "bytes": 53202,
+      "frameInsets": null,
+      "kind": "stroke",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 11.3418,
+      "outSha256": "28a6fc3508e2f042a25184ca7a653cafbe8d6b61b2fdbe0164e19c0e219388af",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_accent_blue.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-accent_blue-1.png",
+      "rawImported": true,
+      "rawSha256": "37a88de422138fb6e24771529549b80fb66c791888779835f08311b45f40efdf",
+      "resource": "watercolor_accent_blue",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "28a6fc3508e2f042a25184ca7a653cafbe8d6b61b2fdbe0164e19c0e219388af",
+      "size": [
+        896,
+        79
+      ],
+      "titleDivider": null
+    },
+    "accent_green": {
+      "bytes": 65080,
+      "frameInsets": null,
+      "kind": "stroke",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 8.6154,
+      "outSha256": "eb97ea87b2f90791998f3b472f156c2e2e40ffb112f05688aa5733e52609548d",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_accent_green.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-accent_green-1.png",
+      "rawImported": false,
+      "rawSha256": "bfaf89dc8823d079961ae1a48997d506c85d67f591d07effaa223126e4c8bc42",
+      "resource": "watercolor_accent_green",
+      "semanticColor": {
+        "family": "green",
+        "primary": "嫩叶绿"
+      },
+      "sha256": "eb97ea87b2f90791998f3b472f156c2e2e40ffb112f05688aa5733e52609548d",
+      "size": [
+        896,
+        104
+      ],
+      "titleDivider": null
+    },
+    "accent_pink": {
+      "bytes": 49842,
+      "frameInsets": null,
+      "kind": "stroke",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 12.4444,
+      "outSha256": "2ee1bf61cdd3974d5389a6252949ccf2ad397232020e25a010e575138d4a46b3",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_accent_pink.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-accent_pink-1.png",
+      "rawImported": false,
+      "rawSha256": "95b1e3a52d86f202f38de4b5b7f844fadbc8d7d843c20beae27baac27461368a",
+      "resource": "watercolor_accent_pink",
+      "semanticColor": {
+        "family": "pink",
+        "primary": "玫瑰粉"
+      },
+      "sha256": "2ee1bf61cdd3974d5389a6252949ccf2ad397232020e25a010e575138d4a46b3",
+      "size": [
+        896,
+        72
+      ],
+      "titleDivider": null
+    },
+    "accent_purple": {
+      "bytes": 40604,
+      "frameInsets": null,
+      "kind": "stroke",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 16.9057,
+      "outSha256": "16d0cccdea07dcf8648affb97259b6ba650f6ab12af74137f8ac1804f2fba9c6",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_accent_purple.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-accent_purple-1.png",
+      "rawImported": false,
+      "rawSha256": "1d122524e6174ba61763e92e11005a82a829441dd36ccfe63cf228360e46666d",
+      "resource": "watercolor_accent_purple",
+      "semanticColor": {
+        "family": "purple",
+        "primary": "淡紫"
+      },
+      "sha256": "16d0cccdea07dcf8648affb97259b6ba650f6ab12af74137f8ac1804f2fba9c6",
+      "size": [
+        896,
+        53
+      ],
+      "titleDivider": null
+    },
+    "accent_yellow": {
+      "bytes": 49080,
+      "frameInsets": null,
+      "kind": "stroke",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 12.274,
+      "outSha256": "43a9849dbb39164e935e4c555e7939f0735c630db142160e391d1dc414af3b5b",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_accent_yellow.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-accent_yellow-1.png",
+      "rawImported": false,
+      "rawSha256": "76f34753c46dbe1eeb7466a6d4a908ad3c2d29965e3e3098362e0987d3945e45",
+      "resource": "watercolor_accent_yellow",
+      "semanticColor": {
+        "family": "yellow",
+        "primary": "暖黄"
+      },
+      "sha256": "43a9849dbb39164e935e4c555e7939f0735c630db142160e391d1dc414af3b5b",
+      "size": [
+        896,
+        73
+      ],
+      "titleDivider": null
+    },
+    "button_danger": {
+      "bytes": 280054,
+      "frameInsets": null,
+      "kind": "button",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 2.3333,
+      "outSha256": "60206c0b148eb0c817e173744781e9c3a4c3088217341d5a5c2e4350d9cd356c",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_button_danger.webp",
+      "rawAttempt": 2,
+      "rawFile": "素材/watercolor/raw/watercolor-button_danger-2.png",
+      "rawImported": false,
+      "rawSha256": "72ae316db329480fe0cb937917b35aeec512b655602830f93ceb1ca37c476b5b",
+      "resource": "watercolor_button_danger",
+      "semanticColor": {
+        "family": "coral",
+        "primary": "珊瑚红"
+      },
+      "sha256": "60206c0b148eb0c817e173744781e9c3a4c3088217341d5a5c2e4350d9cd356c",
+      "size": [
+        896,
+        384
+      ],
+      "titleDivider": null
+    },
+    "button_danger_dark": {
+      "bytes": 321500,
+      "frameInsets": null,
+      "kind": "button",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 2.3333,
+      "outSha256": "d10eada8719bfbc20ecf339e0811aeccb5601057eefc2a66f41b5a3218c79631",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_button_danger_dark.webp",
+      "rawAttempt": 3,
+      "rawFile": "素材/watercolor/raw/watercolor-button_danger_dark-3.png",
+      "rawImported": false,
+      "rawSha256": "6ed45fb5d1e3ea9480de255ada8457161958c8253aa74a5029e464b124d2e0e0",
+      "resource": "watercolor_button_danger_dark",
+      "semanticColor": {
+        "family": "coral",
+        "primary": "珊瑚红"
+      },
+      "sha256": "d10eada8719bfbc20ecf339e0811aeccb5601057eefc2a66f41b5a3218c79631",
+      "size": [
+        896,
+        384
+      ],
+      "titleDivider": null
+    },
+    "button_primary": {
+      "bytes": 173220,
+      "frameInsets": null,
+      "kind": "button",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 3.1773,
+      "outSha256": "f5d05967c7cbf9b210455847489e306e0685663d6df629a6c9b68213d7c894a4",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_button_primary.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-button_primary-1.png",
+      "rawImported": false,
+      "rawSha256": "30f5ff7f7a9e5f523b333a2a7fbf720bcc5534688e95e32ad9bf13d199dab7ad",
+      "resource": "watercolor_button_primary",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "f5d05967c7cbf9b210455847489e306e0685663d6df629a6c9b68213d7c894a4",
+      "size": [
+        896,
+        282
+      ],
+      "titleDivider": null
+    },
+    "button_primary_dark": {
+      "bytes": 283518,
+      "frameInsets": null,
+      "kind": "button",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 2.3333,
+      "outSha256": "4d1b811673e6f3185aaebf7d6d569f0d9f4b0599a0cd3624eb3a901b42eb8933",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_button_primary_dark.webp",
+      "rawAttempt": 2,
+      "rawFile": "素材/watercolor/raw/watercolor-button_primary_dark-2.png",
+      "rawImported": false,
+      "rawSha256": "51dd4e82c2e3f9efd4c9ebd3ced592bfb2d7c003d4a6106434bc4a2770962fa7",
+      "resource": "watercolor_button_primary_dark",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "4d1b811673e6f3185aaebf7d6d569f0d9f4b0599a0cd3624eb3a901b42eb8933",
+      "size": [
+        896,
+        384
+      ],
+      "titleDivider": null
+    },
+    "button_secondary": {
+      "bytes": 256416,
+      "frameInsets": null,
+      "kind": "button",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 2.3333,
+      "outSha256": "2765ca4a0794f04853cab21b56b295d21b115401a78adfa9c4decd5153913a2e",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_button_secondary.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-button_secondary-1.png",
+      "rawImported": false,
+      "rawSha256": "4e2af93db7c9cf467c9270750b91bdd99d5f1d746d2f2f06f2d9286c468fa1cf",
+      "resource": "watercolor_button_secondary",
+      "semanticColor": {
+        "family": "teal",
+        "primary": "青绿"
+      },
+      "sha256": "2765ca4a0794f04853cab21b56b295d21b115401a78adfa9c4decd5153913a2e",
+      "size": [
+        896,
+        384
+      ],
+      "titleDivider": null
+    },
+    "button_secondary_dark": {
+      "bytes": 139106,
+      "frameInsets": null,
+      "kind": "button",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 3.3433,
+      "outSha256": "802989f8d9d8ac37f531a19ed81dd8716125dd7dc14cfd897432a89c01937f0c",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_button_secondary_dark.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-button_secondary_dark-1.png",
+      "rawImported": false,
+      "rawSha256": "27f5fd92715735284492b8432f2669c71b5ec87fb529f4bd191a7de6ca904a28",
+      "resource": "watercolor_button_secondary_dark",
+      "semanticColor": {
+        "family": "teal",
+        "primary": "青绿"
+      },
+      "sha256": "802989f8d9d8ac37f531a19ed81dd8716125dd7dc14cfd897432a89c01937f0c",
+      "size": [
+        896,
+        268
+      ],
+      "titleDivider": null
+    },
+    "divider": {
+      "bytes": 22552,
+      "frameInsets": null,
+      "kind": "stroke",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 16.2909,
+      "outSha256": "15288a0e38fd9197bc4e468e9565f20a0a0083dc02e5e13e1a4a95444dd715e0",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_divider.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-divider-1.png",
+      "rawImported": true,
+      "rawSha256": "49fa7ddebfca337fbdadd9e4d25b44665c1ba8ec3a67957668415461aba8b51c",
+      "resource": "watercolor_divider",
+      "semanticColor": {
+        "family": "green",
+        "primary": "嫩叶绿"
+      },
+      "sha256": "15288a0e38fd9197bc4e468e9565f20a0a0083dc02e5e13e1a4a95444dd715e0",
+      "size": [
+        896,
+        55
+      ],
+      "titleDivider": null
+    },
+    "divider_dark": {
+      "bytes": 23586,
+      "frameInsets": null,
+      "kind": "stroke",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 18.2857,
+      "outSha256": "0bf2aa5cc54db0488a4b34b1696a8f4577eb9dc8ededc90ebdf980c41bfb4b06",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_divider_dark.webp",
+      "rawAttempt": 2,
+      "rawFile": "素材/watercolor/raw/watercolor-divider_dark-2.png",
+      "rawImported": false,
+      "rawSha256": "ba972757754a8234b48632bf26688c13e66f7fc040ea1a841d73252cdba30cf4",
+      "resource": "watercolor_divider_dark",
+      "semanticColor": {
+        "family": "green",
+        "primary": "嫩叶绿"
+      },
+      "sha256": "0bf2aa5cc54db0488a4b34b1696a8f4577eb9dc8ededc90ebdf980c41bfb4b06",
+      "size": [
+        896,
+        49
+      ],
+      "titleDivider": null
+    },
+    "frame_card": {
+      "bytes": 64172,
+      "frameInsets": {
+        "bottom": 0.0385,
+        "left": 0.019,
+        "right": 0.019,
+        "top": 0.0407
+      },
+      "kind": "frame_clear",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 1.9186,
+      "outSha256": "6e7855d6f5aeba8f0f46e31a3c1246d2c60e1a9400237a308092c3c52ab8329d",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_card.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_card-1.png",
+      "rawImported": true,
+      "rawSha256": "e855ab5967b8cc0d933d55ed3cd861fe18b9f43812766d4e450b46cacc41e195",
+      "resource": "watercolor_frame_card",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "6e7855d6f5aeba8f0f46e31a3c1246d2c60e1a9400237a308092c3c52ab8329d",
+      "size": [
+        896,
+        467
+      ],
+      "titleDivider": null
+    },
+    "frame_card_dark": {
+      "bytes": 83304,
+      "frameInsets": {
+        "bottom": 0.0364,
+        "left": 0.0234,
+        "right": 0.0223,
+        "top": 0.0281
+      },
+      "kind": "frame_clear",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 1.481,
+      "outSha256": "5a237c4369531cf787f4d99267238a8358de8fe7a3ccfdc27ac1714bb05a6d23",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_card_dark.webp",
+      "rawAttempt": 2,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_card_dark-2.png",
+      "rawImported": false,
+      "rawSha256": "6477ac067c46314c860a564fa5b74a38122d41b1e74f8a20b72f1d1bdbbbe743",
+      "resource": "watercolor_frame_card_dark",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "5a237c4369531cf787f4d99267238a8358de8fe7a3ccfdc27ac1714bb05a6d23",
+      "size": [
+        896,
+        605
+      ],
+      "titleDivider": null
+    },
+    "frame_dialog": {
+      "bytes": 345132,
+      "frameInsets": {
+        "bottom": 0.0321,
+        "left": 0.019,
+        "right": 0.0201,
+        "top": 0.0303
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 1.5971,
+      "outSha256": "bc38f85c90f3f3665f5c301ea86ac6892f654f6d180b9c63d2a8223cb372c2ef",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_dialog.webp",
+      "rawAttempt": 2,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_dialog-2.png",
+      "rawImported": false,
+      "rawSha256": "80b86730d07f8383d3ba0921836a73d89a7bd8b5e7f3e0008d1f5c5c558b7312",
+      "resource": "watercolor_frame_dialog",
+      "semanticColor": {
+        "family": "apricot",
+        "primary": "杏粉"
+      },
+      "sha256": "bc38f85c90f3f3665f5c301ea86ac6892f654f6d180b9c63d2a8223cb372c2ef",
+      "size": [
+        896,
+        561
+      ],
+      "titleDivider": {
+        "bestCover": 0.9185,
+        "blockCount": 2,
+        "blocks": [
+          [
+            16,
+            25
+          ],
+          [
+            535,
+            544
+          ]
+        ],
+        "mode": "light",
+        "ok": false,
+        "titleZone": null
+      }
+    },
+    "frame_dialog_dark": {
+      "bytes": 309562,
+      "frameInsets": {
+        "bottom": 0.0322,
+        "left": 0.0179,
+        "right": 0.019,
+        "top": 0.0268
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 1.6029,
+      "outSha256": "9d39a6a3918da1cd485b5be62bb3bb3a1b2cf13ced21df83d30aad2fa2c97e05",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_dialog_dark.webp",
+      "rawAttempt": 2,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_dialog_dark-2.png",
+      "rawImported": false,
+      "rawSha256": "ec8c08eb8d321418efc6882eefde83b7909fccd5ab0e24a8a65e9887c5490c92",
+      "resource": "watercolor_frame_dialog_dark",
+      "semanticColor": {
+        "family": "apricot",
+        "primary": "杏粉"
+      },
+      "sha256": "9d39a6a3918da1cd485b5be62bb3bb3a1b2cf13ced21df83d30aad2fa2c97e05",
+      "size": [
+        896,
+        559
+      ],
+      "titleDivider": {
+        "bestCover": 0.952,
+        "blockCount": 2,
+        "blocks": [
+          [
+            14,
+            44
+          ],
+          [
+            527,
+            542
+          ]
+        ],
+        "mode": "dark",
+        "ok": false,
+        "titleZone": null
+      }
+    },
+    "frame_input": {
+      "bytes": 130516,
+      "frameInsets": {
+        "bottom": 0.1653,
+        "left": 0.019,
+        "right": 0.0212,
+        "top": 0.1157
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 3.7025,
+      "outSha256": "388704b66e586e626e23c7c3f9d0b728a907be6a42d96432507dd4f6f29d8776",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_input.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_input-1.png",
+      "rawImported": false,
+      "rawSha256": "5f9678a523138e8ee20c4c92fc12af7011e6e5d3d74a55c603e9253935015838",
+      "resource": "watercolor_frame_input",
+      "semanticColor": {
+        "family": "teal",
+        "primary": "青绿"
+      },
+      "sha256": "388704b66e586e626e23c7c3f9d0b728a907be6a42d96432507dd4f6f29d8776",
+      "size": [
+        896,
+        242
+      ],
+      "titleDivider": null
+    },
+    "frame_input_dark": {
+      "bytes": 97286,
+      "frameInsets": {
+        "bottom": 0.1489,
+        "left": 0.0234,
+        "right": 0.0246,
+        "top": 0.133
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 4.766,
+      "outSha256": "a9ad75efb54d0648dfde071ecbcb0f119948dcb4cb06b72fdced1fe60e815814",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_dark.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_input_dark-1.png",
+      "rawImported": false,
+      "rawSha256": "2941b288da005b63a1234ed2c5109eedc3ddac77fa479903be694f281c30d725",
+      "resource": "watercolor_frame_input_dark",
+      "semanticColor": {
+        "family": "teal",
+        "primary": "青绿"
+      },
+      "sha256": "a9ad75efb54d0648dfde071ecbcb0f119948dcb4cb06b72fdced1fe60e815814",
+      "size": [
+        896,
+        188
+      ],
+      "titleDivider": null
+    },
+    "frame_input_error": {
+      "bytes": 223486,
+      "frameInsets": {
+        "bottom": 0.0593,
+        "left": 0.0212,
+        "right": 0.0212,
+        "top": 0.0475
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 2.6588,
+      "outSha256": "7e21247f3688dfa03107b0e22f0ce081a3bbc028aff324a33649ac481c9e598a",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_error.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_input_error-1.png",
+      "rawImported": false,
+      "rawSha256": "59cf7d95acb97b5717cb05dfe8e1db42a369183494e37e2da5d9e8758d04d917",
+      "resource": "watercolor_frame_input_error",
+      "semanticColor": {
+        "family": "coral",
+        "primary": "珊瑚红"
+      },
+      "sha256": "7e21247f3688dfa03107b0e22f0ce081a3bbc028aff324a33649ac481c9e598a",
+      "size": [
+        896,
+        337
+      ],
+      "titleDivider": null
+    },
+    "frame_input_error_dark": {
+      "bytes": 154174,
+      "frameInsets": {
+        "bottom": 0.1154,
+        "left": 0.0279,
+        "right": 0.0246,
+        "top": 0.1068
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 3.8291,
+      "outSha256": "7fb15fc2e58260159f142404fce116a33a6daf77622e9a118571f6b9bd454316",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_error_dark.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_input_error_dark-1.png",
+      "rawImported": false,
+      "rawSha256": "9acd60641fde5507022457ed936f54d5b0ee7c0b9b54ea940919dd81954a79f9",
+      "resource": "watercolor_frame_input_error_dark",
+      "semanticColor": {
+        "family": "coral",
+        "primary": "珊瑚红"
+      },
+      "sha256": "7fb15fc2e58260159f142404fce116a33a6daf77622e9a118571f6b9bd454316",
+      "size": [
+        896,
+        234
+      ],
+      "titleDivider": null
+    },
+    "frame_input_focus": {
+      "bytes": 165090,
+      "frameInsets": {
+        "bottom": 0.0749,
+        "left": 0.0212,
+        "right": 0.0212,
+        "top": 0.0787
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 3.3558,
+      "outSha256": "defe9b587f28896f12d8065013d099da89797cf627651e13e0cf5acef3b9e731",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_focus.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_input_focus-1.png",
+      "rawImported": false,
+      "rawSha256": "54e49e3600f64506b7185f17f3da59544a850a13f89a4d7d4fe5bebd401d1a00",
+      "resource": "watercolor_frame_input_focus",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "defe9b587f28896f12d8065013d099da89797cf627651e13e0cf5acef3b9e731",
+      "size": [
+        896,
+        267
+      ],
+      "titleDivider": null
+    },
+    "frame_input_focus_dark": {
+      "bytes": 203174,
+      "frameInsets": {
+        "bottom": 0.0828,
+        "left": 0.0234,
+        "right": 0.0223,
+        "top": 0.0764
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 2.8535,
+      "outSha256": "fd505aa72c637e26c71465e5b85ea6f75968c96743bfb7540bc963ba56aecf22",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_input_focus_dark.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_input_focus_dark-1.png",
+      "rawImported": false,
+      "rawSha256": "ef289359237cb00b2c77f13570a3d7cb757fad466f6e72cd96b25a2cad71d27c",
+      "resource": "watercolor_frame_input_focus_dark",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "fd505aa72c637e26c71465e5b85ea6f75968c96743bfb7540bc963ba56aecf22",
+      "size": [
+        896,
+        314
+      ],
+      "titleDivider": null
+    },
+    "frame_menu": {
+      "bytes": 344542,
+      "frameInsets": {
+        "bottom": 0.0201,
+        "left": 0.0249,
+        "right": 0.0282,
+        "top": 0.0167
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 0.673,
+      "outSha256": "cc197a9ec79f2dba5738460115d69a5a846477de71a45a9e381da4288a1dcd6f",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_menu.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_menu-1.png",
+      "rawImported": false,
+      "rawSha256": "6b8edf021d6495abc30b6a36d07988fb6c90dbf502fda96616b58631bbb1c15c",
+      "resource": "watercolor_frame_menu",
+      "semanticColor": {
+        "family": "green",
+        "primary": "嫩叶绿"
+      },
+      "sha256": "cc197a9ec79f2dba5738460115d69a5a846477de71a45a9e381da4288a1dcd6f",
+      "size": [
+        603,
+        896
+      ],
+      "titleDivider": null
+    },
+    "frame_menu_dark": {
+      "bytes": 350284,
+      "frameInsets": {
+        "bottom": 0.0223,
+        "left": 0.0315,
+        "right": 0.0315,
+        "top": 0.0234
+      },
+      "kind": "frame_fill",
+      "lossless": true,
+      "mode": "dark",
+      "outAspect": 0.7076,
+      "outSha256": "9aa173df142bcae90498a274c2a5e89cd3116a07895d67ba8ec7adfb128dddaa",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_frame_menu_dark.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-frame_menu_dark-1.png",
+      "rawImported": false,
+      "rawSha256": "d58ae3407c1d38947763450459e5c335c35eb394de3d800dc431ffb93881934f",
+      "resource": "watercolor_frame_menu_dark",
+      "semanticColor": {
+        "family": "green",
+        "primary": "嫩叶绿"
+      },
+      "sha256": "9aa173df142bcae90498a274c2a5e89cd3116a07895d67ba8ec7adfb128dddaa",
+      "size": [
+        634,
+        896
+      ],
+      "titleDivider": null
+    },
+    "loading": {
+      "bytes": 23202,
+      "frameInsets": null,
+      "kind": "loading",
+      "lossless": true,
+      "mode": "light",
+      "outAspect": 1.0,
+      "outSha256": "48aa4176eea08c78051d60d49f4b01e9fe03cee7798c187d938d45d39fed0b60",
+      "path": "android/app/src/main/res/drawable-nodpi/watercolor_loading.webp",
+      "rawAttempt": 1,
+      "rawFile": "素材/watercolor/raw/watercolor-loading-1.png",
+      "rawImported": false,
+      "rawSha256": "81e0517c5465131a6398ff0a539ba6283d20eb91eb31ad67dd47b08786d25a01",
+      "resource": "watercolor_loading",
+      "semanticColor": {
+        "family": "blue",
+        "primary": "水蓝"
+      },
+      "sha256": "48aa4176eea08c78051d60d49f4b01e9fe03cee7798c187d938d45d39fed0b60",
+      "size": [
+        256,
+        256
+      ],
+      "titleDivider": null
+    }
+  },
+  "totals": {
+    "bytes": 4251684,
+    "files": 26
+  }
+}

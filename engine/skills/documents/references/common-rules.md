@@ -165,7 +165,7 @@ Word 没有原生图表（`docx` 库没有这个能力），可以先用 matplot
 
 ## 十二、这份技能做不到的事（如实告诉用户，不要绕）
 
-- **转 PDF 只能出「图片型」**：用 `document_pdf`（Word / Excel / PPT / PDF / 图片都能转，纸型 A4 / Letter、横竖、缩放 0.5–2、页码、清晰度 1–3 可指定；**一次最多 200 页、单次最多 150 秒**，超了用 `pages` 分段），每页一张图，文字不能选中、不能搜索。Excel 按纸张窗口切块（`scale` 调小一页装更多列），渲染最多 2000 行 × 64 列；Word 的页按分页标记切，没有分页标记的长文可能整篇算一页。要文字能选中的 PDF，只能由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF），不能从 Office 文档转。
+- **内置 `document_pdf` 是「图片型」**：用 `document_pdf`（Word / Excel / PPT / PDF / 图片都能转，纸型 A4 / Letter、横竖、缩放 0.5–2、页码、清晰度 1–3 可指定；**一次最多 200 页、单次最多 150 秒**，超了用 `pages` 分段），每页一张图，文字不能选中、不能搜索。Excel 按纸张窗口切块（`scale` 调小一页装更多列），渲染最多 2000 行 × 64 列；Word 的页按分页标记切，没有分页标记的长文可能整篇算一页。**要文字能选中的 PDF**：保留原 Office 版式直转做不到；可由库直接生成（比如 pypdf 拼页、matplotlib 存 PDF，本身也是另排）；或在用户**已安装并开启**「Pandoc（外置）」和「LaTeX（外置）」时，把 **Markdown / HTML / docx** 按 `cli-pandoc` 两段式重排（Pandoc 出 `.tex` → `latex build`）成可选文字 PDF，版面会变、不保留原 Office 版式；**pptx / xlsx / doc / ppt 不支持这条两段式读取路径**。Pandoc / LaTeX 没装或没开时不要主动劝装，如实说明。
 - **`document_screenshot` 是看版面用的，不是导出工具**：`page` 可以看任意一页（PDF 页码、PPT 幻灯片号、Excel 工作表序号、Word 第几页——按分页标记切，可能和 Word 里显示的页码不同），一次一页，一页最多等 30 秒，图随结果给模型；产物在 `<工作区>/.zcode/artifacts/<会话ID>/`。Excel 只截当前工作表的第一屏。页数多的挑关键的看，别一页页全看。
 - **Excel 公式这里只算常用的**：`xlsx_calc` 能核对 SUM、IF、VLOOKUP 这些常用函数，XLOOKUP、INDIRECT、LET、动态数组算不了。所以默认能写值就写值；写了公式的，交之前调一次 `xlsx_calc`，交付时说明哪些格子要等 Excel/WPS 打开再算。
 - **修订和批注**：新建时 `docx` 库能写**批注**（`CommentRangeStart` / `CommentReference`）和**修订**（`InsertedTextRun` /

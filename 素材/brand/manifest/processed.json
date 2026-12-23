@@ -1,0 +1,450 @@
+{
+  "sourceManifest": "素材/brand/manifest/sources.json",
+  "outputs": [
+    {
+      "role": "splash_universal",
+      "source": "brand-mark-1",
+      "path": "android/app/src/main/res/drawable-nodpi/brand_mark.png",
+      "width": 512,
+      "height": 512,
+      "mode": "RGBA",
+      "bytes": 129175,
+      "sha256": "aa284a40c0e50be7851184ef1f0fbadc8adf84b670f5035f6a69c8c33ee08050",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        30,
+        41,
+        417,
+        374
+      ]
+    },
+    {
+      "role": "inapp_variant_doodle",
+      "source": "brand-doodle-1",
+      "path": "android/app/src/main/res/drawable-nodpi/brand_variant_doodle.png",
+      "width": 512,
+      "height": 512,
+      "mode": "RGBA",
+      "bytes": 178625,
+      "sha256": "6d018ced440166051c2612986c6e2fee6319e7300021f169b274f8be3668314a",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        43,
+        30,
+        376,
+        428
+      ]
+    },
+    {
+      "role": "inapp_variant_watercolor",
+      "source": "brand-watercolor-1",
+      "path": "android/app/src/main/res/drawable-nodpi/brand_variant_watercolor.png",
+      "width": 512,
+      "height": 512,
+      "mode": "RGBA",
+      "bytes": 134950,
+      "sha256": "27f826a5a6dbc3cba94c55ff8ce68b0b1da2f138af01907044834971a9b65845",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        36,
+        48,
+        402,
+        388
+      ]
+    },
+    {
+      "role": "ic_launcher_foreground",
+      "source": "brand-mark-1",
+      "density": "mdpi",
+      "path": "android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png",
+      "width": 108,
+      "height": 108,
+      "mode": "RGBA",
+      "bytes": 7387,
+      "sha256": "8983d70d9b7b4c70d00cb626959ee56de965522a6050fab5865cda2523b7c30d",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        21,
+        21,
+        87,
+        87
+      ]
+    },
+    {
+      "role": "ic_launcher_monochrome",
+      "source": "brand-mark-1",
+      "density": "mdpi",
+      "path": "android/app/src/main/res/mipmap-mdpi/ic_launcher_monochrome.png",
+      "width": 108,
+      "height": 108,
+      "mode": "RGBA",
+      "bytes": 1553,
+      "sha256": "0705caa5173d27c9df323b44ca5f8d969bb33786500b7e7f35c772f3ed188ab3",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        25,
+        29,
+        83,
+        79
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        25,
+        29,
+        83,
+        79
+      ]
+    },
+    {
+      "role": "ic_launcher_foreground",
+      "source": "brand-mark-1",
+      "density": "hdpi",
+      "path": "android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png",
+      "width": 162,
+      "height": 162,
+      "mode": "RGBA",
+      "bytes": 14667,
+      "sha256": "670c7098ae592a9ad37fa7ff06e4ff6dbd662460f12ead24f95e6f15be93e598",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        31,
+        31,
+        130,
+        130
+      ]
+    },
+    {
+      "role": "ic_launcher_monochrome",
+      "source": "brand-mark-1",
+      "density": "hdpi",
+      "path": "android/app/src/main/res/mipmap-hdpi/ic_launcher_monochrome.png",
+      "width": 162,
+      "height": 162,
+      "mode": "RGBA",
+      "bytes": 2370,
+      "sha256": "92c0d9a23861e686b07b5fb4c6547464b4a2873487a9a12627968316a58ed5e5",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        37,
+        43,
+        124,
+        118
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        37,
+        43,
+        124,
+        118
+      ]
+    },
+    {
+      "role": "ic_launcher_foreground",
+      "source": "brand-mark-1",
+      "density": "xhdpi",
+      "path": "android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png",
+      "width": 216,
+      "height": 216,
+      "mode": "RGBA",
+      "bytes": 22351,
+      "sha256": "5f79dd687f53ff5ffccb4bea272b80b9bf1812ef6da336384746c12763cf325b",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        43,
+        43,
+        173,
+        173
+      ]
+    },
+    {
+      "role": "ic_launcher_monochrome",
+      "source": "brand-mark-1",
+      "density": "xhdpi",
+      "path": "android/app/src/main/res/mipmap-xhdpi/ic_launcher_monochrome.png",
+      "width": 216,
+      "height": 216,
+      "mode": "RGBA",
+      "bytes": 3224,
+      "sha256": "bba6fa07ae32383e247bee79d3a9914e6ea03b7efb989ca43a990c38c26dc66f",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        50,
+        58,
+        166,
+        157
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        50,
+        58,
+        166,
+        157
+      ]
+    },
+    {
+      "role": "ic_launcher_foreground",
+      "source": "brand-mark-1",
+      "density": "xxhdpi",
+      "path": "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png",
+      "width": 324,
+      "height": 324,
+      "mode": "RGBA",
+      "bytes": 41274,
+      "sha256": "be91f887b6171237d8f75acf21a758b37ae8761ff9fef6f64dc20922bf7b9831",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        65,
+        65,
+        259,
+        259
+      ]
+    },
+    {
+      "role": "ic_launcher_monochrome",
+      "source": "brand-mark-1",
+      "density": "xxhdpi",
+      "path": "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_monochrome.png",
+      "width": 324,
+      "height": 324,
+      "mode": "RGBA",
+      "bytes": 5055,
+      "sha256": "d96ab66486ce3d0174a9088757993971e841649f8e17235e0b88ad369c2e6a8a",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        75,
+        87,
+        249,
+        236
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        75,
+        87,
+        249,
+        236
+      ]
+    },
+    {
+      "role": "ic_launcher_foreground",
+      "source": "brand-mark-1",
+      "density": "xxxhdpi",
+      "path": "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png",
+      "width": 432,
+      "height": 432,
+      "mode": "RGBA",
+      "bytes": 64086,
+      "sha256": "765a67e506728ffc3e2ad6e8d653f9d6ffbc3680e15bfe37c6280d42b078caa5",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        86,
+        86,
+        346,
+        346
+      ]
+    },
+    {
+      "role": "ic_launcher_monochrome",
+      "source": "brand-mark-1",
+      "density": "xxxhdpi",
+      "path": "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png",
+      "width": 432,
+      "height": 432,
+      "mode": "RGBA",
+      "bytes": 7106,
+      "sha256": "96ff95c30618cc4aa970a26da16a1a7af496b30a000336181e6af962adda33a6",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        100,
+        116,
+        332,
+        315
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        100,
+        116,
+        332,
+        315
+      ]
+    },
+    {
+      "role": "ic_stat_zcode",
+      "source": "brand-mark-1",
+      "density": "mdpi",
+      "path": "android/app/src/main/res/drawable-mdpi/ic_stat_zcode.png",
+      "width": 24,
+      "height": 24,
+      "mode": "RGBA",
+      "bytes": 385,
+      "sha256": "dfd0faecee8b1c457ec6b388328829203bd7ad34d3f28794328d601c8657c7f5",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        3,
+        4,
+        21,
+        19
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        3,
+        4,
+        21,
+        19
+      ]
+    },
+    {
+      "role": "ic_stat_zcode",
+      "source": "brand-mark-1",
+      "density": "hdpi",
+      "path": "android/app/src/main/res/drawable-hdpi/ic_stat_zcode.png",
+      "width": 36,
+      "height": 36,
+      "mode": "RGBA",
+      "bytes": 600,
+      "sha256": "9f3ce0e27ad7e7dee0b1be1b050c41e52d0de98adf6694fd1542e1386c436e0c",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        4,
+        6,
+        31,
+        29
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        4,
+        6,
+        31,
+        29
+      ]
+    },
+    {
+      "role": "ic_stat_zcode",
+      "source": "brand-mark-1",
+      "density": "xhdpi",
+      "path": "android/app/src/main/res/drawable-xhdpi/ic_stat_zcode.png",
+      "width": 48,
+      "height": 48,
+      "mode": "RGBA",
+      "bytes": 821,
+      "sha256": "4ae0746d6748401bf5d806812390d0393cee30f00f47bad2f8ec73fc6d7d2ab4",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        6,
+        8,
+        42,
+        39
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        6,
+        8,
+        42,
+        39
+      ]
+    },
+    {
+      "role": "ic_stat_zcode",
+      "source": "brand-mark-1",
+      "density": "xxhdpi",
+      "path": "android/app/src/main/res/drawable-xxhdpi/ic_stat_zcode.png",
+      "width": 72,
+      "height": 72,
+      "mode": "RGBA",
+      "bytes": 1322,
+      "sha256": "922cbea362ecab4848f94c09e96131485eb4f978754160389949af7e3f7059cf",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        9,
+        13,
+        63,
+        59
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        9,
+        13,
+        63,
+        59
+      ]
+    },
+    {
+      "role": "ic_stat_zcode",
+      "source": "brand-mark-1",
+      "density": "xxxhdpi",
+      "path": "android/app/src/main/res/drawable-xxxhdpi/ic_stat_zcode.png",
+      "width": 96,
+      "height": 96,
+      "mode": "RGBA",
+      "bytes": 1777,
+      "sha256": "1750bf88ce6a922c2a9475c3aabbe4438bfb7577826191d1513a31cc92246525",
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "contentBBox": [
+        12,
+        17,
+        84,
+        79
+      ],
+      "pureWhiteSilhouette": true,
+      "solidBBox": [
+        12,
+        17,
+        84,
+        79
+      ]
+    }
+  ]
+}

@@ -472,6 +472,58 @@ async function main() {
       // 清理旧登记尽力而为
     }
   }
+  // 受控 PDB / JDB：与 GDB 同构的「每会话 stdio 代理 + :engine 回环 broker」。
+  // 真正的会话、JDI helper、外置调试进程与 Python 桥调试客户端都在本进程（:engine）里；
+  // 代理只按 /proc 校验身份与 cwd 后转发工具调用。broker 的 exitHook 在进程退出时同步 closeSync 回收全部子进程组。
+  let debugBroker = null;
+  try {
+    const { syncExternalDebugHelpers } = await import("./debug-helpers.mjs");
+    syncExternalDebugHelpers({ appDir: process.env.ZCODE_P26_APP_DIR, engineDir, log });
+    const { startDebugBroker } = await import("./debug-broker.mjs");
+    debugBroker = await startDebugBroker({
+      appDir: process.env.ZCODE_P26_APP_DIR,
+      nativeDir: process.env.ZCODE_NATIVE_DIR,
+      engineDir,
+      nodeBin,
+      // 引擎内 broker 只需要 debug-mcp 角色的令牌；uiToken / worker token 均不交给 broker。
+      pythonBridge: { port: pythonBridge.port, debugMcpToken: pythonBridge.debugMcpToken || "" },
+      guardRulesPath: process.env.ZCODE_GUARD_RULES || undefined,
+      env: process.env,
+      log,
+      exitHook: false,
+    });
+    // PDB/JDB broker 自己的独立退出与信号 closeSync（不依赖 GDB 是否起成功，也不依赖 exit 事件顺序）。
+    const closeDebugOnExit = () => {
+      try { debugBroker?.closeSync(); } catch { /* 退出路径尽力 */ }
+    };
+    process.once("exit", closeDebugOnExit);
+    for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+      process.once(sig, () => {
+        closeDebugOnExit();
+        process.exit(0);
+      });
+    }
+    const { registerPdbServer } = await import("./pdb/register.mjs");
+    const { registerJdbServer } = await import("./jdb/register.mjs");
+    registerPdbServer({ home, nodeBin, engineDir, broker: debugBroker, log });
+    registerJdbServer({ home, nodeBin, engineDir, broker: debugBroker, log });
+  } catch (error) {
+    log("pdb/jdb broker or registration failed:", error && error.stack ? error.stack : error);
+    try {
+      if (debugBroker) debugBroker.closeSync();
+    } catch {
+      // 启动失败清理尽力而为
+    }
+    try {
+      const { registerPdbServer } = await import("./pdb/register.mjs");
+      const { registerJdbServer } = await import("./jdb/register.mjs");
+      // 不带 broker 调用会把旧的假登记从配置里整条删掉（同时清免确认清单）。
+      registerPdbServer({ home, nodeBin, engineDir, log });
+      registerJdbServer({ home, nodeBin, engineDir, log });
+    } catch {
+      // 清理旧登记尽力而为
+    }
+  }
   // 终端网关（1.5.8）：界面里的终端页连它。开关、护栏、每一行输入的检查都在那个模块里（engine/terminal-gateway.mjs）。
   // 起不来不影响 ZCode 本身启动：终端页那边会显示「终端服务没起来」。
   let terminalGateway = { port: 0, token: "" };
@@ -614,7 +666,9 @@ async function main() {
     // 内置浏览器的桥（说明见 browser-bridge.mjs）：界面进程拿它去连。
     browserBridge: { port: browserBridge.port, token: browserBridge.token },
     // 内置 Python 的桥（说明见 python-bridge.mjs）：界面进程拿它去绑 :python 服务。
-    pythonBridge: { port: pythonBridge.port, token: pythonBridge.token },
+    // token = uiToken（UI 桥客户端连 role=ui 用）；pythonWorkerToken 供界面进程拉普通 worker 用。
+    // 完整状态只写秘密目录 engine-status.json（模型与 worker 护栏不可读），公开 cli-status.json 只带 browserBridge。
+    pythonBridge: { port: pythonBridge.port, token: pythonBridge.token, pythonWorkerToken: pythonBridge.pythonWorkerToken || "" },
     // 无线调试在引擎里的接口（说明见 adbwifi/http.mjs）：设置页拿它去配对、忘记、看状态（/adbw/*）。
     adbw: { port: adbwService.port, token: adbwService.token },
     // 终端网关（说明见 terminal-gateway.mjs）：终端页拿它去连。

@@ -1,6 +1,6 @@
 ---
 name: media
-description: 在这台手机上处理图片、视频、音频和字幕：看底子、转格式、压图、改图、抽帧、做视频、剪辑转码变速、提换音轨、混音归一、生成 SRT、把字幕烧进画面。讲清图片能处理多大（像素上限）、路径和产物放哪、长任务怎么用 jobId 查进度和取消、哪些做不到（不生成配音、不做听写、MP4 装不了字幕轨）。凡是图片格式互转、视频合成剪辑、音频处理、字幕，都看这一份。
+description: 在这台手机上处理图片、视频、音频、字幕和 PDF 图像路由：看底子、转格式、压图、改图、抽帧、做视频、剪辑转码变速、提换音轨、混音归一、生成 SRT、烧字幕，以及 PDF 用 document_screenshot / pdftoppm / pdftotext / pdfinfo / read_document 还是 ImageMagick。讲清像素上限、产物路径、jobId 查进度取消、哪些做不到（不生成配音、不听写、MP4 装不了字幕轨）。
 ---
 
 # 图片 / 视频 / 音频 / 字幕
@@ -57,6 +57,14 @@ description: 在这台手机上处理图片、视频、音频和字幕：看底�
 - `image_frames`：动图（GIF / 动图 WebP）**只能取到第一帧**，存成一张静态图，**图随结果发给你**；`palette: true` 不存图，只回 8 个主色。
   要逐帧用 `python_run` + Pillow 拆（安卓没有逐帧解 GIF 的接口）；用户装了外置 ImageMagick 时也可按 `cli-imagemagick` 拆帧。
 - 需要更细的像素处理（合成、滤镜链）用 `python_run` + Pillow；批量或 TIFF / PSD / 相机 RAW / SVG 等内置做不到的格式 / 能力，用户装了并打开「ImageMagick（外置）」时按 `cli-imagemagick` 走（见最后一段）。
+
+### PDF 的统一路由（内置媒体工具本身不解码 PDF）
+
+- **直接看 PDF 某一页 / 版面**：用 `document_screenshot`（`path` + `page`），图随结果直接给你看，不要先转 PNG 再读。
+- **需要工作区 PNG/JPEG/PPM 文件**（给 OCR、Pillow 或后续处理）：优先在**模型自己的 shell** 里跑内置 `pdftoppm`（先 `mkdir -p .zcode/artifacts/poppler`，再 `pdftoppm -png -r 150 -f 页码 -l 页码 输入.pdf .zcode/artifacts/poppler/page`；JPEG 加 `-jpeg`，PPM 不加格式开关）。`python_run` 起不了子进程，不能让它直接调 `pdftoppm`。
+- **文字 / 页数 / 元信息**：正文用 `read_document`（默认模式按 `pages` 读文字层；`mode="outline"` 可看页数但不抽正文），版面文本用 `pdftotext`（如 `-layout`），页数 / 页面尺寸 / 元信息用 `pdfinfo`。
+- **PS / EPS 或复杂后处理才走外置 ImageMagick**：PS / EPS 在用户已装并开启 ImageMagick 时按 `cli-imagemagick` + Ghostscript 转 PNG/JPEG；PDF 页面先用 `pdftoppm` 出工作区图片后，只有拼图 `montage`、精细滤镜 / 调色、多图合成、WebP/TIFF/AVIF/HEIC 转格式等复杂后处理才接外置 ImageMagick。
+- **可选文字 PDF 的生成路径**：`document_pdf` 和 ImageMagick 写出的 PDF 都是图片型 PDF（文字不可选）。要把 Markdown / HTML / docx / odt / epub 等排成可选文字的中文 PDF，用户已装并开启 `Pandoc（外置）`（独立工具）和 `LaTeX（外置）`（Python 卡片子项，须先装开 Python（外置））时按 `cli-pandoc`：Pandoc `--template=zcode -V CJKmainfont=FandolSong-Regular.otf` 出工作区 `.tex`，再 `latex build` 编译（重排版面，不保留原像素版式）；没装不主动劝装。
 
 ## 视频
 
@@ -194,4 +202,4 @@ description: 在这台手机上处理图片、视频、音频和字幕：看底�
 
 **`ffmpeg（外置）` 补位指路**：上面这些内置媒体工具做不到的音视频能力（如无损快剪 / 换封装、MP3 / GIF / MKV / WebM / H.265、MP4 / MKV 软字幕轨、4K 输出、超 2 GB / 30 分钟输入、不变调变速、画中画 / 抠像 / 转场 / HDR → SDR），如果用户已经在「设置 → CLI」里装了并打开「ffmpeg（外置）」，会出现 `cli-ffmpeg` 随行技能，按里面的分工规则由你单独跑 `ffmpeg` 补位（配音和听写 `ffmpeg` 同样不做）；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「ffmpeg（外置）」看介绍并安装（你没有安装工具），内置够用时不要主动劝装。
 
-**外置 ImageMagick 补位指路**：上面内置图像工具和 Pillow 做不到的格式 / 能力（TIFF / PSD / ICO / TGA / DDS / 相机 RAW、SVG 转 PNG、动图逐帧 / 合帧、透明通道 / 蒙版 / 多图合成、一次改一整个目录、montage 拼图 / 联系表、文字排版、精细滤镜、ICC 色彩管理、AVIF 输出、读 PDF / PS / EPS），如果用户已经在「设置 → CLI」里装了并打开「ImageMagick（外置）」，会出现 `cli-imagemagick` 随行技能，按里面的分工和两档规则由你单独跑它补位（单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置；视频 / 音频仍走 `media` 或「ffmpeg（外置）」）；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「ImageMagick（外置）」看介绍并安装（你没有安装工具），内置够用时不要主动劝装。
+**外置 ImageMagick 补位指路**：上面内置图像工具和 Pillow 做不到的格式 / 能力（TIFF / PSD / ICO / TGA / DDS / 相机 RAW、SVG 转 PNG、动图逐帧 / 合帧、透明通道 / 蒙版 / 多图合成、一次改一整个目录、montage 拼图 / 联系表、文字排版、精细滤镜、ICC 色彩管理、AVIF 输出，以及 PS / EPS 栅格化和 PDF 页面图的复杂后处理；PDF 看页 / 转工作区图 / 文字页数按前面「PDF 的统一路由」走，不要直接用 ImageMagick 读普通 PDF），如果用户已经在「设置 → CLI」里装了并打开「ImageMagick（外置）」，会出现 `cli-imagemagick` 随行技能，按里面的分工和两档规则由你单独跑它补位（单张转格式 / 压缩 / 裁剪 / 加水印仍先用内置；视频 / 音频仍走 `media` 或「ffmpeg（外置）」）；如果没装，在确实遇到内置做不到的需求时提示用户去「设置 → CLI」点开「ImageMagick（外置）」看介绍并安装（你没有安装工具），内置够用时不要主动劝装。

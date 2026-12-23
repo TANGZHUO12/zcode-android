@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,6 +65,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 
 /** 附件的上传状态（上游 ComposerAttachmentUploadItem.uploadStatus）。 */
 enum class UploadStatus {
@@ -280,11 +280,12 @@ private fun ImageAttachmentCard(attachment: ComposerAttachment, onRemove: (Compo
                 Icon(ZIcons.RotateCw, contentDescription = Texts.UPLOAD_RETRY, tint = colors.destructiveSurfaceForeground, modifier = Modifier.size(14.dp))
             }
 
-            UploadStatus.Uploading, UploadStatus.Committing -> CircularProgressIndicator(
-                progress = { attachment.progress / 100f },
-                modifier = Modifier.align(Alignment.Center).size(28.dp).background(colors.toast, rememberArtStyleShape(8.dp, CircleShape)).padding(3.dp),
-                strokeWidth = 2.dp,
-                color = material.onSurface,
+            UploadStatus.Uploading, UploadStatus.Committing -> LocalArtStyleSpec.current.determinateProgress(
+                Modifier.align(Alignment.Center).size(28.dp).background(colors.toast, rememberArtStyleShape(8.dp, CircleShape)).padding(3.dp),
+                (attachment.progress / 100f).coerceIn(0f, 1f),
+                material.onSurface,
+                28.dp,
+                2.dp,
             )
 
             else -> Unit

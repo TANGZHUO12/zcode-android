@@ -1,0 +1,160 @@
+Poppler 26.12.0 Android arm64 (bionic, API 29, 16KB) — corresponding source and clean rebuild
+
+SCOPE AND OUTPUTS
+- Built programs (in the App repository installed into android/prebuilts/jniLibs/arm64-v8a/;
+  in a standalone clean build placed in <work-dir>/out/jniLibs/arm64-v8a/):
+    libpoppler.so          shared core, SONAME=libpoppler.so, RUNPATH=$ORIGIN
+    libzcpdftotext.so      PIE executable from utils/pdftotext, RUNPATH=$ORIGIN
+    libzcpdftoppm.so       PIE executable from utils/pdftoppm, RUNPATH=$ORIGIN
+    libzcpdfinfo.so        PIE executable from utils/pdfinfo, RUNPATH=$ORIGIN
+- Controlled command entry (built from tools/native/zcode-poppler-wrapper.c by tools/build-native.sh):
+    nativeLibraryDir/libzcpopplerwrap.so
+    files/bin/pdftotext, files/bin/pdftoppm, files/bin/pdfinfo (atomic symlinks to the wrapper, not the raw tools)
+  The wrapper resolves the protected nativeDir tools itself, sets resource env only in
+  the child before exec, enforces policy limits and publishes staged outputs.
+
+WHAT THIS DIRECTORY / SOURCE BUNDLE CONTAINS (PATHS ARE IDENTICAL IN REPO AND BUNDLE)
+The corresponding-source tar.gz extracts to a single top directory named
+  poppler-26.12.0-corresponding-source/
+with repository-relative paths preserved inside it (cd into that directory first).
+There is NO separate top-level sources/ or scripts/ or config/ directory in the bundle:
+  tools/poppler/sources/               nine unmodified upstream archives listed in sources.lock.json,
+                                       plus Poppler's OpenPGP .sig and release public key
+  tools/poppler/sources.lock.json       fixed official URLs, byte sizes, SHA-256, license identifiers, versions
+  tools/poppler/patches/0001-zcode-poppler-data-env.patch
+                                       the ONLY Poppler source patch (touches poppler/GlobalParams.cc only:
+                                       <cstdlib> plus ZCODE_POPPLER_DATA fallback in scanEncodingDirs()
+                                       when customPopplerDataDir is empty: explicit custom dir > env > POPPLER_DATADIR)
+  tools/poppler/config/fonts.conf      self-contained fontconfig file for Android system font dirs,
+                                       Base-14 and CJK aliases, single xdg cachedir "fontconfig"
+  tools/poppler/config/poppler-link-hook.cmake and tools/poppler/config/pkg-config
+                                       static fontconfig/expat link tail and target-only pkg-config shim
+  tools/poppler/build-android.py       clean pinned Android cross-build entry
+  tools/poppler/safe_extract.py, tools/poppler/poppler_licenses.py, tools/poppler/elf_check.py
+                                       archive verification/safe extraction, canonical licenses, ELF parser/checks
+  tools/poppler/verify_poppler.py      repo preflight AND independent stage/zip/manifest/jni-dir verifier
+  tools/poppler/sync-poppler-assets.py materializes repo runtime assets + APK license mirror from pinned archives
+  tools/pack-poppler-runtime.py        deterministic poppler-runtime.zip/.sha256/.manifest.json packer/verifier
+  tools/native/zcode-poppler-wrapper.c controlled wrapper C source
+  tools/build-native.sh                native launcher builder (supports standalone wrapper-only build)
+  tools/poppler/BUILD-VERIFICATION.txt two-run clean-build provenance record for repo prebuilts
+  MANIFEST.sha256 (at bundle root)     SHA-256 of every other regular file in the bundle
+
+  The standalone bundle deliberately does NOT include the App repository's JNI checksum manifest
+  generator, Kotlin/Android sources, or prebuilt android/prebuilts trees. Standalone wrapper builds
+  MUST therefore pass --no-jni-manifest explicitly to tools/build-native.sh.
+
+PREREQUISITES
+- Host: macOS arm64 or Linux x86_64; Python 3.9+ (standard library only), GNU make, patch,
+  CMake >= 3.28, Ninja. Optional: gpg (OpenPGP signature cross-check) and xmllint
+  (xmllint recommended: verify_poppler.py uses it for offline fonts.dtd DTD validation).
+- Android NDK exactly 27.2.12479018. Clang cross target is aarch64-linux-android29.
+- In the full repository, App prebuilt libc++_shared.so is used to check C++ symbol closure;
+  in standalone mode verify_poppler.py uses libc++_shared.so from the given jni-dir, its parent,
+  or the NDK sysroot. No prebuilt Poppler library or dependency archive is linked from a previous build.
+
+OFFLINE CLEAN BUILD (ALL SOURCES ALREADY IN tools/poppler/sources/)
+  cd <extracted-bundle-top-dir-or-repository-root>
+  python3 -I tools/poppler/build-android.py \
+    --work-dir /path/to/brand-new-empty-dir-a \
+    --ndk /path/to/android-sdk/ndk/27.2.12479018 \
+    --cmake /path/to/cmake --ninja /path/to/ninja \
+    --jobs 2
+
+- --work-dir must be new or empty and must not be under any old mac-tests directory.
+- Output layout produced under <work-dir>:
+    out/build-report.json
+    out/poppler-runtime.zip, out/poppler-runtime.sha256, out/poppler-runtime.manifest.json
+    out/runtime/etc/fonts.conf, out/runtime/share/poppler/**, out/runtime/licenses/**
+    out/jniLibs/arm64-v8a/{libpoppler.so,libzcpdftotext.so,libzcpdftoppm.so,libzcpdfinfo.so}
+- JOBS must be 1 or 2. Higher values are rejected. Ambient CFLAGS/CXXFLAGS/LDFLAGS/CC/
+  PKG_CONFIG_PATH/HOME/TMPDIR/XDG_* are NOT inherited; every subprocess gets a controlled env.
+- Each archive is SHA-256 verified before tarfile opens it, then extracted into its own
+  fresh directory by safe_extract.py (no symlinks/hardlinks/devices/fifos/.. /absolute paths).
+- Every dependency is built from source into this run's private prefix/ with -fPIC and
+  16KB linker page flags. All .la metadata is removed before Poppler configure. No ORIG_PREFIX,
+  PATCHED_REF, mac-tests runtime, or pre-existing dependency install is consulted.
+- Fontconfig is configured from the pinned 2.16.0 archive with only /system/fonts,
+  /product/fonts, /system_ext/fonts and /vendor/fonts and built with explicit targets so
+  git.mk never writes into source trees. Poppler source tree cleanliness is checked by
+  SHA-256 of every file before and after build: only poppler/GlobalParams.cc may differ.
+
+REPRODUCIBILITY CHECK
+Run the exact command twice with two different fresh work-dir paths and --jobs 2 (or both --jobs 1):
+  A=/path/to/brand-new-empty-dir-a
+  B=/path/to/brand-new-empty-dir-b
+  cmp "$A/out/build-report.json" "$B/out/build-report.json"
+  cmp "$A/out/poppler-runtime.zip" "$B/out/poppler-runtime.zip"
+  cmp "$A/out/poppler-runtime.sha256" "$B/out/poppler-runtime.sha256"
+  cmp "$A/out/poppler-runtime.manifest.json" "$B/out/poppler-runtime.manifest.json"
+  for f in libpoppler.so libzcpdftotext.so libzcpdftoppm.so libzcpdfinfo.so; do
+    cmp "$A/out/jniLibs/arm64-v8a/$f" "$B/out/jniLibs/arm64-v8a/$f"
+  done
+The deterministic build-report.json has no wall-clock timestamps or absolute run paths.
+-ffile-prefix-map and -fdebug-prefix-map map the run directory to /zcode-build, and
+BUILD_WITH_INSTALL_RPATH=TRUE pins RUNPATH to $ORIGIN so build paths never enter the ELFs.
+
+BUILDING THE CONTROLLED WRAPPER FROM STANDALONE SOURCE (NO JNI MANIFEST)
+- Inside the extracted bundle root OR the full repository root, build only libzcpopplerwrap.so
+  into the clean build's jniLibs directory (touches none of the other sixteen native binaries,
+  creates no Android prebuilts directories, writes no .fp into the source directory, and never
+  updates any JNI checksum manifest):
+    A=/path/to/brand-new-empty-dir-a
+    bash tools/build-native.sh --only=zcpopplerwrap --no-jni-manifest \
+      --out-dir "$A/out/jniLibs/arm64-v8a"
+  (--only zcpopplerwrap with a space and --only=zcpopplerwrap with equals are both accepted.
+   Omitting --no-jni-manifest in a standalone bundle fails before compiling anything, by design.)
+- Verify the standalone wrapper against its source fingerprint without touching JNI manifests:
+    bash tools/build-native.sh --check --only=zcpopplerwrap --no-jni-manifest \
+      --out-dir "$A/out/jniLibs/arm64-v8a"
+- In the full App repository, plain `bash tools/build-native.sh` builds all seventeen native
+  programs and updates the repository JNI manifest (or `--only=zcpopplerwrap` without
+  `--no-jni-manifest` updates the manifest for the default prebuilt directory).
+
+VERIFYING AN INDEPENDENT STAGE / ZIP / MANIFEST / JNI DIRECTORY (DOES NOT READ REPO PREBUILTS)
+After the clean build above and the standalone wrapper build into "$A/out/jniLibs/arm64-v8a",
+verify the complete independent stage (5 ELF programs, zip, .sha256, manifest, runtime source tree,
+pinned archives, patch, fonts.dtd DTD and licenses) with --stage:
+    python3 -I tools/poppler/verify_poppler.py \
+      --stage /path/to/brand-new-empty-dir-a \
+      --ndk /path/to/android-sdk/ndk/27.2.12479018
+Equivalent explicit form (all paths resolved relative to current working directory or absolute):
+    A=/path/to/brand-new-empty-dir-a
+    python3 -I tools/poppler/verify_poppler.py \
+      --source-dir "$A/out/runtime" \
+      --out-dir "$A/out" \
+      --zip "$A/out/poppler-runtime.zip" \
+      --sha256 "$A/out/poppler-runtime.sha256" \
+      --manifest "$A/out/poppler-runtime.manifest.json" \
+      --jni-dir "$A/out/jniLibs/arm64-v8a" \
+      --ndk /path/to/android-sdk/ndk/27.2.12479018
+In independent mode verify_poppler.py does NOT read repository android/prebuilts/poppler,
+engine/out, android/prebuilts/poppler-manifest.json, the APK license mirror, or App wiring files.
+If the wrapper has not been built yet, add --skip-wrapper to check the four Poppler ELFs only.
+
+RUNTIME DATA PACKAGING AND FIXED MANIFEST MAINTENANCE
+- Runtime zip contains ONLY etc/fonts.conf, share/poppler data and licenses/ (GPL-2.0 COPYING,
+  GPL-3.0 COPYING3, COPYING.adobe and all dependency notices). Executables are never in this zip.
+- tools/pack-poppler-runtime.py DEFAULT write mode first compares the existing fixed manifest
+  (android/prebuilts/poppler-manifest.json in the repository, or poppler-runtime-fixed-manifest.json
+  inside --out-dir for a custom --source) against freshly computed canonical manifest bytes:
+  missing or mismatching fixed manifest => exit non-zero BEFORE writing any zip, never overwriting it.
+- Only explicit `python3 -I tools/pack-poppler-runtime.py --update-manifest` updates a fixed manifest.
+  Maintainers use that flag only after an intentional, reviewed source/config/archive change, then
+  run `--check`. Build/release and --no-engine flows never pass --update-manifest.
+- Kotlin installer (PopplerRuntime.kt) verifies the zip SHA-256 and every extracted file's
+  size and SHA-256 against poppler-runtime.manifest.json in a private staging directory,
+  moves it to files/poppler/versions/<full zip sha256>/, makes payload files read-only,
+  and atomically switches files/poppler/current plus the three files/bin links via
+  ToolchainLinks.replace. Failures roll back and never delete sibling files or old links.
+
+FONTCONFIG / RUNTIME ENV CONTRACT AT INVOCATION
+- On each invocation the C wrapper (libzcpopplerwrap.so) sets ONLY for the exec'd child:
+    ZCODE_POPPLER_DATA=<resolved current version dir>/share/poppler
+    FONTCONFIG_FILE=<resolved current version dir>/etc/fonts.conf
+    FONTCONFIG_PATH=<resolved current version dir>/etc
+    XDG_CACHE_HOME=<App dataDir>/cache/poppler-fontconfig
+  fontconfig writes cache files under $XDG_CACHE_HOME/fontconfig. These variables are NOT
+  set globally in EngineEnv, NOT set in PythonHost, and NOT exported into the caller shell.
+- Fontconfig cache is derived, disposable font-metadata index of device system fonts, not a
+  project dependency. It lives in App cache and is managed by Android/system cache eviction.

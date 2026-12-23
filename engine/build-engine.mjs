@@ -59,13 +59,23 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { chmod, cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp as fsCp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import assert from "node:assert";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { verifyPnpmVendor } from "../tools/fetch-pnpm.mjs";
 import { verifyEsbuildBinary } from "../tools/fetch-esbuild.mjs";
 import { verifyCaBundle } from "../tools/fetch-ca-bundle.mjs";
+
+// 递归复制时统一排除 Python 字节码缓存：开发机测试产生的 __pycache__/*.pyc 不属于引擎源码或运行资产。
+// 防呆检查仍保留在暂存区与 zip 两层；这里从复制入口避免缓存先入包再被拦截。
+const cp = (source, destination, options = {}) => fsCp(source, destination, {
+  ...options,
+  ...(options.recursive ? {
+    filter: (path) => (!options.filter || options.filter(path)) &&
+      !/(^|\/)__pycache__(\/|$)/.test(path) && !/\.py[co]$/.test(path),
+  } : {}),
+});
 
 const engineDir = resolve(import.meta.dirname);
 // 已知的 glibc 套编号表只有 guard-rules.cjs 里那一份（和 tools/native/cli-policy.h 同一组，测试钉着一样）：
@@ -138,11 +148,21 @@ async function assertFile(file, label) {
   if (!(await exists(file))) throw new Error(`缺少 ${label}：${file}`);
 }
 
-/** 确定性的 zip：固定时间戳与顺序，同样的内容每次得到同样的包。 */
+/** 确定性的 zip：固定时间戳与顺序，同样的内容每次得到同样的包。带 __pycache__ / .pyc / .pyo 的一律拒绝打包。 */
 function zipDirectory(source, out) {
   const script = `
 import os, sys, zipfile
 stage, out = sys.argv[1], sys.argv[2]
+bad = []
+for root, dirs, files in os.walk(stage):
+    for d in dirs:
+        if d == "__pycache__":
+            bad.append(os.path.relpath(os.path.join(root, d), stage))
+    for name in files:
+        if name.endswith((".pyc", ".pyo")):
+            bad.append(os.path.relpath(os.path.join(root, name), stage))
+if bad:
+    raise SystemExit("拒绝打包：目录里混进了 __pycache__ / .pyc / .pyo：" + ", ".join(sorted(bad)[:20]))
 names = []
 for root, dirs, files in os.walk(stage):
     dirs.sort()
@@ -161,6 +181,50 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
   const result = spawnSync("python3", ["-I", "-c", script, source, out], { stdio: "inherit" });
   if (result.status !== 0) throw new Error(`zip failed: ${source}`);
   return out;
+}
+
+// 外置 Pandoc 的 usr/bin/pandoc 二进制里钉死的 GHC 单元标识（213,067,440 字节）：用它在 ≥50 MiB 的大文件里扫一遍，
+// 防止有人把外置下载的 pandoc 二进制改个名塞进引擎包。Pandoc 只能由用户在「设置 → CLI」按需下载安装，不进 APK。
+const PANDOC_BINARY_UNIT_MARKER = Buffer.from("pandoc-3.1.11.1-74KDmySQTlhLhFyCT0PheZ", "utf8");
+const MAX_SUPPORT_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_SUPPORT_TOTAL_BYTES = 8 * 1024 * 1024;
+
+/** engine.zip 暂存目录的内容防呆（在 zipDirectory 之前跑）：防 __pycache__/pyc、.deb、pandoc 二进制混入，防 pandoc-support 变成二进制载荷目录。 */
+async function assertEngineStageClean(stageDir) {
+  const problems = [];
+  let supportBytes = 0;
+  const walk = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      const rel = relative(stageDir, full).split("\\").join("/");
+      if (entry.isDirectory()) {
+        if (entry.name === "__pycache__") problems.push(`暂存目录里有 __pycache__：${rel}`);
+        await walk(full);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (entry.name.endsWith(".pyc") || entry.name.endsWith(".pyo")) problems.push(`暂存目录里有 Python 字节码缓存：${rel}`);
+      if (entry.name.endsWith(".deb")) problems.push(`引擎包不该带 .deb 安装包（外置工具在设备上下载）：${rel}`);
+      if (rel.startsWith("sources/")) problems.push(`引擎包不该带仓库根 sources/ 目录内容：${rel}`);
+      if (rel.endsWith("/bin/pandoc") || entry.name.toLowerCase() === "pandoc") {
+        problems.push(`引擎包里发现了 pandoc 可执行文件（213MB 外置二进制不得随包分发）：${rel}`);
+      }
+      if (rel.startsWith("cli/pandoc-support/")) {
+        const data = await readFile(full);
+        supportBytes += data.length;
+        if (data.length > MAX_SUPPORT_FILE_BYTES) problems.push(`pandoc-support 附件单个文件超 2 MiB（疑似混入二进制）：${rel}（${data.length} 字节）`);
+        if (data.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))) problems.push(`pandoc-support 附件里出现 ELF 二进制：${rel}`);
+        if (entry.name.endsWith(".so") || entry.name.includes(".so.")) problems.push(`pandoc-support 附件里出现共享库文件：${rel}`);
+      }
+      if ((await stat(full)).size >= 50 * 1024 * 1024) {
+        const data = await readFile(full);
+        if (data.includes(PANDOC_BINARY_UNIT_MARKER)) problems.push(`大文件内含 Pandoc 二进制单元标识，禁止打入引擎包：${rel}`);
+      }
+    }
+  };
+  await walk(stageDir);
+  if (supportBytes > MAX_SUPPORT_TOTAL_BYTES) problems.push(`pandoc-support 附件总体积超 8 MiB（${supportBytes} 字节），疑似混入外置二进制载荷`);
+  if (problems.length > 0) throw new Error(`引擎包内容防呆检查不通过，拒绝打包：\n  ${problems.join("\n  ")}`);
 }
 
 /** 「在手机上编安卓 App」的工具包：android/prebuilts/build-tools/ → engine/out/build-tools.zip + .sha256。 */
@@ -206,21 +270,54 @@ async function packGo() {
 /**
  * CMake 运行时资产（1.7.6）：android/prebuilts/cmake/ → engine/out/cmake-runtime.zip + .sha256，作为 assets 打进 APK，
  * App 首次启动时解到 files/cmake/<版本>/（CmakeToolchain.kt）。内容：share/cmake-4.5、share/zcode-cmake、
- * doc/cmake-4.5 与许可。资产源由主会话从 POC 复制（见 docs/poc-app-integration.md）；打包和校验共用
- * tools/pack-cmake-runtime.py，--check 核对确定性 zip 与资产源逐字节一致。
+ * doc/cmake-4.5 与许可。打包和校验共用 tools/pack-cmake-runtime.py。
+ * 顺序硬约束：默认写模式先核固定清单 android/prebuilts/cmake-manifest.sha256 与当前资产源一致（缺失/不一致直接失败），
+ * 绝不覆写清单；随后只读 --check 复核 zip/.sha256/清单/资产源。清单只能由维护者显式跑
+ * python3 -I tools/pack-cmake-runtime.py --update-manifest 更新。这里放在 buildZCode 之前 fail-fast。
  */
 async function packCmakeRuntime() {
   const script = join(projectRoot, "tools", "pack-cmake-runtime.py");
   await assertFile(script, "CMake 运行时打包脚本");
-  const result = spawnSync("python3", ["-I", script], { stdio: "inherit" });
-  if (result.status !== 0) {
-    throw new Error("CMake 运行时资产打包失败（先按 docs/poc-app-integration.md 复制 POC 资产源，再跑 python3 -I tools/pack-cmake-runtime.py）");
+  for (const extra of [[], ["--check"]]) {
+    const result = spawnSync("python3", ["-I", script, ...extra], { cwd: projectRoot, stdio: "inherit" });
+    if (result.status !== 0) {
+      throw new Error(
+        `CMake 运行时资产打包/核对失败（python3 -I tools/pack-cmake-runtime.py ${extra.join(" ")}）；`
+        + "若资产源有意变更导致固定清单不一致，维护者需显式跑 python3 -I tools/pack-cmake-runtime.py --update-manifest",
+      );
+    }
   }
   const zip = join(outDir, "cmake-runtime.zip");
   const shaFile = join(outDir, "cmake-runtime.sha256");
   await assertFile(zip, "CMake 运行时资产包");
   await assertFile(shaFile, "CMake 运行时资产校验值");
   log(`cmake-runtime.zip: ${((await stat(zip)).size / 1e6).toFixed(1)} MB  sha256 ${(await readFile(shaFile, "utf8")).trim().slice(0, 16)}`);
+}
+
+/**
+ * 内置 Poppler 运行时资产：android/prebuilts/poppler/（由固定源码归档验证后同步）→
+ * engine/out/poppler-runtime.zip + .sha256 + .manifest.json（独立 assets，不进 engine.zip）。
+ * engine/out 不进 Git，完整构建先在这里确定性重打。默认写模式先核 android/prebuilts/poppler-manifest.json
+ * 与当前资产源/固定归档一致，绝不覆写固定清单；随后只读 --check + verify_poppler.py 完整核对。
+ * 源码/归档/配置变更导致源指纹与清单不一致时，维护者更新路径是显式运行
+ * python3 -I tools/pack-poppler-runtime.py --update-manifest（资产源未同步时先跑 sync-poppler-assets.py）。
+ */
+async function packPopplerRuntime() {
+  const script = join(projectRoot, "tools", "pack-poppler-runtime.py");
+  await assertFile(script, "Poppler 运行时打包脚本");
+  for (const extra of [[], ["--check"]]) {
+    const result = spawnSync("python3", ["-I", script, ...extra], { cwd: projectRoot, stdio: "inherit" });
+    if (result.status !== 0) {
+      throw new Error(
+        `Poppler 运行时资产打包/核对失败（python3 -I tools/pack-poppler-runtime.py ${extra.join(" ")}；`
+        + "固定清单不一致时维护者显式跑 --update-manifest，资产源未同步先跑 sync-poppler-assets.py）",
+      );
+    }
+  }
+  for (const name of ["poppler-runtime.zip", "poppler-runtime.sha256", "poppler-runtime.manifest.json"]) {
+    await assertFile(join(outDir, name), `Poppler 运行时资产 ${name}`);
+  }
+  log(`poppler-runtime.zip: ${((await stat(join(outDir, "poppler-runtime.zip"))).size / 1e6).toFixed(2)} MB  sha256 ${(await readFile(join(outDir, "poppler-runtime.sha256"), "utf8")).trim().slice(0, 16)}`);
 }
 
 async function walkSizes(dir) {
@@ -254,6 +351,20 @@ async function main() {
   if (yqCheck.status !== 0) {
     const detail = (yqCheck.stderr || yqCheck.stdout || "").trim();
     throw new Error(detail || `python3 -I tools/build-yq.py --check 退出码 ${yqCheck.status}`);
+  }
+  // 内置 Poppler（受控 bionic pdftotext / pdftoppm / pdfinfo）：engine/out 不进 Git，先从已核验的
+  // android/prebuilts/poppler 确定性重打 zip，再核对固定源码/补丁/许可、ELF、接线与 wrapper 指纹。
+  // 程序和数据都不放 engine.zip（真身在 jniLibs，资源是独立 asset）。
+  await packPopplerRuntime();
+  await packCmakeRuntime();
+  const popplerCheck = spawnSync("python3", ["-I", join(projectRoot, "tools", "poppler", "verify_poppler.py")], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  if (popplerCheck.error) throw new Error(`Poppler 前置检查运行失败：${popplerCheck.error.message}`);
+  if (popplerCheck.status !== 0) {
+    const detail = (popplerCheck.stderr || popplerCheck.stdout || "").trim();
+    throw new Error(detail || `python3 -I tools/poppler/verify_poppler.py 退出码 ${popplerCheck.status}`);
   }
   // 外置 CLI 工具用的公共 CA 证书包（engine/cli-certs/cacert.pem，tools/fetch-ca-bundle.mjs 生成）：同样先核对。
   const caProblem = await verifyCaBundle();
@@ -320,6 +431,14 @@ async function main() {
   await cp(join(engineDir, "python-mcp.mjs"), join(stageDir, "python-mcp.mjs"));
   // Python 子进程的入口（1.6.4）：由 App 执行的启动器带着护栏跑它。
   await cp(join(engineDir, "python-worker.py"), join(stageDir, "python-worker.py"));
+  await cp(join(engineDir, "python-debug-worker.py"), join(stageDir, "python-debug-worker.py"));
+  // 受控 PDB / JDB（1.7.7）：公共运行时/schema/目标/会话/助手/代理公共模块与 :engine broker。
+  await cp(join(engineDir, "debug-runtime.mjs"), join(stageDir, "debug-runtime.mjs"));
+  await cp(join(engineDir, "debug-mcp.mjs"), join(stageDir, "debug-mcp.mjs"));
+  await cp(join(engineDir, "debug-session.mjs"), join(stageDir, "debug-session.mjs"));
+  await cp(join(engineDir, "debug-target.mjs"), join(stageDir, "debug-target.mjs"));
+  await cp(join(engineDir, "debug-helpers.mjs"), join(stageDir, "debug-helpers.mjs"));
+  await cp(join(engineDir, "debug-broker.mjs"), join(stageDir, "debug-broker.mjs"));
   // 媒体（1.6.6）：桥 + 17 个工具（15 个处理工具 + media_status / media_cancel）的 MCP 服务。真正干活的是 App 里的 :media 进程，这里只有通道和工具说明。
   await cp(join(engineDir, "media-bridge.mjs"), join(stageDir, "media-bridge.mjs"));
   await cp(join(engineDir, "media-mcp.mjs"), join(stageDir, "media-mcp.mjs"));
@@ -403,6 +522,8 @@ async function main() {
   await cp(join(engineDir, "vault"), join(stageDir, "vault"), { recursive: true });
   // 受控 GDB（1.7.5）：结构化工具服务、MI 白名单、目标 / 沙箱校验；不把 GDB 暴露成 shell 命令。
   await cp(join(engineDir, "gdb"), join(stageDir, "gdb"), { recursive: true });
+  await cp(join(engineDir, "pdb"), join(stageDir, "pdb"), { recursive: true });
+  await cp(join(engineDir, "jdb"), join(stageDir, "jdb"), { recursive: true });
   // 自己重编的 Python 原生库（1.6.5）：libxml2 / libxslt 的 16KB 对齐版，随安装包带、装 py-office 时不用下载。
   // 官方那份是 4KB 对齐的，16KB 内存页的手机上加载不了；我们不往自己的服务器上放依赖，所以只能随包。
   await cp(join(engineDir, "python-libs"), join(stageDir, "python-libs"), { recursive: true });
@@ -432,10 +553,10 @@ async function main() {
     }
   };
   await scan(stageDir);
+  await assertEngineStageClean(stageDir);
 
   await packBuildTools();
   await packGo();
-  await packCmakeRuntime();
   const zip = zipDirectory(stageDir, join(outDir, "engine.zip"));
   const sha256 = createHash("sha256").update(await readFile(zip)).digest("hex");
   await writeFile(join(outDir, "engine.sha256"), `${sha256}\n`);
@@ -443,6 +564,15 @@ async function main() {
     join(outDir, "engine-version.txt"),
     `${sha256.slice(0, 16)}  zcode ${rootPackage.version}  ${commit}  ${builtAt}\n`,
   );
+  // 打完立即核 zip 内项目自有文件（根级脚本、skills、cli/ 含 cli/skills、pdb、jdb、gdb、debug-* 等）与 engine/ 源码逐字节一致，
+  // 防旧包/漏拷靠旧 sha 混过（--no-engine 与完整 APK 检查走同一道 check-apk-engine.py 门禁）。
+  const freshnessCheck = spawnSync("python3", ["-I", join(projectRoot, "tools", "check-apk-engine.py"), "--check-engine-zip", zip], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  if (freshnessCheck.error || freshnessCheck.status !== 0) {
+    throw new Error(`刚打出的 engine.zip 未通过源码逐字节新鲜度检查：\n${freshnessCheck.stderr || freshnessCheck.stdout || (freshnessCheck.error && freshnessCheck.error.message)}`);
+  }
 
   const sizes = await walkSizes(stageDir);
   const total = Object.values(sizes).reduce((a, b) => a + b, 0);

@@ -3,6 +3,7 @@ package com.tangzhuo.zcode.ui.conversation
 import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.ConversationRow
 import com.tangzhuo.zcode.data.sub
+import com.tangzhuo.zcode.ui.BrandDisplay
 import com.tangzhuo.zcode.ui.StringsChat
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
@@ -48,6 +49,8 @@ internal object ToolDisplay {
                 server == "zcode_cli" -> StringsChat.TOOL_KIND_CLI
                 server == "zcode_vault" -> if (AppLanguage.current == AppLanguage.EN_US) "Password vault" else "密码箱"
                 server == "zcode_gdb" -> if (AppLanguage.current == AppLanguage.EN_US) "GDB debugging" else "GDB 调试"
+                server == "zcode_pdb" -> if (AppLanguage.current == AppLanguage.EN_US) "PDB debugging" else "PDB 调试"
+                server == "zcode_jdb" -> if (AppLanguage.current == AppLanguage.EN_US) "JDB debugging" else "JDB 调试"
                 server == "nas" -> "NAS"
                 server.isEmpty() -> StringsChat.TOOL_KIND_FALLBACK
                 else -> StringsChat.TOOL_KIND_CALL_SERVER.replace("{server}", server)
@@ -93,7 +96,10 @@ internal object ToolDisplay {
         field(input, "pattern")?.let { return clip(it) }
         field(input, "query")?.let { return clip(it) }
         field(input, "url")?.let { return clip(it) }
-        field(input, "skill")?.let { return it }
+        field(input, "expression")?.let { return clip(it) }
+        field(input, "mainClass")?.let { return clip(it) }
+        field(input, "className")?.let { return clip(it) }
+        field(input, "skill")?.let { return BrandDisplay.skillDisplayName(it) }
         field(input, "name")?.let { return clip(it) }
         // 没有结构化字段（老数据只有 inputText）：命令类工具的第一行就是它的对象，其他工具不猜。
         if (input == null && isCommandTool(row.toolName)) return clip(firstLine(row.inputText))

@@ -54,6 +54,30 @@ latex prepare           # 只把载荷离线解到项目依赖目录（通常不
 
 编译时 xelatex 以**工作区根目录**为当前目录，所以 `\includegraphics{figures/demo.png}`、`\input{chapters/intro}` 都按**相对工作区根目录**写（不是按 `.tex` 所在子目录）。
 
+### 编出 PDF 之后：用内置 Poppler 检查与预览（工作区文件转递）
+
+LaTeX（外置 glibc）负责产 PDF；随 App 自带的 **bionic Poppler**（`pdfinfo` / `pdftotext` / `pdftoppm`，不是外置 CLI、不在 `zc-tool builtin`）负责读 PDF、抽文本和出预览图：
+
+1. `latex build 报告.tex` 把 PDF 留在当前工作区（如 `.zcode/artifacts/latex/报告.pdf`）。
+2. 模型在**自己的 shell 命令里**（不要在 LaTeX 子进程里 `zc-tool builtin pdftotext`——不在白名单返回 126）运行：
+   ```bash
+   mkdir -p .zcode/artifacts/poppler-latex
+   pdfinfo .zcode/artifacts/latex/报告.pdf
+   pdftotext -layout .zcode/artifacts/latex/报告.pdf .zcode/artifacts/poppler-latex/报告.txt
+   pdftoppm -png -r 120 -f 1 -l 10 .zcode/artifacts/latex/报告.pdf .zcode/artifacts/poppler-latex/page
+   ```
+   核对页数/页面尺寸、版面文本是否缺字或乱码、前若干页预览图（交给 `read_document` 读图或直接看图）。单次最多 50 页，更多页用 `-f/-l` 分段。
+3. **跨侧边界**：只交接工作区普通 PDF / TXT / PNG 文件（不用 `$TMPDIR`、工具家或 Download）。Poppler wrapper 在子进程内自己固定 `ZCODE_POPPLER_DATA` 和 `FONTCONFIG_*`（fontconfig 缓存放 App 专用 `cache/poppler-fontconfig`），不依赖外置 LaTeX 传环境变量；Poppler 的资源环境变量不会传给外置 LaTeX（LaTeX 用它自己的字体配置与项目级缓存）。Poppler 拒 `-upw`/`-opw` 密码参数和 DPI>600，超限失败不会把半截文件发布到目标路径。
+
+### 反向接入 Pandoc：`.tex` → `latex build`（工作区文件交接）
+
+Pandoc（外置）、LaTeX（外置）和前置的 Python（外置）都已装并开启时，要把 Markdown / HTML / docx 排成**文字可选的中文 PDF**，由**模型分步调用**下面两步，**没有自动桥**（模板与缺包细节见 `cli-pandoc`）：
+
+1. **Pandoc 出 `.tex` 到工作区**：`cli_run` 调 `{"name":"pandoc","args":["输入.md","-s","--template=zcode","-V","CJKmainfont=FandolSong-Regular.otf","-M","lang=zh-Hans","-o",".zcode/artifacts/pandoc/报告.tex"],"timeoutMs":300000}`（先 `mkdir -p .zcode/artifacts/pandoc`；**不要让 Pandoc 直接出 PDF 或传 `--pdf-engine`**）。
+2. **本工具 `latex build` 编译工作区里的 `.tex`**：`cli_run` 调 `{"name":"latex","args":["build",".zcode/artifacts/pandoc/报告.tex","-o",".zcode/artifacts/latex/报告.pdf"],"timeoutMs":600000}`（或 shell 函数 `latex build .zcode/artifacts/pandoc/报告.tex -o .zcode/artifacts/latex/报告.pdf`），再用 `read_document` 默认模式与 `document_screenshot` 核对。
+
+交接只用**当前工作区里的普通 `.tex` / 图片 / `.pdf`**（插图路径相对工作区根目录，只用 PNG / JPG / PDF，SVG 先转 PNG），不用 `$TMPDIR`、工具家或 `Download`；两个工具各在自己的步骤里跑，不让 Pandoc 起 LaTeX 子进程（模型规则：Pandoc 的外部 `--filter` 与 Lua 子进程接口全部禁用，代码未硬阻断）。任一环没装或未开启如实说明，**不自动安装、不主动劝装**。
+
 ---
 
 ## 二、能用的宏包（以实际清单为准）

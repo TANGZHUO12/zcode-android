@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.ui.composer
 
+import com.tangzhuo.zcode.ui.BrandDisplay
 import kotlinx.serialization.json.JsonObject
 import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.arr
@@ -79,16 +80,19 @@ object MentionSources {
             val path = skill.str("path").orEmpty()
             val scope = skill.str("scope")
             val ownDescription = skill.str("description").orEmpty()
-            val description = skillDescription(name, ownDescription, path, scope, skill.str("pluginName"))
+            val description = BrandDisplay.polishDescription(skillDescription(name, ownDescription, path, scope, skill.str("pluginName"))).orEmpty()
+            val displayLabel = BrandDisplay.skillDisplayName(name)
             val source = skillSourceLabel(scope)
             MentionItem(
                 id = "skill:${skill.str("id").orEmpty()}",
                 category = MentionCategory.Skills,
+                // label/value/markdown 保持内部技能 name 与路径不动（选中后插入和发给模型的都是原名），只把面板上的显示名放 displayLabel。
                 label = name,
+                displayLabel = displayLabel,
                 description = if (description.isNotEmpty()) "$source · $description" else source,
                 value = name,
                 markdown = MentionMarkdown.skill(name, path.takeIf { it.isNotEmpty() }),
-                keywords = listOf(name, ownDescription, description, scope.orEmpty()).distinct(),
+                keywords = listOf(name, ownDescription, description, scope.orEmpty(), displayLabel).distinct(),
                 data = MentionData(path = path, scope = scope),
             )
         }
@@ -101,7 +105,7 @@ object MentionSources {
                 id = item.id,
                 trigger = PromptTrigger.Slash,
                 value = item.value,
-                label = "\$${item.value}",
+                label = "\$${item.displayLabel ?: item.value}",
                 description = item.description,
                 keywords = (item.keywords + listOf("skill", "skills", item.value)).distinct(),
                 path = item.data?.path,

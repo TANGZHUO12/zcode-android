@@ -492,6 +492,24 @@ test("SQLLine（1.7.4）：catalog.sqlline 中英和清单逐字一样；require
   });
 });
 
+test("ImageMagick：catalog.imagemagick 中英与清单一致，普通 PDF 优先内置路由、只补 PS/EPS 与页面图复杂后处理", async () => {
+  const entry = catalogEntry("imagemagick");
+  assert.equal(zhCN["catalog.imagemagick.description"], entry.description);
+  assert.match(entry.description, /PS \/ EPS/);
+  assert.match(entry.description, /PDF 页面图复杂后处理/);
+  assert.match(entry.description, /pdftoppm/);
+  assert.ok(!entry.description.includes("SVG / PDF"), "CATALOG 简介不应把 SVG / PDF 并列当普通 PDF 格式卖点");
+  assert.ok(!/(?<!image)magick/i.test(entry.description), "CATALOG 简介不该写裸 magick 主入口");
+  for (const needle of ["PS / EPS", "complex post-processing of PDF page images", "document_screenshot", "pdftoppm"]) {
+    assert.ok(enUS["catalog.imagemagick.description"].includes(needle), `en-US imagemagick 简介缺少 ${needle}`);
+  }
+  assert.ok(!enUS["catalog.imagemagick.description"].includes("SVG / PDF"));
+  assert.equal(toUser(() => t("catalog.imagemagick.description")), entry.description);
+  await withLanguage("en-US", async () => {
+    assert.equal(toUser(() => t("catalog.imagemagick.description")), enUS["catalog.imagemagick.description"]);
+  });
+});
+
 test("SSH（1.7.4）：catalog.ssh 中英和清单逐字一样；设置页拿到的中文 / 英文和清单一致", async () => {
   const entry = catalogEntry("ssh");
   assert.equal(entry.displayName, "SSH（外置）");

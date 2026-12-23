@@ -1,6 +1,7 @@
 package com.tangzhuo.zcode.ui.panel
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,6 +45,33 @@ class FileActionsTest {
         assertTrue(DocumentViewer.isDocument("/w/表.XLSX"))
         assertTrue(DocumentViewer.isLegacy("/w/旧.xls"))
         assertEquals(setOf("pdf", "docx", "xlsx", "pptx"), DocumentViewer.DOCUMENT_EXTENSIONS)
+    }
+
+    @Test
+    fun `document_screenshot and document_pdf accept exactly docx pptx xlsx pdf and supported images (not html odt epub md or old office)`() {
+        // BrowserSession.documentScreenshot / documentPdf 用的正是 isImage || isDocument（isLegacy 另拦）：
+        // cli-pandoc 技能写的「只支持 docx / pptx / xlsx / PDF / 图片，不认 HTML / ODT / EPUB / Markdown / doc / ppt」与这里逐一对齐。
+        for (name in listOf("a.docx", "a.pptx", "a.xlsx", "a.pdf")) {
+            assertTrue("$name 该算文档", DocumentViewer.isDocument(name) || DocumentViewer.isLegacy(name))
+            assertFalse("$name 不是 legacy", DocumentViewer.isLegacy(name))
+        }
+        assertEquals(setOf("png", "jpg", "jpeg", "webp", "gif", "bmp"), DocumentViewer.IMAGE_EXTENSIONS)
+        for (img in listOf("p.png", "p.JPG", "p.jpeg", "p.webp", "p.gif", "p.bmp")) {
+            assertTrue("$img 该算图片", DocumentViewer.isImage(img))
+            assertFalse(DocumentViewer.isDocument(img))
+        }
+        for (bad in listOf("a.html", "a.htm", "a.odt", "a.epub", "a.md", "a.markdown", "a.xlsm", "a.docm", "a.pptm", "a.svg", "a.tif")) {
+            assertFalse("$bad 不能被 document_screenshot / document_pdf 画", DocumentViewer.isDocument(bad) || DocumentViewer.isImage(bad) || DocumentViewer.isLegacy(bad))
+        }
+        for (legacy in listOf("a.doc", "a.ppt", "a.xls")) {
+            assertTrue(DocumentViewer.isLegacy(legacy))
+        }
+        // document_screenshot 的 page：默认第 1 页，非正数 / NaN / 无穷大也回第 1 页（图片不走 page）。
+        assertEquals(1, DocumentViewer.shotPage(null))
+        assertEquals(1, DocumentViewer.shotPage(0.0))
+        assertEquals(1, DocumentViewer.shotPage(-2.0))
+        assertEquals(1, DocumentViewer.shotPage(Double.NaN))
+        assertEquals(5, DocumentViewer.shotPage(5.0))
     }
 
     @Test

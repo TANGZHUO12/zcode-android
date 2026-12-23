@@ -74,6 +74,8 @@ class CliStore {
         val runtime: String? = null,
         /** 清单里这一个工具的下载总时限（毫秒）；没报时为 null，由界面按离线映射兜底。 */
         val downloadTimeoutMs: Long? = null,
+        /** 兼容旧接口字段：所有 CLI 版本/附件钉死，设置页不提供“更新”，此值不参与任何界面判断。 */
+        val updateAvailable: Boolean = false,
     )
 
     data class BrokenTool(
@@ -647,6 +649,7 @@ class CliStore {
                     requires = item.str("requires")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRequires(name),
                     runtime = item.str("runtime")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultRuntime(name),
                     downloadTimeoutMs = item.long("downloadTimeoutMs")?.takeIf { it > 0L },
+                    updateAvailable = item.bool("updateAvailable") == true,
                 )
             }
 
@@ -745,6 +748,7 @@ class CliStore {
                 "ssh" -> StringsSettings.CLI_NAME_SSH
                 "ocr" -> StringsSettings.CLI_NAME_OCR
                 "latex" -> StringsSettings.CLI_NAME_LATEX
+                "pandoc" -> StringsSettings.CLI_NAME_PANDOC
                 else -> name
             }
 
@@ -829,6 +833,7 @@ class CliStore {
             "ssh" -> StringsSettings.CLI_SUMMARY_SSH
             "ocr" -> StringsSettings.CLI_SUMMARY_OCR
             "latex" -> StringsSettings.CLI_SUMMARY_LATEX
+            "pandoc" -> StringsSettings.CLI_SUMMARY_PANDOC
             else -> ""
         }
 
@@ -860,6 +865,7 @@ class CliStore {
             "ssh" -> StringsSettings.CLI_LICENSE_SSH
             "ocr" -> StringsSettings.CLI_LICENSE_OCR
             "latex" -> StringsSettings.CLI_LICENSE_LATEX
+            "pandoc" -> StringsSettings.CLI_LICENSE_PANDOC
             else -> null
         }
 
@@ -869,6 +875,7 @@ class CliStore {
             "ssh" -> "https://www.openssh.com/"
             "ocr" -> "https://github.com/RapidAI/RapidOCRLite"
             "latex" -> "https://tug.org/texlive/"
+            "pandoc" -> "https://pandoc.org/"
             else -> null
         }
 
@@ -878,6 +885,7 @@ class CliStore {
             "ssh" -> StringsSettings.CLI_MEMORY_ADVICE_SSH
             "ocr" -> StringsSettings.CLI_MEMORY_ADVICE_OCR
             "latex" -> StringsSettings.CLI_MEMORY_ADVICE_LATEX
+            "pandoc" -> StringsSettings.CLI_MEMORY_ADVICE_PANDOC
             else -> null
         }
 
@@ -906,6 +914,9 @@ class CliStore {
             "ssh" -> 5_505_680L
             "ocr" -> 96_993_731L
             "latex" -> 127_336_340L
+            // 1.7.7 的 pandoc：清单里是生成器常量（engine/cli/pandoc-packages.mjs 的 PANDOC_DOWNLOAD_BYTES）。照 7 个包的官方字节数加出来的：
+            // pandoc 26,212,992 + pandoc-data 458,988 + 五个依赖库（libffi8 / libgmp10 / liblua5.4-0 / libnuma1 / libyaml-0-2）760,992。
+            "pandoc" -> 27_432_972L
             else -> 0L
         }
 
@@ -926,6 +937,8 @@ class CliStore {
             "ssh" -> 15_933_391L
             "ocr" -> 97_807_232L
             "latex" -> 147_734_115L
+            // pandoc：生成器常量 PANDOC_INSTALLED_BYTES（取件 190 个文件 214,620,934 + 附件 10 个 615,613，附件含完整对应源码清单 SOURCES.txt）。
+            "pandoc" -> 215_236_547L
             else -> 0L
         }
 

@@ -1,12 +1,20 @@
-// 1.6.7 图标处理：把用户给的贴纸图做成桌面图标（两种呈现）、主题图标层、常驻通知小图标，并出一张预览。
-// 用法：node make-icons.mjs <源图.png> <输出目录>
+// 【历史脚本 · 已停用】1.6.7 旧「Z」桌面/通知图标生成脚本（历史归档，仅留作回溯，勿再用于当前 App 图标）。
+// 当前品牌图标生成入口：python3 -I 素材/brand/process_brand.py（见同目录 README.md）。
+// 防止误运行把新「涂鸦打工人」图标盖回 Z：不加 --allow-legacy-z-icon 时直接报错退出，不写任何文件。
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [srcPath, outDir] = process.argv.slice(2);
-if (!srcPath || !outDir) { console.error("用法：node make-icons.mjs <源图.png> <输出目录>"); process.exit(1); }
+const rawArgs = process.argv.slice(2);
+const allowLegacy = rawArgs.includes("--allow-legacy-z-icon");
+const positional = rawArgs.filter((arg) => arg !== "--allow-legacy-z-icon");
+if (!allowLegacy) {
+  console.error("【历史脚本已停用】make-icons.mjs 只生成 1.6.7 旧 Z 图标，会覆盖当前品牌图标。当前生成入口：python3 -I 素材/brand/process_brand.py。确需输出历史 Z 图标到临时目录时显式加 --allow-legacy-z-icon。");
+  process.exit(1);
+}
+const [srcPath, outDir] = positional;
+if (!srcPath || !outDir) { console.error("用法（仅历史回溯）：node make-icons.mjs --allow-legacy-z-icon <源图.png> <临时输出目录>"); process.exit(1); }
 // pngjs 用上游源码里的那一份（构建机上有 upstream/ZCode/node_modules）。
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(here, "..", "..", "upstream", "ZCode", "package.json"));

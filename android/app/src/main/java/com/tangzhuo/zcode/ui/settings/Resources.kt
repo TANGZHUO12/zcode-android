@@ -68,6 +68,9 @@ import com.tangzhuo.zcode.ui.theme.rememberArtStyleShape
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.serialization.json.JsonObject
+import com.tangzhuo.zcode.ui.theme.ArtSurface
+import com.tangzhuo.zcode.ui.theme.DoodleTheme
+import com.tangzhuo.zcode.ui.theme.artSurface
 
 /**
  * 「用户级 / 项目级」资源页的通用部件（上游 `PluginsSection.tsx` 的外壳、`SettingsResourceGroup.tsx`、
@@ -456,7 +459,8 @@ fun ResourceFormView(
             Text(title, style = ZCodeType.uiXl, color = MaterialTheme.colorScheme.onSurface)
             Text(description, style = ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle)
         }
-        Column(Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).border(1.dp, outline, rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        val formCardShape = rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))
+        Column(Modifier.fillMaxWidth().artSurface(ArtSurface.Card, formCardShape, ZCodeTheme.colors.card, DoodleTheme.colors.inkSoft, 1.1.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onDelete != null) {
                 ZButton(Zh.COMMON_DELETE, danger = true, icon = ZIcons.Trash2, enabled = !saving, onClick = onDelete)

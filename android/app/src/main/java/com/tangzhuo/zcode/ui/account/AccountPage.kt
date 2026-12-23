@@ -16,11 +16,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,8 +36,10 @@ import com.tangzhuo.zcode.data.ThemeMode
 import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandText
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
+import com.tangzhuo.zcode.ui.components.BrandVariantImage
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
 import com.tangzhuo.zcode.ui.components.zClickable
@@ -85,7 +87,10 @@ fun AccountPage(model: AppModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(Texts.ACCOUNT_CENTER, style = ZCodeType.settingsTitle, color = doodle.ink, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BrandVariantImage(size = 40.dp, contentDescription = BrandText.APP_NAME)
+            Text(Texts.ACCOUNT_CENTER, style = ZCodeType.settingsTitle, color = doodle.ink, maxLines = 1)
+        }
 
         // 账户：头像、名字、套餐徽标；用户 ID 点一下复制。
         SettingsCard {
@@ -171,7 +176,7 @@ fun AccountPage(model: AppModel) {
     }
     if (confirmLogout) {
         val running = activity.values.count { it.str("phase") in setOf("prewarming", "running") }
-        ZDialog(onDismissRequest = { confirmLogout = false }, title = Zh.LOGOUT_CONFIRM_TITLE) {
+        ZDialog(onDismissRequest = { confirmLogout = false }, title = BrandText.LOGOUT_CONFIRM_TITLE) {
             Text(
                 if (running > 0) Zh.LOGOUT_CONFIRM_DESCRIPTION_WITH_RUNNING_SESSIONS.replace("{count}", running.toString()) else Zh.LOGOUT_CONFIRM_DESCRIPTION_DEFAULT,
                 style = ZCodeType.uiBase,
@@ -189,10 +194,10 @@ fun AccountPage(model: AppModel) {
     }
 }
 
-/** 头像：先显示名字的首字母（大写），没有名字显示 Z（上游 AvatarFallback），暂时不加载头像图片。 */
+/** 头像：先显示名字的首字母（大写），没有名字显示品牌首字「涂」，暂时不加载头像图片。 */
 @Composable
 private fun Avatar(account: AccountState.SignedIn?, modifier: Modifier = Modifier) {
-    val letter = account?.displayName?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: 'Z'
+    val letter = account?.displayName?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: BrandText.APP_NAME.first()
     val doodle = DoodleTheme.colors
     val shape = rememberSketchCircle(seed = 40, wobble = 0.8.dp)
     Box(modifier.clip(shape).background(doodle.blue), contentAlignment = Alignment.Center) {

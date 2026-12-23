@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +53,7 @@ import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /** 使用统计的两个标签页。 */
 enum class UsageTab { App, CodingPlan }
@@ -323,9 +323,10 @@ private fun QuotaCardView(card: QuotaCard, barColor: Color) {
             card.remaining.ifEmpty { "--" }, style = ZCodeType.uiBase.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
-        LinearProgressIndicator(
-            progress = { card.remainingRatio ?: 0f }, color = barColor, trackColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(rememberArtStyleShape(4.dp, CircleShape)),
+        LocalArtStyleSpec.current.linearProgress(
+            Modifier.fillMaxWidth().height(8.dp).clip(rememberArtStyleShape(4.dp, RoundedCornerShape(4.dp))),
+            card.remainingRatio ?: 0f,
+            barColor,
         )
         resetTimeLabel(card.resetAt)?.let { Text(it, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle) }
     }
@@ -376,7 +377,7 @@ private fun LegendChip(text: String, color: Color?, selected: Boolean, onClick: 
 
 // ── 两页共用的小块 ───────────────────────────────────────────────────────────
 
-/** 卡片里的一块：卡片底色、统一的留白（外层 SettingsCard 的底色是描边色，内容要自己铺底）。 */
+/** 卡片里的一块：外层 SettingsCard 已铺好卡片表面，这里只补统一留白与内容底色。 */
 @Composable
 private fun CardBlock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     SettingsCard(modifier) {

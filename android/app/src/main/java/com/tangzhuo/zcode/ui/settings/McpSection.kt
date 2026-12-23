@@ -44,6 +44,7 @@ import com.tangzhuo.zcode.data.str
 import com.tangzhuo.zcode.data.strings
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.BrandDisplay
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -104,7 +105,7 @@ fun McpSection(model: AppModel) {
     // 「待处理优先」：出错的、等授权的排前面，其余保持原顺序。
     val servers = remember(state.servers, state.statuses, userScope, projectPath, query) {
         state.servers.filter { mcpInScope(it, userScope, projectPath) }
-            .filter { matchesResourceQuery(query, it.str("name"), mcpDescription(it)) }
+            .filter { matchesResourceQuery(query, it.str("name"), BrandDisplay.mcpDisplayName(it), mcpDescription(it)) }
             .sortedBy { if (mcpStatusTone(it, state.statuses[it.str("name")] as? JsonObject) == McpStatusTone.Error) 0 else 1 }
     }
     // 启用着的插件自带的 MCP：名字去掉 `plugin:<插件名>:` 前缀，按插件分组。
@@ -183,7 +184,7 @@ fun McpSection(model: AppModel) {
                                 ResourceGroupHeader(title, names.size)
                                 ResourceList {
                                     names.forEach { name ->
-                                        ResourceListRow(name = name, icon = ZIcons.Blocks, description = Zh.SETTINGS_MCP_STATUS_UNKNOWN_REASON)
+                                        ResourceListRow(name = BrandDisplay.mcpDisplayName(name), icon = ZIcons.Blocks, description = Zh.SETTINGS_MCP_STATUS_UNKNOWN_REASON)
                                     }
                                 }
                             }
@@ -215,7 +216,7 @@ fun McpSection(model: AppModel) {
         val trust = (state.statuses[record.str("name")] as? JsonObject)?.sub("workspaceTrust")
         val trusted = trust?.bool("trusted") == true
         ConfirmDialog(
-            title = (if (trusted) Zh.SETTINGS_MCP_TRUST_REVOKE_TITLE else Zh.SETTINGS_MCP_TRUST_TITLE).replace("{name}", record.str("name").orEmpty()),
+            title = (if (trusted) Zh.SETTINGS_MCP_TRUST_REVOKE_TITLE else Zh.SETTINGS_MCP_TRUST_TITLE).replace("{name}", BrandDisplay.mcpDisplayName(record)),
             description = Zh.SETTINGS_MCP_TRUST_DESCRIPTION,
             confirmLabel = if (trusted) Zh.SETTINGS_MCP_TRUST_REVOKE else Zh.SETTINGS_MCP_TRUST_ACTION,
             onDismiss = { trustTarget = null },
@@ -284,7 +285,7 @@ private fun McpRow(
     val trusted = trust?.bool("trusted") == true
     val authorizationUrl = status?.sub("authorization")?.str("authorizationUrl")
     ResourceListRow(
-        name = record.str("name").orEmpty(),
+        name = BrandDisplay.mcpDisplayName(record),
         iconContent = {
             Box {
                 Icon(ZIcons.Cable, contentDescription = null, tint = colors.foregroundSubtle, modifier = Modifier.size(16.dp))
@@ -323,6 +324,7 @@ private fun McpFormView(model: AppModel, record: JsonObject, scope: SettingsScop
     var jsonMode by rememberSaveable { mutableStateOf(false) }
     var form by remember { mutableStateOf(McpForm.fromRecord(record)) }
     var jsonText by remember { mutableStateOf("") }
+    var jsonDirty by remember { mutableStateOf(false) }
     var jsonError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -370,10 +372,26 @@ private fun McpFormView(model: AppModel, record: JsonObject, scope: SettingsScop
             items = listOf(false, true),
             selected = jsonMode,
             label = { if (it) Zh.SETTINGS_MCP_FORM_FULL_CONFIG else Zh.SETTINGS_MCP_FORM_MODE_FORM },
-            onSelect = { jsonMode = it; jsonError = null },
+            onSelect = { target ->
+                if (target && !jsonMode) {
+                    val next = mcpJsonDraftOnEnterJson(McpJsonDraft(jsonText, jsonDirty), form)
+                    jsonText = next.text
+                    jsonDirty = next.dirty
+                }
+                jsonMode = target
+            },
         )
         if (jsonMode) {
-            ZTextField(jsonText, { jsonText = it; jsonError = null }, Modifier.fillMaxWidth().heightIn(min = 280.dp), placeholder = "{\"server-name\": {\"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-memory\"]}}", singleLine = false, minLines = 14, mono = true)
+            ZTextField(
+                value = jsonText,
+                onValueChange = { jsonText = it; jsonDirty = true; jsonError = null },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp),
+                placeholder = "{\"server-name\": {\"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-memory\"]}}",
+                singleLine = false,
+                minLines = 14,
+                mono = true,
+                error = jsonError != null,
+            )
             Text("${Zh.SETTINGS_MCP_FORM_PASTE_HINT_PREFIX} `{\"mcpServers\": {…}}` ${Zh.SETTINGS_MCP_FORM_PASTE_HINT_MIDDLE} `{\"server-name\": {…}}`${Zh.SETTINGS_MCP_FORM_PASTE_HINT_SUFFIX}", style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
             jsonError?.let { Text(it, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.error) }
         } else {
@@ -408,7 +426,7 @@ private fun McpFormView(model: AppModel, record: JsonObject, scope: SettingsScop
 
     if (confirmDelete) {
         ConfirmDialog(
-            title = Zh.SETTINGS_MCP_DELETE_CONFIRM_TITLE.replace("{name}", record.str("name").orEmpty()),
+            title = Zh.SETTINGS_MCP_DELETE_CONFIRM_TITLE.replace("{name}", BrandDisplay.mcpDisplayName(record)),
             description = Zh.SETTINGS_MCP_DELETE_CONFIRM_DESCRIPTION,
             confirmLabel = Zh.SETTINGS_MCP_DELETE_CONFIRM_ACTION,
             onDismiss = { confirmDelete = false },

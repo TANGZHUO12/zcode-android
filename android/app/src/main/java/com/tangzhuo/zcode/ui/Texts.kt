@@ -98,7 +98,7 @@ object TextsTable {
     const val QUEUE_TITLE = "待发送消息" // chat.queue.title
 
     // 输入框的占位文字（lib/chatPlaceholder.ts 按状态挑一条）
-    const val PLACEHOLDER_NEW_TASK = "向 ZCode 提问，使用 @ 添加上下文，使用 / 选择命令或能力" // chat.placeholder.newTask
+    const val PLACEHOLDER_NEW_TASK = "向涂鸦打工人提问，使用 @ 添加上下文，使用 / 选择命令或能力" // chat.placeholder.newTask
     const val PLACEHOLDER_FOLLOW_UP = "提出后续修改要求" // chat.placeholder.followUpAsk
     const val PLACEHOLDER_QUEUE = "继续输入以排队后续修改" // chat.placeholder.followUpQueue
 
@@ -183,8 +183,8 @@ object TextsTable {
     const val NOTICE_SESSION_NOT_READY = "会话还没有准备好，请稍后重试" // 自拟：上游遇到这种情况只记日志
 
     const val LOGIN = "连接使用" // app.login
-    const val LOGIN_TITLE = "欢迎来到 ZCode" // login.title
-    const val LOGIN_DESCRIPTION = "登录 Z.AI，开始使用 ZCode" // login.description
+    const val LOGIN_TITLE = "欢迎来到涂鸦打工人" // login.title
+    const val LOGIN_DESCRIPTION = "登录 Z.AI，开始使用涂鸦打工人" // login.description
     const val BROWSER_LOGIN = "浏览器授权登录" // login.singleLogin.browserButton
     const val NOT_SIGNED_IN = "未登录"
 
@@ -201,7 +201,7 @@ object TextsTable {
     // 「开发」组：在手机上编安卓 App（用户 2026-12-05 定：放在权限页里，写明是干什么的，不做安卓开发就不需要开）。
     const val PERMISSION_GROUP_DEVELOPMENT = "开发"
     const val PERMISSION_INSTALL_APPS = "安装自己编出来的 App"
-    const val PERMISSION_INSTALL_APPS_DESC = "让 ZCode 能安装你在手机上编出来的安卓 App。只在要在这台手机上开发安卓 App 时需要开，不做安卓开发不用开。开了之后每次安装仍会弹出系统的确认框，由你点「安装」"
+    const val PERMISSION_INSTALL_APPS_DESC = "让涂鸦打工人能安装你在手机上编出来的安卓 App。只在要在这台手机上开发安卓 App 时需要开，不做安卓开发不用开。开了之后每次安装仍会弹出系统的确认框，由你点「安装」"
     const val PERMISSION_NETWORK = "网络访问"
     const val PERMISSION_NETWORK_DESC = "模型 API · 插件下载 · MCP"
     const val PERMISSION_REQUIRED = "必需"
@@ -212,13 +212,13 @@ object TextsTable {
     const val PERMISSION_BATTERY = "电池优化豁免"
     const val PERMISSION_BATTERY_DESC = "锁屏和后台时也能执行任务、调用模型"
     const val PERMISSION_FILES = "所有文件访问"
-    const val PERMISSION_FILES_DESC = "让 ZCode 能碰 App 之外的文件（能碰多少见下面一行）"
+    const val PERMISSION_FILES_DESC = "让涂鸦打工人能碰 App 之外的文件（能碰多少见下面一行）"
     // 文件访问范围（用户 2026-12-04 定，docs/01 第 41 条）。这里的话如实写明每一档挡得住什么、挡不住什么。
     const val FILE_ACCESS_SCOPE = "文件访问范围"
     const val FILE_ACCESS_SCOPE_DOWNLOADS = "仅 Download 文件夹"
     const val FILE_ACCESS_SCOPE_STORAGE = "整个存储"
-    const val FILE_ACCESS_SCOPE_DOWNLOADS_DESC = "ZCode 只能读写工作区和 Download 文件夹。读、写、编辑工具会被硬性拦截；Bash 命令访问别处会被拒绝，但刻意绕过的写法挡不住。"
-    const val FILE_ACCESS_SCOPE_STORAGE_DESC = "ZCode 可以读写手机上的所有文件，不做限制。"
+    const val FILE_ACCESS_SCOPE_DOWNLOADS_DESC = "涂鸦打工人只能读写工作区和 Download 文件夹。读、写、编辑工具会被硬性拦截；Bash 命令访问别处会被拒绝，但刻意绕过的写法挡不住。"
+    const val FILE_ACCESS_SCOPE_STORAGE_DESC = "涂鸦打工人可以读写手机上的所有文件，不做限制。"
     // 说明下面单独一行的提醒（和浏览器控制的开关一样，用户 2026-12-04 要求写明会重启引擎）。
     const val FILE_ACCESS_SCOPE_RESTART_HINT = "更换范围会重启引擎，正在运行的任务会中断。"
     const val FILE_ACCESS_SCOPE_NEEDS_ALL_FILES = "先打开上面的「所有文件访问」，才能选择范围"
@@ -227,7 +227,7 @@ object TextsTable {
     const val FILE_ACCESS_SCOPE_RESTARTING = "正在重启引擎，让新的范围生效…"
     const val FILE_ACCESS_SCOPE_RESTART_TITLE = "有任务正在运行"
     const val FILE_ACCESS_SCOPE_RESTART_DESC = "更换文件访问范围要重启引擎，正在运行的任务会中断。现在更换吗？"
-    const val PERMISSION_RECENTS_LOCK = "在最近任务里把 ZCode 的卡片锁住，一键清理时不会被结束"
+    const val PERMISSION_RECENTS_LOCK = "在最近任务里把涂鸦打工人的卡片锁住，一键清理时不会被结束"
     const val PERMISSION_OPEN_SETTINGS = "去设置"
 
     // 新建工作区（用户 2026-12-04 定，docs/01 第 42 条）。名称、选择文件夹、创建、取消这些上游有词条，用 Zh 里的。
@@ -340,7 +340,7 @@ object TextsTable {
     const val ADBW_FORGET_TITLE = "忘记这台设备？"
     const val ADBW_FORGET_DESC = "忘掉之后，模型就不能再操作那台设备，直到你在这里重新配对。对方设备上还记着这台手机，可以在它的开发者选项 → 无线调试里删掉。"
     const val ADBW_PAIR_DESC = "配对：在那台设备上打开「设置 → 开发者选项 → 无线调试 → 使用配对码配对设备」，把那个窗口上显示的地址、端口和 6 位配对码填进来。配对码一次有效，窗口关了就要重新打开。\n" +
-        "已经配过对（那台手机的「已配对的设备」里能看到涂鸦zcode）、只是重开了无线调试的：配对码留空，地址填「无线调试」主页上显示的 IP:端口，点连接就行。"
+        "已经配过对（那台手机的「已配对的设备」里已经登记过这台涂鸦打工人）、只是重开了无线调试的：配对码留空，地址填「无线调试」主页上显示的 IP:端口，点连接就行。"
     const val ADBW_FIELD_ADDRESS = "IP 地址和端口"
     const val ADBW_FIELD_ADDRESS_HINT = "比如 192.168.1.5:37215。配对时填配对窗口上那个；只连接时填「无线调试」主页上那个"
     const val ADBW_FIELD_CODE = "6 位配对码（已配对过的留空）"
@@ -530,7 +530,7 @@ object TextsEnTable {
     const val ADD = "Add"
     const val ENQUEUE = "Queue message"
     const val QUEUE_TITLE = "Queued messages"
-    const val PLACEHOLDER_NEW_TASK = "Ask ZCode anything, @ to add context, / for commands or capabilities"
+    const val PLACEHOLDER_NEW_TASK = "Ask 涂鸦打工人 anything, @ to add context, / for commands or capabilities"
     const val PLACEHOLDER_FOLLOW_UP = "Ask for follow-up changes"
     const val PLACEHOLDER_QUEUE = "Keep typing to queue follow-up changes"
     const val ACTION_MENU = "Add context"
@@ -600,8 +600,8 @@ object TextsEnTable {
     const val NOTICE_GOAL_IN_PLAN = "Goal is unavailable in Plan mode. Switch modes to continue."
     const val NOTICE_SESSION_NOT_READY = "The session isn't ready yet. Try again shortly."
     const val LOGIN = "Connect"
-    const val LOGIN_TITLE = "Welcome to ZCode"
-    const val LOGIN_DESCRIPTION = "Log in to Z.AI to start using ZCode"
+    const val LOGIN_TITLE = "Welcome to 涂鸦打工人"
+    const val LOGIN_DESCRIPTION = "Log in to Z.AI to start using 涂鸦打工人"
     const val BROWSER_LOGIN = "Login with Browser"
     const val NOT_SIGNED_IN = "Not signed in"
     // 中文是拼在数字后面的半句（「3」+「个文件已更改」），英文的语序一样，所以前面带一个空格。
@@ -614,7 +614,7 @@ object TextsEnTable {
     const val PERMISSION_GROUP_BACKGROUND = "Background"
     const val PERMISSION_GROUP_DEVELOPMENT = "Development"
     const val PERMISSION_INSTALL_APPS = "Install self-built apps"
-    const val PERMISSION_INSTALL_APPS_DESC = "Lets ZCode install Android apps you build on this phone. Only needed if you develop Android apps on this phone; leave it off otherwise. The system still asks for confirmation each time, and nothing installs until you tap “Install”"
+    const val PERMISSION_INSTALL_APPS_DESC = "Lets 涂鸦打工人 install Android apps you build on this phone. Only needed if you develop Android apps on this phone; leave it off otherwise. The system still asks for confirmation each time, and nothing installs until you tap “Install”"
     const val PERMISSION_NETWORK = "Network access"
     const val PERMISSION_NETWORK_DESC = "Model APIs · Plugin downloads · MCP"
     const val PERMISSION_REQUIRED = "Required"
@@ -625,19 +625,19 @@ object TextsEnTable {
     const val PERMISSION_BATTERY = "Battery optimization exemption"
     const val PERMISSION_BATTERY_DESC = "Keep running tasks and calling models with the screen off or in the background"
     const val PERMISSION_FILES = "All files access"
-    const val PERMISSION_FILES_DESC = "Lets ZCode access files outside the app (how much is set by the next row)"
+    const val PERMISSION_FILES_DESC = "Lets 涂鸦打工人 access files outside the app (how much is set by the next row)"
     const val FILE_ACCESS_SCOPE = "File access scope"
     const val FILE_ACCESS_SCOPE_DOWNLOADS = "Download folder only"
     const val FILE_ACCESS_SCOPE_STORAGE = "Entire storage"
-    const val FILE_ACCESS_SCOPE_DOWNLOADS_DESC = "ZCode can only read and write the workspace and the Download folder. Read, write and edit tools are hard-blocked elsewhere; Bash commands are denied outside them, but deliberate workarounds can get through."
-    const val FILE_ACCESS_SCOPE_STORAGE_DESC = "ZCode can read and write every file on the phone, with no restrictions."
+    const val FILE_ACCESS_SCOPE_DOWNLOADS_DESC = "涂鸦打工人 can only read and write the workspace and the Download folder. Read, write and edit tools are hard-blocked elsewhere; Bash commands are denied outside them, but deliberate workarounds can get through."
+    const val FILE_ACCESS_SCOPE_STORAGE_DESC = "涂鸦打工人 can read and write every file on the phone, with no restrictions."
     const val FILE_ACCESS_SCOPE_RESTART_HINT = "Changing the scope restarts the engine and interrupts running tasks."
     const val FILE_ACCESS_SCOPE_NEEDS_ALL_FILES = "Turn on “All files access” above to choose a scope"
     const val FILE_ACCESS_SCOPE_NOTICE = "Default “Download folder only”: the model can only read files in the current workspace and the Download folder; everywhere else is off limits. To bring in files from another workspace or elsewhere, put them in the Download folder first and transfer from there."
     const val FILE_ACCESS_SCOPE_RESTARTING = "Restarting the engine to apply the new scope…"
     const val FILE_ACCESS_SCOPE_RESTART_TITLE = "A task is running"
     const val FILE_ACCESS_SCOPE_RESTART_DESC = "Changing the file access scope restarts the engine and interrupts running tasks. Change it now?"
-    const val PERMISSION_RECENTS_LOCK = "Lock ZCode's card in Recents so it isn't killed by one-tap clear"
+    const val PERMISSION_RECENTS_LOCK = "Lock 涂鸦打工人's card in Recents so it isn't killed by one-tap clear"
     const val PERMISSION_OPEN_SETTINGS = "Open settings"
     const val NEW_WORKSPACE_LOCATION = "Workspaces are created in the app's own directory."
     const val NEW_WORKSPACE_IMPORT = "Import from folder"

@@ -1,0 +1,52 @@
+Poppler clean-build provenance and two-run reproducibility record
+Recorded: 2026-12-23 (all paths relative to repository root; no device or signing used)
+Updated: 2026-12-23 (unified wrapper rebuild + NOTICE sync/repack; all hashes recomputed from current files)
+
+BUILD RECIPE
+  python3 -I tools/poppler/build-android.py --work-dir <fresh-empty-dir-1> --ndk <NDK-27.2.12479018> --cmake <cmake>=3.28+ --ninja <ninja> --jobs 2
+  python3 -I tools/poppler/build-android.py --work-dir <fresh-empty-dir-2> --ndk <NDK-27.2.12479018> --cmake <cmake>=3.28+ --ninja <ninja> --jobs 2
+Two independent runs in different run-root paths produced byte-identical build-report.json and all four
+Poppler ELFs below. The four clean-built Poppler ELFs currently installed in android/prebuilts/jniLibs/arm64-v8a/
+remain byte-identical to that clean build output (re-verified below). After the clean build, the runtime
+NOTICE.txt was updated to the end-user releases entry (poppler_licenses.py canonical NOTICE) and materialized via
+tools/poppler/sync-poppler-assets.py into android/prebuilts/poppler/ (285 payload files) and the APK license mirror,
+and deterministically re-packed via tools/pack-poppler-runtime.py --update-manifest + --check (both passing). The
+controlled wrapper ELF was rebuilt via tools/build-native.sh --only=zcpopplerwrap from current wrapper C source.
+All hashes below were recomputed from the current on-disk artifacts after those two updates (no mixed old/new hashes).
+
+TOOLCHAIN RECORDED BY CLEAN BUILD
+  NDK: 27.2.12479018 (minSdk / .note.android.ident = 29, ABI arm64-v8a)
+  CMake: cmake version 4.5.2
+  Ninja: 1.13.2
+  Clang: Android (12470979, +pgo, -bolt, +lto, -mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)
+  JOBS: 2 (script rejects JOBS other than 1 or 2)
+  SOURCE_DATE_EPOCH: 1767225600
+  sources.lock.json SHA-256: f00ecf7ede5a9e195e1f305f2d20e5497217209f6add2c13b796a20cbd3e28e0
+  0001-zcode-poppler-data-env.patch SHA-256: ba83cfd32a19afcf488d5fad56bd47aca920d24fa8c4e4b81fbb6f2008c2fe6f
+  Poppler source files changed from pristine archive: poppler/GlobalParams.cc
+
+CLEAN-BUILT ELF SHA-256 AND BYTE SIZE (verified in jniLibs via tools/jni-manifest.py --check)
+  4e726070eb130708f1d779519af669cadda4a66ab1191ed1ab8591a122052854   6425312 bytes  libpoppler.so
+  a7ea27c5b4003b2e5371dc6022e9012cefcf1d7a4f257b4632b55f36538735ac     64944 bytes  libzcpdfinfo.so
+  b45cf7bb84b545165cc2f150129ae1ed456d85360719e4999546205eb54cf5ae    347440 bytes  libzcpdftoppm.so
+  71eeceac73cca3c7d0180fff9d543f00a3be586f073ddfdeec0309800ae1cbce     53200 bytes  libzcpdftotext.so
+
+RUNTIME PACKAGE
+  poppler-runtime.zip: 4748037 bytes, 285 files
+  SHA-256: ee0b7af81eb91ecfee1c255dc986d8aee987620e90ac94f06f4334267cdfb6b8
+  SHA-256 of .sha256 file: d4be0e248d112d4d96db5ca0314ce51e54ee0800484e1906db1bf2eb8a0c5c59
+  SHA-256 of manifest JSON: 05b885ce3d313c02205ddfea75d8404b53df44aec28bef8ceb049d4ac9d9f533
+
+CONTROLLED WRAPPER ELF (built by tools/build-native.sh from tools/native/zcode-poppler-wrapper.c)
+  source fingerprint stamp (zcpopplerwrap.fp): 29fa3cf393cef12d
+  libzcpopplerwrap.so SHA-256: a5c7746e3e86a001c8a9eb5025ad6cfe6a365a19ad2dc87c22d2bc51136e97cf (55664 bytes)
+  Live authoritative binary hash list: android/prebuilts/jniLibs/SHA256SUMS.txt (133 .so files).
+
+STATIC ELF CHECKS VERIFIED (pure Python parser + repository zcode_runner 16KB RELRO rule):
+- AArch64 ET_DYN; PT_LOAD p_align=0x4000 and (vaddr-offset) congruent mod 16384; no 16KB RELRO page-sharing issue.
+- .note.android.ident minSdk == 29 on libpoppler.so, all three PIE tools and libzcpopplerwrap.so.
+- libpoppler.so SONAME=libpoppler.so; tools are DF_1_PIE with INTERP=/system/bin/linker64 and no SONAME.
+- RUNPATH strictly $ORIGIN and no DT_RPATH on core and all three tools; DT_NEEDED within allowlist.
+- Every strong undefined symbol resolves in direct DT_NEEDED providers (system libz/libm/libdl/libc, App libc++_shared.so, libpoppler.so).
+- No Mach-O, no host .dylib paths, no shared libfontconfig/libexpat/libandroid dependencies; Fc*/XML_* statically resolved.
+- libpoppler.so embeds ZCODE_POPPLER_DATA and /zcode/poppler strings; production wrapper contains no ZCODE_POPPLER_TEST_* strings.

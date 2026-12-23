@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,8 +27,6 @@ import com.tangzhuo.zcode.engine.EnginePrefs
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.StringsChat
-import com.tangzhuo.zcode.ui.theme.DoodleTheme
-import com.tangzhuo.zcode.ui.theme.ArtNativeSkin
 import com.tangzhuo.zcode.ui.theme.LocalResolvedArtStyle
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import java.io.ByteArrayInputStream
@@ -54,24 +51,22 @@ fun TerminalPane(model: AppModel, modifier: Modifier = Modifier) {
     val workspace = activeWorkspace(model)?.first.orEmpty()
     val fontSize = EnginePrefs.terminalFontSize(context)
     val fontFamily = EnginePrefs.terminalFont(context)
-    // 配色跟着 App 的主题走（上游也是：终端的背景、前景、光标之外的颜色都来自 App 主题）。
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // 配色跟着 App 的主题走：浅深直接读当前解析主题的 dark，不靠 luminance 猜。
+    val dark = LocalResolvedArtStyle.current.dark
     val theme = if (dark) TERMINAL_THEME_DARK else TERMINAL_THEME_LIGHT
 
-    // 网关的端口 / 令牌变了（引擎重启过）就重新加载页面，页面会用新的配置重连；字体、字号、目录、界面语言变了也一样。
-    LaunchedEffect(ready?.terminalPort, ready?.terminalToken, workspace, fontSize, fontFamily, dark, AppLanguage.current) {
+    // 只有网关端口/令牌、cwd（或决定 HTML 语言包的界面语言）变了才在 host.configure 内 reload 页面；
+    // 浅深配色、字体、字号只走原地 ZcodeTerminalUpdate，绝不断开 WebSocket（避免网关 pty.kill）。
+    val localeTag = AppLanguage.current.tag
+    LaunchedEffect(ready?.terminalPort, ready?.terminalToken, workspace, fontSize, fontFamily, dark, localeTag) {
         if (ready != null && ready.terminalPort > 0) {
-            host.configure(context, ready.terminalPort, ready.terminalToken, workspace, fontSize, fontFamily, theme)
+            host.configure(context, ready.terminalPort, ready.terminalToken, workspace, fontSize, fontFamily, theme, dark, localeTag)
         }
     }
 
-    // 终端页还没加载出来时 WebView 的底色：涂鸦保持原来的深色；国风用主题的墨夜/终端底色，避免闪出一块不属于当前主题的底。
-    // 读当前主题已解析的原生皮肤，穷尽 when 无 else；新增风格必须显式补自己的底色。
-    // 在创建 WebView 之前就传进去，构造期的初始底色也来自当前解析主题。
-    val shellBackground = when (LocalResolvedArtStyle.current.nativeSkin) {
-        is ArtNativeSkin.Doodle -> 0xFF171717.toInt()
-        is ArtNativeSkin.Guofeng -> LocalResolvedArtStyle.current.zcode.terminal.toArgb()
-    }
+    // 终端页还没加载出来时 WebView 的底色：必须与当前 xterm 主题背景一致（浅色主题就是浅色底，不能预载深色反色闪底）。
+    // 在创建 WebView 之前就传进去，构造期的初始底色也来自当前解析主题；切浅深时 SideEffect 同步更新已有 WebView。
+    val shellBackground = terminalPreloadColors(theme, dark).backgroundArgb
     val webView = host.webView(context, shellBackground)
     SideEffect { webView.setBackgroundColor(shellBackground) }
     Box(modifier.fillMaxSize()) {
@@ -92,8 +87,6 @@ private fun TerminalMessage(text: String) {
         androidx.compose.material3.Text(text, style = com.tangzhuo.zcode.ui.theme.ZCodeType.uiBase, color = ZCodeTheme.colors.foregroundSubtle)
     }
 }
-
-private fun androidx.compose.ui.graphics.Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 
 /** 浅色主题下终端的一整套颜色（和上游 styles.css 里浅色那一套一致）。 */
 internal val TERMINAL_THEME_LIGHT = linkedMapOf(
@@ -123,6 +116,10 @@ class TerminalHost {
     private var webView: WebView? = null
     private var configJson: String = "{}"
     private var loaded = false
+    private var lastSpec: TerminalLaunchSpec? = null
+
+    /** 首屏预载色：跟随最近一次 configure 的 xterm theme，注入到 index.html 的首屏 CSS。 */
+    private var preloadColors: TerminalPreloadColors = terminalPreloadColors(TERMINAL_THEME_DARK, isDarkTheme = true)
 
     /** 页面里 `ZcodeTerminal.config()` 拿到的就是这份配置。 */
     private inner class Bridge {
@@ -149,6 +146,14 @@ class TerminalHost {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.setSupportMultipleWindows(false)
+            // 终端自带浅深两套完整配色：禁止 WebView 算法变暗 / force-dark 二次反色，保证浅色终端不被系统深色模式染黑。
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                settings.setAlgorithmicDarkeningAllowed(false)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                @Suppress("DEPRECATION")
+                settings.setForceDark(android.webkit.WebSettings.FORCE_DARK_OFF)
+            }
             // 和内置浏览器一样：WebView 只在自己 bounds 里画，不然它的上层会清出一片白（用户看到顶上一条白条）。
             setBackgroundColor(background)
             addOnLayoutChangeListener { view, _, _, right, bottom, _, _, _, _ -> view.clipBounds = android.graphics.Rect(0, 0, right, bottom) }
@@ -159,7 +164,10 @@ class TerminalHost {
                     val url = request.url
                     if (url.host != HOST) return null
                     return when (url.path) {
-                        "/index.html" -> respond("text/html", localizedAsset(context, LocalizedAssets.inDirectory("terminal", "index.html")))
+                        "/index.html" -> {
+                            val raw = localizedAsset(context, LocalizedAssets.inDirectory("terminal", "index.html")).decodeToString()
+                            respond("text/html", renderTerminalPreloadHtml(raw, preloadColors).toByteArray(Charsets.UTF_8))
+                        }
                         "/xterm.js" -> respond("application/javascript", asset(context, "terminal/xterm.js"))
                         "/xterm.css" -> respond("text/css", asset(context, "terminal/xterm.css"))
                         "/addon-fit.js" -> respond("application/javascript", asset(context, "terminal/addon-fit.js"))
@@ -183,7 +191,12 @@ class TerminalHost {
     private fun ensureWebView(context: android.content.Context): WebView =
         webView ?: webView(context, checkNotNull(background) { "TerminalPane 必须先传入当前主题解析出的终端底色" })
 
-    /** 配置变了就重新加载页面（页面会按新配置重连；旧终端在网关那边随连接断开回收）。 */
+    /**
+     * 配置入口（纯策略见 [terminalConfigAction]）：
+     * - 首次或连接/cwd/语言变化才 loadUrl / reload（网关会随之关掉旧会话）；
+     * - 浅深、配色、字体字号变化只调 window.ZcodeTerminalUpdate 原地更新，不断开 WebSocket；
+     * - 每次都同步 configJson、预载底色 preloadColors 与 WebView 底色，保证任何后续 reload 或兜底底色都与当前主题一致。
+     */
     fun configure(
         context: android.content.Context,
         port: Int,
@@ -192,27 +205,27 @@ class TerminalHost {
         fontSize: Int,
         fontFamily: String,
         theme: Map<String, String>,
+        isDarkTheme: Boolean,
+        localeTag: String = "zh-CN",
     ) {
-        configJson = buildString {
-            append("{\"port\":").append(port)
-            append(",\"token\":").append(quote(token))
-            append(",\"cwd\":").append(quote(cwd))
-            append(",\"fontSize\":").append(fontSize)
-            append(",\"fontFamily\":").append(quote(fontFamily))
-            append(",\"theme\":{")
-            theme.entries.forEachIndexed { index, (key, value) ->
-                if (index > 0) append(',')
-                append(quote(key)).append(':').append(quote(value))
-            }
-            append("}}")
-        }
+        val nextSpec = TerminalLaunchSpec(port, token, cwd, fontSize, fontFamily, theme, isDarkTheme, localeTag)
+        val action = terminalConfigAction(lastSpec, nextSpec, loaded)
+        lastSpec = nextSpec
+        configJson = terminalConfigJson(nextSpec)
+        preloadColors = terminalPreloadColors(theme, isDarkTheme = isDarkTheme)
         val view = ensureWebView(context)
-        if (!loaded) {
-            loaded = true
-            view.loadUrl("http://$HOST/index.html")
-        } else {
-            view.evaluateJavascript("window.ZcodeTerminalReload && window.ZcodeTerminalReload()", null)
-            view.reload()
+        view.setBackgroundColor(preloadColors.backgroundArgb)
+        when (action) {
+            TerminalConfigAction.INITIAL_LOAD -> {
+                loaded = true
+                view.loadUrl("http://$HOST/index.html")
+            }
+            TerminalConfigAction.RELOAD_CONNECTION -> view.reload()
+            TerminalConfigAction.UPDATE_IN_PLACE -> view.evaluateJavascript(
+                "window.ZcodeTerminalUpdate && window.ZcodeTerminalUpdate($configJson)",
+                null,
+            )
+            TerminalConfigAction.NONE -> Unit
         }
     }
 
@@ -222,6 +235,7 @@ class TerminalHost {
         runCatching { old.destroy() }
         webView = null
         loaded = false
+        lastSpec = null
         ensureWebView(context)
     }
 
@@ -230,6 +244,7 @@ class TerminalHost {
         runCatching { webView?.destroy() }
         webView = null
         loaded = false
+        lastSpec = null
     }
 
     private fun asset(context: android.content.Context, name: String): ByteArray = context.assets.open(name).use { it.readBytes() }
@@ -240,19 +255,6 @@ class TerminalHost {
 
     private fun respond(type: String, body: ByteArray): WebResourceResponse =
         WebResourceResponse(type, "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(body))
-
-    private fun quote(text: String): String = buildString {
-        append('"')
-        for (char in text) when (char) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (char < ' ') append(String.format("\\u%04x", char.code)) else append(char)
-        }
-        append('"')
-    }
 
     private companion object {
         const val HOST = "terminal.local"

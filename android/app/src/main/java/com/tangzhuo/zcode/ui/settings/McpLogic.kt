@@ -135,6 +135,19 @@ fun parseMcpJson(text: String, fallbackName: String): Result<McpJson> {
     return Result.success(McpJson(name, config))
 }
 
+/** JSON 模式草稿的纯状态：dirty 表示用户已在 JSON 编辑器里改过内容。 */
+data class McpJsonDraft(val text: String, val dirty: Boolean)
+
+/**
+ * 从表单切进 JSON 模式时的草稿计算（纯函数）：
+ * - 用户还没改过 JSON 草稿：用当前表单内容生成 JSON（保留用户在表单里填的值，避免切过去变成空白把表单输入「冲掉」）；
+ * - 用户已经改过 JSON 草稿（哪怕当前处于解析错误态）：原样保留用户文本，绝不用表单序列化结果覆盖草稿。
+ */
+fun mcpJsonDraftOnEnterJson(current: McpJsonDraft, form: McpForm): McpJsonDraft {
+    if (current.dirty || current.text.isNotEmpty()) return current
+    return McpJsonDraft(text = prettyJson(form.toConfig()), dirty = false)
+}
+
 /** 这条记录怎么连：有命令是 stdio；否则看 type；再否则有地址是 http；都没有显示「?」。 */
 fun mcpTransport(config: JsonObject): String = config.str("command")?.let { MCP_TYPE_STDIO } ?: config.str("type") ?: config.str("url")?.let { MCP_TYPE_HTTP } ?: "?"
 

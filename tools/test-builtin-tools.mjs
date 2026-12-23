@@ -7,7 +7,7 @@
 //   1. 表里只有第一批十个命令，每个命令的固定 env 和契约一字不差（值按占位符写）；
 //   2. 危险变量名判定函数覆盖用户定的全部名字，表里一个危险名也没有；
 //   3. 占位符按解析后的真实路径展开进 cliPolicy.builtin.<命令>.env，和 tools / cc 平级；
-//   4. make 的 ZCODE_GCC_FLAGS 和 engine/gcc-tools.mjs:103 同式，算不出来就不写（不写空值）；
+//   4. make 的 ZCODE_GCC_FLAGS 和 engine/gcc-tools.mjs 同式（5 个路径参数 + 默认 API29），算不出来就不写（不写空值）；
 //   5. 单独拷走 guard-rules.cjs（旁边没有 cli/builtin-tools.mjs）不崩，cliPolicy.builtin 写成空对象；
 //   6. 写错的表（危险名 / 白名单外命令 / 不认识的占位符 / 控制字符 / 超容量）抛 CatalogError；
 //   7. 这十个命令在 EngineInstaller.kt 的链接表里真实存在。
@@ -199,7 +199,8 @@ try {
     // 没有 gcc-home：扫 files/gcc/*/ 取唯一的目录。
     assert.equal(builtinGccFlags(appReal), `-B${filesReal}/bin/ -B${lib16Old}/ --sysroot=${rootOld}/sysroot`
       + ` -isystem ${rootOld}/aarch64-linux-android/include/c++/16`
-      + ` -isystem ${rootOld}/aarch64-linux-android/include/c++/16/aarch64-linux-android`);
+      + ` -isystem ${rootOld}/aarch64-linux-android/include/c++/16/aarch64-linux-android`
+      + ` -mandroid-version-min=29`);
     // 新建一个 mtime 更新的版本目录：没有 gcc-home 时选它；写了 gcc-home 就以 gcc-home 为准。
     const rootNew = join(files, "gcc", "16.9.0");
     const lib16New = join(rootNew, "lib", "gcc", "aarch64-linux-android", "16");
@@ -256,8 +257,8 @@ try {
     mkdirSync(join(copyEngine, "cli"), { recursive: true });
     for (const file of ["guard-rules.cjs", "file-guard.cjs", "hardline.cjs"]) copyFileSync(join(engineDir, file), join(copyEngine, file));
     // state.mjs 是 guard-rules 直接 require 的；它只 import 这五个包清单（不要 builtin-tools.mjs）。
-    // state.mjs 启动时静态 import 的包清单都要拷；1.7.5 新增 OCR / LaTeX 清单，缺一个就会加载失败。
-    for (const file of ["state.mjs", "octave-packages.mjs", "php-packages.mjs", "imagemagick-packages.mjs", "sqlline-packages.mjs", "ssh-packages.mjs", "ocr-packages.mjs", "latex-packages.mjs"]) {
+    // state.mjs 启动时静态 import 的包清单都要拷；1.7.5 新增 OCR / LaTeX 清单，1.7.7 新增 Pandoc 清单，缺一个就会加载失败。
+    for (const file of ["state.mjs", "octave-packages.mjs", "php-packages.mjs", "imagemagick-packages.mjs", "sqlline-packages.mjs", "ssh-packages.mjs", "ocr-packages.mjs", "latex-packages.mjs", "pandoc-packages.mjs"]) {
       copyFileSync(join(engineDir, "cli", file), join(copyEngine, "cli", file));
     }
     assert.equal(existsSync(join(copyEngine, "cli", "builtin-tools.mjs")), false);
