@@ -1,5 +1,5 @@
 #!/bin/bash
-# 编我们自己写的十七个原生程序（源码在 tools/native/）→ 默认安装到 android/prebuilts/jniLibs/arm64-v8a/
+# 编我们自己写的十八个原生程序（源码在 tools/native/）→ 默认安装到 android/prebuilts/jniLibs/arm64-v8a/
 #
 #   libzcguard.so   原生护栏（LD_PRELOAD 进模型的命令、终端、编出来的 C 程序）
 #   libzcrun.so     启动器（zc-run）：加载编成共享库的 C 程序、调它的 main
@@ -20,8 +20,9 @@
 #   libzcprojectenv.so  项目依赖目录助手（1.7.6，见 zcode-project-env.c）：准备/校验项目的 cmake/{fetchcontent,cpm}
 #   libzcninjawrap.so   稳定 Ninja 入口（1.7.6，见 zcode-ninja-wrapper.c）：预算注入/透传，真 Ninja 仍是 libzcninja.so
 #   libzcpopplerwrap.so 内置 Poppler 三命令受控默认入口（见 zcode-poppler-wrapper.c）：固定子进程资源环境、密码/页数/DPI/像素/输出限制、超时进程组/RSS、暂存后发布
+#   libzcjshard.so     JS 调试目标专用不可 dumpable 加固（见 zc-js-dumpable.c）：只做 PR_SET_DUMPABLE(0)，不改变其它护栏
 #
-# 以上清单共十七个（17 个），与 check-apk-engine.py 的 OWN_NATIVE_LIBS 一一对应。
+# 以上清单共十八个（18 个），与 check-apk-engine.py 的 OWN_NATIVE_LIBS 一一对应。
 #
 # 构建与原子安装语义：
 #   - 先全部编译到安装目录同文件系统下的私有暂存目录（.build-native.XXXXXX），不在安装目录里直接写半成品；
@@ -30,9 +31,9 @@
 #     清空暂存目录后才在最后调用 tools/jni-manifest.py（-I -B）重算 JNI 清单——清单永远最后更新，绝不出现新旧混合清单；
 #   - 任何中途失败/中断都由 trap 清理暂存目录与临时 .fp 文件，不污染安装目录或源码目录。
 #
-#   tools/build-native.sh                 编全部十七个并原子安装 + 最后更新 JNI 清单
+#   tools/build-native.sh                 编全部十八个并原子安装 + 最后更新 JNI 清单
 #   tools/build-native.sh --check         只核对：二进制内嵌源码指纹、源码现在指纹（与仓库 .fp）一致
-#   tools/build-native.sh --only=zcpopplerwrap [--out-dir DIR] [--no-jni-manifest]   单独编 Poppler 受控 wrapper（不动其余十六个）
+#   tools/build-native.sh --only=zcpopplerwrap [--out-dir DIR] [--no-jni-manifest]   单独编 Poppler 受控 wrapper（不动其余十七个）
 #
 # 独立 GPL 对应源码包内编 wrapper（包内没有 JNI 清单脚本、没有 android/prebuilts 目录，也不向源码目录写 .fp）：
 #   bash tools/build-native.sh --only=zcpopplerwrap --no-jni-manifest --out-dir /path/to/out/jniLibs/arm64-v8a
@@ -61,7 +62,7 @@ usage() {
   cat <<'EOF'
 用法：tools/build-native.sh [--check] [--only=zcpopplerwrap | --only zcpopplerwrap] [--no-jni-manifest] [--out-dir DIR]
 
-  默认编全部 17 个自有原生程序：先编进私有暂存目录并逐个核验，再原子 mv 安装，最后更新 tools/jni-manifest.py 清单。
+  默认编全部 18 个自有原生程序：先编进私有暂存目录并逐个核验，再原子 mv 安装，最后更新 tools/jni-manifest.py 清单。
   --check              只核对已安装二进制内嵌源码指纹与当前源码/.fp 是否一致，不编译。
   --only NAME          当前只开放单独编译 zcpopplerwrap（不触碰其余十六个已核对二进制）。
   --no-jni-manifest    显式跳过 JNI 校验清单更新；同时不向源码目录写 .fp 文件（独立 GPL 源码包内使用必加）。
@@ -90,6 +91,7 @@ sources_of() {
     zcprojenv) SOURCES=("$src/zcode-project-env.c" "$src/cli-policy.h") ;;
     zcninjawrap) SOURCES=("$src/zcode-ninja-wrapper.c") ;;
     zcpopplerwrap) SOURCES=("$src/zcode-poppler-wrapper.c") ;;
+    zcjshard) SOURCES=("$src/zc-js-dumpable.c") ;;
     *) echo "sources_of：没有 $1" >&2; return 1 ;;
   esac
 }
@@ -150,7 +152,7 @@ if [ "$check_mode" -eq 0 ] && [ "$no_jni_manifest" -eq 0 ] && [ ! -f "$root/tool
   exit 1
 fi
 
-check_names="zcguard zcrun zccc zcar zcjava zcpython zcgitremote zccli zctool zcguard31 zcshim zcgdbfs zcwrap zcenv zcprojenv zcninjawrap zcpopplerwrap"
+check_names="zcguard zcrun zccc zcar zcjava zcpython zcgitremote zccli zctool zcguard31 zcshim zcgdbfs zcwrap zcenv zcprojenv zcninjawrap zcpopplerwrap zcjshard"
 if [ -n "$only" ]; then check_names="$only"; fi
 
 if [ "$check_mode" -eq 1 ]; then
@@ -177,7 +179,7 @@ if [ "$check_mode" -eq 1 ]; then
     fi
   done
   [ "$bad" = 0 ] || exit 1
-  if [ -n "$only" ]; then echo "ok：$only 和源码对得上"; else echo "ok：十七个原生程序都和源码对得上"; fi
+  if [ -n "$only" ]; then echo "ok：$only 和源码对得上"; else echo "ok：十八个原生程序都和源码对得上"; fi
   exit 0
 fi
 
@@ -248,6 +250,8 @@ else
   "$compiler" "${flags[@]}" "$(stamp zcprojenv)" -fPIE -pie "$src/zcode-project-env.c" -o "$stage_dir/libzcprojectenv.so"
   "$compiler" "${flags[@]}" "$(stamp zcninjawrap)" -fPIE -pie "$src/zcode-ninja-wrapper.c" -o "$stage_dir/libzcninjawrap.so"
   "$compiler" "${flags[@]}" "$(stamp zcpopplerwrap)" -fPIE -pie "$src/zcode-poppler-wrapper.c" -o "$stage_dir/libzcpopplerwrap.so"
+  # 12. JS 调试目标专用不可 dumpable 加固（1.7.8 起）。
+  "$compiler" "${flags[@]}" "$(stamp zcjshard)" -shared "$src/zc-js-dumpable.c" -o "$stage_dir/libzcjshard.so"
 fi
 
 # ===== 安装前逐个核验暂存产物：ELF magic、源码指纹宏、暂存 stamp 三者一致；全部通过才动安装目录 =====
@@ -295,7 +299,7 @@ if [ "$no_jni_manifest" -eq 0 ]; then
   if [ -n "$only" ]; then
     echo "已原子安装 $out/libzcpopplerwrap.so 并在最后更新 JNI 校验清单（其余十六个未触碰）。"
   else
-    echo "完成（十七个原生程序已原子安装并最后更新 JNI 清单）。"
+    echo "完成（十八个原生程序已原子安装并最后更新 JNI 清单）。"
   fi
 else
   if [ -n "$only" ]; then

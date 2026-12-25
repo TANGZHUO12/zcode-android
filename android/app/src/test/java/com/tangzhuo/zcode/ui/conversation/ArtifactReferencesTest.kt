@@ -82,4 +82,66 @@ class ArtifactReferencesTest {
         assertEquals("做完了。 请查收。::zcode-file-citation{path=\"/tmp/参考.docx\" purpose=\"input\"}", ArtifactReferences.clean(text))
         assertTrue(ArtifactReferences.clean("没有指令的正文") == "没有指令的正文")
     }
+
+    @Test
+    fun `fenced examples neither produce cards nor lose citation text`() {
+        val citation = """::zcode-file-citation{path="示例.pdf" purpose="output"}"""
+        val text = """
+            真正的成品是 `real.pdf`。
+            ```markdown
+            $citation
+            [示例](fake.docx) 和 file:///tmp/fake.txt 和 `fake.png`
+            ```
+            ~~~text
+            $citation
+            ~~~
+        """.trimIndent()
+        assertEquals(listOf("$workspace/real.pdf"), paths(text))
+        assertEquals(2, Regex.fromLiteral(citation).findAll(ArtifactReferences.clean(text)).count())
+        assertTrue(ArtifactReferences.clean(text).contains("[示例](fake.docx)"))
+    }
+
+    @Test
+    fun `inline examples stay intact while a backticked filename remains a supported citation`() {
+        val citation = """::zcode-file-citation{path="inline.pdf" purpose="output"}"""
+        val text = "示例 `$citation` 和 `[不是链接](fake.docx)`；成品仍写 `real.docx`。"
+        assertEquals(listOf("$workspace/real.docx"), paths(text))
+        assertEquals(text, ArtifactReferences.clean(text))
+        assertEquals("`real.docx` ", ArtifactReferences.clean("`real.docx` $citation"))
+    }
+
+    @Test
+    fun `indented code examples are masked too`() {
+        val citation = """::zcode-file-citation{path="/indented.pdf" purpose="output"}"""
+        val text = "正文 `real.pdf`。\n\n    $citation\n    [示例](fake.docx)\n\t`fake.png`"
+        assertEquals(listOf("$workspace/real.pdf"), paths(text))
+        assertTrue(ArtifactReferences.clean(text).contains(citation))
+        assertTrue(ArtifactReferences.clean(text).contains("[示例](fake.docx)"))
+    }
+
+    @Test
+    fun `only output citations are cards not input read or missing-purpose references`() {
+        val text = """
+            ::zcode-file-citation{path="/out.pdf" purpose="output"}
+            ::zcode-file-citation{path="/in.pdf" purpose="input"}
+            ::zcode-file-citation{path="/read.pdf" purpose="read"}
+            ::zcode-file-citation{path="/unknown.pdf"}
+        """.trimIndent()
+        assertEquals(listOf("/out.pdf"), paths(text, root = null))
+    }
+
+    @Test
+    fun `legacy extraction keeps pre-upgrade candidates and examples`() {
+        val text = """
+            ::zcode-file-citation{path="/legacy-input.pdf" purpose="input"}
+            ```text
+            [示例](legacy-example.pdf)
+            ```
+        """.trimIndent()
+        val legacy = ArtifactReferences.extractForDisplay(text, workspace, strictOutputOnly = false).map { it.path }
+        assertTrue(legacy.contains("/legacy-input.pdf"))
+        assertTrue(legacy.contains("$workspace/legacy-example.pdf"))
+        val strict = ArtifactReferences.extractForDisplay(text, workspace, strictOutputOnly = true)
+        assertTrue(strict.isEmpty())
+    }
 }

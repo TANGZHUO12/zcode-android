@@ -140,7 +140,7 @@ dotnet nuget list source       # 看 NuGet 源（安装时已配好，不要改�
 ## 七、内存、窄权限与失败回话
 
 - **内存**：启动前过 45% 后台内存预算（预留 **768 MB**，不够退出码 **126**）；经 `cli_run` 跑有 **2 GB** 运行期看门狗（退出码 **125**）。真机峰值（小工程）：`--info` 约 65 MB、新建工程约 161 MB、编译控制台约 167 MB、运行约 116 MB、xUnit 测试约 173 MB、编译 WebAPI 约 176 MB。启动器已关掉常驻的 MSBuild / Roslyn 服务（别自己开）。**一次只跑一个大活**（别和媒体、ffmpeg、Rust / JDK / Dart 大编译、Python / R / Octave 大计算同时跑）。先 `build` 再 `test`，不要并行多个 `dotnet build`。
-- **窄权限**：只能读写当前工作区、工具自己的家（`files/cli-home/dotnet`，模型连读都不许）；只读自己的程序目录、配套 glibc 2.41 运行库、CA 证书目录（`cli-certs`）、系统只读目录；本项目可读写 `nuget`（`NUGET_PACKAGES` / `NUGET_HTTP_CACHE_PATH`）。即使开了「整个存储」仍走窄规则；**绝不让 dotnet 或编出来的程序直接读写 Download**；输入先拷进工作区，产物落工作区后出卡片。**临时文件**：工具进程的临时目录在工具家 `tmp/`；模型与工具之间不要用模型 shell 的 `$TMPDIR` 交接（App 缓存、外置工具没权限），放当前工作区（建议 `.zcode/artifacts/`），用完删。通用规则见 `cli`。
+- **窄权限**：只能读写当前工作区、工具自己的家（`files/cli-home/dotnet`，模型连读都不许）；只读自己的程序目录、配套 glibc 2.41 运行库、CA 证书目录（`cli-certs`）、系统只读目录；本项目可读写 `nuget`（`NUGET_PACKAGES` / `NUGET_HTTP_CACHE_PATH`）。即使开了「整个存储」仍走窄规则；**绝不让 dotnet 或编出来的程序直接读写 Download**；输入先拷进工作区；文档、zip 等白名单内成品用 `present_file` 出卡，二进制等其它文件直接给路径。**临时文件**：工具进程的临时目录在工具家 `tmp/`；模型与工具之间不要用模型 shell 的 `$TMPDIR` 交接（App 缓存、外置工具没权限），放当前工作区（建议 `.zcode/artifacts/`），用完删。通用规则见 `cli`。
 - **退出码**：0 正常；126 被拒（预算 / 停用 / 工作区不合 / 要跑的程序不在工作区）；127 没装或程序文件不在；124 / 125 超时 / 看门狗（只有 `cli_run` 报）；其它原样透传。
 
 | 现象 / 报错 | 原因 | 怎么回话与处理 |

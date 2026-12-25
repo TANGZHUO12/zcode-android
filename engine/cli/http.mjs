@@ -7,9 +7,10 @@
 //   POST /cli/clear-home       { name }            只清登录凭据和缓存（只有要登录的工具有）
 //   POST /cli/set-enabled      { name, enabled }   开关（关掉后模型和终端都不能用，随行技能隐藏）
 //   POST /cli/set-mode         { name, mode }      换档（只影响模型选哪一个工具，不改权限）
+//   POST /nas/state            { active, expectedMcp, nextMcp? }   NAS MCP + 技能 + 配置的同一事务
 //
-// 每个请求都要带 Authorization: Bearer <管理令牌>。这把令牌和模型没有任何关系：界面进程启动引擎时经环境变量
-// ZCODE_CLI_ADMIN_TOKEN 传进来，只在引擎进程的内存里，**不写进任何文件**（1.6.6 那把写在状态文件里的令牌模型读得到）。
+// 每个请求都要带 Authorization: Bearer <管理令牌>。这把令牌和模型没有任何关系：界面进程启动引擎时经秘密目录的
+// 0600 一次性文件交进来，Node 读取后立刻删除；之后只在引擎进程内存里，不进环境变量或状态文件。
 // 没配令牌就不起这个服务。
 //
 // 1.6.6 的 POST /mcp（给模型的 HTTP 型 MCP）没有了：模型那一侧改成了 stdio 的 agent-server.mjs。
@@ -17,6 +18,7 @@
 // 报错里的中文（「没有装「…」」「存储空间不够」这些）按界面语言给：这个接口只回给设置页，所以 respond() 整个包在
 // engine/i18n 的 toUser 里，它调到的模块（server.mjs 的管理动作、安装、下载、解包）里用 t() 取文案。
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { t, toUser } from "../i18n/index.mjs";
 import {
@@ -28,6 +30,7 @@ import {
   settingsView,
 } from "./server.mjs";
 import { getInstallJob } from "./install-job.mjs";
+import { reconcileNasState } from "../builtin-skills.mjs";
 
 const HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -97,6 +100,15 @@ async function reply(adminToken, { method, url, authorization, body }, context) 
   if (pathname === "/cli/clear-home") return post((input) => settingsClearHome(input?.name, context));
   if (pathname === "/cli/set-enabled") return post((input) => settingsSetEnabled(input?.name, input?.enabled, context));
   if (pathname === "/cli/set-mode") return post((input) => settingsSetMode(input?.name, input?.mode, context));
+  if (pathname === "/nas/state") return post((input) => reconcileNasState({
+    home: context.home || join(context.appDir, "files", "home"),
+    engineDir: context.engineDir,
+    active: input?.active,
+    expectedMcp: input?.expectedMcp,
+    nextMcp: input?.nextMcp ?? input?.expectedMcp,
+    strictManualConflict: true,
+    log: context.log,
+  }));
   return json(404, { ok: false, error: "not found" });
 }
 

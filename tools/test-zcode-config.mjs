@@ -326,8 +326,12 @@ test("文档：配置正常时登记的内容和改动前一致（并进已有�
     "mcp__zcode_documents__xlsx_lint",
     "mcp__zcode_documents__pptx_lint",
     "mcp__zcode_documents__xlsx_calc",   // 1.6.8：只算不写的那个免确认；写回版 xlsx_calc_write 要用户确认
+    "mcp__zcode_documents__present_file", // 1.7.8：只校验当前工作区内的文件，不写文件
+    "mcp__zcode_documents__document_review", // 只读审阅批注/修订
+    "mcp__zcode_documents__document_diff", // 只读语义 diff
   ]);
   assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc_write"), "写回版不该免确认");
+  assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__document_edit"), "审阅写工具每次都要确认");
   assert.equal(config.allowedTools, undefined);
 });
 

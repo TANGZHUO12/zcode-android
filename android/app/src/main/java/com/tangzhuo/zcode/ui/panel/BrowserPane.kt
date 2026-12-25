@@ -11,7 +11,6 @@ import android.webkit.WebResourceResponse
 import android.util.Log
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Environment
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
@@ -89,35 +88,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import java.io.IOException
 import java.io.File
-import com.tangzhuo.zcode.engine.EnginePrefs
-import com.tangzhuo.zcode.engine.FileAccessScope
 import kotlin.coroutines.resume
 import com.tangzhuo.zcode.ui.theme.LocalArtStyleSpec
 
 /** 内置浏览器没法完成某个操作时带的原因码（和上游的九个错误码对齐）。 */
 class BrowserFailure(val code: String, message: String) : IOException(message)
 
-/** 浏览器能看的本地文件：范围不设限（「整个存储」档），或者在其中一个根目录之下。路径按真实路径比，解析掉 `..` 和符号链接。 */
-internal fun allowsLocalPath(path: String, anyLocal: Boolean, roots: List<String>): Boolean {
-    if (anyLocal) return true
-    if (path.isEmpty()) return false
-    val real = runCatching { File(path).canonicalPath }.getOrDefault("")
-    return roots.any { root -> real == root || real.startsWith(root.trimEnd('/') + "/") }
-}
-
-/**
- * 浏览器能看的本地文件范围，和引擎里护栏的范围一致（`docs/01` 第 41 条）：App 自己的目录总是可以；
- * 「仅 Download 文件夹」档、而且用户开了「所有文件访问」时加上 Download；「整个存储」档不设限。
- * 第一项是根目录，第二项是「不设限」。
- */
-internal fun browserLocalAccess(context: Context): Pair<List<String>, Boolean> {
-    val dataDir = runCatching { File(context.applicationInfo.dataDir).canonicalPath }.getOrDefault("")
-    if (EnginePrefs.fileAccessScope(context) == FileAccessScope.Storage) return emptyList<String>() to true
-    val downloads = if (Environment.isExternalStorageManager()) {
-        runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).canonicalPath }.getOrDefault("")
-    } else ""
-    return listOf(dataDir, downloads).filter(String::isNotEmpty) to false
-}
+// 本地文件范围与虚拟 origin 拦截策略在 BrowserLocalScopePolicy.kt / BrowserLocalWebPolicy.kt / BrowserLocalWebAndroid.kt。
+// 旧的 allowsLocalPath / browserLocalAccess（放行整个 App 目录 / Storage 档不限）已由正向白名单 + 隔离虚拟 host 替代。
 
 /**
  * 内置浏览器的面板（主内容区下半部分；用户 2026-12-04 定「从简」，`docs/01` 第 42 条）。
@@ -224,9 +202,9 @@ private fun TabContent(tab: BrowserTab, toast: (String) -> Unit) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             val canGoBack = controller.webView.canGoBack()
             val canGoForward = controller.webView.canGoForward()
-            ZIconButton(ZIcons.ArrowLeft, onClick = { controller.webView.goBack() }, enabled = canGoBack, size = 28.dp, iconSize = 16.dp, tint = MaterialTheme.colorScheme.onSurface, contentDescription = Zh.BROWSER_BACK)
-            ZIconButton(ZIcons.ArrowRight, onClick = { controller.webView.goForward() }, enabled = canGoForward, size = 28.dp, iconSize = 16.dp, tint = MaterialTheme.colorScheme.onSurface, contentDescription = Zh.BROWSER_FORWARD)
-            ZIconButton(ZIcons.RotateCcw, onClick = { controller.webView.reload() }, size = 28.dp, iconSize = 16.dp, tint = MaterialTheme.colorScheme.onSurface, contentDescription = Zh.BROWSER_RELOAD)
+            ZIconButton(ZIcons.ArrowLeft, onClick = { controller.userGo("back") }, enabled = canGoBack, size = 28.dp, iconSize = 16.dp, tint = MaterialTheme.colorScheme.onSurface, contentDescription = Zh.BROWSER_BACK)
+            ZIconButton(ZIcons.ArrowRight, onClick = { controller.userGo("forward") }, enabled = canGoForward, size = 28.dp, iconSize = 16.dp, tint = MaterialTheme.colorScheme.onSurface, contentDescription = Zh.BROWSER_FORWARD)
+            ZIconButton(ZIcons.RotateCcw, onClick = { controller.userGo("reload") }, size = 28.dp, iconSize = 16.dp, tint = MaterialTheme.colorScheme.onSurface, contentDescription = Zh.BROWSER_RELOAD)
             ZTextField(
                 value = address,
                 onValueChange = { address = it },
@@ -327,19 +305,19 @@ private fun RecordingClock(since: Long) {
 /**
  * 持有 WebView，在主线程上执行打开、读、点、输、滚、转 PDF、截图（命令的分发在 [BrowserSession]），
  * 以及用户按「截图」「录屏」时做的事（见 [BrowserCapture]）。
- * @param localAccess 浏览器能看的本地文件范围（见 [browserLocalAccess]），每次现问：用户随时会在系统设置里改权限。
- * @param sessionTarget 当前会话的工作区 + 会话 ID：截图、录屏、转 PDF 写进它的 `.zcode/artifacts/<会话ID>/`（见 [BrowserOutputDir]）。
+ * @param sessionTarget 当前会话的工作区 + 会话 ID（用户标签和模型标签的本地工作区范围、截图产物路径都用它）。
+ * @param isUserTab 是否为用户自己的标签。模型标签的本地范围由 [BrowserSession] 在每条模型命令前经 `setModelLocalScope` 给出。
  * @param onShownChanged WebView 被放进窗口 / 从窗口里拿出来了。
  */
 @SuppressLint("SetJavaScriptEnabled")
 class BrowserController(
     /** 建 WebView 用的上下文。名字不叫 context：在下面 WebView 的 apply 块里，context 指的是 WebView 自己的 getContext()。 */
     private val appContext: Context,
-    private val localAccess: () -> Pair<List<String>, Boolean>,
     /** 当前会话的产物写在哪，每次现问（用户随时会切任务）；没有会话时返回 null。 */
     private val sessionTarget: () -> SessionRef?,
     /** 录屏的循环跑在它上面（由 [BrowserSession] 给，比面板活得久）。 */
     private val scope: CoroutineScope,
+    private val isUserTab: Boolean,
     private val onShownChanged: (Boolean) -> Unit,
 ) {
     var url by mutableStateOf<String?>(null)
@@ -361,6 +339,29 @@ class BrowserController(
         private set
 
     /**
+     * 模型标签当前生效的本地范围：与用户标签同源，是界面当前打开的任务的工作区（用户 2026-12-25 定，见 BrowserLocalWebPolicy.kt 文件头）；
+     * 初始为 false，每条模型命令执行前由 [BrowserSession] 更新；界面没有打开任务时不放行本地文件。
+     */
+    @Volatile
+    private var modelWorkspacePath: String? = null
+    @Volatile
+    private var modelAllowLocalFiles: Boolean = false
+
+    private val localWebGuard = BrowserLocalWebGuard({
+        if (isUserTab) {
+            defaultBrowserLocalScope(appContext, sessionTarget()?.workspacePath, allowLocalFiles = true)
+        } else {
+            defaultBrowserLocalScope(appContext, modelWorkspacePath, allowLocalFiles = modelAllowLocalFiles)
+        }
+    })
+
+    /** 只由 BrowserSession 对模型标签调用；用户标签不经过模型命令改范围。 */
+    internal fun setModelLocalScope(workspacePath: String?, allowLocalFiles: Boolean) {
+        modelWorkspacePath = workspacePath
+        modelAllowLocalFiles = allowLocalFiles
+    }
+
+    /**
      * 现在的这个 WebView。网页的渲染进程没了会换成一个新的（见 [rebuild]），所以界面那边要用 `key` 包着它：
      * 实例换了，界面才会跟着换成新的那一个。
      */
@@ -379,13 +380,13 @@ class BrowserController(
     private fun newCapture(): BrowserCapture = BrowserCapture(webView.context, webView, scope, evaluate = { script -> evaluate(script) }, sessionTarget = sessionTarget)
 
     private fun buildWebView(): WebView = WebView(appContext).apply {
+        BrowserLocalWebGuard.ensureServiceWorkerPolicy()
         // 只在自己 bounds 里画（理由见 BrowserPane）。「裁剪到自身范围」那个开关不是公开接口，所以跟着布局把裁剪区域设成自己的大小。
         addOnLayoutChangeListener { view, _, _, right, bottom, _, _, _, _ -> view.clipBounds = Rect(0, 0, right, bottom) }
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        // 本地文件只在允许的范围内可以看（工作区里的 HTML 要能预览，用户 2026-12-05 定）；每条地址都过 isLoadable 的范围检查。
-        // content 提供方一律不碰。
-        settings.allowFileAccess = true
+        // P0-1：主 WebView 关闭 file:// 直接访问；本地 HTML 一律先转虚拟 https origin 由拦截器按 policy 供字节，不清 Cookie/存储/登录态。
+        settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.setSupportMultipleWindows(false)
         settings.setGeolocationEnabled(false)
@@ -399,9 +400,17 @@ class BrowserController(
             }
         })
         webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !isLoadable(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                onShouldOverrideLoad(view, request.url)
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                localWebGuard.intercept(request)
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (isDisallowedLocalPageUrl(url)) {
+                    blockDisallowedLocalPage(view, url)
+                    return
+                }
                 this@BrowserController.url = url
                 this@BrowserController.lastError = null
                 // 换了页面：上一页的控制台缓冲清掉（只放内存）；脚本状态随新文档自动重置，这里尽早注入一次。
@@ -410,6 +419,10 @@ class BrowserController(
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (isDisallowedLocalPageUrl(url)) {
+                    blockDisallowedLocalPage(view, url)
+                    return
+                }
                 this@BrowserController.url = url
                 loaded?.complete(Unit)
                 loaded = null
@@ -418,7 +431,11 @@ class BrowserController(
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                // 单页应用在站内跳转时不重新加载页面，只有这里能知道地址变了。
+                // 单页应用 pushState / 历史后退前进也会走这里：本地页面若已不在当前允许范围立即拦下。
+                if (isDisallowedLocalPageUrl(url)) {
+                    blockDisallowedLocalPage(view, url)
+                    return
+                }
                 this@BrowserController.url = url
             }
 
@@ -431,9 +448,16 @@ class BrowserController(
                 loaded = null
             }
 
-            /** 服务器回的错误（404、500 这些）也记下来：以前只有网络错误才报，打开一个不存在的地址时模型看不出原因。 */
+            /** 服务器/拦截器回的错误（403、404、500 这些）记下来；本地虚拟主框架 4xx 直接让 open 失败关闭抛 NAVIGATION_BLOCKED。 */
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame) this@BrowserController.lastError = "HTTP ${response.statusCode}"
+                if (!request.isForMainFrame) return
+                this@BrowserController.lastError = "HTTP ${response.statusCode}"
+                if (BrowserVirtualOriginMap.isLocalVirtualHost(request.url.host)) {
+                    loaded?.completeExceptionally(
+                        BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "local page request refused: HTTP ${response.statusCode}")
+                    )
+                    loaded = null
+                }
             }
 
             /**
@@ -520,48 +544,159 @@ class BrowserController(
         webView.setBackgroundColor(color)
     }
 
-    /** 用户在地址栏里输入的：带协议的原样用；以 / 开头的当本地文件；没写协议的当 https；不像网址的（有空格）不处理。 */
+    /** 用户在地址栏里输入的：带协议的原样用；以 / 开头的当本地路径（先转虚拟 URL）；没写协议的当 https。 */
     fun navigate(input: String) {
         val text = input.trim()
         if (text.isEmpty() || text.contains(" ")) return
         load(
             when {
-                text.contains("://") -> text
-                text.startsWith("/") -> Uri.fromFile(File(text)).toString()
+                text.contains("://") || text.startsWith("/") || text.startsWith("file:", ignoreCase = true) -> text
                 else -> "https://$text"
             },
         )
     }
 
-    /** 加载一个地址（来自地址栏、模型或别的面板）；不在允许范围里的本地文件不加载。 */
-    fun load(target: String) {
-        if (runCatching { isLoadable(Uri.parse(target)) }.getOrDefault(false)) webView.loadUrl(target)
+    /**
+     * 本地 `file://` 或裸路径先经 `toVirtualUrl` 转虚拟 https origin，失败返回 null 由入口明确拒绝（绝不直接 load file://）；
+     * 已是 `.zcode-workspace.invalid` 的虚拟地址也要重新过当前 policy 与绑定；普通 http/https 原样返回。
+     */
+    private fun resolveEntryUrl(target: String): String? {
+        val text = target.trim()
+        if (text.isEmpty() || '\u0000' in text) return null
+        if (text.startsWith("/") || text.startsWith("file:", ignoreCase = true)) {
+            return localWebGuard.toVirtualUrlForInput(text)
+        }
+        if (text.startsWith("about:")) return if (text == "about:blank") text else null
+        val uri = runCatching { Uri.parse(text) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (BrowserVirtualOriginMap.isLocalVirtualHost(uri.host)) {
+            if (scheme != "https" || !localWebGuard.isVirtualUrlCurrentlyAllowed(uri)) return null
+            val detailed = localWebGuard.currentMapper().resolveVirtualDetailed(
+                uri.scheme, uri.host, uri.encodedPath, uri.port, uri.userInfo != null,
+            ) ?: return null
+            return localWebGuard.currentMapper().toVirtualUrl(detailed.canonicalPath)
+        }
+        if (scheme != "http" && scheme != "https") return null
+        return text
     }
 
-    /**
-     * 能加载的地址：网页、空白页，和允许范围内的本地文件（工作区里的 HTML 这类）。
-     * 别的不认（`intent://`、`market://`，和范围外的 `file://`——范围和引擎里护栏的一样，见 [allowsLocalPath]）。
-     */
-    private fun isLoadable(uri: Uri): Boolean = when (uri.scheme?.lowercase()) {
-        "http", "https", "about" -> true
-        "file" -> {
-            val (roots, anyLocal) = localAccess()
-            allowsLocalPath(uri.path.orEmpty(), anyLocal, roots)
+    /** 加载一个地址（地址栏、用户预览跳转、重建恢复等）；本地入口转换失败明确拒绝（不加载并把原因写进 lastError）。 */
+    fun load(target: String) {
+        val address = resolveEntryUrl(target)
+        if (address == null) {
+            noteNavigationBlocked("navigation_blocked: local path/URL is outside the allowed scope or cannot be mapped: $target")
+            return
         }
+        if (!isLoadable(Uri.parse(address))) {
+            noteNavigationBlocked("navigation_blocked: URL scheme or virtual origin is not allowed: $target")
+            return
+        }
+        webView.loadUrl(address)
+    }
+
+    /** `shouldOverrideUrlLoading` 统一处理：file:// 先 toVirtualUrl 转换（失败明确拒绝），虚拟 host 复核绑定与 policy，普通 http/https 放行。 */
+    private fun onShouldOverrideLoad(view: WebView, uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase()
+        if (BrowserVirtualOriginMap.isLocalVirtualHost(uri.host)) {
+            if (scheme == "https" && localWebGuard.isVirtualUrlCurrentlyAllowed(uri)) return false
+            noteNavigationBlocked("navigation_blocked: virtual local URL is unregistered or outside current allowed scope: $uri")
+            return true // 拦截，绝不把未注册/越界虚拟 host 交给网络层
+        }
+        if (scheme == "file") {
+            val virtual = localWebGuard.toVirtualUrlForInput(uri.toString())
+            if (virtual != null) {
+                val vUri = runCatching { Uri.parse(virtual) }.getOrNull()
+                if (vUri != null && isLoadable(vUri)) {
+                    view.loadUrl(virtual)
+                    return true
+                }
+            }
+            noteNavigationBlocked("navigation_blocked: file:// URL cannot be mapped into allowed virtual scope: $uri")
+            return true
+        }
+        if (scheme == "http" || scheme == "https") return false // 普通 http/https（含 127.0.0.1）不受影响
+        return !isLoadable(uri)
+    }
+
+    /** 能直接 loadUrl 的地址：普通 http/https、about:blank，和当前范围内已通过映射的虚拟 https origin；不含直接 file://。 */
+    private fun isLoadable(uri: Uri): Boolean = when (uri.scheme?.lowercase()) {
+        "http", "https" -> {
+            if (BrowserVirtualOriginMap.isLocalVirtualHost(uri.host)) {
+                uri.scheme.equals("https", ignoreCase = true) && localWebGuard.isVirtualUrlCurrentlyAllowed(uri)
+            } else true
+        }
+        "about" -> uri.toString() == "about:blank"
         else -> false
     }
 
+    private fun isLocalUrlStringAllowedNow(urlString: String?): Boolean {
+        if (urlString.isNullOrBlank()) return false
+        val uri = runCatching { Uri.parse(urlString) }.getOrNull() ?: return false
+        if (uri.scheme.equals("file", ignoreCase = true)) return false
+        if (BrowserVirtualOriginMap.isLocalVirtualHost(uri.host)) return localWebGuard.isVirtualUrlCurrentlyAllowed(uri)
+        return true
+    }
+
+    private fun isDisallowedLocalPageUrl(url: String?): Boolean =
+        BrowserLocalWebDecider.isLocalPageUrlString(url) && !isLocalUrlStringAllowedNow(url)
+
+    /** 历史后退/前进（含 BFCache 恢复）或 pushState 落到已不允许的本地地址时：停止加载并退到空白页，拒绝读取。 */
+    private fun blockDisallowedLocalPage(view: WebView, attemptedUrl: String?) {
+        val message = "navigation_blocked: local page is no longer inside the workspace open in the app / the allowed Download scope"
+        this@BrowserController.lastError = message
+        loaded?.completeExceptionally(BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, message))
+        loaded = null
+        view.stopLoading()
+        view.post {
+            runCatching {
+                view.stopLoading()
+                view.loadUrl("about:blank")
+            }
+        }
+    }
+
+    private fun noteNavigationBlocked(message: String) {
+        this@BrowserController.lastError = message
+    }
+
+    /** 模型/页面工具在观察或操作页面前调用：本地页面必须仍在当前允许范围内（Download 授权撤销或绑定变化后立即失败关闭）。 */
+    private fun ensureCurrentPageAllowed() {
+        val current = webView.url
+        if (isDisallowedLocalPageUrl(current)) {
+            blockDisallowedLocalPage(webView, current)
+            throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, lastError ?: "local page is outside current allowed scope")
+        }
+    }
+
+    /** 界面工具条后退/前进/刷新（非协程入口）：刷新先查本地范围；后退/前进由 doUpdateVisitedHistory/onPageStarted 与 shouldInterceptRequest 兜底。 */
+    fun userGo(action: String) {
+        when (action) {
+            "back" -> if (webView.canGoBack()) webView.goBack()
+            "forward" -> if (webView.canGoForward()) webView.goForward()
+            "reload" -> {
+                if (isDisallowedLocalPageUrl(webView.url)) {
+                    blockDisallowedLocalPage(webView, webView.url)
+                    return
+                }
+                webView.reload()
+            }
+        }
+    }
+
     internal suspend fun open(target: String): JsonObject {
-        // 模型给的也可能是本地文件的绝对路径（工作区里的 HTML）。
-        val address = if (target.startsWith("/")) Uri.fromFile(File(target)).toString() else target
-        val uri = runCatching { Uri.parse(address) }.getOrNull()
-        if (uri == null || !isLoadable(uri)) {
-            throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "only http, https and about:blank pages, and local files inside the allowed folders, can be opened: $target")
+        // 所有 file:// 与裸路径入口先 toVirtualUrl；转换失败明确抛 NAVIGATION_BLOCKED，绝不静默失败或退回 file://。
+        val address = resolveEntryUrl(target)
+            ?: throw BrowserFailure(
+                BrowserTools.NAVIGATION_BLOCKED,
+                "only http, https, about:blank and local files inside the workspace open in the app or the allowed Download/storage scope can be opened: $target",
+            )
+        if (!isLoadable(Uri.parse(address))) {
+            throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "target URL is not allowed: $target")
         }
         val done = CompletableDeferred<Unit>()
         loaded = done
         webView.loadUrl(address)
-        // 页面 15 秒还没加载完就按现状返回（很多页面一直有请求在飞）；主框架直接出错才报错。
+        // 页面 15 秒还没加载完就按现状返回（很多页面一直有请求在飞）；主框架直接出错/403/404 才抛 NAVIGATION_BLOCKED。
         val failure = runCatching { withTimeoutOrNull(15_000) { done.await() } }.exceptionOrNull()
         if (failure is BrowserFailure) throw failure
         delay(300)
@@ -569,12 +704,14 @@ class BrowserController(
     }
 
     internal suspend fun read(maxChars: Int): JsonObject {
+        ensureCurrentPageAllowed()
         val page = evaluate(BrowserScripts.read(maxChars)) ?: jsonObj()
         return JsonObject(state() + page)
     }
 
     /** 点击：先把元素滚到视口中间，再在它的中心点发一次真实的触摸（和桌面版用 CDP 发真事件是一个意思）。 */
     internal suspend fun click(ref: String?, selector: String?): JsonObject {
+        ensureCurrentPageAllowed()
         val hit = evaluate(BrowserScripts.resolve(BrowserScripts.query(ref, selector))) ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "the page did not answer")
         if (hit.str("ok") != "true") throw BrowserFailure(BrowserTools.REF_NOT_FOUND, "no element matches ${ref?.let { "ref $it" } ?: selector ?: "anything"}")
         val x = hit["x"].asNumber()?.toFloat() ?: 0f
@@ -585,6 +722,7 @@ class BrowserController(
     }
 
     internal suspend fun type(ref: String?, selector: String?, text: String, submit: Boolean): JsonObject {
+        ensureCurrentPageAllowed()
         val outcome = evaluate(BrowserScripts.type(BrowserScripts.query(ref, selector), text)) ?: jsonObj()
         if (outcome.str("ok") != "true") {
             val reason = outcome.str("reason") ?: "could not type"
@@ -596,6 +734,7 @@ class BrowserController(
     }
 
     internal suspend fun scroll(deltaY: Double?, to: String?): JsonObject {
+        ensureCurrentPageAllowed()
         when {
             to == "top" || to == "bottom" -> evaluate(BrowserScripts.scrollToEdge(to == "top"))
             deltaY != null -> webView.scrollBy(0, (deltaY * scale()).toInt())
@@ -632,8 +771,10 @@ class BrowserController(
         recordingHandle?.stop()
     }
 
-    internal suspend fun pdf(format: String, landscape: Boolean, scale: Double?, pages: String?, margins: Boolean): JsonObject =
-        capture.pdf(format, landscape, scale, pages, margins)
+    internal suspend fun pdf(format: String, landscape: Boolean, scale: Double?, pages: String?, margins: Boolean): JsonObject {
+        ensureCurrentPageAllowed()
+        return capture.pdf(format, landscape, scale, pages, margins)
+    }
 
     /**
      * 给模型的截图（`browser_screenshot`）。浏览器面板在窗口里显示着：截的就是现在的画面（点过、填过的状态都在）。
@@ -648,6 +789,7 @@ class BrowserController(
      * @param width 只在离屏渲染时用得上：视口多宽（CSS 像素）。面板显示着时就是面板里现在的样子。
      */
     internal suspend fun screenshot(width: Double?, fullPage: Boolean): JsonObject = withContext(Dispatchers.Main.immediate) {
+        ensureCurrentPageAllowed()
         val url = webView.url
         if (url.isNullOrBlank() || url == "about:blank") throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "no page has been opened yet: call browser_open first")
         val title = webView.title
@@ -661,7 +803,12 @@ class BrowserController(
         } else {
             mode = "offscreen"
             shot = try {
-                OffscreenPageRenderer(webView.context, scope).render(url, BrowserCapturePlan.offscreenCssWidth(width), fullPage, ::isLoadable)
+                OffscreenPageRenderer(webView.context, scope, localWebGuard).render(
+                    url = url,
+                    cssWidth = BrowserCapturePlan.offscreenCssWidth(width),
+                    fullPage = fullPage,
+                    isLoadable = { candidate -> isLoadable(candidate) },
+                )
             } catch (problem: Throwable) {
                 throw (problem as? BrowserFailure) ?: BrowserFailure(BrowserTools.EXECUTION_ERROR, problem.message ?: problem.toString())
             }
@@ -691,6 +838,7 @@ class BrowserController(
 
     /** 后退、前进、刷新（界面上一直有这三个键，模型以前只能靠重新打开）。等到页面停下来（或者 15 秒）再报告现在的样子。 */
     internal suspend fun go(action: String): JsonObject {
+        ensureCurrentPageAllowed()
         when (action) {
             "back" -> if (!webView.canGoBack()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "no page to go back to") else webView.goBack()
             "forward" -> if (!webView.canGoForward()) throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "no page to go forward to") else webView.goForward()
@@ -698,6 +846,7 @@ class BrowserController(
             else -> throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "unknown action $action (back / forward / reload)")
         }
         awaitSettled(NAVIGATE_TIMEOUT_MS)
+        ensureCurrentPageAllowed()
         return JsonObject(state() + jsonObj("ok" to true))
     }
 
@@ -708,6 +857,7 @@ class BrowserController(
     internal suspend fun wait(selector: String?, text: String?, timeoutMs: Long): JsonObject {
         val deadline = SystemClock.uptimeMillis() + timeoutMs.coerceIn(100, WAIT_MAX_MS)
         while (true) {
+            ensureCurrentPageAllowed()
             val probe = evaluate(BrowserScripts.wait(selector, text))
             if (probe?.str("found") == "true") return JsonObject(state() + jsonObj("ok" to true, "waited" to true))
             val reason = probe?.str("reason")?.takeIf { it.isNotBlank() }
@@ -719,6 +869,7 @@ class BrowserController(
     // ── 调试三件套 + browser_eval（1.7.4）────────────────────────────────────────
 
     private fun requirePageUrl(): String {
+        ensureCurrentPageAllowed()
         val current = webView.url
         if (current.isNullOrBlank() || current == "about:blank") {
             throw BrowserFailure(BrowserTools.RENDERER_UNREACHABLE, "no page has been opened yet: call browser_open first")

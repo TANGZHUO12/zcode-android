@@ -56,7 +56,8 @@ android {
     //        CMake / CTest / Ninja 使用稳定 GCC 入口 files/gcc/current，资源受保护，FetchContent / CPM 缓存进入项目管理。
     // 1.7.7：应用显示名改为「涂鸦打工人」；美术风格保留时尚涂鸦 / 水彩极简，国风简约退役，新国风体独立保留；
     //        外置 Pandoc、内置 Poppler、受控 PDB / JDB、显式 GCC UBSan trap；修复子智能体活动胶囊重复投影。
-    versionName = "1.7.7"
+    // 1.7.8：文档审阅/编辑/diff、受控 JS 调试器、小屏/NAS/通知修复与 P0 稳定性修复。
+    versionName = "1.7.8"
         ndk { abiFilters += "arm64-v8a" }
     }
 

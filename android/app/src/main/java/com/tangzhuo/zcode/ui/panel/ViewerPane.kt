@@ -94,13 +94,20 @@ fun ViewerPane(model: AppModel) {
         }
         return
     }
+    val appContext = LocalContext.current.applicationContext
+    val roots = remember(current, appContext) { DocumentViewer.rootsForPreview(appContext, current) }
     var text by remember(current) { mutableStateOf<JsonObject?>(null) }
     var image by remember(current) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(current) { mutableStateOf(false) }
     val document = DocumentViewer.isDocument(current)
     val legacy = DocumentViewer.isLegacy(current)
-    LaunchedEffect(current) {
+    val allowed = remember(current, roots) { FileActions.fileWithinRoots(current, roots) != null }
+    LaunchedEffect(current, roots) {
         failed = false
+        if (!allowed) {
+            failed = true
+            return@LaunchedEffect
+        }
         if (document || legacy) return@LaunchedEffect
         // 视频、音频不用读内容：交给下面的播放器（1.6.6）
         if (isVideoName(current) || isAudioName(current)) return@LaunchedEffect
@@ -129,7 +136,7 @@ fun ViewerPane(model: AppModel) {
     }
     val clipboard = LocalClipboardManager.current
     val material = MaterialTheme.colorScheme
-    val fileActions = rememberFileActions()
+    val fileActions = rememberFileActions(roots)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(32.dp).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // 回到文件面板（挑别的文件）。
@@ -146,20 +153,15 @@ fun ViewerPane(model: AppModel) {
         val content = text?.str("content")
         val bitmap = image
         when {
+            !allowed || failed -> Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                Text(Zh.WORKSPACE_FILE_TREE_OPEN_FAILED, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
+            }
             legacy -> Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
                 Text(Texts.VIEWER_LEGACY_FORMAT, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             }
-            document -> {
-                val context = LocalContext.current.applicationContext
-                val workspace = activeWorkspace(model)?.first
-                val roots = remember(workspace, context) { DocumentViewer.roots(context, workspace) }
-                DocumentView(current) { roots }
-            }
+            document -> DocumentView(current) { roots }
             isVideoName(current) -> VideoPlayer(current)
             isAudioName(current) -> AudioPlayer(current)
-            failed -> Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
-                Text(Zh.WORKSPACE_FILE_TREE_OPEN_FAILED, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
-            }
             bitmap != null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth().padding(8.dp))
             }

@@ -142,6 +142,25 @@ function readCliAdminToken() {
   return token;
 }
 
+/** NAS 的一次性启动状态：含期望 MCP 配置（含钥匙），读取后立刻删除；日志绝不带文件正文。 */
+function readNasStartupState() {
+  const file = join(statusDir, "nas-startup.json");
+  let state = null;
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof parsed.active === "boolean" && typeof parsed.paired === "boolean") {
+      const expectedMcp = parsed.expectedMcp && typeof parsed.expectedMcp === "object" && !Array.isArray(parsed.expectedMcp) ? parsed.expectedMcp : null;
+      if ((!parsed.paired || expectedMcp) && (parsed.paired || !parsed.active)) {
+        state = { active: parsed.active, paired: parsed.paired, expectedMcp };
+      }
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") log(`cannot read the NAS startup state (${error.code || "invalid JSON"}); using the non-secret switch baseline`);
+  }
+  removeLegacyFile(file);
+  return state;
+}
+
 /** 访问令牌：同一个数据目录下保持不变，存在 App 私有目录的秘密子目录里（其它 App 和模型都读不到）。 */
 function readOrCreateToken() {
   mkdirSync(statusDir, { recursive: true });
@@ -209,6 +228,7 @@ async function main() {
   // CLI 管理令牌只从秘密目录里的文件读一次，读完立刻删除。环境变量那条路是旧版本用的：
   // 这里仍然删一次是防御——万一别处把令牌塞进环境，后面起的子进程也继承不到。
   const cliAdminToken = readCliAdminToken();
+  const nasStartup = readNasStartupState();
   delete process.env.ZCODE_CLI_ADMIN_TOKEN;
   cleanupLegacyStatus();
   ensureCredentialSecret();
@@ -403,15 +423,38 @@ async function main() {
   // 就继承不到它。服务端起来后还会再清一遍两把令牌。
   delete process.env.ZCODE_CLI_ADMIN_TOKEN;
 
-  // 内置技能：engine/skills/ 下的正式文件，装到用户的技能目录，装完就是开启的。  // 现在有十五份（名单见 builtin-skills.mjs）。
+  // 内置技能：NAS 是条件技能，不随全量安装无条件出现；其余十四份照常，退役清理不跳过。
   // 要在服务端启动之前做——智能体一开始会话就读技能目录。
   try {
     const { installBuiltinSkills } = await import("./builtin-skills.mjs");
-    const installed = installBuiltinSkills({ home, engineDir, log: () => {} });
+    const installed = installBuiltinSkills({ home, engineDir, exclude: ["nas"], log: () => {} });
     log(`builtin skills: ${installed.map(skill => `${skill.name}${skill.changed ? " (installed)" : ""}`).join(", ")}`);
   } catch (error) {
     log("builtin skills failed:", error && error.stack ? error.stack : error);
   }
+  // NAS 的 MCP 与技能一起按 App 当前配对对账。旧手动配置只在精确匹配当前配对时才属于 App，否则原样保留。
+  try {
+    const { reconcileNasState } = await import("./builtin-skills.mjs");
+    if (!nasStartup) {
+      // 不用半个交接文件配一个环境布尔猜状态；连接就绪后 App 会用完整偏好再做幂等对账。
+      log("NAS reconcile skipped: no valid one-shot startup state");
+    } else {
+      if (process.env.ZCODE_NAS_ACTIVE !== undefined && (process.env.ZCODE_NAS_ACTIVE === "1") !== nasStartup.active) {
+        log("NAS startup switch baseline differs; using the complete one-shot state");
+      }
+      const outcome = reconcileNasState({
+        home,
+        engineDir,
+        active: nasStartup.active,
+        expectedMcp: nasStartup.expectedMcp,
+        log: () => {},
+      });
+      log(`NAS reconcile: active=${outcome.skill.keptUserSkill ? "user skill kept" : "App skill synced"}, MCP changed=${outcome.mcp.changed}`);
+    }
+  } catch (error) {
+    log("NAS reconcile failed:", error && error.message ? error.message : error);
+  }
+  delete process.env.ZCODE_NAS_ACTIVE;
   // 原生护栏的规则文件（tools/native/guard.c 读它，见 guard-rules.cjs）：要在服务端启动之前写好——
   // 智能体一起来就可能跑命令。写不了不影响启动：原生那一层就只做命令底线和系统调用底线（日志里会说明）。
   try {
@@ -520,6 +563,20 @@ async function main() {
       // 不带 broker 调用会把旧的假登记从配置里整条删掉（同时清免确认清单）。
       registerPdbServer({ home, nodeBin, engineDir, log });
       registerJdbServer({ home, nodeBin, engineDir, log });
+    } catch {
+      // 清理旧登记尽力而为
+    }
+  }
+  // 受控 JS 调试器（1.7.8）：每会话 stdio MCP 进程自含控制器，不设独立 HTTP broker、
+  // 不新增 TCP LISTEN，也不把 broker token 写进配置；失败时清掉旧登记并保留 disallowTools。
+  try {
+    const { registerJsServer } = await import("./js/register.mjs");
+    registerJsServer({ home, nodeBin, engineDir, nativeDir: process.env.ZCODE_NATIVE_DIR, log });
+  } catch (error) {
+    log("js debugger registration failed:", error && error.stack ? error.stack : error);
+    try {
+      const { registerJsServer } = await import("./js/register.mjs");
+      registerJsServer({ home, log });
     } catch {
       // 清理旧登记尽力而为
     }

@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
+import kotlin.coroutines.coroutineContext
 
 /** 一条会话命令发出去之后的结果。 */
 sealed interface CommandOutcome {
@@ -67,6 +69,12 @@ class ConversationSession(
     private val onActivity: () -> Unit = {},
     /** 等一条命令的回执最多多久（[dispatch]）。测试里调短。 */
     private val commandTimeoutMs: Long = COMMAND_TIMEOUT_MS,
+    /** 往前翻一页历史最多等多久（[loadOlder]）。测试里调短。 */
+    private val olderPageTimeoutMs: Long = OLDER_PAGE_TIMEOUT_MS,
+    /** 警告日志出口；默认已用 runCatching 包住 Log.w，调用处还会再包一层防测试注入的 Log 抛错。 */
+    private val logWarn: (String, Throwable?) -> Unit = { message, error ->
+        runCatching { if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message) }
+    },
 ) {
     private val reducer = ConversationReducer()
     private var services: ZCodeServices? = null
@@ -194,7 +202,23 @@ class ConversationSession(
         val first = current.rows.firstOrNull()?.rowId ?: return false
         _loadingOlder.value = true
         try {
-            val page = services.conversationRows(workspacePath, sessionId, beforeRowId = first, limit = OLDER_PAGE)
+            val page = try {
+                withTimeoutOrNull(olderPageTimeoutMs) {
+                    services.conversationRows(workspacePath, sessionId, beforeRowId = first, limit = OLDER_PAGE)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // RPC 失败 / 连接关闭：静默恢复，复位 loadingOlder；日志桩抛错也不能反杀协程。
+                runCatching { logWarn("loadOlder failed: ${error.javaClass.simpleName}", null) }
+                return false
+            }
+            if (page == null) {
+                // withTimeoutOrNull 超时返回 null；若其实是外层取消触发的 null，先 ensureActive 原样抛出取消。
+                coroutineContext.ensureActive()
+                runCatching { logWarn("loadOlder timed out after $olderPageTimeoutMs ms", null) }
+                return false
+            }
             // 取回来的时候纪元变了（会话被重建过）：手里的行已经不作数，重新要快照。
             if (page.str("atLogEpoch")?.let { it != feed.logEpoch } == true) {
                 feed.requestSnapshot("logEpochChanged")
@@ -202,6 +226,7 @@ class ConversationSession(
             }
             val older = page.objects("rows")
             val applied = reducer.prependRows(older, page.bool("hasMore") ?: older.isNotEmpty())
+            // prependRows 返回 false（含空快照/删光行后空窗口不匹配）：沿用一次强制快照，不循环重试、不改空窗口 atTop。
             if (applied) _model.value = reducer.buildModel(sessionId) else feed.requestSnapshot("olderRowsMismatch")
             return applied
         } finally {
@@ -436,6 +461,9 @@ class ConversationSession(
 
         /** 往前加载历史时一页取多少行（协议上限 200）。 */
         const val OLDER_PAGE = 60
+
+        /** 往前翻一页历史最多等 15 秒；超时返回 false 并复位 loadingOlder。 */
+        const val OLDER_PAGE_TIMEOUT_MS = 15_000L
 
         /**
          * 连着来帧的时候，两次重建模型之间至少隔这么久。50ms 是 20fps：流式输出看起来仍然是连着走的，

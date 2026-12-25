@@ -336,19 +336,26 @@ fun AddMarketplaceSourceDialog(error: String?, adding: Boolean, onDismiss: () ->
     var acknowledged by remember { mutableStateOf(false) }
     val colors = ZCodeTheme.colors
     ZDialog(onDismissRequest = { if (!adding) onDismiss() }, title = Zh.SETTINGS_PLUGINS_MARKETPLACES_ADD) {
-        Text(
-            Zh.SETTINGS_PLUGINS_MARKETPLACES_RISK_WARNING,
-            style = ZCodeType.uiBase,
-            color = colors.warningSurfaceForeground,
-            modifier = Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.warningSurface).padding(12.dp),
-        )
-        if (error != null) {
-            Text(error, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
-        }
-        ZTextField(value = source, onValueChange = { source = it }, modifier = Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_PLUGINS_MARKETPLACES_SOURCE, enabled = !adding)
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ZCheckbox(checked = acknowledged, onCheckedChange = { acknowledged = it }, enabled = !adding)
-            Text(Zh.SETTINGS_PLUGINS_MARKETPLACES_RISK_ACKNOWLEDGEMENT, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).padding(top = 4.dp))
+        // 风险提示、报错与输入区自己滚动，「添加」固定留在弹窗底部；
+        // 错误文本吃满高度时，小屏上也不会把按钮挤出窗口。
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                Zh.SETTINGS_PLUGINS_MARKETPLACES_RISK_WARNING,
+                style = ZCodeType.uiBase,
+                color = colors.warningSurfaceForeground,
+                modifier = Modifier.fillMaxWidth().clip(rememberArtStyleShape(12.dp, RoundedCornerShape(12.dp))).background(colors.warningSurface).padding(12.dp),
+            )
+            if (error != null) {
+                Text(error, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+            }
+            ZTextField(value = source, onValueChange = { source = it }, modifier = Modifier.fillMaxWidth(), placeholder = Zh.SETTINGS_PLUGINS_MARKETPLACES_SOURCE, enabled = !adding)
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZCheckbox(checked = acknowledged, onCheckedChange = { acknowledged = it }, enabled = !adding)
+                Text(Zh.SETTINGS_PLUGINS_MARKETPLACES_RISK_ACKNOWLEDGEMENT, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).padding(top = 4.dp))
+            }
         }
         Row(Modifier.align(Alignment.End)) {
             ZButton(Zh.PLUGIN_CREATOR_ADD_MARKETPLACE, onClick = { onAdd(source.trim()) }, primary = true, icon = ZIcons.Plus, enabled = acknowledged && source.isNotBlank() && !adding, loading = adding)

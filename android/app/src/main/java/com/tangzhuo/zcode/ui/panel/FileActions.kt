@@ -32,7 +32,7 @@ import java.io.File
  *    但「能不能存」必须和「设置 → 权限」里那个开关对得上——不能让用户以为没授权也能往共享存储里写。
  * 两样都只动这一份文件的副本，原文件留在工作区里（它是项目的产物）。
  */
-internal class FileActions(private val context: Context) {
+internal class FileActions(private val context: Context, private val allowedRoots: List<String>) {
     // 协程跑在主线程上：复制文件那一步单独切到后台，回到主线程之后才弹提示。
     // 安卓只许在主线程上弹提示——1.5.9 在后台线程上弹，点一次「存到下载」就崩一次（2026-12-09 真机，崩溃记录里是
     // 「Can't toast on a thread that has not called Looper.prepare()」）。
@@ -40,7 +40,11 @@ internal class FileActions(private val context: Context) {
 
     /** 分享给别的 App（系统 share 面板）。 */
     fun share(path: String) {
-        val file = File(path)
+        val file = fileWithinRoots(path, allowedRoots)
+        if (file == null) {
+            toast(context, Texts.FILE_SHARE_FAILED)
+            return
+        }
         if (!file.isFile) {
             toast(context, Texts.FILE_GONE)
             return
@@ -51,7 +55,7 @@ internal class FileActions(private val context: Context) {
             return
         }
         val intent = Intent(Intent.ACTION_SEND)
-            .setType(DocumentViewer.mimeOf(path))
+            .setType(DocumentViewer.mimeOf(file.path))
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val opened = runCatching { context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
@@ -60,7 +64,11 @@ internal class FileActions(private val context: Context) {
 
     /** 存到下载文件夹。 */
     fun saveToDownloads(path: String) {
-        val file = File(path)
+        val file = fileWithinRoots(path, allowedRoots)
+        if (file == null) {
+            toast(context, Texts.FILE_SAVE_FAILED)
+            return
+        }
         if (!file.isFile) {
             toast(context, Texts.FILE_GONE)
             return
@@ -101,6 +109,17 @@ internal class FileActions(private val context: Context) {
     }
 
     companion object {
+        /** 读、分享、复制前都重新解析 canonical 落点；卡片出现后换成越界软链也不能绕过。 */
+        internal fun fileWithinRoots(path: String, roots: List<String>): File? {
+            if (path.isBlank() || roots.isEmpty()) return null
+            val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+            val allowed = roots.any { root ->
+                val realRoot = runCatching { File(root).canonicalPath }.getOrNull()
+                realRoot != null && realRoot != "/" && (file.path == realRoot || file.path.startsWith(realRoot.trimEnd('/') + "/"))
+            }
+            return file.takeIf { allowed }
+        }
+
         /** 下载文件夹里的目标文件：重名时加「 (2)」「 (3)」，不覆盖别人的文件。 */
         internal fun uniqueTarget(dir: File, name: String): File {
             val dot = name.lastIndexOf('.')
@@ -124,7 +143,7 @@ internal class FileActions(private val context: Context) {
 
 /** 在界面里拿一份可用的 [FileActions]。 */
 @Composable
-internal fun rememberFileActions(): FileActions {
+internal fun rememberFileActions(allowedRoots: List<String>): FileActions {
     val context = LocalContext.current.applicationContext
-    return remember(context) { FileActions(context) }
+    return remember(context, allowedRoots) { FileActions(context, allowedRoots) }
 }

@@ -308,6 +308,18 @@ try {
     for (const needed of ['file-guard', '秘密/受保护目录规则', '没有固定四根限制', '固定四个可读根', '只属于 `document_screenshot` / `document_pdf`']) {
       assert.ok(docs.includes(needed), `documents 的路径范围说明缺少「${needed}」`)
     }
+    for (const needed of ['present_file', 'mcp__zcode_documents__present_file', 'paths', '最多 6 个', '只认当前工作区', '不写文件', '用户主动要文件卡片']) {
+      assert.ok(docs.includes(needed), `documents 的主动交付说明缺少「${needed}」`)
+    }
+    for (const [name, needed] of [
+      ['media', 'result.out'],
+      ['python-run', 'present_file'],
+      ['zcode-browser', 'truncated: true'],
+      ['cli', '白名单外'],
+      ['涂鸦zcode使用引导', '只有「存到下载文件夹」'],
+    ]) {
+      assert.ok(byName[name].content.includes('present_file') && byName[name].content.includes(needed), `${name} 的最终成品交付说明不完整`)
+    }
     assert.ok(!docs.includes('必须先落工作区 / `Download`，再 `read_document`'), 'documents 不能把 read_document 写成只收工作区 / Download 产物')
     for (const line of docs.split('\n')) {
       if (line.includes('read_document') || line.includes('_lint')) {
@@ -317,7 +329,7 @@ try {
     const engineSkillsKt = fs.readFileSync(path.join(engineDir, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'ui', 'composer', 'EngineBuiltinSkills.kt'), 'utf8')
     const docsIntroMatch = engineSkillsKt.match(/"documents" to "([^"]*)"/)
     assert.ok(docsIntroMatch, 'EngineBuiltinSkills.kt 找不到 documents 英文介绍')
-    for (const needle of ['no fixed four-root allowlist', 'file-guard', 'secret and protected directory rules', 'belong only to document_screenshot / document_pdf']) {
+    for (const needle of ['no fixed four-root allowlist', 'file-guard', 'secret and protected directory rules', 'belong only to document_screenshot / document_pdf', 'present_file', 'never writes files']) {
       assert.ok(docsIntroMatch[1].includes(needle), `documents 英文介绍缺少「${needle}」`)
     }
     assert.ok(!docsIntroMatch[1].includes('must land in the workspace or Download first (not'), 'documents 英文介绍仍有把 read_document 排除 $TMPDIR 的旧句')
@@ -713,6 +725,20 @@ try {
     const result = installBuiltinSkills({ home, engineDir, names: ['zcode-browser'], log: () => {} })
     assert.deepEqual(result.map(skill => skill.name), ['zcode-browser'])
     assert.deepEqual(fs.readdirSync(path.join(home, '.zcode', 'skills')), ['zcode-browser'])
+  })
+  test('1.7.8 受控 JS 调试器：19 工具、审批、无端口与只读 AST 说明一致', () => {
+    const npm = fs.readFileSync(path.join(engineDir, 'skills', 'npm-packages', 'SKILL.md'), 'utf8')
+    for (const needle of ['zcode_js', 'packageScript', 'js_start', 'js_verify', 'Dumpable==0', 'connectToMainThread', 'libzcjshard.so', 'evaluate', 'Worker fd3', 'js_print']) {
+      assert.ok(npm.includes(needle), `npm-packages 技能缺少 ${needle}`)
+    }
+    const cli = fs.readFileSync(path.join(engineDir, 'skills', 'cli', 'SKILL.md'), 'utf8')
+    for (const needle of ['zcode_js', '19 个', '默认每次审批', 'zc-tool builtin', 'Dumpable==0', 'js_verify']) {
+      assert.ok(cli.includes(needle), `cli 技能缺少 ${needle}`)
+    }
+    const intros = fs.readFileSync(path.join(engineDir, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'tangzhuo', 'zcode', 'ui', 'composer', 'EngineBuiltinSkills.kt'), 'utf8')
+    for (const needle of ['zcode_js', '19 js_* tools', 'Worker fd3', 'no HTTP broker', 'TCP listener']) {
+      assert.ok(intros.includes(needle), `内置技能英文介绍缺少 ${needle}`)
+    }
   })
 } finally {
   fs.rmSync(root, { recursive: true, force: true })

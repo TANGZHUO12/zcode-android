@@ -10,6 +10,8 @@ import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,8 @@ import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 
 /** 检查更新时出的错：message 直接显示给用户。 */
 class UpdateError(message: String) : Exception(message)
@@ -45,6 +49,9 @@ class UpdateStore private constructor(
     private val promptStore: UpdatePromptStore,
     private val clock: () -> Long,
     private val versionCode: () -> Long,
+    initialState: State = State(),
+    requestInstall: ((path: String, launch: Boolean) -> Unit)? = null,
+    canInstallPermission: (() -> Boolean)? = null,
 ) {
     /** 正式构造：检查更新的网络、提示记录、版本号和私有 SharedPreferences 都从这里来。 */
     constructor(context: Context) : this(
@@ -59,6 +66,7 @@ class UpdateStore private constructor(
     /**
      * 单测构造：不碰 Android Context / 网络，注入 fake 清单、提示记录、时钟和版本号。
      * 上报用的是真的 [UsageReporter]（里面再注入 fake transport / 编号存储），保证两条更新链走的是同一套逻辑。
+     * install 的安装器调用与权限查询也可注入 fake（默认仍走真实 ApkInstaller）。
      */
     internal constructor(
         usageReporter: UsageReporter,
@@ -66,6 +74,9 @@ class UpdateStore private constructor(
         promptStore: UpdatePromptStore,
         clock: () -> Long = { 0L },
         versionCode: () -> Long = { 1L },
+        initialState: State = State(),
+        requestInstall: ((path: String, launch: Boolean) -> Unit)? = null,
+        canInstallPermission: (() -> Boolean)? = null,
     ) : this(
         context = null,
         usageReporter = usageReporter,
@@ -73,7 +84,19 @@ class UpdateStore private constructor(
         promptStore = promptStore,
         clock = clock,
         versionCode = versionCode,
+        initialState = initialState,
+        requestInstall = requestInstall,
+        canInstallPermission = canInstallPermission,
     )
+
+    private val requestInstallAction: (String, Boolean) -> Unit = requestInstall ?: { path, launch ->
+        val appContext = requireNotNull(context) { "UpdateStore has no Context" }
+        ApkInstaller(appContext).request(path, launch)
+    }
+
+    private val canInstallAction: () -> Boolean = canInstallPermission ?: {
+        context?.packageManager?.canRequestPackageInstalls() ?: false
+    }
 
     enum class Phase { Idle, Checking, UpToDate, Available, Downloading, Downloaded, Failed }
 
@@ -98,10 +121,20 @@ class UpdateStore private constructor(
         val file: File? = null,
         /** 失败是因为还没开「安装自己编出来的 App」的权限（界面上据此多给一句去哪儿开）。 */
         val needsInstallPermission: Boolean = false,
+        /** 正在后台把 APK 写进系统安装会话：用于防重入与按钮禁用；提交/失败/取消后复位。 */
+        val installing: Boolean = false,
+        /** 安装请求已提交系统（session.commit 成功），正等待用户在系统确认框里决定。 */
+        val awaitingConfirmation: Boolean = false,
     )
 
-    private val _state = MutableStateFlow(State())
+    private val _state = MutableStateFlow(initialState)
     val state: StateFlow<State> = _state.asStateFlow()
+
+    /** 非挂起小锁：一次完成 install 检查/文件存在/占位与整体 State 构造，不用 Mutex 排队。 */
+    private val installLock = Any()
+
+    /** 权限页返回 ON_RESUME 时只消费一次的「重查权限」标志；只查权限，不自动 install、不 check。 */
+    private var recheckPermissionOnResume = false
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -178,7 +211,10 @@ class UpdateStore private constructor(
     fun acceptPrompt() {
         val info = _prompt.value ?: return
         _prompt.value = null
-        _state.value = State(phase = Phase.Available, info = info)
+        synchronized(installLock) {
+            val current = _state.value
+            _state.value = State(phase = Phase.Available, info = info, installing = current.installing)
+        }
     }
 
     private fun promptRecord(): Pair<Long?, Long?> = promptStore.read()
@@ -220,7 +256,7 @@ class UpdateStore private constructor(
     suspend fun download() {
         val info = _state.value.info ?: return
         if (_state.value.phase == Phase.Downloading) return
-        _state.update { it.copy(phase = Phase.Downloading, progress = 0f, downloadedBytes = 0, totalBytes = info.sizeBytes, error = null) }
+        _state.update { it.copy(phase = Phase.Downloading, progress = 0f, downloadedBytes = 0, totalBytes = info.sizeBytes, error = null, awaitingConfirmation = false) }
         try {
             val appContext = requireNotNull(context) { "UpdateStore has no Context" }
             val file = withContext(Dispatchers.IO) {
@@ -280,33 +316,159 @@ class UpdateStore private constructor(
     }
 
     /**
-     * 安装下载好的包：交给系统安装器（和 `zc install` 同一条路），系统随后弹确认框，用户点「安装」才装。
-     * 还没开「安装自己编出来的 App」的权限时，把这一项标出来，界面上提示去哪儿开。
+     * 安装下载好的包（协程入口，界面用 `scope.launch { install() }`）：IO 与 ApkInstaller.request 全在 [Dispatchers.IO]。
+     *  - 防重入：同一把非挂起 [installLock] 里一次完成「检查 installing + 文件存在 + 置 installing=true」，后来者直接返回不排队（不用互斥队列）；
+     *  - 进 IO 前已取消则 ensureActive 直接抛 CancellationException，安装器 0 调用；
+     *  - 拷贝/提交期间协程被取消：若 request 已经提交成功（[submitted]），保留 awaitingConfirmation 等待系统确认，不自动重发；
+     *  - 异常顺序：CancellationException 原样抛 → InstallFailure 权限/缺文件映射 → 普通失败保留 file 供重试；finally 必复位 installing。
      */
-    fun install() {
-        val file = _state.value.file ?: return
-        try {
-            val appContext = requireNotNull(context) { "UpdateStore has no Context" }
-            ApkInstaller(appContext).request(file.path, launch = true)
-            // 和 zc install 一样：请求发出去了，后面由系统确认框和 InstallResultReceiver 接手。
-            _state.update { it.copy(error = null, needsInstallPermission = false) }
-        } catch (error: InstallFailure) {
-            _state.update {
-                it.copy(
-                    phase = Phase.Failed,
-                    error = error.message,
-                    needsInstallPermission = error.code == "permission_required",
+    suspend fun install() {
+        withContext(Dispatchers.IO) {
+            val submitted = AtomicBoolean(false)
+            val file: File = synchronized(installLock) {
+                coroutineContext.ensureActive()
+                val current = _state.value
+                if (current.installing) return@withContext
+                val candidate = current.file ?: return@withContext
+                if (!candidate.isFile) {
+                    // 缓存 APK 缺失：清掉失效 file，提示重下（phase=Failed + file=null 时卡片给「下载更新」按钮），不调安装器。
+                    _state.value = current.copy(
+                        phase = Phase.Failed,
+                        file = null,
+                        error = StringsSettings.UPDATE_APK_MISSING_RETRY,
+                        needsInstallPermission = false,
+                        awaitingConfirmation = false,
+                        installing = false,
+                    )
+                    return@withContext
+                }
+                _state.value = current.copy(
+                    installing = true,
+                    awaitingConfirmation = false,
+                    error = null,
+                    needsInstallPermission = false,
                 )
+                candidate
             }
-        } catch (error: Throwable) {
-            _state.update { it.copy(phase = Phase.Failed, error = messageOf(error), needsInstallPermission = false) }
+            val callerContext = coroutineContext
+            try {
+                // 拷贝与 commit 不可被协程取消：在 NonCancellable 内做完再判外部取消，不放弃可能已提交的会话。
+                withContext(NonCancellable) {
+                    callerContext.ensureActive() // 进 IO / 调安装器前取消则安装器 0 调用
+                    requestInstallAction(file.path, true)
+                    // ApkInstaller.request 正常返回即代表 session.commit 已提交系统。
+                    submitted.set(true)
+                }
+                callerContext.ensureActive()
+                synchronized(installLock) {
+                    _state.update {
+                        it.copy(
+                            phase = if (it.file != null) Phase.Downloaded else it.phase,
+                            awaitingConfirmation = true,
+                            error = null,
+                            needsInstallPermission = false,
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                if (submitted.get()) {
+                    // 拷贝/提交期间被取消但已提交系统：保留「等待确认」，finally 复位 installing，让用户取消后还能再点、不自动重发。
+                    synchronized(installLock) {
+                        _state.update { it.copy(awaitingConfirmation = true, needsInstallPermission = false) }
+                    }
+                }
+                throw cancelled
+            } catch (error: InstallFailure) {
+                if (!submitted.get()) {
+                    if (error.code == "not_found" || (error.code != "permission_required" && !file.isFile)) {
+                        synchronized(installLock) {
+                            _state.update {
+                                it.copy(
+                                    phase = Phase.Failed,
+                                    file = null,
+                                    error = StringsSettings.UPDATE_APK_MISSING_RETRY,
+                                    needsInstallPermission = false,
+                                    awaitingConfirmation = false,
+                                )
+                            }
+                        }
+                    } else {
+                        synchronized(installLock) {
+                            _state.update {
+                                it.copy(
+                                    phase = Phase.Failed,
+                                    error = error.message,
+                                    needsInstallPermission = error.code == "permission_required",
+                                    awaitingConfirmation = false,
+                                )
+                            }
+                            if (error.code == "permission_required") recheckPermissionOnResume = true
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                runCatching { Log.w(TAG, "install request failed", error) }
+                if (!submitted.get()) {
+                    // 存储满 / I/O 失败等普通失败：保留 file，便于直接重试。
+                    synchronized(installLock) {
+                        _state.update {
+                            it.copy(
+                                phase = Phase.Failed,
+                                error = messageOf(error),
+                                needsInstallPermission = false,
+                                awaitingConfirmation = false,
+                            )
+                        }
+                    }
+                }
+            } finally {
+                synchronized(installLock) {
+                    _state.update { it.copy(installing = false) }
+                }
+            }
+        }
+    }
+
+    /** 用户点「去打开」安装权限设置页：标记下次 ON_RESUME 重查一次权限。 */
+    fun markPermissionSettingsOpened() {
+        synchronized(installLock) { recheckPermissionOnResume = true }
+    }
+
+    /**
+     * 界面 ON_RESUME 回调：仅在标记待重查权限时消费一次标志并查一次权限。
+     * 不自动 install、不调用 check()（避免额外安装与上报）。
+     */
+    fun onResume() {
+        val shouldRecheck = synchronized(installLock) {
+            if (!recheckPermissionOnResume) {
+                false
+            } else {
+                recheckPermissionOnResume = false
+                true
+            }
+        }
+        if (!shouldRecheck) return
+        val granted = runCatching { canInstallAction() }.getOrDefault(false)
+        synchronized(installLock) {
+            _state.update { current ->
+                if (granted) {
+                    current.copy(
+                        needsInstallPermission = false,
+                        error = if (current.needsInstallPermission && current.phase == Phase.Failed) null else current.error,
+                    )
+                } else {
+                    current
+                }
+            }
         }
     }
 
     /** 把状态放回「检查完了、有新版本」，下载失败之后重试用。 */
     fun backToAvailable() {
         val info = _state.value.info ?: return
-        _state.update { it.copy(phase = Phase.Available, error = null, progress = 0f, needsInstallPermission = false, info = info) }
+        synchronized(installLock) {
+            _state.update { it.copy(phase = Phase.Available, error = null, progress = 0f, needsInstallPermission = false, info = info, awaitingConfirmation = false) }
+        }
     }
 
     companion object {

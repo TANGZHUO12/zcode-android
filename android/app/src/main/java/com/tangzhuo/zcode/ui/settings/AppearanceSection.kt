@@ -124,7 +124,7 @@ fun AppearanceSection(model: AppModel) {
                         if (next != language) {
                             // 偏好先存下，界面立刻跟着变；引擎那边另说（下面问一句）。没在跑就不用问，下次启动自然按新语言来。
                             prefs.setLanguage(next)
-                            if (engineState !is EngineState.Down) restartEngineForLanguage = true
+                            if (engineState !is EngineState.Down && engineState !is EngineState.Failed) restartEngineForLanguage = true
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

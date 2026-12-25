@@ -89,11 +89,29 @@ object GccToolchain {
 
     internal data class Prepared(val home: File, val readOnlyFiles: Int)
 
+    /** 命中 `.installed` 前也必须存在的锚点（缺失说明是假完整或文件被删，必须重解）。 */
+    internal val DATA_ANCHORS = listOf(
+        "lib/gcc/aarch64-linux-android/16/libgcc.a",
+        "sysroot/include/stdio.h",
+    )
+
+    internal fun dataAnchorsPresent(dir: File): Boolean = DATA_ANCHORS.all { File(dir, it).isFile }
+
     /**
      * 测试和安装共用的核心：准备版本目录 files/gcc/<版本>/（第一次解压、写 .installed、设只读），
-     * 但不切换 current、不删旧版本——由调用方在成功后切换。解压失败返回 null，旧版本目录原样保留。
+     * 但不切换 current、不删旧版本——由调用方在成功后切换。
+     * P0-7：命中 `.installed` 必须是普通文件且锚点齐全；解压先进 staging，写标记、只读化、核对锚点全在 staging 完成后
+     * 才原子就位；失败/取消清 staging，返回 null，旧版本目录与 current 不受影响，下次可恢复。
      */
-    internal fun prepareData(filesDir: File, version: String, extractData: (File) -> Boolean): Prepared? {
+    internal fun prepareData(filesDir: File, version: String, extractData: (File) -> Boolean): Prepared? =
+        prepareDataCancellable(filesDir, version, { false }, extractData)
+
+    internal fun prepareDataCancellable(
+        filesDir: File,
+        version: String,
+        cancelCheck: () -> Boolean,
+        extractData: (File) -> Boolean,
+    ): Prepared? {
         if (version.isEmpty() || version == "." || version == "..") return null
         val root = File(filesDir, "gcc")
         // 拒绝沿父软链/非目录写入或删除：files/gcc 本身必须是真实目录，不能是软链或普通文件。
@@ -115,27 +133,63 @@ object GccToolchain {
         }
         val home = File(root, version)
         val marker = File(home, ".installed")
-        var fresh = false
-        if (!marker.exists()) {
-            Log.i(TAG, "installing GCC $version")
-            ToolchainLinks.deleteTree(home)
-            home.mkdirs()
-            if (!extractData(home)) {
-                ToolchainLinks.deleteTree(home)
+        if (marker.isFile && dataAnchorsPresent(home)) {
+            val count = try {
+                ToolchainLinks.makeFilesReadOnly(home, setOf(".installed"))
+            } catch (error: Throwable) {
+                Log.w(TAG, "GCC data $version contains a symlink or unsafe entry: ${error.message}")
                 return null
             }
-            marker.writeText(version)
-            fresh = true
+            return Prepared(home, count)
+        }
+        if (marker.exists() && !marker.isFile) {
+            Log.w(TAG, "GCC marker $marker is not a regular file; re-extracting")
+        } else if (marker.isFile && !dataAnchorsPresent(home)) {
+            Log.w(TAG, "GCC marker present but anchors missing under $home; re-extracting")
+        }
+        Log.i(TAG, "installing GCC $version")
+        val staging = File(root, ".staging-gcc-$version-${UUID.randomUUID()}")
+        try {
+            ToolchainLinks.deleteTree(staging)
+            if (!staging.mkdirs()) {
+                Log.w(TAG, "cannot create staging dir $staging")
+                return null
+            }
+            val ok = runCatching { extractData(staging) }
+                .onFailure { Log.w(TAG, "extracting GCC $version failed: ${it.message}") }
+                .getOrDefault(false)
+            if (!ok || cancelCheck() || Thread.currentThread().isInterrupted) {
+                Log.w(TAG, "GCC $version extraction failed or cancelled")
+                return null
+            }
+            val stagedMarker = File(staging, ".installed")
+            val markerOk = runCatching {
+                stagedMarker.writeText(version)
+                stagedMarker.isFile
+            }.getOrDefault(false)
+            if (!markerOk) {
+                Log.w(TAG, "cannot write .installed marker in staging for GCC $version")
+                return null
+            }
+            val count = try {
+                ToolchainLinks.makeFilesReadOnly(staging, setOf(".installed"))
+            } catch (error: Throwable) {
+                Log.w(TAG, "GCC data $version contains a symlink or unsafe entry: ${error.message}")
+                return null
+            }
+            if (!dataAnchorsPresent(staging)) {
+                Log.w(TAG, "GCC staged anchors missing for $version; not publishing")
+                return null
+            }
+            if (!ToolchainLinks.replaceDirectory(staging, home)) {
+                Log.w(TAG, "cannot publish staged GCC $version to ${home.path}")
+                return null
+            }
             Log.i(TAG, "GCC $version installed")
+            return Prepared(home, count)
+        } finally {
+            if (staging.exists() || ToolchainLinks.isSymlink(staging)) ToolchainLinks.deleteTree(staging)
         }
-        val count = try {
-            ToolchainLinks.makeFilesReadOnly(home, setOf(".installed"))
-        } catch (error: Throwable) {
-            Log.w(TAG, "GCC data $version contains a symlink or unsafe entry: ${error.message}")
-            if (fresh) ToolchainLinks.deleteTree(home)
-            return null
-        }
-        return Prepared(home, count)
     }
 
     /** 原子切换 files/gcc/current → 当前版本目录（相对目标就是版本名）；已有普通文件/目录不覆盖。 */
@@ -196,13 +250,13 @@ object GccToolchain {
      * 解压（第一次）、设成只读、建好符号链接、切换 files/gcc/current、写下数据目录的位置。返回 GCC 根目录；
      * 安装包里没带 GCC 时返回 null。解压/切换/marker 失败都返回 null（只记日志），旧版本与 current 原样保留，下次启动再试。
      */
-    fun install(context: Context): File? {
+    fun install(context: Context, cancelCheck: () -> Boolean = { false }): File? {
         if (!shipped(context)) return null
         val current = version(context) ?: run {
             Log.w(TAG, "assets/$VERSION_ASSET is missing or too short; GCC is not installed")
             return null
         }
-        val prepared = prepareData(context.filesDir, current) { home -> extract(context, home) } ?: return null
+        val prepared = prepareDataCancellable(context.filesDir, current, cancelCheck) { home -> extract(context, home, cancelCheck) } ?: return null
         val home = prepared.home
         linkPrograms(context, home)
         val activated = activate(context.filesDir, home) ?: return null
@@ -210,23 +264,20 @@ object GccToolchain {
         return activated
     }
 
-    /** `bash -c 'xz -dc | tar -xf - -C <home>'`，整包从 assets 流进 xz 的标准输入。 */
-    private fun extract(context: Context, home: File): Boolean = runCatching {
+    /** `bash -c 'xz -dc | tar -xf - -C <home>'`，整包从 assets 流进 xz 的标准输入；[home] 由 prepareData 传入 staging。 */
+    private fun extract(context: Context, home: File, cancelCheck: () -> Boolean = { false }): Boolean = runCatching {
         val bin = EnginePaths.binDir(context)
         val logFile = File(context.cacheDir, "gcc-extract.log")
-        val process = ProcessBuilder(
-            File(bin, "bash").path, "-c", "xz -dc | tar -xf - -C \"$1\"", "gcc-extract", home.path,
+        val ok = ExternalExtractRunner.runTarXz(
+            binDir = bin,
+            logFile = logFile,
+            destDir = home,
+            openInput = { context.assets.open(RUNTIME_ASSET) },
+            label = "gcc",
+            shouldAbort = cancelCheck,
         )
-            .redirectErrorStream(true)
-            .redirectOutput(logFile)
-            .apply { environment()["PATH"] = "${bin.path}:/system/bin:/system/xbin" }
-            .start()
-        context.assets.open(RUNTIME_ASSET).use { input ->
-            process.outputStream.use { output -> input.copyTo(output) }
-        }
-        val exit = process.waitFor()
-        if (exit != 0) {
-            Log.w(TAG, "unpacking $RUNTIME_ASSET failed (tar exit $exit): ${logFile.takeIf { it.isFile }?.readText()?.takeLast(2000)}")
+        if (!ok) {
+            Log.w(TAG, "unpacking $RUNTIME_ASSET failed or cancelled: ${logFile.takeIf { it.isFile }?.readText()?.takeLast(2000)}")
             return false
         }
         // tar 退出 0 也核对一眼关键文件：assets 被改坏时不要让后面每一步都报莫名其妙的错。

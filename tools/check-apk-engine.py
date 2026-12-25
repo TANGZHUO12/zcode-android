@@ -109,15 +109,17 @@ ENGINE_FILES = [
     "cmake-tools.mjs",
     # 1.7.6：首次接管 yq 技能名时靠它识别本机内置副本，漏打包会削弱旧用户同名内容的保护。
     "skills/yq/.zcode-builtin-owner",
+    # 1.7.8：NAS 是条件技能，owner 标记用于只删除 App 自己装的那一份。
+    "skills/nas/.zcode-builtin-owner",
 ]
 for _set in SET_DIRS:
     ENGINE_FILES += [f"{_set['dir']}/{_set['loader']}", f"{_set['dir']}/libc.so.6"]
-# tools/build-native.sh 编出的全部 17 个自有原生程序（与 build-native.sh 注释清单数量一一对应，缺一不可）。
+# tools/build-native.sh 编出的全部 18 个自有原生程序（与 build-native.sh 注释清单数量一一对应，缺一不可）。
 OWN_NATIVE_LIBS = [
     "libzcguard.so", "libzcrun.so", "libzccc.so", "libzcar.so", "libzcjava.so",
     "libzcpython.so", "libzcgitremote.so", "libzccli.so", "libzctool.so", "libzcguard31.so",
     "libzcshim.so", "libzcgdbfs.so", "libzcwrap.so", "libzcodebuildenv.so", "libzcprojectenv.so",
-    "libzcninjawrap.so", "libzcpopplerwrap.so",
+    "libzcninjawrap.so", "libzcpopplerwrap.so", "libzcjshard.so",
 ]
 _OTHER_NATIVE_LIBS = [
     "libld231.so", *[f"libld{item['id']}.so" for item in SET_DIRS],
@@ -807,7 +809,7 @@ def main():
         for n in names:
             if n.endswith("engine.sha256") and apk.read(n).decode("utf-8", "replace").split()[0] != expected:
                 problems.append(f"APK 里的 {n} 和引擎包对不上")
-        # NATIVE_LIBS（含全部 17 个 build-native.sh 自有 .so）必须在固定路径且本地文件存在、逐字节一致。
+        # NATIVE_LIBS（含全部 18 个 build-native.sh 自有 .so）必须在固定路径且本地文件存在、逐字节一致。
         check_native_libs(apk, names, problems)
         # protoc 的标准 .proto 库（1.7.x）：assets 里的 protoc-include.zip，要和刚打的那份对得上。
         protoc_assets = [n for n in names if n.endswith("assets/protoc-include.zip") or n == "protoc-include.zip"]

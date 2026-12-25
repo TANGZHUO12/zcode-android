@@ -171,7 +171,9 @@ try {
       assert.match(installer, new RegExp(`"${escape(name)}" to "${escape(lib)}"`), `EngineInstaller.kt 里没有 ${name} → ${lib} 的链接`);
     }
     assert.match(installer, /ProtocInclude\.install\(context\)/);
-    assert.ok(installer.indexOf("GccToolchain.install(context)") < installer.indexOf("ProtocInclude.install(context)"), "protoc 标准库要在 GCC 之后装");
+    const gccAt = installer.indexOf("GccToolchain.install(context, cancelCheck)");
+    const protocAt = installer.indexOf("ProtocInclude.install(context)");
+    assert.ok(gccAt >= 0 && protocAt > gccAt, "protoc 标准库要在 GCC 之后装，且两个调用都必须真实存在");
     const include = readFileSync(join(ktDir, "ProtocInclude.kt"), "utf8");
     assert.match(include, /fun versionDir\(sha256Text: String\): String = sha256Text\.trim\(\)\.take\(16\)/);
     assert.match(include, /installAssetZip\(context, "protoc-include", File\(context\.filesDir, "protoc"\), "protoc include"\)/);

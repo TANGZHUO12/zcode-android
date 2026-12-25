@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// 文档服务：一个 stdio 的 MCP 服务器。六个工具：读文档（read_document），写完之后的三种自检（docx_lint / xlsx_lint / pptx_lint），
-// 和算 Excel 公式的两个（xlsx_calc 只算不写；xlsx_calc_write 算完把结果写回文件）。
+// 文档服务：一个 stdio 的 MCP 服务器。十个工具：读文档（read_document），写完之后的三种自检（docx_lint / xlsx_lint / pptx_lint），
+// 算 Excel 公式的两个（xlsx_calc 只算不写；xlsx_calc_write 算完把结果写回文件），只校验、不写文件的交付工具 present_file，
+// 以及 1.7.8 的三个审阅工具：document_review / document_diff 只读免确认，document_edit 每次确认、只另存新文件。
 //
 // 为什么要单独一个服务、而不是改上游的 Read 工具：上游是另一个仓库，改它每次升级都要重放补丁；
 // 走 MCP 只加几个工具，升级上游不受影响。工具少而稳：工具前缀越稳，越不容易打掉模型的缓存。
@@ -17,10 +18,15 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Worker } from "node:worker_threads";
 import { readDocument, SUPPORTED } from "./index.mjs";
-import { readErrorText } from "./errors.mjs";
+import { documentEditErrorAction, readErrorText } from "./errors.mjs";
 import { lintDocument } from "./lint.mjs";
 import { LIMITS } from "./limits.mjs";
 import { formatCalcReport } from "./calc.mjs";
+import { MAX_PRESENT_FILES, validatePresentFiles } from "./present.mjs";
+import { documentReview } from "./document-review.mjs";
+import { documentDiff } from "./document-diff.mjs";
+import { documentEdit } from "./document-edit.mjs";
+import { workspaceHintFromMeta } from "./review-paths.mjs";
 
 const READ_TOOL = {
   name: "read_document",
@@ -104,6 +110,273 @@ const CALC_WRITE_TOOL = calcTool({
     "典型用法：openpyxl 这类库写出来的公式格没有缓存值，补上之后不重算就能看到数。",
 });
 
+const PRESENT_FILE_TOOL = {
+  name: "present_file",
+  description:
+    "把已经写好的最终成品交付成对话里的文件卡片；用户主动要文件卡片时也用这个。" +
+    "只核对文件并回传真实路径：不读正文，不创建、修改、复制、移动或删除任何文件，也不自动分享。" +
+    `paths 一次最多 ${MAX_PRESENT_FILES} 个；只收当前工作区内的普通文件，工作区外（含 Download）、越界符号链接、秘密目录和半成品都拒绝。一个路径不合规则整批不交付，修正后再调。` +
+    "文件彻底写完后再调用；中间截图、脚本、日志、.part、.tex 等中间文件不要交付，除非用户明确要的就是它们。成功后照常写一句简短交付说明；失败就修正路径或先把成品放到当前工作区，不要伪造结果。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      paths: {
+        type: "array",
+        minItems: 1,
+        maxItems: MAX_PRESENT_FILES,
+        items: { type: "string" },
+        description: "要交付的文件路径数组：可写当前工作区相对路径或工作区内绝对路径；真实路径必须仍在当前工作区内，且后缀受卡片格式白名单限制",
+      },
+    },
+    required: ["paths"],
+    additionalProperties: false,
+  },
+  // 只读、幂等、无外部副作用；allowedTools 之外，这些标记也让 Plan 模式不会误弹确认。
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  _meta: { "anthropic/alwaysLoad": true },
+};
+
+// ── 1.7.8 审阅 / diff / 审阅编辑三个新工具（旧 read_document、三种 lint、xlsx_calc* 默认行为不变）────────
+
+const READ_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const EDIT_ANNOTATIONS = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
+
+const PATH_DESC_READ = "文档路径：工作区里的相对路径按工作区解析，也可写展开后的绝对路径（不设固定四根白名单；按继承 file-guard 文件访问范围与秘密/受保护目录规则判定）";
+
+const REVIEW_TOOL = {
+  name: "document_review",
+  description:
+    "只读结构化审阅读取（免确认，不写文件）：一次返回单个 JSON（version / sourceSha256 / format / summary / items[每项带 locator] / unsupportedFeatures / 分页 nextCursor、truncated）。" +
+    "DOCX：批注、回复（w15:paraId / paraIdParent，对应批注末段 paraId）、done（commentEx），以及文本与移动修订的 original / final / markup 三视图（views）与逐条修订 locator。" +
+    "XLSX：传统批注 kind=traditionalComment 与线程批注 kind=threadedComment（含 persons 作者、parentId、done）严格分开。" +
+    "PPTX：经典批注 kind=classicComment 与备注 kind=note 分开；2018 现代批注等未展开特性写进 unsupportedFeatures，不静默当 0。" +
+    "ODT：office:annotation（tail 独立返回，dc:creator/dc:date 不混进正文 text）与 text:tracked-changes（change-info 与正文分开，change-start/end/change 对应）。" +
+    "PDF：各页 Annots 的 Subtype/Rect/Contents/IRT/NM/T(date/author)/color 等字段与页号/locator；IRT 解析到 replyTo；非可编辑子类型标注进 unsupportedFeatures。" +
+    "只支持 .docx / .xlsx / .pptx / .odt / .pdf（不支持加密、ZIP64、分卷、DTD/XXE 包；read_document 默认输出不变）。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: `${PATH_DESC_READ}；只认 docx/xlsx/pptx/odt/pdf` },
+      cursor: { type: "string", description: "上一页返回的 nextCursor（绑定 sourceSha256 与 kind/section；文件或过滤条件变了须从第一页重读）" },
+      limit: { type: "number", minimum: 1, maximum: 500, description: "每页最多返回 items 条数，默认 100，上限 500" },
+      maxChars: { type: "number", minimum: 1024, maximum: 204800, description: "字符与 UTF-8 字节双重预算，默认 122880；实际 maxBytes=min(maxChars,45000)，每块 JSON 不超过 45KB，超长预览明确标 clipped/truncated" },
+      kind: { type: "string", description: "可选过滤：按 item.kind / category / channel / commentType 过滤（如 traditionalComment、threadedComment、classicComment、note、insert）" },
+      section: { type: "string", description: "可选分区过滤：comments / revisions / annotations / notes / 具体 channel 名" },
+    },
+    required: ["path"],
+    additionalProperties: false,
+  },
+  annotations: READ_ANNOTATIONS,
+};
+
+const DIFF_TOOL = {
+  name: "document_diff",
+  description:
+    "只读语义差异比较（免确认，不写文件）：比较 basePath 与 targetPath，返回单个 JSON。" +
+    "同格式 docx/xlsx/pptx/odt/pdf：modeUsed=structured、structureScope=supported-semantic-model、exactStructure=false（真实语义模型 diff，不是全包/版式精确证明）；正文在 body.hunks，批注/备注/PDF Annots 在 comments.hunks，绝不混在一起；XLSX 用 fieldChanges + formulaChanged/cachedValueChanged 区分公式与缓存值；PDF body 是 pdf.js 抽出的页文字层，comments 是 Annots。" +
+    "跨格式（或纯文本/rtf/epub 等）：退化为真实抽取文本的行 diff，明确标 modeUsed=text、exactStructure=false，并在 comments.note 说明未对批注做结构化对比。" +
+    "硬预算：maxEditLength（默认 2000，传给 Myers diff；超限走确定性前后缀粗块降级 degraded:true）、maxHunks（单页最多 hunk 数，默认 100）、maxChars（字符与 UTF-8 字节双重预算，实际 maxBytes=min(maxChars,45000)）、cursor（绑定双方 SHA 与 mode/maxEditLength；续页须原样传这些条件，不丢 hunk）；超限标 degraded:true 与 degradeReasons，不输出 undefined 或孤立代理。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      basePath: { type: "string", description: "基准文件路径：工作区相对路径按工作区解析，也可写绝对路径（按继承 file-guard 与秘密/受保护规则判定，不设固定四根）" },
+      targetPath: { type: "string", description: "目标文件路径：工作区相对路径按工作区解析，也可写绝对路径（按继承 file-guard 与秘密/受保护规则判定，不设固定四根）" },
+      maxEditLength: { type: "number", minimum: 1, maximum: 100000, description: "Myers diff 最大编辑距离预算，默认 2000；超限时确定性降级 coarse replacement 并标 degraded:true" },
+      maxHunks: { type: "number", minimum: 1, maximum: 1000, description: "单次返回最多多少 hunk（body + comments 合计），默认 100，上限 1000" },
+      maxChars: { type: "number", minimum: 1024, maximum: 204800, description: "字符与 UTF-8 字节双重预算，默认 122880；实际 maxBytes=min(maxChars,45000)，超长 hunk 预览标 budgetDegraded，完整游标可续" },
+      cursor: { type: "string", description: "上一页返回的 nextCursor（绑定 base/target 双方 SHA-256 与 mode/maxEditLength；续页须原样传这些条件）" },
+      mode: { type: "string", enum: ["auto", "structured", "text"], description: "auto 默认（同格式五格式结构化、跨格式文本）；text 强制文本 diff；structured 强制结构化（跨格式会拒绝）" },
+    },
+    required: ["basePath", "targetPath"],
+    additionalProperties: false,
+  },
+  annotations: READ_ANNOTATIONS,
+};
+
+function opSchema(opName, extraProps, required = []) {
+  const out = {
+    type: "object",
+    properties: {
+      op: { type: "string", enum: [opName] },
+      type: { type: "string", enum: [opName], description: "与 op 等价的判别字段（op 与 type 都写时必须一致）" },
+      ...extraProps,
+    },
+    anyOf: [{ required: ["op"] }, { required: ["type"] }],
+    additionalProperties: false,
+  };
+  if (required.length > 0) out.required = [...required];
+  return out;
+}
+
+const COMMON_COMMENT_PROPS = {
+  commentId: { type: ["string", "number"] },
+  id: { type: ["string", "number"] },
+  locator: { type: "object", description: "document_review 返回的 item.locator（优先用其中的稳定 id 字段定位）" },
+  text: { type: "string", maxLength: 32768 },
+  author: { type: "string", maxLength: 32768 },
+  date: { type: "string", maxLength: 80 },
+};
+
+const LOCATOR_REVISION_PROPS = {
+  revisionId: { type: ["string", "number"] },
+  changeId: { type: "string" },
+  revisionIds: { type: "array", items: { type: ["string", "number"] }, maxItems: 100 },
+  changeIds: { type: "array", items: { type: "string" }, maxItems: 100 },
+  ids: { type: "array", items: { type: ["string", "number"] }, maxItems: 100 },
+  groupId: { type: "string" },
+  locator: { type: "object" },
+};
+
+const OPERATION_ONE_OF = [
+  opSchema("add_comment", {
+    ...COMMON_COMMENT_PROPS,
+    text: { type: "string", minLength: 1, maxLength: 32768 },
+    initials: { type: "string" },
+    parentId: { type: ["string", "number"], description: "DOCX 回复父批注 commentId" },
+    replyTo: { type: ["string", "number"] },
+    anchor: { description: "DOCX 锚点：文本字符串或 {paraId / text, occurrence}；也可给 anchorText / paraId" },
+    anchorText: { type: "string" },
+    anchorPart: { type: "string" },
+    part: { type: "string" },
+    paraId: { type: "string" },
+    occurrence: { type: "number", minimum: 1 },
+    sheet: { description: "XLSX 工作表名或从 1 起的序号" },
+    sheetIndex: { type: "number", minimum: 1 },
+    cell: { type: "string", description: "XLSX 单元格引用如 A1" },
+    ref: { type: "string" },
+    slide: { type: "number", description: "PPTX 幻灯片序号（从 1 起）" },
+    pos: { type: "object" },
+    x: { type: "number" },
+    y: { type: "number" },
+    name: { type: "string", description: "ODT office:name（可选，省略自动生成）" },
+    position: { type: "string", enum: ["before", "after"] },
+    charOffset: { type: "number", minimum: 0 },
+    xmlId: { type: "string" },
+    subtype: { type: "string", enum: ["Text", "Highlight", "StrikeOut", "Underline", "Squiggly", "FreeText"] },
+    page: { type: "number" },
+  }, []),
+  opSchema("edit_comment", {
+    ...COMMON_COMMENT_PROPS,
+    text: { type: "string", maxLength: 32768 },
+    initials: { type: "string" },
+    part: { type: "string" },
+    sheet: {},
+    cell: { type: "string" },
+    ref: { type: "string" },
+    authorId: { type: ["string", "number"] },
+    idx: { type: "number" },
+    idxRaw: {},
+    slide: { type: "number" },
+    name: { type: "string" },
+  }),
+  opSchema("delete_comment", {
+    commentId: { type: ["string", "number"] },
+    id: { type: ["string", "number"] },
+    locator: { type: "object" },
+    part: { type: "string" },
+    sheet: {},
+    cell: { type: "string" },
+    ref: { type: "string" },
+    authorId: { type: ["string", "number"] },
+    idx: { type: "number" },
+    slide: { type: "number" },
+    name: { type: "string" },
+    annotationId: { type: "string" },
+    cascade: { type: "boolean", description: "默认 false：DOCX/PDF 有回复时拒绝删除；只有显式 true 才连同回复删除" },
+    deleteReplies: { type: "boolean" },
+  }),
+  opSchema("set_done", {
+    commentId: { type: ["string", "number"] },
+    id: { type: ["string", "number"] },
+    locator: { type: "object" },
+    done: { type: "boolean" },
+  }, ["done"]),
+  opSchema("accept_revision", { ...LOCATOR_REVISION_PROPS }),
+  opSchema("reject_revision", { ...LOCATOR_REVISION_PROPS }),
+];
+
+OPERATION_ONE_OF.push(opSchema("add_annotation", {
+  subtype: { type: "string", enum: ["Text", "Highlight", "StrikeOut", "Underline", "Squiggly", "FreeText"], description: "PDF 批注子类型（默认 Text）；ODT 批注可省略" },
+  annotationType: { type: "string", enum: ["Text", "Highlight", "StrikeOut", "Underline", "Squiggly", "FreeText"] },
+  kind: { type: "string", enum: ["Text", "Highlight", "StrikeOut", "Underline", "Squiggly", "FreeText"] },
+  page: { type: "number", minimum: 1 },
+  rect: { description: "PDF [x0,y0,x1,y1] 或 {x,y,width,height}" },
+  quadPoints: { type: "array", items: { type: "number" } },
+  contents: { type: "string", maxLength: 32768, description: "PDF /Contents（Text/Highlight 等支持中文 UTF-16；FreeText 须纯 ASCII）" },
+  text: { type: "string", maxLength: 32768 },
+  author: { type: "string", maxLength: 32768 },
+  color: { type: "array", items: { type: "number" } },
+  opacity: { type: "number", minimum: 0, maximum: 1 },
+  inReplyTo: { description: "PDF 回复目标（已有批注 NM / ref / annotationId / locator）" },
+  nm: { type: "string" },
+  flags: { type: "number" },
+  name: { type: "string", description: "ODT 批注 office:name" },
+  anchorText: { type: "string" },
+  anchor: {},
+  position: { type: "string", enum: ["before", "after"] },
+  charOffset: { type: "number", minimum: 0 },
+}));
+
+OPERATION_ONE_OF.push(
+  opSchema("edit_annotation", {
+    nm: { type: "string" },
+    annotationId: { type: "string" },
+    commentId: { type: ["string", "number"] },
+    locator: { type: "object" },
+    ref: { type: "string" },
+    page: { type: "number" },
+    annotIndex: { type: "number" },
+    contents: { type: "string", maxLength: 32768 },
+    text: { type: "string", maxLength: 32768 },
+    author: { type: "string", maxLength: 32768 },
+    rect: {},
+    quadPoints: { type: "array", items: { type: "number" } },
+    color: { type: "array", items: { type: "number" } },
+    opacity: { type: "number", minimum: 0, maximum: 1 },
+  }),
+  opSchema("delete_annotation", {
+    nm: { type: "string" },
+    annotationId: { type: "string" },
+    commentId: { type: ["string", "number"] },
+    locator: { type: "object" },
+    ref: { type: "string" },
+    page: { type: "number" },
+    annotIndex: { type: "number" },
+    cascade: { type: "boolean" },
+    name: { type: "string" },
+  }),
+);
+
+const DOCUMENT_EDIT_TOOL = {
+  name: "document_edit",
+  description:
+    "文档审阅写工具（写、每次用户确认，绝不进免确认清单；绝不原地覆盖，只另存新文件）。" +
+    "path 是源文档（docx/xlsx/pptx/odt/pdf）；outputPath 可省略（默认当前工作区内 原名_reviewed.ext），已存在任何文件/软链一律拒绝覆盖；" +
+    "写路径复用 path-judge 写规则并叠加写根限制（当前工作区优先及既有文档根；秘密/受保护/App 配置缓存/软链逃逸/源硬链接异常/非普通文件全拒绝）。" +
+    "expectedSourceSha256 必填（源文件 64 位 hex SHA-256）；operations 1..50 个有界判别联合（判别字段 op 或 type），任一操作失败整次不发布。" +
+    "格式支持：① DOCX：add_comment（text、author、anchorText/paraId 锚点，parentId 回复）、edit_comment、delete_comment（有回复默认拒删，显式 cascade:true 才级联）、set_done(done)、显式 accept_revision / reject_revision（revisionId，文本与移动修订；移动联动源与目标两侧与 range markers，不做任意正文 tracked replace_text）。" +
+    "② XLSX：仅传统批注 add_comment / edit_comment / delete_comment（sheet + cell/ref + text/author）；线程批注、persons、sharedStrings、公式绝不触碰。" +
+    "③ PPTX：仅经典批注 add_comment / edit_comment / delete_comment（slide + text，或 authorId+idx 定位）；author.lastIdx 只增不减、idx 不复用已删值、既有作者 clrIdx 不变；不改备注与幻灯片 XML。" +
+    "④ ODT：批注 add_comment / edit_comment / delete_comment（保留 annotation.tail，dc:creator/dc:date 与正文分开）及 accept_revision / reject_revision（changeId；change-start/end/change 与 changed-region、office:change-info 分开同步处理）。" +
+    "⑤ PDF：add_annotation / edit_annotation / delete_annotation，支持 Text / Highlight / StrikeOut / Underline / Squiggly / FreeText（page、rect、contents、author、inReplyTo）。中文 Contents 可用于 Text/Highlight 等（UTF-16）；FreeText 仅纯 ASCII 外观，不做 CJK FreeText。原页内容流与原文字层逐字节/逐页核验不变。" +
+    "整次拒绝边界：加密、宏（含包内 vbaProject/ODT Basic）、数字签名、ZIP64、分卷、旧格式 .doc/.xls/.ppt、Strict OOXML、重复名/假 EOCD/Zip 炸弹/XXE、复杂表格修订、段落标记修订、嵌套/跨块或交叉修订、未支持 format-change 等——预检到即整次拒绝，绝不半处理。" +
+    "安全底座：严格 ZIP 预检 + xml-safe（禁 DTD/XXE、单根、命名空间与预算、局部 span 拼接未改 span 原字节不动）+ 精确 OPC Type/Content Types/主 part/防逃逸；先写同目录 O_EXCL/O_NOFOLLOW 临时文件并 fsync，从临时文件回读做 ZIP/XML/OPC/ID/悬空引用与审阅语义校验、核对未改条目本地记录字节一致与源 dev/ino/size/mtime/SHA 未变，再原子发布新路径；返回不超过 45KB UTF-8 的 JSON 回执（完整 outputPath/outputSha256/sourceSha256/changedParts/verification，长文本只给显式省略预览，resultsTotal/resultsReturned/resultsOmitted/resultsTruncated 计数齐全）。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "源文档路径：工作区相对路径按工作区解析，也可写绝对路径（受 file-guard 秘密/受保护规则约束；拒绝软链源、硬链接数>1 与非普通文件）" },
+      outputPath: { type: "string", description: "另存新文件路径（默认工作区内 原名_reviewed.ext；相对路径按工作区解析，也接受绝对路径，但必须落在允许的写根内且当前不存在）" },
+      expectedSourceSha256: { type: "string", pattern: "^[0-9a-fA-F]{64}$", description: "必填：源文件当前内容的 SHA-256（64 位十六进制），防止按过期内容编辑" },
+      operations: { type: "array", minItems: 1, maxItems: 50, items: { oneOf: OPERATION_ONE_OF }, description: "审阅编辑操作列表（有界判别联合；不支持对 DOCX 正文做任意 tracked replace_text）" },
+      author: { type: "string", description: "默认作者（operation 未写 author 时的兜底）" },
+      initials: { type: "string", description: "默认作者缩写" },
+    },
+    required: ["path", "expectedSourceSha256", "operations"],
+    additionalProperties: false,
+  },
+  annotations: EDIT_ANNOTATIONS,
+};
+
 const TOOLS = [
   READ_TOOL,
   lintTool("docx", "Word", "（表格和图片超出页宽、空段落、目录、中文字体、占位符）"),
@@ -111,6 +384,10 @@ const TOOLS = [
   lintTool("pptx", "PPT", "（占位符没替换、文字溢出文本框、页面比例、中文字体、空页）"),
   CALC_TOOL,
   CALC_WRITE_TOOL,
+  PRESENT_FILE_TOOL,
+  REVIEW_TOOL,
+  DIFF_TOOL,
+  DOCUMENT_EDIT_TOOL,
 ];
 
 /** 出错时回给模型的半句话，按工具分。 */
@@ -118,6 +395,10 @@ const ERROR_ACTION = {
   read_document: "读不了这个文档",
   xlsx_calc: "没法计算这份 Excel",
   xlsx_calc_write: "没法计算并写回这份 Excel",
+  present_file: "不能交付这些文件",
+  document_review: "读不了这个文档的审阅信息",
+  document_diff: "比较不了这两份文档",
+  document_edit: "审阅编辑失败（未发布半成品，原文件未改动）",
 };
 
 function reply(id, result) {
@@ -325,8 +606,30 @@ async function onMessage(message) {
         if (result.image) content.push({ type: "image", data: result.image.data, mimeType: result.image.mimeType });
         content.push({ type: "text", text: result.text });
         reply(id, { content, isError: false });
+      } else if (name === "document_review" || name === "document_diff" || name === "document_edit") {
+        const args = params?.arguments ?? {};
+        if (typeof args !== "object" || args === null || Array.isArray(args)) throw new Error("参数必须是 JSON 对象");
+        const meta = params?._meta;
+        const workspaceHint = workspaceHintFromMeta(meta);
+        const toolCtx = { workspaceHint, cwd: process.cwd(), env: process.env, meta };
+        const result = name === "document_review"
+          ? await documentReview(args, toolCtx)
+          : name === "document_diff"
+            ? await documentDiff(args, toolCtx)
+            : await documentEdit(args, toolCtx);
+        reply(id, { content: [{ type: "text", text: JSON.stringify(result) }], isError: false });
       } else if (name === "xlsx_calc" || name === "xlsx_calc_write") {
         reply(id, { content: [{ type: "text", text: await runCalc(name === "xlsx_calc_write", params?.arguments ?? {}) }], isError: false });
+      } else if (name === "present_file") {
+        const args = params?.arguments ?? {};
+        if (typeof args !== "object" || args === null || Array.isArray(args) || Object.keys(args).some((key) => key !== "paths")) {
+          throw new Error("只接受 paths 参数；工作区由宿主提供，不能由调用方改写");
+        }
+        const meta = params?._meta;
+        const workspaceHint = meta?.["com.zcode/request-context"]?.workspace_path ?? meta?.workspace_path;
+        const files = validatePresentFiles({ paths: args.paths, workspaceHint });
+        // 只回一个纯 JSON 文本块：Android 只信这个成功载荷里的服务端 realpath，不拿模型原始入参出卡。
+        reply(id, { content: [{ type: "text", text: JSON.stringify({ ok: true, count: files.length, paths: files.map((file) => file.path) }) }], isError: false });
       } else {
         const target = String(params?.arguments?.path ?? "").trim();
         if (target === "") throw new Error("缺少 path 参数");
@@ -334,7 +637,8 @@ async function onMessage(message) {
         reply(id, { content: [{ type: "text", text: report.text }], isError: false });
       }
     } catch (error) {
-      reply(id, { content: [{ type: "text", text: `${ERROR_ACTION[name] ?? "没法自检这个文档"}：${readErrorText(error, name === "xlsx_calc_write" ? "改" : "读")}` }], isError: true });
+      const action = name === "document_edit" ? documentEditErrorAction(error) : (ERROR_ACTION[name] ?? "没法自检这个文档");
+      reply(id, { content: [{ type: "text", text: `${action}：${readErrorText(error, name === "xlsx_calc_write" || name === "document_edit" ? "改" : "读")}` }], isError: true });
     }
     return;
   }

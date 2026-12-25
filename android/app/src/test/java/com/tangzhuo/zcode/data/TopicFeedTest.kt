@@ -1,5 +1,6 @@
 package com.tangzhuo.zcode.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -236,6 +237,106 @@ class TopicFeedTest {
         await("等不到恢复帧、报订阅失败") { feed.status.value is TopicFeed.Status.Failed }
         assertEquals("fault.subscription.recoveryFrameTimedOut", (feed.status.value as TopicFeed.Status.Failed).message)
         assertFalse(feed.recovering)
+    }
+
+    @Test
+    fun `a wire that ends normally marks the subscription as failed instead of staying subscribed`() {
+        // 断线重连的根因回归：RpcClient 会把事件管道「正常关闭」，以前 collect 一结束就什么都不做，
+        // SessionsIndex 永远停在 Ready，重连时永远不再重订，任务摘要永久断流。
+        var failed = 0
+        val feed = TopicFeed(
+            TOPIC,
+            scope,
+            { frames += it },
+            onFailed = { failed++ },
+            onSubscriptionLost = {},
+            resyncRetryDelaysMs = listOf(1L, 1L),
+            log = { logs += it },
+        )
+        feed.start(
+            TopicFeed.Plan(
+                wire = wire.receiveAsFlow(),
+                subscribe = { SUBSCRIPTION },
+                resync = { _, _, _ -> "resume" },
+                unsubscribe = {},
+            ),
+        )
+        await("订阅建立") { feed.status.value is TopicFeed.Status.Subscribed }
+        // 不是调用方主动 feed.close：模拟连接换代时 wire 被正常关闭。
+        wire.close()
+        await("静默结束被标为失效") { feed.status.value is TopicFeed.Status.Failed && failed == 1 }
+    }
+
+    @Test
+    fun `a wire ending before the subscribe ack also marks the feed failed`() {
+        var failed = 0
+        val never = CompletableDeferred<String>()
+        val feed = TopicFeed(TOPIC, scope, {}, onFailed = { failed++ }, log = { logs += it })
+        feed.start(TopicFeed.Plan(wire = wire.receiveAsFlow(), subscribe = { never.await() }, resync = { _, _, _ -> "resume" }, unsubscribe = {}))
+        wire.close()
+        await("订阅前就断流") { feed.status.value is TopicFeed.Status.Failed && failed == 1 }
+        never.cancel()
+    }
+
+    @Test
+    fun `a late subscribe ack is unsubscribed after close and cannot revive the feed`() {
+        val ack = CompletableDeferred<String>()
+        val started = CompletableDeferred<Unit>()
+        val unsubscribed = Collections.synchronizedList(ArrayList<String>())
+        val feed = TopicFeed(TOPIC, scope, {}, log = { logs += it })
+        val plan = TopicFeed.Plan(
+            wire = wire.receiveAsFlow(),
+            subscribe = { started.complete(Unit); ack.await() },
+            resync = { _, _, _ -> "resume" },
+            unsubscribe = { unsubscribed += it },
+        )
+        feed.start(plan)
+        await("订阅请求已发出") { started.isCompleted }
+        feed.close(plan)
+        ack.complete("late-subscription")
+        await("晚到 ACK 补偿退订") { unsubscribed == listOf("late-subscription") }
+        assertFalse(feed.status.value is TopicFeed.Status.Subscribed)
+    }
+
+    @Test
+    fun `an old subscribe ack cannot overwrite a restarted generation`() {
+        val firstAck = CompletableDeferred<String>()
+        val secondAck = CompletableDeferred<String>()
+        val firstStarted = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val unsubscribed = Collections.synchronizedList(ArrayList<String>())
+        val feed = TopicFeed(TOPIC, scope, {}, log = { logs += it })
+        val first = TopicFeed.Plan(wire = wire.receiveAsFlow(), subscribe = { firstStarted.complete(Unit); firstAck.await() }, resync = { _, _, _ -> "resume" }, unsubscribe = { unsubscribed += it })
+        val second = TopicFeed.Plan(wire = wire.receiveAsFlow(), subscribe = { secondStarted.complete(Unit); secondAck.await() }, resync = { _, _, _ -> "resume" }, unsubscribe = { unsubscribed += it })
+        feed.start(first)
+        await("第一代开始") { firstStarted.isCompleted }
+        feed.start(second)
+        await("第二代开始") { secondStarted.isCompleted }
+        firstAck.complete("old")
+        await("旧代退订") { unsubscribed == listOf("old") }
+        secondAck.complete("new")
+        await("新代才许就绪") { feed.status.value is TopicFeed.Status.Subscribed }
+        assertEquals(listOf("old"), unsubscribed)
+    }
+
+    @Test
+    fun `an old subscribe failure cannot fail a newer generation`() {
+        val oldAck = CompletableDeferred<String>()
+        val newAck = CompletableDeferred<String>()
+        val oldStarted = CompletableDeferred<Unit>()
+        val newStarted = CompletableDeferred<Unit>()
+        var failed = 0
+        val feed = TopicFeed(TOPIC, scope, {}, onFailed = { failed++ }, log = { logs += it })
+        val oldPlan = TopicFeed.Plan(wire = wire.receiveAsFlow(), subscribe = { oldStarted.complete(Unit); oldAck.await() }, resync = { _, _, _ -> "resume" }, unsubscribe = {})
+        val newPlan = TopicFeed.Plan(wire = wire.receiveAsFlow(), subscribe = { newStarted.complete(Unit); newAck.await() }, resync = { _, _, _ -> "resume" }, unsubscribe = {})
+        feed.start(oldPlan)
+        await("旧代开始") { oldStarted.isCompleted }
+        feed.start(newPlan)
+        await("新代开始") { newStarted.isCompleted }
+        oldAck.completeExceptionally(IllegalStateException("old failure"))
+        newAck.complete("new")
+        await("新代正常就绪") { feed.status.value is TopicFeed.Status.Subscribed }
+        assertEquals(0, failed)
     }
 
     companion object {

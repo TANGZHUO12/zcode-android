@@ -227,7 +227,7 @@ private fun ZCodeApp(model: AppModel) {
 
             engine is EngineState.Ready && ready -> AppShell(model)
 
-            else -> StartupScreen(engine, connection, initError, onStart = model.engine::start)
+            else -> StartupScreen(engine, connection, initError, onStart = model.engine::retry)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         // 登录的授权页盖在登录页上面（Q25 版：授权网页在 App 内打开）。
@@ -245,9 +245,10 @@ private fun ZCodeApp(model: AppModel) {
  */
 @Composable
 private fun StartupScreen(engine: EngineState, connection: ZCodeConnection.State, initError: String?, onStart: () -> Unit) {
-    val stopped = engine is EngineState.Down && !engine.autoRestart
+    val stopped = (engine is EngineState.Down && !engine.autoRestart) || engine is EngineState.Failed
     // 这一行状态和下面的按钮是界面文案，在 StringsChat；引擎自己给的原因（reason、连接失败的原因）原样显示。
     val text = when {
+        engine is EngineState.Failed -> engine.reason
         stopped -> (engine as EngineState.Down).reason ?: StringsChat.STARTUP_ENGINE_STOPPED
         engine is EngineState.Ready -> StringsChat.STARTUP_CONNECTING
         else -> StringsChat.STARTUP_STARTING

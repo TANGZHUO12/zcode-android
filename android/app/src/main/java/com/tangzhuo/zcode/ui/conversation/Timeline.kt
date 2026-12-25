@@ -358,6 +358,11 @@ private fun TurnGroup(
     // 正文操作栏（复制/分叉那一行）出不出：出的话钩子按钮挂它里面，不出的话按需单独出一行。
     val lastAssistantRow = remember(rows) { rows.lastOrNull { it.kind == "assistantText" } }
     val hasBodyActions = lastAssistantRow != null && session != null && shouldShowAssistantActions(lastAssistantRow, lastAssistantId, copyText)
+    // 工具行可能被折叠，不能只靠下面逐行分发出卡。工作区也必须属于这个 model，避免切会话瞬间串根。
+    val artifactWorkspace = session?.takeIf { it.sessionId == model.sessionId }?.workspacePath
+    val presentedPaths = remember(rows) { presentedPathsForTurn(rows) }
+    val artifactStartedAt = remember(rows) { artifactTurnStartedAt(rows) }
+    val legacyArtifactsReady = remember(rows) { legacyArtifactsFinished(rows) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (group in grouped) {
             if (group.collapsible) {
@@ -371,9 +376,6 @@ private fun TurnGroup(
                     "assistantText" -> {
                         AssistantText(row, onSelection)
                         if (shouldShowAssistantActions(row, lastAssistantId, copyText)) {
-                            // 这一轮说完了：正文里引用到的、还在工作区里的文件列成产物卡片（1.5.9，Artifacts.kt）。
-                            // 相对路径按这个会话的工作区补全。中途停下（interrupted）的那一轮只出「复制」，不出卡片（1.6.8，A128）。
-                            if (turnFinished(row)) ArtifactCards(app, turnRawAssistantText(rows), session?.workspacePath)
                             if (session != null) {
                                 AssistantActions(app, session, copyText, row, canFork = canForkAssistant(row), hookRows = hookRows)
                             }
@@ -389,6 +391,17 @@ private fun TurnGroup(
                     else -> Unit
                 }
             }
+        }
+        // 一轮只说完了才出卡；显式交付与旧正文引用合并去重。中途停止（A128）或流式中都不出。
+        if (legacyArtifactsReady || presentedPaths.isNotEmpty()) {
+            ArtifactCards(
+                app,
+                if (legacyArtifactsReady) turnRawAssistantText(rows) else "",
+                artifactWorkspace,
+                presentedPaths = presentedPaths,
+                turnStartedAt = artifactStartedAt,
+                filterSince = app.artifactMtimeFilterSince,
+            )
         }
         // 没有正文操作栏、但该出钩子按钮的轮（一个字没说就被钩子拦掉、只有工具的那种）：
         // 所有组画完后单独出一行只含钩子按钮的操作栏（上游 ConversationTurnGroup 的兜底分支）。

@@ -100,6 +100,7 @@ class StringsChatEnglishTest {
         assertEquals("CLI tools", ToolDisplay.kind("mcp__zcode_cli__cli_run"))
         assertEquals("PDB debugging", ToolDisplay.kind("mcp__zcode_pdb__pdb_start"))
         assertEquals("JDB debugging", ToolDisplay.kind("mcp__zcode_jdb__jdb_start"))
+        assertEquals("JS debugging", ToolDisplay.kind("mcp__zcode_js__js_start"))
         assertEquals("Tool call", ToolDisplay.kind("some_future_tool"))
         assertEquals("Tool call", ToolDisplay.kind(null))
         assertEquals("Tool call: zcode_plugin_x", ToolDisplay.kind("mcp__zcode_plugin_x__do_it"))

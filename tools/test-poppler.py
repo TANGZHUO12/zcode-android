@@ -497,12 +497,36 @@ int wrap_fault_proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer) {
     static long long start_ms = 0;
     if (start_ms == 0) start_ms = hooks_real_mono_ms();
     const char *f = getenv("WRAP_HOOK_FAIL_RSS");
+    const char *gate = getenv("WRAP_HOOK_FAIL_RSS_IF_FILE");
+    /* Optional phase gate: only fail after the real main tool creates its marker, never by guessing elapsed startup time. */
+    if (f && gate && access(gate, F_OK) != 0) return real_fn(pid, flavor, buffer);
     /* Value = real elapsed ms threshold after which RSS reads fail; "0" fails immediately (incl. preflight). */
     if (f && (hooks_real_mono_ms() - start_ms) >= atol(f)) { errno = EPERM; return -1; }
     return real_fn(pid, flavor, buffer);
 }
 #endif
 '''
+
+
+def wait_for_file(path: Path, timeout_s=3.0):
+    """有界等待真实文件事件，不用固定长 sleep 猜进程启动阶段。"""
+    deadline = time.monotonic() + timeout_s
+    while not path.exists():
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"等待文件事件超时：{path}")
+        time.sleep(0.005)
+
+
+def wait_for_path_pattern(base: Path, pattern: str, timeout_s=3.0):
+    """有界等待 wrapper 私有暂存日志出现，证明主进程已越过信号处理器安装点。"""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        matches = list(base.glob(pattern))
+        if matches:
+            return matches[0]
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"等待 wrapper 就绪文件超时：{pattern}")
+        time.sleep(0.005)
 
 
 def make_png(width: int, height: int, rgb=(25, 90, 200)) -> bytes:
@@ -1502,8 +1526,10 @@ def run_p0_and_p1_production_tests(r: Runner, host_bins, host_lib_dir):
         out_p = sb.base / "rss-fail.txt"
         out_p.write_bytes(b"OLD")
         marker = sb.base / "rss-gc.txt"
+        main_started = sb.base / "rss-main-started.pid"
         rc, _, err = sb.run("pdftotext", [str(mixed), str(out_p)], env_extra={
-            "SPY_MODE": "sleep_tree", "SPY_MARKER": str(marker), "WRAP_HOOK_FAIL_RSS": "400",
+            "SPY_MODE": "sleep_tree", "SPY_MARKER": str(marker), "SPY_PID_FILE": str(main_started),
+            "WRAP_HOOK_FAIL_RSS": "0", "WRAP_HOOK_FAIL_RSS_IF_FILE": str(main_started),
         })
         assert rc == 125, f"RSS read failure must fail closed 125, got {rc} err={err}"
         assert "RSS 读取失败" in err.decode("utf-8", "replace"), err
@@ -1538,7 +1564,8 @@ def run_signal_deadline_publish_tests(r: Runner):
         proc = subprocess.Popen([sb.path_for("pdftotext"), "-", str(out_p)],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=str(sb.base))
         try:
-            time.sleep(0.35)
+            # stdin.pdf 在阻塞读 stdin 前创建，且必然晚于 main() 的 install_main_signals。
+            wait_for_path_pattern(sb.base, ".zcode-poppler-*/logs/stdin.pdf", 3.0)
             t_sig = time.monotonic()
             proc.send_signal(signal.SIGTERM)
             out, err = proc.communicate(timeout=5)
@@ -1565,7 +1592,9 @@ def run_signal_deadline_publish_tests(r: Runner):
         proc = subprocess.Popen([sb.path_for("pdftotext"), str(mixed), str(out_p)],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=str(sb.base))
         try:
-            time.sleep(0.45)
+            # 等到真实预检子进程启动，而不是用固定 0.45s 猜 wrapper 已装好处理器且预检在跑。
+            wait_for_file(cnt, 3.0)
+            assert sb.spy_counts(cnt) == ["libzcpdfinfo.so"], sb.spy_counts(cnt)
             t_sig = time.monotonic()
             proc.send_signal(signal.SIGINT)
             out, err = proc.communicate(timeout=5)
@@ -1601,11 +1630,8 @@ def run_signal_deadline_publish_tests(r: Runner):
                 time.sleep(0.025)
 
         try:
-            # Wait until preflight finished and main child started (two processes spawned).
-            cnt_file = sb.base / "none"  # unused
-            del cnt_file
-            # Detect main start by small fixed window: preflight spy is fast (<20ms).
-            time.sleep(0.35)
+            # child.out 由 run_supervised 创建，证明主工具启动且父进程信号处理器早已安装。
+            wait_for_path_pattern(sb.base, ".zcode-poppler-*/logs/child.out", 3.0)
             t_first = time.monotonic()
             th = threading.Thread(target=spam, daemon=True)
             th.start()

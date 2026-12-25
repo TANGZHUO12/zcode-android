@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +32,11 @@ import androidx.compose.ui.unit.sp
 import com.tangzhuo.zcode.data.AppLanguage
 import com.tangzhuo.zcode.data.NasClient
 import com.tangzhuo.zcode.data.NasPrefs
-import com.tangzhuo.zcode.data.jsonObj
+import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.str
+import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Texts
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
@@ -46,13 +48,12 @@ import com.tangzhuo.zcode.ui.plural
 import com.tangzhuo.zcode.ui.theme.ZCodeTheme
 import com.tangzhuo.zcode.ui.theme.ZCodeType
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 
 /**
  * 设置里的「NAS 辅助」（1.5.8，用户 2026-12-08 定：这一版只做局域网）。
@@ -68,6 +69,8 @@ import kotlinx.serialization.json.put
 fun NasSection(model: AppModel) {
     val context = LocalContext.current
     val prefs = remember { NasPrefs(context) }
+    val actions = model.nas
+    val transactionBusy by actions.busy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     var paired by remember { mutableStateOf(prefs.paired) }
@@ -87,6 +90,18 @@ fun NasSection(model: AppModel) {
     var lastDownload by remember { mutableStateOf(prefs.lastDownloadAt) }
     var addressHint by remember { mutableStateOf<String?>(null) }
     var codeHint by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(prefs) {
+        val stop = prefs.observeChanges {
+            paired = prefs.paired
+            enabled = prefs.enabled
+            base = prefs.base
+            name = prefs.name
+            mode = prefs.mode
+            lastDownload = prefs.lastDownloadAt
+        }
+        onDispose(stop)
+    }
 
     fun fail(error: Throwable) {
         message = when (error) {
@@ -127,13 +142,7 @@ fun NasSection(model: AppModel) {
      */
     suspend fun applyPairing(baseUrl: String, token: String, pairedMode: String, hostName: String): Boolean {
         val root = NasClient.baseOf(baseUrl)
-        val config = nasMcpConfig(root, token, pairedMode)
-        model.mcp.upsert(NasPrefs.MCP_NAME, config, null, enabled = true)
-        prefs.base = root
-        prefs.token = token
-        prefs.mode = pairedMode
-        prefs.name = hostName.ifBlank { root.substringAfter("://").substringBefore(':') }
-        prefs.enabled = true
+        actions.pair(root, token, pairedMode, hostName)
         paired = true
         enabled = true
         base = prefs.base
@@ -193,20 +202,29 @@ fun NasSection(model: AppModel) {
     fun setMode(next: String) {
         if (next == mode) return
         scope.launch {
-            mode = next
-            prefs.mode = next
-            if (paired) {
-                model.mcp.upsert(NasPrefs.MCP_NAME, nasMcpConfig(prefs.base, prefs.token, next), null, enabled = prefs.enabled)
+            busy = Texts.NAS_MODE
+            message = null
+            runCatching { actions.setMode(next) }.onSuccess {
+                mode = next
                 message = Texts.NAS_MODE_CHANGED
-            }
+            }.onFailure { fail(it) }
+            busy = null
         }
     }
 
     fun setEnabled(next: Boolean) {
+        if (next == prefs.enabled || !paired) return
         scope.launch {
-            enabled = next
-            prefs.enabled = next
-            if (paired) model.mcp.upsert(NasPrefs.MCP_NAME, nasMcpConfig(prefs.base, prefs.token, prefs.mode), null, enabled = next)
+            busy = Texts.NAS_ENABLE
+            message = null
+            runCatching { actions.setEnabled(next) }.onSuccess { skill ->
+                enabled = next
+                if (skill.sub("skill")?.bool("keptUserSkill") == true) message = StringsSettings.NAS_USER_SKILL_KEPT
+            }.onFailure { error ->
+                enabled = prefs.enabled
+                fail(error)
+            }
+            busy = null
         }
     }
 
@@ -254,7 +272,7 @@ fun NasSection(model: AppModel) {
             SettingsRow(Texts.NAS_ENABLE, description = Texts.NAS_ENABLE_DESC) {
                 com.tangzhuo.zcode.ui.settings.ZSwitch(
                     checked = enabled && paired,
-                    enabled = paired,
+                    enabled = paired && busy == null && transactionBusy == 0,
                     onCheckedChange = { setEnabled(it) },
                 )
             }
@@ -351,14 +369,16 @@ fun NasSection(model: AppModel) {
                 InlineNoticeBar(Texts.NAS_NEED_REBUILD, NoticeTone.Warning)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ZButton(Texts.NAS_FORGET, outline = true, onClick = {
+                ZButton(Texts.NAS_FORGET, outline = true, enabled = busy == null && transactionBusy == 0, onClick = {
                     scope.launch {
-                        model.mcp.upsert(NasPrefs.MCP_NAME, nasMcpConfig(prefs.base, prefs.token, prefs.mode), null, enabled = false)
-                        prefs.forget()
-                        paired = false
-                        enabled = false
-                        health = null
+                        busy = Texts.NAS_FORGET
                         message = null
+                        runCatching { actions.forget() }.onSuccess {
+                            paired = false
+                            enabled = false
+                            health = null
+                        }.onFailure { fail(it) }
+                        busy = null
                     }
                 })
             }
@@ -401,24 +421,13 @@ fun NasSection(model: AppModel) {
                 guide,
                 style = ZCodeType.uiBase,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 ZButton(Texts.NAS_GUIDE_CLOSE, onClick = { showGuide = false })
             }
         }
     }
-}
-
-/** MCP 配置：一条用户级的 http 服务器，请求头里带钥匙和配合方式。 */
-internal fun nasMcpConfig(base: String, token: String, mode: String): JsonObject = buildJsonObject {
-    put("type", "http")
-    put("url", "$base/mcp")
-    put("headers", buildJsonObject {
-        put("Authorization", "Bearer $token")
-        if (mode == NasPrefs.MODE_STRONG) put("X-Nas-Mode", "strong")
-    })
-    put("timeoutMs", 90_000)
 }
 
 private fun verdictLine(health: JsonObject): String {

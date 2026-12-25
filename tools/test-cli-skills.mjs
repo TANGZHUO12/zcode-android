@@ -256,6 +256,25 @@ try {
     }
   });
 
+  test("有交付说明的随行技能统一走 present_file，白名单外产物不伪装成卡片", () => {
+    const names = [
+      "cli-curl", "cli-dart", "cli-dotnet", "cli-ffmpeg", "cli-imagemagick", "cli-latex", "cli-libtv",
+      "cli-octave", "cli-pandoc", "cli-php", "cli-python", "cli-r", "cli-rust", "cli-sqlline", "cli-ssh",
+    ];
+    for (const name of names) {
+      const content = readFileSync(join(cliSkillsRoot, name, "SKILL.md"), "utf8");
+      assert.ok(content.includes("present_file"), `${name} 没有接显式交付工具`);
+    }
+    for (const [name, boundary] of [
+      ["cli-imagemagick", "TIFF/PSD"],
+      ["cli-pandoc", "epub / odt"],
+      ["cli-rust", "二进制"],
+      ["cli-dotnet", "二进制"],
+    ]) {
+      assert.ok(readFileSync(join(cliSkillsRoot, name, "SKILL.md"), "utf8").includes(boundary), `${name} 缺少白名单外交付说明`);
+    }
+  });
+
   test("cli-libtv：包含迁入的 libtv 专属命令、登录流、证书、窄权限与开关关闭指引", () => {
     const text = readFileSync(join(cliSkillsRoot, "cli-libtv", "SKILL.md"), "utf8");
     for (const needed of [

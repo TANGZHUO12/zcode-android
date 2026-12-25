@@ -29,8 +29,9 @@ object EngineInstaller {
         return namesIn(File(engineDir, "skills")) + namesIn(File(File(engineDir, "cli"), "skills"))
     }
 
-    fun install(context: Context): File {
-        val dir = installAssetZip(context, "engine", EnginePaths.engineRoot(context), "engine")
+    fun install(context: Context, cancelCheck: () -> Boolean = { false }): File {
+        val dir = installAssetZip(context, "engine", EnginePaths.engineRoot(context), "engine", cancelCheck = cancelCheck)
+        cancelIfRequested(cancelCheck)
         linkTools(context)
         // 内置 Poppler（pdftotext / pdftoppm / pdfinfo）：数据解到 files/poppler/versions/<完整 sha256> 并设只读，
         // files/poppler/current 与 files/bin 三个入口全部走 ToolchainLinks.replace 原子切换（不进 linkTools、不删 siblings），
@@ -40,30 +41,41 @@ object EngineInstaller {
         linkGitTools(context, dir)
         // 在手机上编安卓 App 的工具包（d8、apksigner 的 jar 等），见 BuildToolsInstaller。
         BuildToolsInstaller.install(context)
+        cancelIfRequested(cancelCheck)
         // Go 工具链的标准库源码和工具链接，见 GoToolchain。安装包里没带 Go 时什么也不做。
         GoToolchain.install(context)
+        cancelIfRequested(cancelCheck)
         // GCC 16.2.0 的数据树（assets/gcc/gcc-runtime.tar.xz → files/gcc/<版本>/）、files/gcc/current 和
         // files/bin 里的链接，见 GccToolchain。安装包里没带 GCC 时什么也不做；解压失败只记日志，不影响引擎启动。
-        GccToolchain.install(context)
+        GccToolchain.install(context, cancelCheck)
+        cancelIfRequested(cancelCheck)
         // CMake 4.5 / CTest / Ninja 的资源（assets/cmake-runtime.zip → files/cmake/<版本>/）与稳定视图
         // files/share/cmake-4.5、files/share/zcode-cmake，见 CmakeToolchain。必须在 GCC 之后装：
         // 工具链文件依赖 files/gcc/current 和 files/bin/zc-gcc / zc-g++。
         CmakeToolchain.install(context)
+        cancelIfRequested(cancelCheck)
         // 精简 GDB 的运行数据（assets/gdb/gdb-runtime.tar.xz → files/gdb/<版本>/），见 GdbToolchain。
         // 不建 files/bin/gdb：模型只能经引擎里的结构化 gdb_* 工具使用，拿不到 GDB 命令行。
         GdbToolchain.install(context)
+        cancelIfRequested(cancelCheck)
         // protoc 的标准 .proto 库（assets/protoc-include.zip → files/protoc/<版本>/），见 ProtocInclude。
         // 安装包里没带 protoc 时什么也不做；解压失败只记日志，不影响引擎启动。
         ProtocInclude.install(context)
+        cancelIfRequested(cancelCheck)
         // 外置工具 cc 编纯 C 库用的 glibc 2.31 / 2.41 头（引擎目录里的 glibc-include/*.tar.xz →
         // 同目录下 231/、241/），见 GlibcInclude。每套只解一次，失败只记日志，不影响引擎启动。
-        GlibcInclude.install(context, dir)
+        GlibcInclude.install(context, dir, cancelCheck)
         return dir
+    }
+
+    private fun cancelIfRequested(cancelCheck: () -> Boolean) {
+        if (cancelCheck() || Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException("engine install cancelled")
     }
 
     /**
      * 把 assets 里的一对文件（`[name].zip`、`[name].sha256`）解压到 [root]/<指纹的前 16 位>，每个版本只解一次；
-     * 换了版本就把别的版本的目录删掉。解完留一个 `.installed` 标记。引擎包和「在手机上编安卓 App」的工具包都走这里。
+     * 换了版本就把别的版本的目录删掉。`.installed` 必须是普通文件才算已安装；解压一律先进同文件系统的 staging 目录，
+     * 在 staging 里写好 `.installed` 并核对标记是普通文件后，才整体原子 rename 就位；失败/中断清 staging，不留半成品目录与坏标记。
      */
     internal fun installAssetZip(
         context: Context,
@@ -71,38 +83,60 @@ object EngineInstaller {
         root: File,
         label: String,
         deleteOld: Boolean = true,
+        cancelCheck: () -> Boolean = { false },
     ): File {
         val version = context.assets.open("$name.sha256").bufferedReader().readText().trim().take(16)
+        return installAssetZipInto(root, version, label, { context.assets.open("$name.zip") }, deleteOld, cancelCheck)
+    }
+
+    /** 纯 JVM 可测的安装核心：staging 解压 → 写标记 → 原子就位 → 清理旧版本；任何失败清 staging 并原样抛出。 */
+    internal fun installAssetZipInto(
+        root: File,
+        version: String,
+        label: String,
+        openZip: () -> java.io.InputStream,
+        deleteOld: Boolean = true,
+        cancelCheck: () -> Boolean = { false },
+    ): File {
         val dir = File(root, version)
         val marker = File(dir, ".installed")
-        if (!marker.exists()) {
-            Log.i(TAG, "installing $label $version")
-            root.mkdirs()
-            // 先解到版本目录，成功写好 .installed 之后才删旧版本（deleteOld=true 时）；失败时旧版本和稳定链接都还在。
-            ToolchainLinks.deleteTree(dir)
-            dir.mkdirs()
-            try {
-                ZipInputStream(context.assets.open("$name.zip").buffered()).use { zip ->
-                    generateSequence { zip.nextEntry }.forEach { e ->
-                        val out = File(dir, e.name).canonicalFile
-                        val base = dir.canonicalPath.trimEnd(File.separatorChar)
-                        require(out.path == base || out.path.startsWith(base + File.separator)) { "bad entry ${e.name}" }
-                        if (e.isDirectory) out.mkdirs() else {
-                            out.parentFile?.mkdirs()
-                            out.outputStream().use { zip.copyTo(it) }
-                        }
+        if (marker.isFile) return dir
+        cancelIfRequested(cancelCheck)
+        Log.i(TAG, "installing $label $version")
+        root.mkdirs()
+        val staging = File(root, ".staging-$label-$version-${java.util.UUID.randomUUID()}")
+        try {
+            ToolchainLinks.deleteTree(staging)
+            if (!staging.mkdirs()) throw IllegalStateException("cannot create staging directory ${staging.path}")
+            ZipInputStream(openZip().buffered()).use { zip ->
+                while (true) {
+                    cancelIfRequested(cancelCheck)
+                    val e = zip.nextEntry ?: break
+                    val out = File(staging, e.name).canonicalFile
+                    val base = staging.canonicalPath.trimEnd(File.separatorChar)
+                    require(out.path == base || out.path.startsWith(base + File.separator)) { "bad entry ${e.name}" }
+                    if (e.isDirectory) out.mkdirs() else {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { output -> zip.copyTo(output) }
                     }
+                    zip.closeEntry()
                 }
-                marker.writeText(version)
-            } catch (error: Throwable) {
-                ToolchainLinks.deleteTree(dir)
-                throw error
             }
-            if (deleteOld) {
-                root.listFiles()?.filter { it.name != version }?.forEach { ToolchainLinks.deleteTree(it) }
+            cancelIfRequested(cancelCheck)
+            val stagedMarker = File(staging, ".installed")
+            stagedMarker.writeText(version)
+            if (!stagedMarker.isFile) throw IllegalStateException("marker is not a regular file for $label")
+            if (!ToolchainLinks.replaceDirectory(staging, dir)) {
+                throw IllegalStateException("cannot publish staged $label to ${dir.path}")
             }
-            Log.i(TAG, "$label $version installed")
+        } finally {
+            // 已 publish 的 staging 不存在；失败/取消时把 staging 清干净，不留半截文件或坏软链。
+            if (staging.exists() || ToolchainLinks.isSymlink(staging)) ToolchainLinks.deleteTree(staging)
         }
+        if (deleteOld) {
+            root.listFiles()?.filter { it.name != version && !it.name.startsWith(".") }?.forEach { ToolchainLinks.deleteTree(it) }
+        }
+        Log.i(TAG, "$label $version installed")
         return dir
     }
 
@@ -293,6 +327,354 @@ object EngineInstaller {
             runCatching { file.exists() && file.delete() }
                 .onFailure { Log.w(TAG, "removing ${file.name} failed", it) }
                 .onSuccess { if (it) Log.i(TAG, "removed ${file.name}") }
+        }
+    }
+}
+
+/**
+ * 外部解压子进程（`bash -c 'xz -dc | tar ...'` 等）的进程级登记与取消（P0-7）：
+ *  - 所有运行中的子进程登记在 [active]，[stopAll] 连同其管道子孙进程（xz / tar）一起杀掉并递增取消代次；
+ *  - 拷贝输入与等待退出都分段检查取消代次 / 中断标记，因此阻塞中的解压能被立即中止；
+ *  - 只管当前进程内由本对象拉起的进程，跨进程互不干扰。
+ */
+internal object ExternalExtractRunner {
+    private const val SIGKILL = 9
+    private val lock = Any()
+    private val active = HashSet<Process>()
+    private val cancelGeneration = java.util.concurrent.atomic.AtomicLong(0)
+
+    /** 已采样到的子孙 PID（按 Process 实例记）：root bash 被并发 stopAll 先杀掉、孙进程被 reparent 后，回收线程仍按这份表核实它们退出。 */
+    private val knownDescendants = java.util.concurrent.ConcurrentHashMap<Process, MutableSet<Int>>()
+
+    private val isAndroidRuntime: Boolean by lazy {
+        val vm = System.getProperty("java.vm.name").orEmpty()
+        val runtime = System.getProperty("java.runtime.name").orEmpty()
+        vm.contains("dalvik", ignoreCase = true) || runtime.contains("android", ignoreCase = true)
+    }
+
+    fun currentCancelGeneration(): Long = cancelGeneration.get()
+
+    fun isCancelled(gen: Long): Boolean = cancelGeneration.get() != gen || Thread.currentThread().isInterrupted
+
+    fun activeCount(): Int = synchronized(lock) { active.size }
+
+    /** 取 PID：优先从公共基类 java.lang.Process 取 public `pid()`（避免 package-private ProcessImpl 访问检查），回退反射字段 `pid`。 */
+    private fun pidOfProcess(p: Process): Int {
+        runCatching {
+            val m = Process::class.java.getMethod("pid")
+            val v = m.invoke(p) as? Number
+            if (v != null && v.toLong() in 1L..Int.MAX_VALUE.toLong()) return v.toInt()
+        }
+        var cls: Class<*>? = p.javaClass
+        while (cls != null) {
+            val c = cls
+            val f = runCatching { c.getDeclaredField("pid") }.getOrNull()
+            if (f != null) {
+                runCatching {
+                    f.isAccessible = true
+                    val v = f.get(p) as? Number
+                    if (v != null && v.toLong() in 1L..Int.MAX_VALUE.toLong()) return v.toInt()
+                }
+            }
+            cls = c.superclass
+        }
+        return -1
+    }
+
+    /** 纯函数：按 (pid, ppid) 表 BFS 求 [rootPid] 的全部子孙（防环）。 */
+    internal fun descendantsFromPairs(rootPid: Int, pairs: List<Pair<Int, Int>>): List<Int> {
+        if (rootPid <= 0) return emptyList()
+        val byParent = HashMap<Int, MutableList<Int>>()
+        for ((pid, ppid) in pairs) {
+            if (pid <= 0 || pid == ppid) continue
+            byParent.getOrPut(ppid) { ArrayList() }.add(pid)
+        }
+        val out = ArrayList<Int>()
+        val seen = HashSet<Int>()
+        seen.add(rootPid)
+        val queue = ArrayDeque<Int>()
+        queue.add(rootPid)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            for (child in byParent[cur].orEmpty()) {
+                if (seen.add(child)) {
+                    out.add(child)
+                    queue.add(child)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun procStatLine(pid: Int): String? =
+        runCatching { File("/proc/$pid/stat").readText(Charsets.UTF_8) }.getOrNull()
+
+    private fun parseProcStat(line: String, expectedPid: Int): Triple<Int, Char, Int>? {
+        val close = line.lastIndexOf(')')
+        if (close < 0 || close + 2 >= line.length) return null
+        val rest = line.substring(close + 1).trim().split(' ').filter { it.isNotEmpty() }
+        if (rest.size < 2) return null
+        val state = rest[0].firstOrNull() ?: return null
+        val ppid = rest[1].toIntOrNull() ?: return null
+        return Triple(expectedPid, state, ppid)
+    }
+
+    private fun descendantPids(rootPid: Int): List<Int> {
+        if (rootPid <= 0) return emptyList()
+        if (File("/proc").isDirectory) {
+            val entries = runCatching { File("/proc").listFiles()?.toList() }.getOrNull() ?: return emptyList()
+            val pairs = ArrayList<Pair<Int, Int>>(entries.size)
+            for (entry in entries) {
+                val pid = entry.name.toIntOrNull() ?: continue
+                val stat = procStatLine(pid) ?: continue
+                val parsed = parseProcStat(stat, pid) ?: continue
+                pairs.add(parsed.first to parsed.third)
+            }
+            return descendantsFromPairs(rootPid, pairs)
+        }
+        // 非 Linux/Android（如宿主机 macOS JVM 单测）：用 ps 快照建 PPID 表。
+        val pairs = runCatching {
+            val p = ProcessBuilder("/bin/ps", "-axo", "pid=,ppid=").redirectErrorStream(true).start()
+            val text = p.inputStream.readBytes().toString(Charsets.UTF_8)
+            p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            text.lineSequence().mapNotNull { line ->
+                val parts = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (parts.size < 2) null else {
+                    val pid = parts[0].toIntOrNull()
+                    val ppid = parts[1].toIntOrNull()
+                    if (pid != null && ppid != null) pid to ppid else null
+                }
+            }.toList()
+        }.getOrDefault(emptyList())
+        return descendantsFromPairs(rootPid, pairs)
+    }
+
+    /** 进程是否仍在运行（zombie 已死不再写文件，不算运行中）。 */
+    private fun isProcessRunning(pid: Int): Boolean {
+        if (pid <= 0) return false
+        if (File("/proc").isDirectory) {
+            val line = procStatLine(pid) ?: return false
+            val parsed = parseProcStat(line, pid) ?: return false
+            return parsed.second != 'Z' && parsed.second != 'X' && parsed.second != 'x'
+        }
+        return runCatching {
+            val p = ProcessBuilder("/bin/ps", "-o", "stat=", "-p", pid.toString()).redirectErrorStream(true).start()
+            val out = p.inputStream.readBytes().toString(Charsets.UTF_8).trim()
+            p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            out.isNotEmpty() && !out.startsWith("Z") && !out.startsWith("X")
+        }.getOrDefault(false)
+    }
+
+    private fun signalPids(pids: Collection<Int>, sig: Int) {
+        val clean = pids.filter { it > 0 }.distinct()
+        if (clean.isEmpty()) return
+        if (isAndroidRuntime) {
+            for (pid in clean) runCatching { android.system.Os.kill(pid, sig) }
+            return
+        }
+        // 宿主机非 Android：分批一次 /bin/kill 同时给一批 PID 发信号（不逐个起进程）。
+        for (batch in clean.chunked(128)) {
+            runCatching {
+                val cmd = ArrayList<String>(batch.size + 2)
+                cmd.add("/bin/kill")
+                cmd.add("-$sig")
+                batch.forEach { cmd.add(it.toString()) }
+                val killer = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                killer.inputStream.readBytes()
+                killer.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    private fun closePipesQuietly(p: Process) {
+        runCatching { p.outputStream.close() }
+        runCatching { p.inputStream.close() }
+        runCatching { p.errorStream.close() }
+    }
+
+    /** 非阻塞发信号杀整棵进程树（不 waitFor，供 stopAll 立即返回）：先采样子孙 PID 再连同 root 一起发 SIGKILL。 */
+    private fun signalTreeKill(p: Process, remembered: MutableSet<Int>) {
+        val rootPid = pidOfProcess(p)
+        val desc = if (rootPid > 0) descendantPids(rootPid) else emptyList()
+        remembered.addAll(desc)
+        signalPids(remembered.toList() + listOfNotNull(rootPid.takeIf { it > 0 }), SIGKILL)
+        runCatching { p.destroyForcibly() }
+        closePipesQuietly(p)
+    }
+
+    /** 杀整棵树并在返回前回收直接子进程、确认已记录的子孙全部不再运行。容忍调用线程带中断标记。 */
+    private fun abortAndReapTree(p: Process, remembered: MutableSet<Int>) {
+        var interruptedHere = false
+        try {
+            signalTreeKill(p, remembered)
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while (true) {
+                try {
+                    if (p.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) break
+                } catch (_: InterruptedException) {
+                    interruptedHere = true
+                }
+                if (System.nanoTime() > deadline) {
+                    p.destroyForcibly()
+                    runCatching { p.waitFor(1, java.util.concurrent.TimeUnit.SECONDS) }
+                    break
+                }
+            }
+            val quietDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+            while (remembered.any { isProcessRunning(it) }) {
+                if (System.nanoTime() > quietDeadline) {
+                    signalPids(remembered.filter { isProcessRunning(it) }, SIGKILL)
+                    break
+                }
+                try {
+                    java.util.concurrent.CountDownLatch(1).await(10, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    interruptedHere = true
+                }
+            }
+        } finally {
+            closePipesQuietly(p)
+            if (interruptedHere) Thread.currentThread().interrupt()
+        }
+    }
+
+    fun stopAll() {
+        cancelGeneration.incrementAndGet()
+        val snapshot = synchronized(lock) { active.toList() }
+        for (p in snapshot) {
+            val remembered = knownDescendants.getOrPut(p) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+            signalTreeKill(p, remembered)
+        }
+    }
+
+    fun runTarXz(
+        binDir: File,
+        logFile: File,
+        destDir: File,
+        openInput: () -> java.io.InputStream,
+        label: String,
+        cancelGen: Long = currentCancelGeneration(),
+        shouldAbort: () -> Boolean = { false },
+        processFactory: (ProcessBuilder) -> Process = { pb -> pb.start() },
+        onProcessStarted: ((Process) -> Unit)? = null,
+        beforeChunk: (() -> Unit)? = null,
+    ): Boolean {
+        val command = listOf(File(binDir, "bash").path, "-c", "xz -dc | tar -xf - -C \"$1\"", "$label-extract", destDir.path)
+        return runManagedProcess(
+            command = command,
+            envPath = "${binDir.path}:/system/bin:/system/xbin",
+            logFile = logFile,
+            openInput = openInput,
+            cancelGen = cancelGen,
+            shouldAbort = shouldAbort,
+            processFactory = processFactory,
+            onProcessStarted = onProcessStarted,
+            beforeChunk = beforeChunk,
+        )
+    }
+
+    fun runManagedProcess(
+        command: List<String>,
+        envPath: String?,
+        logFile: File,
+        openInput: (() -> java.io.InputStream)?,
+        cancelGen: Long = currentCancelGeneration(),
+        shouldAbort: () -> Boolean = { false },
+        processFactory: (ProcessBuilder) -> Process = { pb -> pb.start() },
+        onProcessStarted: ((Process) -> Unit)? = null,
+        beforeChunk: (() -> Unit)? = null,
+    ): Boolean {
+        if (isCancelled(cancelGen) || shouldAbort()) return false
+        val process = try {
+            val pb = ProcessBuilder(command).redirectErrorStream(true)
+            logFile.parentFile?.mkdirs()
+            pb.redirectOutput(logFile)
+            if (envPath != null) pb.environment()["PATH"] = envPath
+            processFactory(pb)
+        } catch (_: Throwable) {
+            return false
+        }
+        val remembered: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        knownDescendants[process] = remembered
+
+        var rejected = false
+        synchronized(lock) {
+            if (isCancelled(cancelGen) || shouldAbort()) rejected = true else active.add(process)
+        }
+        if (rejected) {
+            try {
+                abortAndReapTree(process, remembered)
+            } finally {
+                knownDescendants.remove(process)
+            }
+            return false
+        }
+
+        var interrupted = false
+        try {
+            onProcessStarted?.invoke(process)
+            if (openInput != null) {
+                val buf = ByteArray(64 * 1024)
+                val copied = try {
+                    var completed = false
+                    openInput().use { input ->
+                        process.outputStream.use { out ->
+                            while (true) {
+                                if (isCancelled(cancelGen) || shouldAbort()) return false
+                                beforeChunk?.invoke()
+                                val n = input.read(buf)
+                                if (n < 0) {
+                                    completed = true
+                                    break
+                                }
+                                if (isCancelled(cancelGen) || shouldAbort()) return false
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    completed
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                    false
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!copied || isCancelled(cancelGen) || shouldAbort()) return false
+            }
+            val exitCode = try {
+                var code = -1
+                while (true) {
+                    if (isCancelled(cancelGen) || shouldAbort()) return false
+                    try {
+                        if (process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                            code = process.exitValue()
+                            break
+                        }
+                    } catch (_: InterruptedException) {
+                        interrupted = true
+                        return false
+                    }
+                }
+                code
+            } catch (_: InterruptedException) {
+                interrupted = true
+                -1
+            }
+            return exitCode == 0 && !isCancelled(cancelGen) && !shouldAbort() && !interrupted
+        } finally {
+            synchronized(lock) { active.remove(process) }
+            try {
+                // 正常退出时子孙已退出、process.isAlive=false，recheck 快速通过；取消/异常/中断时整棵树杀掉并回收完再返回。
+                if (process.isAlive || remembered.any { isProcessRunning(it) } || interrupted) {
+                    abortAndReapTree(process, remembered)
+                } else {
+                    closePipesQuietly(process)
+                    runCatching { process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS) }
+                }
+            } finally {
+                knownDescendants.remove(process)
+                if (interrupted) Thread.currentThread().interrupt()
+            }
         }
     }
 }

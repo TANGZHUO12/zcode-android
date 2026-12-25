@@ -33,6 +33,30 @@ class GlibcIncludeTest {
         }
     }
 
+    /** 与 manifest file_count（GlibcInclude 内部 expected 1355/1444）一致；installSuite 会在 staging 里核对总数。 */
+    private fun expectedCount(suite: String): Int = when (suite) {
+        "231" -> 1355
+        "241" -> 1444
+        else -> headers.size
+    }
+
+    private fun writeFullTree(suite: String, dir: File) {
+        writeTree(dir)
+        val target = expectedCount(suite)
+        // CASE_PAIR 在大小写不敏感 APFS 上只占一个物理 inode，按实际物理普通文件数补足（不依赖文件系统大小写敏感性）。
+        var existing = java.nio.file.Files.walk(dir.toPath()).use { s ->
+            s.filter { java.nio.file.Files.isRegularFile(it, java.nio.file.LinkOption.NOFOLLOW_LINKS) }.count().toInt()
+        }
+        var i = 0
+        while (existing < target) {
+            val f = File(dir, "extra/h_${i.toString().padStart(4, '0')}.h")
+            f.parentFile?.mkdirs()
+            f.writeText("// extra $i\n")
+            existing++
+            i++
+        }
+    }
+
     private fun writeArchives(engineDir: File) {
         for (suite in GlibcInclude.SUITES) {
             val archive = GlibcInclude.archive(engineDir, suite)
@@ -48,16 +72,22 @@ class GlibcIncludeTest {
         val calls = mutableListOf<Pair<String, String>>()
         GlibcInclude.installSuites(engineDir, extract = { suite, archive, dir ->
             calls += archive.path to dir.path
-            writeTree(GlibcInclude.suiteDir(engineDir, suite))
+            writeFullTree(suite, dir)
             true
         })
         assertEquals(
             listOf(
-                File(engineDir, "glibc-include/231.tar.xz").path to File(engineDir, "glibc-include/231").path,
-                File(engineDir, "glibc-include/241.tar.xz").path to File(engineDir, "glibc-include/241").path,
+                File(engineDir, "glibc-include/231.tar.xz").path,
+                File(engineDir, "glibc-include/241.tar.xz").path,
             ),
-            calls,
+            calls.map { it.first },
         )
+        // 解压目标必须是同父目录下的 staging，而不是直接写正式目录。
+        for (targetPath in calls.map { it.second }) {
+            val target = File(targetPath)
+            assertEquals(File(engineDir, "glibc-include").path, target.parentFile?.path)
+            assertTrue("解压目标必须是 staging：${target.name}", target.name.startsWith(".staging-glibc-"))
+        }
         for (suite in listOf("231", "241")) {
             val dir = File(engineDir, "glibc-include/$suite")
             assertTrue(dir.isDirectory)
@@ -68,6 +98,7 @@ class GlibcIncludeTest {
             assertFalse(File(dir, "stdio.h").canExecute())
             assertFalse(File(dir, "stdio.h").canWrite())
         }
+        assertTrue(File(engineDir, "glibc-include").listFiles().orEmpty().none { it.name.startsWith(".staging-") })
         assertEquals(File(engineDir, "glibc-include/231/.installed").path, GlibcInclude.marker(engineDir, "231").path)
         assertEquals(listOf("231", "241"), GlibcInclude.SUITES)
     }
@@ -77,9 +108,9 @@ class GlibcIncludeTest {
         val engineDir = temporary.root
         writeArchives(engineDir)
         var calls = 0
-        val extract: (String, File, File) -> Boolean = { suite, _, _ ->
+        val extract: (String, File, File) -> Boolean = { suite, _, dir ->
             calls++
-            writeTree(GlibcInclude.suiteDir(engineDir, suite))
+            writeFullTree(suite, dir)
             true
         }
         GlibcInclude.installSuites(engineDir, extract = extract)
@@ -98,16 +129,16 @@ class GlibcIncludeTest {
         val logs = mutableListOf<String>()
         GlibcInclude.installSuites(
             engineDir,
-            extract = { suite, _, _ ->
+            extract = { suite, _, dir ->
                 if (suite == "231") {
-                    // 模拟 tar 中途失败：留了个半截目录，返回 false
-                    File(GlibcInclude.suiteDir(engineDir, suite), "partial.h").apply {
+                    // 模拟 tar 中途失败：staging 里留了个半截文件，返回 false
+                    File(dir, "partial.h").apply {
                         parentFile?.mkdirs()
                         writeText("x")
                     }
                     false
                 } else {
-                    writeTree(GlibcInclude.suiteDir(engineDir, suite))
+                    writeFullTree(suite, dir)
                     true
                 }
             },
@@ -115,6 +146,7 @@ class GlibcIncludeTest {
         )
         assertFalse(GlibcInclude.marker(engineDir, "231").exists())
         assertFalse(GlibcInclude.suiteDir(engineDir, "231").exists())
+        assertTrue(File(engineDir, "glibc-include").listFiles().orEmpty().none { it.name.startsWith(".staging-") })
         assertTrue(GlibcInclude.marker(engineDir, "241").isFile)
         assertTrue(logs.toString(), logs.any { "231" in it && "unpacking" in it })
     }

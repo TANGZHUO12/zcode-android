@@ -63,7 +63,7 @@ when_to_use: "手机上已安装并开启外置 ffmpeg，且任务涉及音视�
 - **内存与线程**：启动前过 45% 后台内存预算（按 **512 MB** 预估留量，不够退出码 126）；通过 `cli_run` 执行时有每秒看 `VmRSS` 的看门狗，超过 **1.5 GB** 硬上限自动停止进程组；**没有 `:media` 的重活互斥锁**，命令行直跑无运行期看门狗。**4K 软编峰值会到 1 GB 以上**，实测基线（1080p / 4K 耗时与内存）见 `references/recipes-and-limits.md`。
   - **强制规矩**：所有视频软编或复杂滤镜**默认加 `-threads 2`**（最多 `-threads 4`），绝不用默认满核 `-threads 0`；能 `-c copy` 绝不重编码；不需要 4K 时优先缩到 1080p。用户明确要 4K 重编码时先提醒内存占 1 GB 以上（建议 12 GB 及以上内存手机）、耗时较长且可能发热，同时加 `-preset veryfast -x264-params rc-lookahead=10 -filter_threads 1 -threads 2` 压低帧缓冲。**一次只跑一个大活**（见 `cli`）。
 - **联网与 HTTPS 证书**：启动器通过 `SSL_CERT_FILE` 指向引擎内置公共 CA 根证书包（`cli-certs/cacert.pem`），`ffmpeg` 拉取标准 HTTPS 资源能正常校验。网络音视频建议先下载到当前工作区本地再处理。**严禁添加 `-tls_verify 0` 跳过 TLS 证书校验**：证书校验失败如实告知用户。
-- **窄权限与下载文件夹**：`ffmpeg` 只能读写当前工作区、自己家、本项目依赖目录 `ffmpeg-cache`；只读自己程序目录、glibc 运行库、CA 证书目录（`cli-certs`）、系统只读目录（含 `/system/fonts`）。即使开了「整个存储」仍走窄规则。**绝不让 `ffmpeg` 直接读写 Download**：输入在 Download 时你先拷进工作区；成品先落工作区（如 `.zcode/artifacts/ffmpeg/`），在回话写出路径出产物卡片，用户需要存下载文件夹时再由你单独搬过去。
+- **窄权限与下载文件夹**：`ffmpeg` 只能读写当前工作区、自己家、本项目依赖目录 `ffmpeg-cache`；只读自己程序目录、glibc 运行库、CA 证书目录（`cli-certs`）、系统只读目录（含 `/system/fonts`）。即使开了「整个存储」仍走窄规则。**绝不让 `ffmpeg` 直接读写 Download**：输入在 Download 时你先拷进工作区；成品先落工作区（如 `.zcode/artifacts/ffmpeg/`），确认不是 `.part` 后用 `present_file` 出卡，用户需要存下载文件夹时再由你单独搬过去。
 - **不留半截脏文件与临时垃圾**：**输出先写到当前工作区里的 `.part`（如 `.zcode/artifacts/ffmpeg/<名>.part.<后缀>`）**，确认退出码 0 再 `mv` 到最终路径；失败立刻删 `.part`；跑完清理中间文件。**不要用模型 shell 的 `$TMPDIR` 交接**（那是 App 缓存，外置工具没权限）；工具进程内部的临时目录由启动器指到工具家 `tmp/`。通用权限、退出码回话见 `cli`。
 
 ---

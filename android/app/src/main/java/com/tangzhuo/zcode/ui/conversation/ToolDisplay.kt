@@ -51,6 +51,7 @@ internal object ToolDisplay {
                 server == "zcode_gdb" -> if (AppLanguage.current == AppLanguage.EN_US) "GDB debugging" else "GDB 调试"
                 server == "zcode_pdb" -> if (AppLanguage.current == AppLanguage.EN_US) "PDB debugging" else "PDB 调试"
                 server == "zcode_jdb" -> if (AppLanguage.current == AppLanguage.EN_US) "JDB debugging" else "JDB 调试"
+                server == "zcode_js" -> if (AppLanguage.current == AppLanguage.EN_US) "JS debugging" else "JS 调试"
                 server == "nas" -> "NAS"
                 server.isEmpty() -> StringsChat.TOOL_KIND_FALLBACK
                 else -> StringsChat.TOOL_KIND_CALL_SERVER.replace("{server}", server)

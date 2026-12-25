@@ -872,6 +872,9 @@ class VaultLockedOut(val retryAfterSeconds: Long, val failures: Int, val lockedU
 
 class VaultCorruptError : VaultError("密码箱文件被改过或者坏了")
 
+/** 会话已经锁定（[VaultStore.VaultSession.close] 之后）：专用类型，调用方不靠中文消息判断。 */
+class VaultClosedError : VaultError("密码箱已经锁上了")
+
 class VaultDeviceKeyMissing : VaultError("这台手机上的设备钥匙不见了")
 
 class VaultDeviceKeyError : VaultError("设备钥匙对不上")
@@ -1050,7 +1053,7 @@ class VaultStore(val file: File) {
         private var closed = false
 
         private fun ensureOpen() {
-            if (closed) throw VaultError("密码箱已经锁上了")
+            if (closed) throw VaultClosedError()
         }
 
         private fun reload(): VaultFile = store.locked {
@@ -1103,10 +1106,18 @@ class VaultStore(val file: File) {
 
         fun vaultSnapshot(): VaultFile = store.locked { reload() }
 
+        /**
+         * 和读写共用同一把 store 锁：close 返回时要么排在正在进行的写入之后（那次写入已完整落盘），
+         * 要么排在它前面（本次及之后的所有操作都在锁内先被 ensureOpen 拒绝，不写盘）。
+         * closed=true 与 vmk.fill(0) 在同一临界区完成，重复 close 幂等。
+         */
         override fun close() {
-            if (closed) return
-            closed = true
-            vmk.fill(0)
+            store.locked {
+                if (!closed) {
+                    closed = true
+                    vmk.fill(0)
+                }
+            }
         }
 
         @Suppress("unused")

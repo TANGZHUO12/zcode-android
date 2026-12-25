@@ -202,6 +202,7 @@ class BrandTextTest {
         assertEquals("密码箱", BrandDisplay.mcpDisplayName("zcode_vault"))
         assertEquals("PDB 调试", BrandDisplay.mcpDisplayName("zcode_pdb"))
         assertEquals("JDB 调试", BrandDisplay.mcpDisplayName("zcode_jdb"))
+        assertEquals("JS 调试", BrandDisplay.mcpDisplayName("zcode_js"))
         assertEquals("my-custom-mcp", BrandDisplay.mcpDisplayName("my-custom-mcp"))
         assertEquals("nas", BrandDisplay.mcpDisplayName("nas"))
 

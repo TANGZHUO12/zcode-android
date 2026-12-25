@@ -4,7 +4,7 @@
 
 - `engine/build-engine.mjs` 开头的 `applyUpstreamPatches()`：按文件名顺序逐个 `git apply`；
   已经打过的（`git apply --reverse --check` 能过）跳过；两边都对不上就报错，不带着半套改动去构建。
-- 补丁只改少量、集中的文件。现在有四个：
+- 补丁只改少量、集中的文件。现在有六个（不含已经退役的 0002）：
   - `0001-toolset-order-and-probe.patch`：工具清单稳定排序、指纹探针、可选会话冻结（见 `docs/02` 的「工具清单与缓存」）。
   - （`0002-git-snapshot-isomorphic-git.patch` 在 1.6.2 退役：手机上有了真的 git 命令，上游本来就会用 git 取快照，不需要退路。
     从上游源码里撤掉的办法：`git apply --reverse` 那份补丁；已经撤过了。）
@@ -22,6 +22,10 @@
     模型看不到 `OffPeakCreate` / `OffPeakList` 两个闲时任务工具（安卓没有这个功能的界面和调度）。
     只改判定函数一处，不动动态工作流工具（`Workflow` / `CreateWorkflow` / `AmendWorkflow` / `ResumeWorkflowRun` / `EvalWorkflowSnippet`）。
     改的是上游源码，构建后要**全量重编引擎**（`node engine/build-engine.mjs`，不能 `--skip-build`）才生效。
+  - `0006-document-edit-single-approval.patch`（1.7.8）：把 `document_edit` 标成 `alwaysAsk` 且不允许记忆放行；
+    权限服务在 `allowAlways=false` 时不再采用会话免确认规则，build / guarded / yolo / plan 都逐次确认。
+  - `0007-notification-existing-only.patch`（1.7.8）：为被动通知观察补齐 `existing-only` 的 Host、wire capability 与 CLI 原子守卫；
+    runtime 不存在或会话不在 live 状态只返回 unavailable，不启动进程、不 cold resume 历史 session，普通订阅默认行为不变。
 
 ## 加/改补丁的步骤
 

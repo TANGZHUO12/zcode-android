@@ -195,7 +195,7 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 必须遵守的红线：
 
 1. **没有管理类工具**：你不能装、删、开关或换档；不要假装能装，也不要去别处下载二进制来跑。工具版本钉死，也没有升级换版这个动作。
-2. **绝不让外置工具直接碰下载文件夹（`Download`）**：输入在 `Download` 里时，先由你拷进当前工作区再交给工具；工具的产物先落当前工作区，在回话里写出路径出产物卡片（用户可点「存到下载文件夹」），用户明确要求存进 `Download` 时再由你单独搬运。
+2. **绝不让外置工具直接碰下载文件夹（`Download`）**：输入在 `Download` 里时，先由你拷进当前工作区再交给工具；工具的最终产物先落当前工作区，再调 `mcp__zcode_documents__present_file`（`paths` 数组）出卡，用户可点「存到下载文件夹」。白名单外的 `.tar.gz`、`.log`、`.so`、二进制等直接给路径，不要强出卡；用户明确要求存进 `Download` 时再由你单独搬运。
 3. **不要碰工具的两个私有目录**：程序目录 `files/cli/<名字>/` 模型只读；工具家目录 `files/cli-home/<名字>/` 模型**连读都不许，更不许写或塞文件**。
 4. **临时文件**：外置工具自己的 `$TMPDIR` 已被启动器指到它家目录下的 `tmp/`，工具内部临时文件用工具自己的接口（Python 的 `tempfile`）建；**模型 shell 的 `$TMPDIR` 是 App 缓存、外置工具没权限，跨侧交接一律用工作区里的文件**。不要用系统命令（`sh -c "echo … > …"`、`mktemp`）去建工具家的临时文件。
 5. **不要拿系统命令去读外置工具碰不到的地方**：`python` 里 `subprocess` 起的 `/system/bin/cat`、R 的 `system()` 拉起的安卓 bionic 程序**受的是整机护栏而不是该工具的窄权限**，仍然只碰当前工作区和本项目依赖目录；要读文件用工具自己的接口（窄权限会拦住并给出原因）。**Pandoc 的外部子进程接口则全部禁用（模型使用规则，代码没有硬阻断）**：Lua `os.execute` / `io.popen` / `pandoc.pipe` 和外部 `--filter` 在本工具链一律禁止——这是模型纪律，Pandoc 本体未为此打补丁、启动器也不拦 `--filter` 参数，代码层面没有硬阻断；违规调用**行为不保证、可能直接失败**（glibc 2.41 libc 编译串里的 shell 路径是 `/bin/sh`，而安卓没有该路径且 `guard.c` / `glibc-shim.c` 不重写它，Pandoc 下未做真机实测，既不保证能起 bionic 子进程也不保证一定失败）。**若违规真的拉起了 bionic 子进程**，其权限是**顶层护栏范围**（安卓版 `libzcguard.so` 按顶层规则判：含 App 非保护区域和**其他 App 项目**，并按文件访问范围设置含 `Download` 或整个存储；秘密目录与命令底线等通用规则仍在），**不继承 Pandoc 的 glibc 窄权限**，绝不能把 Pandoc 主进程窄权限当成安全边界。Pandoc 的外部处理一律由模型分步做、走工作区模型转递；Lua filter 只用 `--lua-filter` 做进程内 AST / 文本变换。
@@ -231,3 +231,11 @@ description: 在这台手机上使用官方 Linux（glibc）扩展工具（清�
 - 模型没有安装、删除、开关或换档的工具；工具版本钉死、不会升版；模型也没法让内置媒体 / 文档 / 内置 Python 自动去调外置工具（没有桥，只走工作区文件交接）。
 - `zc-tool cc` 只支持纯 C，不支持 C++ / Fortran / 汇编；Octave / PHP / OCR / LaTeX / Pandoc 这次编不了扩展。
 - 直接按绝对路径执行工具程序仍然不行（要经 `zc-tool` / `cli_run`）；工具内部自己调编译器（`R CMD SHLIB` / `build.rs` / `phpize`）不行，改成模型分步做。
+
+## 1.7.8 受控 JS 调试器（不是外置 CLI）
+
+需要断点、单步、局部变量、只读表达式或 Node 文档脚本校验时，用内置 MCP `zcode_js`（19 个 `js_*` 工具，默认每次审批）。它不是第 18 个外置工具，不在「设置 → CLI」、不经 `cli_run`、不在 `zc-tool builtin` 名单，也不给普通 `node` / pnpm / `cli_serve` 注入启动参数。
+
+- `js_start` 直接用工作区 `.js/.cjs/.mjs` 文件，或用 `packageScript` + `packageDir` + 显式 `phase`；只接受单个 `node <工作区脚本>` 和字面量参数，不经过 pnpm/sh。Worker fd3 + `connectToMainThread()`，没有 HTTP broker、TCP LISTEN 或 broker token。
+- `js_print` 用封闭 AST 只读子集；任意 `evaluate`、函数调用、赋值、条件断点、attach、Worker 跟随都禁。`js_source` 只读工作区源码，`js_output` 增量读取输出，`js_verify` 只接受自然退出 0、且 `expectedOutput` 相对启动前基线有变化（大小、修改时间、SHA-256 任一不同，或启动前不存在）的产物；三者全同按旧产物报 `unchanged`，旧产物不冒充新结果。
+- 目标进程组独立于普通 Node；bootstrap 首 `await` 前清理 execArgv/NODE_OPTIONS 并自验 `Dumpable==0`（内核的 `/proc/self/status` 不输出这一行时，按本线程 `/proc` 文件属主为 root 判定加固已生效）。`libzcjshard.so` 只做 `PR_SET_DUMPABLE(0)`，不改变其它工具或护栏。终端 PTY、CMake 步骤、条件断点和任意表达式本版不做。

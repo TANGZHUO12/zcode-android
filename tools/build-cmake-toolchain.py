@@ -40,9 +40,9 @@ NINJA_PATCH_SHA256 = "33f8e267f596e4a72fec4eb508eb8f638e06137d606020b02d434e0d38
 CMAKE_PATCHED_TREE_SHA256 = "b100fffa296f5e5a140aa71c39df8dd7220d0463ab327b181532761e492c3462"
 NINJA_PATCHED_TREE_SHA256 = "da56f24e1d4e3ee10494be26e6fe8628e5c1a674178dae65f861093a5d9973c1"
 
-HOST_CMAKE_SHA256 = "a5c22d1d80694a18c0d2f9468e5337a28cf645d6932dda28d20bc96a275ea480"
-HOST_CTEST_SHA256 = "e29e7fe4c7196ee2e0bca006f837ffad25b3f06a0e3bb6de014528f8ab6aee7a"
-HOST_NINJA_SHA256 = "e2007a6120f7ba378bfea5557d6373c35bf05ef00b5758c186cfbb16f223a6b2"
+HOST_CMAKE_CONTENT_SHA256 = "512187f88ca8b72bbcb1eedbdc39e21cec06e63cb1a6f5e79bf10d96d3aea7db"
+HOST_CTEST_CONTENT_SHA256 = "209a1d849a7237e816512fe6df1390016aa383e5f6f135e458fe8f1f6d38033f"
+HOST_NINJA_CONTENT_SHA256 = "394db5a9b44838859dba410caefd0df607871a2fb2c482dd6ed49c8c96b2dbb7"
 
 ANDROID_CMAKE_SHA256 = "23a8e5531b52cb33658b3af7cc3919a76bc5814e12874c753fc8a7f6f1623697"
 ANDROID_CTEST_SHA256 = "86de3251156772f32f49f2f8f3c6f51559baa0ef9c3e66d112b38f6892249122"
@@ -98,6 +98,46 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha256_macho_host_bytes(raw) -> str:
+    """宿主 Mach-O 的确定性内容摘要：仅在内存中排除 Apple 随机 UUID 与签名数据，绝不修改二进制。"""
+    data = bytearray(raw)
+    if len(data) < 32 or struct.unpack_from("<I", data, 0)[0] != 0xFEEDFACF:
+        raise ValueError("不是 64 位小端 Mach-O")
+    ncmds = struct.unpack_from("<I", data, 16)[0]
+    sizeofcmds = struct.unpack_from("<I", data, 20)[0]
+    if ncmds > 4096 or sizeofcmds > len(data) - 32:
+        raise ValueError("Mach-O 加载命令表越界")
+    offset = 32
+    signatures = []
+    for _ in range(ncmds):
+        if offset + 8 > len(data):
+            raise ValueError("Mach-O 加载命令截断")
+        cmd, cmdsize = struct.unpack_from("<II", data, offset)
+        if cmdsize < 8 or cmdsize % 8 or offset + cmdsize > len(data):
+            raise ValueError("Mach-O 加载命令长度非法")
+        if cmd == 0x1B:  # LC_UUID：Apple 链接器每次随机生成，不参与确定性内容比较。
+            if cmdsize < 24:
+                raise ValueError("LC_UUID 长度非法")
+            data[offset + 8:offset + 24] = b"\0" * 16
+        elif cmd == 0x1D:  # LC_CODE_SIGNATURE：签名数据单独经 codesign --verify 验证。
+            if cmdsize < 16:
+                raise ValueError("LC_CODE_SIGNATURE 长度非法")
+            dataoff, datasize = struct.unpack_from("<II", data, offset + 8)
+            if dataoff > len(data) or datasize > len(data) - dataoff:
+                raise ValueError("Mach-O 签名区越界")
+            signatures.append((dataoff, dataoff + datasize))
+        offset += cmdsize
+    if offset != 32 + sizeofcmds:
+        raise ValueError("Mach-O 加载命令表长度不一致")
+    for start, end in signatures:
+        data[start:end] = b"\0" * (end - start)
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_macho_host(path: Path) -> str:
+    return sha256_macho_host_bytes(path.read_bytes())
 
 
 def compute_tree_hash(root: Path):
@@ -490,9 +530,9 @@ def check_host_outputs(report: Report, root: Path):
     share_dir = check_dir(report, root, base + "/share", "宿主输出")
     if bin_dir is not None:
         expected = [
-            ("cmake", HOST_CMAKE_SHA256, "cmake version 4.5.2"),
-            ("ctest", HOST_CTEST_SHA256, "ctest version 4.5.2"),
-            ("ninja", HOST_NINJA_SHA256, "1.13.2"),
+            ("cmake", HOST_CMAKE_CONTENT_SHA256, "cmake version 4.5.2"),
+            ("ctest", HOST_CTEST_CONTENT_SHA256, "ctest version 4.5.2"),
+            ("ninja", HOST_NINJA_CONTENT_SHA256, "1.13.2"),
         ]
         names = sorted(p.name for p in bin_dir.iterdir())
         expected_names = sorted(name for name, _, _ in expected)
@@ -507,10 +547,24 @@ def check_host_outputs(report: Report, root: Path):
                 continue
             if not os.access(str(path), os.X_OK):
                 report.problem("%s 不可执行" % rel)
-            actual = sha256_file(path)
+            try:
+                actual = sha256_macho_host(path)
+            except ValueError as error:
+                report.problem("%s 无法计算确定性 Mach-O 摘要：%s" % (rel, error))
+                continue
             if actual != expected_sha:
-                report.problem("%s 的 SHA-256 不匹配：实际 %s，期望 %s" % (rel, actual, expected_sha))
+                report.problem("%s 的确定性内容 SHA-256 不匹配：实际 %s，期望 %s" % (rel, actual, expected_sha))
             check_macho_host(report, path, rel)
+            if os.path.isfile("/usr/bin/codesign"):
+                signed = subprocess.run(
+                    ["/usr/bin/codesign", "--verify", "--strict", str(path)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=30,
+                    check=False,
+                )
+                if signed.returncode != 0:
+                    report.problem("%s 的代码签名无效：%s" % (rel, signed.stderr.decode("utf-8", "replace").strip()))
             try:
                 proc = subprocess.run(
                     [str(path), "--version"],

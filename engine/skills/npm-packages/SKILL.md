@@ -131,3 +131,15 @@ node "$ZCODE_ENGINE_DIR/npm/launch.mjs" add lodash
 "$ZCODE_NATIVE_DIR/libzctool.so" run python 脚本.py      # 输入 / 产物都放工作区
 "$ZCODE_NATIVE_DIR/libzctool.so" run ffmpeg -version
 ```
+
+## 1.7.8 受控 JS 调试器（`zcode_js`）
+
+需要暂停、下断点、单步、看局部变量或只读表达式时，用内置 `zcode_js`（19 个 `js_*` 工具，默认每次审批），不是 `npm` / `node` / `cli_serve` 的新启动参数。它不会改普通 `node`、pnpm、上游 server 或常驻服务的行为。
+
+- `js_start`：直接给 `path`（工作区内 `.js/.cjs/.mjs`），或给 `packageScript` + `packageDir` + 显式 `phase`（主脚本或某个 pre/post）。packageScript 只解析单个 `node <工作区脚本>` 与字面量参数；`.bin`、管道、重定向、`$()`、反引号、`sh -c`、非白名单 Node 选项一律拒绝，不经过 pnpm/sh。
+- `js_stop` / `js_restart` / `js_pause` / `js_continue` / `js_step` / `js_next` / `js_finish` / `js_break` / `js_breakpoint_list` / `js_breakpoint_delete` / `js_backtrace` / `js_locals` / `js_properties` / `js_print` / `js_source` / `js_output` / `js_state` / `js_verify` 与 `js_start` 配套使用。首版停在入口首个顶层可执行语句前；超时恢复不杀目标，只有 `getProperties` 挂死、坏帧、控制通道 EOF 或显式 stop 才按 pgid 回收。
+- `js_print` 是**封闭 AST 只读子集**：局部/闭包变量、静态成员、字面量下标、可选链、字面量、算术/比较/`&&`/`||`/`??`。禁调用、赋值、`new`、`await`、模板字符串、正则、对象/数组字面量、三元、根 `process/global/globalThis/require/eval/Function/module`、属性 `__proto__/prototype/constructor`。普通 getter 与 bound getter 都不会被调用；残余副作用只出现在对 Proxy 取属性时可能触发其陷阱，工具会标边界。
+- 禁止任意 `evaluate` / `callFunctionOn` / `evaluateOnCallFrame`、改值、条件断点、attach 现有进程、跟随 Worker/子进程、Heap/Profiler/Target/NodeWorker 原始域。非工作区帧会剥 `scopeChain` 和 `this`；`js_source` 只读工作区文件，不执行 loader。
+- 目标独立进程组，Worker fd3 + `connectToMainThread()`，不开 TCP 监听、不写 broker token；bootstrap 首 `await` 前清理 execArgv/NODE_OPTIONS 并自验 `Dumpable==0`（内核的 `/proc/self/status` 不输出这一行时，按本线程 `/proc` 文件属主为 root 判定加固已生效）。`libzcjshard.so` 只做 `PR_SET_DUMPABLE(0)`，原生护栏和文件护栏保持不变。
+- `js_verify` 只用于 `expectedOutput`：记录启动前 exists/size/mtime/sha256 基线，目标自然退出 0 才在独立短子进程跑 `lintDocument` + `readDocument`；大小、修改时间、SHA-256 与基线完全相同才判未变化（报 `unchanged`），任一不同或新产生即视为已变化；非零退出/被 stop 不给成功验证，图片提示改用 `read_document`。
+- 终端 PTY、CMake 步骤解析、条件断点和任意表达式求值本版不做。普通 `node` / pnpm 调试之外的行为必须保持一致；不要给普通脚本全局塞 `--inspect`、`--import` 或新环境变量。

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 验证文档读取：engine/documents 下的各个格式解析 + MCP 服务（六个工具：read_document、三个自检、xlsx_calc / xlsx_calc_write）。
+// 验证文档读取：engine/documents 下的各个格式解析 + MCP 服务（七个工具：read_document、三个自检、xlsx_calc / xlsx_calc_write、present_file）。
 //
 //   node tools/test-documents.mjs
 //
@@ -10,9 +10,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, statSync, symlinkSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { readDocument, imageSize } from "../engine/documents/index.mjs";
 import { decodeGbkTable, openZip, rewriteZip, ZipError } from "../engine/documents/zip.mjs";
@@ -21,6 +21,7 @@ import { LIMITS } from "../engine/documents/limits.mjs";
 import { lintDocument } from "../engine/documents/lint.mjs";
 import { calculate, formatNumber, loadModel, normalizeFormula, isHalfOpenRange, formulaProblem, rangeTooBig, serializeValue, shiftFormula, writeBack } from "../engine/documents/calc.mjs";
 import { registerDocumentsServer } from "../engine/documents/register.mjs";
+import { PRESENT_FILE_EXTENSIONS } from "../engine/documents/present.mjs";
 
 const engineDir = resolve(import.meta.dirname, "..", "engine");
 const root = mkdtempSync(join(tmpdir(), "zcode-documents-"));
@@ -704,10 +705,25 @@ test("登记进 ZCode 配置：一个服务器；读、自检和只算不写的 
   assert.deepEqual(server.args, [join(engineDir, "documents", "server.mjs")]);
   assert.ok(server.timeoutMs >= 60000);
   assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__read_document"));
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__present_file"), "present_file 只校验不写文件，应免确认");
   // 1.6.8：只算不写的 xlsx_calc 免确认；会改用户文件的 xlsx_calc_write 每次都要用户确认，不能进清单。
   assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc"), "xlsx_calc 只算不写，应该免确认");
   assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc_write"), "xlsx_calc_write 会就地改用户的文件，不能免确认");
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__document_review"), "document_review 只读，应免确认");
+  assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__document_diff"), "document_diff 只读，应免确认");
+  assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__document_edit"), "document_edit 每次都要用户确认，绝不能免确认");
   assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
+});
+
+test("present_file 与 Android 卡片使用同一份扩展名集合", () => {
+  const artifactSource = readFileSync(join(engineDir, "..", "android", "app", "src", "main", "java", "com", "tangzhuo", "zcode", "ui", "conversation", "Artifacts.kt"), "utf8");
+  const androidExtensions = [];
+  for (const name of ["DOCUMENTS", "IMAGES", "VIDEOS", "AUDIOS", "OTHERS"]) {
+    const block = artifactSource.match(new RegExp(`private val ${name} = setOf\\(([^)]*)\\)`));
+    assert.ok(block, `Android 卡片缺少 ${name}`);
+    for (const match of block[1].matchAll(/"([^"]+)"/g)) androidExtensions.push(match[1]);
+  }
+  assert.deepEqual([...new Set(androidExtensions)].sort(), [...PRESENT_FILE_EXTENSIONS].sort());
 });
 
 // 1.6.1：浏览器的 document_pdf 和文档服务登记在同一个清单里。登记文档服务只能「并进去」，
@@ -721,7 +737,7 @@ test("登记文档服务时不冲掉已经登记的浏览器工具（含 documen
     JSON.stringify({
       mcp: { servers: { zcode_browser: { enabled: true, timeoutMs: 190000 } } },
       permission: {
-        allowedTools: ["mcp__zcode_browser__browser_open", "mcp__zcode_browser__document_pdf", "mcp__zcode_documents__xlsx_calc_write"],
+        allowedTools: ["mcp__zcode_browser__browser_open", "mcp__zcode_browser__document_pdf", "mcp__zcode_documents__xlsx_calc_write", "mcp__zcode_documents__document_edit"],
       },
     }),
   );
@@ -732,6 +748,7 @@ test("登记文档服务时不冲掉已经登记的浏览器工具（含 documen
   assert.ok(config.permission.allowedTools.includes("mcp__zcode_documents__read_document"));
   // 1.6.8：以前的配置里要是留过写回那个工具的名字，登记时要拿掉（回到「每次要确认」）。
   assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__xlsx_calc_write"), "xlsx_calc_write 不能留在免确认清单里");
+  assert.ok(!config.permission.allowedTools.includes("mcp__zcode_documents__document_edit"), "document_edit 不能留在免确认清单里（即使旧配置曾写入）");
   // 浏览器那条服务器配置本身也原样留着。
   assert.deepEqual(config.mcp.servers.zcode_browser, { enabled: true, timeoutMs: 190000 });
   assert.equal(config.allowedTools, undefined, "清单不能写在顶层：上游不读那一层");
@@ -1088,8 +1105,8 @@ function showValueForTest(entry) {
  * 起一个文档服务（stdio），像 ZCode 那样一行一个 JSON-RPC 地说话。
  * stdout 是协议通道：上面只要出现一行不是 JSON-RPC 的，记进 stats.bad，每组用例结尾都要断言它是空的。
  */
-function startServer() {
-  const child = spawn(process.execPath, [join(engineDir, "documents", "server.mjs")], { stdio: ["pipe", "pipe", "pipe"] });
+function startServer({ cwd, env, defaultMeta } = {}) {
+  const child = spawn(process.execPath, [join(engineDir, "documents", "server.mjs")], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   const replies = [];
   const stats = { lines: 0, bad: [] };
   let buffer = "";
@@ -1136,8 +1153,8 @@ function startServer() {
    * 调一个工具，取出 { isError, text }。工具自己报的错在 result 里（isError=true）；
    * 协议层面的错（比如调一个不存在的工具）是 JSON-RPC 的 error，这里也归成 isError=true、text 是那句说明。
    */
-  const call = (name, args, timeoutMs) =>
-    request("tools/call", { name, arguments: args }, timeoutMs).then((reply) =>
+  const call = (name, args, timeoutMs, meta) =>
+    request("tools/call", { name, arguments: args, ...((meta ?? defaultMeta) ? { _meta: meta ?? defaultMeta } : {}) }, timeoutMs).then((reply) =>
       reply.result
         ? { isError: reply.result.isError, text: reply.result.content[0].text }
         : { isError: true, protocolError: reply.error, text: reply.error ? String(reply.error.message) : "" },
@@ -1156,7 +1173,7 @@ await testAsync("MCP：initialize、tools/list、read_document、三个自检", 
     // 1.5.9 起有三个自检工具（写完 Word / Excel / PPT 之后跑一遍）；1.6.8 起有算公式的两个（下面单独测）。
     assert.deepEqual(
       listed.result.tools.map((tool) => tool.name),
-      ["read_document", "docx_lint", "xlsx_lint", "pptx_lint", "xlsx_calc", "xlsx_calc_write"],
+      ["read_document", "docx_lint", "xlsx_lint", "pptx_lint", "xlsx_calc", "xlsx_calc_write", "present_file", "document_review", "document_diff", "document_edit"],
     );
     // 自检工具真的能跑：拿刚才那份 docx 试一次，返回一段中文结论。
     const linted = await io.call("docx_lint", { path: files.docx });
@@ -1181,6 +1198,9 @@ await testAsync("MCP：initialize、tools/list、read_document、三个自检", 
     assert.match(listed.result.tools[0].description, /cli-imagemagick/);
     // 1.7.6：所有文档工具的 path 说明支持工作区相对路径和绝对路径，不再写死只能绝对路径。
     for (const tool of listed.result.tools) {
+      // present_file 的边界恰好相反：它只认当前工作区，下面单独钉它的 schema / 只读与常驻标记。
+      // document_diff 用 basePath/targetPath、document_edit 另有写根叠加限制，也在下面单独断言。
+      if (tool.name === "present_file" || tool.name === "document_diff" || tool.name === "document_edit") continue;
       const description = tool.inputSchema.properties.path.description;
       assert.match(description, /相对路径/, `${tool.name} 的 path 说明要支持工作区相对路径`);
       assert.match(description, /绝对路径/, `${tool.name} 的 path 说明也支持绝对路径`);
@@ -1193,6 +1213,28 @@ await testAsync("MCP：initialize、tools/list、read_document、三个自检", 
         assert.ok(description.includes("秘密/受保护"), `${tool.name} 的 path 说明应写明秘密/受保护规则`);
       }
     }
+    const reviewTool = listed.result.tools.find((tool) => tool.name === "document_review");
+    const diffTool = listed.result.tools.find((tool) => tool.name === "document_diff");
+    const editTool = listed.result.tools.find((tool) => tool.name === "document_edit");
+    assert.equal(reviewTool.annotations.readOnlyHint, true);
+    assert.equal(diffTool.annotations.readOnlyHint, true);
+    assert.equal(editTool.annotations.readOnlyHint, false);
+    assert.ok(editTool.inputSchema.properties.operations.items.oneOf.length >= 6, "document_edit operations 必须是有界判别联合");
+    assert.ok(editTool.inputSchema.properties.operations.items.oneOf.every((b) => b.additionalProperties === false));
+    for (const key of ["basePath", "targetPath"]) {
+      assert.match(diffTool.inputSchema.properties[key].description, /相对路径|绝对路径/);
+      assert.match(diffTool.inputSchema.properties[key].description, /file-guard/);
+    }
+    assert.match(editTool.inputSchema.properties.outputPath.description, /工作区|绝对路径/);
+    assert.match(editTool.description, /每次用户确认/);
+    const presentTool = listed.result.tools.find((tool) => tool.name === "present_file");
+    assert.equal(presentTool._meta["anthropic/alwaysLoad"], true);
+    assert.deepEqual(presentTool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(presentTool.inputSchema.required, ["paths"]);
+    assert.equal(presentTool.inputSchema.additionalProperties, false);
+    assert.equal(presentTool.inputSchema.properties.paths.maxItems, 6);
+    assert.match(presentTool.description, /不读正文/);
+    assert.match(presentTool.description, /当前工作区/);
     const readToolDesc = listed.result.tools.find((tool) => tool.name === "read_document").description;
     assert.ok(readToolDesc.includes("没有固定四根限制") && readToolDesc.includes("只属于 document_screenshot / document_pdf"), "read_document 描述应区分自身 file-guard 规则与截图/PDF 的固定四根");
     assert.ok(!readToolDesc.includes("必须先落当前工作区（或 Download），再交给本工具"), "不能把 read_document 的路径限制写成必须先落工作区/Download");
@@ -1200,10 +1242,128 @@ await testAsync("MCP：initialize、tools/list、read_document、三个自检", 
     const formulas = await io.call("read_document", { path: files.formulas });
     assert.equal(formulas.text.split("\n")[6], "| 999 | 30 | #DIV/0! | TRUE | FALSE | 10-x |");
     const unknown = await io.call("xlsx_calc_all", { path: files.formulas });
-    assert.match(unknown.text, /^unknown tool: xlsx_calc_all（只有 .*\/ xlsx_calc \/ xlsx_calc_write）$/);
+    assert.match(unknown.text, /^unknown tool: xlsx_calc_all（只有 .*\/ xlsx_calc \/ xlsx_calc_write \/ present_file \/ document_review \/ document_diff \/ document_edit）$/);
     assert.deepEqual(io.stats.bad, [], "stdout 上出现了不是 JSON-RPC 的行");
   } finally {
     io.close();
+  }
+});
+
+await testAsync("MCP：present_file 只校验并交付当前工作区内的最终文件，所有越界与坏状态都关闭", async () => {
+  const appDir = join(root, "present-app");
+  const workspace = join(appDir, "files", "home", ".zcode", "workspace", "ws");
+  const sibling = `${workspace}-sibling`;
+  const nested = join(workspace, "nested");
+  mkdirSync(nested, { recursive: true });
+  mkdirSync(sibling, { recursive: true });
+  writeFileSync(join(workspace, "report.pdf"), "finished");
+  writeFileSync(join(workspace, "notes.txt"), "notes");
+  writeFileSync(join(workspace, "draft.pdf.part"), "partial");
+  mkdirSync(join(workspace, "directory.pdf"));
+  symlinkSync("notes.txt", join(workspace, "inside-link.txt"));
+  const outside = join(appDir, "files", "other", "private.pdf");
+  mkdirSync(join(appDir, "files", "other"), { recursive: true });
+  writeFileSync(outside, "private");
+  writeFileSync(join(sibling, "prefix.pdf"), "sibling");
+  symlinkSync(outside, join(workspace, "escape.pdf"));
+
+  const env = { ...process.env, ZCODE_P26_APP_DIR: appDir, ZCODE_P26_FILE_SCOPE: "storage" };
+  const workspaceMeta = { "com.zcode/request-context": { workspace_path: workspace } };
+  const io = startServer({ cwd: workspace, env, defaultMeta: workspaceMeta });
+  try {
+    const beforeNames = readdirSync(workspace).sort();
+    const beforeBytes = readFileSync(join(workspace, "report.pdf"));
+    const delivered = await io.call("present_file", { paths: ["report.pdf", "inside-link.txt", "report.pdf"] });
+    assert.equal(delivered.isError, false, delivered.text);
+    const payload = JSON.parse(delivered.text);
+    assert.equal(payload.ok, true);
+    assert.equal(payload.count, 2, "同一真实文件去重；工作区内软链按真实落点交付");
+    assert.deepEqual(payload.paths, [join(realpathSync(workspace), "report.pdf"), join(realpathSync(workspace), "notes.txt")]);
+    assert.deepEqual(readdirSync(workspace).sort(), beforeNames, "交付工具不能创建或删除任何文件");
+    assert.ok(beforeBytes.equals(readFileSync(join(workspace, "report.pdf"))), "交付工具不能改文件内容");
+
+    writeFileSync(join(nested, "nested.txt"), "nested");
+    const nestedResult = await io.call("present_file", { paths: ["nested.txt"] }, 15000, { workspace_path: nested });
+    assert.equal(nestedResult.isError, false, "cd 到子目录时以宿主本次目录为窄边界");
+    const widerAttempt = await io.call("present_file", { paths: [join(workspace, "report.pdf")] }, 15000, { workspace_path: nested });
+    assert.equal(widerAttempt.isError, true, "cwd 更宽时不能把父目录文件放进本次子目录交付");
+    const noMeta = await io.call("present_file", { paths: ["report.pdf"] }, 15000, {});
+    assert.equal(noMeta.isError, true, "缺宿主工作目录必须 fail-closed");
+
+    const rejected = [
+      [outside],
+      [relative(workspace, outside)],
+      [join(sibling, "prefix.pdf")],
+      ["escape.pdf"],
+      ["missing.pdf"],
+      ["directory.pdf"],
+      ["draft.pdf.part"],
+      ["/proc/self/cwd/report.pdf"],
+      [" report.pdf"],
+      [""],
+    ];
+    for (const paths of rejected) {
+      const result = await io.call("present_file", { paths });
+      assert.equal(result.isError, true, `不该交付：${paths[0]}；${result.text}`);
+      assert.match(result.text, /^不能交付这些文件：/);
+    }
+    const extra = await io.call("present_file", { paths: ["report.pdf"], workspace: "/tmp" });
+    assert.equal(extra.isError, true, "模型不能在 arguments 里自报工作区");
+    const mismatch = await io.call("present_file", { paths: ["report.pdf"] }, 15000, { workspace_path: sibling });
+    assert.equal(mismatch.isError, true, "宿主工作目录与进程工作区不一致时 fail-closed");
+    const tooMany = await io.call("present_file", { paths: Array(7).fill("report.pdf") });
+    assert.equal(tooMany.isError, true, "超过 6 个要拒绝");
+    assert.deepEqual(io.stats.bad, [], "stdout 上出现了不是 JSON-RPC 的行");
+  } finally {
+    io.close();
+  }
+
+  // 进程 cwd 比宿主本次目录更宽时也不能反向扩权：hint 必须等于 cwd 或是 cwd 的子目录。
+  const parentHintIo = startServer({ cwd: nested, env, defaultMeta: { workspace_path: workspace } });
+  try {
+    const result = await parentHintIo.call("present_file", { paths: ["report.pdf"] });
+    assert.equal(result.isError, true, "cwd 较窄时不能用更宽的父目录 hint 交付父目录文件");
+    assert.deepEqual(parentHintIo.stats.bad, []);
+  } finally {
+    parentHintIo.close();
+  }
+
+  // 就算进程根被错误地指进秘密目录，工作区包含关系也不能盖过 file-guard 的秘密目录拒绝。
+  const secretWorkspace = join(appDir, "files", "run", "private", "secret-workspace");
+  mkdirSync(secretWorkspace, { recursive: true });
+  writeFileSync(join(secretWorkspace, "secret.json"), "{}");
+  const secretIo = startServer({ cwd: secretWorkspace, env, defaultMeta: { workspace_path: secretWorkspace } });
+  try {
+    const secret = await secretIo.call("present_file", { paths: ["secret.json"] });
+    assert.equal(secret.isError, true);
+    assert.match(secret.text, /受保护|范围之外/);
+    assert.deepEqual(secretIo.stats.bad, []);
+  } finally {
+    secretIo.close();
+  }
+
+  // 默认 downloads 档也走一遍 rules.check，而不是只覆盖 storage 的 isProtected 分支。
+  const downloadsIo = startServer({ cwd: workspace, env: { ...env, ZCODE_P26_FILE_SCOPE: "downloads" }, defaultMeta: workspaceMeta });
+  try {
+    const result = await downloadsIo.call("present_file", { paths: ["report.pdf"] });
+    assert.equal(result.isError, false, result.text);
+    assert.deepEqual(downloadsIo.stats.bad, []);
+  } finally {
+    downloadsIo.close();
+  }
+
+  // 没有 App 根就借不到唯一护栏规则：不能退化成只看文件存在。
+  const noRulesEnv = { ...process.env };
+  delete noRulesEnv.ZCODE_P26_APP_DIR;
+  delete noRulesEnv.ZCODE_P26_FILE_SCOPE;
+  const noRules = startServer({ cwd: workspace, env: noRulesEnv, defaultMeta: workspaceMeta });
+  try {
+    const result = await noRules.call("present_file", { paths: ["report.pdf"] });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /判定依据/);
+    assert.deepEqual(noRules.stats.bad, []);
+  } finally {
+    noRules.close();
   }
 });
 

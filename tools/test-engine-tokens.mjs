@@ -34,6 +34,7 @@ const runDir = join(filesDir, 'run')
 const privateDir = join(runDir, 'private')
 const statusFile = join(privateDir, 'engine-status.json')
 const cliAdminTokenFile = join(privateDir, 'cli-admin-token')
+const nasStartupFile = join(privateDir, 'nas-startup.json')
 const cliStatusFile = join(runDir, 'cli-status.json')
 const recordDir = join(root, 'record')
 const nativeDir = join(root, 'native')
@@ -117,6 +118,24 @@ write(join(engineDir, 'pdb', 'register.mjs'), 'export function registerPdbServer
 write(join(engineDir, 'jdb', 'register.mjs'), 'export function registerJdbServer() {}\n')
 
 write(join(engineDir, 'cli', 'skills.mjs'), 'export function syncCliToolSkills() {}\n')
+// NAS 启动对账不能因「模块没桩」而静默跳过：记录安装参数、完整一次性状态与文件删除时机。
+write(join(engineDir, 'builtin-skills.mjs'), [
+  'import { writeFileSync, existsSync } from "node:fs";',
+  'import { join } from "node:path";',
+  'export function installBuiltinSkills(options) {',
+  '  writeFileSync(join(process.env.TEST_RECORD_DIR, "nas-install.json"), JSON.stringify({ exclude: options.exclude }));',
+  '  return [];',
+  '}',
+  'export function reconcileNasState(options) {',
+  '  writeFileSync(join(process.env.TEST_RECORD_DIR, "nas-reconcile.json"), JSON.stringify({',
+  '    active: options.active, expectedMcp: options.expectedMcp,',
+  '    startupFileStillThere: existsSync(process.env.TEST_NAS_STARTUP_FILE),',
+  '    nasActiveEnv: process.env.ZCODE_NAS_ACTIVE ?? null,',
+  '  }));',
+  '  return { skill: { keptUserSkill: false }, mcp: { changed: true } };',
+  '}',
+  '',
+].join('\n'))
 
 // 服务端：模拟上游 entry-http.ts —— 先 await 一下再读 ZCODE_SERVER_AUTH_TOKEN，然后才开始监听。
 write(join(engineDir, 'server', 'entry-http.js'), [
@@ -132,6 +151,9 @@ write(join(engineDir, 'server', 'entry-http.js'), [
   '    serverToken: authToken,',
   '    hasCliAtServerStart: "ZCODE_CLI_ADMIN_TOKEN" in process.env,',
   '    cliAdminTokenFileStillThere: fs.existsSync(tokenFile),',
+  '    nasStartupFileStillThere: process.env.TEST_NAS_STARTUP_FILE ? fs.existsSync(process.env.TEST_NAS_STARTUP_FILE) : null,',
+  '    nasTokenInEnv: Object.values(process.env).some(value => String(value).includes("nas-test-token-not-for-production")),',
+  '    nasReconcileSeenAtServer: fs.existsSync(path.join(process.env.TEST_RECORD_DIR, "nas-reconcile.json")),',
   '  }));',
   '  const server = net.createServer(socket => socket.end());',
   '  server.unref();',
@@ -146,7 +168,7 @@ write(join(engineDir, 'git-tools.mjs'), [
   'import { writeFileSync } from "node:fs";',
   'import { join } from "node:path";',
   'export function prepareGitTools() {',
-  '  const code = `process.stdout.write(JSON.stringify({ hasServer: "ZCODE_SERVER_AUTH_TOKEN" in process.env, hasCli: "ZCODE_CLI_ADMIN_TOKEN" in process.env }))`;',
+  '  const code = `process.stdout.write(JSON.stringify({ hasServer: "ZCODE_SERVER_AUTH_TOKEN" in process.env, hasCli: "ZCODE_CLI_ADMIN_TOKEN" in process.env, nasActive: process.env.ZCODE_NAS_ACTIVE ?? null, nasTokenInEnv: Object.values(process.env).some(value => String(value).includes("nas-test-token-not-for-production")) }))`;',
   '  const result = spawnSync(process.execPath, ["-e", code], { encoding: "utf8" });',
   '  writeFileSync(join(process.env.TEST_RECORD_DIR, "pre-server-child-env.json"), result.stdout);',
   '}',
@@ -166,6 +188,8 @@ write(join(engineDir, 'diag.mjs'), [
   '    serverValue: process.env.ZCODE_SERVER_AUTH_TOKEN ?? null,',
   '    cliValue: process.env.ZCODE_CLI_ADMIN_TOKEN ?? null,',
   '    statusFile: process.env.ZCODE_STATUS_FILE ?? null,',
+  '    nasActive: process.env.ZCODE_NAS_ACTIVE ?? null,',
+  '    nasTokenInEnv: Object.values(process.env).some(value => String(value).includes("nas-test-token-not-for-production")),',
   '  }))`;',
   '  const node = spawnSync(process.execPath, ["-e", code], { encoding: "utf8" });',
   '  const bash = spawnSync("/bin/bash", ["-c", \'printf "%s|%s" "${ZCODE_SERVER_AUTH_TOKEN:-}" "${ZCODE_CLI_ADMIN_TOKEN:-}"\'], { encoding: "utf8" });',
@@ -180,10 +204,11 @@ write(join(engineDir, 'diag.mjs'), [
 const legacyToken = 'legacy-access-token-0123456789abcdef'
 const adminToken = 'cli-admin-token-0123456789abcdef-0123456789'
 const decoyAdminToken = 'env-decoy-token-0123456789abcdef-0123456789'
+const nasExpectedMcp = { type: 'http', url: 'http://192.168.1.5:8787/mcp', headers: { Authorization: 'Bearer nas-test-token-not-for-production' }, timeoutMs: 90000 }
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'))
 
 async function runEngine(extraEnv = {}) {
-  for (const file of ['server-env.json', 'cli-env.json', 'pre-server-child-env.json', 'child-env.json']) {
+  for (const file of ['server-env.json', 'cli-env.json', 'pre-server-child-env.json', 'child-env.json', 'nas-install.json', 'nas-reconcile.json']) {
     rmSync(join(recordDir, file), { force: true })
   }
   const port = await freePort()
@@ -199,6 +224,7 @@ async function runEngine(extraEnv = {}) {
     ZCODE_P26_APP_DIR: appDir,
     ZCODE_NATIVE_DIR: nativeDir,
     TEST_RECORD_DIR: recordDir,
+    TEST_NAS_STARTUP_FILE: nasStartupFile,
   }, extraEnv)
   const result = spawnSync(process.execPath, [join(engineDir, 'main.mjs')], { encoding: 'utf8', env, timeout: 30_000 })
   assert.equal(result.signal, null, `engine 被信号结束：${result.stderr}`)
@@ -212,8 +238,9 @@ try {
   write(join(runDir, 'access-token'), legacyToken)
   write(join(runDir, 'engine-status.json'), JSON.stringify({ pid: 1, token: 'old-engine-token', browserBridge: { port: 1, token: 'old-bridge-token' } }))
   write(cliAdminTokenFile, adminToken)
+  write(nasStartupFile, JSON.stringify({ active: true, paired: true, expectedMcp: nasExpectedMcp }))
 
-  const first = await runEngine({ ZCODE_CLI_ADMIN_TOKEN: decoyAdminToken })
+  const first = await runEngine({ ZCODE_CLI_ADMIN_TOKEN: decoyAdminToken, ZCODE_NAS_ACTIVE: '1' })
 
   // 1. 状态 / 令牌在秘密子目录里；旧的迁移 / 清理干净了；CLI 管理令牌文件读完即删。
   assert.equal(existsSync(statusFile), true, 'files/run/private/engine-status.json 应当写出来了')
@@ -244,6 +271,17 @@ try {
   assert.equal(serverEnv.serverToken, status.token, '服务端读到的访问令牌应当等于状态文件里的那一把')
   assert.equal(serverEnv.hasCliAtServerStart, false, '服务端启动时环境里不该有 ZCODE_CLI_ADMIN_TOKEN（防御性删除）')
   assert.equal(serverEnv.cliAdminTokenFileStillThere, false, '服务端 import 时管理令牌文件应当已经被删掉了')
+  assert.equal(serverEnv.nasStartupFileStillThere, false, 'NAS 一次性状态必须在服务端启动前删除')
+  assert.equal(serverEnv.nasTokenInEnv, false, 'NAS token 不得进入任何环境变量')
+  assert.equal(serverEnv.nasReconcileSeenAtServer, true, 'NAS 对账必须早于服务端加载')
+  const nasInstall = readJson(join(recordDir, 'nas-install.json'))
+  assert.deepEqual(nasInstall.exclude, ['nas'], '全量内置技能安装必须排除条件技能 nas')
+  const nasReconcile = readJson(join(recordDir, 'nas-reconcile.json'))
+  assert.equal(nasReconcile.active, true)
+  assert.deepEqual(nasReconcile.expectedMcp, nasExpectedMcp)
+  assert.equal(nasReconcile.startupFileStillThere, false, '对账读取前一次性文件已删除')
+  assert.equal(first.stderr.includes('nas-test-token-not-for-production'), false)
+  assert.equal(first.stdout.includes('nas-test-token-not-for-production'), false)
   const cliEnv = readJson(join(recordDir, 'cli-env.json'))
   assert.equal(cliEnv.adminToken, adminToken, 'CLI 管理接口应当拿到文件里的管理令牌')
   assert.equal(cliEnv.hasCliEnv, false, 'CLI 管理接口启动时环境里不该有 ZCODE_CLI_ADMIN_TOKEN')
@@ -255,6 +293,8 @@ try {
   const preServer = readJson(join(recordDir, 'pre-server-child-env.json'))
   assert.equal(preServer.hasServer, false, '服务端 import 之前的子进程不该继承 ZCODE_SERVER_AUTH_TOKEN')
   assert.equal(preServer.hasCli, false, '服务端 import 之前的子进程不该继承 ZCODE_CLI_ADMIN_TOKEN')
+  assert.equal(preServer.nasActive, null, '对账后子进程不继承 NAS 开关基线')
+  assert.equal(preServer.nasTokenInEnv, false)
 
   const child = readJson(join(recordDir, 'child-env.json'))
   assert.equal(child.node.status, 0, child.node.stderr)
@@ -263,6 +303,8 @@ try {
   assert.equal(nodeEnv.hasCli, false, 'Node 子进程环境里不该有 ZCODE_CLI_ADMIN_TOKEN')
   assert.equal(nodeEnv.serverValue, null)
   assert.equal(nodeEnv.cliValue, null)
+  assert.equal(nodeEnv.nasActive, null)
+  assert.equal(nodeEnv.nasTokenInEnv, false)
   assert.equal(nodeEnv.statusFile, cliStatusFile, '子进程拿到的 ZCODE_STATUS_FILE 应当指向只含 browserBridge 的 cli-status.json')
   assert.equal(child.bash.status, 0, child.bash.stderr)
   assert.equal(child.bash.stdout, '|', 'bash 子进程环境里也不该有这两把令牌')
@@ -285,6 +327,8 @@ try {
   write(cliAdminTokenFile, adminToken)
   rmSync(statusFile, { force: true })
   await runEngine()
+  assert.equal(existsSync(nasStartupFile), false)
+  assert.equal(existsSync(join(recordDir, 'nas-reconcile.json')), false, '缺一次性状态时不得用环境布尔单独半对账')
   assert.equal(readFileSync(join(privateDir, 'access-token'), 'utf8').trim(), legacyToken, '重启后访问令牌应当保持不变')
   assert.equal(existsSync(join(runDir, 'access-token')), false, '旧的 files/run/access-token 重启后也应当清掉')
   assert.equal(existsSync(join(runDir, 'engine-status.json')), false, '旧的 files/run/engine-status.json 重启后也应当清掉')
@@ -330,7 +374,7 @@ try {
     Object.assign(env, {
       HOME: home, ZCODE_ENGINE_DIR: engineDir, ZCODE_STATUS_FILE: statusFile, ZCODE_NODE_BIN: process.execPath,
       ZCODE_P26_PORT: String(await freePort()), ZCODE_P26_APP_DIR: appDir, ZCODE_NATIVE_DIR: nativeDir,
-      TEST_RECORD_DIR: recordDir, KEEP_DEBUG_BROKER_HANDLE: '1',
+      TEST_RECORD_DIR: recordDir, TEST_NAS_STARTUP_FILE: nasStartupFile, KEEP_DEBUG_BROKER_HANDLE: '1',
     })
     const child = spawn(process.execPath, [join(engineDir, 'main.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''

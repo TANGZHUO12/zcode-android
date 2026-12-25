@@ -93,16 +93,17 @@ class TaskNotifier(
         recent[notice.key] = now
 
         val manager = context.getSystemService(NotificationManager::class.java)
-        // 渠道先建好（用户之后在系统设置里放开权限就能用），再看系统让不让发。
-        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(CHANNEL_ID, Zh.SETTINGS_NOTIFICATION, NotificationManager.IMPORTANCE_DEFAULT).apply {
-                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
-                setShowBadge(false)
-            }
-            manager.createNotificationChannel(channel)
-        }
+        // 渠道只由 UI 进程按原参数幂等确保存在；Android 不会用重复创建覆盖用户后来改过的系统设置。
+        ensureChannel(context)
         if (!manager.areNotificationsEnabled()) {
             Log.i(TAG, "notifications are disabled for this app in system settings, not showing: ${notice.key}")
+            return
+        }
+        // 只把「任务通知」这个子渠道关掉时，总开关仍然是开的。
+        // 不查这一层就会继续打「shown」，其实系统根本没展示。
+        val channel = manager.getNotificationChannel(CHANNEL_ID)
+        if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+            Log.i(TAG, "channel $CHANNEL_ID is disabled, not showing: ${notice.key}")
             return
         }
         val intent = openIntent(notice.taskId)
@@ -127,7 +128,18 @@ class TaskNotifier(
 
     companion object {
         private const val TAG = "TaskNotifier"
-        private const val CHANNEL_ID = "task_notifications"
+        internal const val CHANNEL_ID = "task_notifications"
+
+        /** 只在 UI 进程调用；渠道已存在时不重建、不改用户当前的重要性或声音设置。 */
+        internal fun ensureChannel(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(CHANNEL_ID, Zh.SETTINGS_NOTIFICATION, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        }
 
         /** 上游 TASK_NOTIFICATION_DEDUPE_WINDOW_MS。 */
         private const val DEDUPE_WINDOW_MS = 3_000L

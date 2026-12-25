@@ -4,11 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -107,6 +108,7 @@ fun NewWorkspaceDialog(model: AppModel, onDismiss: () -> Unit) {
     }
 
     ZDialog(onDismissRequest = { if (busy == null) onDismiss() }, title = Zh.PROJECT_NEW) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(Texts.NEW_WORKSPACE_LOCATION, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
             ZTextField(
@@ -140,6 +142,7 @@ fun NewWorkspaceDialog(model: AppModel, onDismiss: () -> Unit) {
         }
         failure?.let { Text(Texts.NEW_WORKSPACE_FAILED.replace("{reason}", it), style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.error) }
         busy?.let { Text(it, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle) }
+        }
         Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ZButton(Zh.COMMON_CANCEL, onClick = onDismiss, enabled = busy == null)
             ZButton(Zh.SETTINGS_PLUGINS_STORE_CREATE, onClick = ::create, primary = true, enabled = busy == null && !(importing && importFrom == null), loading = busy != null)
@@ -161,7 +164,7 @@ private fun FolderPickerDialog(root: File, onDismiss: () -> Unit, onPick: (File)
     LaunchedEffect(current) { folders = withContext(Dispatchers.IO) { WorkspaceCreator.listFolders(current) } }
     ZDialog(onDismissRequest = onDismiss, title = Zh.PROJECT_BROWSE) {
         Text(current.path, style = ZCodeType.monoSm, color = ZCodeTheme.colors.foregroundSubtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             if (current != root) {
                 item {
                     Row(

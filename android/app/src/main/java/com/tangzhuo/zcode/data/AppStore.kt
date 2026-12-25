@@ -455,9 +455,22 @@ class AppStore(
 
     // ── 会话 ────────────────────────────────────────────────────────────────
 
-    /** 点通知进来时只知道任务 ID：从任务列表里找出它的工作区和项目再打开。列表里已经没有这个任务就什么都不做。 */
+    /** 点通知要打开的任务：列表还没加载出来时先挂起，等 readTree 成功后再试，不再静默丢掉。 */
+    private var pendingOpenTaskId: String? = null
+    private var pendingOpenAttempts = 0
+
+    /** 点通知进来时只知道任务 ID：找出它的工作区和项目再打开；初次及三次重刷后仍不存在就明确提示。 */
     fun openTaskById(taskId: String) {
-        val task = _tasks.value.firstOrNull { it.str("taskId") == taskId } ?: return
+        val task = _tasks.value.firstOrNull { it.str("taskId") == taskId }
+        if (task == null) {
+            if (pendingOpenTaskId != taskId) pendingOpenAttempts = 0
+            pendingOpenTaskId = taskId
+            // refreshTasks() 每次成功只在下方计数分支再调一次；达到上限后清 pending，不会无限刷新。
+            refreshTasks()
+            return
+        }
+        pendingOpenTaskId = null
+        pendingOpenAttempts = 0
         openTask(taskId, task.str("workspacePath").orEmpty(), task.str("projectId"))
     }
 
@@ -649,8 +662,15 @@ class AppStore(
             // 等回执的这段时间里用户已经离开了新建任务页：会话建出来了就当场删掉，不留垃圾。
             if (myDraft != draftGeneration) {
                 created?.let { (s, id) ->
-                    // 这个协程多半已经被取消了；清理动作自己不能被取消吞掉。
-                    withContext(NonCancellable) { s.sendCommand(target.workspacePath, s.envelope("deleteSession", jsonObj(), id), target.projectId) }
+                    // 只删这一次预热建出来的旧草稿 id（绝不碰 draftSession/新草稿）；NonCancellable + 5s 超时，
+                    // 超时/断连/取消只记日志不重试，RpcClient.call 的 finally 会摘掉本地 pending，迟到响应被忽略。
+                    deleteStaleDraftWithTimeout(
+                        staleSessionId = id,
+                        timeoutMs = DRAFT_COMPENSATION_TIMEOUT_MS,
+                        sendDelete = { staleId ->
+                            s.sendCommand(target.workspacePath, s.envelope("deleteSession", jsonObj(), staleId), target.projectId)
+                        },
+                    )
                 }
                 return
             }
@@ -828,6 +848,17 @@ class AppStore(
                 .onSuccess { tree ->
                     _projects.value = tree.objects("projects").filter { !it.bool("deleted", false) }.sortedBy { it.long("position") ?: 0 }
                     _tasks.value = tree.objects("tasks")
+                    pendingOpenTaskId?.let { pending ->
+                        if (pendingOpenAttempts >= 3) {
+                            Log.w(TAG, "notification task not found after retries: $pending")
+                            _notices.tryEmit(Notice.Message(StringsSettings.NOTIFICATION_TASK_NOT_FOUND))
+                            pendingOpenTaskId = null
+                            pendingOpenAttempts = 0
+                        } else {
+                            pendingOpenAttempts++
+                            openTaskById(pending)
+                        }
+                    }
                     ensureTaskActivity()
                 }
                 .onFailure { Log.w(TAG, "readTree failed", it) }
@@ -899,6 +930,7 @@ class AppStore(
         private val PREWARM_RETRY_DELAYS = longArrayOf(500, 1_000, 2_000)
         private const val MODEL_VIEW_TIMEOUT = 10_000L
         private const val DRAFT_TIMEOUT = 20_000L
+        internal const val DRAFT_COMPENSATION_TIMEOUT_MS = 5_000L
         private const val SUBSCRIBE_TIMEOUT = 15_000L
         private const val INDEX_RETRY_INTERVAL = 3_000L
 
@@ -957,6 +989,40 @@ internal val GONE_MESSAGE: String get() = StringsSettings.APP_SESSION_GONE
 
 /** 服务端「找不到这个会话」的稳定原因码（见上游 command-inbox 的 decide）。 */
 internal const val SESSION_GONE = "proto.sessionNotFound"
+
+/**
+ * 预热草稿的补偿删除（P0-9）：在 [NonCancellable] 里给最多 [timeoutMs]，最多调用一次 [sendDelete]。
+ * 超时、外部/内部 CancellationException、RPC/普通异常、业务拒绝 ACK 都只记日志、不重试、不向外抛；
+ * [sendDelete] 被取消或结束时，RpcClient.call 的 finally 会清理本地 pending 记录，迟到响应按未知 id 丢弃。
+ * 日志本身用 runCatching 包住，JVM 测试里 Log 桩抛错也不会反杀清理协程。
+ */
+internal suspend fun deleteStaleDraftWithTimeout(
+    staleSessionId: String,
+    timeoutMs: Long = AppStore.DRAFT_COMPENSATION_TIMEOUT_MS,
+    sendDelete: suspend (String) -> JsonObject,
+    log: (String, Throwable?) -> Unit = { message, error ->
+        runCatching { if (error != null) Log.w("AppStore", message, error) else Log.w("AppStore", message) }
+    },
+) {
+    val safeLog: (String, Throwable?) -> Unit = { message, error -> runCatching { log(message, error) } }
+    withContext(NonCancellable) {
+        try {
+            val ack = withTimeoutOrNull(timeoutMs) { sendDelete(staleSessionId) }
+            if (ack == null) {
+                safeLog("draft compensation delete timed out after $timeoutMs ms for $staleSessionId", null)
+            } else {
+                val status = ack.str("status")
+                if (status !in setOf("accepted", "noop", "duplicate")) {
+                    safeLog("draft compensation delete not accepted for $staleSessionId: status=$status reason=${ack.str("reasonCode")}", null)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            safeLog("draft compensation delete cancelled for $staleSessionId", cancelled)
+        } catch (error: Exception) {
+            safeLog("draft compensation delete failed for $staleSessionId", error)
+        }
+    }
+}
 
 /** 给用户看的一条提示。数据层只说明是哪种情况，具体文字由界面层按语言给。 */
 sealed interface Notice {

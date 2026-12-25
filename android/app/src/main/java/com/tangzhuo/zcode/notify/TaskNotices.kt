@@ -52,7 +52,8 @@ private fun isPlanApproval(payload: JsonObject): Boolean {
 fun interactionNotices(taskId: String, seen: Set<String>, pending: List<JsonObject>, taskTitle: String?): List<TaskNotice> = pending.mapNotNull { interaction ->
     val id = interaction.str("interactionId")?.takeIf { it.isNotBlank() && it !in seen } ?: return@mapNotNull null
     val payload = interaction.sub("payload") ?: jsonObj()
-    val key = "interaction:$id"
+    // key 带上任务 ID：不同任务里的交互 ID 可能撞车，不能互相覆盖同一条系统通知。
+    val key = "interaction:$taskId:$id"
     when (payload.str("kind")) {
         "workspaceHookReview" -> null
 

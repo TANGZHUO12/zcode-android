@@ -5,9 +5,12 @@
 node_modules/
 # 例外：写 Word / PPT 用的两个库随 App 带（tools/build-office-bundles.mjs 生成），要做成 node_modules 的结构 Node 才认。它们是产物，要进仓库。
 !engine/vendor/office/node_modules/
+# 例外：文档审阅编辑使用的 pdf-lib 运行时依赖随 App 带，版本/哈希/许可固定在 SOURCES.txt，必须随引擎打包。
+!engine/documents/vendor/pdf-lib/node_modules/
 __pycache__/
 *.pyc
 /android/.gradle/
+/android/.kotlin/
 /android/build/
 /android/app/build/
 /android/local.properties
@@ -28,6 +31,8 @@ __pycache__/
 # 凭据和系统文件
 *.key
 *.pem
+# 唯一例外：PHP 随包附件使用的公开 Mozilla CA 根证书（来源/字节数/SHA-256 固定在 php-support/SOURCES.txt），不是私钥或用户证书。
+!engine/cli/php-support/etc/ssl/cacert.pem
 *.jks
 *.keystore
 .env

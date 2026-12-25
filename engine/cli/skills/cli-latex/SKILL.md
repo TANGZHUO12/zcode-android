@@ -66,7 +66,7 @@ LaTeX（外置 glibc）负责产 PDF；随 App 自带的 **bionic Poppler**（`p
    pdftotext -layout .zcode/artifacts/latex/报告.pdf .zcode/artifacts/poppler-latex/报告.txt
    pdftoppm -png -r 120 -f 1 -l 10 .zcode/artifacts/latex/报告.pdf .zcode/artifacts/poppler-latex/page
    ```
-   核对页数/页面尺寸、版面文本是否缺字或乱码、前若干页预览图（交给 `read_document` 读图或直接看图）。单次最多 50 页，更多页用 `-f/-l` 分段。
+   核对页数/页面尺寸、版面文本是否缺字或乱码、前若干页预览图（交给 `read_document` 读图或直接看图）。单次最多 50 页，更多页用 `-f/-l` 分段。最终 PDF 用 `present_file` 交付出卡；`.xdv`、`.aux`、`.log` 和预览图是中间文件，不要交付。
 3. **跨侧边界**：只交接工作区普通 PDF / TXT / PNG 文件（不用 `$TMPDIR`、工具家或 Download）。Poppler wrapper 在子进程内自己固定 `ZCODE_POPPLER_DATA` 和 `FONTCONFIG_*`（fontconfig 缓存放 App 专用 `cache/poppler-fontconfig`），不依赖外置 LaTeX 传环境变量；Poppler 的资源环境变量不会传给外置 LaTeX（LaTeX 用它自己的字体配置与项目级缓存）。Poppler 拒 `-upw`/`-opw` 密码参数和 DPI>600，超限失败不会把半截文件发布到目标路径。
 
 ### 反向接入 Pandoc：`.tex` → `latex build`（工作区文件交接）

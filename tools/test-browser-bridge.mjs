@@ -20,6 +20,12 @@ import vm from "node:vm";
 import { startBrowserBridge, browserToolNames, browserAllToolNames, browserApprovalFreeToolNames, commandTimeoutMs, MCP_SERVER_TIMEOUT_MS } from "../engine/browser-bridge.mjs";
 
 const engineDir = resolve(import.meta.dirname, "..", "engine");
+/** P0-1：browser-mcp 转发时在 args 里附带的内部桥上下文（界面执行前剥离）；比较业务 args 前先去掉它。 */
+function cleanToolArgs(args) {
+  if (!args || typeof args !== "object") return args;
+  const { __zcodeBrowserHostContext, ...rest } = args;
+  return rest;
+}
 /** 界面进程里内置浏览器的那几个文件（android/…/ui/panel）。 */
 const panelDir = resolve(engineDir, "..", "android", "app", "src", "main", "java", "com", "tangzhuo", "zcode", "ui", "panel");
 const home = mkdtempSync(join(tmpdir(), "zcode-p26-bridge-"));
@@ -192,9 +198,12 @@ try {
   assert.match(tools.browser_tabs.description, /not_owned/);
   assert.match(tools.browser_open.description, /不会被切走/);
   assert.match(tools.browser_open.description, /127\.0\.0\.1/);
-  // 1.7.6：browser_open 本地 HTML 范围和 browserLocalAccess 一致；文档工具读固定的四处，不跟整个存储档放宽。
+  // 1.7.8：browser_open 本地 HTML 的范围是「界面当前打开的任务的工作区 + 授权 Download + Storage 档按目录扩共享存储（受保护排除）」，
+  // 相对路径按会话工作目录解析；文档工具仍读固定四处。旧说法「当前会话经桥核验绑定的工作区」不得再出现（2026-12-25 用户定，见 A202）。
   for (const text of [tools.browser_open.description, properties("browser_open").url.description]) {
-    for (const needed of ["App 自己的目录", "所有文件访问", "Download", "整个存储"]) assert.ok(text.includes(needed), `browser_open 的说明缺「${needed}」`);
+    for (const needed of ["当前工作区", "所有文件访问", "Download", "整个存储", "受保护", "相对路径", "界面当前打开的任务"]) assert.ok(text.includes(needed), `browser_open 的说明缺「${needed}」`);
+    assert.ok(!text.includes("App 自己的目录"), "browser_open 说明不得再宣称放行整个 App 自己的目录");
+    assert.ok(!text.includes("核验绑定") && !text.includes("核验工作区"), "browser_open 说明不得再写「会话经桥核验绑定的工作区」");
   }
   for (const name of ["document_screenshot", "document_pdf"]) {
     for (const text of [tools[name].description, properties(name).path.description]) {
@@ -751,11 +760,31 @@ try {
   const commandClientId = command.clientId;
   assert.ok(typeof commandClientId === "string" && commandClientId.length >= 16, "命令要带 clientId");
   const { clientId: droppedClientId, ...commandRest } = command;
-  assert.deepEqual(commandRest, { kind: "cmd", id: command.id, tool: "browser_open", args: { url: "https://example.com/" } });
+  assert.deepEqual({ ...commandRest, args: cleanToolArgs(commandRest.args) }, { kind: "cmd", id: command.id, tool: "browser_open", args: { url: "https://example.com/" } });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: command.id, ok: true, result: { url: "https://example.com/", title: "Example Domain" } })}\n`);
   const opened = await callOpen;
   assert.equal(opened.result.isError, false);
   assert.deepEqual(JSON.parse(opened.result.content[0].text), { url: "https://example.com/", title: "Example Domain" });
+  // 1.7.8 第 2 轮验收：browser_open 的工作区相对路径按会话工作目录（本进程 cwd）解析成绝对路径再交给界面，
+  // 与 read_document / document_screenshot 同一口径；带协议的地址、// 开头、绝对路径、file:// 原样转发，由界面按放行规则判定。
+  for (const [index, [given, expected]] of [
+    ["accept-test/web/ws-a.html", resolve(process.cwd(), "accept-test/web/ws-a.html")],
+    ["./accept-test/web/ws-a.html", resolve(process.cwd(), "accept-test/web/ws-a.html")],
+    ["  ./index.html  ", resolve(process.cwd(), "index.html")],
+    ["https://example.com/a?b=1", "https://example.com/a?b=1"],
+    ["http://127.0.0.1:5173/", "http://127.0.0.1:5173/"],
+    ["about:blank", "about:blank"],
+    ["//example.com/x", "//example.com/x"],
+    ["/data/local/tmp/ws/index.html", "/data/local/tmp/ws/index.html"],
+    ["file:///data/local/tmp/ws/index.html", "file:///data/local/tmp/ws/index.html"],
+  ].entries()) {
+    const call = request({ id: 150 + index, method: "tools/call", params: { name: "browser_open", arguments: { url: given } } });
+    const cmd = await ui.next();
+    assert.equal(cleanToolArgs(cmd.args).url, expected, `browser_open(${JSON.stringify(given)}) 应转成 ${expected}`);
+    ui.socket.write(`${JSON.stringify({ kind: "result", id: cmd.id, ok: true, result: { url: expected, title: "x" } })}\n`);
+    const reply = await call;
+    assert.equal(reply.result.isError, false);
+  }
   // 界面那边报错：原样回去，isError。
   const callClick = request({ id: 6, method: "tools/call", params: { name: "browser_click", arguments: { ref: "e3" } } });
   const click = await ui.next();
@@ -784,7 +813,7 @@ try {
   const shot = await ui.next();
   assert.equal(shot.clientId, commandClientId, "同一个进程的命令 clientId 要一样");
   const { clientId: shotClientId, ...shotRest } = shot;
-  assert.deepEqual(shotRest, { kind: "cmd", id: shot.id, tool: "browser_screenshot", args: {} });
+  assert.deepEqual({ ...shotRest, args: cleanToolArgs(shotRest.args) }, { kind: "cmd", id: shot.id, tool: "browser_screenshot", args: {} });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: shot.id, ok: true, result: { path: "/x/预览-20261207.png", width: 786, height: 1652, mode: "visible", captureMethod: "pixelCopy", images: [{ mime: "image/jpeg", data: "QUJD", quality: 85 }, { mime: "image/jpeg", data: "REVG", quality: 75 }] } })}\n`);
   const shotReply = (await callShot).result;
   assert.deepEqual(shotReply.content, [
@@ -797,7 +826,7 @@ try {
   const callBadShot = request({ id: 32, method: "tools/call", params: { name: "browser_screenshot", arguments: { fullPage: true } } });
   const badShot = await ui.next();
   const { clientId: badShotClientId, ...badShotRest } = badShot;
-  assert.deepEqual(badShotRest, { kind: "cmd", id: badShot.id, tool: "browser_screenshot", args: { fullPage: true } });
+  assert.deepEqual({ ...badShotRest, args: cleanToolArgs(badShotRest.args) }, { kind: "cmd", id: badShot.id, tool: "browser_screenshot", args: { fullPage: true } });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: badShot.id, ok: false, error: { code: "renderer_unreachable", message: "the offscreen display did not come up" } })}\n`);
   const badShotReply = (await callBadShot).result;
   assert.equal(badShotReply.isError, true);
@@ -806,7 +835,7 @@ try {
   const callOffscreenShot = request({ id: 33, method: "tools/call", params: { name: "browser_screenshot", arguments: { width: 768 } } });
   const offscreenShot = await ui.next();
   const { clientId: offscreenShotClientId, ...offscreenShotRest } = offscreenShot;
-  assert.deepEqual(offscreenShotRest, { kind: "cmd", id: offscreenShot.id, tool: "browser_screenshot", args: { width: 768 } });
+  assert.deepEqual({ ...offscreenShotRest, args: cleanToolArgs(offscreenShotRest.args) }, { kind: "cmd", id: offscreenShot.id, tool: "browser_screenshot", args: { width: 768 } });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: offscreenShot.id, ok: true, result: { path: "/x/预览-20261215.png", width: 1536, height: 3225, mode: "offscreen", captureMethod: "offscreen", slices: 2, images: [] } })}\n`);
   const offscreenShotReply = (await callOffscreenShot).result;
   assert.equal(offscreenShotReply.isError, false);
@@ -817,7 +846,7 @@ try {
   const callDocPdf = request({ id: 41, method: "tools/call", params: { name: "document_pdf", arguments: { path: "/w/report.docx", pages: "1-2", paper: "letter" } } });
   const docPdf = await ui.next();
   const { clientId: docPdfClientId, ...docPdfRest } = docPdf;
-  assert.deepEqual(docPdfRest, { kind: "cmd", id: docPdf.id, tool: "document_pdf", args: { path: "/w/report.docx", pages: "1-2", paper: "letter" } });
+  assert.deepEqual({ ...docPdfRest, args: cleanToolArgs(docPdfRest.args) }, { kind: "cmd", id: docPdf.id, tool: "document_pdf", args: { path: "/w/report.docx", pages: "1-2", paper: "letter" } });
   ui.socket.write(`${JSON.stringify({ kind: "result", id: docPdf.id, ok: true, result: { path: "/w/.zcode/artifacts/s1/文档-report-20261210.pdf", pages: 2, bytes: 4096, totalPages: 9, kind: "image", mode: "offscreen" } })}\n`);
   const docPdfReply = (await callDocPdf).result;
   assert.equal(docPdfReply.isError, false);
@@ -859,12 +888,55 @@ try {
       const command = await ui.next();
       const { clientId: commandClientId2, ...rest } = command;
       assert.equal(commandClientId2, commandClientId, "同一个进程的命令 clientId 要一样");
-      assert.deepEqual(rest, { kind: "cmd", id: command.id, tool: item.tool, args: item.args });
+      // P0-1：args 里额外带 browser-mcp 写入的内部桥上下文 __zcodeBrowserHostContext，工具自身参数原样不动。
+      const { __zcodeBrowserHostContext, ...forwardedArgs } = command.args ?? {};
+      assert.deepEqual({ ...rest, args: forwardedArgs }, { kind: "cmd", id: command.id, tool: item.tool, args: forwardedArgs });
+      assert.ok(__zcodeBrowserHostContext && __zcodeBrowserHostContext.pid === mcp.pid, "内部桥上下文带 browser-mcp 自身 pid，供界面核对 /proc/<pid>/cwd");
       ui.socket.write(`${JSON.stringify({ kind: "result", id: command.id, ok: true, result: item.result })}\n`);
       const reply = (await pending).result;
       assert.equal(reply.isError, false);
       assert.deepEqual(JSON.parse(reply.content[0].text), item.result);
     }
+    passed++;
+  }
+
+  // 4f. P0-1 可信工作区上下文传递：上游 _meta 透传；工具 arguments 里伪造同名上下文键必须被覆盖；两份 _meta 不一致标 metaConsistent=false。
+  {
+    const wsHint = process.cwd();
+    const spoofed = { pid: 999999, workspacePath: "/forged", sessionId: "forged", metaConsistent: true };
+    const pending = request({
+      id: 61,
+      method: "tools/call",
+      params: {
+        name: "browser_open",
+        arguments: { url: "https://example.com/", __zcodeBrowserHostContext: spoofed },
+        _meta: { workspace_path: wsHint, session_id: "sess-real-1", "com.zcode/request-context": { workspace_path: wsHint, session_id: "sess-real-1" } },
+      },
+    });
+    const command = await ui.next();
+    const ctx = command.args?.__zcodeBrowserHostContext;
+    assert.ok(ctx, "桥命令 args 带 __zcodeBrowserHostContext");
+    assert.equal(ctx.pid, mcp.pid, "模型在 arguments 里伪造 pid 被 browser-mcp 覆盖为真 pid");
+    assert.equal(ctx.workspacePath, wsHint, "workspacePath 取自上游 _meta 而非工具 arguments");
+    assert.equal(ctx.sessionId, "sess-real-1", "sessionId 取自上游 _meta");
+    assert.equal(ctx.metaConsistent, true);
+    assert.equal(command.args.url, "https://example.com/", "业务参数 url 不变");
+    ui.socket.write(`${JSON.stringify({ kind: "result", id: command.id, ok: true, result: { url: "https://example.com/", title: "Example" } })}\n`);
+    await pending;
+
+    const badMetaPending = request({
+      id: 62,
+      method: "tools/call",
+      params: {
+        name: "browser_state",
+        arguments: {},
+        _meta: { workspace_path: "/a", session_id: "s1", "com.zcode/request-context": { workspace_path: "/b", session_id: "s1" } },
+      },
+    });
+    const badCmd = await ui.next();
+    assert.equal(badCmd.args.__zcodeBrowserHostContext.metaConsistent, false, "顶层与 request-context 的 workspace_path 不一致时 metaConsistent=false，界面失败关闭");
+    ui.socket.write(`${JSON.stringify({ kind: "result", id: badCmd.id, ok: true, result: { url: "about:blank" } })}\n`);
+    await badMetaPending;
     passed++;
   }
 

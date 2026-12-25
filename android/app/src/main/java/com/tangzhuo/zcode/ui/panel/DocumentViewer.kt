@@ -54,6 +54,26 @@ internal object DocumentViewer {
         listOfNotNull(workspace, "/storage/emulated/0/Download", context.getExternalFilesDir(null)?.path, context.obbDir?.path)
             .mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }
 
+    /**
+     * 查看面板的允许根按被预览文件自身所属工作区计算，而不是当前 UI 所在任务：
+     * 冷启动、归档任务和 recentPreviews 跨工作区打开旧文件时，不能因为 activeWorkspace 回落到新任务目录就误拒。
+     * 不在任何工作区下的文件只给 Download、App 外部 files 和 OBB；这些根同时必须在 FileProvider 中登记，分享才可用。
+     */
+    fun rootsForPreview(context: Context, path: String): List<String> {
+        val external = roots(context, null)
+        val workspaceRoot = runCatching { File(context.filesDir, "home/.zcode/workspace").canonicalPath }.getOrNull()
+        val owner = previewWorkspaceRoot(workspaceRoot, path) ?: return external
+        return roots(context, owner)
+    }
+
+    /** 返回被预览文件所属的那个工作区根；不在工作区根下时返回 null。 */
+    internal fun previewWorkspaceRoot(workspaceRoot: String?, path: String): String? {
+        val root = workspaceRoot?.takeIf { it.isNotBlank() }?.let { runCatching { File(it).canonicalPath }.getOrNull() } ?: return null
+        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        val owner = file.path.takeIf { it.startsWith("$root/") }?.removePrefix("$root/")?.substringBefore('/') ?: return null
+        return "$root/$owner"
+    }
+
     fun isDocument(path: String): Boolean = extension(path) in DOCUMENT_EXTENSIONS
 
     fun isLegacy(path: String): Boolean = extension(path) in LEGACY_EXTENSIONS

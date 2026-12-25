@@ -68,8 +68,6 @@ class BrowserSession(
     private val context: Context,
     private val reveal: () -> Unit,
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
-    /** 浏览器能看的本地文件范围（见 [browserLocalAccess]）。 */
-    private val localAccess: () -> Pair<List<String>, Boolean>,
     /**
      * 当前会话的工作区 + 会话 ID：截图、录屏、转 PDF、文档截图都写进它下面的 `.zcode/artifacts/<会话ID>/`（见 [BrowserOutputDir]）。
      * 每次现问：用户随时会切任务；没有会话（浏览器面板在没有任务的页面上用）返回 null，退回 App 专属的外部目录。
@@ -147,7 +145,12 @@ class BrowserSession(
     private fun addTab(owner: BrowserTab.Owner, clientId: String?): BrowserTab {
         if (tabs.size >= MAX_TABS) throw BrowserFailure(BrowserTools.TOO_MANY_TABS, "at most $MAX_TABS tabs can be open at once: close one first")
         var controller: BrowserController? = null
-        val created = BrowserController(appContext, localAccess, sessionTarget, scope) { isShown -> controller?.let { shownChanged(it, isShown) } }
+        val created = BrowserController(
+            appContext = appContext,
+            sessionTarget = sessionTarget,
+            scope = scope,
+            isUserTab = owner == BrowserTab.Owner.User,
+        ) { isShown -> controller?.let { shownChanged(it, isShown) } }
         controller = created
         val tab = BrowserTab("t${nextTabNumber++}", owner, clientId, created)
         tabs += tab
@@ -237,22 +240,28 @@ class BrowserSession(
     }
 
     private suspend fun execute(command: JsonObject): JsonObject {
-        val args = command.sub("args") ?: jsonObj()
+        val rawArgs = command.sub("args") ?: jsonObj()
+        // 剥掉桥内部上下文参数后再交给工具处理（工具只看自己的参数，绝不从 args 里读工作区）。
+        val args = JsonObject(rawArgs.filterKeys { it != BROWSER_HOST_CONTEXT_ARG_KEY })
         val tool = command.str("tool")
         // 安装请求和网页无关，不用等 WebView：交给外面给的处理器（AppModel 里接的是 ApkInstaller）。
         if (tool == INSTALL_TOOL) {
             val install = installApk ?: throw BrowserFailure(BrowserTools.EXECUTION_ERROR, "this build cannot install apps")
             return withContext(Dispatchers.IO) { install(args) }
         }
-        // 文档的第一页：不碰网页、不碰标签页，直接离屏画一份文档。所以在找标签之前就处理掉。
+        // 文档工具保持原有固定 documentRoots 范围与 appassets.androidplatform.net 渲染，不随网页本地 scope 放宽或收紧。
         if (tool == BrowserTools.DOCUMENT_SCREENSHOT) return documentScreenshot(args)
-        // 文档转 PDF：同样不碰网页和标签页（1.6.1）。文件范围校验和 document_screenshot 是同一段。
         if (tool == BrowserTools.DOCUMENT_PDF) return documentPdf(args)
+
         val clientId = command.str("clientId")?.takeIf { it.isNotBlank() }
         if (tool == BrowserTools.TABS) return tabsCommand(clientId, args)
 
         val tab = if (tool == BrowserTools.OPEN && args["newTab"] == JsonPrimitive(true)) addTab(BrowserTab.Owner.Model, clientId) else modelTab(clientId)
         if (tool == BrowserTools.OPEN && clientId != null) modelCurrent[clientId] = tab.id
+        // 模型标签的本地范围与用户标签同源：界面当前打开的任务的工作区（用户 2026-12-25 定，口径见 BrowserLocalWebPolicy.kt 文件头）。
+        // 不从工具 args 取工作区；路径策略照旧拒绝 App 私有目录、秘密目录和别的工作区。界面没有打开任务时不放行本地文件。
+        val localWorkspace = sessionTarget()?.workspacePath?.takeIf { it.isNotBlank() }
+        tab.controller.setModelLocalScope(localWorkspace, localWorkspace != null)
 
         when (tool) {
             BrowserTools.OPEN -> {
@@ -486,6 +495,12 @@ class BrowserSession(
     companion object {
         /** 同时最多开几个标签。手机上一块屏，两三个 WebView 就到内存上限了（桌面版是 32，那边不照搬）。 */
         const val MAX_TABS = 2
+
+        /**
+         * 桥内部上下文的参数键，与 engine/browser-mcp.mjs 的 BROWSER_HOST_CONTEXT_KEY 同名：界面执行工具前一律剥掉。
+         * 2026-12-25 起界面不再用它核对发起命令的会话（见 execute），字段保留只为桥协议不变。
+         */
+        const val BROWSER_HOST_CONTEXT_ARG_KEY = "__zcodeBrowserHostContext"
 
         /** 等面板把 WebView 放上来的最长时间。 */
         private const val SHOW_TIMEOUT_MS = 15_000L

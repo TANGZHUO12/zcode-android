@@ -78,7 +78,7 @@ libtv download -n 节点名 --watermark false -o .       # 下载到当前工作
 
 - **窄权限**：`libtv` 只能读写**当前工作区**和**工具自己的家（`files/cli-home/libtv`，模型不可碰）**；只能只读自身程序目录、glibc 运行库、CA 证书目录（`cli-certs`）和系统只读目录。即使「文件访问范围」开了「整个存储」，外置工具仍走窄规则。通用规则见 `cli`。
 - **HTTPS 证书校验**：启动器已通过 `SSL_CERT_FILE` 指向引擎内的 `cli-certs/cacert.pem`，HTTPS 正常校验；**严禁关闭证书校验**。
-- **绝不碰下载文件夹（`Download`）**：`libtv download -o` 始终写**当前工作区**（如 `.` 或 `.zcode/artifacts/...`），不要把 `-o` 指到下载文件夹（会被窄护栏拦截）。产物落工作区后把路径写进回话出产物卡片；用户明确要求放进下载文件夹时再由你单独搬运。要上传下载文件夹里的素材，先由你拷进当前工作区再交给 `libtv`。
+- **绝不碰下载文件夹（`Download`）**：`libtv download -o` 始终写**当前工作区**（如 `.` 或 `.zcode/artifacts/...`），不要把 `-o` 指到下载文件夹（会被窄护栏拦截）。产物落工作区后用 `present_file` 交付最终图片/视频出卡；用户明确要求放进下载文件夹时再由你单独搬运。要上传下载文件夹里的素材，先由你拷进当前工作区再交给 `libtv`。
 - **临时文件**：工具进程临时目录由启动器指到 `libtv` 家目录下的 `tmp/`；**模型与工具交接不要用模型 shell 的 `$TMPDIR`**（App 缓存、外置工具没权限），放当前工作区（建议 `.zcode/artifacts/`）；工作区里的 `libtv-login.log` 等临时文件用完立刻删。
 - **内存预算**：启动前过 **45% 后台内存预算检查**（按 **128 MB** 预估留量），常规命令占用较轻，预算不足时被启动器拒启（退出码 126）。
 - **`cc` / `builtin` / `serve` 都不适用**：`cc libtv` 没有 libtv 开发头（只按通用 C 库带 glibc 头），libtv 命令行不加载 `.so`；`cc` 也不能当工具内部编译器（窄权限读不到工具链）。libtv 自身不调外部命令，`builtin` 十个（`make`、`git`、`node`、`jq`、`rg`、`tree`、`patch`、`zip`、`xz`、`7zz`）在它内部用不上；包装脚本里若在工具子进程里要调内置命令，显式写 `"$ZCODE_NATIVE_DIR/libzctool.so" builtin <命令> …`（整机护栏，白名单不是隔离）。其余命令（第二批 `bash`、`go`、`gofmt`、`java` 系、`cc` / `tcc` / `ar` / `ranlib` / `zc-run`，以及只有 shell 函数的 `zc`、`aapt2`、`d8`、`apksigner`、`gradle`、`kotlinc`、`pnpm`、`sqlite3`、`go-run`、`go-test`、`cmake`、`ctest`、`ninja`）走模型转递：不要直接调名字（会失败），也不要用 `builtin`（不提供）；输入 / 中间产物 / 输出放工作区（建议 `.zcode/artifacts/`）；`$TMPDIR` 是 App 缓存、外置工具没权限，不能用于交接。**`serve`（`cli_serve`）只支持 php / python，不含 libtv**。

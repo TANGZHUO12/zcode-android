@@ -221,7 +221,8 @@ fun ArchiveManagementSection(model: AppModel) {
             onDismissRequest = { if (!state.archiving) { cancelled = true; checking = null } },
             title = if (finished) Zh.ARCHIVES_DELETE_TITLE.replace("{count}", preview.approved.size.toString()) else Zh.ARCHIVES_DELETE_TITLE.replace("{count}", preview.total.toString()),
         ) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 内容自己滚动，底部按钮固定在弹窗里：列表长时不会再把「删除」挤出小屏窗口。
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!finished) {
                     Text(Zh.ARCHIVES_CHECKING_PROGRESS.replace("{completed}", preview.completed.toString()).replace("{total}", preview.total.toString()), style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
                     Text(Zh.ARCHIVES_CHECKING_DESCRIPTION, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle)
@@ -232,7 +233,8 @@ fun ArchiveManagementSection(model: AppModel) {
                         if (items.isEmpty()) Text(Zh.ARCHIVES_NONE, style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle) else items.forEach { Text("• $it", style = ZCodeType.uiSm, color = ZCodeTheme.colors.foregroundSubtle) }
                     }
                 }
-                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ZButton(Zh.PROJECT_MANAGEMENT_CONFIRM_CANCEL, onClick = { cancelled = true; checking = null }, enabled = !state.archiving)
                     if (finished) {
                         ZButton(
@@ -248,7 +250,6 @@ fun ArchiveManagementSection(model: AppModel) {
                         ZButton(Zh.ARCHIVES_CHECKING, onClick = {}, enabled = false)
                     }
                 }
-            }
         }
     }
 }

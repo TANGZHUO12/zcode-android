@@ -45,7 +45,7 @@ class TaskNoticesTest {
         assertEquals(listOf("需要你的确认", "需要你的回复", "计划等待确认"), notices.map { it.title })
         assertEquals(listOf("要运行 rm -rf", "用哪个版本？", "请确认计划后继续执行"), notices.map { it.body })
         assertTrue(notices.all { it.taskId == "t" })
-        assertEquals(listOf("interaction:p1", "interaction:q1", "interaction:pl1"), notices.map { it.key })
+        assertEquals(listOf("interaction:t:p1", "interaction:t:q1", "interaction:t:pl1"), notices.map { it.key })
         // 已经通知过的不再发。
         assertTrue(interactionNotices("t", seen = setOf("p1", "q1", "pl1", "h1"), pending = listOf(permission, question, plan, hook), taskTitle = "重构").isEmpty())
     }
@@ -67,5 +67,15 @@ class TaskNoticesTest {
         assertTrue(isRunning(jsonObj("phase" to "completedSuccess", "hasBackgroundWork" to true)))
         assertTrue(!isRunning(jsonObj("phase" to "completedSuccess")))
         assertTrue(!isRunning(null))
+    }
+
+    @Test
+    fun `interaction keys include the task id so two tasks never overwrite each other`() {
+        val interaction = jsonObj("interactionId" to "same", "payload" to jsonObj("kind" to "permission"))
+        val first = interactionNotices("task-a", emptySet(), listOf(interaction), null).single()
+        val second = interactionNotices("task-b", emptySet(), listOf(interaction), null).single()
+        assertEquals("interaction:task-a:same", first.key)
+        assertEquals("interaction:task-b:same", second.key)
+        assertTrue(first.key != second.key)
     }
 }

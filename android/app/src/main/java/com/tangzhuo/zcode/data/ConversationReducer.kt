@@ -72,7 +72,7 @@ class ConversationReducer {
      */
     fun prependRows(older: List<JsonObject>, hasMore: Boolean): Boolean {
         if (!hasSnapshot) return false
-        val loaded = rows.keys.min()
+        val loaded = rows.keys.minOrNull() ?: return false
         for (row in older) {
             val id = row.long("rowId") ?: return false
             if (id >= loaded) return false

@@ -172,7 +172,8 @@ try {
     assert.ok(aligns.length > 0 && Math.min(...aligns) >= 0x4000, `${file} 的加载段对齐不到 16KB（16KB 页的手机上装不上）`)
     passed++
   }
-  assert.match(installer, /GccToolchain\.install\(context\)/, 'EngineInstaller.kt 没有调用 GccToolchain.install')
+  assert.match(installer, /GccToolchain\.install\(context, cancelCheck\)/, 'EngineInstaller.kt 没有把取消回调传给 GccToolchain.install')
+  assert.match(gccToolchain, /fun install\(context: Context, cancelCheck: \(\) -> Boolean = \{ false \}\): File\?/, 'GccToolchain.install 必须保留默认取消回调，兼容旧 install(context) 调用')
   assert.ok(!Object.values(gccPrograms).includes('libzcar.so'), 'GCC 的程序不能覆盖 TinyCC 的 ar（libzcar.so）')
   passed++
 

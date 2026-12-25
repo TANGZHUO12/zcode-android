@@ -77,6 +77,7 @@ python_run(code="…", cwd="/…/工作区", stdin="喂进去的内容", timeout
 **读写的路径先看 `cwd`**：不写 `cwd` 时当前目录是 App 的主目录 `~`，**不是工作区**。下面用到工作区文件（或相对路径产物）
 的例子都要带 `cwd`（`python_run(code=…, cwd="/…/工作区")`），否则文件会落在家目录里、不在项目里。路径不确定就把绝对路径写上。
 **和外部（外置工具、你手里的命令）交接文件一律用工作区里的路径**：模型 shell 的 `$TMPDIR` 是 App 缓存、外置工具没权限；内置 Python 的 `$TMPDIR` 只在脚本内部用，别拿它当交接区。
+最终成品要出文件卡片时调 `mcp__zcode_documents__present_file`（`paths` 数组）；它只收当前工作区内的文件，App 主目录和 Download 里的文件先按用户意图处理，不能越界交付。
 
 ```python
 # 读写 CSV
@@ -186,7 +187,7 @@ fig.savefig(".zcode/artifacts/<会话ID>/chart.png", bbox_inches="tight")
 plt.close(fig)                   # 每张图用完就关，连续画多张时尤其要
 ```
 
-- **产物放工作区**（`cwd` 指到工作区）：`.zcode/artifacts/<会话ID>/`（会话 ID 从上下文里拿；没有就放工作区下的普通文件），不要写下载目录。
+- **产物放工作区**（`cwd` 指到工作区）：`.zcode/artifacts/<会话ID>/`（会话 ID 从上下文里拿；没有就放工作区下的普通文件），不要写下载目录。最终图要交给用户时，用 `present_file` 交付 `savefig` 的真实路径；中间预览不交。
 - **后端只能用 Agg，只能 `savefig`**：交互窗口、`plt.show()` 都没有；PNG / SVG / PDF 都能存，最常用的是 PNG。
 - **Octave 不能画图**：矩阵 / 序列用 `csvwrite` 存到当前工作区（CSV 两列、逗号分隔），这里用 `numpy.loadtxt(..., delimiter=",")` 读进来画、存 PNG（SVG 在「查看」面板和 `document_screenshot` 不认）；R工程（外置）自己能出图（`png()` / `svg()` / `cairo_pdf()`），不用绕到这里。
 - **中文**：默认字体里没有汉字，直接画会是一串方框。要先从 `/system/fonts` 里找字体文件登记（机型不同、文件名不同，

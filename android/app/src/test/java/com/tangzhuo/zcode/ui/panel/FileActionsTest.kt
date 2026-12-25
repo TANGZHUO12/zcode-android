@@ -115,6 +115,36 @@ class FileActionsTest {
     }
 
     @Test
+    fun `file actions revalidate canonical roots and reject symlink escapes`() {
+        val workspace = File(temporary.root, "ws").apply { mkdir() }
+        val allowed = File(workspace, "ok.pdf").apply { writeText("ok") }
+        val outside = File(temporary.root, "secret.json").apply { writeText("secret") }
+        val link = File(workspace, "escape.json")
+        java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath())
+        assertEquals(allowed.canonicalPath, FileActions.fileWithinRoots(allowed.path, listOf(workspace.path))?.path)
+        assertEquals(allowed.canonicalPath, FileActions.fileWithinRoots(File(workspace, "sub/../ok.pdf").path, listOf(workspace.path))?.path)
+        assertNull(FileActions.fileWithinRoots(outside.path, listOf(workspace.path)))
+        assertNull(FileActions.fileWithinRoots(link.path, listOf(workspace.path)))
+        assertNull(FileActions.fileWithinRoots(allowed.path, emptyList()))
+        assertNull(FileActions.fileWithinRoots(allowed.path, listOf("/")))
+        val sibling = File(temporary.root, "ws-sibling").apply { mkdir() }
+        val lookalike = File(sibling, "lookalike.pdf").apply { writeText("not inside ws") }
+        assertNull(FileActions.fileWithinRoots(lookalike.path, listOf(workspace.path)))
+        assertNull(FileActions.fileWithinRoots(allowed.path, listOf(sibling.path)))
+    }
+
+    @Test
+    fun `preview roots follow the file owner instead of the currently active workspace`() {
+        val workspaceRoot = File(temporary.root, "home/.zcode/workspace").apply { mkdirs() }
+        val first = File(workspaceRoot, "project-a").apply { mkdir() }
+        val second = File(workspaceRoot, "project-b").apply { mkdir() }
+        val old = File(second, "old.pdf").apply { writeText("old") }
+        assertEquals(first.canonicalPath, DocumentViewer.previewWorkspaceRoot(workspaceRoot.path, File(first, "a.pdf").path))
+        assertEquals(second.canonicalPath, DocumentViewer.previewWorkspaceRoot(workspaceRoot.path, old.path))
+        assertNull(DocumentViewer.previewWorkspaceRoot(workspaceRoot.path, File(temporary.root, "outside.pdf").path))
+    }
+
+    @Test
     fun `the page state is read from what the page reports`() {
         // evaluateJavascript 交回来的是一段 JSON 文本：还在画是 null。
         assertNull(DocumentViewer.parseState("null"))

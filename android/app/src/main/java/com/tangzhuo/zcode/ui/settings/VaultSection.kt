@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -178,7 +177,9 @@ fun VaultSection(model: AppModel) {
                                                     is VaultActionResult.Ok -> revealed = item.id to result.value
                                                     is VaultActionResult.Failed -> {
                                                         revealed = null
-                                                        model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                                                        if (result.kind != VaultErrorKind.Closed) {
+                                                            model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                                                        }
                                                     }
                                                 }
                                             }
@@ -190,7 +191,9 @@ fun VaultSection(model: AppModel) {
                                             val value = secret ?: when (val result = model.vaultReveal(item.id)) {
                                                 is VaultActionResult.Ok -> result.value
                                                 is VaultActionResult.Failed -> {
-                                                    model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                                                    if (result.kind != VaultErrorKind.Closed) {
+                                                        model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                                                    }
                                                     return@launch
                                                 }
                                             }
@@ -217,7 +220,11 @@ fun VaultSection(model: AppModel) {
                                                         secret = payload.secret,
                                                     )
                                                 }
-                                                is VaultActionResult.Failed -> model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                                                is VaultActionResult.Failed -> {
+                                                    if (result.kind != VaultErrorKind.Closed) {
+                                                        model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                                                    }
+                                                }
                                             }
                                         }
                                     })
@@ -250,7 +257,13 @@ fun VaultSection(model: AppModel) {
                         }
                         is VaultActionResult.Failed -> {
                             setupBusy = false
-                            setupError = vaultErrorText(result.kind, result.retryAfterSeconds)
+                            if (result.kind == VaultErrorKind.Closed) {
+                                // 开启途中已经锁定/被更新代次取代：不弹误导性的失败提示。
+                                setupOpen = false
+                                setupError = null
+                            } else {
+                                setupError = vaultErrorText(result.kind, result.retryAfterSeconds)
+                            }
                         }
                     }
                 }
@@ -283,7 +296,12 @@ fun VaultSection(model: AppModel) {
                         }
                         is VaultActionResult.Failed -> {
                             unlocking = false
-                            unlockError = if (result.kind == VaultErrorKind.LockedOut) null else vaultErrorText(result.kind, result.retryAfterSeconds)
+                            if (result.kind == VaultErrorKind.Closed) {
+                                unlockOpen = false
+                                unlockError = null
+                            } else {
+                                unlockError = if (result.kind == VaultErrorKind.LockedOut) null else vaultErrorText(result.kind, result.retryAfterSeconds)
+                            }
                         }
                     }
                 }
@@ -315,7 +333,11 @@ fun VaultSection(model: AppModel) {
                             if (revealed?.first == target.id) revealed = null
                             model.store.notify(Notice.Message(StringsSettings.VAULT_DELETED))
                         }
-                        is VaultActionResult.Failed -> model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                        is VaultActionResult.Failed -> {
+                            if (result.kind != VaultErrorKind.Closed) {
+                                model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
+                            }
+                        }
                     }
                 }
             },
@@ -329,7 +351,9 @@ fun VaultSection(model: AppModel) {
             title = if (current.id == null) StringsSettings.VAULT_ADD_TITLE else StringsSettings.VAULT_EDIT_TITLE,
         ) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                // 让表单吃掉头部与底部按钮之外的剩余高度并自己滚动，
+                // 小屏或弹出软键盘时「取消 / 保存」也始终留在弹窗里。
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FormField(StringsSettings.VAULT_FIELD_NAME) {
@@ -409,7 +433,11 @@ fun VaultSection(model: AppModel) {
                                         form = null
                                         model.store.notify(Notice.Message(StringsSettings.VAULT_SAVED))
                                     }
-                                    is VaultActionResult.Failed -> {
+                                    is VaultActionResult.Failed -> if (result.kind == VaultErrorKind.Closed) {
+                                        // 保存途中锁定：不弹「保存失败」。
+                                        form = null
+                                        formError = null
+                                    } else {
                                         formError = if (result.kind == VaultErrorKind.Invalid) StringsSettings.VAULT_SAVE_FAILED else vaultErrorText(result.kind, result.retryAfterSeconds)
                                         if (result.kind == VaultErrorKind.DeviceKeyMissing || result.kind == VaultErrorKind.DeviceKeyMismatch || result.kind == VaultErrorKind.Corrupt) {
                                             model.store.notify(Notice.Message(vaultErrorText(result.kind, result.retryAfterSeconds)))
@@ -451,4 +479,5 @@ private fun vaultErrorText(kind: VaultErrorKind, retryAfterSeconds: Long): Strin
     VaultErrorKind.Corrupt -> StringsSettings.VAULT_CORRUPT
     VaultErrorKind.Invalid -> StringsSettings.VAULT_FIELD_REQUIRED
     VaultErrorKind.Io -> StringsSettings.VAULT_IO_FAILED
+    VaultErrorKind.Closed -> StringsSettings.VAULT_LOCKED_DESC
 }

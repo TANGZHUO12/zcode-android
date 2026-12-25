@@ -204,10 +204,16 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
                 onConfirm = {
                     confirm = null
                     scope.launch {
-                        val freedDeps = withContext(Dispatchers.IO) { WorkspaceDependencies.clean(File(target.project.path)) }
-                        val freedCaches = withContext(Dispatchers.IO) { target.project.cachesEntries.sumOf { ProjectCaches.clean(it) } }
-                        val freed = freedDeps + freedCaches
-                        notice = if (freed > 0) StringsSettings.DEP_CLEANED_PROJECT.replace("{name}", target.project.name).replace("{size}", formatBytes(freed)) else StringsSettings.DEP_NOTHING_PROJECT
+                        val depsResult = withContext(Dispatchers.IO) { WorkspaceDependencies.cleanReport(File(target.project.path)) }
+                        val cacheResults = withContext(Dispatchers.IO) { target.project.cachesEntries.map { ProjectCaches.cleanReport(it) } }
+                        val freed = depsResult.freedBytes + cacheResults.sumOf { it.freedBytes }
+                        val failed = depsResult.failed || cacheResults.any { it.failed }
+                        // 部分失败（含 freed == 0）绝不能显示「没有可以清理的东西」：如实提示部分未清理并给出已腾出大小。
+                        notice = when {
+                            failed -> StringsSettings.DEP_PARTIAL.replace("{size}", formatBytes(freed))
+                            freed > 0 -> StringsSettings.DEP_CLEANED_PROJECT.replace("{name}", target.project.name).replace("{size}", formatBytes(freed))
+                            else -> StringsSettings.DEP_NOTHING_PROJECT
+                        }
                         scan()
                     }
                 },
@@ -223,8 +229,12 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
             onConfirm = {
                 confirm = null
                 scope.launch {
-                    val freed = withContext(Dispatchers.IO) { ProjectCaches.clean(target.entry) }
-                    notice = if (freed > 0) StringsSettings.DEP_CLEANED.replace("{size}", formatBytes(freed)) else StringsSettings.DEP_NOTHING
+                    val result = withContext(Dispatchers.IO) { ProjectCaches.cleanReport(target.entry) }
+                    notice = when {
+                        result.failed -> StringsSettings.DEP_PARTIAL.replace("{size}", formatBytes(result.freedBytes))
+                        result.freedBytes > 0 -> StringsSettings.DEP_CLEANED.replace("{size}", formatBytes(result.freedBytes))
+                        else -> StringsSettings.DEP_NOTHING
+                    }
                     scan()
                 }
             },
@@ -237,8 +247,12 @@ internal fun DependencyCleanupCard(model: com.tangzhuo.zcode.ui.AppModel, projec
             onConfirm = {
                 confirm = null
                 scope.launch {
-                    val freed = withContext(Dispatchers.IO) { ProjectCaches.clean(target.entry) }
-                    notice = if (freed > 0) StringsSettings.DEP_CLEANED.replace("{size}", formatBytes(freed)) else StringsSettings.DEP_NOTHING
+                    val result = withContext(Dispatchers.IO) { ProjectCaches.cleanReport(target.entry) }
+                    notice = when {
+                        result.failed -> StringsSettings.DEP_PARTIAL.replace("{size}", formatBytes(result.freedBytes))
+                        result.freedBytes > 0 -> StringsSettings.DEP_CLEANED.replace("{size}", formatBytes(result.freedBytes))
+                        else -> StringsSettings.DEP_NOTHING
+                    }
                     scan()
                 }
             },

@@ -5,10 +5,11 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 
 # 读和写文档
 
-两条路，先分清用户要哪条：
+三条路，先分清用户要哪条：
 
-- **读**：用户发来一个文件，或让你看里面写了什么 → 用 `read_document`，见下面第一节。
-- **写**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
+- **读正文**：用户发来一个文件，或让你看里面写了什么 → 用 `read_document`，见下面第一节。
+- **审阅批注 / 修订 / diff / 回写批注**：要看批注、回复、done、修订三视图或批注结构，比较两份文档语义差异，或给批注做显式接受/拒绝与增删改 → 用 `document_review` / `document_diff` / `document_edit`（见第一节末「审阅批注、修订、diff 与审阅回写」）。
+- **写新正文**：用户要一份 Word / Excel / PPT → 写脚本调库，跑通后自检，见第二节。
 
 写出来的产物一律放**当前工作区**：Word / PPT 脚本用 Bash 跑，相对路径就是工作区；Excel 和「改已有的 Word / PPT」走 `python_run`，要把 `cwd` 指到工作区（不写 `cwd` 时文件会落到 App 的主目录，见下面「写 Excel」）。只有用户明确说「放到我能找到的地方」才放 `Download`。
 **文档工具不会自动调外置工具**（没有做桥）：外置工具（ffmpeg（外置） / ImageMagick（外置） / JDK（外置）等）生成的产物，跨工具交接推荐落成当前工作区普通文件再交给下一个工具。
@@ -16,8 +17,9 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 **读路径范围分两类，别混**：
 - `read_document` 与 `docx_lint` / `xlsx_lint` / `pptx_lint`（以及 `xlsx_calc`）**没有固定四根限制**：`path` 按进程继承的 `file-guard` 文件访问范围与秘密/受保护目录规则判定（`files/cli-home` 工具家、凭据、数据库等秘密根由共享秘密规则拒读，受保护目录按写规则限制），不是只认四个目录。
 - 固定四个可读根（当前工作区、`Download`、`Android/data/<包名>/files`、`Android/obb/<包名>`，**不随「整个存储」设置放宽**）**只属于 `document_screenshot` / `document_pdf`**：`$TMPDIR`、工具家、App 主目录都不在这四根之内（相对路径按工作区解析）。
+- `present_file` 是第三类：**只认当前工作区内的真实文件路径**，即使文件访问范围开到「整个存储」也不收 Download、App 主目录或越界软链；它只校验和出卡，不写文件。
 
-### 八个工具（全名带 `mcp__zcode_…` 前缀）
+### 工具一览（注意各自的服务前缀）
 
 | 工具 | 参数（默认） | 回什么 |
 |---|---|---|
@@ -25,6 +27,10 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 | `docx_lint` / `xlsx_lint` / `pptx_lint` | `path` | 一段「必须改 / 建议改 / 查了」的报告；文件打不开算「必须改」 |
 | `xlsx_calc` | `path`；`sheet`（只列这张表的结果，表名或序号；别的表照算）、`maxRows`（默认 200，上限 2000）、`timeoutMs`（默认 20000，上限 60000） | 一段文字：一共多少个公式、算了多久；错误值、这里没有的函数、没算出来的各列出来；最后是前若干格的结果。只算不写 |
 | `xlsx_calc_write` | 同上 | 同上，并把算出来的结果写回这个文件（每次调用都要用户确认） |
+| `present_file`（全名 `mcp__zcode_documents__present_file`） | `paths`（最多 6 个路径） | 只校验当前工作区内的最终成品，不写文件；成功后出文件卡片，免确认 |
+| `document_review` | `path`；`cursor`、`limit`（默认 100，上限 500）、`maxChars`（默认 122880，范围 1024–204800）、`kind` / `section`（可选过滤） | 只读、免确认的审阅 JSON：`version` / `sourceSha256` / `summary` / `items`（带 `locator`）/ `views`（docx、odt 三视图）/ `unsupportedFeatures` / `nextCursor` / `truncated` |
+| `document_diff` | `basePath`、`targetPath`；`maxEditLength`（默认 2000）、`maxHunks`（默认 100）、`maxChars`（默认 122880）、`cursor`、`mode`（`auto` / `structured` / `text`） | 只读、免确认的 diff JSON：正文 `body.hunks` 与批注/备注 `comments.hunks` 分开；同格式 `modeUsed="structured"`、`structureScope="supported-semantic-model"`、`exactStructure=false`（真实语义模型比较，不是全包/版式精确证明）；跨格式退化为 `modeUsed="text"`、`exactStructure=false`；超限标 `degraded:true` |
+| `document_edit` | `path`、`expectedSourceSha256`（必填 64 位 hex）、`operations`（1–50 个判别联合）；`outputPath`（可选，默认工作区内 `原名_reviewed.ext`） | **写、每次用户确认，绝不免确认**；只另存新文件，绝不原地覆盖；返回 JSON 回执（`outputPath`、`outputSha256`、`sourceSha256`、`changedParts`、`verification`） |
 | `document_screenshot` | `path`；`page`（从 1 起，默认 1）；`width`（240–960，默认 960） | PNG 路径、宽高、页号，并把压过的图随结果发给你 |
 | `document_pdf` | `path`；`paper`（`a4` / `letter`，默认 a4）；`landscape`（默认竖版）；`scale`（0.5–2，默认 1）；`pages`（`"1-3"` / `"2"` / `"1,3,5-7"`，默认全部）；`quality`（1–3，默认 2） | PDF 路径、这次写了几页、总页数；一次最多 200 页、150 秒 |
 
@@ -78,6 +84,35 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
   （`path` 指向这个 PDF，`page` 填页码）一页一页看；页数多的先看 `mode="outline"` 的页数，挑关键的页看。要可复制文字 / 坐标时，用户装了并打开「OCR（外置）」（「Python（外置）」卡片下的子项，先装并开 Python）就按 `cli-ocr` 用 `ocr` 识别（OCR 只吃图片；给 OCR 准备 PDF 工作区 PNG 优先让模型在自己的 shell 里用内置 `pdftoppm` 转图，不用为普通 PDF 栅格化专门走外置 ImageMagick；PP-OCRv6 small 本地模型、不联网）；没装就如实说读不出图片里的字，请他提供文字版或去「设置 → CLI」看 OCR 介绍（不主动劝装）。别对同一页反复试。
 - 不要用 Bash 里的 `unzip` 去拆 docx/xlsx——直接 `read_document`。
 
+### 审阅批注、修订、diff 与审阅回写（1.7.8 新增）
+
+三个新工具都在 `zcode_documents`（MCP 前缀 `mcp__zcode_documents__`）；旧 `read_document` 默认输出和三种 lint、`xlsx_calc`/`xlsx_calc_write` 的权限与行为不变。
+
+| 工具 | 权限与用途 |
+|---|---|
+| `document_review` | **只读免确认**：结构化看批注/回复/done/修订、三视图、PDF Annots；不写文件 |
+| `document_diff` | **只读免确认**：比较两份文档，正文与批注分开；不写文件 |
+| `document_edit` | **写，每次用户确认，绝不免确认**：改批注/done、显式接受/拒绝修订、加 PDF 批注；只另存新文件 |
+
+- `document_review` 输出 `{version,format,sourceSha256,summary,items,views,unsupportedFeatures,nextCursor,truncated}`：未知特性必须列在 `unsupportedFeatures`，不能静默报 0。`items.locator` 只对该源 SHA 有效；跨另存或后续编辑不要复用旧数组下标。
+- `document_diff` 同格式给结构化语义 diff（`modeUsed="structured"`、`structureScope="supported-semantic-model"`、`exactStructure=false`），跨格式退化为真实抽取文本的行 diff 并标 `exactStructure=false`；正文与批注分开，XLSX 区分公式/缓存值，PDF 正文与批注分开。`maxEditLength/maxHunks/maxChars/cursor` 超限做确定性降级与分页，不丢项、不重复、无孤立代理。
+- **回执字节与续页**：review/diff/edit 每块 JSON 都不超过 **45,000 UTF-8 字节**，`maxBytes=min(maxChars,45000)`；显式给小 `maxChars` 时同时满足字符与字节上限。review 游标绑定 `kind/section`，diff 绑定 `mode/maxEditLength`，续页必须原样传回。单条超长预览会标 `clipped/itemsTruncated` 或 `budgetDegraded`，不是把全文偷偷截掉。
+- `document_edit` 回执始终保留完整 `outputPath/outputSha256` 与操作总数；长批注只回显预览并给显式省略计数（`resultsTotal/resultsReturned/resultsOmitted/resultsTruncated`），落盘全文不因此截断。
+- `document_edit` 必填 `expectedSourceSha256` 和 1–50 个 `operations`，源必须是普通非软链文件且 `nlink===1`。只允许当前工作区与既有文档根（优先工作区）；`outputPath` 默认当前工作区 `原名_reviewed.ext`，必须尚不存在。绝不原地覆盖、绝不写 App 配置/缓存或秘密目录，源文件 SHA 永不变。
+
+各格式操作与硬边界：
+- **DOCX**：新增/编辑/删除批注、回复、`done`、接受/拒绝文本与移动修订。有回复的批注默认拒删；reject 把 `delText` 只留在 `w:del` 内，回复/锚点/`paraIdParent` 不得悬空；复杂表格、段落标记、属性格式或跨块修订整次拒绝，不半处理。
+- **XLSX**：只改传统批注及必要的精确关系/Content Types/VML；批注文本不翻倍，作者只追加不重排，线程批注、`persons`、`sharedStrings`、公式与缓存字节不动。修订日志不接受/拒绝。
+- **PPTX**：只改经典批注与作者表；`lastIdx` 只增不减，删除不复用旧 `idx`，既有 `clrIdx` 保持。现代批注只读并列 `unsupportedFeatures`。
+- **ODT**：批注/tracked-changes 局部改包；`annotation.tail` 原字节保留，`dc:creator/dc:date` 与正文分开，拒绝修订时不会把作者日期拼进正文，复杂结构整次拒绝。
+- **PDF**：只增删改 `Text` / `Highlight` / `StrikeOut` / `Underline` / `Squiggly` / `FreeText` 批注；`Contents` 可含中文（划线/高亮），`FreeText` 仅 ASCII 外观。回复写 `/IRT`，被回复的批注默认拒删；只改 `Annots`，原内容流与文字层不变，不做 FreeText CJK、加密/签名处理。
+
+**`document_edit` 统一整次拒绝**：加密、宏、数字签名、ZIP64、分卷、旧 `.doc/.xls/.ppt`、未支持 Strict、复杂表格/段落/嵌套修订、任意正文 `replace_text`；重复条目、假 EOCD、CRC/ZIP 炸弹、逃逸名/软链条目、XML DTD/实体/多根/非法字符、悬空关系/ContentType 不匹配等。检测后整次拒绝，不输出半成品。
+
+原子发布：内存执行 → 同目录 `O_EXCL|O_NOFOLLOW` 临时文件 + fsync → 从磁盘重开校验 ZIP/XML/OPC/ID/悬空引用与审阅语义 → 核对源 `dev/ino/size/mtime/SHA` → 原子发布。任一步失败只清自己的临时文件，不碰源文件或已有目标；回执给 `outputPath/outputSha256/sourceSha256/changedParts/verification`。
+
+与 Pandoc / Poppler / OCR / Python **只走工作区普通文件交接**，不把外置工具当写路径，也不在 MCP 里起子进程：需要转换格式或复杂正文时由模型另存新文件，再 `document_review` / `document_diff` / `read_document` / lint 回读；Pandoc 只接它真实支持的输入，旧二进制 Office、加密、宏、Strict 或复杂结构不存在统一的外置退路。PDF 版面用 `document_screenshot`，要工作区 PNG 用内置 `pdftoppm`，文字用 `read_document` / `pdftotext` / `pdfinfo`，扫描页可再交 OCR。最终成品才用 `present_file` 交付，半成品不交。
+
 ### PDF 命令行补充：内置 Poppler（`pdftotext` / `pdftoppm` / `pdfinfo`）
 
 随 App 自带的独立 **bionic** 命令（Poppler 26.12.0；`files/bin/<名字>` → 安装库目录里的受控 wrapper → 真身 `libzcpdftotext.so` / `libzcpdftoppm.so` / `libzcpdfinfo.so`）。**不是外置 CLI**：不占 17 个外置工具名额、不在「设置 → CLI」、没有 `cli-poppler` 随行技能；**不在 `zc-tool builtin` 名单**（白名单仍是第一批 10 个，`zc-tool builtin pdftotext` 返回 126）。在模型 shell、独立脚本和 CMake/Ninja 里直接写命令名就能跑，不用先设环境变量，也不新增专用 MCP。
@@ -115,7 +150,7 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 5. **自检**：`mcp__zcode_documents__docx_lint` / `xlsx_lint` / `pptx_lint`，参数 `path`（工作区相对路径或绝对路径）。结果分「必须改」和「建议改」，带数量；**先把「必须改」清零**，再挑「建议改」。Excel 里写了公式的，lint 之后调 `xlsx_calc` 核对一遍（错误值、这里没有的函数、循环引用当场能看到）。
 6. **看版面**：`mcp__zcode_browser__document_screenshot`，参数 `path`（可选 `page`：PDF 的页码、PPT 的幻灯片号、Excel 的工作表序号、Word 的第几页——工具描述里也叫「第几屏」，实际按分页标记切，可能和 Word 里显示的页码不同，不给就是第一页；`width` 240–960、默认 960；一页最多等 30 秒）。一次画一页，图直接给你看，存下来的 PNG 在 `.zcode/artifacts/<本次会话ID>/` 里；篇幅长的挑关键页多点几次。
 7. **回读核对**：`read_document` 再读一遍产物，核对标题层级、章节顺序、表格行数、关键数字、占位符有没有漏。注意 docx 的 Heading 1 读出来是 `##`，不是 `#`。lint 查结构，回读查内容，截图查观感，三样都要。
-8. **交付**：一句话说清文件名、几页/几张表/几张幻灯片、哪些是占位符要用户填、有没有需要用户手动做的（比如更新目录页码）。
+8. **交付**：先调 `mcp__zcode_documents__present_file`，`paths` 传当前工作区内 1–6 个最终成品；用户主动要文件卡片也调它。工具成功才出卡；随后一句话说清文件名、几页/几张表/几张幻灯片、占位符和仍需用户手动做的事。旧的正文链接 / 反引号引用继续作兜底，不要手写伪造成功结果。
 
 `docx_lint` 会提醒没写文档标题：`new Document({ title: "…" })` 写上就没了；倍数行距（`line: 312` 这种不写 `lineRule` 的）它不会报。`pptx_lint` 的字体检查扫每一页幻灯片，母版和主题里的字体不查。lint 也不是全查：`docx_lint` 的字体只看正文和 `styles.xml`（页眉页脚、脚注里的字体不查），`xlsx_lint` 的占位符查共享字符串和各张工作表里的文字；这几处自己再看一眼。
 
@@ -145,83 +180,38 @@ description: 读和写文档。读：docx、xlsx、pptx、pdf、rtf、odt、epub
 用户要的东西真做不到时（PPT 的批注和动画、保留原 Office 版式直转出文字可选中的 PDF），**直接说明做不到，并给替代方案**，
 不要换个说法假装能做；Word 的批注 / 修订能写，但要如实说「显示效果以 Word / WPS 打开为准」。
 
-### 改已有的 Word / PPT（比重新生成好）
+### 改已有的 Word / PPT
 
-用户给的是现成的 `.docx` / `.pptx`，要改里面的文字、换图、调页序、拿一页当模板：用 `python_run` 里的
-`python-docx` / `python-pptx`（`python_run` 带 `cwd` 指到工作区，下面的相对路径才落在工作区里），不要重新生成一份（版式、样式会丢），也不要用「解压替换文字」（Word 会把一个词拆到几个文字块里）。
-
-    zc_dep_ensure py-office      # 第一次用：lxml（带 libxml2 / libxslt）+ python-docx + python-pptx + XlsxWriter，约 3 MB，一个项目装一次
-
-前提：**「命令行增强保护」要开着**（设置 → 权限 → 命令行增强保护，默认开）——lxml 里有 C 代码，护栏关着时 `import lxml` 会被拒，这是有意的。
-lxml 的依赖库（libxml2 / libxslt）已在 1.6.5 换成 16 KB 对齐的版本；16 KB 内存页的手机上如果仍失败，如实说，不要硬试。
+要改正文、图片、页序或套模板：可用 `python_run` 的 `python-docx` / `python-pptx`（`cwd` 必须显式设当前工作区，首次 `zc_dep_ensure py-office`），不要用整包重存或「解压替换文字」。
+「命令行增强保护」必须开着，lxml 的 C 依赖已换成 16 KB 对齐；失败就如实说明，不要硬试。
 
     from docx import Document
     doc = Document("原文档.docx")
     for p in doc.paragraphs:
         if "旧文字" in p.text:
-            p.text = p.text.replace("旧文字", "新文字")   # 段落里的 run 样式会保留一部分；要精细改按 run 改
-    # 加批注（python-docx 1.2 起有）：锚在某一组 run 上
-    doc.add_comment(doc.paragraphs[0].runs[0], text="这里建议补充数据来源", author="审阅人")
+            p.text = p.text.replace("旧文字", "新文字")
+    doc.add_comment(doc.paragraphs[0].runs[0], text="建议补充来源", author="审阅人")
     doc.save("原文档_updated.docx")
 
-PPT 同理：`Presentation("模板.pptx")`、按 `slide.shapes` / `placeholders` 改文字、`slides.add_slide(...)` 复制版式，保存。
-PPT 这条路做不到的：修订痕迹、批注、动画（和新建一样）。Word 改已有文件能加批注，但改不了修订痕迹（`w:ins` / `w:del`）；
-要修订只能用 `docx` 库新建一份，或者请用户自己在 Word 里开「修订」。旧格式 `.doc` / `.ppt` 先让用户另存为新格式。
+`python-pptx` 同理按 `slide.shapes` / `placeholders` 改文字并另存新文件。python-docx/pptx 的批注与修订能力有限（线程批注/person、ins/del/move 不能靠高层 API 保真）：要审阅编辑已有批注/修订，优先用上面的 `document_edit` 安全局部改包。旧 `.doc` / `.ppt` 先让用户另存新格式；PPT 动画、现代批注和修订痕迹不承诺。
 
 ### 写 Word（docx）
 
-库是随 App 带的 `docx` 9.16.2。脚本用 CommonJS 写，后缀 `.cjs`（项目里没有 `"type": "module"` 时 `.js` 也行）。
-引擎给 Node 设了 `NODE_PATH`，**直接按包名 require**，不要写文件的路径，也不要 `pnpm add`：
-
-```js
-const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell } = require("docx");
-```
-
-其余要用的东西也从 `require("docx")` 里取：`WidthType`、`BorderStyle`、`ShadingType`、`AlignmentType`、`SectionType`、`Header`、`Footer`、`PageNumber`、`NumberFormat`、`TableOfContents`、`PageBreak`、`ImageRun`、`LevelFormat`、`TableLayoutType`、`HeightRule`、`UnderlineType`、`VerticalAlign`、`FootnoteReferenceRun`、`ExternalHyperlink`、`Bookmark`、`InternalHyperlink`、`TabStopType`、`TabStopPosition`。
-
-最小例子：
+用随 App 带的 `docx` 9.16.2 和 CommonJS；`NODE_PATH` 已配好，直接 `require("docx")`，不要写库路径，也不要 `pnpm add`。最小结构：
 
 ```js
 const fs = require("node:fs");
-const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } = require("docx");
-
-const doc = new Document({ sections: [{
-  properties: { page: { size: { width: 11906, height: 16838 },
-    margin: { top: 1440, bottom: 1440, left: 1701, right: 1417 } } },
-  children: [
-    new Paragraph({ heading: HeadingLevel.HEADING_1,
-      children: [new TextRun({ text: "第一章 背景", bold: true, size: 32,
-        font: { ascii: "Times New Roman", eastAsia: "黑体" } })] }),
-    new Paragraph({ alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 480 },
-      spacing: { line: 312 },
-      children: [new TextRun({ text: "正文。", size: 24,
-        font: { ascii: "Times New Roman", eastAsia: "宋体" } })] }),
-  ],
-}] });
-
-async function main() {
-  fs.writeFileSync("文档.docx", await Packer.toBuffer(doc));
-  console.log("已写出 文档.docx");
-}
+const { Document, Packer, Paragraph, TextRun, HeadingLevel } = require("docx");
+const doc = new Document({ sections: [{ children: [
+  new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun("第一章 背景")] }),
+  new Paragraph({ children: [new TextRun("正文。")] }),
+] }] });
+async function main() { fs.writeFileSync("文档.docx", await Packer.toBuffer(doc)); }
 main().catch((error) => { console.error(error); process.exit(1); });
 ```
 
-`fs.writeFileSync` 用相对路径就落在当前工作区。要 `await` 的地方（`Packer.toBuffer`）都放进 `async` 函数里，CommonJS 不支持顶层 `await`。
-
-接着读：
-
-- API 细节（段落、表格、图片、分节、页眉页脚、列表）→ `references/docx-js-core.md`
-- 封面、目录、多节页码、脚注、公式、改旧文件 → `references/docx-js-advanced.md`、`references/docx-toc.md`
-- 配色、封面配方、表格样式 → `references/docx-design-system.md`
-- 按场景写的结构和内容要求 → `scenes/docx-scene-report.md`、`docx-scene-official.md`（公文，GB/T 9704）、`docx-scene-contract.md`、`docx-scene-resume.md`、`docx-scene-academic.md`、`docx-scene-exam.md`、`docx-scene-copywriting.md`
-
-Word 这条路上：**批注和修订**能写（`docx` 的 `CommentRangeStart` / `CommentReference` 写批注，`InsertedTextRun` / `DeletedTextRun`
-写修订，`id` / `author` / `date` 三个属性都要给；WPS / Word 的显示效果要在真机或电脑上验一次）。图表可以先用 matplotlib
-（项目级包 `py-data`）画成 PNG / SVG 再插入，数据简单的仍优先用表格。要**转 PDF** 用 `document_pdf`（每一页是一张图，
-文字不能选中；纸型 A4 / Letter、横竖、缩放、页码范围都能指定；一次最多 200 页、单次 150 秒；Word 的页按分页标记切，
-没有分页标记的长文可能整篇算一页，保留原 Word 版式直转成可选文字 PDF 做不到）；要**文字能选中**的 PDF，可以用库直接生成（比如 pypdf 拼页、matplotlib 存 PDF、R 的 `cairo_pdf()` 或 `pdf()`，也是另排），
-或者在用户**已安装并开启**「Pandoc（外置）」和「LaTeX（外置）」时把 `docx`（或 Markdown / HTML）按 `cli-pandoc` 两段式重排（出 `.tex` 再 `latex build`），
-版面会变、不保留原 Word 版式（pptx / xlsx / doc / ppt 不支持这条读取路径；没装或没开不要主动劝装）；`docx` 库本身只能生成 `.docx`，产不出 PDF。
+`await Packer.toBuffer` 放 `async` 函数里，输出相对路径即当前工作区。API、目录、样式、封面与场景说明继续看 `references/docx-js-core.md`、`docx-js-advanced.md`、`docx-toc.md`、`docx-design-system.md` 和 `scenes/`；不要 Bash `unzip` 拆包。
+新建可用 `CommentRangeStart` / `CommentReference` 写批注、`InsertedTextRun` / `DeletedTextRun` 写修订（见 `docx-js-advanced.md`）；已有文件的批注/修订则用上面的 `document_edit` 局部改包。写完继续 `docx_lint` / `read_document` / `document_review` / `document_diff` 回读。
 
 ### 写 Excel（xlsx）
 
@@ -324,4 +314,4 @@ PPT 这条路上**做不到**：动画、切换、SmartArt。套用用户给的�
 
 ## 三、一句话总结
 
-读用 `read_document`；写就「写脚本 → 跑 → lint → 截图看版面 → 回读 → 交付」，Word / Excel / PPT 都走这一套。规范先看 `references/common-rules.md`，剩下的按格式和场景各取一份。
+读用 `read_document`；写就「写脚本 → 跑 → lint → 截图看版面 → 回读 → `present_file` 交付」，Word / Excel / PPT 都走这一套。规范先看 `references/common-rules.md`，剩下的按格式和场景各取一份。

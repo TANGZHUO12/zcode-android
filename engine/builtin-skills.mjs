@@ -24,8 +24,11 @@
 //
 // 无线调试（1.6.5）没有单独的一份：用法和规矩写在六个 adbw_ 工具自己的说明里（模型每次都看得到），
 // 配对在「设置 → 权限 → 对外调试」里做。
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { readZcodeConfig, writeZcodeConfig } from "./zcode-config.mjs";
 
 // 以前是内置技能、后来并进别的技能或者改了名的。它们当年被装进了用户的技能目录，升级之后还留在那儿，
 // 用户会在「设置 → 技能」里看到一份没人维护的旧拷贝（2026-12-09 小米真机：android-cli 并进了使用引导、
@@ -63,12 +66,13 @@ export function builtinSkills(engineDir = import.meta.dirname) {
  * 那些文件从来没被装进去过，模型读不到（真机上发现的）。同步规则：内容不同的覆盖、源里删掉的也删掉、
  * 用户改过的会被还原（和原来「改坏了会还原」是同一套语义）。
  */
-export function installBuiltinSkills({ home, engineDir, names, log = () => {} }) {
+export function installBuiltinSkills({ home, engineDir, names, exclude = [], log = () => {} }) {
   // engineDir 没给就是这个模块自己所在的目录：有的调用方只给 home（浏览器桥、Python 桥、构建工具各自补装自己那一份技能）。
   const root = engineDir || import.meta.dirname;
   const result = [];
   for (const skill of builtinSkills(root)) {
     if (names && !names.includes(skill.name)) continue;
+    if (!names && exclude.includes(skill.name)) continue;
     const source = join(root, "skills", skill.name);
     const target = join(home, ".zcode", "skills", skill.name);
     const takeover = preserveUserSkillBeforeFirstInstall(source, target, log, { home });
@@ -341,3 +345,233 @@ export function syncDirectory(source, target) {
   prune(targetRoot);
   return changed;
 }
+
+// ── NAS 条件技能（1.7.8）────────────────────────────────────────────────────
+// 1.5.8–1.7.7 的 nas 目录没有 owner 标记。只有「只有 SKILL.md 且内容等于某个已发布版本」才认作 App 副本。
+// 用户改过、加了文件、软链 / 硬链或类型不对都按用户内容保留，不以目录名作为删除依据。
+const NAS_LEGACY_SKILL_SHA256 = new Set([
+  "460db08444a8d99dcae9091c58b4f44de15531edac74336802a47b18ba8b0f31",
+  "d98e6443e019b5a3ec52e77bdbb9e79e5f3b8d2830a18c07141158a64692a079",
+  "a57acd98bf2aad2191cb2d04e6d8acc9a2c259e7f6271406b94b8d377f59da39",
+  "16db4bfd793b74b180972e0d43e330b02403855146ddae2ba65bfe280b96fa95",
+  "a6880783bad8acae61b8a46dbc20261fb0de9668b438ad7e67bafd62d18de4c7",
+  "d0b8e6cbce0671333d5e911a2b8157b342b47f12ad4eba36aa301c325a917c0f",
+  "77d3f0f80dc8768d4080cc010e4c93908e4ead64c6500472c5d7fd4b50e81c71",
+  "8f401df8dfd38a54ab2330fa67604b9e413ac9cc212c9208465761529011a996",
+  "e4be53291069caa7c166139334f3e98e963319f99403df0fb1129835b77a8d5c",
+  "ef57f019946832a3683aaf2fc74f473e5e38bcde689a1bf6cead06114bed59f8",
+  "ab0f6769dc6e5db88f5723a943142bd03cbdb7730ca93b2106f59db2b272385d",
+  "2a04edda13b7d4e7cbe9b6a37414d8379eb11945f3b66770d21a4d6f61423552",
+  "e5720de7bf677c718f3bf6ec4adc421905ba04fba4f06f6a85d8372a134a21c1",
+  "8353431654f3c8db4ca45270851a3d4c609fb6ef10b101a9a732569f1042dac6",
+]);
+
+const plainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const fileHash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+function regularFileSet(root) {
+  const found = [];
+  const walk = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      const stat = lstatSync(path);
+      if (stat.isDirectory()) {
+        if (!walk(path, `${prefix}${entry.name}/`)) return false;
+      }
+      else if (stat.isFile() && stat.nlink === 1) found.push(`${prefix}${entry.name}`);
+      else return false;
+    }
+    return true;
+  };
+  return walk(root, "") ? new Set(found) : null;
+}
+
+/** missing / app / user；判不出来一律 user，绝不在重开时接管或覆盖。 */
+function nasSkillOwnership(source, target) {
+  const targetStat = lstatOrNull(target);
+  if (!targetStat) return "missing";
+  if (targetStat.isSymbolicLink() || !targetStat.isDirectory()) return "user";
+  const topLevel = readdirSync(target).sort();
+  if (!isDeepStrictEqual(topLevel, ["SKILL.md"]) && !isDeepStrictEqual(topLevel, [BUILTIN_OWNER_FILE, "SKILL.md"].sort())) return "user";
+  const files = regularFileSet(target);
+  if (!files) return "user";
+  const targetSkill = join(target, "SKILL.md");
+  if (!files.has("SKILL.md") || !NAS_LEGACY_SKILL_SHA256.has(fileHash(targetSkill))) return "user";
+  if (files.size === 1) return "app"; // 已发布旧版：只有逐字节匹配的 SKILL.md。
+  if (files.size !== 2 || !files.has(BUILTIN_OWNER_FILE)) return "user";
+  const marker = join(target, BUILTIN_OWNER_FILE);
+  if (!lstatSync(marker).isFile()) return "user";
+  return readFileSync(marker).equals(readFileSync(join(source, BUILTIN_OWNER_FILE))) ? "app" : "user";
+}
+
+function assertNasParents(home) {
+  for (const path of [join(home, ".zcode"), join(home, ".zcode", "skills")]) {
+    const stat = lstatOrNull(path);
+    if (stat) assertRealDirectory(path, stat);
+  }
+}
+
+function canonicalSkillPath(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    try {
+      return join(realpathSync.native(dirname(path)), basename(path));
+    } catch {
+      return resolve(path);
+    }
+  }
+}
+
+function nasOverrideKeys(config, home) {
+  if (!plainObject(config.skills)) return [];
+  const target = canonicalSkillPath(join(home, ".zcode", "skills", "nas", "SKILL.md"));
+  return Object.keys(config.skills).filter((key) => key.startsWith("/") && canonicalSkillPath(key) === target);
+}
+
+function removeNasOverrideKeys(config, keys) {
+  if (keys.length === 0 || !plainObject(config.skills)) return false;
+  let changed = false;
+  for (const key of keys) {
+    if (Object.hasOwn(config.skills, key)) {
+      delete config.skills[key];
+      changed = true;
+    }
+  }
+  // config.skills 是混合对象：保留这个对象本身，也绝不碰 skillOverrides / skill / roots / enabled 等其它内容。
+  return changed;
+}
+
+/** 运行时开关与启动对账共用的技能同步。broken 配置在动目录之前就失败。 */
+function withoutEnableFlags(value) {
+  if (!plainObject(value)) return null;
+  const copy = { ...value };
+  delete copy.enabled;
+  delete copy.enable;
+  return copy;
+}
+
+/** 只计算 MCP 变化，不读写；expectedMcp 用于识别现有 App 条目，nextMcp 可携带新档位。 */
+function planNasMcp({ config, active, expectedMcp, nextMcp = expectedMcp }) {
+  if (typeof active !== "boolean") throw new Error("NAS active 必须是布尔值");
+  if (active && !plainObject(nextMcp)) throw new Error("NAS 开启时缺少期望 MCP 配置");
+  const servers = plainObject(config.mcp?.servers) ? config.mcp.servers : {};
+  const hasNas = Object.hasOwn(servers, "nas");
+  if (!plainObject(expectedMcp)) {
+    // 首次配对没有旧配对可作 expected：只有当前配置里也确实没有 nas 才允许写入 nextMcp；
+    // 已有同名条目一律按手动配置保留；关闭方向没有旧配对判据时同样不删同名条目。
+    if (active && !hasNas) {
+      servers.nas = { ...nextMcp };
+      config.mcp = { ...(plainObject(config.mcp) ? config.mcp : {}), servers };
+      return { changed: true, keptManual: false };
+    }
+    return { changed: false, keptManual: true };
+  }
+  const matches = hasNas && isDeepStrictEqual(withoutEnableFlags(servers.nas), withoutEnableFlags(expectedMcp));
+  let changed = false;
+  let keptManual = false;
+  if (!active) {
+    if (hasNas && matches) {
+      delete servers.nas;
+      changed = true;
+    } else if (hasNas) {
+      // 关闭方向遇到与当前配对不一致的同名条目，同样是手动配置：不删，也必须如实说没删。
+      // 以前这里回 keptManual:false，界面据此把开关写成关、把配对钥匙清掉，而手动 nas 的工具还在。
+      keptManual = true;
+    }
+  } else if (!hasNas || matches) {
+    if (!hasNas || !isDeepStrictEqual(servers.nas, nextMcp)) {
+      servers.nas = { ...nextMcp };
+      changed = true;
+    }
+  } else {
+    keptManual = true;
+  }
+  if (changed) config.mcp = { ...(plainObject(config.mcp) ? config.mcp : {}), servers };
+  return { changed, keptManual };
+}
+
+/** 单独核对 MCP 的调用方仍可用；完整开关走下面的 reconcileNasState 单事务。 */
+export function reconcileNasMcp({ home, active, expectedMcp, nextMcp = expectedMcp }) {
+  const { config, state } = readZcodeConfig(home);
+  if (state === "broken") throw new Error("NAS 配置读不懂，启动对账未写入");
+  const result = planNasMcp({ config, active, expectedMcp, nextMcp });
+  if (result.changed) writeZcodeConfig(home, config);
+  return result;
+}
+
+export function reconcileNasState(options) {
+  return applyNasState(options);
+}
+
+export function syncNasSkill({ home, engineDir, enabled, log = () => {} }) {
+  const result = applyNasState({ home, engineDir, active: enabled, manageMcp: false, log });
+  return { ...result.skill, ok: true };
+}
+
+/** MCP + 技能 + config.skills 的同一同步事务。目录先改名到扫描根外，任何失败都恢复；配置最多原子写一次。 */
+function applyNasState({ home, engineDir, active, expectedMcp = null, nextMcp = expectedMcp, manageMcp = true, strictManualConflict = false, log = () => {} }) {
+  if (typeof active !== "boolean") throw new Error("NAS active 必须是布尔值");
+  const { config, state, reason } = readZcodeConfig(home);
+  if (state === "broken") throw new Error(`NAS 配置读不懂，未改动技能或配置（${reason}）`);
+  assertNasParents(home);
+  const mcp = manageMcp ? planNasMcp({ config, active, expectedMcp, nextMcp }) : { changed: false, keptManual: false };
+  // 严格路径（App 设置页）下，开、关两个方向的手动冲突都在动技能目录之前整次拒绝：
+  // 开启时不覆盖手动条目；关闭时不删手动条目。只回 keptManual 而继续往下走的话，技能会被移走而开关还开着。
+  if (strictManualConflict && mcp.keptManual) throw new Error(`已有不同的手动 nas MCP 配置，${active ? "未覆盖" : "未删除"}`);
+
+  const source = join(engineDir || import.meta.dirname, "skills", "nas");
+  const target = join(home, ".zcode", "skills", "nas");
+  const ownership = nasSkillOwnership(source, target);
+  const keptUserSkill = ownership === "user";
+  const overrides = keptUserSkill ? [] : nasOverrideKeys(config, home);
+  const configChanged = removeNasOverrideKeys(config, overrides);
+  let backup = null;
+  let moved = false;
+  let skillChanged = false;
+  const backupRoot = join(home, ".zcode", SKILL_BACKUP_ROOT_NAME);
+  try {
+    if (ownership === "app") {
+      const rootStat = lstatOrNull(backupRoot);
+      if (rootStat) assertRealDirectory(backupRoot, rootStat);
+      else mkdirSync(backupRoot, { recursive: true });
+      let index = ++nasTransactionSequence;
+      backup = join(backupRoot, `nas-transaction-${process.pid}-${index}`);
+      while (pathExists(backup)) backup = join(backupRoot, `nas-transaction-${process.pid}-${++nasTransactionSequence}`);
+      renameSync(target, backup);
+      moved = true;
+    }
+    if (active && !keptUserSkill) skillChanged = syncDirectory(source, target);
+    else if (ownership === "app") skillChanged = true;
+    if (mcp.changed || configChanged) writeZcodeConfig(home, config);
+  } catch (error) {
+    const problems = [];
+    // 配置还没写或原子写失败：磁盘原文件不变。清掉新建半成品，再把 App 原目录改名回来。
+    const current = !keptUserSkill && (moved || (ownership === "missing" && active)) ? lstatOrNull(target) : null;
+    if (current) {
+      try {
+        if (!safeRemoveDirectory(target, { removeSymlink: false })) throw new Error("not a real directory");
+      } catch (cleanupError) {
+        problems.push(cleanupError.message);
+      }
+    }
+    if (backup && pathExists(backup)) {
+      try {
+        renameSync(backup, target);
+      } catch (restoreError) {
+        problems.push(restoreError.message);
+      }
+    }
+    const suffix = problems.length ? `；恢复时另有错误：${problems.join("、")}` : "";
+    throw new Error(`${error.message}${suffix}`);
+  }
+  if (backup) {
+    // 已成功才删扫描根外的事务备份；删除失败不推翻成功状态，也不让备份被技能加载器看到。
+    try { rmSync(backup, { recursive: true, force: true }); } catch (error) { log(`NAS transaction backup could not be removed: ${error.message}`); }
+  }
+  const skill = { changed: skillChanged || configChanged, keptUserSkill };
+  log(`NAS state: active=${active}; changed=${mcp.changed || skill.changed}`);
+  return { ok: true, skill, mcp };
+}
+
+let nasTransactionSequence = 0;

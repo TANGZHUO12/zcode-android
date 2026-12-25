@@ -21,7 +21,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
@@ -656,6 +656,21 @@ function checkAfter(mutate) {
 const tests = [];
 const test = (name, body) => tests.push({ name, body });
 
+test("受控 JS 调试器与原生不可 dumpable 加固进入引擎打包清单", () => {
+  const repoRoot = join(engineDir, "..");
+  const source = readFileSync(join(repoRoot, "engine", "build-engine.mjs"), "utf8");
+  assert.ok(source.includes('join(engineDir, "js")'), "build-engine 必须复制 engine/js 全目录");
+  const required = [
+    "agent-server.mjs", "bootstrap.mjs", "cdp-guard.mjs", "controller-worker.mjs", "doc-verify-child.mjs",
+    "doc-verify.mjs", "entry-line.mjs", "entry.mjs", "env-rules.mjs", "expr.mjs",
+    "getprops-guard.mjs", "proc-status.mjs", "protocol.mjs", "register.mjs", "server.mjs", "session.mjs", "target-env.mjs",
+  ];
+  for (const name of required) assert.ok(existsSync(join(engineDir, "js", name)), `JS 调试器运行文件缺失：${name}`);
+  const nativeGate = readFileSync(join(repoRoot, "tools", "check-apk-engine.py"), "utf8");
+  assert.ok(nativeGate.includes('"libzcjshard.so"'), "APK 原生清单必须含 libzcjshard.so");
+  assert.ok(existsSync(join(repoRoot, "android", "prebuilts", "jniLibs", "arm64-v8a", "libzcjshard.so")), "libzcjshard.so 未真实构建");
+});
+
 test("真工程：清单里的条目都在，引擎脚本的相对 import 都在清单里", () => {
   real = check(engineDir);
   assert.equal(real.problems.length, 0, real.problems.join("\n\n"));
@@ -993,7 +1008,7 @@ test("出包防呆：engine.zip 与 APK 检查能拦住 __pycache__/pyc、.deb�
   }
 });
 
-test("17 个自有原生 .so 全部纳入 NATIVE_LIBS，固定路径与本地文件缺一/改字节即失败；build-native 注释与数量一致", () => {
+test("18 个自有原生 .so 全部纳入 NATIVE_LIBS，固定路径与本地文件缺一/改字节即失败；build-native 注释与数量一致", () => {
   const repoRoot = join(engineDir, "..");
   const checkScript = join(repoRoot, "tools", "check-apk-engine.py");
   const workDir = mkdtempSync(join(tmpdir(), "zcode-native-gate-"));
@@ -1004,21 +1019,21 @@ test("17 个自有原生 .so 全部纳入 NATIVE_LIBS，固定路径与本地文
       "repo, work, check_script = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])",
       "spec = importlib.util.spec_from_file_location('cap2', check_script)",
       "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
-      "expected17 = {'libzcguard.so','libzcrun.so','libzccc.so','libzcar.so','libzcjava.so','libzcpython.so','libzcgitremote.so','libzccli.so','libzctool.so','libzcguard31.so','libzcshim.so','libzcgdbfs.so','libzcwrap.so','libzcodebuildenv.so','libzcprojectenv.so','libzcninjawrap.so','libzcpopplerwrap.so'}",
-      "assert len(m.OWN_NATIVE_LIBS) == 17 and set(m.OWN_NATIVE_LIBS) == expected17, m.OWN_NATIVE_LIBS",
-      "assert expected17.issubset(set(m.NATIVE_LIBS)), 'NATIVE_LIBS 未覆盖全部 17 个自有 .so'",
+      "expected18 = {'libzcguard.so','libzcrun.so','libzccc.so','libzcar.so','libzcjava.so','libzcpython.so','libzcgitremote.so','libzccli.so','libzctool.so','libzcguard31.so','libzcshim.so','libzcgdbfs.so','libzcwrap.so','libzcodebuildenv.so','libzcprojectenv.so','libzcninjawrap.so','libzcpopplerwrap.so','libzcjshard.so'}",
+      "assert len(m.OWN_NATIVE_LIBS) == 18 and set(m.OWN_NATIVE_LIBS) == expected18, m.OWN_NATIVE_LIBS",
+      "assert expected18.issubset(set(m.NATIVE_LIBS)), 'NATIVE_LIBS 未覆盖全部 18 个自有 .so'",
       "assert len(m.NATIVE_LIBS) == len(set(m.NATIVE_LIBS)), 'NATIVE_LIBS 不应有重复'",
-      "# build-native.sh 头注释、check_names、built_libs 三处与 17 个一致",
+      "# build-native.sh 头注释、check_names、built_libs 三处与 18 个一致",
       "bn = (repo / 'tools' / 'build-native.sh').read_text(encoding='utf-8')",
       "header = bn.split('set -euo pipefail', 1)[0]",
-      "for lib in expected17:",
+      "for lib in expected18:",
       "    assert lib in header, f'build-native 头注释漏列 {lib}'",
       "import re",
       "m_cn = re.search(r'^check_names=\"([^\"]+)\"', bn, re.M)",
-      "assert m_cn and len(m_cn.group(1).split()) == 17, m_cn.group(1) if m_cn else 'no check_names'",
+      "assert m_cn and len(m_cn.group(1).split()) == 18, m_cn.group(1) if m_cn else 'no check_names'",
       "short_names = m_cn.group(1).split()",
       "mapped = [('libzcodebuildenv.so' if n == 'zcenv' else ('libzcprojectenv.so' if n == 'zcprojenv' else f'lib{n}.so')) for n in short_names]",
-      "assert len(mapped) == 17 and set(mapped) == expected17, mapped",
+      "assert len(mapped) == 18 and set(mapped) == expected18, mapped",
       "assert 'lib_file_of' in bn and 'mktemp -d' in bn, '缺 lib_file_of 映射或原子暂存目录'",
       "# check_native_libs 正反例（fake root + synthetic APK zip，不碰真仓库 prebuilts）",
       "fake_root = work / 'fake-root'",
@@ -1151,7 +1166,9 @@ test("固定清单 --update-manifest 维护路径与 build-release 快速硬门 
       "assert 'tools/check-apk-engine.py --check-engine-zip engine/out/engine.zip' in rel_text",
       "assemble_at = rel_text.index('assembleRelease')",
       "state_write_at = rel_text.index('> \"$state\"')",
-      "for t in ['node tools/test-builtin-skills.cjs', 'node tools/test-cli-skills.mjs', 'node tools/test-skill-sync-safety.mjs', 'test-debug-broker.mjs', 'test-jdb-gate.mjs', 'test-jdb-lifecycle.mjs', 'test-jdb-tmpdir.mjs', 'test-pdb-builtin-e2e.mjs', 'test-pdb-server-lifecycle.mjs', 'test-python-run-real-worker.mjs', 'test-jdb-gradle-e2e.mjs', 'node tools/test-python-bridge.mjs', 'tools/test-pdb-driver.py', 'tools/test-pdb-worker.py', 'tools/test-python-worker.py', 'tools/test-python-debug-isolation.py', 'node tools/test-pandoc-packages.mjs', 'node tools/test-cli-install.mjs', 'node tools/test-project-deps.mjs', 'node tools/test-documents.mjs', 'node tools/test-cmake-helpers.mjs']:",
+      "assert rel_text.index('verify --print-certs') < state_write_at, '签名指纹核对必须先于正式版本号写回'",
+      "assert rel_text.index('poppler_source_bundle_gate check') < state_write_at, 'GPL 对应源码门必须先于正式版本号写回'",
+      "for t in ['node tools/test-builtin-skills.cjs', 'node tools/test-cli-skills.mjs', 'node tools/test-skill-sync-safety.mjs', 'node --test tools/test-nas-skills.mjs', 'test-debug-broker.mjs', 'test-jdb-gate.mjs', 'test-jdb-lifecycle.mjs', 'test-jdb-tmpdir.mjs', 'test-pdb-builtin-e2e.mjs', 'test-pdb-server-lifecycle.mjs', 'test-python-run-real-worker.mjs', 'test-jdb-gradle-e2e.mjs', 'node tools/test-python-bridge.mjs', 'tools/test-pdb-driver.py', 'tools/test-pdb-worker.py', 'tools/test-python-worker.py', 'tools/test-python-debug-isolation.py', 'node tools/test-pandoc-packages.mjs', 'node tools/test-cli-install.mjs', 'node tools/test-project-deps.mjs', 'node tools/test-documents.mjs', 'node tools/test-cmake-helpers.mjs']:",
       "    assert t in rel_text, f'build-release 缺快速硬门 {t}'",
       "    pos = rel_text.index(t)",
       "    assert pos < assemble_at and pos < state_write_at, f'快速硬门必须在 Gradle 出包与记版本号之前：{t}'",

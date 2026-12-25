@@ -721,15 +721,94 @@ function install() {
     return typeof file === 'string' && (SHELL_NAMES.has(path.basename(file)) || file === guardEnv.SHELL)
   }
 
-  /** 从 shell 的参数里找 -c 后面的命令文本（-c 之后第一个不以 - 开头的参数）。 */
-  function shellCommand(args) {
-    const index = args.indexOf('-c')
-    if (index === -1) return null
-    for (let i = index + 1; i < args.length; i++) {
-      if (args[i].startsWith('-')) continue
-      return args[i]
+  // 已在 bash / sh / dash / zsh 上用无害 printf 探针逐个核实「不消费下一个参数、不改变后续操作数位置」的布尔短选项。
+  // -n（noexec）也是布尔选项：只解析不执行；解析出命令文本后照样过 refusalFor，安全无害又避免误拦 bash -n script.sh。
+  const SHELL_BOOL_SHORT = new Set(['a', 'e', 'f', 'i', 'l', 'm', 'n', 's', 'u', 'v', 'x'])
+  // `+` 短选项（关掉对应开关）：同样逐个在四种 shell 上核实不消费下一个参数；不含 c（+c 语义不纳入，未核清的一律失败关闭）。
+  const SHELL_PLUS_BOOL_SHORT = new Set(['a', 'e', 'f', 'i', 'l', 'm', 'n', 'u', 'v', 'x'])
+  // -o / +o 只放行这些已核实的安全选项名（在 bash/sh/dash/zsh 上核实：只吃紧跟的一个选项名参数，不吞掉后面的 -c 或命令文本；
+  // dash 不认 pipefail 时会以退出码 2 直接失败、不执行任何命令）。未知 -o 名称一律 ambiguous 失败关闭。
+  const SHELL_SAFE_O_NAMES = new Set([
+    'allexport', 'errexit', 'noglob', 'noexec', 'nounset', 'verbose', 'xtrace', 'noclobber', 'pipefail',
+  ])
+  // 精确匹配时消费「下一个参数」作值的非 -o 选项（--rcfile / --init-file 只吃一个值参数）。
+  const SHELL_VALUE_OPTS = new Set(['--rcfile', '--init-file'])
+  // 不消费下一个参数的长选项（不支持它的 shell 会自己报错退出，不会执行后面的命令文本）。
+  const SHELL_BOOL_LONG = new Set(['--login', '--norc', '--noprofile', '--posix', '--noediting', '--verbose'])
+
+  /**
+   * 解析直接起 shell 时的参数（输入是仅供检查的字符串副本）：
+   * 关键事实（已在 bash/sh/dash/zsh 实测）：`-c` 本身也是布尔标志，不在选项扫描阶段吞掉下一个参数——
+   * bash -c -l script、bash -c +e script 会继续把 -l / +e 当选项解析，第一个剩余非选项操作数才是命令文本，再往后是 $0/$1。
+   *  - command：找到 -c 要执行的命令文本（含 -lc/-ec/-lxc/-cl 合并短选项、-c -l script 这种上游快照写法）；后面的 $0、$1 不再扫描。
+   *  - none：没有 -c 命令文本（脚本路径及其自身参数、纯登录/交互 shell 等），照常放行。
+   *  - passthrough：仅兜底防御非字符串元素（正常入口已先构造字符串副本，不会走到这里）；调用方放行时仍传原 args 并注入原生护栏。
+   *  - ambiguous：带 -c 缺命令参数、未知/`=` 长选项、未核实的短/+ 选项或 -o 名称、单独 + 号等：失败关闭（126，不执行）。
+   */
+  function parseShellArgs(args) {
+    if (!Array.isArray(args)) return { kind: 'passthrough' }
+    let sawC = false
+    let i = 0
+    while (i < args.length) {
+      const token = args[i]
+      if (typeof token !== 'string') return { kind: 'passthrough' }
+      // `--` 与单独的 `-` 都是选项终止符：自己跳过，之后全是操作数（不再当选项扫描）。
+      if (token === '--' || token === '-') {
+        i += 1
+        break
+      }
+      // 单独的 `+`：bash/sh/dash 当空选项跳过继续看 -c，zsh 当脚本文件名——跨 shell 不一致，失败关闭。
+      if (token === '+') return { kind: 'ambiguous' }
+      if (token.startsWith('--')) {
+        if (token.includes('=')) return { kind: 'ambiguous' } // --rcfile=x 等在 bash 直接报 invalid option，不猜
+        if (SHELL_VALUE_OPTS.has(token)) {
+          if (i + 1 >= args.length) return { kind: 'ambiguous' }
+          if (typeof args[i + 1] !== 'string') return { kind: 'passthrough' }
+          i += 2
+          continue
+        }
+        if (SHELL_BOOL_LONG.has(token)) { i += 1; continue }
+        return { kind: 'ambiguous' }
+      }
+      if (token.startsWith('-') || token.startsWith('+')) {
+        const sign = token[0]
+        const rest = token.slice(1)
+        if (rest.startsWith('o')) {
+          if (rest.length === 1) {
+            // 精确 -o / +o：消费下一个参数作选项名，只放行已核实安全选项名。
+            if (i + 1 >= args.length) return { kind: 'ambiguous' }
+            if (typeof args[i + 1] !== 'string') return { kind: 'passthrough' }
+            if (!SHELL_SAFE_O_NAMES.has(args[i + 1])) return { kind: 'ambiguous' }
+            i += 2
+            continue
+          }
+          // 连写 -oname / +oname：只允许已核实安全选项名，名称里的字母绝不再按短选项逐个扫。
+          if (!SHELL_SAFE_O_NAMES.has(rest.slice(1))) return { kind: 'ambiguous' }
+          i += 1
+          continue
+        }
+        const boolSet = sign === '-' ? SHELL_BOOL_SHORT : SHELL_PLUS_BOOL_SHORT
+        let hasC = false
+        for (let k = 0; k < rest.length; k++) {
+          const ch = rest[k]
+          if (sign === '-' && ch === 'c') hasC = true
+          else if (!boolSet.has(ch)) return { kind: 'ambiguous' }
+        }
+        if (hasC) sawC = true
+        i += 1
+        continue
+      }
+      break
     }
-    return null
+    if (!sawC) return { kind: 'none' }
+    if (i < args.length) return { kind: 'command', command: args[i] }
+    return { kind: 'ambiguous' }
+  }
+
+  /** 从 shell 的参数里找 -c 要执行的命令文本（找不到或无法安全识别时返回 null）。 */
+  function shellCommand(args) {
+    const parsed = parseShellArgs(args)
+    return parsed.kind === 'command' ? parsed.command : null
   }
 
   function refusal(offending) {
@@ -789,30 +868,200 @@ function install() {
     return null
   }
 
-  /** 直接起一个程序（spawn / execFile）：只有「起的是 shell、而且带 -c」的时候才有命令文本可查。
-   * 该拒就返回那组「只写原因、退出码 126」的参数，不该返回 null。 */
-  function refusedArgs(file, args, options) {
-    if (!isShell(file) || !Array.isArray(args)) return null
-    const command = shellCommand(args)
-    if (command === null) return null
-    const text = refusalFor(command, (options && options.cwd) || cwd())
-    return text === null ? null : explainAndExit(text)
+  // 无法安全识别 shell 参数时的失败关闭说明（只经 explainCommand 打印并退出 126，原命令不执行）。
+  const UNPARSEABLE_SHELL_REFUSAL = '[文件访问范围] 这条命令没有执行：shell 参数包含无法安全识别的选项或参数组合，' +
+    '不能确定实际要执行的命令文本。请改用明确的 bash -c "命令" 形式。\n'
+
+  /** options.shell === true 时 Node 用的默认 shell（POSIX：安卓 /system/bin/sh，其余 /bin/sh）。 */
+  function defaultShellPath() {
+    if (process.platform === 'win32') return process.env.comspec || 'cmd.exe'
+    return process.platform === 'android' ? '/system/bin/sh' : '/bin/sh'
   }
-  /** exec / execSync 的第二、三个参数可以是 options、callback，也可以省。 */
+
+  /**
+   * 命令检查用的基准目录（只读，不改真实 options.cwd）：
+   *  - 相对 cwd 按当前进程 cwd() 解析成绝对基准（与 Node 在 uv_spawn 里相对 chdir 的基准一致）；
+   *  - file: URL 用 fileURLToPath 转成本地路径——按 protocol/href 识别，不靠 instanceof URL（跨 realm 的 URL 实例也认）；
+   *  - 非法 cwd（NUL 字符串、非 file: 协议、非字符串/Buffer/URL 类型等）返回 ok:false，由调用方原样交回 real* 抛原生错误。
+   */
+  function checkCwd(options) {
+    const { fileURLToPath } = require('node:url')
+    const value = options && options.cwd
+    if (value == null) return { ok: true, base: cwd() }
+    if (typeof value === 'string') {
+      if (value.includes('\u0000')) return { ok: false, base: cwd() }
+      return { ok: true, base: path.resolve(cwd(), value) }
+    }
+    if (ArrayBuffer.isView(value)) {
+      const bytes = Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+      if (bytes.includes(0)) return { ok: false, base: cwd() }
+      return { ok: true, base: path.resolve(cwd(), bytes.toString()) }
+    }
+    if (typeof value === 'object' && typeof value.protocol === 'string' && typeof value.href === 'string') {
+      if (value.protocol !== 'file:') return { ok: false, base: cwd() }
+      try {
+        const converted = fileURLToPath(value)
+        if (converted.includes('\u0000')) return { ok: false, base: cwd() }
+        return { ok: true, base: path.resolve(cwd(), converted) }
+      } catch {
+        return { ok: false, base: cwd() }
+      }
+    }
+    return { ok: false, base: cwd() }
+  }
+
+  /** 被拒时该用哪个真实 shell 跑 explainCommand：自定义 shell 用调用方给的那个，否则按 Node 规则取默认 shell或原 shell file。 */
+  function targetShellFor(file, options) {
+    if (options && options.shell) return typeof options.shell === 'string' ? options.shell : defaultShellPath()
+    return file
+  }
+
+  /**
+   * 被拒时的三参 [真实目标 shell, ['-c', explainCommand(text)], { ...options, shell:false }]。
+   * 显式 shell:false 直接交给捕获的 real 函数：既不二次拼接，也不再进本文件的包装器检查解释文本。
+   */
+  function refusalCall(file, options, text) {
+    return [targetShellFor(file, options), explainAndExit(text), { ...(options || {}), shell: false }]
+  }
+
+  /** options.shell 为 true / 非空字符串时，Node normalizeSpawnArguments 实际拼出的命令文本。 */
+  function shellConcatCommand(file, stringArgs) {
+    return stringArgs.length > 0 ? `${file} ${stringArgs.join(' ')}` : file
+  }
+
+  /** 该拒就返回 refusalCall 的三参（给 real 函数前仍过 withNativeGuard）；不该拒返回 null；兜底 passthrough 返回 'passthrough'。 */
+  function refusalCallFor(file, stringArgs, options) {
+    if (!isShell(file)) return null
+    const parsed = parseShellArgs(stringArgs)
+    if (parsed.kind === 'passthrough') return 'passthrough'
+    if (parsed.kind === 'command') {
+      const text = refusalFor(parsed.command, checkCwd(options).base)
+      return text === null ? null : refusalCall(file, options, text)
+    }
+    if (parsed.kind === 'ambiguous') return refusalCall(file, options, UNPARSEABLE_SHELL_REFUSAL)
+    return null
+  }
+
+  function commandRefusalCall(file, stringArgs, options) {
+    const shellOpt = options && options.shell
+    if (shellOpt === true || (typeof shellOpt === 'string' && shellOpt !== '')) {
+      const text = refusalFor(shellConcatCommand(file, stringArgs), checkCwd(options).base)
+      return text === null ? null : refusalCall(file, options, text)
+    }
+    if (!shellOpt) return refusalCallFor(file, stringArgs, options)
+    return null
+  }
+
+  /**
+   * 仅供检查的字符串副本：把数组每个元素按 Node 原生字符串化规则转成 string（不改原数组、不拿副本去 spawn）。
+   * Symbol 或 toString 抛异常 → ok:false（按 invalid 原样交回 Node 原生转换/抛原始错误）；
+   * 转换结果含 NUL → hasNul:true（原样交回 Node 原生校验，不在 ambiguous 分支先替换成 126）。
+   */
+  function stringArgsCopy(args) {
+    if (!Array.isArray(args)) return { ok: false, hasNul: false, copy: null }
+    const copy = new Array(args.length)
+    let hasNul = false
+    for (let i = 0; i < args.length; i++) {
+      let text
+      try {
+        const value = args[i]
+        text = typeof value === 'string' ? value : String(value)
+      } catch {
+        return { ok: false, hasNul: false, copy: null }
+      }
+      if (text.includes('\u0000')) hasNul = true
+      copy[i] = text
+    }
+    return { ok: true, hasNul, copy }
+  }
+
+  /** Node normalizeSpawnArguments 对 file 的原生检查：string、无 NUL、非空（违反时 Node 同步抛 ERR_INVALID_ARG_TYPE / ERR_INVALID_ARG_VALUE）。 */
+  function nativeFileInvalid(file) {
+    return typeof file !== 'string' || file.length === 0 || file.includes('\u0000')
+  }
+
+  /** Node normalizeSpawnArguments 对 options.shell 的原生检查（类型为 boolean/string、字符串无 NUL）。 */
+  function nativeShellOptInvalid(options) {
+    const s = options && options.shell
+    if (s == null) return false
+    if (typeof s !== 'boolean' && typeof s !== 'string') return true
+    if (typeof s === 'string' && s.includes('\u0000')) return true
+    return false
+  }
+
+  /** Node normalizeSpawnArguments 对 options.argv0 的原生检查。 */
+  function nativeArgv0Invalid(options) {
+    const v = options && options.argv0
+    if (v == null) return false
+    return typeof v !== 'string' || v.includes('\u0000')
+  }
+
+  /** options 形状检查（与 validateObject 对齐）：spawn 系 options 不能为 null/数组/原始值；fork 允许 null/undefined。 */
+  function spawnOptionsShapeInvalid(options, allowNullOptions) {
+    if (options === undefined) return false
+    if (options === null) return !allowNullOptions
+    return typeof options !== 'object' || Array.isArray(options)
+  }
+
+  /**
+   * spawn / spawnSync / fork 的位置规范化（与 Node 一致；不改调用方的对象与数组）：
+   * norm.args 对数组参数保持**原数组引用**（放行时原样传回）；对「第 2 参就是 options 对象」的情况用新空数组 []，
+   * 让 options 归到 norm.options（第 3 位），保证 withNativeGuard 把原生护栏环境注进真正生效的那份 options。
+   */
+  function spawnLikeArguments(args, options, allowNullOptions) {
+    let normArgs
+    let normOptions
+    if (Array.isArray(args)) { normArgs = args; normOptions = options }
+    else if (args == null) { normArgs = []; normOptions = options }
+    else if (typeof args === 'object') { normArgs = []; normOptions = args }
+    else return { invalid: true }
+    if (spawnOptionsShapeInvalid(normOptions, allowNullOptions)) return { invalid: true }
+    return { args: normArgs, options: normOptions }
+  }
+
+  /**
+   * 会不会触发 Node 在真正 spawn 之前的同步原生参数校验错误：命中时原位置原对象交回 real*，
+   * 让 Node 按自己的顺序抛 ERR_INVALID_ARG_TYPE / ERR_INVALID_ARG_VALUE / ERR_INVALID_URL_SCHEME 等原始错误，
+   * 绝不用拒绝替换（换 file/args、shell:false）把它们掩盖掉，也不在原生校验前先跑 refusalFor 产生拒绝日志。
+   */
+  function spawnNativePrecheckFails(file, norm, stringCopy, isFork) {
+    if (norm.invalid) return true
+    if (nativeFileInvalid(file)) return true
+    if (!stringCopy.ok || stringCopy.hasNul) return true
+    if (spawnOptionsShapeInvalid(norm.options, isFork)) return true
+    if (nativeShellOptInvalid(norm.options)) return true
+    if (nativeArgv0Invalid(norm.options)) return true
+    if (!checkCwd(norm.options).ok) return true
+    return false
+  }
+
+  /**
+   * exec / execSync 的第二、三个参数（与 Node normalizeExecArgs 一致）：
+   * 第 2 参是函数时它是 callback（第 3 参被 Node 忽略）、options 变空对象；否则 options 按 { ...a } 展开（原始值展开成 {}），
+   * callback 取第 3 参原值（非函数的原值不在此吞掉，原样传给 Node 抛原生 ERR_INVALID_ARG_TYPE）。
+   */
   function execArguments(a, b) {
-    return {
-      options: [a, b].find(arg => arg !== null && typeof arg === 'object') || undefined,
-      callback: [a, b].find(arg => typeof arg === 'function') || undefined,
-    }
+    if (typeof a === 'function') return { options: {}, callback: a }
+    return { options: { ...a }, callback: b }
   }
-  /** execFile / execFileSync 的 args 可以省，options、callback 的位置跟着变。 */
+
+  /**
+   * execFile / execFileSync 的参数位置（对齐 Node normalizeExecFileArgs，不改调用方对象、不 slice 原 args）：
+   * 返回 args（原数组引用或新 []）、options、callback；形状不合法返回 invalid:true 交 Node 原校验。
+   */
   function execFileArguments(a, b, c) {
-    const rest = Array.isArray(a) ? [b, c] : [a, b]
-    return {
-      args: Array.isArray(a) ? a : [],
-      options: rest.find(arg => arg !== null && typeof arg === 'object') || undefined,
-      callback: rest.find(arg => typeof arg === 'function') || undefined,
-    }
+    let args
+    let options
+    let callback
+    if (Array.isArray(a)) { args = a; options = b; callback = c }
+    else if (a != null && typeof a === 'object') { callback = b; options = a; args = [] }
+    else if (typeof a === 'function') { callback = a; options = undefined; args = [] }
+    else { args = a == null ? [] : a; options = b; callback = c }
+    if (typeof options === 'function') { callback = options; options = undefined }
+    if (!Array.isArray(args)) return { invalid: true }
+    if (options != null && (typeof options !== 'object' || Array.isArray(options))) return { invalid: true }
+    if (callback != null && typeof callback !== 'function') return { invalid: true }
+    return { args, options, callback }
   }
   // ── 原生护栏（1.5.8，用户：「护栏是红线……可以再加一层护栏」）────────────────
   // 上面那道检查只看命令文本，而且只对 `bash -c` 生效：子进程里真正碰文件它管不到（变量拼出来的路径、cd 出去再用相对路径、
@@ -826,65 +1075,169 @@ function install() {
     log(`file-guard: the native guard is on, but ${nativeGuardLib || 'ZCODE_NATIVE_DIR'} does not exist: child processes are NOT covered by it\n`)
   }
   const nativeGuardRules = guardEnv.ZCODE_GUARD_RULES || ''
+  // zcode_js 的目标环境会先把同一 nativeDir 里固定的 Dumpable 加固库放在原生护栏前。
+  // 只认可这两个固定路径且顺序完全相等的组合；调用方附带任何其它 preload 时仍按原规则收成 nativeGuard。
+  const nativeJsShard = nativeGuard && guardEnv.ZCODE_NATIVE_DIR ? path.join(guardEnv.ZCODE_NATIVE_DIR, 'libzcjshard.so') : ''
+  const managedJsPreload = nativeGuard && nativeJsShard && rawExistsSync(nativeJsShard) ? `${nativeJsShard}:${nativeGuard}` : ''
 
   /** 起子进程时把原生护栏放进它的环境（复制一份环境，不动调用方给的那个对象）。
    *  模式也带上：「只记录一轮」是 App 在引擎环境里打开的（ZCODE_GUARD_MODE=observe，只在诊断包上认），
-   *  这里不带下去，模型的第一个命令就是真拦，那一轮就白跑了。 */
+   *  这里不带下去，模型的第一个命令就是真拦，那一轮就白跑了。
+   *  zcode_js 的固定 shard+guard 组合是例外：保留原顺序，并清掉 observe，不能覆盖 shard 或降低目标护栏。 */
   function withNativeGuard(options) {
     if (!nativeGuard || !rawExistsSync(nativeGuard)) return options
+    // 非普通对象 options（如非法的 123 / [] / null）原样保留：不能因展开成 {} 而掩盖 Node 的原生 options 校验。
+    if (options != null && (typeof options !== 'object' || Array.isArray(options))) return options
     const environment = (options && options.env) || process.env
-    const mode = guardEnv.ZCODE_GUARD_MODE === 'observe' ? { ZCODE_GUARD_MODE: 'observe' } : {}
-    return { ...(options || {}), env: { ...environment, LD_PRELOAD: nativeGuard, ZCODE_GUARD_RULES: nativeGuardRules, ...mode } }
+    const preserveJsPreload = managedJsPreload && environment.LD_PRELOAD === managedJsPreload
+    const mode = !preserveJsPreload && guardEnv.ZCODE_GUARD_MODE === 'observe' ? { ZCODE_GUARD_MODE: 'observe' } : {}
+    const preservedEnvironment = { ...environment }
+    if (preserveJsPreload) delete preservedEnvironment.ZCODE_GUARD_MODE
+    return { ...(options || {}), env: { ...preservedEnvironment, LD_PRELOAD: preserveJsPreload ? managedJsPreload : nativeGuard, ZCODE_GUARD_RULES: nativeGuardRules, ...mode } }
   }
+  const guardedOptions = options => withNativeGuard(options != null && typeof options === 'object' ? { ...options } : options)
+  const invalidShellOption = options => options && options.shell != null && typeof options.shell !== 'boolean' && typeof options.shell !== 'string'
+
   childProcess.spawn = function (file, args, options) {
-    const refused = refusedArgs(file, args, options)
-    return realSpawn.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options))
+    if (typeof file !== 'string') return realSpawn.call(childProcess, file, args, options)
+    const norm = spawnLikeArguments(args, options, false)
+    const copy = norm.invalid ? { ok: false, hasNul: false, copy: null } : stringArgsCopy(norm.args)
+    if (invalidShellOption(norm.options) || spawnNativePrecheckFails(file, norm, copy, false)) {
+      // 原位置、原 args、原 options 交 Node 原生校验（同步抛原始错误，绝不带 126 替换，也不改写非法 options）。
+      return realSpawn.call(childProcess, file, args, options)
+    }
+    const refused = commandRefusalCall(file, copy.copy, norm.options)
+    // passthrough 兜底分支也带原生护栏：绝不允许跳过文本检查的同时跳过原生护栏；args 仍传原引用。
+    if (refused === 'passthrough') return realSpawn.call(childProcess, file, norm.args, guardedOptions(norm.options))
+    if (refused !== null) return realSpawn.call(childProcess, refused[0], refused[1], guardedOptions(refused[2]))
+    return realSpawn.call(childProcess, file, norm.args, guardedOptions(norm.options))
   }
   childProcess.spawnSync = function (file, args, options) {
-    const refused = refusedArgs(file, args, options)
-    return realSpawnSync.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options))
+    if (typeof file !== 'string') return realSpawnSync.call(childProcess, file, args, options)
+    const norm = spawnLikeArguments(args, options, false)
+    const copy = norm.invalid ? { ok: false, hasNul: false, copy: null } : stringArgsCopy(norm.args)
+    if (invalidShellOption(norm.options) || spawnNativePrecheckFails(file, norm, copy, false)) {
+      return realSpawnSync.call(childProcess, file, args, options)
+    }
+    const refused = commandRefusalCall(file, copy.copy, norm.options)
+    if (refused === 'passthrough') return realSpawnSync.call(childProcess, file, norm.args, guardedOptions(norm.options))
+    if (refused !== null) return realSpawnSync.call(childProcess, refused[0], refused[1], guardedOptions(refused[2]))
+    return realSpawnSync.call(childProcess, file, norm.args, guardedOptions(norm.options))
   }
   // exec、execFile（和它们的同步版）、fork 在 Node 内部直接用自己的 spawn，不经过导出的 childProcess.spawn：
   // 上面两个包装对它们不生效（2026-12-11 用探针在 Node 24 上证实：包装函数一次都没被调用）。
-  // 经这些入口起的子进程，以前既不过命令底线、也拿不到原生护栏的环境。这里补上，规矩和 spawn 一模一样。
-  // 装进手机的引擎代码里用到这几个入口的地方查过（上游生成 shell 快照那一处最要紧），都是范围内的操作。
+  // 注意 exec 例外：Node 的 realExec 内部会调 module.exports.execFile，所以 exec 的拒绝直接走 realExecFile + shell:false。
   const realExec = childProcess.exec
   const realExecFile = childProcess.execFile
   const realExecSync = childProcess.execSync
   const realExecFileSync = childProcess.execFileSync
   const realFork = childProcess.fork
   childProcess.exec = function (command, a, b) {
+    // command 非字符串或含 NUL：在任何 options 展开、refusalFor 与拒绝替换之前原样交 realExec，按原生顺序同步抛错。
+    if (typeof command !== 'string' || command.includes('\u0000')) return realExec.call(childProcess, command, a, b)
     const { options, callback } = execArguments(a, b)
-    const text = refusalFor(command, (options && options.cwd) || cwd())
-    // 被拒时不另起炉灶：把命令文本换成「只写原因、退出码 126」的那一条，shell、cwd、环境照调用方给的。
-    return realExec.call(childProcess, text === null ? command : explainCommand(text), text === null ? withNativeGuard(options) : options, callback)
+    // normalizeExecArgs 只保留字符串 options.shell（其它转 true），仅字符串 shell 含 NUL 会触发原生校验错误。
+    if ((typeof options.shell === 'string' && options.shell.includes('\u0000')) || !checkCwd(options).ok) {
+      return realExec.call(childProcess, command, a, b)
+    }
+    const text = refusalFor(command, checkCwd(options).base)
+    if (text === null) return realExec.call(childProcess, command, withNativeGuard(options), callback)
+    const target = typeof options.shell === 'string' && options.shell !== '' ? options.shell : defaultShellPath()
+    return realExecFile.call(childProcess, target, explainAndExit(text), guardedOptions({ ...options, shell: false }), callback)
   }
   childProcess.execSync = function (command, options) {
-    const text = refusalFor(command, (options && options.cwd) || cwd())
-    return realExecSync.call(childProcess, text === null ? command : explainCommand(text), text === null ? withNativeGuard(options) : options)
+    // execSync 非字符串 command / NUL command：必须在拒绝替换前按 Node 原顺序同步抛原生 ERR_INVALID_ARG_TYPE / ERR_INVALID_ARG_VALUE。
+    if (typeof command !== 'string' || command.includes('\u0000')) return realExecSync.call(childProcess, command, options)
+    if (options && typeof options.shell === 'string' && options.shell.includes('\u0000')) return realExecSync.call(childProcess, command, options)
+    const cwdCheck = checkCwd(options)
+    if (!cwdCheck.ok) return realExecSync.call(childProcess, command, options)
+    const text = refusalFor(command, cwdCheck.base)
+    if (text === null) return realExecSync.call(childProcess, command, withNativeGuard(options))
+    // 拒绝也以真实 shell + shell:false 执行，避免调用方 options.shell 拼接/二次检查解释文本；timeout/maxBuffer 等原值仍在 options 里由 Node 原校验。
+    const target = options && typeof options.shell === 'string' && options.shell !== '' ? options.shell : defaultShellPath()
+    return realExecFileSync.call(childProcess, target, explainAndExit(text), guardedOptions({ ...options, shell: false }))
   }
   childProcess.execFile = function (file, a, b, c) {
-    const { args, options, callback } = execFileArguments(a, b, c)
-    const refused = refusedArgs(file, args, options)
-    return realExecFile.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options), callback)
-  }
-  childProcess.execFileSync = function (file, a, b, c) {
-    const { args, options } = execFileArguments(a, b, c)
-    const refused = refusedArgs(file, args, options)
-    return realExecFileSync.call(childProcess, file, refused === null ? args : refused, withNativeGuard(options))
-  }
-  // fork 出来的是 Node，它自己会带着 NODE_OPTIONS 里的护栏；这里只补原生护栏的环境，让它里面的原生代码也受管。
-  childProcess.fork = function (modulePath, args, options) {
-    return realFork.call(childProcess, modulePath, args, withNativeGuard(options))
-  }
-  // util.promisify 认的是挂在函数上的自定义标记（它是「这个函数 promise 化之后返回什么」的说明）。换了个函数，
-  // 标记要搬过来，不然 promisify(execFile) 的返回值跟不装护栏时不一样。
-  for (const [real, wrapped] of [[realExec, childProcess.exec], [realExecFile, childProcess.execFile]]) {
-    for (const key of [...Object.getOwnPropertyNames(real), ...Object.getOwnPropertySymbols(real)]) {
-      if (key === 'length' || key === 'name' || key === 'prototype') continue
-      const descriptor = Object.getOwnPropertyDescriptor(real, key)
-      try { Object.defineProperty(wrapped, key, descriptor) } catch { /* 只读的搬不过去：promisify 会退回默认写法，功能不受影响 */ }
+    if (typeof file !== 'string') return realExecFile.call(childProcess, file, a, b, c)
+    const norm = execFileArguments(a, b, c)
+    const copy = norm.invalid ? { ok: false, hasNul: false, copy: null } : stringArgsCopy(norm.args)
+    if (norm.invalid || invalidShellOption(norm.options) || nativeFileInvalid(file) || copy.hasNul || !copy.ok ||
+        nativeShellOptInvalid(norm.options) || nativeArgv0Invalid(norm.options) || !checkCwd(norm.options).ok) {
+      return realExecFile.call(childProcess, file, a, b, c)
     }
+    const refused = commandRefusalCall(file, copy.copy, norm.options)
+    if (refused === 'passthrough') return realExecFile.call(childProcess, file, norm.args, guardedOptions(norm.options), norm.callback)
+    if (refused !== null) return realExecFile.call(childProcess, refused[0], refused[1], guardedOptions(refused[2]), norm.callback)
+    return realExecFile.call(childProcess, file, norm.args, guardedOptions(norm.options), norm.callback)
+  }
+  childProcess.execFileSync = function (file, a, b) {
+    if (typeof file !== 'string') return realExecFileSync.call(childProcess, file, a, b)
+    // Node execFileSync 只取前三个参数，不把第 4 参当 callback。
+    const norm = execFileArguments(a, b, undefined)
+    const copy = norm.invalid ? { ok: false, hasNul: false, copy: null } : stringArgsCopy(norm.args)
+    if (norm.invalid || invalidShellOption(norm.options) || nativeFileInvalid(file) || copy.hasNul || !copy.ok ||
+        nativeShellOptInvalid(norm.options) || nativeArgv0Invalid(norm.options) || !checkCwd(norm.options).ok) {
+      return realExecFileSync.call(childProcess, file, a, b)
+    }
+    const refused = commandRefusalCall(file, copy.copy, norm.options)
+    if (refused === 'passthrough') return realExecFileSync.call(childProcess, file, norm.args, guardedOptions(norm.options))
+    if (refused !== null) return realExecFileSync.call(childProcess, refused[0], refused[1], guardedOptions(refused[2]))
+    return realExecFileSync.call(childProcess, file, norm.args, guardedOptions(norm.options))
+  }
+  // fork 出来的是 Node，走 realFork 保住 IPC、execArgv、execPath、serialization 与 shell:false；只补原生护栏环境，不强加 NODE_OPTIONS。
+  childProcess.fork = function (modulePath, args, options) {
+    if (typeof modulePath !== 'string' || modulePath.includes('\u0000')) return realFork.call(childProcess, modulePath, args, options)
+    const norm = spawnLikeArguments(args, options, true)
+    const copy = norm.invalid ? { ok: false, hasNul: false, copy: null } : stringArgsCopy(norm.args)
+    if (norm.invalid || !copy.ok || copy.hasNul || spawnOptionsShapeInvalid(norm.options, true)) {
+      return realFork.call(childProcess, modulePath, args, options)
+    }
+    return realFork.call(childProcess, modulePath, norm.args, guardedOptions(norm.options))
+  }
+  // util.promisify 优先调用函数上的 Symbol.for('nodejs.util.promisify.custom')。不能照搬 realExec/realExecFile 上的
+  // custom（那个闭包捕获的是未包装的 real 函数，会同时绕过文本检查与 withNativeGuard），这里照 Node custom 语义
+  // 重新生成，闭包捕获「包装后的」函数；同步抛错不转成 reject（不在 async 函数里，也不 try/catch 包住同步调用）。
+  const kPromisifyCustom = Symbol.for('nodejs.util.promisify.custom')
+  function customPromisifyFor(wrapped, name) {
+    const fn = function (...args) {
+      let resolve
+      let reject
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+      promise.child = wrapped(...args, (err, stdout, stderr) => {
+        if (err !== null) {
+          err.stdout = stdout
+          err.stderr = stderr
+          reject(err)
+        } else {
+          resolve({ stdout, stderr })
+        }
+      })
+      return promise
+    }
+    Object.defineProperty(fn, 'name', { value: name, configurable: true })
+    // 与 Node promisify 第一次调用后给 fn 打上的自指标记一致：promisify(promisify(exec)) === promisify(exec)。
+    Object.defineProperty(fn, kPromisifyCustom, {
+      __proto__: null,
+      value: fn,
+      enumerable: false,
+      writable: false,
+      configurable: true,
+    })
+    return fn
+  }
+  for (const [real, wrapped, name] of [[realExec, childProcess.exec, 'exec'], [realExecFile, childProcess.execFile, 'execFile']]) {
+    for (const key of [...Object.getOwnPropertyNames(real), ...Object.getOwnPropertySymbols(real)]) {
+      if (key === 'length' || key === 'name' || key === 'prototype' || key === kPromisifyCustom) continue
+      const descriptor = Object.getOwnPropertyDescriptor(real, key)
+      try { Object.defineProperty(wrapped, key, descriptor) } catch { /* 只读的搬不过去 */ }
+    }
+    Object.defineProperty(wrapped, kPromisifyCustom, {
+      __proto__: null,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+      value: customPromisifyFor(wrapped, name),
+    })
   }
   syncBuiltinESMExports()
 

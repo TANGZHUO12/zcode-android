@@ -30,6 +30,7 @@ class PythonService : Service() {
         super.onDestroy()
     }
 
+    /** 只解析、校验并投递到 PythonHost 的后台串行工作线程；本方法立即返回，绝不在服务主线程 prepareRuntime/起子进程。 */
     private fun startWorker(intent: Intent?) {
         val request = parseWorkerRequest(
             port = intent?.getIntExtra(EXTRA_PORT, 0) ?: 0,
@@ -55,9 +56,9 @@ class PythonService : Service() {
         const val ROLE_NORMAL = "python"
         const val ROLE_DEBUG = "python-debug"
 
-        /** 纯逻辑（JVM 单测直接测）：端口必须 >0；role 白名单只有 python-debug 走调试，其它归一成 python。 */
+        /** 纯逻辑（JVM 单测直接测）：端口必须 1..65535；role 白名单只有 python-debug 走调试，其它归一成 python。 */
         internal fun parseWorkerRequest(port: Int, token: String?, role: String?, requestKey: String?, workspace: String? = null): PythonWorkerRequest? {
-            if (port <= 0) return null
+            if (port !in 1..65535) return null
             val cleanRole = if (role == ROLE_DEBUG) ROLE_DEBUG else ROLE_NORMAL
             val cleanKey = requestKey
                 ?.takeIf { it.isNotEmpty() && it.length <= 128 && it.none { ch -> ch.isISOControl() } }
@@ -73,9 +74,9 @@ class PythonService : Service() {
         private fun isAbsoluteWorkspaceSyntax(value: String): Boolean =
             value.length in 2..4096 && value.startsWith("/") && value.none { ch -> ch.isISOControl() }
 
-        /** 纯逻辑：worker 必须有自己的专属 token；调试 worker 还必须带非空 requestKey 与 broker 传来的绝对 workspace。 */
+        /** 纯逻辑：端口 1..65535，worker 必须有自己的专属 token；调试 worker 还必须带非空 requestKey 与绝对 workspace。 */
         internal fun isValidWorkerLaunch(request: PythonWorkerRequest): Boolean {
-            if (request.port <= 0 || request.token.isEmpty()) return false
+            if (request.port !in 1..65535 || request.token.isEmpty()) return false
             return request.role != ROLE_DEBUG || (request.requestKey.isNotEmpty() && isAbsoluteWorkspaceSyntax(request.workspace))
         }
     }

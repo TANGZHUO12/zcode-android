@@ -3,8 +3,10 @@ package com.tangzhuo.zcode.engine
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
 /**
@@ -19,6 +21,17 @@ import java.util.UUID
  */
 internal object ToolchainLinks {
     fun isSymlink(file: File): Boolean = runCatching { Files.isSymbolicLink(file.toPath()) }.getOrDefault(false)
+
+    /** NOFOLLOW 普通文件（不含软链）：`.installed` 标记和关键锚点判定时防软链伪装。 */
+    fun isPlainRegularFile(file: File): Boolean =
+        runCatching { Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) }.getOrDefault(false)
+
+    /** NOFOLLOW 是否存在（断链软链也算存在，便于连同软链本身一起清掉）。 */
+    fun existsNoFollow(file: File): Boolean =
+        runCatching {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            true
+        }.getOrDefault(false)
 
     fun linkTarget(file: File): String? = runCatching { Files.readSymbolicLink(file.toPath()).toString() }.getOrNull()
 
@@ -62,16 +75,37 @@ internal object ToolchainLinks {
         }
     }
 
-    /** 删除文件或目录树；遇到软链只删链接本身，不跟随。返回是否删除干净。 */
+    /**
+     * 删除文件或目录树；全程 lstat（NOFOLLOW）判类型，遇到软链只 unlink 链接本身、绝不跟随进目标。返回是否删除干净。
+     * 目录先补属主 rwx 再列子项（否则 0555 只读目录里的只读文件删不动），目录自身最后删；子项失败聚合到返回值不短路。
+     */
     fun deleteTree(file: File): Boolean {
-        if (isSymlink(file)) return runCatching { file.delete() }.getOrDefault(false)
-        if (file.isDirectory) {
-            file.listFiles()?.forEach { deleteTree(it) }
+        val path = runCatching { file.toPath() }.getOrNull() ?: return false
+        val attrs = try {
+            Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: java.nio.file.NoSuchFileException) {
+            return true // 本来就不存在，无需删除
+        } catch (_: Throwable) {
+            return false // lstat 失败不能假装已删干净
         }
-        return runCatching {
-            file.setWritable(true, false)
-            file.delete()
-        }.getOrDefault(false)
+
+        if (attrs.isSymbolicLink || !attrs.isDirectory) {
+            // POSIX 下 unlink 文件只看父目录写权限，不需要给文件 chmod；Files.delete 对软链只删链接。
+            runCatching { Files.deleteIfExists(path) }
+            return !existsNoFollow(file)
+        }
+
+        file.setReadable(true, false)
+        file.setWritable(true, false)
+        file.setExecutable(true, false)
+        val children = file.listFiles() ?: return false
+        var allOk = true
+        for (child in children) {
+            if (!deleteTree(child)) allOk = false
+        }
+        file.setWritable(true, false)
+        runCatching { Files.deleteIfExists(path) }
+        return allOk && !existsNoFollow(file)
     }
 
     /** 递归检查整棵树：只允许普通目录和普通文件，遇到任何软链/非普通文件立刻拒绝。 */
@@ -110,5 +144,39 @@ internal object ToolchainLinks {
         }
         chmodTree(dir)
         return count
+    }
+
+    /**
+     * 把已完整准备好的 staging 目录 [source] 原子发布到 [target]：
+     * 已有 [target] 先 rename 到同父目录的备份，再把 [source] rename 就位；失败回滚备份，成功后 NOFOLLOW 清掉备份。
+     */
+    fun replaceDirectory(source: File, target: File): Boolean {
+        val parent = target.parentFile ?: return false
+        if (!source.isDirectory || isSymlink(source)) return false
+        if (!parent.isDirectory && !parent.mkdirs()) return false
+        val backup = File(parent, ".${target.name}.backup-${UUID.randomUUID()}")
+        var movedOld = false
+        try {
+            if (isSymlink(target) || target.exists()) {
+                try {
+                    Files.move(target.toPath(), backup.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(target.toPath(), backup.toPath())
+                }
+                movedOld = true
+            }
+            try {
+                Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            if (movedOld) deleteTree(backup)
+            return true
+        } catch (_: Throwable) {
+            if (movedOld && (!target.exists() || isSymlink(target)) && (backup.exists() || isSymlink(backup))) {
+                runCatching { Files.move(backup.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+            }
+            return false
+        }
     }
 }

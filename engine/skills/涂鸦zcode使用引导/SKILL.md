@@ -28,7 +28,7 @@ Go 编出来的原生程序**不能**直接跑，要看运行结果就用 `go-ru
 ## 文件：能碰哪里
 
 - **能读写**：App 自己的目录（所有工作区都在里面，`~` 也算）和手机的 `Download` 文件夹。
-- **你做的产物放当前工作区，不要放 `Download`**：写的脚本、生成的图片、导出的表格、改过的报告，都留在你干活的那个项目目录里（相对路径就行）。`Download` 是用户的文件区——只在两种情况用它：① 用户明确说「放到我能找到的地方 / 放到下载文件夹」；② 用户给的素材本来就在那里（那只是读）。2026-12-07 用户实测发现模型把生成的图片放进了 Download，就是技能里的示例写错了路径。
+- **你做的产物放当前工作区，不要放 `Download`**：写的脚本、生成的图片、导出的表格、改过的报告，都留在你干活的那个项目目录里（相对路径就行）。最终成品和用户主动要的文件卡片用 `mcp__zcode_documents__present_file` 交付；它只校验当前工作区内文件，不写文件。`Download` 是用户的文件区——只在两种情况用它：① 用户明确说「放到我能找到的地方 / 放到下载文件夹」；② 用户给的素材本来就在那里（那只是读）。2026-12-07 用户实测发现模型把生成的图片放进了 Download，就是技能里的示例写错了路径。
 - **工具生成的中间产物在 `<工作区>/.zcode/artifacts/<会话ID>/`**（浏览器截图、录屏、转 PDF、文档截图都在这里），你自己的中间文件也放这里，别写公共下载文件夹——那里的图片会被手机相册、媒体库收进去。没有会话时工具退回 App 专属外部目录 `Android/data/…/files/Download/涂鸦zcode浏览器/`，媒体库不扫。媒体工具（`media` 技能）不写 `out` 的产物另放在 `<工作区>/.zcode/artifacts/media/` 下。
 - **只读**（能读、不能写）：引擎代码、自带的程序、安卓构建工具包、Go 工具链、GCC 的头文件和运行库、CMake / protoc / GDB / Poppler 的受保护资源、运行状态、日志、
   内置 Python 的运行时和随包带的包、外置命令行工具的程序目录、App 自己的库目录——
@@ -152,7 +152,7 @@ Python 脚本用 `python_run` 工具跑（python-run 技能）；需要断点用
 - 写 C 程序（`cc` / `make` / 静态库）、CMake / Ninja / CTest 工程，用 Go 工具链（`go build` 交叉编译、`gofmt`、`go vet`、`go-run` / `go-test` 跑 wasm）→ `c-go-projects`
 - 内置 bionic `.so` 的 C/C++ 断点调试（GDB，16 个 `gdb_*` 工具）→ `c-go-projects`
 - 用内置浏览器打开网页、读内容、点击、输入、截图、转 PDF → `zcode-browser`
-- 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；图表用 matplotlib（Octave 算出来的数据同样存 CSV 再画）；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；**能转 PDF**（`document_pdf`，图片型 PDF、文字不能选中；纸型 / 横竖 / 缩放 / 页码范围都能给）；产物在对话里能点开预览、分享、存到下载文件夹（要先开「所有文件访问」），用户也能在「文件」标签的「查看」面板里看整份；**改用户已有的 Word / PPT** 用 `python_run` 里的 python-docx / python-pptx（先 `zc_dep_ensure py-office`，版式保留）→ `documents`
+- 读和写文档：docx / xlsx / pptx / pdf，写完自检、能看任意一页的版面；图表用 matplotlib（Octave 算出来的数据同样存 CSV 再画）；扫描件的页和图片文件（png / jpg / webp / gif）能当图看；**能转 PDF**（`document_pdf`，图片型 PDF、文字不能选中；纸型 / 横竖 / 缩放 / 页码范围都能给）；最终成品用 `mcp__zcode_documents__present_file` 交付出卡，用户主动要卡片也用它；卡片可预览、分享（这两项不要存储权限），只有「存到下载文件夹」要先开「所有文件访问」；用户也能在「文件」标签的「查看」面板里看整份；**改用户已有的 Word / PPT** 用 `python_run` 里的 python-docx / python-pptx（先 `zc_dep_ensure py-office`，版式保留）→ `documents`
 - 给项目装第三方的 JS 库（`pnpm add`；纯 JS 的包可以，Vite 7 / 8、vitest 3、TypeScript 这些前端工具也能用；带原生模块的包只有名单里的 lightningcss、@tailwindcss/oxide、rolldown 三个放行）→ `npm-packages`
 - 跑 Python 脚本（真的 CPython 3.13，`python_run`；有 requests、PyYAML、openpyxl、numpy、pandas、Pillow 这些；matplotlib 要先 `zc_dep_ensure py-data`，见 `python-run`；Octave 算出来的数据也在这里画图）→ `python-run`
 - Python 断点调试（`zcode_pdb`，16 个 `pdb_*` 工具，内置或外置 Python，安全查看、不自动切运行时）→ `python-run`

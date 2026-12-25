@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.Bundle
 import android.os.Parcel
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
+import com.tangzhuo.zcode.notify.NotificationUiState
 import com.tangzhuo.zcode.ui.StringsSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,8 +63,48 @@ sealed interface EngineState {
         val httpUrl: String get() = "http://$host:$port"
     }
 
+    /**
+     * 启动失败（熔断触发、内层 FGS 拒绝或明确不可自动恢复的安装/启动失败）：[reason] 给用户看。
+     * 不携带任何端口或 token，不自动重启，由设置页 / 启动屏提供手动重试。
+     */
+    data class Failed(val reason: String) : EngineState
+
     /** 引擎没在运行。[reason] 给用户看；[autoRestart] 为 true 表示控制器会按退避自动重启。 */
     data class Down(val reason: String?, val autoRestart: Boolean) : EngineState
+}
+
+/** 熔断器决策（纯 Kotlin，可 JVM 单测）：10 分钟窗口内连续失败超过 [maxFailures] 次后停止自动重启。 */
+internal data class BreakerDecision(val autoRestart: Boolean, val retryDelayMs: Long, val failureCount: Int)
+
+internal class EngineCircuitBreaker(
+    private val maxFailures: Int = 3,
+    private val windowMs: Long = 10 * 60_000L,
+) {
+    private var failures = 0
+    private var firstFailureAt = 0L
+
+    @Synchronized
+    fun recordFailure(nowMs: Long): BreakerDecision {
+        if (nowMs - firstFailureAt > windowMs) {
+            failures = 0
+            firstFailureAt = nowMs
+        }
+        failures++
+        if (failures > maxFailures) {
+            return BreakerDecision(autoRestart = false, retryDelayMs = 0L, failureCount = failures)
+        }
+        return BreakerDecision(
+            autoRestart = true,
+            retryDelayMs = 1_000L shl (failures - 1),
+            failureCount = failures,
+        )
+    }
+
+    @Synchronized
+    fun reset() {
+        failures = 0
+        firstFailureAt = 0L
+    }
 }
 
 /**
@@ -82,8 +124,7 @@ class EngineController(private val context: Context) {
     private var startedAt = 0L
     private var pollJob: Job? = null
     private var restartJob: Job? = null
-    private var failures = 0
-    private var firstFailureAt = 0L
+    private val breaker = EngineCircuitBreaker(BREAKER_COUNT, BREAKER_WINDOW_MS)
 
     /** CLI 管理令牌（32 字节 hex）：界面进程启动时生成，经 Intent 传给 EngineService（由它写进秘密目录的临时文件交给引擎读一次）。 */
     private var cliAdminToken: String = generateCliAdminToken()
@@ -121,15 +162,22 @@ class EngineController(private val context: Context) {
         _state.value = EngineState.Starting
         startedAt = SystemClock.elapsedRealtime()
         pollJob?.cancel()
+        runCatching { EngineService.startupFailureFile(context).delete() }
         val intent = Intent(context, EngineService::class.java)
             .putExtra(EngineService.EXTRA_CLI_ADMIN_TOKEN, cliAdminToken)
         runCatching { context.startForegroundService(intent) }
             .onFailure {
                 Log.e(TAG, "startForegroundService failed", it)
-                _state.value = EngineState.Down(it.message, autoRestart = false)
+                _state.value = EngineState.Failed(it.message ?: StringsSettings.ENGINE_FGS_REFUSED)
                 return
             }
         watchStartup()
+    }
+
+    /** 手动重试（设置页 / 启动屏失败按钮）：清掉熔断计数重新启动一次；已在 Ready 时不动。 */
+    fun retry() {
+        breaker.reset()
+        start()
     }
 
     /** 用户主动停止：之后不再自动重启。 */
@@ -180,6 +228,23 @@ class EngineController(private val context: Context) {
         }.onFailure { Log.w(TAG, "cannot tell the engine whether tasks are running", it) }
     }
 
+    /** 同步通知偏好 / 前台 / 当前会话；Binder 只用于 UI 死亡检测，不落盘。 */
+    internal fun syncNotifications(snapshot: NotificationUiState, uiBinder: IBinder) {
+        if (_state.value !is EngineState.Ready) return
+        runCatching {
+            context.startService(
+                Intent(context, EngineService::class.java)
+                    .setAction(EngineService.ACTION_SYNC_NOTIFICATIONS)
+                    .putExtra(EngineService.EXTRA_TASK_NOTIFICATIONS, snapshot.taskNotifications)
+                    .putExtra(EngineService.EXTRA_NOTIFICATION_SOUND, snapshot.notificationSound)
+                    .putExtra(EngineService.EXTRA_IN_FOREGROUND, snapshot.inForeground)
+                    .putExtra(EngineService.EXTRA_ACTIVE_SESSION, snapshot.activeSessionId)
+                    .putExtra(EngineService.EXTRA_ACTIVE_WORKSPACE, snapshot.activeWorkspacePath)
+                    .putExtra(EngineService.EXTRA_UI_BINDER, Bundle().apply { putBinder(EngineService.EXTRA_UI_BINDER, uiBinder) }),
+            )
+        }.onFailure { Log.w(TAG, "cannot sync task notification state", it) }
+    }
+
     private fun watchStartup() {
         pollJob = scope.launch {
             val deadline = SystemClock.elapsedRealtime() + START_TIMEOUT_MS
@@ -188,6 +253,17 @@ class EngineController(private val context: Context) {
                     Log.i(TAG, "engine ready on port ${status.port} after ${SystemClock.elapsedRealtime() - startedAt} ms")
                     _state.value = readyState(status)
                     bind()
+                    return@launch
+                }
+                startupFailureSince(startedAt)?.let { failure ->
+                    Log.w(TAG, "engine reported startup failure (fatal=${failure.fatal}): ${failure.reason}")
+                    unbind()
+                    if (failure.fatal) {
+                        // 内层 FGS 拒绝不自动重试，直接给原因和手动重试。
+                        _state.value = EngineState.Failed(failure.reason)
+                    } else {
+                        lost(failure.reason)
+                    }
                     return@launch
                 }
                 exitRecordSince(startedAt)?.let { exit ->
@@ -222,21 +298,16 @@ class EngineController(private val context: Context) {
 
     /** 记一次失败并按退避安排重启；短时间内失败太多次就停下，等用户手动操作。 */
     private fun lost(reason: String) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - firstFailureAt > BREAKER_WINDOW_MS) {
-            failures = 0
-            firstFailureAt = now
-        }
-        failures++
-        if (failures > BREAKER_COUNT) {
-            Log.w(TAG, "engine failed $failures times; not restarting automatically")
-            _state.value = EngineState.Down(reason, autoRestart = false)
+        val decision = breaker.recordFailure(SystemClock.elapsedRealtime())
+        if (!decision.autoRestart) {
+            Log.w(TAG, "engine failed ${decision.failureCount} times; not restarting automatically")
+            _state.value = EngineState.Failed(reason)
             return
         }
         _state.value = EngineState.Down(reason, autoRestart = true)
         restartJob?.cancel()
         restartJob = scope.launch {
-            delay(1_000L shl (failures - 1))
+            delay(decision.retryDelayMs)
             if (wantRunning) start()
         }
     }
@@ -351,6 +422,21 @@ class EngineController(private val context: Context) {
                 media?.optInt("port", 0) ?: 0, media?.optString("token").orEmpty(),
                 python?.optString("pythonWorkerToken").orEmpty(),
             )
+        }.getOrNull()
+    }
+
+    private data class StartupFailure(val reason: String, val fatal: Boolean)
+
+    private fun startupFailureSince(sinceElapsed: Long): StartupFailure? {
+        val file = EngineService.startupFailureFile(context)
+        if (!file.isFile) return null
+        return runCatching {
+            val now = System.currentTimeMillis()
+            val ageWindowMs = SystemClock.elapsedRealtime() - sinceElapsed
+            if (file.lastModified() < now - ageWindowMs - 2_000) return null
+            val json = JSONObject(file.readText())
+            val reason = json.optString("reason").takeIf { it.isNotBlank() } ?: return null
+            StartupFailure(reason, json.optBoolean("fatal", false))
         }.getOrNull()
     }
 

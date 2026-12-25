@@ -422,6 +422,20 @@ class CliStore {
         )
     }
 
+    /** NAS MCP + 技能 + 配置的同一引擎事务；期望配置经带鉴权的回环通道传输，不写日志、不进环境变量。 */
+    suspend fun syncNasState(port: Int, token: String, active: Boolean, expectedMcp: JsonObject?, nextMcp: JsonObject? = expectedMcp): JsonObject {
+        if (port <= 0 || token.isBlank()) throw IllegalStateException(StringsSettings.MCP_NOT_READY)
+        return withContext(Dispatchers.IO) {
+            val reply = parseJsonObject(
+                request(port, token, "POST", "/nas/state", jsonObj("active" to active, "expectedMcp" to expectedMcp, "nextMcp" to nextMcp).toString()),
+            )
+            if (reply.bool("ok") != true) {
+                throw IllegalStateException(reply.str("error")?.takeIf { it.isNotBlank() } ?: SET_ENABLED_FAILED)
+            }
+            reply
+        }
+    }
+
     fun clearNotice() {
         _state.update { it.copy(notice = null, error = null, modeNotices = emptyMap()) }
     }

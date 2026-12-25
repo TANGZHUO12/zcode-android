@@ -47,6 +47,7 @@ object BrandTextTable {
     const val MCP_NAME_GDB = "GDB 调试"
     const val MCP_NAME_PDB = "PDB 调试"
     const val MCP_NAME_JDB = "JDB 调试"
+    const val MCP_NAME_JS = "JS 调试"
     const val MCP_NAME_GIT = "版本管理"
 }
 
@@ -82,6 +83,7 @@ object BrandTextEn {
     const val MCP_NAME_GDB = "GDB debugging"
     const val MCP_NAME_PDB = "PDB debugging"
     const val MCP_NAME_JDB = "JDB debugging"
+    const val MCP_NAME_JS = "JS debugging"
     const val MCP_NAME_GIT = "Version control"
 }
 
@@ -113,5 +115,6 @@ object BrandText {
     val MCP_NAME_GDB get() = uiText(BrandTextTable.MCP_NAME_GDB, BrandTextEn.MCP_NAME_GDB)
     val MCP_NAME_PDB get() = uiText(BrandTextTable.MCP_NAME_PDB, BrandTextEn.MCP_NAME_PDB)
     val MCP_NAME_JDB get() = uiText(BrandTextTable.MCP_NAME_JDB, BrandTextEn.MCP_NAME_JDB)
+    val MCP_NAME_JS get() = uiText(BrandTextTable.MCP_NAME_JS, BrandTextEn.MCP_NAME_JS)
     val MCP_NAME_GIT get() = uiText(BrandTextTable.MCP_NAME_GIT, BrandTextEn.MCP_NAME_GIT)
 }

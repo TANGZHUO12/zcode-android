@@ -2,6 +2,7 @@ package com.tangzhuo.zcode.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.serialization.json.JsonObject
 
 /**
  * 「设置 → NAS 辅助」在这台手机上存的东西（1.5.8，用户 2026-12-08 定：这一版只做局域网）。
@@ -45,9 +46,26 @@ class NasPrefs(context: Context) {
         get() = prefs.getLong(KEY_LAST_DOWNLOAD, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_DOWNLOAD, value).apply()
 
+    /** 同一 UI 进程内观察 MCP 页回写；不新增存储，也不改跨进程缓存语义。 */
+    fun observeChanges(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     /** 忘记这台 NAS：地址、钥匙、名称都清掉，开关关掉。 */
     fun forget() {
         prefs.edit().remove(KEY_BASE).remove(KEY_TOKEN).remove(KEY_NAME).putBoolean(KEY_ENABLED, false).apply()
+    }
+
+    /** 引擎启动对账用：只读当前配对和开关；期望配置含钥匙，只能写进秘密目录的一次性交接文件。 */
+    fun startupState(): JsonObject {
+        val hasPairing = paired
+        return jsonObj(
+            "active" to (hasPairing && enabled),
+            "paired" to hasPairing,
+            "expectedMcp" to if (hasPairing) mcpConfig(base, token, mode) else null,
+        )
     }
 
     companion object {
@@ -55,6 +73,17 @@ class NasPrefs(context: Context) {
         const val MODE_STRONG = "strong"
         /** MCP 服务器的名字（模型看到的工具是 mcp__nas__…）。 */
         const val MCP_NAME = "nas"
+
+        /** 唯一的 App NAS MCP 配置形状；配对、运行时重开和启动对账都以它核对所有权。 */
+        fun mcpConfig(base: String, token: String, mode: String): JsonObject = jsonObj(
+            "type" to "http",
+            "url" to "${base.trimEnd('/')}/mcp",
+            "headers" to jsonObj(
+                "Authorization" to "Bearer $token",
+                "X-Nas-Mode" to if (mode == MODE_STRONG) "strong" else null,
+            ),
+            "timeoutMs" to 90_000,
+        )
         private const val KEY_BASE = "base"
         private const val KEY_TOKEN = "token"
         private const val KEY_NAME = "name"

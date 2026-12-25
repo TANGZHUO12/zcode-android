@@ -7,7 +7,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.data.Notice
+import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.ui.AppModel
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Zh
 import android.util.Log
 import androidx.compose.animation.core.animateDpAsState
@@ -199,6 +201,7 @@ fun SettingsSectionFrame(
     val settings by model.settings.settings.collectAsStateWithLifecycle()
     val loading by model.settings.loading.collectAsStateWithLifecycle()
     val error by model.settings.error.collectAsStateWithLifecycle()
+    val engineState by model.engine.state.collectAsStateWithLifecycle()
     if (needsSettings) LaunchedEffect(Unit) { model.settings.refresh() }
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
@@ -219,6 +222,18 @@ fun SettingsSectionFrame(
             if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
         }
         description?.let { Text(it, style = ZCodeType.uiBase, color = colors.foregroundSubtle) }
+        // 引擎启动失败（含熔断后不再自动重启 / 内层 FGS 拒绝）：即使设置快照还没拉到，也在每个设置页显示原因与手动重试。
+        val engineFailureReason = when (val es = engineState) {
+            is EngineState.Failed -> es.reason
+            is EngineState.Down -> if (!es.autoRestart) es.reason else null
+            else -> null
+        }
+        if (engineFailureReason != null) {
+            SettingsErrorCard(
+                message = StringsSettings.ENGINE_FAILED_REASON.replace("{reason}", engineFailureReason),
+                onRetry = { model.engine.retry() },
+            )
+        }
         when {
             !needsSettings || settings != null -> Column(verticalArrangement = Arrangement.spacedBy(32.dp), content = content)
             loading -> Row(Modifier.padding(vertical = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

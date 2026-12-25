@@ -1,0 +1,873 @@
+diff --git a/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server.ts b/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server.ts
+--- a/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server.ts
++++ b/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server.ts
+@@ -984,6 +984,7 @@ export class ZCodeProtocolAgentServer {
+           pluginDiscoveryUi: true,
+           sessionDirectorySource: true,
+           residentRowsRange: true,
++          conversationSubscribeExistingOnly: true,
+           genUiContext: true,
+           // 会话 cwd 可与 workspace 不同（受管 worktree）：createSession.cwd / worktreeCreation、
+           // forkAssistant.targetCwd、按 Host workspace key 冷恢复。旧 Host 的结果 schema 非 strict。
+diff --git a/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/v4-gateway.ts b/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/v4-gateway.ts
+--- a/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/v4-gateway.ts
++++ b/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/v4-gateway.ts
+@@ -1619,6 +1619,17 @@ export class ConversationV4Gateway {
+     if (this.host.isSessionStopping?.(sessionId))
+       throw new Error("fault.sessionLifecycle.stopping");
+     const isLiveConversation = this.hasLiveConversation(sessionId);
++    const existingOnlySubscribe = params.runtimePolicy === "existing-only";
++    if (
++      existingOnlySubscribe &&
++      (!isLiveConversation ||
++        this.readyFlights.has(sessionId) ||
++        this.historyOpenings.has(sessionId))
++    ) {
++      // existing-only 被动观察者只订当前已 live 的会话：非 live 或有冷打开/恢复 flight 在途时
++      // 原子拒绝（在任何 await 与冷恢复分支之前），不加入恢复、不冷恢复历史 session。
++      throw new V4SessionNotResidentError(sessionId);
++    }
+     this.host.onDebug?.(
+       `subscribe conversation session=${sessionId} coldResume=${String(!isLiveConversation)}`,
+     );
+@@ -1629,7 +1640,10 @@ export class ConversationV4Gateway {
+     // - 有 publisher 且事件日志完整（流式 live）→ 保留，重放会双计且打断流。
+     const restoreStartedAt = performance.now();
+     const existingReady = this.readyFlights.get(sessionId);
+-    const historyFirst = params.historyFirst === true && Boolean(this.host.loadPersistedMessages);
++    const historyFirst =
++      !existingOnlySubscribe &&
++      params.historyFirst === true &&
++      Boolean(this.host.loadPersistedMessages);
+     const initialState = this.publishers.get(sessionId)?.getSnapshot().runtimeInitialization;
+     if (!historyFirst && initialState?.status === "failed") {
+       throw new V4SubscribeSessionUnavailableError(
+@@ -1638,8 +1652,10 @@ export class ConversationV4Gateway {
+         initialState.message,
+       );
+     }
+-    const publisher =
+-      historyFirst &&
++    const publisher = existingOnlySubscribe
++      ? // 已确认 live 且无在途恢复 flight；hydratePublisher 只建/复用投影 publisher，从不调用 coldResume。
++        await this.hydratePublisher(sessionId)
++      : historyFirst &&
+       (this.historyOpenings.has(sessionId) ||
+         initialState?.status === "failed" ||
+         (!isLiveConversation && !existingReady))
+diff --git a/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts b/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts
+--- a/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts
++++ b/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts
+@@ -36,6 +36,7 @@ import {
+   routedTopicWireFrameSchema,
+   sessionsIndexTopic,
+   sessionsIndexTopicFrameSchema,
++  v4ConversationSubscribeParamsSchema,
+   v4ConversationSubscribeResultSchema,
+   v4ConversationRowsRangeResultSchema,
+   v4SessionsIndexSubscribeResultSchema,
+@@ -241,6 +242,138 @@ describe("v4 冷恢复（gateway 单元）", () => {
+     expect(host.resumeCalls).toEqual([]);
+   });
+ 
++  describe("conversation subscribe runtimePolicy=existing-only（被动观察严格不拉起/不冷恢复）", () => {
++    it("冷会话 runtimePolicy=existing-only：报 proto.sessionNotResident 且不触发冷恢复或发帧", async () => {
++      const host = makeColdHost();
++      host.persistedEvents.set("sess-cold-eo", [
++        makeEvent("sess-cold-eo", 1, SessionEventType.SessionCreated, {
++          mode: "default",
++          contextWindow: 200_000,
++        }),
++      ]);
++      const gateway = makeColdGateway(host);
++      try {
++        await expect(
++          gateway.subscribe({
++            ...subscribeParams("sess-cold-eo"),
++            runtimePolicy: "existing-only",
++          }),
++        ).rejects.toMatchObject({ reasonCode: "proto.sessionNotResident" });
++        expect(host.resumeCalls).toEqual([]);
++        expect(host.frames).toEqual([]);
++      } finally {
++        gateway.dispose();
++      }
++    });
++
++    it("另一调用方冷恢复 in-flight 时 existing-only 不加入该冷恢复 flight", async () => {
++      const host = makeColdHost();
++      const gate = deferred();
++      const baseResume = host.resumeImpl;
++      host.resumeImpl = async (sessionId) => {
++        await gate.promise;
++        return baseResume(sessionId);
++      };
++      host.persistedEvents.set("sess-eo-inflight", [
++        makeEvent("sess-eo-inflight", 1, SessionEventType.SessionCreated, {
++          mode: "default",
++          contextWindow: 200_000,
++        }),
++      ]);
++      const gateway = makeColdGateway(host);
++      let defaultSub: Promise<unknown> | undefined;
++      try {
++        defaultSub = gateway.subscribe(subscribeParams("sess-eo-inflight"));
++        for (let i = 0; i < 100 && host.resumeCalls.length === 0; i += 1) {
++          await nextMacrotask();
++        }
++        expect(host.resumeCalls).toEqual(["sess-eo-inflight"]);
++        await expect(
++          gateway.subscribe({
++            ...subscribeParams("sess-eo-inflight"),
++            connectionId: "conn-eo-observer",
++            runtimePolicy: "existing-only",
++          }),
++        ).rejects.toMatchObject({ reasonCode: "proto.sessionNotResident" });
++        expect(host.resumeCalls).toEqual(["sess-eo-inflight"]);
++        gate.resolve();
++        await defaultSub;
++        expect(host.resumeCalls).toEqual(["sess-eo-inflight"]);
++      } finally {
++        gate.resolve();
++        if (defaultSub) await defaultSub.catch(() => undefined);
++        gateway.dispose();
++      }
++    });
++
++    it("已 live 会话 runtimePolicy=existing-only：正常返回快照且不触发恢复", async () => {
++      const host = makeColdHost();
++      host.sessions.add("sess-live-eo");
++      const gateway = makeColdGateway(host);
++      try {
++        gateway.ingest(
++          "sess-live-eo",
++          makeEvent("sess-live-eo", 1, SessionEventType.SessionCreated, {
++            mode: "default",
++            contextWindow: 200_000,
++          }),
++        );
++        const result = await gateway.subscribe({
++          ...subscribeParams("sess-live-eo"),
++          runtimePolicy: "existing-only",
++        });
++        expect(result.ack.mode).toBe("snapshot");
++        expect(host.resumeCalls).toEqual([]);
++        expect(result.initialFrame?.payload.kind).toBe("snapshot");
++      } finally {
++        gateway.dispose();
++      }
++    });
++
++    it("默认与显式 start-if-needed 冷订阅照旧冷恢复历史会话", async () => {
++      const host = makeColdHost();
++      for (const id of ["sess-cold-default", "sess-cold-explicit"]) {
++        host.persistedEvents.set(id, [
++          makeEvent(id, 1, SessionEventType.SessionCreated, {
++            mode: "default",
++            contextWindow: 200_000,
++          }),
++        ]);
++      }
++      const gateway = makeColdGateway(host);
++      try {
++        const first = await gateway.subscribe(subscribeParams("sess-cold-default"));
++        const second = await gateway.subscribe({
++          ...subscribeParams("sess-cold-explicit"),
++          runtimePolicy: "start-if-needed",
++        });
++        expect(first.ack.mode).toBe("snapshot");
++        expect(second.ack.mode).toBe("snapshot");
++        expect(host.resumeCalls).toEqual(["sess-cold-default", "sess-cold-explicit"]);
++      } finally {
++        gateway.dispose();
++      }
++    });
++
++    it("wire schema 只接受受控 runtimePolicy 取值", () => {
++      expect(
++        v4ConversationSubscribeParamsSchema.parse({
++          ...subscribeParams("sess-schema"),
++          runtimePolicy: "existing-only",
++        }).runtimePolicy,
++      ).toBe("existing-only");
++      expect(
++        v4ConversationSubscribeParamsSchema.parse(subscribeParams("sess-schema")).runtimePolicy,
++      ).toBeUndefined();
++      expect(() =>
++        v4ConversationSubscribeParamsSchema.parse({
++          ...subscribeParams("sess-schema"),
++          runtimePolicy: "always-spawn",
++        }),
++      ).toThrow();
++    });
++  });
++
+   it("冷订阅未加载会话：单一 READY 完成 activation 与 hydration", async () => {
+     const host = makeColdHost();
+     host.persistedEvents.set("sess-cold", [
+@@ -3911,4 +4044,63 @@ describe("v4 冷恢复（集成：真 sqlite + server + binder）", () => {
+       store.close();
+     }
+   });
++
++  it("真实 server/schema/error 映射：existing-only 冷会话不创建 App 不冷恢复，live 后可订阅且不新建 App", async () => {
++    const dbPath = join(tempRoot, "existing-only-subscribe.db");
++    await seedPersistedSession(dbPath);
++    const created: ZCodeAppOptions[] = [];
++    const { server, store } = await bootRestartedServer(dbPath, [], undefined, created);
++    try {
++      const capabilities = (await requestResult(server, {
++        id: "eo-capabilities",
++        method: zcodeProtocolMethods.runtimeCapabilities,
++        params: {},
++      })) as { conversationSubscribeExistingOnly?: boolean };
++      expect(capabilities.conversationSubscribeExistingOnly).toBe(true);
++
++      const coldResponse = await server.handleMessage({
++        id: "eo-cold-subscribe",
++        method: V4_METHODS.conversationSubscribe,
++        params: {
++          ...subscribeParams(SESSION_ID),
++          runtimePolicy: "existing-only",
++        },
++      } as ZCodeProtocolMessage);
++      if (!coldResponse || !("error" in coldResponse)) {
++        throw new Error(`Expected existing-only rejection: ${JSON.stringify(coldResponse)}`);
++      }
++      expect(coldResponse.error.message).toContain("proto.sessionNotResident");
++      expect((coldResponse.error.data as { name?: string } | undefined)?.name).toBe(
++        "V4SessionNotResidentError",
++      );
++      expect(created).toHaveLength(0);
++      expect(server.takePostResponseMessages("eo-cold-subscribe")).toEqual([]);
++
++      // 默认入口不受前面拒绝影响，照旧冷恢复；随后对 live 会话的 existing-only 只订不恢复。
++      const defaultResult = (await requestResult(server, {
++        id: "default-subscribe-after-eo",
++        method: V4_METHODS.conversationSubscribe,
++        params: subscribeParams(SESSION_ID),
++      })) as { ack: { subscriptionId: string } };
++      expect(defaultResult.ack.subscriptionId).toBeTruthy();
++      expect(created.length).toBeGreaterThan(0);
++      server.takePostResponseMessages("default-subscribe-after-eo");
++      const appCountAfterDefault = created.length;
++
++      const liveResult = (await requestResult(server, {
++        id: "eo-live-subscribe",
++        method: V4_METHODS.conversationSubscribe,
++        params: {
++          ...subscribeParams(SESSION_ID),
++          connectionId: "conn-eo-live",
++          runtimePolicy: "existing-only",
++        },
++      })) as { ack: { subscriptionId: string } };
++      expect(liveResult.ack.subscriptionId).toBeTruthy();
++      expect(created).toHaveLength(appCountAfterDefault);
++      expect(server.takePostResponseMessages("eo-live-subscribe").length).toBeGreaterThan(0);
++    } finally {
++      store.close();
++    }
++  });
+ });
+diff --git a/packages/services/src/zcode-agent/zcodeAgent.ts b/packages/services/src/zcode-agent/zcodeAgent.ts
+--- a/packages/services/src/zcode-agent/zcodeAgent.ts
++++ b/packages/services/src/zcode-agent/zcodeAgent.ts
+@@ -455,6 +455,12 @@ export interface ZCodeAgentConversationSubscribeParams extends ZCodeAgentSession
+   /** 水位不变量：仅当客户端真持有该时刻一致状态才允许带。 */
+   base?: { logEpoch: string; seq: number };
+   visibility?: "foreground" | "background";
++  /**
++   * 被动观察者（如后台通知）传 existing-only：没有运行中的 runtime 或目标会话当前非 live 时返回
++   * 稳定 runtime_unavailable，禁止为订阅启动 runtime 或在 CLI 内冷恢复历史 session。
++   * 缺省保持显式会话入口的 start-if-needed 旧行为（与 sessionsIndex / workspaceConfig 同一约定）。
++   */
++  runtimePolicy?: ZCodeAgentRuntimePolicy;
+ }
+ 
+ export interface ZCodeAgentConversationUnsubscribeParams extends ZCodeAgentWorkspaceTarget {
+diff --git a/packages/services/src/zcode-agent/zcodeAgentService.ts b/packages/services/src/zcode-agent/zcodeAgentService.ts
+--- a/packages/services/src/zcode-agent/zcodeAgentService.ts
++++ b/packages/services/src/zcode-agent/zcodeAgentService.ts
+@@ -1095,6 +1095,41 @@ function createRuntimeUnavailableError(params: ZCodeAgentWorkspaceTarget): Error
+   return error;
+ }
+ 
++const conversationExistingOnlyChecks = new WeakMap<object, Promise<boolean>>();
++/**
++ * 与 supportsResidentRowsRange 同一能力门惯例：只向明确声明 conversationSubscribeExistingOnly 的 CLI
++ * 转发 runtimePolicy="existing-only"，旧 CLI 不认识该字段且其 subscribeReserved 会冷恢复历史会话，必须 fail-closed。
++ */
++function supportsConversationSubscribeExistingOnly(
++  client: Pick<ZCodeProtocolClient, "request">,
++): Promise<boolean> {
++  const existing = conversationExistingOnlyChecks.get(client);
++  if (existing) return existing;
++  const check = client
++    .request(zcodeProtocolMethods.runtimeCapabilities, {}, zcodeRuntimeCapabilitiesSchema)
++    .then((result) => result.conversationSubscribeExistingOnly === true)
++    .catch(() => {
++      conversationExistingOnlyChecks.delete(client);
++      return false;
++    });
++  conversationExistingOnlyChecks.set(client, check);
++  return check;
++}
++
++/** CLI V4SessionNotResidentError 经 toProtocolError 序列化为 code=-32603、data.name=V4SessionNotResidentError。 */
++function isConversationSessionNotResidentError(error: unknown): boolean {
++  if (!error || typeof error !== "object") return false;
++  const data = (error as { data?: unknown }).data;
++  if (
++    data &&
++    typeof data === "object" &&
++    (data as { name?: unknown }).name === "V4SessionNotResidentError"
++  ) {
++    return true;
++  }
++  return error instanceof Error && error.message.includes("(proto.sessionNotResident)");
++}
++
+ // 配置 GET 尚未发送模型请求；只恢复可证实的网络/服务暂时不可用，不能把认证或坏配置当成断网。
+ function isTemporaryVerificationConfigFailure(error: unknown): boolean {
+   const failure = error as { status?: number; cause?: unknown } | null;
+@@ -6988,14 +7023,19 @@ export function createZCodeAgentService(
+     },
+ 
+     async subscribeConversationV4(params: ZCodeAgentConversationSubscribeParams) {
++      const existingOnly = params.runtimePolicy === "existing-only";
+       const subscribeStartedAt = performance.now();
+       const existingClient = processManager.getExistingClient(params);
+       const cliProcessState: "reused" | "spawned" =
+         existingClient && !existingClient.isDisposed ? "reused" : "spawned";
+       const cliBootstrapStartedAt = performance.now();
+-      // 历史 topic 是任务列表点击后的只读事实源。provider/model 未配置时若复用
+-      // 模型执行门禁，列表虽然能出现但点击后仍无法打开；订阅只启动 CLI，不提升写能力。
+-      const client = await getReadOnlyClient(params);
++      // 与 subscribeSessionsIndexV4 同一约定：existing-only 只复用已存在的 runtime，缺 runtime 抛稳定
++      // runtime_unavailable；undefined / "start-if-needed" 在 getReadOnlyClient 内走原 start-if-needed 分支。
++      const client = await getReadOnlyClient(params, params.runtimePolicy);
++      if (existingOnly && !(await supportsConversationSubscribeExistingOnly(client))) {
++        // 旧 CLI 未声明支持 subscribe runtimePolicy：fail-closed，绝不把会冷恢复会话的 subscribe 发给它。
++        throw createRuntimeUnavailableError(params);
++      }
+       const cliBootstrapMs =
+         cliProcessState === "spawned"
+           ? Math.max(0, Math.round(performance.now() - cliBootstrapStartedAt))
+@@ -7003,45 +7043,53 @@ export function createZCodeAgentService(
+       // conversation 冷订阅会在 CLI 内部直接恢复历史 Session 并立即发布首帧。
+       // 若 Account Config 尚未到达，首帧会先按缺少 Account Overlay 的 Registry 解析；这里只建立
+       // Account Config 顺序屏障，不提升模型执行权限。ZCode Built-in / Personal 仍由 Worker 维护。
++      // existing-only 是纯被动观察：跳过写向 client 的 registry 同步与冷恢复专用 hint 读取。
+       const providerRegistryStartedAt = performance.now();
+-      await ensureAccountProviderConfigSynced({
+-        client,
+-        reason: "conversation_subscribe",
+-        workspace: params,
+-        refreshRegistry: true,
+-      });
++      if (!existingOnly) {
++        await ensureAccountProviderConfigSynced({
++          client,
++          reason: "conversation_subscribe",
++          workspace: params,
++          refreshRegistry: true,
++        });
++      }
+       const providerRegistrySyncMs = Math.max(
+         0,
+         Math.round(performance.now() - providerRegistryStartedAt),
+       );
+       const connection = resolveV4Connection(params);
+-      const historyFirst = connection.historyFirst === true && (await supportsHistoryFirst(client));
++      const historyFirst =
++        !existingOnly && connection.historyFirst === true && (await supportsHistoryFirst(client));
+       const topic = conversationTopic(params.sessionId);
+       const taskMetaStartedAt = performance.now();
+-      const resumeThoughtLevel = await automationTaskIndexRepo
+-        .getTaskMeta({
+-          workspacePath: params.workspacePath,
+-          workspaceIdentity: params.workspaceIdentity,
+-          taskId: params.sessionId,
+-        })
+-        .then((meta) => meta?.thoughtLevel?.trim() || undefined)
+-        .catch((error) => {
+-          // desktop-continuous 的 V4 冷订阅绕过 task adapter，旧 session 没有
+-          // Agent durable selection 时也就丢了 task-local thought。索引读取失败仍允许只读恢复。
+-          logger.warn(undefined, "读取 V4 cold resume thought hint 失败，继续无 hint 订阅", {
+-            error: error instanceof Error ? error.message : String(error),
+-            event: "v4.conversation.subscribe.resume_thought_hint_failed",
+-            sessionId: params.sessionId,
+-            workspaceIdentity: params.workspaceIdentity ?? null,
+-            workspaceKey: resolveWorkspaceKey(params),
+-            workspacePath: params.workspacePath,
+-          });
+-          return undefined;
+-        });
+-      const additionalDirectories = await readSessionDirectories(client, params);
++      const resumeThoughtLevel = existingOnly
++        ? undefined
++        : await automationTaskIndexRepo
++            .getTaskMeta({
++              workspacePath: params.workspacePath,
++              workspaceIdentity: params.workspaceIdentity,
++              taskId: params.sessionId,
++            })
++            .then((meta) => meta?.thoughtLevel?.trim() || undefined)
++            .catch((error) => {
++              // desktop-continuous 的 V4 冷订阅绕过 task adapter，旧 session 没有
++              // Agent durable selection 时也就丢了 task-local thought。索引读取失败仍允许只读恢复。
++              logger.warn(undefined, "读取 V4 cold resume thought hint 失败，继续无 hint 订阅", {
++                error: error instanceof Error ? error.message : String(error),
++                event: "v4.conversation.subscribe.resume_thought_hint_failed",
++                sessionId: params.sessionId,
++                workspaceIdentity: params.workspaceIdentity ?? null,
++                workspaceKey: resolveWorkspaceKey(params),
++                workspacePath: params.workspacePath,
++              });
++              return undefined;
++            });
++      const additionalDirectories = existingOnly
++        ? undefined
++        : await readSessionDirectories(client, params);
+       const taskMetaReadMs = Math.max(0, Math.round(performance.now() - taskMetaStartedAt));
+       const cliRequestStartedAt = performance.now();
+-      const result = await client.request(
++      const subscribeRequest = client.request(
+         V4_METHODS.conversationSubscribe,
+         {
+           topic,
+@@ -7069,9 +7117,20 @@ export function createZCodeAgentService(
+           ...(additionalDirectories !== undefined ? { additionalDirectories } : {}),
+           ...(params.base ? { base: params.base } : {}),
+           ...(params.visibility ? { visibility: params.visibility } : {}),
++          // 只在 existing-only 时写 host→CLI wire 字段；默认/start-if-needed 载荷逐字段与旧版一致。
++          ...(existingOnly ? { runtimePolicy: "existing-only" as const } : {}),
+         },
+         v4ConversationSubscribeResultSchema,
+       );
++      const result = await (existingOnly
++        ? subscribeRequest.catch((error: unknown) => {
++            if (isConversationSessionNotResidentError(error)) {
++              // 会话当前非 live：统一成 runtime_unavailable，被动观察者据此挂起等待 runtime 可用，不循环重试。
++              throw createRuntimeUnavailableError(params);
++            }
++            throw error;
++          })
++        : subscribeRequest);
+       const cliRequestMs = Math.max(0, Math.round(performance.now() - cliRequestStartedAt));
+       const hostPrepareMs = Math.max(0, Math.round(cliRequestStartedAt - subscribeStartedAt));
+       const openTiming = {
+diff --git a/packages/services/test/conversationSubscribeRuntimePolicy.test.ts b/packages/services/test/conversationSubscribeRuntimePolicy.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/services/test/conversationSubscribeRuntimePolicy.test.ts
+@@ -0,0 +1,382 @@
++import { mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import {
++  ChannelClient,
++  ChannelServer,
++  Emitter,
++  ProxyChannel,
++  type IChannel,
++  type IMessagePassingProtocol,
++  type VSBuffer,
++} from "@zcode/rpc";
++import { zcodeProtocolMethods } from "@zcode/shared";
++import { V4_METHODS } from "@zcode/shared/zcode-protocol-v4";
++import { createZCodeAgentService } from "../src/zcode-agent/zcodeAgentService.js";
++import { createZCodeAgentConnectionScope } from "../src/zcode-agent/zcodeAgentConnectionScope.js";
++import { ZCodeAgentProcessManager } from "../src/zcode-agent/zcodeAgentProcessManager.js";
++import { setDataBaseDir } from "../src/paths.js";
++import { ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "../src/zcode-agent/zcodeAgent.js";
++
++interface FakeClient {
++  client: Record<string, unknown> & {
++    request: (method: string, params?: unknown, schema?: unknown) => Promise<unknown>;
++    isDisposed: boolean;
++  };
++  requestCalls: Array<{ method: string; params: Record<string, unknown> }>;
++  setCapabilities: (caps: Record<string, unknown>) => void;
++  setSubscribeBehavior: (fn: (params: Record<string, unknown>) => Promise<unknown>) => void;
++  conversationSubscribeCalls: () => Array<Record<string, unknown>>;
++}
++
++function makeFakeClient(subscriptionIdSeed: string): FakeClient {
++  let capabilities: Record<string, unknown> = {
++    sessionWorkspaceRouting: true,
++    conversationSubscribeExistingOnly: true,
++  };
++  let subscribeBehavior: (params: Record<string, unknown>) => Promise<unknown> = async (
++    params,
++  ) => ({
++    ack: {
++      subscriptionId: `sub-${params.topic ?? subscriptionIdSeed}`,
++      mode: "snapshot",
++      logEpoch: "epoch-test",
++    },
++  });
++  const requestCalls: Array<{ method: string; params: Record<string, unknown> }> = [];
++  const request = vi.fn(async (method: string, params?: unknown) => {
++    const record = (params ?? {}) as Record<string, unknown>;
++    requestCalls.push({ method, params: record });
++    if (method === zcodeProtocolMethods.runtimeCapabilities) return capabilities;
++    if (method === V4_METHODS.conversationSubscribe) return subscribeBehavior(record);
++    if (method === zcodeProtocolMethods.sessionList) return { sessions: [] };
++    return {};
++  });
++  return {
++    client: {
++      request,
++      isDisposed: false,
++      onNotification: () => ({ dispose() {} }),
++      onRequest: () => ({ dispose() {} }),
++      onClose: () => ({ dispose() {} }),
++      respond: async () => undefined,
++      respondError: async () => undefined,
++      dispose() {},
++    },
++    requestCalls,
++    setCapabilities: (caps) => {
++      capabilities = caps;
++    },
++    setSubscribeBehavior: (fn) => {
++      subscribeBehavior = fn;
++    },
++    conversationSubscribeCalls: () =>
++      requestCalls
++        .filter((c) => c.method === V4_METHODS.conversationSubscribe)
++        .map((c) => c.params),
++  };
++}
++
++function subscribeAck() {
++  return {
++    ack: {
++      subscriptionId: "sub-live-1",
++      mode: "snapshot",
++      logEpoch: "epoch-test",
++    },
++  };
++}
++
++function notResidentProtocolError(sessionId: string): Error {
++  const error = new Error(`session is not resident: ${sessionId} (proto.sessionNotResident)`);
++  return Object.assign(error, {
++    name: "ZCodeProtocolClientError",
++    code: -32603,
++    data: { name: "V4SessionNotResidentError" },
++  });
++}
++
++function makeRpcPair() {
++  const toClient = new Emitter<VSBuffer>();
++  const toServer = new Emitter<VSBuffer>();
++  const clientProto: IMessagePassingProtocol = {
++    send: (buffer) => {
++      queueMicrotask(() => toServer.fire(buffer));
++    },
++    onMessage: toClient.event,
++  };
++  const serverProto: IMessagePassingProtocol = {
++    send: (buffer) => {
++      queueMicrotask(() => toClient.fire(buffer));
++    },
++    onMessage: toServer.event,
++  };
++  const server = new ChannelServer(serverProto, "test", 1000);
++  const client = new ChannelClient(clientProto);
++  return {
++    server,
++    client,
++    async dispose() {
++      client.dispose();
++      server.dispose();
++      toClient.dispose();
++      toServer.dispose();
++    },
++  };
++}
++
++describe("subscribeConversationV4 runtimePolicy", () => {
++  let tempRoot = "";
++  let services: Array<{ disposeAllAndWait(): Promise<void> }> = [];
++  let getClientSpy: ReturnType<typeof vi.spyOn>;
++  let getClientCalls: Array<unknown> = [];
++  let existingByPath = new Map<string, FakeClient>();
++  let fakesByPath = new Map<string, FakeClient>();
++
++  function fakeFor(workspacePath: string): FakeClient {
++    let fake = fakesByPath.get(workspacePath);
++    if (!fake) {
++      fake = makeFakeClient(workspacePath);
++      fakesByPath.set(workspacePath, fake);
++    }
++    return fake;
++  }
++
++  function createService() {
++    const service = createZCodeAgentService({
++      prepareRuntimeWorkspace: async () => undefined,
++    });
++    services.push(service);
++    return service;
++  }
++
++  beforeEach(() => {
++    tempRoot = mkdtempSync(join(tmpdir(), "zcode-svc-eo-subscribe-"));
++    setDataBaseDir(tempRoot);
++    getClientCalls = [];
++    existingByPath = new Map();
++    fakesByPath = new Map();
++    getClientSpy = vi
++      .spyOn(ZCodeAgentProcessManager.prototype, "getClient")
++      .mockImplementation(async (params: { workspacePath: string }) => {
++        getClientCalls.push(params);
++        const fake = fakeFor(params.workspacePath);
++        existingByPath.set(params.workspacePath, fake);
++        return fake.client as never;
++      });
++    vi.spyOn(ZCodeAgentProcessManager.prototype, "getExistingClient").mockImplementation(
++      (params: { workspacePath: string }) => {
++        const fake = existingByPath.get(params.workspacePath);
++        return fake ? (fake.client as never) : undefined;
++      },
++    );
++  });
++
++  afterEach(async () => {
++    for (const service of services) {
++      await service.disposeAllAndWait().catch(() => undefined);
++    }
++    services = [];
++    vi.restoreAllMocks();
++    setDataBaseDir(null);
++    if (tempRoot) rmSync(tempRoot, { recursive: true, force: true });
++  });
++
++  it("缺 runtime + existing-only：拒绝且 code=runtime_unavailable，绝不调 processManager.getClient 或发 conversationSubscribe", async () => {
++    const service = createService();
++    const fake = fakeFor("/ws/cold");
++
++    await expect(
++      service.subscribeConversationV4({
++        workspacePath: "/ws/cold",
++        sessionId: "sess-cold",
++        runtimePolicy: "existing-only",
++      }),
++    ).rejects.toMatchObject({ code: ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE });
++
++    expect(getClientSpy).not.toHaveBeenCalled();
++    expect(getClientCalls).toHaveLength(0);
++    expect(fake.conversationSubscribeCalls()).toEqual([]);
++  });
++
++  it("缺 active 登记但 processManager 已有 existingClient 时：existing-only 不重新 getClient、冷会话拒绝不发恢复请求", async () => {
++    const service = createService();
++    const fake = fakeFor("/ws/promote");
++    fake.setSubscribeBehavior(async (params) => {
++      if (params.topic === "conversation/sess-live") return subscribeAck();
++      throw notResidentProtocolError(String(params.topic).replace("conversation/", ""));
++    });
++    // 只让 processManager.getExistingClient 返回已在跑的 client，不预热 service.active map。
++    existingByPath.set("/ws/promote", fake);
++
++    await expect(
++      service.subscribeConversationV4({
++        workspacePath: "/ws/promote",
++        sessionId: "sess-cold",
++        runtimePolicy: "existing-only",
++      }),
++    ).rejects.toMatchObject({ code: ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE });
++    expect(getClientSpy).not.toHaveBeenCalled();
++
++    const live = await service.subscribeConversationV4({
++      workspacePath: "/ws/promote",
++      sessionId: "sess-live",
++      runtimePolicy: "existing-only",
++    });
++    expect(live.ack.subscriptionId).toBeTruthy();
++    expect(getClientSpy).not.toHaveBeenCalled();
++    const wireCalls = fake.conversationSubscribeCalls();
++    expect(wireCalls).toHaveLength(2);
++    expect(wireCalls[0]).toMatchObject({ runtimePolicy: "existing-only" });
++    expect(wireCalls[1]).toMatchObject({ runtimePolicy: "existing-only" });
++    expect(wireCalls[0]).not.toHaveProperty("historyFirst");
++    expect(wireCalls[0]).not.toHaveProperty("resumeThoughtLevel");
++    expect(wireCalls[0]).not.toHaveProperty("additionalDirectories");
++  });
++
++  it("runtime 活着但目标会话冷：existing-only 透传到 CLI 并把 proto.sessionNotResident 归一成 runtime_unavailable", async () => {
++    const service = createService();
++    const fake = fakeFor("/ws/live-cold-session");
++    // 先用默认入口预热 active client（这会正常走 getClient 与冷恢复请求）。
++    await service.subscribeConversationV4({
++      workspacePath: "/ws/live-cold-session",
++      sessionId: "sess-already-live",
++    });
++    expect(getClientSpy).toHaveBeenCalledTimes(1);
++    expect(fake.conversationSubscribeCalls()).toHaveLength(1);
++
++    // 清掉预热后的请求记录，把 CLI 改成按会话 live 状态应答。
++    fake.requestCalls.length = 0;
++    getClientCalls.length = 0;
++    getClientSpy.mockClear();
++    fake.setSubscribeBehavior(async (params) => {
++      if (params.topic === "conversation/sess-already-live") return subscribeAck();
++      throw notResidentProtocolError(String(params.topic).replace("conversation/", ""));
++    });
++
++    await expect(
++      service.subscribeConversationV4({
++        workspacePath: "/ws/live-cold-session",
++        sessionId: "sess-cold-in-live-runtime",
++        runtimePolicy: "existing-only",
++      }),
++    ).rejects.toMatchObject({ code: ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE });
++
++    expect(getClientSpy).not.toHaveBeenCalled();
++    const afterCalls = fake.conversationSubscribeCalls();
++    expect(afterCalls).toHaveLength(1);
++    expect(afterCalls[0]).toMatchObject({ runtimePolicy: "existing-only" });
++
++    // live 会话正常订阅成功且不触碰 getClient。
++    const live = await service.subscribeConversationV4({
++      workspacePath: "/ws/live-cold-session",
++      sessionId: "sess-already-live",
++      runtimePolicy: "existing-only",
++    });
++    expect(live.ack.subscriptionId).toBeTruthy();
++    expect(getClientSpy).not.toHaveBeenCalled();
++  });
++
++  it("旧 CLI 未声明 conversationSubscribeExistingOnly capability：fail-closed 抛 runtime_unavailable 且根本不发 conversationSubscribe", async () => {
++    const service = createService();
++    const fake = fakeFor("/ws/old-cli");
++    fake.setCapabilities({ sessionWorkspaceRouting: true });
++    await service.subscribeConversationV4({
++      workspacePath: "/ws/old-cli",
++      sessionId: "sess-warm",
++    });
++    expect(getClientSpy).toHaveBeenCalledTimes(1);
++    fake.requestCalls.length = 0;
++
++    await expect(
++      service.subscribeConversationV4({
++        workspacePath: "/ws/old-cli",
++        sessionId: "sess-any",
++        runtimePolicy: "existing-only",
++      }),
++    ).rejects.toMatchObject({ code: ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE });
++
++    expect(fake.conversationSubscribeCalls()).toEqual([]);
++    expect(getClientSpy).toHaveBeenCalledTimes(1);
++  });
++
++  it("其它调用方默认与显式 start-if-needed 完全保持旧行为：会拉起 client、wire 里不带 runtimePolicy 字段", async () => {
++    const service = createService();
++    const ws = "/ws/default-caller";
++    fakeFor(ws).setSubscribeBehavior(async () => subscribeAck());
++
++    const a = await service.subscribeConversationV4({ workspacePath: ws, sessionId: "s1" });
++    expect(a.ack.subscriptionId).toBeTruthy();
++    expect(getClientSpy).toHaveBeenCalledTimes(1);
++
++    const b = await service.subscribeConversationV4({
++      workspacePath: ws,
++      sessionId: "s2",
++      runtimePolicy: "start-if-needed",
++    });
++    expect(b.ack.subscriptionId).toBeTruthy();
++    // active client 已预热复用；重点核 wire payload 与默认调用方行为。
++    const calls = fakeFor(ws).conversationSubscribeCalls();
++    expect(calls).toHaveLength(2);
++    for (const params of calls) {
++      expect("runtimePolicy" in params).toBe(false);
++    }
++
++    // 新实例、无 active client 时显式 start-if-needed 也必须照旧走 getClient 拉起。
++    const service2 = createService();
++    const ws2 = "/ws/explicit-start";
++    fakeFor(ws2).setSubscribeBehavior(async () => subscribeAck());
++    await service2.subscribeConversationV4({
++      workspacePath: ws2,
++      sessionId: "s3",
++      runtimePolicy: "start-if-needed",
++    });
++    expect(
++      getClientSpy.mock.calls.some(
++        (call: unknown[]) => (call[0] as { workspacePath: string }).workspacePath === ws2,
++      ),
++    ).toBe(true);
++    const ws2Wire = fakeFor(ws2).conversationSubscribeCalls()[0]!;
++    expect("runtimePolicy" in ws2Wire).toBe(false);
++  });
++
++  it("真实 connectionScope + ChannelServer/ChannelClient 往返：existing-only 参数与错误 code 原样跨 RPC 透传，默认不变", async () => {
++    const base = createService();
++    const scope = createZCodeAgentConnectionScope(base, {
++      connectionId: "server-ws-test",
++      clientMode: "desktop-continuous",
++      role: "trusted-host-relay",
++    });
++    const pair = makeRpcPair();
++    try {
++      pair.server.registerChannel(
++        "zcode-agent",
++        ProxyChannel.fromService(scope.service as unknown as Record<string, unknown>),
++      );
++      const channel = pair.client.getChannel<IChannel>("zcode-agent");
++      const ws = "/ws/rpc-roundtrip";
++      const fake = fakeFor(ws);
++      fake.setSubscribeBehavior(async () => subscribeAck());
++
++      await expect(
++        channel.call("subscribeConversationV4", [
++          { workspacePath: ws, sessionId: "sess-cold-rpc", runtimePolicy: "existing-only" },
++        ]),
++      ).rejects.toMatchObject({ code: ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE });
++      expect(getClientSpy).not.toHaveBeenCalled();
++
++      const result = (await channel.call("subscribeConversationV4", [
++        { workspacePath: ws, sessionId: "sess-default-rpc" },
++      ])) as { ack: { subscriptionId: string } };
++      expect(result.ack.subscriptionId).toBeTruthy();
++      expect(getClientSpy).toHaveBeenCalledTimes(1);
++      const wire = fake.conversationSubscribeCalls();
++      expect(wire).toHaveLength(1);
++      expect("runtimePolicy" in wire[0]!).toBe(false);
++    } finally {
++      scope.dispose();
++      await pair.dispose();
++    }
++  });
++});
+diff --git a/packages/shared/src/zcode-protocol/index.ts b/packages/shared/src/zcode-protocol/index.ts
+--- a/packages/shared/src/zcode-protocol/index.ts
++++ b/packages/shared/src/zcode-protocol/index.ts
+@@ -151,6 +151,8 @@ export const zcodeRuntimeCapabilitiesSchema = z.object({
+   independentPlanState: z.boolean().optional(),
+   /** CLI 认识 rowsRange 的 residency 参数；旧 CLI 会剥掉它并冷恢复，Host 据此拒绝转发。 */
+   residentRowsRange: z.boolean().optional(),
++  /** CLI 在 conversation subscribe 上严格实现 runtimePolicy="existing-only"（非 live 拒绝而不冷恢复）；旧 CLI Host 据此拒绝转发。 */
++  conversationSubscribeExistingOnly: z.boolean().optional(),
+   /**
+    * CLI 支持"会话 cwd 与 workspace 不同"：createSession.cwd / worktreeCreation、
+    * forkAssistant.targetCwd、按 Host 请求的 workspace key 冷恢复（docs/git/worktree.md §9.3）。
+diff --git a/packages/shared/src/zcode-protocol-v4/transport.ts b/packages/shared/src/zcode-protocol-v4/transport.ts
+--- a/packages/shared/src/zcode-protocol-v4/transport.ts
++++ b/packages/shared/src/zcode-protocol-v4/transport.ts
+@@ -482,6 +482,11 @@ export const v4ConversationSubscribeParamsSchema = subscribeParamsSchema.extend(
+   workflowRunDeltas: z.boolean().optional(),
+   pluginDiscoveryUi: z.boolean().optional(),
+   historyFirst: z.boolean().optional(),
++  /**
++   * host 对被动观察者注入 existing-only 时：CLI 只允许订阅当前已 live 的会话，冷会话/在途恢复会话拒绝而不冷恢复。
++   * 缺席或 start-if-needed 完全保持旧冷恢复行为；与 runtimeCapabilities.conversationSubscribeExistingOnly 配套。
++   */
++  runtimePolicy: z.enum(["start-if-needed", "existing-only"]).optional(),
+ });
+ export type V4ConversationSubscribeParams = z.infer<typeof v4ConversationSubscribeParamsSchema>;
+ 

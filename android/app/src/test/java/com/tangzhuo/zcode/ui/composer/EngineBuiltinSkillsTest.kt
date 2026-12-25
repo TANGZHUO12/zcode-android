@@ -257,6 +257,20 @@ class EngineBuiltinSkillsTest {
         assertFalse(cgo.contains("every call needs approval"))
     }
 
+    @Test
+    fun `the js debugging descriptions cover controlled transport and read-only expression boundaries`() {
+        val npm = EngineBuiltinSkills.descriptionsEn.getValue("npm-packages")
+        for (needle in listOf("zcode_js", "19 js_* tools", "Worker fd3", "no HTTP broker", "TCP listener", "read-only AST", "no arbitrary evaluate", "never changes ordinary node / pnpm startup")) {
+            assertTrue("npm-packages description missing $needle: $npm", npm.contains(needle))
+        }
+        val cli = EngineBuiltinSkills.descriptionsEn.getValue("cli")
+        assertTrue(cli.contains("zcode_js"))
+        assertTrue(cli.contains("19 js_* tools"))
+        assertFalse(cli.contains("cli-js"))
+        val guide = EngineBuiltinSkills.descriptionsEn.getValue("涂鸦zcode使用引导")
+        assertTrue(guide.contains("JavaScript breakpoints use zcode_js"))
+    }
+
     private companion object {
         val CJK = Regex("[\u3400-\u9fff]")
     }

@@ -175,4 +175,46 @@ class ProjectCachesTest {
         assertEquals(listOf("project"), dir.list()!!.toList())
         assertEquals("/p/cmake-project", File(dir, "project").readText())
     }
+
+    // ── P0-4 审查补测反例 ──────────────────────────────────────────────
+
+    @Test
+    fun `top level regular files in a bucket are counted and cleaned for real bytes`() {
+        val root = temporary.newFolder("projects")
+        val dir = bucket(root, names[0], "/p/顶层文件", "顶层缓存.bin" to ByteArray(37), "go/inner" to ByteArray(20))
+        val entry = ProjectCaches.Entry(dir, "/p/顶层文件")
+        // 37 字节顶层普通文件 + 20 字节嵌套文件；project 标记（长度约 9 字节）不计入且保留。
+        assertEquals(57L, ProjectCaches.size(entry))
+        assertEquals(37L to 1, directorySize(File(dir, "顶层缓存.bin")))
+        assertEquals(57L, ProjectCaches.clean(entry))
+        assertEquals(listOf("project"), dir.list()!!.toList())
+        assertEquals(0L, ProjectCaches.size(entry))
+    }
+
+    @Test
+    fun `partial failure exposes failed flag even when zero bytes were freed`() {
+        val root = temporary.newFolder("projects")
+        val dir = bucket(root, names[0], "/p/全失败", "stuck.bin" to ByteArray(50))
+        val entry = ProjectCaches.Entry(dir, "/p/全失败")
+        val report = ProjectCaches.cleanReportWithHook(entry, failOn = { it.fileName.toString() == "stuck.bin" })
+        assertEquals(0L, report.freedBytes)
+        assertTrue("零释放但删除失败时 failed 必须为 true，UI 不能据此显示没有可清理的东西", report.failed)
+        assertTrue(File(dir, "stuck.bin").isFile)
+        assertTrue(File(dir, "project").isFile)
+        // 兼容 Long 的 clean 不注入失败：下一次正常清理会把上次残留的 stuck.bin 真正删掉并返回真实 50 字节。
+        assertEquals(50L, ProjectCaches.clean(entry))
+    }
+
+    @Test
+    fun `data user zero and data data aliases match with trailing slashes in both directions`() {
+        val root = temporary.newFolder("projects")
+        val userWithSlash = "/data/user/0/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-alias2/"
+        val dataPlain = "/data/data/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-alias2"
+        bucket(root, names[0], userWithSlash)
+        bucket(root, names[1], dataPlain)
+        assertEquals(2, ProjectCaches.forProject(root, dataPlain).size)
+        assertEquals(2, ProjectCaches.forProject(root, userWithSlash).size)
+        assertEquals(2, ProjectCaches.forProject(root, "/data/user/0/com.tangzhuo.zcode.android/files/home/.zcode/workspace/ws-alias2").size)
+        assertEquals(2, ProjectCaches.forProject(root, "$dataPlain/").size)
+    }
 }

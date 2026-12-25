@@ -1,0 +1,123 @@
+diff --git a/apps/zcode-cli/packages/core/src/mcp/index.ts b/apps/zcode-cli/packages/core/src/mcp/index.ts
+index c8858319..62a53c67 100644
+--- a/apps/zcode-cli/packages/core/src/mcp/index.ts
++++ b/apps/zcode-cli/packages/core/src/mcp/index.ts
+@@ -196,6 +196,8 @@ export function createMcpToolEntry(
+         : "medium";
+   const needsApproval = true;
+   const timeoutMs = descriptor.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
++  // App 的审阅编辑只另存新文件，但每次调用都有独立副作用：不能靠模式或会话记忆免确认。
++  const singleUseApproval = descriptor.serverName === "zcode_documents" && descriptor.toolName === "document_edit";
+   const resultBudget = officialCuaAuthorityVerified
+     ? {
+         // 图片 block 的 base64 不计入模型文本预算，但树文本仍可能超过普通 MCP 的
+@@ -273,6 +275,7 @@ export function createMcpToolEntry(
+       needsApproval,
+       patternSources: ["toolName", "input", "network"],
+       denyPriority: "beforeAsk",
++      ...(singleUseApproval ? { alwaysAsk: true, askOptions: { allowAlways: false } } : {}),
+     },
+     resultBudget,
+     timeout: {
+diff --git a/apps/zcode-cli/packages/core/src/permission/service.ts b/apps/zcode-cli/packages/core/src/permission/service.ts
+index 0e67650a..2c990aa6 100644
+--- a/apps/zcode-cli/packages/core/src/permission/service.ts
++++ b/apps/zcode-cli/packages/core/src/permission/service.ts
+@@ -442,9 +442,13 @@ export class PermissionService {
+         `Tool ${context.toolName} is denied by project permission rules`,
+       );
+     }
+-    // 会话免确认：阻断分支之后、ask 之前。命中即放行，不发 permission 事件、不弹窗；
++    // 会话免确认只服务允许记住决定的工具；allowAlways=false 明确表示每次都要问。
++    // 阻断分支之后、ask 之前。命中即放行，不发 permission 事件、不弹窗；
+     // 与 gate 本身一样不看模式（yolo / plan / build 一致）。
+-    if (this.matchesProjectRules(this.sessionRules, "allow", context, capability, rulePolicy)) {
++    if (
++      capability.permission?.askOptions?.allowAlways !== false &&
++      this.matchesProjectRules(this.sessionRules, "allow", context, capability, rulePolicy)
++    ) {
+       return this.allow(
+         context,
+         capability,
+diff --git a/apps/zcode-cli/packages/core/tests/mcp-tool-bridge.test.ts b/apps/zcode-cli/packages/core/tests/mcp-tool-bridge.test.ts
+index ae94caf4..d06793b0 100644
+--- a/apps/zcode-cli/packages/core/tests/mcp-tool-bridge.test.ts
++++ b/apps/zcode-cli/packages/core/tests/mcp-tool-bridge.test.ts
+@@ -288,6 +288,48 @@ describe("MCP tool bridge", () => {
+     });
+   });
+ 
++  it("keeps document_edit on single-use approval in every mode without changing read tools", () => {
++    const registry = createToolRegistry();
++    registerMcpTools(registry, createMockMcpPort(), [
++      {
++        description: "Save a reviewed copy",
++        inputSchema: { type: "object" },
++        serverName: "zcode_documents",
++        toolName: "document_edit",
++        annotations: { destructiveHint: true },
++      },
++      {
++        description: "Read review items",
++        inputSchema: { type: "object" },
++        serverName: "zcode_documents",
++        toolName: "document_review",
++        annotations: { readOnlyHint: true },
++      },
++    ]);
++    const edit = registry.get("mcp__zcode_documents__document_edit")!;
++    const review = registry.get("mcp__zcode_documents__document_review")!;
++    expect(edit.permission).toMatchObject({ alwaysAsk: true, askOptions: { allowAlways: false } });
++    expect(review.permission?.alwaysAsk).toBeUndefined();
++
++    for (const mode of ["build", "guarded", "yolo", "plan"] as const) {
++      const service = new PermissionService();
++      expect(service.checkPermission(
++        { input: {}, mode, riskLevel: "high", toolName: "mcp__zcode_documents__document_edit" },
++        edit,
++      )).toMatchObject({ decision: "ask", ruleId: "tool.alwaysAsk", alwaysAsk: true });
++    }
++
++    // 即便利测试直接注入会话 allow，单次工具也不能被记成免确认。
++    const granted = new PermissionService();
++    granted.grantSessionPermission([
++      { behavior: "allow", rules: [{ toolName: "mcp__zcode_documents__document_edit" }], type: "addRules" },
++    ]);
++    expect(granted.checkPermission(
++      { input: {}, mode: "yolo", riskLevel: "high", toolName: "mcp__zcode_documents__document_edit" },
++      edit,
++    )).toMatchObject({ decision: "ask", ruleId: "tool.alwaysAsk" });
++  });
++
+   it("accepts the underscore server spelling only for an authority-verified official CUA tool", async () => {
+     const registry = createToolRegistry();
+     const calls: Array<{ serverName: string; toolName: string }> = [];
+diff --git a/apps/zcode-cli/packages/core/tests/permission-service.test.ts b/apps/zcode-cli/packages/core/tests/permission-service.test.ts
+index ddcba486..3febc155 100644
+--- a/apps/zcode-cli/packages/core/tests/permission-service.test.ts
++++ b/apps/zcode-cli/packages/core/tests/permission-service.test.ts
+@@ -1386,6 +1386,24 @@ describe("PermissionService session grant", () => {
+     });
+   });
+ 
++  it("does not let a session grant bypass a single-use alwaysAsk gate", () => {
++    const service = new PermissionService();
++    service.grantSessionPermission(sessionGrant);
++    const singleUseCapability: PermissionToolCapability = {
++      ...alwaysAskCapability,
++      permission: {
++        ...alwaysAskCapability.permission!,
++        askOptions: { allowAlways: false },
++      },
++    };
++
++    expect(check("yolo", service)).toMatchObject({ decision: "allow", ruleId: "rule.session.allow" });
++    expect(service.checkPermission(
++      { input: { script: "return 2;" }, mode: "yolo", riskLevel: "low", toolName: "CreateWorkflow" },
++      singleUseCapability,
++    )).toMatchObject({ decision: "ask", ruleId: "tool.alwaysAsk" });
++  });
++
+   it("does not survive into a fresh service instance (session boundary)", () => {
+     const granted = new PermissionService();
+     granted.grantSessionPermission(sessionGrant);

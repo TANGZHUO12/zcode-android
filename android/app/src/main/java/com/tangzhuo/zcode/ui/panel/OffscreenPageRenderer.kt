@@ -46,7 +46,15 @@ import kotlin.coroutines.resume
  * 只能在主线程上用（WebView 和窗口都要求）。
  */
 @SuppressLint("SetJavaScriptEnabled")
-internal class OffscreenPageRenderer(private val context: Context, private val scope: CoroutineScope) {
+internal class OffscreenPageRenderer(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    /** 与主浏览器 WebView 共用的本地虚拟 host 拦截器；文档调用方可不传，仍用默认失败关闭的本地拦截兜底 `.invalid` 与 file://。 */
+    private val localGuard: BrowserLocalWebGuard? = null,
+) {
+    private val effectiveLocalGuard: BrowserLocalWebGuard by lazy {
+        localGuard ?: BrowserLocalWebGuard({ defaultBrowserLocalScope(context, workspacePath = null, allowLocalFiles = false) })
+    }
 
     /**
      * 把 [url] 画成图。视口宽 [cssWidth] 个 CSS 像素。[fullPage] 时把整页滚一遍拼成长图。
@@ -76,12 +84,23 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
         pixelRatio: Int = BrowserCapturePlan.OFFSCREEN_DPR,
         /** 页面报告画完、取图之前要做的事（转文档时读页面报的内容矩形，见 DocumentPdfExport）。 */
         afterReady: (suspend (WebView) -> Unit)? = null,
-        /** 这个离屏 WebView 能不能直接读 `file://`。转文档时传 false：文档字节只经 [intercept] 的白名单。 */
-        allowFileAccess: Boolean = true,
+        /** 兼容保留的旧参数：P0-1 起一律强制 false（忽略传入 true），本地字节只经虚拟 host 拦截器白名单供给。 */
+        allowFileAccess: Boolean = false,
     ): BrowserCapture.Shot =
         withContext(Dispatchers.Main.immediate) {
-            val uri = runCatching { android.net.Uri.parse(url) }.getOrNull()
-            if (uri == null || !isLoadable(uri)) throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "only http, https pages and local files inside the allowed folders can be rendered: $url")
+            @Suppress("UNUSED_VARIABLE")
+            val ignoreLegacyAllowFileFlag = allowFileAccess
+            BrowserLocalWebGuard.ensureServiceWorkerPolicy()
+            // 所有 file:// 和裸路径入口先 toVirtualUrl，转换失败明确抛 NAVIGATION_BLOCKED；虚拟 URL 本身也须过 isLoadable。
+            val trimmedUrl = url.trim()
+            val effectiveUrl = if (trimmedUrl.startsWith("/") || trimmedUrl.startsWith("file:", ignoreCase = true)) {
+                effectiveLocalGuard.toVirtualUrlForInput(trimmedUrl)
+                    ?: throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "local path/URL cannot be mapped to an allowed virtual URL: $url")
+            } else {
+                trimmedUrl
+            }
+            val uri = runCatching { android.net.Uri.parse(effectiveUrl) }.getOrNull()
+            if (uri == null || !isLoadable(uri)) throw BrowserFailure(BrowserTools.NAVIGATION_BLOCKED, "only allowed http, https pages and mapped virtual local pages can be rendered: $url")
             val ratio = pixelRatio.coerceIn(1, MAX_PIXEL_RATIO)
             // 尺寸按「CSS 像素 × 清晰度」算：不给 cssHeight 时和浏览器截图的老算法一模一样（省得改动那条路的行为）。
             val (width, height) = if (cssHeight == null && ratio == BrowserCapturePlan.OFFSCREEN_DPR) {
@@ -133,15 +152,32 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
                 val view = WebView(context).also { web = it }
                 view.settings.javaScriptEnabled = true
                 view.settings.domStorageEnabled = true
-                view.settings.allowFileAccess = allowFileAccess
+                // P0-1：离屏与主 WebView 一致，强制 allowFileAccess=false；本地字节只经同一虚拟 host 拦截器按 policy 供给。
+                view.settings.allowFileAccess = false
                 view.settings.allowContentAccess = false
                 view.settings.setSupportMultipleWindows(false)
                 view.settings.setGeolocationEnabled(false)
                 view.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !isLoadable(request.url)
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val reqUri = request.url
+                        if (BrowserVirtualOriginMap.isLocalVirtualHost(reqUri.host)) return !isLoadable(reqUri)
+                        if (reqUri.scheme.equals("file", ignoreCase = true)) {
+                            val virtual = effectiveLocalGuard.toVirtualUrlForInput(reqUri.toString())
+                            val vUri = virtual?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+                            if (virtual != null && vUri != null && isLoadable(vUri)) view.loadUrl(virtual)
+                            return true
+                        }
+                        return !isLoadable(reqUri)
+                    }
 
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                        intercept?.invoke(request)
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        // 1) 本地虚拟域名（含未注册 host / http 降级）与 file://：本地拦截器保证非 null（403/404 或合规 200）。
+                        effectiveLocalGuard.intercept(request)?.let { return it }
+                        // 2) 调用方自定义拦截（文档工具在此把 appassets.androidplatform.net 继续交给 DocumentViewer.serve）。
+                        if (intercept != null) return intercept.invoke(request)
+                        // 3) 普通 http/https（含 127.0.0.1）返回 null，照常走网络。
+                        return null
+                    }
 
                     override fun onPageFinished(view: WebView, url: String) {
                         loaded.complete(Unit)
@@ -157,7 +193,7 @@ internal class OffscreenPageRenderer(private val context: Context, private val s
                 window.setContentView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 window.show()
 
-                view.loadUrl(url)
+                view.loadUrl(effectiveUrl)
                 // 页面 15 秒还没加载完就按现状画（很多页面一直有请求在飞）；主框架直接出错才报错。
                 val failure = runCatching { withTimeoutOrNull(LOAD_TIMEOUT_MS) { loaded.await() } }.exceptionOrNull()
                 if (failure is BrowserFailure) throw failure

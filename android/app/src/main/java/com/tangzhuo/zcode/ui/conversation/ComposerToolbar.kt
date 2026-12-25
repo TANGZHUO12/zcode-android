@@ -822,6 +822,7 @@ private fun ModelMenuRow(label: String, selected: Boolean, onClick: () -> Unit) 
 private fun YoloConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var acknowledged by remember { mutableStateOf(false) }
     ZDialog(onDismissRequest = onDismiss, title = Zh.MODE_YOLO_CONFIRMATION_TITLE) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(Zh.MODE_YOLO_CONFIRMATION_DESCRIPTION, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
         listOf(
             Zh.MODE_YOLO_CONFIRMATION_FILES to Zh.MODE_YOLO_CONFIRMATION_FILES_DESCRIPTION,
@@ -836,6 +837,7 @@ private fun YoloConfirmationDialog(onDismiss: () -> Unit, onConfirm: () -> Unit)
         Row(Modifier.fillMaxWidth().zClickable { acknowledged = !acknowledged }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = acknowledged, onCheckedChange = { acknowledged = it })
             Text(Zh.MODE_YOLO_CONFIRMATION_ACKNOWLEDGEMENT, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.onSurface)
+        }
         }
         Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ZButton(Zh.COMMON_CANCEL, onClick = onDismiss)

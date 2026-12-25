@@ -57,6 +57,7 @@ Termux 软件源的包（版本和校验值见 termux.lock.json）：
   patch 2.8.1
   pcre2 10.49
   procps 4.0.7-2
+  protobuf 2:36.2-1
   psmisc 23.7-1
   readline 8.3.6
   sed 4.10
@@ -72,4 +73,3 @@ Termux 软件源的包（版本和校验值见 termux.lock.json）：
   xz-utils 5.8.5
   zip 3.0-7
   zlib 1.4
-  protobuf 2:36.2-1

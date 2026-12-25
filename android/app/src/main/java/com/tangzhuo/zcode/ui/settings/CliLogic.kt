@@ -760,6 +760,35 @@ fun cliToolDetail(item: CliStore.Available): CliToolDetail {
             ),
         )
 
+        // 外置 Pandoc（1.7.7）：独立工具，说明按「能干什么 / 限制 / 大小 / 内存」分节写，
+        // 不再把整段清单简介塞进一节，小屏弹窗里才读得完、按钮也留得住。
+        "pandoc" -> CliToolDetail(
+            title = item.displayName,
+            subtitle = listOfNotNull(
+                ver.takeIf { it.isNotEmpty() },
+                linux,
+                item.license ?: StringsSettings.CLI_LICENSE_PANDOC,
+            ).joinToString(" · "),
+            sections = listOf(
+                CliDetailSection(StringsSettings.CLI_DETAIL_WHAT, listOf(StringsSettings.CLI_DETAIL_PANDOC_WHAT)),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_WHAT_CAN_DO,
+                    listOf(
+                        StringsSettings.CLI_DETAIL_PANDOC_CAN_DO,
+                        StringsSettings.CLI_DETAIL_PANDOC_LIMITS,
+                        StringsSettings.CLI_DETAIL_PANDOC_PDF,
+                        StringsSettings.CLI_DETAIL_PANDOC_SWITCH,
+                    ),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_SIZE, listOf(StringsSettings.CLI_DETAIL_PANDOC_SIZE.withSizes(dlMb, instMb))),
+                CliDetailSection(
+                    StringsSettings.CLI_DETAIL_MEMORY,
+                    listOf(item.memoryNote?.takeIf { it.isNotBlank() } ?: StringsSettings.CLI_MEMORY_ADVICE_PANDOC),
+                ),
+                CliDetailSection(StringsSettings.CLI_DETAIL_LOGIN, listOf(StringsSettings.CLI_DETAIL_NO_LOGIN)),
+            ),
+        )
+
         else -> CliToolDetail(
             title = item.displayName,
             subtitle = listOfNotNull(ver.takeIf { it.isNotEmpty() }, linux, item.license).joinToString(" · "),

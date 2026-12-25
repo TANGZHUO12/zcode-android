@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -258,18 +260,24 @@ private fun SkillDetailDialog(skill: JsonObject, onDismiss: () -> Unit) {
         Zh.SETTINGS_SKILLS_DETAIL_PATH to skill.str("path"),
     )
     ZDialog(onDismissRequest = onDismiss, title = BrandDisplay.skillDisplayName(skill)) {
-        EngineBuiltinSkills.description(skill)?.let { description ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(Zh.SETTINGS_SKILLS_DETAIL_DESCRIPTION, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
-                Text(BrandDisplay.polishDescription(description) ?: description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+        // 描述和字段自己滚动，「关闭」固定留在弹窗底部，长说明时不会被挤出小屏窗口。
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            EngineBuiltinSkills.description(skill)?.let { description ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(Zh.SETTINGS_SKILLS_DETAIL_DESCRIPTION, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
+                    Text(BrandDisplay.polishDescription(description) ?: description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+                }
             }
-        }
-        fields.forEach { (label, value) ->
-            if (!value.isNullOrBlank()) {
-                val mono = label == Zh.SETTINGS_SKILLS_DETAIL_PATH
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(label, style = ZCodeType.uiBase, color = colors.foregroundSubtle, modifier = Modifier.width(96.dp))
-                    Text(value, style = if (mono) ZCodeType.monoSm else ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            fields.forEach { (label, value) ->
+                if (!value.isNullOrBlank()) {
+                    val mono = label == Zh.SETTINGS_SKILLS_DETAIL_PATH
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(label, style = ZCodeType.uiBase, color = colors.foregroundSubtle, modifier = Modifier.width(96.dp))
+                        Text(value, style = if (mono) ZCodeType.monoSm else ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }

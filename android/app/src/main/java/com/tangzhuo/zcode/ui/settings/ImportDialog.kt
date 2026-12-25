@@ -179,7 +179,7 @@ fun ImportDialog(model: AppModel, category: String, copy: ImportCopy, workspaceP
             ImportPhase.Choosing -> if (candidates.isEmpty()) {
                 Text(if (sourceScope == SCOPE_GLOBAL) copy.empty else copy.scopeEmpty, style = ZCodeType.uiBase, color = colors.foregroundSubtle)
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             copy.summary.replace("{count}", candidates.size.toString()) + "  " +
@@ -192,7 +192,7 @@ fun ImportDialog(model: AppModel, category: String, copy: ImportCopy, workspaceP
                             selected = if (allSelected) emptySet() else candidates.map { it.path }.toSet()
                         })
                     }
-                    Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                         candidates.forEach { item ->
                             val checked = item.path in selected
                             Row(

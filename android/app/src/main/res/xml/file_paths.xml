@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 分享文件时的临时授权范围（ui/panel/FileActions.kt）。只列工作区所在的内部目录（files/）和共享存储的下载文件夹：
-     别的 App 只能读到我们明确分享出去的那一个文件，而且只在这一次分享期间。 -->
+<!-- 分享文件时的临时授权范围（ui/panel/FileActions.kt）。内部只列工作区，不把 files/ 下的引擎、密码箱、
+     凭据和工具家交给 FileProvider；共享存储仍只列 Download。FileActions 每次分享前还会重查 canonical 落点。 -->
 <paths>
     <files-path
-        name="app"
-        path="." />
+        name="workspace"
+        path="home/.zcode/workspace/" />
     <external-path
         name="download"
         path="Download" />
+    <!-- 查看面板仍可打开 App 外部 files/OBB 里的旧文件；FileProvider 根必须与 DocumentViewer.rootsForPreview 一致，否则分享会失败。 -->
+    <external-files-path
+        name="external-files"
+        path="." />
+    <external-obb-path
+        name="external-obb"
+        path="." />
 </paths>

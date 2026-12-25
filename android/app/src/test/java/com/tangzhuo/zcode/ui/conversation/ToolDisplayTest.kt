@@ -47,6 +47,7 @@ class ToolDisplayTest {
         assertEquals("命令行工具", ToolDisplay.kind("mcp__zcode_cli__cli_run"))
         assertEquals("PDB 调试", ToolDisplay.kind("mcp__zcode_pdb__pdb_start"))
         assertEquals("JDB 调试", ToolDisplay.kind("mcp__zcode_jdb__jdb_start"))
+        assertEquals("JS 调试", ToolDisplay.kind("mcp__zcode_js__js_start"))
         // 认不出的（插件、以后新加的工具）回退成一句中文，不把英文工具名糊上去。
         assertEquals("调用工具", ToolDisplay.kind("some_future_tool"))
         assertEquals("调用工具", ToolDisplay.kind(null))

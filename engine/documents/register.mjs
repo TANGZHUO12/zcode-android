@@ -5,13 +5,15 @@ import { allowTools, disallowTools } from "../allowlist.mjs";
 import { readZcodeConfig, writeZcodeConfig, zcodeConfigPath } from "../zcode-config.mjs";
 
 export const DOCUMENTS_SERVER_NAME = "zcode_documents";
-/** 进免确认清单的工具：读和自检不改动任何东西；xlsx_calc 只算不写文件（1.6.8）。 */
-export const DOCUMENT_TOOLS = ["read_document", "docx_lint", "xlsx_lint", "pptx_lint", "xlsx_calc"];
+/** 进免确认清单的工具：读、自检、审阅只读与 diff、交付都不改任何文件；xlsx_calc 只算不写文件（1.6.8）。 */
+export const DOCUMENT_TOOLS = ["read_document", "docx_lint", "xlsx_lint", "pptx_lint", "xlsx_calc", "present_file", "document_review", "document_diff"];
 /**
- * 每次调用都要用户确认的工具（用户 2026-12-15 定）：xlsx_calc_write 会就地改用户的文件，是文档服务里唯一一个会动文件的工具。
- * 登记时把它从免确认清单里拿掉——以前的配置里要是留过这个名字，也不再免确认。
+ * 每次调用都要用户确认的工具：
+ * - xlsx_calc_write（1.6.8 用户定）会就地改用户的文件；
+ * - document_edit（1.7.8）虽只另存新文件、绝不覆盖，仍会创建文档产物并改批注/修订语义，每次都要用户确认。
+ * 登记时把它们从免确认清单里拿掉——以前的配置里要是留过这些名字，也不再免确认。
  */
-export const DOCUMENT_CONFIRMED_TOOLS = ["xlsx_calc_write"];
+export const DOCUMENT_CONFIRMED_TOOLS = ["xlsx_calc_write", "document_edit"];
 /** ZCode 调 MCP 工具默认 30 秒就放弃；读大文档、算公式要更久。 */
 const SERVER_TIMEOUT_MS = 120_000;
 

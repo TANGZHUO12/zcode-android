@@ -22,18 +22,152 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.tangzhuo.zcode.R
 import com.tangzhuo.zcode.data.AppLanguage
+import com.tangzhuo.zcode.data.NasPrefs
+import com.tangzhuo.zcode.notify.EngineTaskNotifier
+import com.tangzhuo.zcode.notify.NotificationUiState
 import com.tangzhuo.zcode.ui.MainActivity
+import com.tangzhuo.zcode.ui.StringsSettings
 import io.github.jackwener.dsh.engine.NodeRuntime
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** 启动协调器的线程安全状态（不携带任何半成品端口/token）。 */
+internal sealed interface EngineLaunchState {
+    data object Idle : EngineLaunchState
+    data class Failed(val reason: String, val fgsFailure: Boolean = false) : EngineLaunchState
+    data object Installing : EngineLaunchState
+    data object StartingNode : EngineLaunchState
+    data object NodeLaunched : EngineLaunchState
+    data object Stopped : EngineLaunchState
+}
+
+/**
+ * EngineService 的纯 Kotlin 启动协调器（P0-7，JVM 单测可直接注入 fake 驱动）：
+ *  - 内层 startForeground 先成功才进入安装；失败记线程安全 Failed 状态并回调 onStopSelf（Service 里走 stopSelf，不安装）；
+ *  - startGeneration 单调递增 + started/stopping 去重：连续 start / bind 不重复起安装、不重复起 Node；
+ *  - 安装与 Node 前准备跑在独立安装线程 [installThread]；launchNode 内部另起独立 Node 工作线程；
+ *  - 通知启动只在 Node 拉起后作为旁路 runCatching 调用，通知异常绝不进入引擎失败分支。
+ */
+internal class EngineServiceLauncher(
+    private val startForeground: () -> Unit,
+    private val runInstall: (cancelCheck: () -> Boolean) -> File,
+    private val launchNode: (engineDir: File, adminToken: String, generation: Long) -> Unit,
+    private val onStopSelf: (reason: String, fgsFailure: Boolean) -> Unit,
+    private val onNotifierStart: () -> Unit = {},
+    private val recordFailure: (reason: String, fgsFailure: Boolean) -> Unit = { _, _ -> },
+    private val threadFactory: (String, () -> Unit) -> Thread = { name, body -> Thread(body, name) },
+) {
+    private val lock = Any()
+    private val _state = MutableStateFlow<EngineLaunchState>(EngineLaunchState.Idle)
+    val state: StateFlow<EngineLaunchState> = _state.asStateFlow()
+
+    @Volatile
+    var startGeneration: Long = 0L
+        private set
+
+    private var foregroundOk = false
+    private var foregroundFailure: String? = null
+    private var stopping = false
+    private var nodeLaunched = false
+    private var installThread: Thread? = null
+
+    /** 内层 startForeground（幂等）：失败只记录一次、回调一次 stopSelf。 */
+    fun ensureForeground(): Boolean = synchronized(lock) {
+        if (foregroundOk) return true
+        if (stopping) return false
+        foregroundFailure?.let { return false }
+        try {
+            startForeground()
+            foregroundOk = true
+            true
+        } catch (t: Throwable) {
+            val reason = t.message ?: t.javaClass.simpleName
+            foregroundFailure = reason
+            _state.value = EngineLaunchState.Failed(reason, fgsFailure = true)
+            runCatching { recordFailure(reason, true) }
+            runCatching { onStopSelf(reason, true) }
+            false
+        }
+    }
+
+    /** 立即返回；只有真正受理一次新启动时才起后台安装线程并返回 true。 */
+    fun start(adminToken: String): Boolean {
+        if (!ensureForeground()) return false
+        val worker: Thread = synchronized(lock) {
+            if (stopping || foregroundFailure != null) return false
+            // startGeneration 去重：安装中、Node 拉起中、Node 已拉起都不再起第二个安装。
+            if (installThread != null || nodeLaunched) return false
+            startGeneration += 1
+            val myGen = startGeneration
+            _state.value = EngineLaunchState.Installing
+            val w = threadFactory("engine-install-$myGen") { runInstallCycle(myGen, adminToken) }
+            installThread = w
+            w
+        }
+        worker.start()
+        return true
+    }
+
+    fun isStopping(): Boolean = synchronized(lock) { stopping }
+
+    private fun isCancelled(gen: Long): Boolean = synchronized(lock) {
+        stopping || gen != startGeneration || Thread.currentThread().isInterrupted
+    }
+
+    private fun runInstallCycle(gen: Long, adminToken: String) {
+        try {
+            if (isCancelled(gen)) return
+            val dir = runInstall { isCancelled(gen) }
+            if (isCancelled(gen)) return
+            synchronized(lock) {
+                if (stopping || gen != startGeneration || nodeLaunched) return
+                _state.value = EngineLaunchState.StartingNode
+            }
+            launchNode(dir, adminToken, gen)
+            synchronized(lock) {
+                if (stopping || gen != startGeneration) return
+                nodeLaunched = true
+            }
+            _state.value = EngineLaunchState.NodeLaunched
+            // 通知只是旁路：起不来只少通知，绝不进入引擎启动失败关闭逻辑。
+            runCatching { onNotifierStart() }
+        } catch (t: Throwable) {
+            if (isCancelled(gen)) return
+            val msg = t.message ?: t.javaClass.simpleName
+            _state.value = EngineLaunchState.Failed(msg, fgsFailure = false)
+            runCatching { recordFailure(msg, false) }
+            runCatching { onStopSelf(msg, false) }
+        }
+    }
+
+    /** 停止并作废当前代次：打断安装线程、取消外部解压子进程；幂等。 */
+    fun stop() {
+        var toInterrupt: Thread? = null
+        synchronized(lock) {
+            if (!stopping) {
+                stopping = true
+                startGeneration += 1
+                toInterrupt = installThread
+                installThread = null
+                _state.value = EngineLaunchState.Stopped
+            }
+        }
+        toInterrupt?.interrupt()
+        ExternalExtractRunner.stopAll()
+    }
+}
 
 /**
  * 在独立的 `:engine` 进程里运行 Node + ZCode 服务端。Node 每个进程只能初始化一次，所以 Node 退出时
  * 整个进程随之结束，由界面进程（EngineController）按需重新拉起。做法沿用 DSH-Android 的 EngineService。
  *
- * 这个进程里没有界面，但有几句给用户看的话：常驻通知上的（见 [uiText]），和保险箱通道回给界面、经引擎回到
- * 「无线调试」那一页的报错（[AdbwKeyVault]）。两句都按 App 里选的界面语言来，不跟系统语言；语言从界面偏好里读
- * （[UI_PREFS]），所以切了语言要重启引擎才换，和引擎自己的文案一样。
+ * P0-7：`onStartCommand` / `onBind` 立即返回，安装与环境准备跑在独立安装线程，Node 跑在独立 `node-main` 线程；
+ * 内层 `startForeground` 失败可靠记录并 `stopSelf`，绝不进入安装。保留更新3 NAS 启动交接与 EngineTaskNotifier 隔离。
  */
 class EngineService : Service() {
     /**
@@ -59,16 +193,24 @@ class EngineService : Service() {
     @Volatile
     private var started = false
 
-    /**
-     * 这次引擎启动时由界面进程经 Intent 传进来的 CLI 管理令牌（不记日志）。启动 Node 之前写进秘密目录的
-     * files/run/private/cli-admin-token 交给引擎读一次（引擎读完即删），这里留一份在内存里供界面进程回查。
-     */
+    @Volatile
+    private var nodeLaunched = false
+
+    private val shutdownCleaned = AtomicBoolean(false)
+
     @Volatile
     private var cliAdminToken: String = ""
 
     /** 无线调试私钥的保险箱通道（见 AdbwKeyVault）：Node 启动之前起好，停引擎时收掉。 */
     @Volatile
     private var keyVault: AdbwKeyVault.Server? = null
+
+    /** 只读任务状态并在 :engine 发通知；与 Node 启动失败隔离。 */
+    @Volatile
+    private var taskNotifier: EngineTaskNotifier? = null
+
+    @Volatile
+    private var launcher: EngineServiceLauncher? = null
 
     /** 这个进程里存下来的界面语言（zh-CN / en-US）；从没选过就是 null，和「跟系统语言」的以前一样。 */
     private val uiLanguage: AppLanguage? by lazy {
@@ -77,16 +219,29 @@ class EngineService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // 这个进程里没有 UiPrefs，没人把存下来的界面语言恢复进 AppLanguage.current：这里自己恢复一遍，
-        // 引擎这一侧回给界面的话（ui/StringsSettings 里那几条，现在只有 AdbwKeyVault 的报错）才跟得上界面语言。
-        // 从没选过语言就不动它，还是默认的中文。
         uiLanguage?.let { AppLanguage.current = it }
-        val channel = NotificationChannel(CHANNEL_ID, uiText(R.string.engine_notification_channel), NotificationManager.IMPORTANCE_LOW)
-            .apply { setShowBadge(false) }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        // 从后台启动前台服务可能被系统拒绝；这里不让进程崩溃，交给界面进程显示错误。
-        runCatching { ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
-            .onFailure { Log.w(TAG, "startForeground refused", it) }
+        taskNotifier = runCatching { EngineTaskNotifier(this) }
+            .onFailure { runCatching { Log.w(TAG, "task notifier unavailable", it) } }
+            .getOrNull()
+        runCatching {
+            val channel = NotificationChannel(CHANNEL_ID, uiText(R.string.engine_notification_channel), NotificationManager.IMPORTANCE_LOW)
+                .apply { setShowBadge(false) }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }.onFailure { Log.w(TAG, "notification channel creation failed", it) }
+
+        val l = EngineServiceLauncher(
+            startForeground = {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            },
+            runInstall = { cancelCheck -> EngineInstaller.install(this, cancelCheck) },
+            launchNode = { engineDir, adminToken, _ -> spawnNodeWorker(engineDir, adminToken) },
+            onStopSelf = { reason, fgsFailure -> handleLaunchFailure(reason, fgsFailure) },
+            onNotifierStart = { runCatching { taskNotifier?.start() }.onFailure { Log.w(TAG, "task notifier did not start", it) } },
+            recordFailure = { reason, fgsFailure -> writeStartupFailureRecord(reason, fgsFailure) },
+        )
+        launcher = l
+        // onCreate 里做内层 startForeground；失败只记录并 stopSelf，本进程后续 onStartCommand 也不会进安装。
+        l.ensureForeground()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -95,6 +250,23 @@ class EngineService : Service() {
             // 是用户停的：停之前留个凭据（时间），界面进程发现引擎没了就不会再把它拉起来（EngineController.onEngineLost）。
             runCatching { EnginePaths.stopRequestFile(this).writeText(SystemClock.elapsedRealtime().toString()) }
             shutdown()
+            return START_NOT_STICKY
+        }
+        // UI 同步通知偏好 / 前台 / 当前会话；只投递给通知控制器自己的 scope，不启动 Node、不碰唤醒锁。
+        if (intent?.action == ACTION_SYNC_NOTIFICATIONS) {
+            runCatching {
+                val uiBinder = intent.getBundleExtra(EXTRA_UI_BINDER)?.getBinder(EXTRA_UI_BINDER)
+                taskNotifier?.syncUiState(
+                    NotificationUiState(
+                        taskNotifications = intent.getBooleanExtra(EXTRA_TASK_NOTIFICATIONS, true),
+                        notificationSound = intent.getBooleanExtra(EXTRA_NOTIFICATION_SOUND, true),
+                        inForeground = intent.getBooleanExtra(EXTRA_IN_FOREGROUND, true),
+                        activeSessionId = intent.getStringExtra(EXTRA_ACTIVE_SESSION),
+                        activeWorkspacePath = intent.getStringExtra(EXTRA_ACTIVE_WORKSPACE),
+                    ),
+                    uiBinder,
+                )
+            }.onFailure { Log.w(TAG, "cannot sync notification state", it) }
             return START_NOT_STICKY
         }
         // 界面进程发来的「现在有没有任务在跑」：只管唤醒锁，不碰 Node。
@@ -108,20 +280,14 @@ class EngineService : Service() {
             return START_NOT_STICKY
         }
         val adminToken = intent.getStringExtra(EXTRA_CLI_ADMIN_TOKEN).orEmpty()
-        synchronized(this) {
-            if (!started) {
-                started = true
-                cliAdminToken = adminToken
-                startNode(adminToken)
-            }
-        }
+        val accepted = runCatching { launcher?.start(adminToken) == true }.getOrDefault(false)
+        if (accepted) started = true
         return START_NOT_STICKY
     }
 
     /**
      * 有任务在跑的时候不让设备睡着（安卓一休眠，服务端和智能体就停住了，直到用户再点亮屏幕）。
-     * 只占 CPU、不亮屏；任务都结束了就放开，空闲时不耗电。上游的「保持电脑运行」是个默认关的开关，
-     * 这里不做开关——手机上不休眠才是任务能跑完的前提。
+     * 只占 CPU、不亮屏；任务都结束了就放开，空闲时不耗电。
      */
     private fun setKeepAwake(running: Boolean) {
         if (running) {
@@ -139,52 +305,55 @@ class EngineService : Service() {
         }
     }
 
-    private fun startNode(cliAdminToken: String) {
+    /** 只跑在安装线程（engine-install-N）里：launchNode 只负责拉起独立 Node 工作线程并立即返回。 */
+    private fun spawnNodeWorker(engineDir: File, cliAdminToken: String) {
         val began = SystemClock.elapsedRealtime()
-        runCatching {
-            val engineDir = EngineInstaller.install(this)
-            // 1.7.4：状态文件在 files/run/private（秘密目录）；删的是新位置，旧位置的残留由 main.mjs 启动时清掉。
-            EnginePaths.statusFile(this).delete()
-            // CLI 管理令牌不走环境变量（会在 /proc/<引擎进程>/environ 里留痕），每次启动写进秘密目录的临时文件；
-            // 引擎启动时读一次就删。令牌为空时这一步会删掉可能残留的旧文件，引擎按空令牌处理。
-            EngineEnv.writeCliAdminToken(this, cliAdminToken)
-            val jitless = EnginePrefs.jitless(this)
-            // 引擎的堆上限按这台设备的内存算（内存的 15%，见 EngineEnv.heapMbFor）。
-            val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
-            val heapMb = EngineEnv.heapMbFor(memory.totalMem)
-            // 无线调试的私钥要用系统密钥库加密，而密钥库只有这一侧调得到：先把给 Node 用的通道起好（AdbwKeyVault），
-            // 再把套接字的路径告诉它。通道起不来就不给路径——引擎那一侧发现没有通道，宁可不让无线调试启动，
-            // 也不把私钥明文存盘。
-            keyVault = runCatching { AdbwKeyVault.Server(EnginePaths.adbwKeyVaultName(this)) }
-                .onFailure { Log.w(TAG, "adbw keyvault unavailable; wireless debugging will stay off", it) }
-                .getOrNull()
-            val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb)
-            keyVault?.let { Os.setenv("ZCODE_ADBW_KEYVAULT", it.name, true) }
-            val log = rotateLogs()
-            val logFd = ParcelFileDescriptor.open(
-                log,
-                ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_APPEND,
-            ).detachFd()
-            val args = EngineEnv.nodeArgv(engineDir, jitless, proxyApplied, heapMb).toTypedArray()
-            Log.i(TAG, "starting node (jitless=$jitless, heap=${heapMb}MB of ${memory.totalMem / (1024L * 1024L)}MB, engine=${engineDir.name})")
-            // V8 需要较大的原生栈。
-            Thread(null, {
-                val code = runCatching { NodeRuntime.nativeStart(args, -1, logFd, logFd) }
-                    .onFailure { Log.e(TAG, "node crashed", it) }
-                    .getOrDefault(-1)
-                val ranMs = SystemClock.elapsedRealtime() - began
-                Log.i(TAG, "node exited with $code after $ranMs ms")
-                writeExitRecord(code, ranMs)
-                if (code != 0 && ranMs < STABLE_RUN_MS) {
-                    if (EnginePrefs.recordAbnormalExit(this)) Log.w(TAG, "repeated abnormal engine exits: turning on jitless mode")
-                } else if (ranMs > STABLE_RUN_MS) {
-                    EnginePrefs.clearAbnormalExits(this)
-                }
-                shutdown()
-            }, "node-main", 16L * 1024 * 1024).start()
-        }.onFailure {
-            Log.e(TAG, "engine failed to start", it)
-            writeExitRecord(-1, SystemClock.elapsedRealtime() - began)
+        // 1.7.4：状态文件在 files/run/private（秘密目录）；删的是新位置，旧位置的残留由 main.mjs 启动时清掉。
+        EnginePaths.statusFile(this).delete()
+        // CLI 管理令牌不走环境变量（会在 /proc/<引擎进程>/environ 里留痕），每次启动写进秘密目录的临时文件；
+        // 引擎启动时读一次就删。令牌为空时这一步会删掉可能残留的旧文件，引擎按空令牌处理。
+        EngineEnv.writeCliAdminToken(this, cliAdminToken)
+        EngineEnv.writeNasStartupState(this, NasPrefs(this).startupState().toString())
+        val jitless = EnginePrefs.jitless(this)
+        val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        val heapMb = EngineEnv.heapMbFor(memory.totalMem)
+        keyVault = runCatching { AdbwKeyVault.Server(EnginePaths.adbwKeyVaultName(this)) }
+            .onFailure { Log.w(TAG, "adbw keyvault unavailable; wireless debugging will stay off", it) }
+            .getOrNull()
+        val proxyApplied = EngineEnv.apply(this, engineDir, jitless, heapMb)
+        keyVault?.let { Os.setenv("ZCODE_ADBW_KEYVAULT", it.name, true) }
+        val log = rotateLogs()
+        val logFd = ParcelFileDescriptor.open(
+            log,
+            ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_APPEND,
+        ).detachFd()
+        val args = EngineEnv.nodeArgv(engineDir, jitless, proxyApplied, heapMb).toTypedArray()
+        Log.i(TAG, "starting node (jitless=$jitless, heap=${heapMb}MB of ${memory.totalMem / (1024L * 1024L)}MB, engine=${engineDir.name})")
+        // V8 需要较大的原生栈；Node 跑在独立的 node-main 线程，不与安装线程耦合。
+        nodeLaunched = true
+        Thread(null, {
+            val code = runCatching { NodeRuntime.nativeStart(args, -1, logFd, logFd) }
+                .onFailure { Log.e(TAG, "node crashed", it) }
+                .getOrDefault(-1)
+            val ranMs = SystemClock.elapsedRealtime() - began
+            Log.i(TAG, "node exited with $code after $ranMs ms")
+            writeExitRecord(code, ranMs)
+            if (code != 0 && ranMs < STABLE_RUN_MS) {
+                if (EnginePrefs.recordAbnormalExit(this)) Log.w(TAG, "repeated abnormal engine exits: turning on jitless mode")
+            } else if (ranMs > STABLE_RUN_MS) {
+                EnginePrefs.clearAbnormalExits(this)
+            }
+            shutdown()
+        }, "node-main", 16L * 1024 * 1024).start()
+    }
+
+    private fun handleLaunchFailure(reason: String, fgsFailure: Boolean) {
+        Log.e(TAG, "engine launch failed (fgs=$fgsFailure): $reason")
+        runCatching { writeExitRecord(-1, 0) }
+        if (fgsFailure) {
+            // 内层 startForeground 失败：可靠记录后 stopSelf，不进入安装，也不杀进程。
+            runCatching { stopSelf() }
+        } else {
             shutdown()
         }
     }
@@ -194,6 +363,29 @@ class EngineService : Service() {
         runCatching {
             File(EnginePaths.logsDir(this), "last-exit.txt")
                 .writeText("time=${System.currentTimeMillis()}\ncode=$code\nranMs=$ranMs\njitless=${EnginePrefs.jitless(this)}\n")
+        }
+    }
+
+    /** 把具体失败原因写给界面进程（端口/token 无关，只含原因和时间，避免 90 秒后才看到笼统超时）。 */
+    private fun writeStartupFailureRecord(reason: String, fgsFailure: Boolean) {
+        runCatching {
+            val file = startupFailureFile(this)
+            file.parentFile?.mkdirs()
+            val body = JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("reason", reason)
+                .put("fatal", fgsFailure)
+                .toString()
+            val tmp = File(file.parentFile, ".${file.name}.${System.nanoTime()}.tmp")
+            try {
+                tmp.writeText(body)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(body)
+                    tmp.delete()
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
         }
     }
 
@@ -209,18 +401,34 @@ class EngineService : Service() {
         return current
     }
 
-    /** Node 跑在独立线程里，没法优雅中断，停止引擎就是结束本进程。 */
-    private fun shutdown() {
-        keyVault?.close()
+    private fun closeNotifierSafely() {
+        val notifier = taskNotifier
+        taskNotifier = null
+        runCatching { notifier?.close() }
+    }
+
+    private fun cleanupResources() {
+        if (!shutdownCleaned.compareAndSet(false, true)) return
+        runCatching { launcher?.stop() }
+        closeNotifierSafely()
+        runCatching { keyVault?.close() }
         keyVault = null
-        stopSelf()
-        Process.killProcess(Process.myPid())
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
+        ExternalExtractRunner.stopAll()
+    }
+
+    /** Node 跑在独立线程里，没法优雅中断；先中止安装/外部解压与通知，再停服务。 */
+    private fun shutdown() {
+        cleanupResources()
+        runCatching { stopSelf() }
+        if (started || nodeLaunched) {
+            runCatching { Process.killProcess(Process.myPid()) }
+        }
     }
 
     /**
-     * 通知上的字按 App 里选的界面语言取，不跟系统语言（`res/values-en` 那一套是系统语言是英文时安卓自己挑的，
-     * 和「设置 → 外观 → 界面语言」里选的不是一回事）。做法是拿存下来的语言造一个带了那个区域设置的上下文，从它里面取字符串。
-     * 从没选过语言（偏好里读不到）就和以前完全一样：跟系统语言。
+     * 通知上的字按 App 里选的界面语言取，不跟系统语言。
      */
     private fun uiText(id: Int): String {
         val language = uiLanguage ?: return getString(id)
@@ -262,9 +470,9 @@ class EngineService : Service() {
     }
 
     override fun onDestroy() {
-        wakeLock?.takeIf { it.isHeld }?.release()
+        cleanupResources()
         wakeLock = null
-        if (started) Process.killProcess(Process.myPid())
+        if (started || nodeLaunched) runCatching { Process.killProcess(Process.myPid()) }
         super.onDestroy()
     }
 
@@ -278,13 +486,24 @@ class EngineService : Service() {
         const val EXTRA_RUNNING = "running"
         /** CLI 管理令牌（1.6.7）：由界面进程经 Intent 带进 `:engine`，经 files/run/private/cli-admin-token 交给引擎读一次即删，不进环境变量。 */
         const val EXTRA_CLI_ADMIN_TOKEN = "cliAdminToken"
+        internal const val ACTION_SYNC_NOTIFICATIONS = "com.tangzhuo.zcode.engine.SYNC_NOTIFICATIONS"
+        internal const val EXTRA_TASK_NOTIFICATIONS = "taskNotifications"
+        internal const val EXTRA_NOTIFICATION_SOUND = "notificationSound"
+        internal const val EXTRA_IN_FOREGROUND = "inForeground"
+        internal const val EXTRA_ACTIVE_SESSION = "activeSessionId"
+        internal const val EXTRA_ACTIVE_WORKSPACE = "activeWorkspacePath"
+        internal const val EXTRA_UI_BINDER = "uiBinder"
         internal const val BINDER_DESCRIPTOR = "com.tangzhuo.zcode.engine.EngineService"
         internal const val TRANSACTION_GET_CLI_ADMIN_TOKEN = IBinder.FIRST_CALL_TRANSACTION + 1
+        internal const val STARTUP_FAILURE_FILE = "startup-failure.txt"
         private const val KEEP_LOGS = 3
         /** 稳定运行超过这个时长就清零「连续异常退出」计数。 */
         private const val STABLE_RUN_MS = 60_000L
         /** 界面偏好（UiPrefs）存的文件，和里面「界面语言」那一项的键。这个进程里没有 UiPrefs，只能照它的名字读。 */
         private const val UI_PREFS = "zcode-ui"
         private const val UI_LANGUAGE_KEY = "zcode-ui-language"
+
+        internal fun startupFailureFile(context: android.content.Context): File =
+            File(EnginePaths.logsDir(context), STARTUP_FAILURE_FILE)
     }
 }

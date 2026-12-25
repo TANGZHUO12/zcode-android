@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Base64
 import android.util.Log
+import com.tangzhuo.zcode.data.NasPrefs
 import com.tangzhuo.zcode.data.ProjectCaches
 import com.tangzhuo.zcode.data.UiPrefs
 import java.io.File
@@ -59,14 +60,21 @@ object EngineEnv {
      * （unsetenv 抹不掉），模型可能读到。令牌为空就不写，并删掉可能残留的旧文件。
      */
     fun writeCliAdminToken(context: Context, token: String) {
-        val file = EnginePaths.cliAdminTokenFile(context)
+        writePrivateHandoff(EnginePaths.cliAdminTokenFile(context), token.trim(), "CLI admin token")
+    }
+
+    /** NAS 配对状态含 token，必须走与 CLI 管理令牌相同的秘密文件通道，不能进环境变量。 */
+    fun writeNasStartupState(context: Context, state: String) {
+        writePrivateHandoff(EnginePaths.nasStartupFile(context), state, "NAS startup state")
+    }
+
+    private fun writePrivateHandoff(file: File, value: String, label: String) {
         val tmp = File(file.parentFile, "${file.name}.tmp")
-        val value = token.trim()
         if (value.isEmpty()) {
             runCatching {
                 file.delete()
                 tmp.delete()
-            }.onFailure { Log.w(TAG, "cannot remove the CLI admin token handoff file", it) }
+            }.onFailure { Log.w(TAG, "cannot remove the $label handoff file", it) }
             return
         }
         runCatching {
@@ -83,8 +91,8 @@ object EngineEnv {
             FileOutputStream(fd).use { out -> out.write(value.toByteArray(Charsets.UTF_8)) }
             check(tmp.renameTo(file)) { "cannot rename ${tmp.path} to ${file.path}" }
         }.onFailure {
-            Log.w(TAG, "cannot write the CLI admin token handoff file", it)
-            // 写不成宁可让引擎拿到空令牌，也不要留下上一次的旧令牌。
+            Log.w(TAG, "cannot write the $label handoff file", it)
+            // 写不成宁可没有状态，也不能让引擎读到上一次的旧钥匙或旧开关。
             runCatching { file.delete() }
             runCatching { tmp.delete() }
         }
@@ -187,6 +195,8 @@ object EngineEnv {
         // 所以换范围要重启引擎。
         vars["ZCODE_P26_FILE_SCOPE"] = EnginePrefs.fileAccessScope(context).key
         vars["ZCODE_P26_APP_DIR"] = context.applicationInfo.dataDir
+        // NAS 只传一个非秘密的启动基线；地址、token 和期望 MCP 配置走秘密目录的一次性文件。
+        vars["ZCODE_NAS_ACTIVE"] = if (runCatching { NasPrefs(context).let { it.paired && it.enabled } }.getOrDefault(false)) "1" else "0"
         // CLI 设置页的管理令牌（1.6.7）：不再放进环境变量（会留在 /proc/<引擎进程>/environ 里，unsetenv 抹不掉），
         // 由 EngineService 写进秘密目录的临时文件、引擎启动时读一次即删（见 writeCliAdminToken）。
         // 这里只做防御性清理：万一别处还塞了这个变量，别让它带进 Node。

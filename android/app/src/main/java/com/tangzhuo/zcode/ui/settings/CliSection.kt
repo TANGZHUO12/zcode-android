@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -237,7 +236,13 @@ internal fun CliSection(model: AppModel) {
     confirmInstall?.let { item ->
         val dialog = remember(item, AppLanguage.current) { cliInstallConfirmDialog(item) }
         ZDialog(onDismissRequest = { confirmInstall = null }, title = dialog.title) {
-            Text(dialog.description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                dialog.description,
+                style = ZCodeType.uiBase,
+                color = MaterialTheme.colorScheme.onSurface,
+                // 英文长说明或大字号下，说明自己滚动，「取消 / 安装」固定在底部。
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            )
             Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ZButton(Zh.COMMON_CANCEL, onClick = { confirmInstall = null })
                 ZButton(dialog.confirmLabel, primary = true, onClick = {
@@ -799,7 +804,9 @@ private fun CliToolDetailDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 380.dp)
+                // 正文只吃「窗口高度 − 头部与底部按钮」的剩余空间，别再写死 380dp：
+                // 否则长介绍会把底部的「取消 / 安装」整体挤出弹窗窗口（Q25 上必现）。
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

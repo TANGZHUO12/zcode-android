@@ -365,6 +365,12 @@ object StringsSettingsTable {
     // ---- 设置 → CLI：报错条上的话（data/CliStore.kt）----
 
     const val CLI_SERVICE_UNAVAILABLE = "CLI 服务没起来（引擎刚启动，或者这一版没带）"
+    const val MCP_NOT_READY = "引擎还没有就绪，暂时不能修改 MCP；请稍后再试"
+    const val NAS_MCP_CONFLICT = "MCP 里已有一个不同的手动 nas 配置。为保留你的配置，这次没有覆盖；请先把它改名或删除。"
+    const val NAS_USER_SKILL_KEPT = "检测到你自己改过或建立的 nas 技能，已原样保留；App 只移除自己安装的副本。"
+    const val NAS_EDIT_IN_SETTINGS = "App 配对的 NAS 请在「NAS 辅助」页修改；要手动改 MCP，请先关闭 NAS，或另建一个不同名字的服务器。"
+    const val NAS_REPAIR_FAILED = "NAS 状态还没核对成功，请打开 MCP 或技能页刷新后重试。"
+    const val NOTIFICATION_TASK_NOT_FOUND = "通知对应的任务暂时没有找到，可能已被删除或还未同步完成。"
     const val CLI_LOAD_FAILED = "读不到命令行工具列表"
     const val CLI_INSTALL_FAILED_FALLBACK = "没装成，已清掉半截文件，请检查网络或空间后重试。"
     const val CLI_POLL_FAILED = "查询安装进度中断，请稍后刷新查看安装结果。"
@@ -415,6 +421,7 @@ object StringsSettingsTable {
     // 清掉之后的提示两种缓存共用。
     const val DEP_CLEANED = "已清掉，腾出 {size}。"
     const val DEP_NOTHING = "这里没有可以清理的东西。"
+    const val DEP_PARTIAL = "部分未清理（已腾出 {size}）：有些项没删掉，可稍后重试。"
     const val DEP_STRAY_CONFIRM_TITLE = "清掉这些缓存？"
     const val DEP_STRAY_CONFIRM_BODY = "这些缓存（{size}）是不在项目里时直接调用工具产生的，清掉只是下次重新下载、重新编译。不影响任何项目。"
 
@@ -501,6 +508,9 @@ object StringsSettingsTable {
     const val UPDATE_CHECKSUM_FAILED = "下载的文件校验没过（SHA-256 和清单不一致），已删除；请重试"
     const val UPDATE_SAVE_FAILED = "下载好了，但没能存到 {name}"
     const val UPDATE_NETWORK_ERROR = "网络不通：{message}"
+    const val UPDATE_INSTALLING = "正在准备安装…"
+    const val UPDATE_WAITING_CONFIRMATION = "安装请求已提交，请在系统弹窗中点「安装」。"
+    const val UPDATE_APK_MISSING_RETRY = "缓存的安装包已不存在，请重新下载后再安装。"
     // 连服务端（rpc/ZCodeConnection、data/ZCodeServices）。
     const val RPC_CONNECT_FAILED = "连接服务端失败"
     const val RPC_HANDSHAKE_TIMEOUT = "服务端 {seconds} 秒内没有完成握手"
@@ -548,6 +558,9 @@ object StringsSettingsTable {
     const val ENGINE_START_TIMEOUT = "引擎启动超时"
     const val ENGINE_EXITED = "引擎已退出（代码 {code}）"
     const val ENGINE_PROCESS_ENDED = "引擎进程已结束"
+    const val ENGINE_FAILED_REASON = "引擎启动失败：{reason}"
+    const val ENGINE_FGS_REFUSED = "系统拒绝启动前台服务，引擎未开始安装"
+    const val ENGINE_INSTALL_ERROR = "安装引擎组件失败：{reason}"
 
     // ---- 设置 → 密码箱（1.7.4；ui/settings/VaultSection.kt、ui/vault/VaultPinDialog.kt、data/VaultBridge.kt）----
 
@@ -659,6 +672,13 @@ object StringsSettingsTable {
     const val CLI_SUMMARY_PANDOC = "Pandoc 3.1.11.1（Debian 13 官方包，通用文档格式转换器）：把工作区里的 Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook 等转成 docx / pptx / html / epub / odt / LaTeX 等常用格式，补内置文档工具做不到的整篇互转和 rst / org / textile / man / docbook 等文本标记格式读写（读不了 doc / ppt / pptx，pptx 只写不读）；不能直接出 PDF——要可选文字的中文 PDF，先用它生成 .tex 再交给 LaTeX（外置）编译。下载约 27 MB、装好约 206 MB。"
     const val CLI_LICENSE_PANDOC = "GPL-2.0-or-later（Pandoc 本体、pandoc-data；模板为 GPL-2.0-or-later / BSD-3-Clause 双许可）+ 各依赖库许可见 LICENSES/"
     const val CLI_MEMORY_ADVICE_PANDOC = "建议 8 GB 内存及以上；长文档建议 12 GB。"
+    // Pandoc 详情弹窗的分节文案（中英成对维护；详情分支在 CliLogic.cliToolDetail）。
+    const val CLI_DETAIL_PANDOC_WHAT = "Debian 13 官方 Pandoc 3.1.11.1（通用文档格式转换器），独立外置工具（不借 Python / JDK），只有开关、没有档位。"
+    const val CLI_DETAIL_PANDOC_CAN_DO = "整篇互转：Markdown / HTML / rst / org / textile / man / docbook 等 → docx / pptx / html / epub / odt / LaTeX；docx / epub / odt 也能反转回 Markdown。"
+    const val CLI_DETAIL_PANDOC_LIMITS = "不能直接出 PDF；doc / ppt / pptx 读不了（pptx 只写不读）；没有 xlsx 写出器；不做常驻 serve。"
+    const val CLI_DETAIL_PANDOC_PDF = "要可选文字的中文 PDF：用 --template=zcode 出 .tex，再交 LaTeX（外置）编译，最后用内置文档工具回读文字层和看版面。"
+    const val CLI_DETAIL_PANDOC_SWITCH = "只有开关，没有档位；版本与附件钉死，没有「更新」或「附件修复」。"
+    const val CLI_DETAIL_PANDOC_SIZE = "下载约 {dlMb} MB，装好约占 {instMb} MB（装完自动删掉下载包）。"
     const val CLI_REINSTALL_BUTTON = "重装"
     const val CLI_REINSTALL_CONFIRM_TITLE = "重装「{name}」？"
     const val CLI_REINSTALL_CONFIRM_DESC = "会重新下载并覆盖程序目录与附件（模板、样式、来源清单等），保留当前开关、档位和工具家数据；工作区文件不受影响。"
@@ -978,6 +998,12 @@ object StringsSettingsEn {
     // ---- 设置 → CLI：报错条上的话（data/CliStore.kt）----
 
     const val CLI_SERVICE_UNAVAILABLE = "The CLI service isn't up (the engine has just started, or this build doesn't include it)"
+    const val MCP_NOT_READY = "The engine isn't ready, so MCP settings can't be changed yet. Try again shortly."
+    const val NAS_MCP_CONFLICT = "A different manual MCP entry named nas already exists. It was not overwritten; rename or remove it first."
+    const val NAS_USER_SKILL_KEPT = "A modified or user-created nas skill was left untouched. The App only removes its own copy."
+    const val NAS_EDIT_IN_SETTINGS = "Edit the App-paired NAS in NAS Assistance. To edit the MCP entry manually, turn NAS off first or create an entry with a different name."
+    const val NAS_REPAIR_FAILED = "The NAS state couldn't be reconciled. Open MCP or Skills, refresh, and try again."
+    const val NOTIFICATION_TASK_NOT_FOUND = "The task for this notification couldn't be found. It may have been deleted or hasn't finished syncing yet."
     const val CLI_LOAD_FAILED = "Couldn't load the command-line tool list"
     const val CLI_INSTALL_FAILED_FALLBACK = "Installation failed and the partial files were cleaned up. Check your network connection or free up storage, then try again."
     const val CLI_POLL_FAILED = "Stopped getting install progress. Refresh later to see how the install went."
@@ -1022,6 +1048,7 @@ object StringsSettingsEn {
     const val DEP_ORPHAN_CONFIRM_BODY = "The project folder {path} no longer exists, so this cache ({size}) isn't used by anything. Clearing it doesn't affect any project."
     const val DEP_CLEANED = "Cleared, freeing {size}."
     const val DEP_NOTHING = "There's nothing to clean up here."
+    const val DEP_PARTIAL = "Partially cleaned ({size} freed): some items could not be removed. You can try again later."
     const val DEP_STRAY_CONFIRM_TITLE = "Clear these caches?"
     const val DEP_STRAY_CONFIRM_BODY = "These caches ({size}) were created by calling tools directly outside any project; clearing them only means they're downloaded and rebuilt next time. No project is affected."
 
@@ -1090,6 +1117,9 @@ object StringsSettingsEn {
     const val UPDATE_CHECKSUM_FAILED = "The downloaded file failed verification (its SHA-256 doesn't match the manifest) and was deleted; try again"
     const val UPDATE_SAVE_FAILED = "The download finished but couldn't be saved as {name}"
     const val UPDATE_NETWORK_ERROR = "Network unreachable: {message}"
+    const val UPDATE_INSTALLING = "Preparing installation…"
+    const val UPDATE_WAITING_CONFIRMATION = "Install request sent. Tap \"Install\" in the system dialog."
+    const val UPDATE_APK_MISSING_RETRY = "The cached APK is no longer on disk. Download it again, then install."
     const val RPC_CONNECT_FAILED = "Couldn't connect to the server"
     const val RPC_HANDSHAKE_TIMEOUT = "The server didn't finish the handshake within {seconds} s"
     const val RPC_HELLO_NO_OBJECT = "helloConversationV4 returned no object"
@@ -1133,6 +1163,9 @@ object StringsSettingsEn {
     const val ENGINE_START_TIMEOUT = "The engine did not start in time"
     const val ENGINE_EXITED = "The engine exited (code {code})"
     const val ENGINE_PROCESS_ENDED = "The engine process has ended"
+    const val ENGINE_FAILED_REASON = "Engine failed to start: {reason}"
+    const val ENGINE_FGS_REFUSED = "The system refused the foreground service; engine installation did not start"
+    const val ENGINE_INSTALL_ERROR = "Failed to install engine components: {reason}"
 
     // ---- 设置 → 密码箱 ----
 
@@ -1243,6 +1276,13 @@ object StringsSettingsEn {
     const val CLI_SUMMARY_PANDOC = "Pandoc 3.1.11.1 (official Debian 13 package, a universal document converter): converts Markdown / HTML / docx / epub / odt / rst / org / textile / man / docbook and other files in the workspace into docx / pptx / html / epub / odt / LaTeX and other common formats, covering whole-document conversion and reading/writing text markup formats such as rst / org / textile / man / docbook that the built-in document tools do not handle (it cannot read doc, ppt or pptx; pptx is write-only). It cannot produce PDFs directly: for a Chinese PDF with selectable text, first generate .tex with it and then compile with LaTeX (external). About 27 MB to download and about 206 MB installed."
     const val CLI_LICENSE_PANDOC = "GPL-2.0-or-later (Pandoc and pandoc-data; templates dual-licensed GPL-2.0-or-later / BSD-3-Clause) + dependency licenses in LICENSES/"
     const val CLI_MEMORY_ADVICE_PANDOC = "Recommended for phones with 8 GB of RAM or more; 12 GB or more for long documents."
+    // Pandoc detail dialog sections (kept in sync with the Chinese table; branch in CliLogic.cliToolDetail).
+    const val CLI_DETAIL_PANDOC_WHAT = "Pandoc 3.1.11.1 from the official Debian 13 package (a universal document converter), a standalone external tool (no Python or JDK required), with a switch only and no modes."
+    const val CLI_DETAIL_PANDOC_CAN_DO = "Whole-document conversion: Markdown / HTML / rst / org / textile / man / docbook and more to docx / pptx / html / epub / odt / LaTeX; docx / epub / odt can also be converted back to Markdown."
+    const val CLI_DETAIL_PANDOC_LIMITS = "It cannot produce PDFs directly, cannot read doc / ppt / pptx (pptx is write-only), has no xlsx writer, and does not run as a persistent service."
+    const val CLI_DETAIL_PANDOC_PDF = "For a Chinese PDF with selectable text: generate .tex with --template=zcode, compile it with LaTeX (external), then verify the text layer and layout with the built-in document tools."
+    const val CLI_DETAIL_PANDOC_SWITCH = "Switch only, no modes. The version and attachments are pinned; there is no update or attachment-repair concept."
+    const val CLI_DETAIL_PANDOC_SIZE = "About {dlMb} MB to download and about {instMb} MB once installed (the download is deleted automatically afterwards)."
     const val CLI_REINSTALL_BUTTON = "Reinstall"
     const val CLI_REINSTALL_CONFIRM_TITLE = "Reinstall “{name}”?"
     const val CLI_REINSTALL_CONFIRM_DESC = "Redownloads and replaces the program directory and support files (templates, styles, source list), keeping the current switch, mode, and tool home data. Workspace files are not affected."
@@ -1533,6 +1573,12 @@ object StringsSettings {
     // ---- 设置 → CLI：报错条上的话（data/CliStore.kt）----
 
     val CLI_SERVICE_UNAVAILABLE get() = uiText(StringsSettingsTable.CLI_SERVICE_UNAVAILABLE, StringsSettingsEn.CLI_SERVICE_UNAVAILABLE)
+    val MCP_NOT_READY get() = uiText(StringsSettingsTable.MCP_NOT_READY, StringsSettingsEn.MCP_NOT_READY)
+    val NAS_MCP_CONFLICT get() = uiText(StringsSettingsTable.NAS_MCP_CONFLICT, StringsSettingsEn.NAS_MCP_CONFLICT)
+    val NAS_USER_SKILL_KEPT get() = uiText(StringsSettingsTable.NAS_USER_SKILL_KEPT, StringsSettingsEn.NAS_USER_SKILL_KEPT)
+    val NAS_EDIT_IN_SETTINGS get() = uiText(StringsSettingsTable.NAS_EDIT_IN_SETTINGS, StringsSettingsEn.NAS_EDIT_IN_SETTINGS)
+    val NAS_REPAIR_FAILED get() = uiText(StringsSettingsTable.NAS_REPAIR_FAILED, StringsSettingsEn.NAS_REPAIR_FAILED)
+    val NOTIFICATION_TASK_NOT_FOUND get() = uiText(StringsSettingsTable.NOTIFICATION_TASK_NOT_FOUND, StringsSettingsEn.NOTIFICATION_TASK_NOT_FOUND)
     val CLI_LOAD_FAILED get() = uiText(StringsSettingsTable.CLI_LOAD_FAILED, StringsSettingsEn.CLI_LOAD_FAILED)
     val CLI_INSTALL_FAILED_FALLBACK get() = uiText(StringsSettingsTable.CLI_INSTALL_FAILED_FALLBACK, StringsSettingsEn.CLI_INSTALL_FAILED_FALLBACK)
     val CLI_POLL_FAILED get() = uiText(StringsSettingsTable.CLI_POLL_FAILED, StringsSettingsEn.CLI_POLL_FAILED)
@@ -1577,6 +1623,7 @@ object StringsSettings {
     val DEP_ORPHAN_CONFIRM_BODY get() = uiText(StringsSettingsTable.DEP_ORPHAN_CONFIRM_BODY, StringsSettingsEn.DEP_ORPHAN_CONFIRM_BODY)
     val DEP_CLEANED get() = uiText(StringsSettingsTable.DEP_CLEANED, StringsSettingsEn.DEP_CLEANED)
     val DEP_NOTHING get() = uiText(StringsSettingsTable.DEP_NOTHING, StringsSettingsEn.DEP_NOTHING)
+    val DEP_PARTIAL get() = uiText(StringsSettingsTable.DEP_PARTIAL, StringsSettingsEn.DEP_PARTIAL)
     val DEP_STRAY_CONFIRM_TITLE get() = uiText(StringsSettingsTable.DEP_STRAY_CONFIRM_TITLE, StringsSettingsEn.DEP_STRAY_CONFIRM_TITLE)
     val DEP_STRAY_CONFIRM_BODY get() = uiText(StringsSettingsTable.DEP_STRAY_CONFIRM_BODY, StringsSettingsEn.DEP_STRAY_CONFIRM_BODY)
 
@@ -1644,6 +1691,9 @@ object StringsSettings {
     val UPDATE_CHECKSUM_FAILED get() = uiText(StringsSettingsTable.UPDATE_CHECKSUM_FAILED, StringsSettingsEn.UPDATE_CHECKSUM_FAILED)
     val UPDATE_SAVE_FAILED get() = uiText(StringsSettingsTable.UPDATE_SAVE_FAILED, StringsSettingsEn.UPDATE_SAVE_FAILED)
     val UPDATE_NETWORK_ERROR get() = uiText(StringsSettingsTable.UPDATE_NETWORK_ERROR, StringsSettingsEn.UPDATE_NETWORK_ERROR)
+    val UPDATE_INSTALLING get() = uiText(StringsSettingsTable.UPDATE_INSTALLING, StringsSettingsEn.UPDATE_INSTALLING)
+    val UPDATE_WAITING_CONFIRMATION get() = uiText(StringsSettingsTable.UPDATE_WAITING_CONFIRMATION, StringsSettingsEn.UPDATE_WAITING_CONFIRMATION)
+    val UPDATE_APK_MISSING_RETRY get() = uiText(StringsSettingsTable.UPDATE_APK_MISSING_RETRY, StringsSettingsEn.UPDATE_APK_MISSING_RETRY)
     val RPC_CONNECT_FAILED get() = uiText(StringsSettingsTable.RPC_CONNECT_FAILED, StringsSettingsEn.RPC_CONNECT_FAILED)
     val RPC_HANDSHAKE_TIMEOUT get() = uiText(StringsSettingsTable.RPC_HANDSHAKE_TIMEOUT, StringsSettingsEn.RPC_HANDSHAKE_TIMEOUT)
     val RPC_HELLO_NO_OBJECT get() = uiText(StringsSettingsTable.RPC_HELLO_NO_OBJECT, StringsSettingsEn.RPC_HELLO_NO_OBJECT)
@@ -1686,6 +1736,9 @@ object StringsSettings {
     val ENGINE_START_TIMEOUT get() = uiText(StringsSettingsTable.ENGINE_START_TIMEOUT, StringsSettingsEn.ENGINE_START_TIMEOUT)
     val ENGINE_EXITED get() = uiText(StringsSettingsTable.ENGINE_EXITED, StringsSettingsEn.ENGINE_EXITED)
     val ENGINE_PROCESS_ENDED get() = uiText(StringsSettingsTable.ENGINE_PROCESS_ENDED, StringsSettingsEn.ENGINE_PROCESS_ENDED)
+    val ENGINE_FAILED_REASON get() = uiText(StringsSettingsTable.ENGINE_FAILED_REASON, StringsSettingsEn.ENGINE_FAILED_REASON)
+    val ENGINE_FGS_REFUSED get() = uiText(StringsSettingsTable.ENGINE_FGS_REFUSED, StringsSettingsEn.ENGINE_FGS_REFUSED)
+    val ENGINE_INSTALL_ERROR get() = uiText(StringsSettingsTable.ENGINE_INSTALL_ERROR, StringsSettingsEn.ENGINE_INSTALL_ERROR)
 
     // ---- 设置 → 密码箱 ----
 
@@ -1794,6 +1847,12 @@ object StringsSettings {
     val CLI_SUMMARY_PANDOC get() = uiText(StringsSettingsTable.CLI_SUMMARY_PANDOC, StringsSettingsEn.CLI_SUMMARY_PANDOC)
     val CLI_LICENSE_PANDOC get() = uiText(StringsSettingsTable.CLI_LICENSE_PANDOC, StringsSettingsEn.CLI_LICENSE_PANDOC)
     val CLI_MEMORY_ADVICE_PANDOC get() = uiText(StringsSettingsTable.CLI_MEMORY_ADVICE_PANDOC, StringsSettingsEn.CLI_MEMORY_ADVICE_PANDOC)
+    val CLI_DETAIL_PANDOC_WHAT get() = uiText(StringsSettingsTable.CLI_DETAIL_PANDOC_WHAT, StringsSettingsEn.CLI_DETAIL_PANDOC_WHAT)
+    val CLI_DETAIL_PANDOC_CAN_DO get() = uiText(StringsSettingsTable.CLI_DETAIL_PANDOC_CAN_DO, StringsSettingsEn.CLI_DETAIL_PANDOC_CAN_DO)
+    val CLI_DETAIL_PANDOC_LIMITS get() = uiText(StringsSettingsTable.CLI_DETAIL_PANDOC_LIMITS, StringsSettingsEn.CLI_DETAIL_PANDOC_LIMITS)
+    val CLI_DETAIL_PANDOC_PDF get() = uiText(StringsSettingsTable.CLI_DETAIL_PANDOC_PDF, StringsSettingsEn.CLI_DETAIL_PANDOC_PDF)
+    val CLI_DETAIL_PANDOC_SWITCH get() = uiText(StringsSettingsTable.CLI_DETAIL_PANDOC_SWITCH, StringsSettingsEn.CLI_DETAIL_PANDOC_SWITCH)
+    val CLI_DETAIL_PANDOC_SIZE get() = uiText(StringsSettingsTable.CLI_DETAIL_PANDOC_SIZE, StringsSettingsEn.CLI_DETAIL_PANDOC_SIZE)
     val CLI_REINSTALL_BUTTON get() = uiText(StringsSettingsTable.CLI_REINSTALL_BUTTON, StringsSettingsEn.CLI_REINSTALL_BUTTON)
     val CLI_REINSTALL_CONFIRM_TITLE get() = uiText(StringsSettingsTable.CLI_REINSTALL_CONFIRM_TITLE, StringsSettingsEn.CLI_REINSTALL_CONFIRM_TITLE)
     val CLI_REINSTALL_CONFIRM_DESC get() = uiText(StringsSettingsTable.CLI_REINSTALL_CONFIRM_DESC, StringsSettingsEn.CLI_REINSTALL_CONFIRM_DESC)

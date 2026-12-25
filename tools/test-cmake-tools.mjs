@@ -1147,8 +1147,10 @@ try {
     }
 
     const installer = readKt("EngineInstaller.kt");
-    assert.ok(installer.indexOf("GccToolchain.install(context)") < installer.indexOf("CmakeToolchain.install(context)"), "CMake 要在 GCC 之后装");
-    assert.match(installer, /GccToolchain\.install\(context\)\s*\n\s*\/\/[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*CmakeToolchain\.install\(context\)/);
+    const gccAt = installer.indexOf("GccToolchain.install(context, cancelCheck)");
+    const cmakeAt = installer.indexOf("CmakeToolchain.install(context)");
+    assert.ok(gccAt >= 0 && cmakeAt > gccAt, "CMake 要在 GCC 之后装，且两个调用都必须真实存在");
+    assert.match(installer, /GccToolchain\.install\(context, cancelCheck\)\s*\n\s*cancelIfRequested\(cancelCheck\)\s*\n\s*\/\/[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*CmakeToolchain\.install\(context\)/, "GCC 后必须保留取消检查，再安装 CMake");
     for (const [name, lib] of [
       ["cmake", "libzccmake.so"], ["ctest", "libzcctest.so"], ["ninja", "libzcninjawrap.so"],
       ["zc-gcc", "libzcwrap.so"], ["zc-g++", "libzcwrap.so"], ["zcode-build-env", "libzcodebuildenv.so"],

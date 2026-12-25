@@ -699,8 +699,11 @@ try {
   test("GccToolchain 被 EngineInstaller 调用；12 个程序的链接表齐全；解压走 files/bin 的 bash + xz；老包什么都不做", () => {
     const kt = readFileSync(join(root, "android", "app", "src", "main", "java", "com", "tangzhuo", "zcode", "engine", "GccToolchain.kt"), "utf8");
     const installer = readFileSync(join(root, "android", "app", "src", "main", "java", "com", "tangzhuo", "zcode", "engine", "EngineInstaller.kt"), "utf8");
-    assert.match(installer, /GccToolchain\.install\(context\)/);
-    assert.ok(installer.indexOf("GoToolchain.install(context)") < installer.indexOf("GccToolchain.install(context)"), "GCC 要在 Go 之后装");
+    assert.match(installer, /GccToolchain\.install\(context, cancelCheck\)/, "EngineInstaller 必须把取消回调传给 GCC");
+    assert.match(kt, /fun install\(context: Context, cancelCheck: \(\) -> Boolean = \{ false \}\): File\?/, "GCC 必须保留默认取消回调，兼容旧 install(context) 调用");
+    const goAt = installer.indexOf("GoToolchain.install(context)");
+    const gccAt = installer.indexOf("GccToolchain.install(context, cancelCheck)");
+    assert.ok(goAt >= 0 && gccAt > goAt, "GCC 要在 Go 之后装，且两个调用都必须真实存在");
     const links = {
       gcc: "libzcgcc.so", "g++": "libzcgpp.so", cc1: "libzccc1.so", cc1plus: "libzccc1plus.so",
       collect2: "libzccollect2.so", as: "libzcas.so", ld: "libzcld.so", nm: "libzcnm.so", strip: "libzcstrip.so",
@@ -711,9 +714,12 @@ try {
     }
     // 老包兼容：安装库里没有 libzcgcc.so 就直接返回。
     assert.match(kt, /if \(!shipped\(context\)\) return null/);
-    // 解压：files/bin/bash -c 'xz -dc | tar -xf - -C ...'，xz 来自 files/bin（PATH 里有），tar 是系统的。
-    assert.match(kt, /"xz -dc \| tar -xf - -C/);
-    assert.match(kt, /environment\(\)\["PATH"\]/);
+    // 解压：GCC 把可取消执行交给 ExternalExtractRunner；真实 bash/xz 命令、PATH 与回调都必须在生产链上。
+    assert.match(kt, /ExternalExtractRunner\.runTarXz\(/);
+    assert.match(kt, /shouldAbort = cancelCheck/);
+    assert.match(installer, /command = listOf\(File\(binDir, "bash"\)\.path, "-c", "xz -dc \| tar -xf - -C/);
+    assert.match(installer, /envPath = "\$\{binDir\.path\}:\/system\/bin:\/system\/xbin"/);
+    assert.match(installer, /pb\.environment\(\)\["PATH"\] = envPath/);
     // 数据的位置写给 shell 函数：files/run/gcc-home。
     assert.match(kt, /"run\/gcc-home"/);
     // readlink 单独判断（1.5.9 真机上踩过：和建链接放同一个 runCatching 里，链接一个都建不出来）。

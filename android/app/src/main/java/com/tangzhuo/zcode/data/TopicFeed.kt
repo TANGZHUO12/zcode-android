@@ -73,6 +73,9 @@ class TopicFeed(
     private var subscriptionId: String? = null
     private var listenJob: Job? = null
     private var plan: Plan? = null
+    /** 主动 close 与 listenJob 代次：只有「不是主动关掉的结束」才需要把订阅标成失效。 */
+    @Volatile private var closing = false
+    @Volatile private var generation = 0L
     private var subscribed: CompletableDeferred<Unit> = CompletableDeferred()
 
     /** 一次没有收尾的断档：补齐之前，手里的是半截的数据。 */
@@ -123,6 +126,8 @@ class TopicFeed(
     fun start(plan: Plan) {
         listenJob?.cancel()
         clearRecovery()
+        val myGeneration = ++generation
+        closing = false
         subscriptionId = null
         this.plan = plan
         assembler.reset()
@@ -134,27 +139,40 @@ class TopicFeed(
         _status.value = Status.Subscribing
         listenJob = scope.launch {
             var sinceYield = 0
-            plan.wire.collect { wire ->
-                if (wire.str("topic") != topic) return@collect
-                val frameSubscription = wire.str("subscriptionId") ?: return@collect
-                val mine = subscriptionId
-                if (mine == null) {
-                    if (buffered.size < MAX_BUFFERED_FRAMES) buffered.add(wire)
-                    return@collect
+            try {
+                plan.wire.collect { wire ->
+                    if (wire.str("topic") != topic) return@collect
+                    val frameSubscription = wire.str("subscriptionId") ?: return@collect
+                    val mine = subscriptionId
+                    if (mine == null) {
+                        if (buffered.size < MAX_BUFFERED_FRAMES) buffered.add(wire)
+                        return@collect
+                    }
+                    if (frameSubscription != mine) return@collect
+                    process(wire, plan)
+                    // 解锁之后积压的帧会一口气涌进来：隔一阵就让一下，界面的其它事情插得进来（处理本身在订阅方给的调度器上）。
+                    if (++sinceYield >= YIELD_EVERY_FRAMES) {
+                        sinceYield = 0
+                        yield()
+                    }
                 }
-                if (frameSubscription != mine) return@collect
-                process(wire, plan)
-                // 解锁之后积压的帧会一口气涌进来：隔一阵就让一下，界面的其它事情插得进来（处理本身在订阅方给的调度器上）。
-                if (++sinceYield >= YIELD_EVERY_FRAMES) {
-                    sinceYield = 0
-                    yield()
+            } finally {
+                // 连接换代会让 Flow「正常结束」，协程就这样悄悄退出。以前这里什么都不做，
+                // SessionsIndex 会永远停在 Ready，重连时永远不再重订，任务摘要也就永久断流。
+                // 只有被动结束才标失效；主动 close 或新一代 start 都不能被误判。
+                if (myGeneration == generation && !closing && (_status.value is Status.Subscribing || _status.value is Status.Subscribed)) {
+                    log("wire ended for $topic; subscription is stale and must be restarted")
+                    _status.value = Status.Failed("连接已断开，需要重新订阅")
+                    onFailed?.invoke()
                 }
             }
         }
-        scope.launch { subscribe(plan) }
+        scope.launch { subscribe(plan, myGeneration) }
     }
 
     fun close(plan: Plan?) {
+        closing = true
+        generation++
         listenJob?.cancel()
         subscribed.completeExceptionally(CancellationException("主题已关闭"))
         clearRecovery()
@@ -163,12 +181,14 @@ class TopicFeed(
         if (plan != null) scope.launch { runCatching { plan.unsubscribe(current) } }
     }
 
-    private suspend fun subscribe(plan: Plan) {
+    private suspend fun subscribe(plan: Plan, myGeneration: Long) {
         val id = try {
             plan.subscribe()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            // 旧代失败同样不能污染新代：不能改状态、不能完成新一代的 Deferred、不能触发它的重订回调。
+            if (closing || myGeneration != generation) return
             // 智能体还没起来的工作区订不上任务实时状态是常态（上游把它当作休眠，等运行时可用再订），只记一行。
             if ((error as? RpcException)?.code?.strOrNull() == CODE_RUNTIME_UNAVAILABLE) {
                 log("subscribe $topic postponed: agent runtime is not running")
@@ -178,6 +198,11 @@ class TopicFeed(
             _status.value = Status.Failed(error.message ?: StringsSettings.TOPIC_SUBSCRIBE_FAILED)
             subscribed.completeExceptionally(error)
             onFailed?.invoke()
+            return
+        }
+        // ACK 晚于 close / restart 时，服务端可能已登记成功。先补偿退订，再退出，绝不能写入新一代状态。
+        if (closing || myGeneration != generation) {
+            runCatching { plan.unsubscribe(id) }
             return
         }
         if (id.isEmpty()) {

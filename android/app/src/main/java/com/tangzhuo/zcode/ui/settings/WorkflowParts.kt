@@ -129,7 +129,7 @@ internal fun LaunchDialog(
 
     val danger = MaterialTheme.colorScheme.error
     ZDialog(onDismissRequest = { if (!pending) onDismiss() }, title = Zh.WORKFLOWS_HUB_LAUNCH_TITLE.replace("{name}", request.name)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 (if (global) Zh.WORKFLOWS_HUB_LAUNCH_SCOPE_GLOBAL else Zh.WORKFLOWS_HUB_LAUNCH_SCOPE_PROJECT) +
                     (request.entry.str("description")?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
@@ -159,11 +159,11 @@ internal fun LaunchDialog(
                 Text(launchErrorText(rejected.reason), style = ZCodeType.uiBase, color = danger)
                 rejected.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = ZCodeType.uiSm, color = danger) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Spacer(Modifier.weight(1f))
-                ZButton(Zh.WORKFLOWS_HUB_LAUNCH_CANCEL, onClick = onDismiss, outline = true, enabled = !pending)
-                ZButton(Zh.WORKFLOWS_HUB_LAUNCH_SUBMIT, onClick = ::submit, primary = true, enabled = target != null && !pending, icon = ZIcons.Play)
-            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.weight(1f))
+            ZButton(Zh.WORKFLOWS_HUB_LAUNCH_CANCEL, onClick = onDismiss, outline = true, enabled = !pending)
+            ZButton(Zh.WORKFLOWS_HUB_LAUNCH_SUBMIT, onClick = ::submit, primary = true, enabled = target != null && !pending, icon = ZIcons.Play)
         }
     }
 }

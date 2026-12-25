@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tangzhuo.zcode.data.Notice
 import com.tangzhuo.zcode.data.UpdateStore
@@ -122,10 +126,23 @@ private fun UpdateCard(model: AppModel) {
     val state by model.updates.state.collectAsStateWithLifecycle()
     val info = state.info
     val permission = remember { installAppsIntent(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // 权限页返回 ON_RESUME：只消费一次性标志重查权限（不自动 install、不 check、不额外上报）。
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) model.updates.onResume()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     SettingsCard {
         SettingsRow(
             title = Texts.APP_VERSION.replace("{version}", appVersionName(context)),
-            description = when (state.phase) {
+            description = when {
+                state.installing -> StringsSettings.UPDATE_INSTALLING
+                state.awaitingConfirmation && (state.phase == UpdateStore.Phase.Downloaded || state.phase == UpdateStore.Phase.Failed) ->
+                    StringsSettings.UPDATE_WAITING_CONFIRMATION
+                else -> when (state.phase) {
                 UpdateStore.Phase.Idle -> Texts.UPDATE_DESCRIPTION
                 UpdateStore.Phase.Checking -> Texts.UPDATE_CHECKING
                 UpdateStore.Phase.UpToDate -> Texts.UPDATE_UP_TO_DATE
@@ -133,6 +150,7 @@ private fun UpdateCard(model: AppModel) {
                 UpdateStore.Phase.Downloading -> Texts.UPDATE_DOWNLOADING
                 UpdateStore.Phase.Downloaded -> Texts.UPDATE_DOWNLOADED
                 UpdateStore.Phase.Failed -> state.error ?: Texts.UPDATE_FAILED
+                }
             },
             detail = {
                 when {
@@ -164,13 +182,26 @@ private fun UpdateCard(model: AppModel) {
             },
             control = {
                 when {
+                    state.phase == UpdateStore.Phase.Failed && state.needsInstallPermission ->
+                        ZButton(
+                            Texts.UPDATE_OPEN_PERMISSION,
+                            onClick = {
+                                model.updates.markPermissionSettingsOpened()
+                                runCatching { context.startActivity(permission) }
+                            },
+                            enabled = !state.installing,
+                        )
                     state.phase == UpdateStore.Phase.Downloaded || (state.phase == UpdateStore.Phase.Failed && state.file != null) ->
-                        ZButton(Texts.UPDATE_INSTALL, onClick = { model.updates.install() }, primary = true)
+                        ZButton(
+                            Texts.UPDATE_INSTALL,
+                            onClick = { scope.launch { model.updates.install() } },
+                            primary = true,
+                            enabled = !state.installing,
+                            loading = state.installing,
+                        )
                     state.phase == UpdateStore.Phase.Available ||
                         (state.phase == UpdateStore.Phase.Failed && info != null && !state.needsInstallPermission) ->
                         ZButton(Texts.UPDATE_DOWNLOAD, onClick = { scope.launch { model.updates.download() } }, primary = true)
-                    state.phase == UpdateStore.Phase.Failed && state.needsInstallPermission ->
-                        ZButton(Texts.UPDATE_OPEN_PERMISSION, onClick = { runCatching { context.startActivity(permission) } })
                     state.phase == UpdateStore.Phase.Checking ->
                         ZButton(Texts.UPDATE_CHECK, onClick = {}, enabled = false, loading = true)
                     state.phase == UpdateStore.Phase.Downloading ->

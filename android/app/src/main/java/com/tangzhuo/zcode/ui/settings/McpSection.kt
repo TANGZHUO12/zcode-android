@@ -33,7 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tangzhuo.zcode.data.NasPrefs
 import com.tangzhuo.zcode.data.Notice
+import com.tangzhuo.zcode.data.isAppNasMcp
 import com.tangzhuo.zcode.data.bool
 import com.tangzhuo.zcode.data.SettingsScope
 import com.tangzhuo.zcode.data.jsonObj
@@ -45,6 +47,7 @@ import com.tangzhuo.zcode.data.strings
 import com.tangzhuo.zcode.data.sub
 import com.tangzhuo.zcode.ui.AppModel
 import com.tangzhuo.zcode.ui.BrandDisplay
+import com.tangzhuo.zcode.ui.StringsSettings
 import com.tangzhuo.zcode.ui.Zh
 import com.tangzhuo.zcode.ui.components.ZButton
 import com.tangzhuo.zcode.ui.components.ZDialog
@@ -72,6 +75,9 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 @Composable
 fun McpSection(model: AppModel) {
+    val context = LocalContext.current
+    val nasActions = model.nas
+    val nasBusy by nasActions.busy.collectAsStateWithLifecycle()
     val scope by model.resourceScope.collectAsStateWithLifecycle()
     val projects by model.store.projects.collectAsStateWithLifecycle()
     val state by model.mcp.state.collectAsStateWithLifecycle()
@@ -169,9 +175,19 @@ fun McpSection(model: AppModel) {
                                     servers.forEach { record ->
                                         McpRow(
                                             record = record,
+                                            toggleEnabled = !isAppNasMcp(record, nasActions.expectedMcp()) || nasBusy == 0,
                                             status = state.statuses[record.str("name")] as? JsonObject,
                                             onClick = if (record.sub("location")?.str("source") == "zcode") ({ editing = record }) else null,
-                                            onToggle = { enabled -> coroutineScope.launch { mcpAction(model) { model.mcp.setEnabled(record, enabled) } } },
+                                            onToggle = { enabled -> coroutineScope.launch {
+                                                mcpAction(model) {
+                                                    if (isAppNasMcp(record, nasActions.expectedMcp())) {
+                                                        val skill = nasActions.setEnabled(enabled)
+                                                        if (skill.sub("skill")?.bool("keptUserSkill") == true) model.store.notify(Notice.Message(StringsSettings.NAS_USER_SKILL_KEPT))
+                                                    } else {
+                                                        model.mcp.setEnabled(record, enabled)
+                                                    }
+                                                }
+                                            } },
                                             onTrust = { trustTarget = record },
                                             onShowFailure = { failureDetail = it },
                                         )
@@ -239,13 +255,15 @@ fun McpSection(model: AppModel) {
 }
 
 /** 一个 MCP 页上的写操作：失败把原因提示出来。 */
-private suspend fun mcpAction(model: AppModel, action: suspend () -> Unit) {
-    try {
+private suspend fun mcpAction(model: AppModel, action: suspend () -> Unit): Boolean {
+    return try {
         action()
+        true
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
         model.store.notify(Notice.Message(error.message ?: error.toString()))
+        false
     }
 }
 
@@ -276,6 +294,7 @@ private fun McpRow(
     onToggle: (Boolean) -> Unit,
     onTrust: () -> Unit,
     onShowFailure: (JsonObject) -> Unit,
+    toggleEnabled: Boolean = true,
 ) {
     val context = LocalContext.current
     val colors = ZCodeTheme.colors
@@ -312,7 +331,7 @@ private fun McpRow(
             if (!authorizationUrl.isNullOrBlank()) {
                 ZLinkButton(Zh.SETTINGS_MCP_OAUTH_OPEN_AUTHORIZATION, onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authorizationUrl))) } })
             }
-            ZSwitch(checked = mcpEnabled(record), onCheckedChange = onToggle)
+            ZSwitch(checked = mcpEnabled(record), enabled = toggleEnabled, onCheckedChange = onToggle)
         },
     )
 }
@@ -329,6 +348,8 @@ private fun McpFormView(model: AppModel, record: JsonObject, scope: SettingsScop
     var confirmDelete by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val nasActions = model.nas
 
     fun save() {
         // JSON 模式：先解析成名字和配置；解析不了把原因摆在文本框下面。
@@ -339,12 +360,25 @@ private fun McpFormView(model: AppModel, record: JsonObject, scope: SettingsScop
         val config = json?.config ?: form.toConfig()
         val name = json?.name ?: form.name.trim()
         if (name.isBlank() || (json == null && !form.canSave())) return
+        if (!isNew && isAppNasMcp(record, nasActions.expectedMcp())) {
+            val expected = nasActions.expectedMcp()!!
+            val comparable = JsonObject(config.filterKeys { it != "enabled" && it != "enable" })
+            if (name != NasPrefs.MCP_NAME || comparable != expected) {
+                model.store.notify(Notice.Message(StringsSettings.NAS_EDIT_IN_SETTINGS))
+                return
+            }
+        }
         saving = true
         coroutineScope.launch {
             try {
-                // 编辑原来是停用的，保存时把停用的老写法带上（上游的规矩）。
-                val carried = if (!isNew && !mcpEnabled(record)) JsonObject(config + ("enable" to JsonPrimitive(false))) else config
-                model.mcp.upsert(name, carried, if (scope is SettingsScope.Project) settingsScopeProject(scope, projects)?.let(::projectRootPath) else null)
+                // 编辑原来是停用的，保存时保留规范 enabled:false；不再新写旧 enable 键。
+                val carried = if (!isNew && !mcpEnabled(record)) JsonObject(config.filterKeys { it != "enable" } + ("enabled" to JsonPrimitive(false))) else config
+                nasActions.saveMcp(
+                    name,
+                    carried,
+                    if (scope is SettingsScope.Project) settingsScopeProject(scope, projects)?.let(::projectRootPath) else null,
+                    carried.bool("enabled") ?: carried.bool("enable") ?: true,
+                )
                 onSaved()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -430,7 +464,17 @@ private fun McpFormView(model: AppModel, record: JsonObject, scope: SettingsScop
             description = Zh.SETTINGS_MCP_DELETE_CONFIRM_DESCRIPTION,
             confirmLabel = Zh.SETTINGS_MCP_DELETE_CONFIRM_ACTION,
             onDismiss = { confirmDelete = false },
-            onConfirm = { coroutineScope.launch { mcpAction(model) { model.mcp.delete(record.str("name").orEmpty(), record.str("projectPath")) }; onCancel() } },
+            onConfirm = { coroutineScope.launch {
+                val ok = mcpAction(model) {
+                    if (isAppNasMcp(record, nasActions.expectedMcp())) {
+                        // 删除 App 的 MCP 行等同关闭 NAS，保留配对；只有 NAS 页「忘记」才清钥匙。
+                        nasActions.setEnabled(false)
+                    } else {
+                        model.mcp.delete(record.str("name").orEmpty(), record.str("projectPath"))
+                    }
+                }
+                if (ok) onCancel()
+            } },
         )
     }
 }

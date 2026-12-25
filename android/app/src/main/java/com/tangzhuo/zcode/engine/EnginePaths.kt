@@ -34,6 +34,9 @@ object EnginePaths {
      */
     fun cliAdminTokenFile(context: Context) = File(context.filesDir, "run/private/cli-admin-token")
 
+    /** NAS 开关与期望配对配置的一次性启动交接；含钥匙，只能放秘密目录，引擎读取后立刻删除。 */
+    fun nasStartupFile(context: Context) = File(context.filesDir, "run/private/nas-startup.json")
+
     /**
      * 用户在通知栏点了「停止引擎」：引擎进程在停之前写下开机后的毫秒数。界面进程发现引擎没了时先看它——
      * 是用户停的就不再把引擎拉起来（时间不晚于界面这次启动引擎的时刻的，是以前留下的，不算）。

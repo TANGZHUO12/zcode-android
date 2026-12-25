@@ -1,0 +1,37 @@
+pdf-lib and runtime dependencies for engine/documents (pure Node; loaded via ./cjs/index.js and nested node_modules/).
+All tarballs fetched with npm pack <name>@<exact-version> and verified against BOTH npm integrity (sha512) and SHA-256 below before extraction.
+
+pdf-lib@1.17.1
+  tarball: https://registry.npmjs.org/pdf-lib/-/pdf-lib-1.17.1.tgz
+  npm integrity: sha512-V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw==
+  tarball sha256: a7cc1eaf12e41e612a7be581162a63b18118aefc01e90f6a1f35347b1f324a1c
+  license: MIT
+  vendored at: ./(package root)
+
+pako@1.0.11
+  tarball: https://registry.npmjs.org/pako/-/pako-1.0.11.tgz
+  npm integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==
+  tarball sha256: 0d4028dc0352a740c30cbfd772917f2744986d42bfa0b06ec7642bffe7ad3941
+  license: (MIT AND Zlib)
+  vendored at: ./node_modules/pako
+
+@pdf-lib/standard-fonts@1.0.0
+  tarball: https://registry.npmjs.org/@pdf-lib/standard-fonts/-/pdf-lib-standard-fonts-1.0.0.tgz
+  npm integrity: sha512-hU30BK9IUN/su0Mn9VdlVKsWBS6GyhVfqjwl1FjZN4TxP6cCw0jP2w7V3Hf5uX7M0AZJ16vey9yE0ny7Sa59ZA==
+  tarball sha256: 8a6b3a914d6d928840b484aa247d12702fc7b5ef00130a914929a129a5423d36
+  license: MIT
+  vendored at: ./node_modules/@pdf-lib/standard-fonts
+
+@pdf-lib/upng@1.0.1
+  tarball: https://registry.npmjs.org/@pdf-lib/upng/-/pdf-lib-upng-1.0.1.tgz
+  npm integrity: sha512-dQK2FUMQtowVP00mtIksrlZhdFXQZPC+taih1q4CvPZ5vqdxR/LKBaFg0oAfzd1GlHZXXSPdQfzQnt+ViGvEIQ==
+  tarball sha256: 737ffe924e0e207173427b7fe30a610144c93b27a1c894ac006b6ff70fc84f6c
+  license: MIT
+  vendored at: ./node_modules/@pdf-lib/upng
+
+tslib@1.14.1
+  tarball: https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz
+  npm integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==
+  tarball sha256: 733b312e29ef6488eb668db728bcd0dee92f087872001a06c8594999c06d91fb
+  license: 0BSD
+  vendored at: ./node_modules/tslib

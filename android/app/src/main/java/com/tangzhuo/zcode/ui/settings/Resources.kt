@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -417,8 +419,15 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
 ) {
     ZDialog(onDismissRequest = onDismiss, title = title) {
-        if (description != null) Text(description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
-        body?.invoke()
+        // 说明与正文自己滚动，「取消 / 确认」固定在弹窗底部；
+        // 长描述、英文或大字号、小屏时不再把按钮挤出窗口。
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (description != null) Text(description, style = ZCodeType.uiBase, color = MaterialTheme.colorScheme.onSurface)
+            body?.invoke()
+        }
         Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ZButton(Zh.COMMON_CANCEL, onClick = onDismiss)
             ZButton(confirmLabel, danger = true, onClick = {

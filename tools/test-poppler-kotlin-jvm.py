@@ -159,11 +159,11 @@ object EnginePrefs {
 }
 object BuildToolsInstaller { fun install(c: Context) {} }
 object GoToolchain { fun install(c: Context) {} }
-object GccToolchain { fun install(c: Context) {} }
+object GccToolchain { fun install(c: Context, cancelCheck: () -> Boolean = { false }) {} }
 object CmakeToolchain { fun install(c: Context) {} }
 object GdbToolchain { fun install(c: Context) {} }
 object ProtocInclude { fun install(c: Context) {} }
-object GlibcInclude { fun install(c: Context, dir: File) {} }
+object GlibcInclude { fun install(c: Context, dir: File, cancelCheck: () -> Boolean = { false }) {} }
 """,
         encoding="utf-8",
     )
@@ -176,7 +176,6 @@ object GlibcInclude { fun install(c: Context, dir: File) {} }
         ROOT / "android/app/src/main/java/com/tangzhuo/zcode/engine/PopplerRuntime.kt",
         ROOT / "android/app/src/main/java/com/tangzhuo/zcode/engine/ZipEntrySafety.kt",
         ROOT / "android/app/src/main/java/com/tangzhuo/zcode/engine/PopplerRuntimeInstaller.kt",
-        ROOT / "android/app/src/main/java/com/tangzhuo/zcode/engine/PythonHost.kt",
         ROOT / "android/app/src/main/java/com/tangzhuo/zcode/engine/EngineInstaller.kt",
         stubs,
     ]

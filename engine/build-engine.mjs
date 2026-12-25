@@ -524,6 +524,8 @@ async function main() {
   await cp(join(engineDir, "gdb"), join(stageDir, "gdb"), { recursive: true });
   await cp(join(engineDir, "pdb"), join(stageDir, "pdb"), { recursive: true });
   await cp(join(engineDir, "jdb"), join(stageDir, "jdb"), { recursive: true });
+  // 1.7.8：受控 JS 调试器（会话内 stdio 控制器，无独立 HTTP broker）。
+  await cp(join(engineDir, "js"), join(stageDir, "js"), { recursive: true });
   // 自己重编的 Python 原生库（1.6.5）：libxml2 / libxslt 的 16KB 对齐版，随安装包带、装 py-office 时不用下载。
   // 官方那份是 4KB 对齐的，16KB 内存页的手机上加载不了；我们不往自己的服务器上放依赖，所以只能随包。
   await cp(join(engineDir, "python-libs"), join(stageDir, "python-libs"), { recursive: true });

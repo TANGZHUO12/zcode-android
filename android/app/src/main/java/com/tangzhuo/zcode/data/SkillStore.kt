@@ -96,6 +96,9 @@ class SkillStore {
         reload()
     }
 
+    /** NAS 总开关在引擎里改完目录后，主动刷新已经打开的技能页；不影响尚未加载的其它作用域。 */
+    suspend fun refresh() = reload()
+
     private suspend fun reload() {
         target?.let { (workspacePath, key) -> load(workspacePath, key, keepCurrent = true) }
     }

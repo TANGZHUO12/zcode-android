@@ -1,0 +1,6 @@
+jsdiff (npm package name: diff)
+Version: 9.0.0
+License: BSD-3-Clause (see LICENSE)
+Source: copied verbatim from ZCode upstream node_modules/diff (diff@9.0.0); no upstream absolute paths are referenced at runtime.
+Upstream repository: https://github.com/kpdecker/jsdiff
+Runtime ESM entry used by ZCode: ./libesm/index.js

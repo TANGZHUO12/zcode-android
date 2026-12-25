@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -169,11 +171,18 @@ fun VaultPinEntryDialog(
             modifier.widthIn(max = 360.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(title, style = ZCodeType.uiLg, color = MaterialTheme.colorScheme.onSurface)
-            Text(message, style = ZCodeType.uiBase.copy(lineHeight = 22.sp), color = ZCodeTheme.colors.foregroundSubtle)
-            PinDots(count = digits.length)
-            if (!shownError.isNullOrEmpty()) {
-                Text(shownError, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.error)
+            // 说明与错误提示自己滚动；数字键盘和「取消 / 确认」固定留在弹窗里，
+            // 小屏或长错误文本时也不会把按钮挤出窗口。
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(title, style = ZCodeType.uiLg, color = MaterialTheme.colorScheme.onSurface)
+                Text(message, style = ZCodeType.uiBase.copy(lineHeight = 22.sp), color = ZCodeTheme.colors.foregroundSubtle)
+                PinDots(count = digits.length)
+                if (!shownError.isNullOrEmpty()) {
+                    Text(shownError, style = ZCodeType.uiSm, color = MaterialTheme.colorScheme.error)
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (row in KEY_ROWS) {

@@ -43,7 +43,9 @@ import com.tangzhuo.zcode.data.UsageStatsStore
 import com.tangzhuo.zcode.data.VaultAuthError
 import com.tangzhuo.zcode.data.VaultBridge
 import com.tangzhuo.zcode.data.VaultBridgeServer
+import com.tangzhuo.zcode.data.VaultClosedError
 import com.tangzhuo.zcode.data.VaultCorruptError
+import com.tangzhuo.zcode.data.VaultDeviceKey
 import com.tangzhuo.zcode.data.VaultDeviceKeyError
 import com.tangzhuo.zcode.data.VaultDeviceKeyMissing
 import com.tangzhuo.zcode.data.VaultError
@@ -65,7 +67,9 @@ import com.tangzhuo.zcode.engine.EnginePaths
 import com.tangzhuo.zcode.engine.EngineState
 import com.tangzhuo.zcode.engine.PythonBridgeClient
 import com.tangzhuo.zcode.notify.LoginNotifier
+import com.tangzhuo.zcode.notify.NotificationUiState
 import com.tangzhuo.zcode.notify.TaskNotifier
+import android.os.Binder
 import com.tangzhuo.zcode.notify.isRunning
 import com.tangzhuo.zcode.rpc.ZCodeConnection
 import com.tangzhuo.zcode.ui.composer.ComposerCatalog
@@ -90,12 +94,18 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import com.tangzhuo.zcode.ui.panel.browserLocalAccess
 import com.tangzhuo.zcode.ui.panel.WhiteboardStore
 import com.tangzhuo.zcode.ui.settings.AgentBehaviorSettings
 import com.tangzhuo.zcode.ui.settings.SettingsSection
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,7 +136,279 @@ sealed interface VaultActionResult<out T> {
     data class Failed(val kind: VaultErrorKind, val retryAfterSeconds: Long = 0L) : VaultActionResult<Nothing>
 }
 
-enum class VaultErrorKind { WrongPin, LockedOut, DeviceKeyMissing, DeviceKeyMismatch, Corrupt, Invalid, Io }
+enum class VaultErrorKind { WrongPin, LockedOut, DeviceKeyMissing, DeviceKeyMismatch, Corrupt, Invalid, Io, Closed }
+
+/**
+ * 密码箱会话的界面层状态机（P0-6）。
+ *
+ * 规矩：
+ *  - 一把只保护内存会话指针与 attempt epoch 的小锁 [lock]，锁内绝不做 IO、不等 `store.locked`；
+ *  - 每次 create/unlock 取一个单调递增 epoch，lock 也让 epoch 加一：在途的旧解锁完成后发现 epoch 变了或协程已取消，
+ *    新 session 在 IO 线程 close 清零，绝不发布复活，也不把旧代错误写回界面；
+ *  - vaultLock 先同步摘 session、清界面状态并递增 epoch，立即返回；旧 session 的 close() 交给进程级后台串行执行器，
+ *    因此慢写还在落盘时主线程不阻塞，已开始的写入完整做完再由 close 在 store 锁里清零 VMK；
+ *  - create/unlock/save/delete 抛 CancellationException 原样重抛；save/delete 提交与提交后列表刷新分开：
+ *    提交成功就是 Ok，后置刷新遇锁定/异常不再报保存失败，也不把旧会话的列表写进新会话。
+ */
+internal class VaultSessionController(
+    private val store: VaultStore,
+    private val deviceKeyProvider: () -> VaultDeviceKey = { VaultKeys },
+    private val closeExecutor: Executor = PROCESS_CLOSE_EXECUTOR,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val maxEntries: Int = VaultBridge.MAX_ENTRIES,
+    /** 测试切面：list 完成之后、installVaultSession 发布之前调用（可挂起/抛错），生产为空实现。 */
+    private val beforePublish: suspend (session: VaultStore.VaultSession, epoch: Long) -> Unit = { _, _ -> },
+    /** 测试切面：put/update/delete 已提交之后、刷新列表之前调用，生产为空实现。 */
+    private val afterCommit: suspend (session: VaultStore.VaultSession) -> Unit = {},
+) {
+    private val lock = Any()
+
+    private var vaultSession: VaultStore.VaultSession? = null
+
+    private var vaultEpoch = 0L
+
+    private val _enabled = MutableStateFlow(store.exists())
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+    private val _unlocked = MutableStateFlow(false)
+    val unlocked: StateFlow<Boolean> = _unlocked.asStateFlow()
+    private val _items = MutableStateFlow<List<VaultItemMeta>>(emptyList())
+    val items: StateFlow<List<VaultItemMeta>> = _items.asStateFlow()
+    private val _failures = MutableStateFlow(0)
+    val failures: StateFlow<Int> = _failures.asStateFlow()
+    private val _lockedUntilMs = MutableStateFlow(0L)
+    val lockedUntilMs: StateFlow<Long> = _lockedUntilMs.asStateFlow()
+
+    suspend fun refresh() = withContext(ioDispatcher) {
+        val enabled = store.exists()
+        _enabled.value = enabled
+        if (!enabled) {
+            _failures.value = 0
+            _lockedUntilMs.value = 0L
+            return@withContext
+        }
+        runCatching { store.lockoutStatus(deviceKeyProvider()) }.onSuccess { status ->
+            _failures.value = status.failures
+            _lockedUntilMs.value = status.lockedUntilMs
+        }
+    }
+
+    /** 主线程同步清 UI、摘 session 并递增 epoch；close 投到进程级串行执行器，本方法不等待 store.locked。 */
+    fun lock() {
+        val previous: VaultStore.VaultSession?
+        synchronized(lock) {
+            vaultEpoch += 1
+            previous = vaultSession
+            vaultSession = null
+            _unlocked.value = false
+            _items.value = emptyList()
+        }
+        previous?.let { session -> closeExecutor.execute { runCatching { session.close() } } }
+    }
+
+    suspend fun create(pin: String): VaultActionResult<Unit> {
+        val epoch = beginAttempt()
+        return openSession(epoch) { store.createAndOpen(pin, deviceKeyProvider()) }
+    }
+
+    suspend fun unlock(pin: String): VaultActionResult<Unit> {
+        val epoch = beginAttempt()
+        return openSession(epoch) { store.unlockWithPin(pin, deviceKeyProvider()) }
+    }
+
+    suspend fun reveal(id: String): VaultActionResult<String> = withContext(ioDispatcher) {
+        val session = currentSession() ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+        try {
+            VaultActionResult.Ok(session.reveal(id))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            vaultMapError(error, updateCounters = false)
+        }
+    }
+
+    suspend fun entry(id: String): VaultActionResult<VaultItemPayload> = withContext(ioDispatcher) {
+        val session = currentSession() ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+        try {
+            VaultActionResult.Ok(session.item(id))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            vaultMapError(error, updateCounters = false)
+        }
+    }
+
+    suspend fun save(id: String?, input: VaultPutInput): VaultActionResult<VaultItemMeta> = withContext(ioDispatcher) {
+        val clean = input.name.trim()
+        if (clean.isEmpty() || clean.length > VaultBridge.MAX_NAME_CHARS) return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        if (input.secret.isEmpty() || input.secret.length > VaultBridge.MAX_SECRET_CHARS) return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        if (listOf(input.kind, input.username, input.url, input.notes).any { it.length > VaultBridge.MAX_FIELD_CHARS }) {
+            return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+        }
+        val (session, epoch) = synchronized(lock) {
+            val current = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+            current to vaultEpoch
+        }
+        val normalized = input.copy(name = clean)
+        val meta = try {
+            if (id != null) {
+                session.update(id, normalized)
+            } else {
+                val before = session.list()
+                val existing = before.any { it.name.trim().lowercase() == clean.lowercase() }
+                if (!existing && before.size >= maxEntries) return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
+                session.put(normalized, "upsert").meta
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!isSessionCurrent(session, epoch)) return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+            return@withContext vaultMapError(error, updateCounters = false)
+        }
+        refreshItemsAfterCommit(session, epoch)
+        VaultActionResult.Ok(meta)
+    }
+
+    suspend fun delete(id: String): VaultActionResult<Unit> = withContext(ioDispatcher) {
+        val (session, epoch) = synchronized(lock) {
+            val current = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+            current to vaultEpoch
+        }
+        try {
+            session.delete(id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!isSessionCurrent(session, epoch)) return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+            return@withContext vaultMapError(error, updateCounters = false)
+        }
+        refreshItemsAfterCommit(session, epoch)
+        VaultActionResult.Ok(Unit)
+    }
+
+    private fun currentSession(): VaultStore.VaultSession? = synchronized(lock) { vaultSession }
+
+    internal fun currentSessionSnapshot(): VaultStore.VaultSession? = currentSession()
+
+    private fun beginAttempt(): Long = synchronized(lock) {
+        vaultEpoch += 1
+        vaultEpoch
+    }
+
+    private fun isAttemptActive(epoch: Long, active: Boolean): Boolean =
+        active && synchronized(lock) { epoch == vaultEpoch }
+
+    private fun isSessionCurrent(session: VaultStore.VaultSession, epoch: Long): Boolean = synchronized(lock) {
+        vaultSession === session && epoch == vaultEpoch
+    }
+
+    private suspend fun openSession(epoch: Long, open: () -> VaultStore.VaultSession): VaultActionResult<Unit> = withContext(ioDispatcher) {
+        val session = try {
+            open()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!isAttemptActive(epoch, currentCoroutineContext().isActive)) {
+                return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+            }
+            return@withContext vaultMapError(error, updateCounters = true)
+        }
+        try {
+            coroutineContext.ensureActive()
+            val items = session.list()
+            beforePublish(session, epoch)
+            coroutineContext.ensureActive()
+            if (!installVaultSession(session, items, epoch)) {
+                // 已过期（锁定或更新的解锁已取代）：不发布，在 IO 线程同步 close 清零 VMK。
+                runCatching { session.close() }
+                return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+            }
+        } catch (cancelled: CancellationException) {
+            runCatching { session.close() }
+            throw cancelled
+        } catch (error: Exception) {
+            runCatching { session.close() }
+            if (!isAttemptActive(epoch, currentCoroutineContext().isActive)) {
+                return@withContext VaultActionResult.Failed(VaultErrorKind.Closed)
+            }
+            return@withContext vaultMapError(error, updateCounters = false)
+        }
+        VaultActionResult.Ok(Unit)
+    }
+
+    /** 发布前同时核对协程仍 active 且 epoch 未变；检查和替换在同一个小锁里，与 lock() 互斥。 */
+    private suspend fun installVaultSession(session: VaultStore.VaultSession, items: List<VaultItemMeta>, epoch: Long): Boolean {
+        val active = currentCoroutineContext().isActive
+        var previous: VaultStore.VaultSession? = null
+        var installed = false
+        synchronized(lock) {
+            if (active && epoch == vaultEpoch) {
+                previous = vaultSession
+                vaultSession = session
+                _items.value = items
+                _unlocked.value = true
+                _enabled.value = true
+                _failures.value = 0
+                _lockedUntilMs.value = 0L
+                installed = true
+            }
+        }
+        previous?.let { old -> closeExecutor.execute { runCatching { old.close() } } }
+        return installed
+    }
+
+    /** 提交成功后的列表刷新：失败忽略；仅当会话和 epoch 都还是当前代时才写 _items。 */
+    private suspend fun refreshItemsAfterCommit(session: VaultStore.VaultSession, epoch: Long) {
+        val fresh = try {
+            afterCommit(session)
+            session.list()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        synchronized(lock) {
+            if (vaultSession === session && vaultEpoch == epoch) {
+                _items.value = fresh
+            }
+        }
+    }
+
+    private fun vaultMapError(error: Throwable, updateCounters: Boolean): VaultActionResult.Failed = when (error) {
+        is VaultClosedError -> VaultActionResult.Failed(VaultErrorKind.Closed)
+        is VaultWrongPin -> {
+            if (updateCounters) {
+                _failures.value = error.failures
+                _lockedUntilMs.value = 0L
+            }
+            VaultActionResult.Failed(VaultErrorKind.WrongPin)
+        }
+        is VaultLockedOut -> {
+            if (updateCounters) {
+                _failures.value = error.failures
+                _lockedUntilMs.value = error.lockedUntilMs
+            }
+            VaultActionResult.Failed(VaultErrorKind.LockedOut, error.retryAfterSeconds)
+        }
+        is VaultDeviceKeyMissing -> VaultActionResult.Failed(VaultErrorKind.DeviceKeyMissing)
+        is VaultDeviceKeyError -> VaultActionResult.Failed(VaultErrorKind.DeviceKeyMismatch)
+        is VaultCorruptError -> VaultActionResult.Failed(VaultErrorKind.Corrupt)
+        is VaultAuthError -> VaultActionResult.Failed(VaultErrorKind.WrongPin)
+        is VaultNotFound -> VaultActionResult.Failed(VaultErrorKind.Invalid)
+        is VaultError -> {
+            val message = error.message.orEmpty()
+            val invalid = listOf("不能为空", "已经有", "没有这条", "6 位数字", "level").any { message.contains(it) }
+            VaultActionResult.Failed(if (invalid) VaultErrorKind.Invalid else VaultErrorKind.Io)
+        }
+        else -> VaultActionResult.Failed(VaultErrorKind.Io)
+    }
+
+    companion object {
+        /** 进程级后台串行执行器：不随 viewModelScope / 页面协程取消，也不因 onCleared 关闭而丢弃已排队的 close。 */
+        val PROCESS_CLOSE_EXECUTOR: Executor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "vault-session-close").apply { isDaemon = true }
+        }
+    }
+}
 
 /** 一条正等着用户在输入窗里输密码的模型请求；密码只经对话框回调，不经这里。 */
 class PendingVaultPrompt(val request: VaultPromptRequest, val result: CompletableDeferred<VaultPinOutcome>) {
@@ -140,6 +422,18 @@ class PendingVaultPrompt(val request: VaultPromptRequest, val result: Completabl
 }
 
 class AppModel(private val application: Application) : ViewModel() {
+    /** 升级前的历史轮次不做新的过滤；水位只补一次，后续覆盖升级与读取失败都不能反向误伤旧卡片。 */
+    internal val artifactMtimeFilterSince: Long by lazy {
+        val baseline = com.tangzhuo.zcode.ui.conversation.resolveArtifactMtimeFilterBaseline(
+            prefs.getLong(com.tangzhuo.zcode.ui.conversation.ARTIFACT_MTIME_FILTER_BASELINE_KEY, 0L),
+            runCatching { application.packageManager.getPackageInfo(application.packageName, 0).lastUpdateTime }.getOrNull(),
+        )
+        if (baseline.persist && !prefs.edit().putLong(com.tangzhuo.zcode.ui.conversation.ARTIFACT_MTIME_FILTER_BASELINE_KEY, baseline.value).commit()) {
+            return@lazy Long.MAX_VALUE
+        }
+        baseline.value
+    }
+
     /**
      * 左侧 dock 上的六个页面（用户 2026-12-05 定）。登录页不在这里：它是盖在整屏上的（见 [loginPageOpen]）。
      * 新建任务和项目列表是主界面的两页：前者的内容是 `AppStore.view` 的新建任务页，后者是一个打开的任务或任务列表。
@@ -184,6 +478,9 @@ class AppModel(private val application: Application) : ViewModel() {
 
     /** 「设置 → CLI」（1.6.6）：看已装的、删。1.6.7 起装、删、开关、换档全在这里由用户做（用户 2026-12-14 定）。 */
     val cli = com.tangzhuo.zcode.data.CliStore()
+
+    /** NAS 页 / MCP 页共用的应用级事务（离开设置页不取消，内部 Mutex 串行）。 */
+    internal val nas = com.tangzhuo.zcode.ui.settings.NasActions(this, com.tangzhuo.zcode.data.NasPrefs(application))
 
     /** 输入框面板要用的候选数据（技能、插件、子智能体目录，文件搜索）。 */
     val catalog = ComposerCatalog(store, viewModelScope)
@@ -351,6 +648,12 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 只属于这台设备的界面偏好：界面主题、界面字号、代码主题和显示方式、任务通知。 */
     val uiPrefs = UiPrefs(application)
 
+    init {
+        // :engine 只使用既有渠道。全新安装由 UI 进程按 1.7.7 原参数补建；已有渠道不会被重置。
+        runCatching { TaskNotifier.ensureChannel(application) }
+            .onFailure { Log.w("AppModel", "cannot ensure task notification channel", it) }
+    }
+
     /** 界面主题（上游存在本地的 `zcode-theme`：system / zai-dark / zai-light）。 */
     val themeMode: StateFlow<ThemeMode> get() = uiPrefs.theme
 
@@ -359,20 +662,8 @@ class AppModel(private val application: Application) : ViewModel() {
     /** 界面现在是不是在用户眼前（Activity 已开始、还没停止）。任务通知只在它为 false 时发。 */
     val inForeground: StateFlow<Boolean> = _inForeground.asStateFlow()
 
-    /** 任务通知：任务跑完、出错，或者当前任务在等人确认时发系统通知；点通知回到这里打开那个任务。 */
-    val taskNotifier = TaskNotifier(
-        context = application,
-        openIntent = { taskId ->
-            Intent(application, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(MainActivity.EXTRA_TASK_ID, taskId)
-        },
-        activity = store.activity,
-        session = store.session,
-        prefs = uiPrefs,
-        inForeground = inForeground,
-        scope = viewModelScope,
-    )
+    /** UI 进程的固定 token：:engine 只用它感知 UI 死亡，不在其中保存数据。 */
+    private val notificationUiBinder = Binder()
 
     private val _settingsSection = MutableStateFlow(SettingsSection.fromKey(prefs.getString("settings-section", null)))
 
@@ -419,25 +710,18 @@ class AppModel(private val application: Application) : ViewModel() {
     // ── 密码箱（1.7.4，用户 2026-12-19 定）──────────────────────────────────
     // 箱子文件在 App 自己的 files/vault/（秘密目录，模型读写都不许）；只在界面进程里读写。
     private val vaultStore = VaultStore(application)
-    private val _vaultEnabled = MutableStateFlow(vaultStore.exists())
-    val vaultEnabled: StateFlow<Boolean> = _vaultEnabled.asStateFlow()
-    private val _vaultUnlocked = MutableStateFlow(false)
-    val vaultUnlocked: StateFlow<Boolean> = _vaultUnlocked.asStateFlow()
-    private val _vaultItems = MutableStateFlow<List<VaultItemMeta>>(emptyList())
-    val vaultItems: StateFlow<List<VaultItemMeta>> = _vaultItems.asStateFlow()
+    private val vaultSessions = VaultSessionController(vaultStore)
+    val vaultEnabled: StateFlow<Boolean> get() = vaultSessions.enabled
+    val vaultUnlocked: StateFlow<Boolean> get() = vaultSessions.unlocked
+    val vaultItems: StateFlow<List<VaultItemMeta>> get() = vaultSessions.items
 
     /** 连续输错次数和等待到什么时候（记在箱子里，重启 App 不清零）。 */
-    private val _vaultFailures = MutableStateFlow(0)
-    val vaultFailures: StateFlow<Int> = _vaultFailures.asStateFlow()
-    private val _vaultLockedUntilMs = MutableStateFlow(0L)
-    val vaultLockedUntilMs: StateFlow<Long> = _vaultLockedUntilMs.asStateFlow()
+    val vaultFailures: StateFlow<Int> get() = vaultSessions.failures
+    val vaultLockedUntilMs: StateFlow<Long> get() = vaultSessions.lockedUntilMs
 
     /** 模型经桥发来、正等着用户输密码的请求；VaultSection 里的 VaultPinDialogHost 显示它。 */
     private val _vaultPrompt = MutableStateFlow<PendingVaultPrompt?>(null)
     val vaultPrompt: StateFlow<PendingVaultPrompt?> = _vaultPrompt.asStateFlow()
-
-    @Volatile
-    private var vaultSession: VaultStore.VaultSession? = null
 
     /** 给引擎（:engine 进程）的桥：抽象套接字 zcode_vault，每个请求都由界面自己弹输入窗。 */
     private val vaultBridge = VaultBridge(
@@ -496,7 +780,6 @@ class AppModel(private val application: Application) : ViewModel() {
         viewModelScope,
         context = application,
         reveal = { openPanel(Panel.Browser) },
-        localAccess = { browserLocalAccess(application) },
         // 工具生成的中间产物（截图、录屏、PDF、文档截图）写进当前会话工作区的 `.zcode/artifacts/<会话ID>/`。
         // store.session 在任务页上是打开的任务，在新建任务页上是预热好的草稿会话；两边都没有（还没建好草稿）就是 null，
         // 由 BrowserCapture 退回 App 专属的外部目录。这里现问，用户切了任务，下一次截图就跟着换文件夹。
@@ -566,6 +849,7 @@ class AppModel(private val application: Application) : ViewModel() {
             engine.state.collect { state ->
                 val ready = state as? EngineState.Ready
                 if (ready != null) {
+                    syncNotificationState()
                     if (ready.browserPort > 0) browser.connect(ready.browserPort, ready.browserToken)
                     if (ready.pythonPort > 0) {
                         if (ready.pythonWorkerToken.isNotBlank()) {
@@ -579,6 +863,12 @@ class AppModel(private val application: Application) : ViewModel() {
                     adbw.detach()
                 }
             }
+        }
+        // 前台 / 两个通知开关 / 当前会话的变化都同步给 :engine；Ready 时还会全量重发一次。
+        viewModelScope.launch {
+            combine(inForeground, uiPrefs.taskNotifications, uiPrefs.notificationSound, store.session) { foreground, enabled, sound, session ->
+                NotificationUiState(enabled, sound, foreground, session?.sessionId, session?.workspacePath)
+            }.distinctUntilChanged().collect { engine.syncNotifications(it, notificationUiBinder) }
         }
         // 连上服务端就读设置、恢复登录态、读服务商设置，断了就作废。
         viewModelScope.launch {
@@ -599,6 +889,8 @@ class AppModel(private val application: Application) : ViewModel() {
                     usageStats.bind(s)
                     workflows.bind(s)
                     projectTree.bind(s) { store.refreshTasks() }
+                    // 启动一次性文件若缺失/损坏，或上次响应丢失：连接就绪后按完整偏好自愈，不认领手动配置。
+                    viewModelScope.launch { runCatching { nas.reconcile() } }
                 } else {
                     settings.unbind()
                     account.unbind()
@@ -719,6 +1011,20 @@ class AppModel(private val application: Application) : ViewModel() {
                     delay(FOLLOWUP_SYNC_INTERVAL_MS - (now - followupSyncSentAt))
                 }
             }
+    }
+
+    private fun syncNotificationState() {
+        val session = store.session.value
+        engine.syncNotifications(
+            NotificationUiState(
+                taskNotifications = uiPrefs.taskNotifications.value,
+                notificationSound = uiPrefs.notificationSound.value,
+                inForeground = inForeground.value,
+                activeSessionId = session?.sessionId,
+                activeWorkspacePath = session?.workspacePath,
+            ),
+            notificationUiBinder,
+        )
     }
 
     fun setInForeground(value: Boolean) {
@@ -1132,157 +1438,25 @@ class AppModel(private val application: Application) : ViewModel() {
     // ── 密码箱（1.7.4）──────────────────────────────────────────────────────
 
     /** 重新读箱子状态和退避计数（进入设置页时调；不动箱子文件）。 */
-    suspend fun vaultRefresh() {
-        withContext(Dispatchers.IO) {
-            val enabled = vaultStore.exists()
-            _vaultEnabled.value = enabled
-            if (!enabled) {
-                _vaultFailures.value = 0
-                _vaultLockedUntilMs.value = 0L
-                return@withContext
-            }
-            runCatching { vaultStore.lockoutStatus(VaultKeys) }.onSuccess { status ->
-                _vaultFailures.value = status.failures
-                _vaultLockedUntilMs.value = status.lockedUntilMs
-            }
-        }
-    }
+    suspend fun vaultRefresh() = vaultSessions.refresh()
 
-    private fun vaultMapError(error: Throwable): VaultActionResult.Failed = when (error) {
-        is VaultWrongPin -> {
-            _vaultFailures.value = error.failures
-            _vaultLockedUntilMs.value = 0L
-            VaultActionResult.Failed(VaultErrorKind.WrongPin)
-        }
-        is VaultLockedOut -> {
-            _vaultFailures.value = error.failures
-            _vaultLockedUntilMs.value = error.lockedUntilMs
-            VaultActionResult.Failed(VaultErrorKind.LockedOut, error.retryAfterSeconds)
-        }
-        is VaultDeviceKeyMissing -> VaultActionResult.Failed(VaultErrorKind.DeviceKeyMissing)
-        is VaultDeviceKeyError -> VaultActionResult.Failed(VaultErrorKind.DeviceKeyMismatch)
-        is VaultCorruptError -> VaultActionResult.Failed(VaultErrorKind.Corrupt)
-        is VaultAuthError -> VaultActionResult.Failed(VaultErrorKind.WrongPin)
-        is VaultNotFound -> VaultActionResult.Failed(VaultErrorKind.Invalid)
-        is VaultError -> {
-            val message = error.message.orEmpty()
-            val invalid = listOf("不能为空", "已经有", "没有这条", "6 位数字", "level").any { message.contains(it) }
-            VaultActionResult.Failed(if (invalid) VaultErrorKind.Invalid else VaultErrorKind.Io)
-        }
-        else -> VaultActionResult.Failed(VaultErrorKind.Io)
-    }
-
-    private fun installVaultSession(session: VaultStore.VaultSession, items: List<VaultItemMeta>) {
-        val previous = vaultSession
-        vaultSession = session
-        _vaultItems.value = items
-        _vaultUnlocked.value = true
-        _vaultEnabled.value = true
-        previous?.close()
-    }
-
-    /** 锁上设置页里的会话（离开密码箱页 / 点「锁定」时调）；VMK 在内存里清零。 */
-    fun vaultLock() {
-        val previous = vaultSession
-        vaultSession = null
-        _vaultUnlocked.value = false
-        _vaultItems.value = emptyList()
-        previous?.close()
-    }
+    /** 锁上设置页里的会话（离开密码箱页 / 点「锁定」时调）；close 在进程级后台串行执行器清零 VMK，主线程不阻塞。 */
+    fun vaultLock() = vaultSessions.lock()
 
     /** 开启密码箱（输两遍 6 位数字密码一致之后才调）；建好后直接进入已解锁状态。 */
-    suspend fun vaultCreate(pin: String): VaultActionResult<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val session = vaultStore.createAndOpen(pin, VaultKeys)
-            try {
-                val items = session.list()
-                installVaultSession(session, items)
-            } catch (error: Exception) {
-                session.close()
-                throw error
-            }
-            _vaultFailures.value = 0
-            _vaultLockedUntilMs.value = 0L
-            VaultActionResult.Ok(Unit)
-        } catch (error: Exception) {
-            vaultMapError(error)
-        }
-    }
+    suspend fun vaultCreate(pin: String): VaultActionResult<Unit> = vaultSessions.create(pin)
 
     /** 设置页里输 6 位密码解锁。 */
-    suspend fun vaultUnlock(pin: String): VaultActionResult<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val session = vaultStore.unlockWithPin(pin, VaultKeys)
-            try {
-                val items = session.list()
-                installVaultSession(session, items)
-            } catch (error: Exception) {
-                session.close()
-                throw error
-            }
-            _vaultFailures.value = 0
-            _vaultLockedUntilMs.value = 0L
-            VaultActionResult.Ok(Unit)
-        } catch (error: Exception) {
-            vaultMapError(error)
-        }
-    }
+    suspend fun vaultUnlock(pin: String): VaultActionResult<Unit> = vaultSessions.unlock(pin)
 
-    suspend fun vaultReveal(id: String): VaultActionResult<String> = withContext(Dispatchers.IO) {
-        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-        try {
-            VaultActionResult.Ok(session.reveal(id))
-        } catch (error: Exception) {
-            vaultMapError(error)
-        }
-    }
+    suspend fun vaultReveal(id: String): VaultActionResult<String> = vaultSessions.reveal(id)
 
-    suspend fun vaultEntry(id: String): VaultActionResult<VaultItemPayload> = withContext(Dispatchers.IO) {
-        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-        try {
-            VaultActionResult.Ok(session.item(id))
-        } catch (error: Exception) {
-            vaultMapError(error)
-        }
-    }
+    suspend fun vaultEntry(id: String): VaultActionResult<VaultItemPayload> = vaultSessions.entry(id)
 
     /** UI 里新增（[id] 为空）或修改（[id] 是原条目 id）一条。 */
-    suspend fun vaultSave(id: String?, input: VaultPutInput): VaultActionResult<VaultItemMeta> = withContext(Dispatchers.IO) {
-        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-        val clean = input.name.trim()
-        if (clean.isEmpty() || clean.length > VaultBridge.MAX_NAME_CHARS) return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-        if (input.secret.isEmpty() || input.secret.length > VaultBridge.MAX_SECRET_CHARS) return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-        if (listOf(input.kind, input.username, input.url, input.notes).any { it.length > VaultBridge.MAX_FIELD_CHARS }) {
-            return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-        }
-        try {
-            val normalized = input.copy(name = clean)
-            val meta = if (id != null) {
-                session.update(id, normalized)
-            } else {
-                val existing = session.list().any { it.name.trim().lowercase() == clean.lowercase() }
-                if (!existing && session.list().size >= VaultBridge.MAX_ENTRIES) {
-                    return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-                }
-                session.put(normalized, "upsert").meta
-            }
-            _vaultItems.value = session.list()
-            VaultActionResult.Ok(meta)
-        } catch (error: Exception) {
-            vaultMapError(error)
-        }
-    }
+    suspend fun vaultSave(id: String?, input: VaultPutInput): VaultActionResult<VaultItemMeta> = vaultSessions.save(id, input)
 
-    suspend fun vaultDelete(id: String): VaultActionResult<Unit> = withContext(Dispatchers.IO) {
-        val session = vaultSession ?: return@withContext VaultActionResult.Failed(VaultErrorKind.Invalid)
-        try {
-            session.delete(id)
-            _vaultItems.value = session.list()
-            VaultActionResult.Ok(Unit)
-        } catch (error: Exception) {
-            vaultMapError(error)
-        }
-    }
+    suspend fun vaultDelete(id: String): VaultActionResult<Unit> = vaultSessions.delete(id)
 
     /** 桥发来的请求：把界面切到「设置 → 密码箱」并等用户在输入窗里输完 / 取消。 */
     private suspend fun requestVaultPin(request: VaultPromptRequest): VaultPinOutcome {

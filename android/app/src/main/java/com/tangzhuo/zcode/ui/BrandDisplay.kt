@@ -37,6 +37,7 @@ object BrandDisplay {
         "zcode_gdb" -> BrandText.MCP_NAME_GDB
         "zcode_pdb" -> BrandText.MCP_NAME_PDB
         "zcode_jdb" -> BrandText.MCP_NAME_JDB
+        "zcode_js" -> BrandText.MCP_NAME_JS
         "zcode_git" -> BrandText.MCP_NAME_GIT // 1.6.1 及之前的退役条目，老会话里仍能按友好名显示
         else -> serverId.orEmpty()
     }

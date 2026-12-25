@@ -197,7 +197,11 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
 
                 previewState == "error" -> Text(Zh.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_ERROR, style = ZCodeType.uiBase, color = material.error)
                 current == null -> Text(Zh.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_NO_PREVIEW, style = ZCodeType.uiBase, color = material.onSurface)
-                else -> RewindPreviewList(current)
+                else -> RewindPreviewList(
+                    current,
+                    // 弹窗里：预览列表吃剩余高度并自己滚动，「确认回滚」固定留在底部。
+                    Modifier.widthIn(max = 520.dp).weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                )
             }
             dialogError?.let { Text(it, style = ZCodeType.uiBase, color = material.error) }
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,13 +233,16 @@ fun FileSummaryBar(model: AppModel, conversation: ConversationModel, session: Co
 
 /** 撤销预检的三组：可安全撤销、不能安全撤销、已忽略。 */
 @Composable
-fun RewindPreviewList(preview: JsonObject) {
+fun RewindPreviewList(
+    preview: JsonObject,
+    modifier: Modifier = Modifier.widthIn(max = 520.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+) {
     val colors = ZCodeTheme.colors
     val material = MaterialTheme.colorScheme
     val safe = preview.objects("safeFiles")
     val unsafe = preview.objects("unsafeFiles")
     val ignored = preview.objects("ignoredFiles")
-    Column(Modifier.widthIn(max = 520.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PreviewGroup(Zh.CHAT_CHANGE_SUMMARY_REWIND_DIALOG_SAFE_TITLE.replace("{count}", safe.size.toString()), colors.success) {
             safe.forEach { item ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

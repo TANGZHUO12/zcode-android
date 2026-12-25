@@ -3,7 +3,7 @@
 #   tools/build-release.sh             默认正式构建：重新构建 ZCode、打包引擎、编正式包（正式出包一律用这条，不要默认加 --no-engine）
 #   tools/build-release.sh --no-engine 仅特殊排障复用路径：跳过 ZCode 构建与引擎重打，但仍强制 check-apk-engine.py
 #                                     按当前 engine/ 源码逐字节核新鲜度，且 Poppler/CMake 只跑只读 --check、绝不调写模式；
-#                                     五组快速专项硬门与其余出包硬门一个不少。README 由主线单独维护，这里仅说明脚本行为。
+#                                     七组快速专项硬门与其余出包硬门一个不少。README 由主线单独维护，这里仅说明脚本行为。
 #   tools/build-release.sh --no-engine --diagnostic 诊断包（正式钥匙签、打开调试开关），只给自己排查用；
 #                                          内部版本号沿用计数器里现在这一个，不涨号也不写回（测完能把正式包装回去）
 # 签名密钥在 ~/.zcode-android/（不放进项目目录）。竖屏版是独立的 App，用的是自己的钥匙（不是方屏版的 ~/.zcode-p26/）。
@@ -117,6 +117,10 @@ node --test --test-timeout=150000 \
   tools/test-pdb-bridge.mjs tools/test-pdb-builtin-e2e.mjs tools/test-pdb-server-lifecycle.mjs \
   tools/test-debug-broker.mjs tools/test-debug-session.mjs tools/test-debug-runtime.mjs \
   tools/test-debug-helpers.mjs tools/test-debug-target.mjs tools/test-debug-mcp.mjs
+# 受控 JS（1.7.8）：AST/环境/入口/协议状态机与真实 Worker fd3 端到端；普通 Node/npm 不带调试参数。
+node --test --test-timeout=180000 \
+  tools/test-js-expr.mjs tools/test-js-guard-unit.mjs tools/test-js-entry-verify-unit.mjs \
+  tools/test-js-protocol-unit.mjs tools/test-js-e2e.mjs
 # 真实主链组合：普通 python-worker.py 与内置 PDB 同场；真实 Gradle 构建 + 项目 gradle-home jar + JDB 断点。
 node --test --test-timeout=150000 tools/test-python-run-real-worker.mjs tools/test-jdb-gradle-e2e.mjs
 node tools/test-python-bridge.mjs
@@ -124,7 +128,7 @@ node tools/test-python-bridge.mjs
 "${ZCODE_BUILD_PYTHON:-python3}" -I -B tools/test-pdb-worker.py
 "${ZCODE_BUILD_PYTHON:-python3}" -I -B tools/test-python-worker.py
 "${ZCODE_BUILD_PYTHON:-python3}" -I -B tools/test-python-debug-isolation.py
-# 我们自己写的十七个原生程序（护栏、启动器、垫片、Poppler 受控 wrapper…）：源码改了没重编就不出包（1.6.8 起 --check 会重算源码的哈希；
+# 我们自己写的十八个原生程序（护栏、启动器、垫片、Poppler 受控 wrapper、JS 不可 dumpable 加固…）：源码改了没重编就不出包（1.6.8 起 --check 会重算源码的哈希；
 # 以前只比 .fp 文件和二进制里嵌的指纹串，漏编了它照样报 ok）。
 bash tools/build-native.sh --check
 # 精简 GDB 18.1（无 Python/Guile）和它的运行数据：产物哈希、ELF、许可、专用沙箱都要和构建脚本一致。
@@ -168,12 +172,13 @@ python3 -I tools/build-gfortran-wheel.py --check
 "${ZCODE_BUILD_PYTHON:-python3}" -I tools/check-selfchecks.py
 # 1.7.6 双美术风格：普通页面不能绕过 ArtStyleSpec 直接写死形状、颜色、字体、loading 或涂鸦资源。
 python3 -I tools/check-theme-coverage.py
-# ===== 快速硬门（固定五组离线专项单测）=====
-# 只跑这五组快速、确定、不碰设备的测试，与上面的产物/接线出包检查分开，也不冒充全量测试。
+# ===== 快速硬门（固定七组离线专项单测）=====
+# 只跑这七组快速、确定、不碰设备的测试，与上面的产物/接线出包检查分开，也不冒充全量测试。
 # 正式构建和 --no-engine 排障复用都必须全部通过；放在记内部版本号和 Gradle 出包之前，任何一组失败立即中止。
 node tools/test-builtin-skills.cjs
 node tools/test-cli-skills.mjs
 node tools/test-skill-sync-safety.mjs
+node --test tools/test-nas-skills.mjs
 node --test tools/test-debug-broker.mjs
 node tools/test-documents.mjs
 node tools/test-cmake-helpers.mjs
@@ -207,9 +212,6 @@ python3 -I "$ZCODE_ROOT/tools/check-apk-engine.py" "$out"
 # GPL 对应源码包 tar.gz 与 .sha256 边车都必须存在、边车与 tar.gz 哈希一致，且 tar.gz 与当前源码/脚本/固定归档
 # 重新打包结果逐字节一致（并跑包内独立 wrapper 构建与独立 stage 验证场景实测）。子 shell 内调用上方同一 gate 函数，外层仍在 android/。
 ( cd "$ZCODE_ROOT" && poppler_source_bundle_gate check )
-# 只有正式包才把新的内部版本号记下来。
-if [ ${#DIAG[@]} -eq 0 ]; then echo "$code" > "$state"; fi
-
 # 核对签名指纹：从 SDK 的 build-tools 里找 apksigner。
 sdk=$(sed -nE 's/^sdk.dir=(.*)/\1/p' local.properties | tr -d '\r')
 apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
@@ -225,6 +227,8 @@ if [ -z "$fingerprint" ] || [ "$fingerprint" != "$(cat "$pinned")" ]; then
   rm -f "$out"
   echo "签名指纹和 $pinned 里记下的不一样，已删掉这个包（不是同一把钥匙签的包发出去，用户就装不上覆盖更新）。"; exit 1
 fi
+# 只有正式包、且引擎/APK/对应源码/签名指纹全部核对通过后，才把新的内部版本号记下来；失败包不占号。
+if [ ${#DIAG[@]} -eq 0 ]; then echo "$code" > "$state"; fi
 # 变量名后面紧跟中文时要加花括号：macOS 自带的旧 bash 会把多字节字符当成变量名的一部分。
 echo "已生成 ${out}（内部版本号 ${code}，签名指纹核对通过）"
 shasum -a 256 "$out" | sed -E 's|  .*/|  |'

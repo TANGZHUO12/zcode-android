@@ -53,7 +53,7 @@ when_to_use: "手机上已安装并开启「Pandoc（外置）」，且任务要
    - **固定四个可读根**：当前工作区、`Download`、`Android/data/<包名>/files`、`Android/obb/<包名>`——**不随「整个存储」设置放宽**，`$TMPDIR`、工具家、App 主目录不在其中（相对路径按工作区解析）。**只有 `document_screenshot` / `document_pdf` 受这个固定四根限制**，别套到 `read_document` / lint 上；所以交给它们看的 Pandoc 产物务必放当前工作区里。
    - **格式只认 PDF、docx、xlsx、pptx 和图片**（png / jpg / jpeg / webp / gif / bmp）：**不认 HTML / ODT / EPUB / Markdown / doc / xls / ppt / xlsm / docm / pptm**。图片型 PDF 由 `document_pdf` 出，不是可选文字 PDF。
 4. **`document_pdf` 与 `browser_pdf` 别混**：两者都在 `zcode-browser` 服务、都是**图片型 PDF**（文字不能选），但 `document_pdf` 画的是文档文件（不依赖前台标签、最多 200 页 / 150 秒），`browser_pdf` 画的是当前网页标签（要前台、用户在看自己的标签时报错、约 30 屏截断）。要可选文字的中文 PDF 只有第四节的两段式（或 Python 库直接另排 PDF，也是另排版面）。
-5. **交付**：把产物路径写进回话出卡片；用户要进 Download 再由你单独搬运（Pandoc 自己不碰 Download）。
+5. **交付**：docx / pptx / pdf 等白名单内最终成品用 `mcp__zcode_documents__present_file` 出卡；epub / odt 等白名单外产物直接给路径。用户要进 Download 再由你单独搬运（Pandoc 自己不碰 Download）。
 6. **跨工具协作（OCR、ImageMagick、Python、LaTeX）全部模型分步做**：Pandoc 自己调不动它们；产物落工作区再交给下一个工具，**不自动安装任何依赖**（见第三节第 6 条的转递细则）。
 
 ---
@@ -170,7 +170,7 @@ latex build .zcode/artifacts/pandoc/输出.tex -o .zcode/artifacts/pandoc/输出
 
 ## 五、权限、内存、数据目录、模板位置和临时文件
 
-- **窄权限（指 Pandoc 主进程本身；外部子进程接口已禁用，见第三节第 2、4 条）**：只能读写当前工作区、工具自己的家（`files/cli-home/pandoc`）、`/dev`；工具家对模型是秘密目录，**模型读写都不许**。只读自己的程序目录（含 `usr/share/pandoc/data`，对 Pandoc 也**只读**）、配套 glibc 2.41 运行库、CA 证书目录（`cli-certs`）和系统只读目录。它**没有专属依赖子目录**，`builds: false`（自身不带编译器、不编译扩展）。**即使开了「整个存储」，Pandoc 主进程仍走窄规则**；不要让 Pandoc 主进程直接读写 Download；输入先由模型搬进工作区，产物落工作区后出卡片。通用规则见 `cli`。另：**时区**清单声明了 `systemTimezone: true`（跟设备时区走：启动器设 `TZ` 并把引擎目录的时区库交给 `TZDIR`，窄权限只读放行该时区库目录），Lua `os.date` 与日期排版按设备本地时间，不是固定 UTC（`PANDOC_DEFAULT_DATA_DIR` 等常量也都不是环境变量）。
+- **窄权限（指 Pandoc 主进程本身；外部子进程接口已禁用，见第三节第 2、4 条）**：只能读写当前工作区、工具自己的家（`files/cli-home/pandoc`）、`/dev`；工具家对模型是秘密目录，**模型读写都不许**。只读自己的程序目录（含 `usr/share/pandoc/data`，对 Pandoc 也**只读**）、配套 glibc 2.41 运行库、CA 证书目录（`cli-certs`）和系统只读目录。它**没有专属依赖子目录**，`builds: false`（自身不带编译器、不编译扩展）。**即使开了「整个存储」，Pandoc 主进程仍走窄规则**；不要让 Pandoc 主进程直接读写 Download；输入先由模型搬进工作区，白名单内最终成品用 `present_file` 出卡，其它格式直接给路径。通用规则见 `cli`。另：**时区**清单声明了 `systemTimezone: true`（跟设备时区走：启动器设 `TZ` 并把引擎目录的时区库交给 `TZDIR`，窄权限只读放行该时区库目录），Lua `os.date` 与日期排版按设备本地时间，不是固定 UTC（`PANDOC_DEFAULT_DATA_DIR` 等常量也都不是环境变量）。
 - **数据目录（重定向）**：Debian 编的 Pandoc 把默认数据目录写死成 `/usr/share/pandoc/data`；清单的 `redirect` 让启动器通过垫片 `ZC_PATH_REDIRECT` 把 `/usr/share/pandoc` 前缀重定向到工具目录里的 `usr/share/pandoc`（护栏按原始路径判，实际读的是工具目录里只读的数据）。**真实 DOCX 已证明必须靠 `redirect`，单靠 `--data-dir` 替代不了**（`--data-dir` 只改用户数据目录，不替代默认数据目录的重定向；`PANDOC_DEFAULT_DATA_DIR` / 别名 `PANDOC_DATA_DIR` 只是 JS 默认数据目录路径常量，**不是环境变量名**，设同名环境变量不会被 Pandoc 当默认数据目录读）。**不要自己加 `--data-dir` 指到别处**。
 - **用户自己的模板 / 参数文件 / CSL / defaults 放哪（重要更正）**：
   - **放当前工作区里的明确路径**（例如工作区下的 `templates/`、`defaults/`、`filters/` 目录），用**显式路径参数**传给 Pandoc。先把用户给的文件（若在 Download 或别处）由你搬进工作区对应目录，再按下面写法传：

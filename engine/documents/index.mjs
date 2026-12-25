@@ -36,6 +36,12 @@ const TEXTUAL = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "jsonl",
  * 由服务放在文字前面随结果发给模型。出错抛 Error（消息会原样给模型）。
  */
 export async function readDocument(file, options = {}) {
+  // 仅供内部全文 diff：绕过面向模型展示的默认分页，但仍受调用方显式 maxChars 预算限制。
+  // 工具 schema 不开放这个选项；旧 read_document 的默认输出与分页完全不变。
+  if (options.fullText) {
+    const all = "1-9007199254740991";
+    options = { ...options, range: options.range ?? all, pages: options.pages ?? all };
+  }
   const info = statSync(file);
   if (!info.isFile()) throw new Error(`不是一个文件：${file}`);
   if (info.size > LIMITS.maxFileBytes) {
@@ -43,7 +49,8 @@ export async function readDocument(file, options = {}) {
   }
   const ext = extname(file).slice(1).toLowerCase();
   const name = basename(file);
-  const maxChars = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.min(options.maxChars, LIMITS.maxChars) : LIMITS.maxChars;
+  const requestedMaxChars = Number.isFinite(options.maxChars) && options.maxChars > 0 ? Math.floor(options.maxChars) : LIMITS.maxChars;
+  const maxChars = options.fullText ? requestedMaxChars : Math.min(requestedMaxChars, LIMITS.maxChars);
 
   if (LEGACY.includes(ext)) {
     throw new Error(`这是旧版 Office 格式（.${ext}），读不了。请用 Office / WPS 另存为 .${ext}x 再试。`);
@@ -85,6 +92,11 @@ export async function readDocument(file, options = {}) {
 
   const header = `${result.summary ?? summaryLine(ext, name, info.size)}`;
   const body = result.markdown ?? result.text ?? "";
+  if (options.rawText) {
+    // 内部 diff 只要纯正文，不带文件名/大小/“如何继续读”等展示元信息；截断状态单独回传。
+    const clipped = clip(String(body), maxChars);
+    return { text: clipped.text, truncated: clipped.truncated, totalChars: clipped.total };
+  }
   // 只看结构（mode=outline）：第一行的元信息就是结果，有目录再接在后面；没有结构可列时不接别的提示。
   if (result.outline) return { text: String(body).trim() === "" ? header : `${header}\n\n${body}` };
   if (String(body).trim() === "") {
